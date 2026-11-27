@@ -347,6 +347,8 @@ const ASR_FIXTURE_BODY = "\n\n" + '{"request_id":"req_asr_20261113_01","text":"S
     let restoreSynth = () => {};
     const origContains = chrome.permissions.contains;
     let aborted = false;
+    let notifyFetchStarted;
+    const fetchStarted = new Promise((resolve) => { notifyFetchStarted = resolve; });
     let browserSpoken = 0;
     try {
       restoreSynth = installMockSpeechSynthesis({
@@ -361,16 +363,19 @@ const ASR_FIXTURE_BODY = "\n\n" + '{"request_id":"req_asr_20261113_01","text":"S
         init.signal.addEventListener("abort", () => {
           aborted = true;
           reject(new DOMException("Aborted", "AbortError"));
-        });
+        }, { once: true });
+        notifyFetchStarted(true);
       });
       await chrome.storage.local.set({ dictTtsVoice: "stella", deepseekApiKey: obfuscateKey("sk-tts-live") });
       await pbpDictRefreshTtsConfig();
 
       const pending = pbpDictSpeak("cancellable", "en");
-      await new Promise((r) => setTimeout(r, 10));
+      // A cache lookup can still be pending when the user stops. This case
+      // exercises the later point where a real request can be aborted.
+      assert(await Promise.race([fetchStarted, pending.then(() => false)]), "speech finished before starting a TTS request");
       pbpDictStopSpeak();
-      await pending;
       assert(aborted === true, "in-flight TTS fetch was not aborted");
+      await pending;
       assert(browserSpoken === 0, "explicit stop must NOT fall back to browser speech");
     } finally {
       window.fetch = origFetch;
