@@ -323,6 +323,10 @@ async function showRows(queue) {
         if (list.classList.contains("hidden")) {
           doc.getElementById("offline-queue-toggle").click();
           await until(() => list.childElementCount === queue.length, "expanded popup");
+          // The reveal translates the list. Sample its resting position so Chromium's
+          // fractional transform cannot round a 24px button down to 23.99997px.
+          await Promise.all(list.getAnimations().map(animation => animation.finished));
+          await new Promise(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)));
         }
         const buttons = list.querySelectorAll(".offline-queue-settings");
         assert(buttons.length === 2 && list.scrollWidth <= list.clientWidth + 1, locale + ": overflowing queue or missing connection action");
