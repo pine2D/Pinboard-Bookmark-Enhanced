@@ -3585,6 +3585,19 @@ function clearSaveError() {
   if (_saveErrorFeedback) _saveErrorFeedback.dismiss();
   _saveErrorFeedback = null;
 }
+// Background replay or removal can finish while the popup stays open.
+// The queue row supplies the next action if it still exists.
+function pbpSyncQueuedSaveFeedback(rows) {
+  const card = _saveErrorFeedback;
+  if (!card?.queueId || card.element.inert || rows.some(row => row.id === card.queueId && row.canRetry)) return;
+  if (card.element.contains(document.activeElement)) {
+    $id(rows.length ? "offline-queue-toggle" : "url-input")?.focus({ preventScroll: true });
+  }
+  card.element.inert = true;
+  card.dismiss();
+  // Keep its identity until the next save so an in-flight Retry can tell whose
+  // result it is, even when the queue notification arrives before its reply.
+}
 // result: a save-intent failure ({ reason, httpStatus?, detail? }), or null
 // when the save threw before a result came back.
 function pbpSaveErrorView(result) {
@@ -3682,20 +3695,24 @@ function showSaveQueued(result) {
     actions.push({
       label: t("offlineRetry"),
       onClick: async (card) => {
+        if (_saveErrorFeedback !== feedback) return;
+        const previousStatus = window._lastStatusFeedback;
         const btn = card?.querySelector(".fc-actions .fc-btn");
         if (btn) btn.disabled = true;
         const resp = await window.PPOffline.retry(queueId);
         try { await window.PPOffline.refresh(); } catch (e) { console.warn("[popup] offline card refresh failed:", e?.name); }
-        if (resp && resp.ok) {
-          clearSaveError();
-          showStatus("status-msg", t("bookmarkSaved"), "success");
+        if (_saveErrorFeedback !== feedback) return;
+        const sameStatus = window._lastStatusFeedback === previousStatus;
+        if (resp?.ok || resp?.result?.reason === "gone") {
+          feedback.dismiss();
+          _saveErrorFeedback = null;
+          // A missing row might have been removed. Only a confirmed send
+          // warrants a success message, and a newer result owns its status.
+          if (resp.ok && sameStatus) showStatus("status-msg", t("bookmarkSaved"), "success");
           return;
         }
-        // Already gone from the queue (replayed meanwhile, or removed): the
-        // refresh above updated the bar; there is nothing left to retry.
-        if (resp && resp.result && resp.result.reason === "gone") { clearSaveError(); return; }
         if (btn) btn.disabled = false;
-        showStatus("status-msg", window.PPOffline.retryFailureMessage(resp && resp.result, pbpBookmarkServiceId(settings)), "error", { remedy: true });
+        if (sameStatus && !feedback.element.inert) showStatus("status-msg", window.PPOffline.retryFailureMessage(resp && resp.result, pbpBookmarkServiceId(settings)), "error", { remedy: true });
       },
     });
   }
@@ -3704,6 +3721,7 @@ function showSaveQueued(result) {
     message: t(result?.cause === "server" ? "saveQueuedServer" : "saveQueuedNetwork"),
     actions,
   });
+  feedback.queueId = queueId;
   $id("submit-btn").closest(".submit-bar").after(feedback.element);
   _saveErrorFeedback = feedback;
 }

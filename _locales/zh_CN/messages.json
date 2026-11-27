@@ -720,9 +720,17 @@
       }
     }
   },
+  "offlineQueueConnectionSettings": {
+    "message": "连接设置",
+    "description": "Opens the bookmark service connection settings from an offline queue row."
+  },
+  "offlineQueueResaveHint": {
+    "message": "打开原网页，修改书签后重新保存，再从队列中移除这条记录。",
+    "description": "Recovery for a queued bookmark whose stored fields cannot be sent."
+  },
   "offlineQueueAttentionHint": {
     "message": "不会再自动重试。请先解决问题，再手动重试或移除这一条。",
-    "description": "Popup offline queue row of a bookmark that needs attention, shown on its own line under the failure message: automatic retry stopped, and how to fix it: save the page again from the popup, then remove this queued item. The row also has Retry and Remove buttons."
+    "description": "Shown below a queue error that can be fixed while keeping the original bookmark. The row offers Retry and Remove."
   },
   "pinboardErrRejected": {
     "message": "Pinboard 拒绝了这次请求（HTTP $STATUS$），请检查书签内容。",
@@ -760,7 +768,7 @@
     "message": "从队列移除"
   },
   "offlineRemoveConfirm": {
-    "message": "从队列移除这条书签？它将不会被保存。"
+    "message": "从队列中移除这条记录？"
   },
   "offlineQueueEmpty": {
     "message": "队列为空"

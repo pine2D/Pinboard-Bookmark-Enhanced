@@ -720,9 +720,17 @@
       }
     }
   },
+  "offlineQueueConnectionSettings": {
+    "message": "Paramètres de connexion",
+    "description": "Opens the bookmark service connection settings from an offline queue row."
+  },
+  "offlineQueueResaveHint": {
+    "message": "Rouvrez la page, corrigez le signet et enregistrez-le à nouveau. Retirez ensuite cette entrée de la file.",
+    "description": "Recovery for a queued bookmark whose stored fields cannot be sent."
+  },
   "offlineQueueAttentionHint": {
     "message": "Cet élément ne sera pas renvoyé automatiquement. Corrigez le problème, puis réessayez ou retirez-le.",
-    "description": "Popup offline queue row of a bookmark that needs attention, shown on its own line under the failure message: automatic retry stopped, and how to fix it: save the page again from the popup, then remove this queued item. The row also has Retry and Remove buttons."
+    "description": "Shown below a queue error that can be fixed while keeping the original bookmark. The row offers Retry and Remove."
   },
   "pinboardErrRejected": {
     "message": "Pinboard a refusé la requête (HTTP $STATUS$). Vérifiez le signet.",
@@ -760,7 +768,7 @@
     "message": "Retirer de la file"
   },
   "offlineRemoveConfirm": {
-    "message": "Retirer ce signet de la file ? Il ne sera pas enregistré."
+    "message": "Retirer cette entrée de la file ?"
   },
   "offlineQueueEmpty": {
     "message": "La file est vide"

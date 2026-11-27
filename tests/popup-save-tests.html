@@ -1041,12 +1041,12 @@ async function withPopupSubmitFixture(options, check) {
       document.body.appendChild(host);
       const ids = { "offline-queue-bar": "oq-bar", "offline-queue-text": "oq-text", "offline-queue-toggle": "oq-toggle", "offline-queue-list": "oq-list", "offline-queue-clear": "oq-clear", "url-input": "oq-url", "submit-btn": "oq-submit" };
       const byId = (id) => host.querySelector("#" + (ids[id] || id));
-      const state = { queue: ["a", "b", "c"].map((queueId) => ({ queueId, url: "https://" + queueId + ".example/", account: "" })) };
+      const state = { queue: ["a", "b", "c"].map((queueId) => ({ queueId, url: "https://" + queueId + ".example/", account: "alice" })) };
       const chromeStub = {
         runtime: {
           lastError: null,
           sendMessage: (message, callback) => {
-            if (message.type === "get_offline_queue") callback({ ok: true, queue: state.queue, pause: null, account: "" });
+            if (message.type === "get_offline_queue") callback({ ok: true, queue: state.queue, pause: null, account: "alice" });
             else if (message.type === "retry_offline_item") { state.queue = state.queue.filter((item) => item.queueId !== message.queueId); callback({ ok: true, result: { status: "sent" } }); }
             else callback(null);
           },
@@ -1055,7 +1055,7 @@ async function withPopupSubmitFixture(options, check) {
       };
       const win = {};
       try {
-        new Function("window", "chrome", "$id", "t", "pbpBookmarkFailureKey", "pbpBookmarkAccountService", popupOfflineSource)(
+        sliceFn("window", "chrome", "$id", "t", "pbpBookmarkFailureKey", "pbpBookmarkAccountService", popupOfflineSource)(
           win, chromeStub, byId, (key, ...args) => args.length ? key + ":" + args.join(":") : key, pbpBookmarkFailureKey, pbpBookmarkAccountService);
         win.PPOffline.init();
         await win.PPOffline.refresh();
@@ -1080,7 +1080,7 @@ async function withPopupSubmitFixture(options, check) {
 
         // Focus that is not in the bar stays where it is, whatever the redraw does.
         byId("url-input").focus();
-        state.queue = state.queue.concat([{ queueId: "d", url: "https://d.example/", account: "" }]);
+        state.queue = state.queue.concat([{ queueId: "d", url: "https://d.example/", account: "alice" }]);
         await win.PPOffline.refresh();
         assert(document.activeElement === byId("url-input"), "a redraw moved focus that was outside the bar: " + where());
 
@@ -1107,7 +1107,7 @@ async function withPopupSubmitFixture(options, check) {
         runtime: {
           lastError: null,
           sendMessage: (message, callback) => {
-            if (message.type === "get_offline_queue") callback({ ok: true, queue: state.queue, pause: null, account: "" });
+            if (message.type === "get_offline_queue") callback({ ok: true, queue: state.queue, pause: null, account: "alice" });
             // Held open until the case answers it, in the worker's { ok, result } shape.
             else if (message.type === "retry_offline_item") state.pending = (ok) => {
               if (ok) state.queue = state.queue.filter((item) => item.queueId !== message.queueId);
@@ -1126,11 +1126,11 @@ async function withPopupSubmitFixture(options, check) {
       const realShowStatus = window.showStatus;
       window.showStatus = () => {};
       try {
-        new Function("window", "chrome", "$id", "t", "pbpBookmarkFailureKey", "pbpBookmarkAccountService", popupOfflineSource)(
+        sliceFn("window", "chrome", "$id", "t", "pbpBookmarkFailureKey", "pbpBookmarkAccountService", popupOfflineSource)(
           win, chromeStub, byId, (key, ...args) => args.length ? key + ":" + args.join(":") : key, pbpBookmarkFailureKey, pbpBookmarkAccountService);
         win.PPOffline.init();
         const reset = async () => {
-          state.queue = ["a", "b", "c"].map((queueId) => ({ queueId, url: "https://" + queueId + ".example/", account: "" }));
+          state.queue = ["a", "b", "c"].map((queueId) => ({ queueId, url: "https://" + queueId + ".example/", account: "alice" }));
           await win.PPOffline.refresh();
           if (byId("offline-queue-toggle").getAttribute("aria-expanded") !== "true") byId("offline-queue-toggle").click();
           await settle(() => rowIds() === "a,b,c");
@@ -1182,7 +1182,7 @@ async function withPopupSubmitFixture(options, check) {
           runtime: { lastError: null, sendMessage: (message, callback) => callback(message.type === "get_offline_queue" ? { ok: true, queue, pause } : null) },
           storage: { local: { get: async () => ({}) } },
         };
-        new Function("window", "chrome", "$id", "t", "pbpBookmarkFailureKey", "pbpBookmarkAccountService", popupOfflineSource)(
+        sliceFn("window", "chrome", "$id", "t", "pbpBookmarkFailureKey", "pbpBookmarkAccountService", popupOfflineSource)(
           win, chromeStub, (id) => els[id], tr, pbpBookmarkFailureKey, pbpBookmarkAccountService);
         await win.PPOffline.refresh();
         return els["offline-queue-text"].textContent;
@@ -1210,7 +1210,7 @@ async function withPopupSubmitFixture(options, check) {
       const cardSource = source.slice(pbpIdxOf(source, "function showSaveQueued("), pbpIdxOf(source, "function esc(s)"));
       assert(cardSource.includes("function showSaveQueued("), "showSaveQueued source not found");
       const run = (result, retryResp) => {
-        const log = { cards: [], status: [], retried: [], cleared: 0, placed: 0 };
+        const log = { cards: [], status: [], retried: [], cleared: 0, dismissed: 0, placed: 0 };
         const btn = { disabled: false };
         const element = { querySelector: () => btn };
         const win = { PPOffline: {
@@ -1222,7 +1222,7 @@ async function withPopupSubmitFixture(options, check) {
           `${cardSource}\nreturn showSaveQueued;`)(
           (k) => k,
           () => ({ closest: () => ({ after: () => { log.placed++; } }) }),
-          (opts) => { log.cards.push(opts); return { element, dismiss() {} }; },
+          (opts) => { log.cards.push(opts); return { element, dismiss() { log.dismissed++; } }; },
           (...a) => log.status.push(a),
           () => { log.cleared++; },
           win, null, { bookmarkService: "pinboard" }, () => "pinboard");
@@ -1246,7 +1246,7 @@ async function withPopupSubmitFixture(options, check) {
       const gone = run({ status: "queued", queueId: "q3", cause: "network" }, { ok: false, result: { status: "gone", reason: "gone" } });
       await gone.log.cards[0].actions[0].onClick(gone.element);
       assert(gone.log.status.length === 0, "a gone record showed a message: " + JSON.stringify(gone.log.status));
-      assert(gone.log.cleared === 2, "the queued card was not cleared (clears: " + gone.log.cleared + ")");
+      assert(gone.log.cleared === 1 && gone.log.dismissed === 1, "the missing record must retire only its own card");
       for (const key of ["saveQueuedServer", "saveQueuedNetwork", "offlineRetry", "bookmarkSaved"]) {
         assert(enMessages[key]?.message, "en catalogue lacks " + key);
       }
@@ -6717,7 +6717,7 @@ async function withPopupSubmitFixture(options, check) {
       const button = (queueId, cls) => [...byId("offline-queue-list").querySelectorAll(".offline-queue-item")].find((row) => row.dataset.queueId === queueId)?.querySelector("." + cls);
       const where = () => { const el = document.activeElement; return el === document.body ? "body" : (el.closest(".offline-queue-item")?.dataset.queueId || "") + "/" + (el.className || el.id); };
       try {
-        new Function("window", "chrome", "$id", "t", "pbpBookmarkFailureKey", "pbpBookmarkAccountService", popupOfflineSource)(
+        sliceFn("window", "chrome", "$id", "t", "pbpBookmarkFailureKey", "pbpBookmarkAccountService", popupOfflineSource)(
           win, chromeStub, byId, (key, ...args) => args.length ? key + ":" + args.join(":") : key, pbpBookmarkFailureKey, pbpBookmarkAccountService);
         win.PPOffline.init();
         for (const [queued, gone, expected] of [

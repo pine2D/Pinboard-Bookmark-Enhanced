@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="7"><title>Popup Offline Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="16"><title>Popup Offline Tests</title>
 <link rel="stylesheet" href="../popup.css">
 <style>
 #results { font-family: monospace; padding: 16px; }
@@ -14,7 +14,7 @@
   <button id="submit-btn" class="btn">Save</button>
   <p id="status-msg" class="status-msg hidden" role="status" aria-live="polite"></p>
   <div id="offline-queue-bar" class="offline-bar hidden">
-    <button type="button" id="offline-queue-toggle" class="offline-toggle" aria-expanded="false">
+    <button type="button" id="offline-queue-toggle" class="offline-toggle" aria-expanded="false" aria-controls="offline-queue-list">
       <span id="offline-queue-chevron" aria-hidden="true"></span>
       <span id="offline-queue-text"></span>
     </button>
@@ -28,6 +28,7 @@
      i18n.js (t), shared.js ($id, PBP_ICONS, showConfirmPopover, the pbpBookmark* and
      pbpOfflineQueue* helpers), popup-offline.js. The chrome API is the shared mock. -->
 <script src="fixtures/chrome-mock.js"></script>
+<script src="fixtures/sw-realm.js"></script>
 <script>
 // The i18n table is filled from _locales/en before the cases run (getMessage
 // reads it then). Each message echoes its key and its placeholders in
@@ -64,9 +65,9 @@ async function until(fn, label) {
 
 // The other end of runtime.sendMessage: the service worker's offline-queue
 // handlers (background.js), answering with what each case sets.
-const worker = { queue: [], account: "", retryReply: null, removeReply: { ok: true }, removeThrows: null };
+const worker = { queue: [], pause: null, account: "", retryReply: null, removeReply: { ok: true } };
 mock.onSendMessage(async (message) => {
-  if (message.type === "get_offline_queue") return { ok: true, queue: worker.queue, pause: null, account: worker.account };
+  if (message.type === "get_offline_queue") return { ok: true, queue: worker.queue, pause: worker.pause, account: worker.account };
   if (message.type === "retry_offline_item") return worker.retryReply;
   if (message.type === "remove_offline_item") return worker.removeReply;
   return undefined;
@@ -90,6 +91,253 @@ async function showRows(queue) {
   }
   window.PPOffline.init();
   const message = window.PPOffline.retryFailureMessage;
+  const active = "linkding:https://ld.example/:conn-ld-77";
+  const other = "linkding:https://other.example:8443/:conn-other";
+  const queued = (queueId, account = active, extra = {}) => ({
+    queueId, account, url: "https://page.example/" + queueId, title: 'A "quoted" title',
+    notes: "Author’s notes", tags: '"two words" work', ...extra,
+  });
+
+  await test("paused and other-host rows open the bookmark connection panel without replaying or changing a record", async () => {
+    worker.account = active;
+    worker.pause = { account: active, reason: "gateway_denied" };
+    const queue = [queued("paused"), queued("other", other)];
+    const before = JSON.stringify(queue);
+    const sends = mock.callsOf("runtime.sendMessage").length;
+    const writes = mock.callsOf("storage.local.set").length;
+    const [paused, foreign] = await showRows(queue);
+    assert(paused.querySelector(".offline-queue-meta").textContent.includes("linkding · ld.example"), "missing paused service or host");
+    assert(foreign.querySelector(".offline-queue-meta").textContent.includes("linkding · other.example:8443"), "missing original host and port");
+    assert(!foreign.textContent.includes("conn-other") && !paused.textContent.includes("conn-ld-77"), "connection ID shown");
+    assert(!foreign.querySelector(".offline-queue-retry"), "a different owner's row offers Retry");
+    assert(byId("offline-queue-text").textContent.includes("bookmarkErrGatewayDenied"), "pause reason missing");
+    const url = chrome.runtime.getURL("options.html") + "#general";
+    const settings = paused.querySelector(".offline-queue-settings");
+    assert(settings && settings.textContent.trim() && settings.tabIndex === 0, "settings needs a visible label and keyboard focus");
+    settings.focus();
+    await window.PPOffline.refresh();
+    assert(document.activeElement.matches('[data-queue-id="paused"] .offline-queue-settings'), "redraw lost the settings button's focus");
+    document.activeElement.click();
+    await until(() => mock.callsOf("tabs.create").some(c => c.args[0].url === url), "new bookmark settings tab");
+    byId("offline-queue-list").querySelector('[data-queue-id="other"] .offline-queue-settings').click();
+    await until(() => mock.callsOf("tabs.update").some(c => c.args[1].url === url), "existing bookmark settings tab");
+    assert(mock.callsOf("runtime.sendMessage").slice(sends).every(c => c.args[0].type === "get_offline_queue"), "opening settings sent a queue action");
+    assert(JSON.stringify(worker.queue) === before && worker.account === active && mock.callsOf("storage.local.set").length === writes, "navigation changed the queue or connection");
+    worker.pause = null;
+  });
+
+  await test("immutable bookmark failures give re-save guidance and confirm removal with Cancel focused", async () => {
+    worker.account = active;
+    const codes = ["url_invalid", "tag_too_long", "too_long", "invalid", "invalid_request"];
+    const queue = codes.map(code => queued(code, active, { failure: pbpOfflineQueueFailureMark({ reason: code }) }));
+    const rows = await showRows(queue);
+    for (const row of rows) {
+      assert(row.textContent.includes("offlineQueueResaveHint"), row.dataset.queueId + ": missing re-save guidance");
+      assert(!row.querySelector(".offline-queue-retry") && row.querySelector(".offline-queue-remove"), row.dataset.queueId + ": wrong actions");
+    }
+    const remove = rows[0].querySelector(".offline-queue-remove");
+    const removes = sent("remove_offline_item").length;
+    remove.focus();
+    remove.click();
+    assert(document.activeElement.matches(".confirm-popover .confirm-no"), "opening Remove did not focus Cancel");
+    document.activeElement.click();
+    assert(document.activeElement === remove && sent("remove_offline_item").length === removes, "Cancel removed a record or lost focus");
+  });
+
+  await test("signed-out, unknown and unowned records never offer an unbound retry", async () => {
+    for (const current of ["", null, other]) {
+      worker.account = current;
+      const [valid, invalid, unowned, mismatched] = await showRows([
+        queued("valid"), queued("invalid", active, { url: "broken address" }),
+        queued("unowned", "", { failure: pbpOfflineQueueFailureMark({ reason: "url_invalid" }) }),
+        queued("mismatched", "alice", { failure: pbpOfflineQueueFailureMark({ reason: "url_invalid" }) }),
+      ]);
+      assert(!byId("offline-queue-list").querySelector(".offline-queue-retry"), "unbound retry for " + current);
+      assert(valid.querySelector(".offline-queue-settings"), "missing settings for the original connection");
+      for (const row of [invalid, unowned, mismatched]) assert(row.textContent.includes("offlineQueueResaveHint") && row.querySelector(".offline-queue-remove"), "missing recovery for " + row.dataset.queueId);
+      for (const row of [unowned, mismatched]) assert(row.textContent.includes("offlineQueueRecordInvalid") && !row.textContent.includes("offlineRetryFailed"), "an invalid owner or marker was told to retry or shown another service's error");
+    }
+  });
+
+  await test("transient network and server-fixable Read Later failures retain manual Retry only for the active connection", async () => {
+    worker.account = active;
+    worker.pause = { account: other, reason: "gateway_basic" };
+    const [row] = await showRows([queued("temporary"), queued("paused-other", other)]);
+    assert(!row.querySelector(".offline-queue-settings"), "a different host's pause affected this row");
+    assert(!byId("offline-queue-text").textContent.includes("offlineQueuePaused"), "another host's pause was reported as the active connection's");
+    const retry = row.querySelector(".offline-queue-retry");
+    worker.retryReply = { ok: false, result: { status: "failed", reason: "network" } };
+    const statuses = window.__statuses.length;
+    retry.click();
+    await until(() => window.__statuses.length > statuses, "temporary network failure");
+    assert(window.__statuses.at(-1)[1] === "bookmarkErrNetwork" && !retry.disabled, "network failure lost its retry");
+    worker.retryReply = { ok: true, result: { status: "saved" } };
+    const before = sent("retry_offline_item").length;
+    retry.click();
+    retry.click();
+    await until(() => !row.isConnected, "successful retry refresh");
+    const sends = sent("retry_offline_item").slice(before);
+    assert(sends.length === 1 && sends[0].args[0].queueId === "temporary", "double click dispatched more than one retry");
+    worker.account = "karakeep:https://kk.example/:user-kk-99";
+    const failure = pbpOfflineQueueFailureMark({ reason: "partial", failedStep: "read_later", error: "read_later_list" });
+    const [partial] = await showRows([queued("list", worker.account, { failure })]);
+    assert(partial.textContent.includes("bookmarkErrReadLaterList") && partial.querySelector(".offline-queue-retry"), "server-side list correction lost its Retry");
+    worker.pause = null;
+    worker.retryReply = null;
+  });
+
+  await test("a queued save card retires its Retry when the row becomes immutable, preserving the draft and any batch remedy", async () => {
+    const popup = await pbpSwRealm.bootPopup({ mock: { messages: en } });
+    const { doc, win } = popup;
+    try {
+      const item = queued("draft");
+      doc.getElementById("main-section").classList.remove("hidden");
+      popup.mock.onSendMessage(message => {
+        if (message.type === "retry_offline_item") {
+          const result = { status: "failed", reason: "url_invalid" };
+          item.failure = pbpOfflineQueueFailureMark(result);
+          return { ok: false, result };
+        }
+        if (message.type === "get_offline_queue") return { ok: true, queue: [item], account: active, pause: null };
+      });
+      win.showSaveQueued({ queueId: item.queueId, cause: "network" });
+      win.renderBatchProgress({ account: active, done: true, i: 2, total: 2, saved: 1, partial: 1 }, active);
+      const card = doc.querySelector('.feedback-card[data-variant="warning"]');
+      const batch = doc.querySelector('.feedback-card[role="alert"][data-variant="error"]:not(.hidden)');
+      const draft = doc.getElementById("description-input");
+      draft.value = 'Keep "these notes"';
+      draft.focus();
+      draft.setSelectionRange(5, 17);
+      await win.PPOffline.refresh();
+      assert(!card.inert && card.querySelector(".fc-btn"), "a recoverable card lost Retry");
+      card.querySelector(".fc-btn").click();
+      await until(() => card.inert, "queued Retry returned a permanent failure");
+      assert(card.inert && card.classList.contains("dismissing"), "the old card still offers Retry");
+      assert(batch && !batch.classList.contains("dismissing"), "retiring a queued card dismissed the batch remedy");
+      assert(doc.activeElement === draft && draft.value === 'Keep "these notes"' && draft.selectionStart === 5 && draft.selectionEnd === 17, "redraw changed the draft or its selection");
+    } finally { popup.dispose({ removeIframe: true }); }
+  });
+
+  await test("a delivered or removed save retires its own Retry card with or without remaining queue rows", async () => {
+    const popup = await pbpSwRealm.bootPopup({ mock: { messages: en } });
+    const { doc, win } = popup;
+    try {
+      doc.getElementById("main-section").classList.remove("hidden");
+      let queue = [];
+      popup.mock.onSendMessage(() => ({ ok: true, queue, account: active, pause: null }));
+      for (const keepOther of [true, false]) {
+        const item = queued("sent");
+        queue = [item, ...(keepOther ? [queued("other")] : [])];
+        win.showSaveQueued({ queueId: item.queueId, cause: "network" });
+        await win.PPOffline.refresh();
+        const card = [...doc.querySelectorAll('.feedback-card[data-variant="warning"]')].find(el => !el.inert && !el.classList.contains("dismissing"));
+        const retry = card.querySelector(".fc-btn");
+        retry.focus();
+        assert(doc.activeElement === retry, "could not focus the original Retry");
+        queue = queue.filter(row => row.queueId !== item.queueId);
+        await win.PPOffline.refresh();
+        assert(card.inert && card.classList.contains("dismissing"), "a record that left the queue still offers Retry");
+        assert(doc.activeElement === doc.getElementById(keepOther ? "offline-queue-toggle" : "url-input"), "focus did not reach a visible control");
+      }
+    } finally { popup.dispose({ removeIframe: true }); }
+  });
+
+  await test("an earlier empty queue response cannot hide a newly queued save or its Retry", async () => {
+    const popup = await pbpSwRealm.bootPopup({ mock: { messages: en } });
+    const { doc, win } = popup;
+    try {
+      doc.getElementById("main-section").classList.remove("hidden");
+      const item = queued("new");
+      let releaseOld;
+      popup.mock.onSendMessage(() => {
+        if (!releaseOld) return new Promise(resolve => { releaseOld = resolve; });
+        return { ok: true, queue: [item], account: active, pause: null };
+      });
+      const old = win.PPOffline.refresh();
+      await until(() => typeof releaseOld === "function", "pending older queue read");
+      win.showSaveQueued({ queueId: item.queueId, cause: "network" });
+      await win.PPOffline.refresh();
+      releaseOld({ ok: true, queue: [], account: active, pause: null });
+      await old;
+      const card = doc.querySelector('.feedback-card[data-variant="warning"]');
+      assert(!doc.getElementById("offline-queue-bar").classList.contains("hidden") && card && !card.inert, "the older queue replaced the new save");
+    } finally { popup.dispose({ removeIframe: true }); }
+  });
+
+  await test("a slow Retry preserves a newer save or batch error", async () => {
+    for (const newer of ["save", "batch", "batch while retry fails"]) {
+      const popup = await pbpSwRealm.bootPopup({ mock: { messages: en } });
+      const { doc, win } = popup;
+      try {
+        doc.getElementById("main-section").classList.remove("hidden");
+        const item = queued("slow");
+        let queue = [item], finishRetry;
+        popup.mock.onSendMessage(message => {
+          if (message.type === "retry_offline_item") return new Promise(resolve => { finishRetry = resolve; });
+          return { ok: true, queue, account: active, pause: null };
+        });
+        win.showSaveQueued({ queueId: item.queueId, cause: "network" });
+        await win.PPOffline.refresh();
+        const button = doc.querySelector('.feedback-card[data-variant="warning"] .fc-btn');
+        button.click();
+        await until(() => typeof finishRetry === "function", "in-flight queue Retry");
+        if (newer === "save") win.showSaveError({ reason: "network" });
+        else win.renderBatchProgress({ account: active, done: true, i: 2, total: 2, saved: 1, failed: 1 }, active);
+        const newerCard = doc.querySelector('.feedback-card[data-variant="error"]:not(.dismissing)');
+        assert(newerCard, "missing the newer failure");
+        const transient = newer === "batch while retry fails";
+        if (!transient) queue = [];
+        let refreshed;
+        const complete = new Promise(resolve => { refreshed = resolve; });
+        const refresh = win.PPOffline.refresh;
+        win.PPOffline.refresh = async () => { await refresh(); refreshed(); };
+        finishRetry(transient ? { ok: false, result: { reason: "network" } } : { ok: true });
+        await complete;
+        await new Promise(resolve => win.setTimeout(resolve, 0));
+        assert(newerCard.isConnected && !newerCard.classList.contains("dismissing"), newer + ": the old Retry erased the newer error");
+        assert(!doc.getElementById("status-msg").classList.contains("success"), newer + ": the old success replaced current feedback");
+        if (transient) assert(!button.disabled, "a temporary failure left Retry disabled");
+      } finally { popup.dispose({ removeIframe: true }); }
+    }
+  });
+
+  await test("the connection action fits the 320px popup with each shipped translation", async () => {
+    const messages = {};
+    const popup = await pbpSwRealm.bootPopup({ withStyles: true, mock: { messages } });
+    const { doc, win, iframe } = popup;
+    try {
+      iframe.style.width = "320px";
+      iframe.style.height = "600px";
+      doc.getElementById("main-section").classList.remove("hidden");
+      const queue = [queued("paused"), queued("foreign", other)];
+      popup.mock.onSendMessage(message => {
+        if (message.type !== "get_offline_queue") throw new Error("unexpected queue action: " + message.type);
+        return { ok: true, queue, account: active, pause: { account: active, reason: "gateway_denied" } };
+      });
+      win.PPOffline.init();
+      const list = doc.getElementById("offline-queue-list");
+      for (const locale of ["de", "en", "fr", "ja", "pl", "ru", "zh_CN", "zh_HK", "zh_TW"]) {
+        Object.assign(messages, await (await fetch("../_locales/" + locale + "/messages.json")).json());
+        doc.documentElement.lang = locale.replace("_", "-");
+        await win.PPOffline.refresh();
+        if (list.classList.contains("hidden")) {
+          doc.getElementById("offline-queue-toggle").click();
+          await until(() => list.childElementCount === queue.length, "expanded popup");
+        }
+        const buttons = list.querySelectorAll(".offline-queue-settings");
+        assert(buttons.length === 2 && list.scrollWidth <= list.clientWidth + 1, locale + ": overflowing queue or missing connection action");
+        for (const button of buttons) {
+          button.focus();
+          const rect = button.getBoundingClientRect();
+          const listRect = list.getBoundingClientRect();
+          assert(button.textContent === messages.offlineQueueConnectionSettings.message && doc.activeElement === button, locale + ": button label/focus");
+          assert(rect.width >= 24 && rect.height >= 24 && rect.left >= 0 && rect.right <= win.innerWidth + 1, locale + ": button outside popup");
+          assert(rect.top >= listRect.top - 1 && rect.bottom <= listRect.bottom + 1, locale + ": focused button clipped by queue");
+          assert(button.scrollWidth <= button.clientWidth + 1 && button.scrollHeight <= button.clientHeight + 1, locale + ": clipped label");
+        }
+      }
+    } finally { popup.dispose({ removeIframe: true }); }
+  });
 
   // ---- retry copy (was: retryFailureMessage cut out of the source in popup-save-tests.html) ----
   await test("offline retry copy follows the queued item's service", () => {
@@ -130,6 +378,7 @@ async function showRows(queue) {
 
   // ---- Retry on a row (was: onRetry cut out of the source in popup-save-tests.html) ----
   await test("the offline row's Retry on a record that is already gone refreshes and shows no error", async () => {
+    worker.account = "alice";
     const warn = console.warn; const warns = [];
     console.warn = (...a) => warns.push(a);
     try {
@@ -138,7 +387,7 @@ async function showRows(queue) {
         ["network", () => { worker.retryReply = { ok: false, result: { reason: "network" } }; }, true],
         ["no answer", () => { mock.failNext("runtime.sendMessage", "Could not establish connection. Receiving end does not exist."); }, true],
       ]) {
-        const [row] = await showRows([{ queueId: "q1", url: "https://a.example/", title: "A", account: "" }]);
+        const [row] = await showRows([{ queueId: "q1", url: "https://a.example/", title: "A", account: "alice" }]);
         const btn = row.querySelector(".offline-queue-retry");
         window.__statuses.length = 0;
         const refreshesBefore = sent("get_offline_queue").length;

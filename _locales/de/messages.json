@@ -720,9 +720,17 @@
       }
     }
   },
+  "offlineQueueConnectionSettings": {
+    "message": "Verbindungseinstellungen",
+    "description": "Opens the bookmark service connection settings from an offline queue row."
+  },
+  "offlineQueueResaveHint": {
+    "message": "Öffne die Seite, korrigiere das Lesezeichen und speichere es erneut. Entferne danach diesen Eintrag aus der Warteschlange.",
+    "description": "Recovery for a queued bookmark whose stored fields cannot be sent."
+  },
   "offlineQueueAttentionHint": {
     "message": "Der Eintrag wird nicht mehr automatisch erneut gesendet. Behebe das Problem und sende ihn dann erneut oder entferne ihn.",
-    "description": "Popup offline queue row of a bookmark that needs attention, shown on its own line under the failure message: automatic retry stopped, and how to fix it: save the page again from the popup, then remove this queued item. The row also has Retry and Remove buttons."
+    "description": "Shown below a queue error that can be fixed while keeping the original bookmark. The row offers Retry and Remove."
   },
   "pinboardErrRejected": {
     "message": "Pinboard hat die Anfrage abgelehnt (HTTP $STATUS$). Prüfe das Lesezeichen.",
@@ -760,7 +768,7 @@
     "message": "Aus Warteschlange entfernen"
   },
   "offlineRemoveConfirm": {
-    "message": "Dieses Lesezeichen aus der Warteschlange entfernen? Es wird dann nicht gespeichert."
+    "message": "Diesen Eintrag aus der Warteschlange entfernen?"
   },
   "offlineQueueEmpty": {
     "message": "Warteschlange ist leer"

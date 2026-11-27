@@ -720,9 +720,17 @@
       }
     }
   },
+  "offlineQueueConnectionSettings": {
+    "message": "接続設定",
+    "description": "Opens the bookmark service connection settings from an offline queue row."
+  },
+  "offlineQueueResaveHint": {
+    "message": "元のページでブックマークの内容を修正して保存し直してから、この項目をキューから削除してください。",
+    "description": "Recovery for a queued bookmark whose stored fields cannot be sent."
+  },
   "offlineQueueAttentionHint": {
     "message": "自動では再送されません。原因を直してから、再試行するか削除してください。",
-    "description": "Popup offline queue row of a bookmark that needs attention, shown on its own line under the failure message: automatic retry stopped, and how to fix it: save the page again from the popup, then remove this queued item. The row also has Retry and Remove buttons."
+    "description": "Shown below a queue error that can be fixed while keeping the original bookmark. The row offers Retry and Remove."
   },
   "pinboardErrRejected": {
     "message": "Pinboard がリクエストを拒否しました（HTTP $STATUS$）。ブックマークの内容を確認してください。",
@@ -760,7 +768,7 @@
     "message": "キューから削除"
   },
   "offlineRemoveConfirm": {
-    "message": "このブックマークをキューから削除しますか？削除すると保存されません。"
+    "message": "この項目をキューから削除しますか？"
   },
   "offlineQueueEmpty": {
     "message": "キューは空です"

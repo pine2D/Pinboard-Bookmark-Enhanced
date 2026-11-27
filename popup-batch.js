@@ -419,7 +419,7 @@ function renderBatchProgress(p, currentAccount) {
       ? t(p.longTagSkip === true ? "batchTagTooLongSkip" : "batchTagTooLong", String(p.tagTooLong), ...pbpBookmarkFailureArgs({ reason: "tag_too_long", tag: p.longTag }))
       : "";
     if (p.error === "not_logged_in") showStatus("status-msg", t("batchNotLoggedIn"), "error", { remedy: true });
-    else if (p.error === "account_changed") showStatus("status-msg", t("batchAccountChanged"), "error");
+    else if (p.error === "account_changed") showStatus("status-msg", t("batchAccountChanged"), "error", { remedy: true });
     // The SW's interrupted-batch sweep writes this terminal record; without its
     // own branch the raw token would leak into the UI via batchFailed. Same
     // wording as the notification the sweep fires.
@@ -432,11 +432,11 @@ function renderBatchProgress(p, currentAccount) {
     // Only those stop codes: a Pinboard run's thrown message is not a
     // self-hosted cause and keeps batchFailed.
     else if (p.error === "auth" || PBP_BOOKMARK_STOP_CODES.includes(p.error)) showStatus("status-msg", t(PBP_BOOKMARK_FAILURE_KEYS[p.error]), "error", { remedy: true });
-    else if (p.error) showStatus("status-msg", t("batchFailed", p.error), "error");
+    else if (p.error) showStatus("status-msg", t("batchFailed", p.error), "error", { remedy: true });
     else {
       const hasFailure = (p.failed || 0) > 0 || (p.tooLong || 0) > 0 || (p.tagTooLong || 0) > 0 || (p.partial || 0) > 0;
       const kind = hasFailure ? "error" : (p.saved || 0) > 0 ? "success" : "info";
-      showStatus("status-msg", t("batchDone", String(p.saved || 0), String(p.failed || 0)) + skipMsg + tooLongMsg + partialMsg + queuedDoneMsg + aiWarnMsg + tagTooLongMsg, kind, p.tagTooLong > 0 ? { remedy: true } : undefined);
+      showStatus("status-msg", t("batchDone", String(p.saved || 0), String(p.failed || 0)) + skipMsg + tooLongMsg + partialMsg + queuedDoneMsg + aiWarnMsg + tagTooLongMsg, kind, hasFailure ? { remedy: true } : undefined);
     }
     setBtnIcon(batchBtn, "pin", t("batchSavedCount", String(p.saved || 0)));
     // Timer handles live on the element (not module lets: the test pages

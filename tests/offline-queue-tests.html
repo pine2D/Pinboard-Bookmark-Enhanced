@@ -113,7 +113,7 @@ async function renderQueueBar(response, translate) {
     id: row.dataset.queueId, meta: row.querySelector(".offline-queue-meta").textContent, html: row.outerHTML,
     reason: row.querySelector(".error-text > :first-child")?.textContent || "",
     hint: row.querySelector(".error-text > :nth-child(2)")?.textContent || "",
-    buttons: [...row.querySelectorAll(".actions button")].map((button) => button.getAttribute("aria-label")) }));
+    buttons: [...row.querySelectorAll(".actions button")].map((button) => button.getAttribute("aria-label") || button.textContent.trim()) }));
   return { text, rows };
 }
 
@@ -464,7 +464,7 @@ await suite("offline queue", async () => {
     const meta = Object.fromEntries(rows.map((row) => [row.id, row.meta]));
     assert(meta.kk1.startsWith("Karakeep · kk.example:8443 · page.example"), "other self-hosted row: " + meta.kk1);
     assert(meta.pin1.startsWith("@alice · page.example"), "Pinboard row: " + meta.pin1);
-    assert(meta.ld1.startsWith("page.example") && meta.ld2.startsWith("page.example"), "current-connection rows carry a source label: " + meta.ld1);
+    assert(meta.ld1.startsWith("linkding · ld.example · page.example") && meta.ld2.startsWith("linkding · ld.example · page.example"), "current-connection rows must identify their service and host: " + meta.ld1);
     for (const row of rows) {
       for (const secret of ["conn-ld-77", "user-kk-99", "linkding:", "karakeep:", "/base/"]) {
         assert(!row.html.includes(secret), row.id + " shows " + secret);
@@ -477,8 +477,7 @@ await suite("offline queue", async () => {
     const unknown = await renderQueueBar(null);
     assert(unknown.text === "", "an empty fallback queue showed text");
   });
-  // A record replay stopped on is counted on its own and says why, with the
-  // row's Retry and Remove still there (user decision 2026-11-02).
+  // Show the cause and the actions that can actually resolve it.
   await test("the queue bar counts records that need attention and each such row names its cause", async () => {
     const LD = "linkding:https://ld.example/:conn-ld-77";
     const KK = "karakeep:https://kk.example/:user-kk-99";
@@ -502,8 +501,20 @@ await suite("offline queue", async () => {
     assert(by.broken.reason === "offlineQueueRecordInvalid", "invalid row: " + by.broken.reason);
     assert(by.other.reason === "bookmarkErrRemote:400", "another connection's row: " + by.other.reason);
     assert(by.pin.reason === "pinboardErrRejected:400", "Pinboard row: " + by.pin.reason);
-    for (const row of rows) assert(row.buttons.join() === "offlineRetry,offlineRemove", row.id + " buttons: " + row.buttons.join());
-    for (const row of rows) assert(row.hint === (row.id === "plain" ? "" : "offlineQueueAttentionHint"), row.id + " hint: " + row.hint);
+    const expected = {
+      plain: ["offlineRetry,offlineRemove", ""],
+      remote: ["offlineRetry,offlineRemove", "offlineQueueAttentionHint"],
+      tag: ["offlineRemove", "offlineQueueResaveHint"],
+      title: ["offlineRemove", "offlineQueueResaveHint"],
+      broken: ["offlineRemove", "offlineQueueResaveHint"],
+      other: ["offlineQueueConnectionSettings,offlineRemove", "offlineRetryWrongAccount"],
+      pin: ["offlineQueueConnectionSettings,offlineRemove", "offlineRetryWrongAccount"],
+    };
+    for (const row of rows) {
+      const [buttons, hint] = expected[row.id];
+      assert(row.buttons.join() === buttons, row.id + " buttons: " + row.buttons.join());
+      assert(row.hint === hint, row.id + " hint: " + row.hint);
+    }
   });
   await test("a single record that needs attention uses the singular bar copy, several the plural", async () => {
     const LD = "linkding:https://ld.example/:conn-ld-77";
@@ -544,7 +555,8 @@ await suite("offline queue", async () => {
       const tr = await localeTranslator(locale);
       const { rows } = await renderQueueBar({ ok: true, pause: null, account: LD, queue }, tr);
       for (const row of rows) {
-        assert(row.hint === tr("offlineQueueAttentionHint"), locale + " " + row.id + " hint: " + row.hint);
+        const hintKey = ["ld-title", "pin-long"].includes(row.id) ? "offlineQueueResaveHint" : "offlineRetryWrongAccount";
+        assert(row.hint === tr(hintKey), locale + " " + row.id + " hint: " + row.hint);
         assert(row.reason && !row.reason.includes(row.hint), locale + " " + row.id + " cause: " + row.reason);
         assert(!/[?$]/.test(row.reason), locale + " " + row.id + " shows a guess or a placeholder: " + row.reason);
         if (/^pin-\d/.test(row.id)) assert(/[.。]$/.test(row.reason), locale + " " + row.id + " is not a full sentence: " + row.reason);

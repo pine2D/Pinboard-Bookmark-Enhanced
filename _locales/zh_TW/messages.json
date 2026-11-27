@@ -720,9 +720,17 @@
       }
     }
   },
+  "offlineQueueConnectionSettings": {
+    "message": "連線設定",
+    "description": "Opens the bookmark service connection settings from an offline queue row."
+  },
+  "offlineQueueResaveHint": {
+    "message": "開啟原本的網頁，修正書籤後重新儲存，再從佇列移除這筆記錄。",
+    "description": "Recovery for a queued bookmark whose stored fields cannot be sent."
+  },
   "offlineQueueAttentionHint": {
     "message": "不會再自動重試。請先解決問題，再手動重試或移除這一項。",
-    "description": "Popup offline queue row of a bookmark that needs attention, shown on its own line under the failure message: automatic retry stopped, and how to fix it: save the page again from the popup, then remove this queued item. The row also has Retry and Remove buttons."
+    "description": "Shown below a queue error that can be fixed while keeping the original bookmark. The row offers Retry and Remove."
   },
   "pinboardErrRejected": {
     "message": "Pinboard 拒絕了這次請求（HTTP $STATUS$），請檢查書籤內容。",
@@ -760,7 +768,7 @@
     "message": "從佇列移除"
   },
   "offlineRemoveConfirm": {
-    "message": "要從佇列移除這筆書籤嗎？它將不會被儲存。"
+    "message": "要從佇列移除這筆記錄嗎？"
   },
   "offlineQueueEmpty": {
     "message": "佇列是空的"

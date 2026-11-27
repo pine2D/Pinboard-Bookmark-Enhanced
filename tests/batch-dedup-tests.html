@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="54"><title>Batch Progress Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="55"><title>Batch Progress Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 900px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -890,14 +890,60 @@ async function createUiHarness(storedProgress, now, opts = {}) {
     assert(!skip.statuses[0].message.includes("batchTagTooLong:"), "skip mode still carries the rerun-only sentence: " + skip.statuses[0].message);
   });
 
-  await test("batch outcomes with a remedy stay on screen; plain failures keep the 4 s card", async () => {
+  await test("incomplete batches and existing remedies stay on screen", async () => {
     const run = async (progress) => { const h = await createUiHarness(null, 5000); h.renderBatchProgress({ running: false, done: true, total: 3, saved: 0, queued: 0, failed: 0, skipped: 0, tooLong: 0, ...progress }); return h.statuses[0]; };
     equal((await run({ tagTooLong: 2, longTag: "x" })).remedy, true, "merge-mode long tag must stay on screen (no 4 s hide)");
     equal((await run({ tagTooLong: 1, longTag: "x", longTagSkip: true })).remedy, true, "skip-mode long tag must stay on screen (no 4 s hide)");
     equal((await run({ error: "not_logged_in" })).remedy, true, "not-logged-in must stay on screen (no 4 s hide)");
     equal((await run({ error: "interrupted" })).remedy, true, "interrupted must stay on screen (no 4 s hide)");
-    equal((await run({ failed: 1 })).remedy, false, "a plain item failure must keep the 4 s hide");
-    equal((await run({ error: "something broke" })).remedy, false, "a raw batch error must keep the 4 s hide");
+    for (const counts of [{ failed: 1 }, { tooLong: 1 }, { partial: 1 }]) {
+      equal((await run(counts)).remedy, true, "the completion disappeared on a timer: " + JSON.stringify(counts));
+    }
+    for (const [counts, kind] of [[{ saved: 3 }, "success"], [{ queued: 3 }, "info"], [{ error: "cancelled" }, "info"]]) {
+      const status = await run(counts);
+      equal(status.kind, kind);
+      equal(status.remedy, false);
+    }
+    for (const error of ["account_changed", "synthetic storage error"]) {
+      equal((await run({ error })).remedy, true, "terminal error disappeared on a timer: " + error);
+    }
+  });
+
+  await test("the actual partial and failed completion cards survive 4.5 seconds and can be dismissed", async () => {
+    const messages = await (await fetch("../_locales/en/messages.json")).json();
+    const outcomes = [
+      [{ partial: 1, partialList: true, saved: 1 }, ["bookmarkErrReadLaterList"]],
+      [{ failed: 1, tooLong: 1 }, ["batchTooLong", "1"]],
+      [{ error: "account_changed" }, ["batchAccountChanged"]],
+      [{ error: "synthetic storage error" }, ["batchFailed", "synthetic storage error"]],
+    ];
+    const popups = await Promise.all(outcomes.map(() => pbpSwRealm.bootPopup({ withStyles: true, mock: { messages } })));
+    const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+    try {
+      const cards = popups.map(({ win, doc }, i) => {
+        doc.getElementById("main-section").classList.remove("hidden");
+        const [outcome, expectedText] = outcomes[i];
+        const result = { account: "alice", total: 2, i: 2, done: true, ...outcome };
+        win.renderBatchProgress(result, "");
+        win.renderBatchProgress(result, "bob");
+        const selector = '.feedback-card[data-variant="error"][role="alert"]:not(.hidden)';
+        assert(!doc.querySelector(selector), "rendered another owner's result");
+        win.renderBatchProgress(result, "alice");
+        const card = doc.querySelector(selector);
+        const detail = win.t(...expectedText);
+        assert(card && card.textContent.includes(detail), "missing failure detail");
+        return card;
+      });
+      await delay(4600);
+      for (const card of cards) {
+        assert(card.isConnected && card.getClientRects().length && !card.classList.contains("dismissing"), "completion expired before dismissal");
+        card.querySelector(".fc-dismiss").click();
+      }
+      await delay(180);
+      assert(cards.every(card => !card.isConnected), "dismissed completion still visible");
+    } finally {
+      for (const popup of popups) popup.dispose({ removeIframe: true });
+    }
   });
 
   await test("completion copy is localized and names an account switch (B33/B51)", async () => {

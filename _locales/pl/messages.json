@@ -720,9 +720,17 @@
       }
     }
   },
+  "offlineQueueConnectionSettings": {
+    "message": "Ustawienia połączenia",
+    "description": "Opens the bookmark service connection settings from an offline queue row."
+  },
+  "offlineQueueResaveHint": {
+    "message": "Otwórz stronę, popraw dane zakładki i zapisz ją ponownie. Następnie usuń ten wpis z kolejki.",
+    "description": "Recovery for a queued bookmark whose stored fields cannot be sent."
+  },
   "offlineQueueAttentionHint": {
     "message": "Wpis nie będzie ponawiany automatycznie. Usuń przyczynę problemu, a potem ponów próbę lub usuń wpis.",
-    "description": "Popup offline queue row of a bookmark that needs attention, shown on its own line under the failure message: automatic retry stopped, and how to fix it: save the page again from the popup, then remove this queued item. The row also has Retry and Remove buttons."
+    "description": "Shown below a queue error that can be fixed while keeping the original bookmark. The row offers Retry and Remove."
   },
   "pinboardErrRejected": {
     "message": "Pinboard odrzucił żądanie (HTTP $STATUS$). Sprawdź zakładkę.",
@@ -760,7 +768,7 @@
     "message": "Usuń z kolejki"
   },
   "offlineRemoveConfirm": {
-    "message": "Usunąć tę zakładkę z kolejki? Nie zostanie zapisana."
+    "message": "Usunąć ten wpis z kolejki?"
   },
   "offlineQueueEmpty": {
     "message": "Kolejka jest pusta"
