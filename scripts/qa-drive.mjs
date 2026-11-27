@@ -1678,26 +1678,43 @@ async function drivePreview(context, worker, extId, rep) {
     });
 
     await step("highlight", async () => {
-      const found = await page.evaluate(selectInRendered, "好的阅读器让长文变得可以呼吸");
-      if (!found) throw new Error("selection target not found");
-      // The highlights section is on the rail from the first frame; the first
-      // highlight replaces its hint row, so Contents must not move.
-      const railProbe = () => page.evaluate(() => {
-        const sec = document.getElementById("hl-rail-section");
+      const excerpt = "好的阅读器让长文变得可以呼吸";
+      // A blank count is the pending state. Start with the actual empty hint,
+      // after the initial bookmark lookup above the highlights has settled.
+      await page.waitForFunction(() => {
+        const section = document.querySelector("#hl-rail-section:not(.rail-collapsed)");
+        return section?.querySelector(".rail-sec-count")?.textContent === "(0)"
+          && section.querySelector(".hl-start-hint")?.getClientRects().length
+          && document.getElementById("toc")?.getClientRects().length
+          && document.querySelector('#reader-bookmark-save[aria-busy="false"]')
+          && !_pbpHlOwnerPending;
+      }, null, { timeout: TIMEOUT_MS });
+      const measure = () => page.evaluate(() => {
+        const section = document.querySelector("#hl-rail-section:not(.rail-collapsed)");
         const toc = document.getElementById("toc");
-        return { count: sec?.querySelector(".rail-sec-count")?.textContent ?? null,
-          open: !!sec && !sec.classList.contains("rail-collapsed"),
-          toc: toc && !toc.hidden ? toc.getBoundingClientRect().top : null };
+        if (!section || !toc?.getClientRects().length) throw new Error("expanded highlights and visible Contents required");
+        return {
+          count: section.querySelector(".rail-sec-count").textContent,
+          quote: section.querySelector(".hl-item-quote")?.textContent,
+          top: toc.getBoundingClientRect().top,
+        };
       });
-      const before = await railProbe();
+      const found = await page.evaluate(selectInRendered, excerpt);
+      if (!found) throw new Error("selection target not found");
+      const before = await measure();
+      if (before.count !== "(0)" || before.quote != null) throw new Error("first highlight requires an empty notebook");
       await page.keyboard.press("1");
+      await page.waitForFunction(expected => {
+        const section = document.getElementById("hl-rail-section");
+        return section?.querySelector(".rail-sec-count")?.textContent === "(1)"
+          && section.querySelector(".hl-item-quote")?.textContent === expected;
+      }, excerpt, { timeout: TIMEOUT_MS });
       await page.waitForTimeout(800);
-      const after = await railProbe();
-      const delta = before.toc != null && after.toc != null ? after.toc - before.toc : null;
-      s.notes.push(`highlight: count ${before.count} -> ${after.count}, section open ${before.open}, TOC top ${before.toc} -> ${after.toc} (delta ${delta == null ? "n/a" : delta.toFixed(2)}px)`);
-      if (before.count === "(0)" && before.open && delta != null && Math.abs(delta) > 1) {
-        throw new Error(`first highlight moved Contents by ${delta.toFixed(2)}px`);
-      }
+      const after = await measure();
+      if (after.count !== "(1)" || after.quote !== excerpt) throw new Error("the selected highlight did not remain in the notebook");
+      const delta = after.top - before.top;
+      s.notes.push(`highlight: count ${before.count} -> ${after.count}, TOC top ${before.top} -> ${after.top} (delta ${delta.toFixed(2)}px)`);
+      if (Math.abs(delta) > 1) throw new Error(`first highlight moved Contents by ${delta.toFixed(2)}px`);
       await rep.shot(page, s, "highlight-yellow");
     });
 
