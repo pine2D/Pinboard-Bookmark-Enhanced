@@ -619,18 +619,20 @@ async function seedAll(context, worker, aiPort) {
 }
 
 // Preview article payload (same shape as popup writes before opening).
-// One-shot: md-preview consumes the key on load, so re-seed before EVERY
-// md-preview navigation (perf-cold-sample re-seeds per open for the same reason).
+// Rendering can replace the handoff with a compact restore record. A live
+// reader may also update its account fields. Use the same slot lock when
+// supplying a fresh article before navigating or reloading a reader.
 async function seedPreviewData(worker, storageKey = PREVIEW_KEY) {
   await worker.evaluate(async ({ storageKey, markdown, title, url }) => {
     const auth = await getCurrentBookmarkAuth();
-    await chrome.storage.local.set({
-      [`md_preview_data_${storageKey}`]: {
+    const key = "md_preview_data_" + storageKey;
+    await pbpWithPreviewSlotLock(key, () => chrome.storage.local.set({
+      [key]: {
         markdown, contentHtml: "", title, url, baseUrl: url,
         tags: ["reading", "qa"], tokens: 0, hasApiKey: true,
         source: "local", math: false, forum: false, account: auth.account || "", ts: Date.now(),
       },
-    });
+    }));
   }, { storageKey, markdown: SYNTHETIC_MARKDOWN, title: ARTICLE_TITLE, url: ARTICLE_URL });
 }
 
@@ -2951,6 +2953,7 @@ async function driveDiscovery(context, worker, extId, rep) {
     await seedPreviewData(worker);
     await reader.reload();
     await reader.waitForSelector('#rendered-view [data-pb]');
+    await reader.locator('#rendered-view [data-pb]').filter({hasText: '好的阅读器让长文变得可以呼吸'}).first().waitFor();
     requireState(await reader.locator('#reader-ai-configure,#ask-open,#btn-translate').count()===0,"reader master-off ignored");
     }
     if (includesStep('popup-setup')) {
