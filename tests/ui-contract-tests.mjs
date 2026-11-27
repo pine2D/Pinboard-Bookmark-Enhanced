@@ -1662,14 +1662,16 @@ check(!read("anki-connect.js").includes("PBP_ANKI_ENDPOINT"),
   // rather than matched through a character window: this one carries enough
   // comment to make any distance bound a tripwire for editing the comment.
   const notesRefresh = fnBodyChecked(libraryNotesJs, "async function _pbpNotesRefreshPreservingState");
+  const captureNotesView = notesRefresh.indexOf("_pbpNotesCaptureView()");
   check(libraryNotesJs.includes("rowEl.dataset.notesKey = hit.key") &&
     ["_pbpNotesMarkCurrentRow()", "_pbpNotesFocus("].every((s) => notesRefresh.includes(s)) &&
     // The list region is the scroll container now (library redesign §2.5
     // #2): its offset is read before the rebuild, written back after it, and
     // the page itself is never scrolled.
-    notesRefresh.indexOf("const listScroll = region ? region.scrollTop : 0;") >= 0 &&
-    notesRefresh.indexOf("await renderNotesPanel()") > notesRefresh.indexOf("const listScroll = region ? region.scrollTop : 0;") &&
-    notesRefresh.indexOf("region.scrollTop = listScroll") > notesRefresh.indexOf("await renderNotesPanel()") &&
+    // Capture the currently displayed view once the storage read has finished.
+    // The notes journey holds that read across a real Escape keypress.
+    libraryNotesJs.includes("const listScroll = region ? region.scrollTop : 0;") &&
+    captureNotesView >= 0 && notesRefresh.indexOf("region.scrollTop = listScroll") > captureNotesView &&
     !/window\.scroll(?:To|Y)/.test(notesRefresh) &&
     /pbp-lib-view[\s\S]{0,120}_pbpNotesRefreshPreservingState\(\)/.test(libraryNotesJs) &&
     // Debounced: a single highlight drag rewrites the whole record per
@@ -10460,7 +10462,8 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
   const fnBody = (name) => noComments(fnBodyChecked(notesJs, "\nfunction " + name + "("));
   const refreshBody = noComments(fnBodyChecked(notesJs, "\nasync function _pbpNotesRefreshPreservingState("));
   check((notesJs.match(/className = "btn btn-sm danger ghost lib-hang-start notes-detail-delete"/g) || []).length === 1 &&
-    /_pbpNotesDetailFocusSnapshot\(\)/.test(refreshBody) &&
+    refreshBody.includes("_pbpNotesCaptureView()") &&
+    notesJs.includes("const detailFocus = focusedRow ? null : _pbpNotesDetailFocusSnapshot();") &&
     /_pbpNotesRestoreDetailFocus\(/.test(refreshBody) &&
     /c !== "is-stacked"/.test(fnBody("_pbpNotesDetailFocusSnapshot")) &&
     /\[data-notes-key=/.test(fnBody("_pbpNotesRestoreDetailFocus")),

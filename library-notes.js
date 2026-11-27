@@ -189,6 +189,7 @@ let _notesRenderedDetailKey = null;
 let _notesSelected = new Set();
 let _notesLastSelectedKey = null;
 let _notesBatchBusy = false;
+let _notesPendingPageDeletes = 0;
 // Scan generation, twin of library-vocab.js's _vocabRenderGen. Every
 // renderNotesPanel takes a new one and an account switch bumps it too, so a
 // scan still in flight when the account changes lands stale and is dropped:
@@ -228,6 +229,7 @@ if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged)
     if (area !== "local" && area !== "sync") return;
     if (changes.personalLibraryAccount || changes.optSyncEnabled || changes.syncApiKeys) {
       _notesAuthRevision++;
+      _notesReaderRequest = null;
       _notesEditSessions.clear();
       _pbpNotesCloseColorMenu(false);
       _notesOwnerCache = null;
@@ -349,9 +351,9 @@ function _pbpNotesHitKey(key, it, idx) {
 // The whole scan, flattened to one entry per highlight, newest first. Sorting
 // by the highlight's own ts (not the page's last-active) is what makes the
 // list read as "what did I mark recently" across pages.
-function _pbpNotesHits() {
+function _pbpNotesHits(rows = _notesAllRows) {
   const hits = [];
-  for (const { row, rec } of _notesAllRows) {
+  for (const { row, rec } of rows) {
     const items = Array.isArray(rec.items) ? rec.items : [];
     items.forEach((it, idx) => {
       if (!it || typeof it !== "object") return;
@@ -764,6 +766,74 @@ function _pbpNotesSelectRow(key) {
   if (rowEl) _pbpNotesSetRowTabStop(rowEl.querySelector(".notes-hit-btn"));
   _pbpNotesRenderDetail(hit, true);
 }
+
+// Reuse only a plain Notes page that is free to navigate. Recheck after the
+// storage read: the user can start editing or switch views while it is pending.
+function _pbpNotesCanAcceptReader(request) {
+  const focus = document.activeElement;
+  return !!request?.url && request.owner !== null && request.owner === _notesOwnerCache &&
+    !location.search && location.hash === "#notes" && !$id("view-notes").hidden &&
+    _notesScanDone && !_notesLoadFailed && $id("notes-list").getAttribute("aria-busy") !== "true" &&
+    !_notesEditSessions.size && !_notesSelected.size && !_notesBatchBusy && !_notesPendingPageDeletes &&
+    !_notesActiveColors.size && !_pbpNotesFilterQuery() && !document.querySelector(":popover-open, .confirm-popover, #notes-status.bad") &&
+    !window.getSelection()?.toString() &&
+    (focus === document.body || focus?.matches('.notes-hit[aria-current="true"] .notes-hit-btn, .notes-detail-back'));
+}
+
+function _pbpNotesReaderHit(hits, request) {
+  const article = hits.filter(h => h.row.key === request.recordKey && pbpHighlightArticleMatches(h.rec, request.url));
+  if (request.legacySnapshot === undefined) {
+    return article.find(h => h.item.id != null && String(h.item.id) === request.itemId) || article[0];
+  }
+  // An insertion may have moved a legacy excerpt. Its old row index only
+  // breaks ties between identical snapshots within the same visible article.
+  const legacy = article.filter(h => h.item.id == null && JSON.stringify(h.item) === request.legacySnapshot);
+  return legacy.find(h => h.key === request.recordKey + "#" + request.itemId) || legacy[0] || article[0];
+}
+
+async function _pbpNotesShowReaderNote(request, rows, gen, expires = Infinity) {
+  if (!rows || gen !== _notesRenderGen || Date.now() >= expires || !_pbpNotesCanAcceptReader(request)) return false;
+  try {
+    if (!await _pbpNotesWriteOwnerMatches(request.owner, _notesAuthRevision)) return false;
+  } catch (e) { console.warn("[library-notes] reader owner unavailable:", e?.name); return false; }
+  if (Date.now() >= expires || gen !== _notesRenderGen || !_pbpNotesCanAcceptReader(request)) return false;
+  const all = _pbpNotesHits(rows);
+  const hits = _pbpNotesVisibleHits(all);
+  const hit = _pbpNotesReaderHit(hits, request);
+  if (!hit || Date.now() >= expires || (_pbpNotesSelectedKey && _pbpNotesSelectedKey !== hit.key)) return false;
+  const limit = Math.max(_notesRenderLimit, hits.indexOf(hit) + 1);
+  if (rows !== _notesAllRows || limit !== _notesRenderLimit) {
+    _notesAllRows = rows;
+    _notesRenderLimit = limit;
+    _pbpNotesRenderList(hits, all);
+  }
+  _pbpNotesSelectRow(hit.key);
+  if (!_pbpNotesNarrowMode()) {
+    const button = _pbpNotesRowEl(hit.key)?.querySelector(".notes-hit-btn");
+    if (_pbpNotesFocus(button)) pbpScrollIntoView(button, { block: "nearest" });
+  }
+  return true;
+}
+
+// Called through chrome.extension.getViews on a previously loaded tab.
+async function pbpAcceptReaderNote(request, expires) {
+  if (_notesReaderRequest || !_pbpNotesCanAcceptReader(request)) return false;
+  const gen = _notesRenderGen;
+  return _pbpNotesShowReaderNote(request, await _pbpNotesScan(), gen, expires);
+}
+pbpAcceptReaderNote.supportsDeadline = true;
+
+// Only the newly created Notes document consumes this exact ticket. Both the
+// ordinary Notes mount and the channel can finish first on a cold tab.
+function _pbpNotesTakeReaderRequest() {
+  const token = /^\?readerNote=([\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12})$/.exec(location.search)?.[1];
+  if (!token || location.protocol !== "chrome-extension:" || location.hash !== "#notes" ||
+      location.origin + location.pathname !== globalThis.chrome?.runtime?.getURL?.("library.html")) return null;
+  history.replaceState(history.state, "", location.pathname + "#notes");
+  return chrome.tabs?.getCurrent?.().then(tab => tab?.id == null ? null : pbpReceiveReaderNote(token, tab.id))
+    .catch(e => { console.warn("[library-notes] reader request unavailable:", e?.name); return null; });
+}
+let _notesReaderRequest = _pbpNotesTakeReaderRequest();
 
 // Narrow (single-pane) mode. Mirrors library.css's 860px threshold -- the CSS
 // is the source of truth; this is the same number, not a second layout rule.
@@ -2014,6 +2084,7 @@ function _pbpNotesDelete(row, anchor) {
       // take up to its wait bound, and a second click must not start a
       // second delete meanwhile. A rebuilt list drops the button anyway.
       if (anchor) { anchor.disabled = true; anchor.setAttribute("aria-busy", "true"); }
+      _notesPendingPageDeletes++;
       const settleAnchor = () => {
         if (!anchor) return;
         const refocus = document.activeElement === document.body || document.activeElement === anchor;
@@ -2078,6 +2149,8 @@ function _pbpNotesDelete(row, anchor) {
         // again is the retry.
         _pbpNotesSetStatus(_pbpNotesDeleteFailedText());
         return;
+      } finally {
+        _notesPendingPageDeletes--;
       }
       if (anchor) { anchor.removeAttribute("aria-busy"); anchor.disabled = false; }
       _notesAllRows = _notesAllRows.filter((e) => e.row.key !== row.key);
@@ -2290,7 +2363,7 @@ function _pbpNotesFocusAfterDelete(position) {
 // Resolves true when this call's scan is still the latest one, false when a
 // newer scan or an account switch superseded it while it was reading (its
 // result is then dropped -- see _notesRenderGen).
-async function renderNotesPanel() {
+async function renderNotesPanel(beforeRender) {
   const list = $id("notes-list");
   if (!list) return false;
   const gen = ++_notesRenderGen;
@@ -2312,6 +2385,9 @@ async function renderNotesPanel() {
     if (gen === _notesRenderGen) list.setAttribute("aria-busy", "false");
   }
   if (gen !== _notesRenderGen) return false;
+  // Read selection and focus while the previous DOM is still in place. A
+  // person can cancel an editor or select another row while storage is read.
+  beforeRender?.();
   if (!rows) {
     // The read failed (null, not an empty array). Rendering the empty result
     // here would write "select text on a preview page to highlight it" over a
@@ -2517,7 +2593,7 @@ if (typeof $id === "function") {
 // highlight (and the scroll position that put it on screen) would otherwise
 // be lost on a plain alt-tab back to this page. No `enterNarrow` on the
 // re-render: a refresh must never swap a narrow reader's pane.
-async function _pbpNotesRefreshPreservingState() {
+function _pbpNotesCaptureView() {
   const selected = _pbpNotesSelectedKey;
   const selectedEditor = _notesEditSessions.get(selected);
   // The list region is this view's scroll container (library redesign §2.5
@@ -2539,11 +2615,14 @@ async function _pbpNotesRefreshPreservingState() {
   const focusedKey = focusedRow ? focusedRow.dataset.notesKey : null;
   const detailFocus = focusedRow ? null : _pbpNotesDetailFocusSnapshot();
   const focusedEditor = _notesEditSessions.get(detailFocus?.key);
-  // Superseded (an account switch, or a newer refresh, landed while this
-  // scan was reading): `selected` and the focus snapshot belong to a picture
-  // that is gone, and restoring them would reopen the previous account's
-  // detail over the new account's list. The scan that won owns the screen.
-  if (!(await renderNotesPanel())) return;
+  return { selected, selectedEditor, region, listScroll, focusedKey, detailFocus, focusedEditor };
+}
+
+async function _pbpNotesRefreshPreservingState() {
+  let view;
+  if (!await renderNotesPanel(() => { view = _pbpNotesCaptureView(); })) return;
+  const { selected, selectedEditor, region, listScroll, focusedKey, detailFocus, focusedEditor } = view;
+  if (_notesLoadFailed) _notesReaderRequest = null;
   const selectedKey = selectedEditor ? (_notesEditSessions.get(selectedEditor.hit.key) === selectedEditor ? selectedEditor.hit.key : null) : selected;
   const focusedEditorGone = focusedEditor && _notesEditSessions.get(focusedEditor.hit.key) !== focusedEditor;
   if (focusedEditor && detailFocus && !focusedEditorGone) detailFocus.key = focusedEditor.hit.key;
@@ -2563,6 +2642,15 @@ async function _pbpNotesRefreshPreservingState() {
     _pbpNotesFocus($id("notes-filter"));
   }
   if (region && listScroll) region.scrollTop = listScroll;
+  if (_notesReaderRequest) {
+    const gen = _notesRenderGen;
+    const ticket = await _notesReaderRequest;
+    if (ticket) await _pbpNotesShowReaderNote(ticket.request, _notesAllRows, gen, ticket.expires);
+    if (gen === _notesRenderGen) {
+      _notesReaderRequest = null;
+      ticket?.complete();
+    }
+  }
 }
 
 // Library page mount: render on first show and on every re-show/visibility

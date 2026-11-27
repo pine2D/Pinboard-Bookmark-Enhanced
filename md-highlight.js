@@ -504,6 +504,7 @@ function pbpHlNotebookModel(items, colorFilter) {
   });
   return filtered.map((it) => ({
     id: it.id,
+    item: it,
     color: (it.color >= 1 && it.color <= 5) ? it.color : 1,
     excerpt: _pbpHlExcerpt(it.quote),
     noteExcerpt: it.note ? _pbpHlExcerpt(it.note) : null,
@@ -2807,14 +2808,18 @@ function _pbpHlNotebookRender() {
   // was, and only if it was inside the list: a passive re-render must not
   // take focus from anywhere else.
   const nbList = _pbpHlNbEls.list;
+  const current = nbList.querySelector("li[aria-current]");
   const focused = document.activeElement;
   const focusedLi = (focused && nbList.contains(focused)) ? focused.closest("li") : null;
   const focusSpec = focusedLi ? {
     id: focusedLi.dataset.hlId,
+    legacy: focusedLi.pbpLegacySnapshot,
     cls: focused.classList.contains("hl-item-del") ? "hl-item-del" : "hl-item-main",
     index: Array.prototype.indexOf.call(nbList.children, focusedLi),
   } : null;
-  nbList.replaceChildren(...model.map(_pbpHlBuildItemEl));
+  const rows = model.map(_pbpHlBuildItemEl);
+  nbList.replaceChildren(...rows);
+  if (current) _pbpHlNbFindRow(rows, current.dataset.hlId, current.pbpLegacySnapshot)?.setAttribute("aria-current", "true");
   if (focusSpec) _pbpHlNbFocusRow(focusSpec);
   _pbpHlNbEls.emptyHint.hidden = !(items.length > 0 && model.length === 0);
   // Orphan note (anchoring round): count-gated like Hypothesis's Orphans
@@ -2827,6 +2832,11 @@ function _pbpHlNotebookRender() {
   _pbpHlNbEls.orphanNote.textContent = orphanCount ? t("hlOrphanNote", String(orphanCount)) : "";
 }
 
+function _pbpHlNbFindRow(rows, id, legacy) {
+  return rows.find(r => r.dataset.hlId === id && r.pbpLegacySnapshot === legacy)
+    || (legacy === undefined ? null : rows.find(r => r.pbpLegacySnapshot === legacy));
+}
+
 // Put focus back on a notebook row after the list was rebuilt: the same row
 // (by data-hl-id) and button class, else the row that took its place, else
 // the one above, else the section header. spec = {id, cls, index}.
@@ -2834,7 +2844,7 @@ function _pbpHlNbFocusRow(spec) {
   if (!_pbpHlNbEls) return;
   const rows = Array.from(_pbpHlNbEls.list.children);
   let target = null;
-  const same = rows.find((r) => r.dataset.hlId === spec.id);
+  const same = _pbpHlNbFindRow(rows, spec.id, spec.legacy);
   if (same) {
     target = same.querySelector("." + spec.cls);
     if (!target || target.disabled) target = same.querySelector(".hl-item-del");
@@ -2868,7 +2878,7 @@ function _pbpHlNbConfirmDelete(del, id) {
     if (del.isConnected || pointerOutside) return;
     const a = document.activeElement;
     if (a && a !== document.body) return;
-    _pbpHlNbFocusRow({ id, cls: "hl-item-del", index });
+    _pbpHlNbFocusRow({ id: li.dataset.hlId, legacy: li.pbpLegacySnapshot, cls: "hl-item-del", index });
   };
   // Registered before the confirm's own capture listener so it still sees the
   // press that makes the confirm dismiss itself (and run onDismiss below).
@@ -2999,12 +3009,13 @@ function _pbpHlBuildNotebookDom(rail) {
     openLib.title = t("libraryOpen");
     openLib.setAttribute("aria-label", t("libraryOpen"));
     openLib.addEventListener("click", async () => {
-      // Tab reuse (shared.js): a fresh library tab per click piled up fast.
-      // The helper's return value is the real fallback signal -- window.open
-      // still covers a context with no tabs API.
-      if (typeof pbpOpenExtensionTab === "function"
-          && await pbpOpenExtensionTab("library.html", "notes")) return;
-      try { window.open(chrome.runtime.getURL("library.html#notes")); } catch (_) { /* swallow-ok: popup-blocked window.open fallback after tabs API attempt */ }
+      // Only activating a rail row chooses an excerpt. Otherwise start with
+      // the first row in the rail's document order, including its colour filter.
+      const row = list.querySelector("li[aria-current]") || list.firstElementChild;
+      const url = row ? _pbpHlState?.url : "";
+      const request = { url, recordKey: _pbpHlKey(url), itemId: row?.dataset.hlId,
+        legacySnapshot: row?.pbpLegacySnapshot, owner: _pbpHlOwnerPending ? null : _pbpHlOwner };
+      if (!await pbpOpenExtensionTab("library.html", request)) _pbpHlToast(t("mdPreviewFailed"), openLib);
     });
     toolbar.appendChild(openLib); // Tab order: fold, copy, library.
   }
@@ -3015,7 +3026,7 @@ function _pbpHlBuildNotebookDom(rail) {
 // One <li> per notebook entry (spec 2.1). textContent/title only for all
 // user text -- zero innerHTML for user data, same rule as the edit card.
 function _pbpHlBuildItemEl(m) {
-  const full = _pbpHlState.items.find((it) => it.id === m.id);
+  const full = m.item;
   const orphan = !!(full && _pbpHlState.orphans && _pbpHlState.orphans[full.id]);
   const blockEl = full ? pbpAiBlockEl(_pbpHlEffN(full)) : null; // effN: a relocated item's row must jump to where it painted
   // tr-only escape hatch mirrors md-translate.js's own visibility rule
@@ -3032,7 +3043,10 @@ function _pbpHlBuildItemEl(m) {
         && blockEl.hasAttribute("data-pb-tr-done") && !blockEl.classList.contains("pb-show-orig"));
 
   const li = document.createElement("li");
-  li.dataset.hlId = m.id; // _pbpHlNotebookRender finds the focused row again after a rebuild
+  // Both pages index the owner-visible stored array before sorting or filtering
+  // by colour. A legacy snapshot distinguishes a row if that array changes.
+  li.dataset.hlId = m.id ?? "i" + _pbpHlState.items.indexOf(full);
+  if (m.id == null) li.pbpLegacySnapshot = JSON.stringify(full);
   // Orphan (quote unlocatable in the current content) is visually distinct
   // from dim (temporarily hidden by the translation view): dashed edge +
   // muted, note text still fully readable -- the data outlives the anchor.
@@ -3079,7 +3093,11 @@ function _pbpHlBuildItemEl(m) {
     // so the row disables rather than mislead.
     main.disabled = true;
   } else {
-    main.addEventListener("click", () => _pbpHlNotebookJump(full));
+    main.addEventListener("click", () => {
+      li.parentElement.querySelector("li[aria-current]")?.removeAttribute("aria-current");
+      li.setAttribute("aria-current", "true");
+      _pbpHlNotebookJump(full);
+    });
   }
   li.appendChild(main);
 

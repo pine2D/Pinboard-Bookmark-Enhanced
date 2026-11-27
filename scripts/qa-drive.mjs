@@ -980,11 +980,22 @@ async function driveLibrary(context, extId, rep) {
 async function driveJourney(context, worker, extId, rep) {
   const s = rep.surface("journey");
   const reader = await context.newPage();
-  const library = await context.newPage();
+  const libraries = new Map();
+  const trackLibrary = page => { libraries.set(page, rep.attach(page, s)); return page; };
+  let library = trackLibrary(await context.newPage());
   const detachReader = rep.attach(reader, s);
-  const detachLibrary = rep.attach(library, s);
   const requireState = (ok, message) => { if (!ok) throw new Error(message); };
   const quotes = ["这是 QA 走查用的固定合成文章", "this section exists to create scroll depth"];
+  const savedKeys = new Map();
+  const waitForResult = async (read, message) => {
+    const deadline = Date.now() + TIMEOUT_MS;
+    for (;;) {
+      const result = await read();
+      if (result) return result;
+      if (Date.now() >= deadline) throw new Error(message);
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  };
   const marker = "QA 连续任务";
   try {
     const legacyOwner = await worker.evaluate(async () => {
@@ -1007,11 +1018,9 @@ async function driveJourney(context, worker, extId, rep) {
     // view and clear an earlier selection. Read the source via its actual toggle.
     await reader.waitForSelector("#hl-rail-section", { state: "attached", timeout: TIMEOUT_MS });
     await reader.waitForSelector("#tr-section", { state: "attached", timeout: TIMEOUT_MS });
-    await reader.waitForFunction(async () => {
-      if (!_pbpTrState?.workReady) return false;
-      await _pbpTrState.workReady;
-      return true;
-    }, null, { timeout: TIMEOUT_MS });
+    await reader.waitForFunction(() => !!_pbpTrState?.workReady, null, { timeout: TIMEOUT_MS });
+    await reader.evaluate(() => { _pbpTrState.workReady.then(() => { window.qaReaderWorkReady = true; }); });
+    await reader.waitForFunction(() => window.qaReaderWorkReady === true, null, { timeout: TIMEOUT_MS });
     const original = reader.locator('#tr-view-toggle [data-tr-mode="original"]');
     if (await original.isVisible()) {
       await original.click();
@@ -1023,11 +1032,13 @@ async function driveJourney(context, worker, extId, rep) {
       const note = `${marker} ${i + 1}：通过阅读器保存，再从笔记页找回。`;
       await reader.locator("#pb-hl-card:popover-open .hl-card-note").fill(note, { timeout: TIMEOUT_MS });
       await reader.locator("#pb-hl-card .hl-card-save").click();
-      await reader.waitForFunction(async ({ note, quote }) => {
-        const rows = await chrome.storage.local.get(null);
-        return Object.entries(rows).some(([key, row]) => key.startsWith("pbp_hl_") &&
-          Array.isArray(row?.items) && row.items.some(item => item.note === note && item.quote === quote && item.owner === "acct_qa"));
-      }, { note, quote }, { timeout: TIMEOUT_MS });
+      const saved = await waitForResult(() => reader.evaluate(async ({ note, quote, url }) => {
+        const key = pbpNotesArticleKey(url);
+        const record = (await chrome.storage.local.get(key))[key];
+        const item = record?.items.find(it => it.note === note && it.quote === quote && it.owner === "acct_qa");
+        return record?.url === url && item?.id && key + "#" + item.id;
+      }, { note, quote, url: ARTICLE_URL }), "reader did not persist the saved note");
+      savedKeys.set(quote, saved);
       await reader.keyboard.press("Escape");
     }
     await rep.shot(reader, s, "reader-saved-notes");
@@ -1093,15 +1104,166 @@ async function driveJourney(context, worker, extId, rep) {
     await reader.evaluate(()=>{navigator.clipboard.writeText=qaOriginalClipboard;});
     await reader.waitForFunction(()=>document.querySelector('#hl-rail-copy').title===t('hlCopyMd'));
     requireState(await reader.locator('#hl-rail-section').evaluate(el=>el.classList.contains('rail-collapsed')), 'copy click toggled highlights');
-    await reader.locator('#hl-rail-section .rail-sec-open:not(#hl-rail-copy)').click();
-    await reader.waitForFunction(async()=>!!(await chrome.tabs.query({url:chrome.runtime.getURL('library.html')+'*'})).find(tab=>tab.url.endsWith('#notes')));
-    requireState(await reader.locator('#hl-rail-section').evaluate(el=>el.classList.contains('rail-collapsed')), 'library click toggled highlights');
-    await reader.evaluate(()=>{document.getElementById('preview-title').textContent='QA 走查用固定文章 — Serendipity in Systems';});
-    s.notes.push('PASS: 36 locale/mode/width rail layouts; collapsed copy success/failure and library navigation.');
+    const book = reader.locator('#hl-rail-section .rail-sec-open:not(#hl-rail-copy)');
+    const notesUrl = `chrome-extension://${extId}/library.html#notes`;
+    const openDistinctNotes = async (quote, repeat = false) => {
+      const key = savedKeys.get(quote);
+      requireState(!quote || typeof key === "string" && key.length > 0, "no stored row key for the expected excerpt");
+      await reader.bringToFront();
+      requireState(await reader.evaluate(({ quote, key, url }) => {
+        const list = document.getElementById("hl-list");
+        const row = list.querySelector('[aria-current="true"]') || list.firstElementChild;
+        if (!quote) return !row;
+        return _pbpHlState?.url === url && !_pbpHlOwnerPending && _pbpHlOwner === "acct_qa" &&
+          row?.querySelector(".hl-item-quote")?.textContent === quote && _pbpHlKey(url) + "#" + row.dataset.hlId === key;
+      }, { quote, key, url: ARTICLE_URL }), "the reader rail, current owner and stored excerpt do not agree");
+      const countNotesTabs = () => worker.evaluate(async () =>
+        (await chrome.tabs.query({ url: chrome.runtime.getURL("library.html") + "*" })).length);
+      const before = await countNotesTabs();
+      const [page] = await Promise.all([context.waitForEvent("page", { timeout: TIMEOUT_MS }),
+        repeat ? book.evaluate(button => { button.click(); button.click(); }) : book.click()]);
+      trackLibrary(page);
+      await page.waitForURL(notesUrl, { timeout: TIMEOUT_MS });
+      requireState(await page.evaluate(async id => globalThis.chrome?.runtime?.id === id && !!chrome.storage?.local &&
+        Number.isInteger((await chrome.tabs?.getCurrent?.())?.id), extId), "reader opened a page without extension tab APIs");
+      requireState(await page.evaluate(() => {
+        const opened = new URL(performance.getEntriesByType("navigation")[0].name);
+        return opened.pathname === "/library.html" && (!opened.hash || opened.hash === "#notes") &&
+          (!opened.search || /^\?readerNote=[\da-f-]{36}$/.test(opened.search));
+      }), "reader exposed context in the initial library address");
+      await page.waitForFunction(({ quote, key, url }) => {
+        if (document.querySelector("#lib-tab-notes")?.getAttribute("aria-selected") !== "true" ||
+            document.querySelector("#notes-list")?.getAttribute("aria-busy") !== "false") return false;
+        const current = document.querySelector('#notes-detail .notes-excerpt[aria-current="true"]');
+        const row = document.querySelector('#notes-list .notes-hit[aria-current="true"]');
+        if (!quote) return !row && !current && !document.querySelector("#notes-detail-empty").hidden &&
+          !!document.querySelector("#notes-list .notes-hit-btn");
+        return current?.querySelector(".notes-excerpt-quote")?.textContent === quote &&
+          current.dataset.notesKey === key && row?.dataset.notesKey === key && document.querySelector(".notes-detail-link")?.href === url;
+      }, { quote, key, url: ARTICLE_URL }, { timeout: TIMEOUT_MS });
+      requireState(await countNotesTabs() === before + 1, "one handoff created multiple library tabs");
+      return page;
+    };
 
+    // A library opened from Ask can retain its query after switching views.
+    // Leave an unsaved word form on that page before following the reader.
+    const vocab = library;
+    const vocabUrl = `chrome-extension://${extId}/library.html?askSession=qa-notes-journey#vocab`;
+    await vocab.goto(vocabUrl);
+    await vocab.locator("#vocab-list .notes-card-head").filter({ hasText: "serendipity" }).click();
+    const lemma = vocab.locator(".vocab-lemma-input");
+    await lemma.fill("unsaved word form");
+    const vocabDocument = await vocab.evaluate(() => performance.timeOrigin);
+
+    // A library loaded before the extension update has no receiver. Keep
+    // its actual Notes document open with only that app entry point absent.
+    const older = trackLibrary(await context.newPage());
+    await older.goto(notesUrl);
+    await older.locator("#notes-list .notes-hit-btn").first().waitFor();
+    const olderDocument = await older.evaluate(() => { window.pbpAcceptReaderNote = undefined; return performance.timeOrigin; });
+    const notes = await openDistinctNotes(quotes[0]);
+    requireState(await reader.locator('#hl-rail-section').evaluate(el=>el.classList.contains('rail-collapsed')), 'library click toggled highlights');
+    requireState(vocab.url() === vocabUrl && await vocab.evaluate(() => performance.timeOrigin) === vocabDocument &&
+      await lemma.inputValue() === "unsaved word form", "reader handoff disturbed the vocabulary draft or its query");
+    requireState(await older.evaluate(() => performance.timeOrigin) === olderDocument && await older.locator("#notes-detail-empty").isVisible(),
+      "reader reused or reloaded the library without a receiver");
+
+    // Put the reader in another window and leave Notes inactive behind
+    // Vocabulary. Only reusing the same receiver can reactivate this tab.
+    const notesId = await notes.evaluate(async () => (await chrome.tabs.getCurrent()).id);
+    const notesDocument = await notes.evaluate(() => performance.timeOrigin);
+    const readerId = await reader.evaluate(async () => (await chrome.tabs.getCurrent()).id);
+    const readerWindow = await worker.evaluate(async tabId =>
+      (await chrome.windows.create({ tabId, width: 1280, height: 900 })).id, readerId);
+    await vocab.bringToFront();
+    await reader.bringToFront();
+    await worker.evaluate(id => chrome.windows.update(id, { focused: true }), readerWindow);
+    // Headless Chrome can activate a tab without handing off the desktop window.
+    // The registered, headed journey checks the actual foreground window too.
+    const isForegroundTab = id => worker.evaluate(async ({ id, headless }) => {
+      const tab = await chrome.tabs.get(id);
+      const front = await chrome.windows.getLastFocused();
+      return tab.active && (headless || (front.focused && front.id === tab.windowId));
+    }, { id, headless: CONFIG.headless });
+    if (CONFIG.headless) s.notes.push("The headless run checks tab activation and saved data. The headed journey also checks desktop window focus.");
+    await waitForResult(() => isForegroundTab(readerId), "cross-window handoff did not start in the reader window");
+    requireState(!await worker.evaluate(async id => (await chrome.tabs.get(id)).active, notesId), "cross-window Notes tab was not inactive");
+    await book.click();
+    await waitForResult(() => isForegroundTab(notesId), "cross-window Notes did not become the foreground tab");
+    requireState(await notes.evaluate(() => performance.timeOrigin) === notesDocument && notes.url() === notesUrl,
+      "cross-window reuse navigated the existing Notes document");
+
+    // The tab can be active in a background window even when focusing that
+    // window fails. Leave the reader in front and reject only its focus call.
+    await reader.bringToFront();
+    await worker.evaluate(id => chrome.windows.update(id, { focused: true }), readerWindow);
+    await waitForResult(() => isForegroundTab(readerId), "reader window was not focused before the failed handoff");
+    await notes.locator('#notes-list[aria-busy="false"] .notes-hit[aria-current="true"] .notes-hit-btn').waitFor({ timeout: TIMEOUT_MS });
+    await reader.evaluate(() => {
+      window.qaFocusWindow = chrome.windows.update;
+      chrome.windows.update = async id => { window.qaRefusedWindow = id; throw new Error("QA focus failure"); };
+    });
+    try {
+      const fallback = await openDistinctNotes(quotes[0]);
+      const targetWindow = await notes.evaluate(async () => (await chrome.tabs.getCurrent()).windowId);
+      const tab = await fallback.evaluate(() => chrome.tabs.getCurrent());
+      requireState(await reader.evaluate(() => window.qaRefusedWindow) === targetWindow && tab.windowId === readerWindow,
+        "focus failure did not open Notes in the reader window");
+      await waitForResult(() => isForegroundTab(tab.id), "the fallback Notes tab did not reach the foreground");
+      await fallback.close();
+    } finally {
+      await reader.evaluate(() => { chrome.windows.update = window.qaFocusWindow; delete window.qaFocusWindow; });
+    }
+
+    // The canonical Notes tab is now busy on a different article. Preserve
+    // the editor, its caret, the list filters and an independent batch selection.
+    const otherQuote = "第二条固定高亮";
+    await notes.locator("#notes-filter").fill(otherQuote);
+    await notes.locator('#notes-color-filters [data-color="3"]').click();
+    const otherRow = notes.locator("#notes-list .notes-hit-btn").filter({ hasText: otherQuote });
+    await otherRow.click();
+    await otherRow.click({ modifiers: ["Control"] });
+    await notes.locator('#notes-detail [aria-current="true"] .notes-note-edit').click();
+    const draft = notes.locator("#notes-detail textarea");
+    await draft.fill("unsaved excerpt note");
+    await draft.evaluate(el => el.setSelectionRange(2, 6, "backward"));
+
+    // Reload the old document to install the current receiver. Hold its real
+    // storage scan so the reader must move on, then release the stale result.
+    await older.reload();
+    await older.locator("#notes-list .notes-hit-btn").first().waitFor();
+    await older.evaluate(() => {
+      const scan = _pbpNotesScan, accept = pbpAcceptReaderNote;
+      const gate = new Promise(resolve => { window.qaReleaseScan = resolve; });
+      _pbpNotesScan = async () => {
+        const rows = await scan();
+        window.qaReaderScanWaiting = true;
+        await gate;
+        return rows;
+      };
+      window.pbpAcceptReaderNote = Object.assign((...args) => (window.qaPendingAccept = accept(...args)), accept);
+    });
+    await reader.bringToFront();
+    const rail = reader.locator("#hl-rail-section");
+    await rail.locator(".rail-sec-head").click();
+    await rail.locator(".hl-item-main").filter({ hasText: quotes[1] }).click();
+    library = await openDistinctNotes(quotes[1], true);
+    requireState(await older.evaluate(async () => {
+      window.qaReleaseScan();
+      return window.qaReaderScanWaiting && await window.qaPendingAccept === false && !document.getElementById("notes-detail-empty").hidden;
+    }), "the delayed receiver selected a row after the reader opened another tab");
+    await older.close();
+    requireState(notes.url() === notesUrl && await notes.evaluate(() => performance.timeOrigin) === notesDocument &&
+      await notes.locator("#notes-filter").inputValue() === otherQuote &&
+      await notes.locator('#notes-color-filters [data-color="3"]').getAttribute("aria-pressed") === "true" &&
+      await notes.locator('#notes-list [aria-selected="true"][aria-current="true"]').count() === 1 &&
+      await draft.evaluate(el => el === document.activeElement && el.value === "unsaved excerpt note" &&
+        el.selectionStart === 2 && el.selectionEnd === 6 && el.selectionDirection === "backward"),
+    "reader handoff changed the other article, draft, text selection or filters");
+    await reader.evaluate(()=>{document.getElementById('preview-title').textContent='QA 走查用固定文章 — Serendipity in Systems';});
+    s.notes.push('PASS: 36 rail layouts, collapsed copy, and opening the default or selected excerpt while other library drafts and filters survive.');
 
     await library.bringToFront();
-    await library.goto(`chrome-extension://${extId}/library.html#notes`, { waitUntil: "load", timeout: TIMEOUT_MS });
     await library.waitForSelector("#notes-list .notes-hit-btn", { timeout: TIMEOUT_MS });
     const listText = await library.locator("#notes-list").innerText();
     requireState(!listText.includes("FOREIGN_"), "foreign-owner highlight leaked into current account");
@@ -1191,7 +1353,28 @@ async function driveJourney(context, worker, extId, rep) {
     requireState(queuedNote?.value?.item?.note===editedNote,"library note edit did not persist its sync intent");
     await excerpt.locator('.notes-note-edit').click();
     await excerpt.locator('textarea').fill('QA cancelled draft');
-    await excerpt.locator('textarea').press('Escape');
+    // Hold a real refresh across Escape. The returned list must reflect the
+    // edit button the user just focused even when the scan started earlier.
+    await library.evaluate(() => {
+      const scan = _pbpNotesScan;
+      let release;
+      const gate = new Promise(resolve => { release = resolve; });
+      _pbpNotesScan = async () => {
+        _pbpNotesScan = scan;
+        await gate;
+        return scan();
+      };
+      const refreshed = _pbpNotesRefreshPreservingState();
+      window.qaFinishNoteRefresh = async () => { release(); await refreshed; };
+    });
+    try {
+      await excerpt.locator('textarea').press('Escape');
+    } finally {
+      await library.evaluate(async () => {
+        await window.qaFinishNoteRefresh();
+        delete window.qaFinishNoteRefresh;
+      });
+    }
     requireState(await excerpt.locator('.notes-excerpt-note-text').innerText()===editedNote,"cancel changed saved note");
     requireState(await excerpt.locator('.notes-note-edit').evaluate(el=>document.activeElement===el),"cancel lost edit focus");
     await rep.shot(library,s,"note-edit-saved");
@@ -1267,6 +1450,44 @@ async function driveJourney(context, worker, extId, rep) {
     await worker.evaluate(async token => chrome.storage.local.set({ personalLibraryAccount: token.split(":")[0] }), FAKE_TOKEN);
     await library.locator("#notes-list .notes-hit-btn").filter({ hasText: marker }).first().waitFor({ timeout: TIMEOUT_MS });
     requireState(!(await library.locator("#notes-list").innerText()).includes("FOREIGN_"), "foreign notes survived switching back");
+    // Reopen the same article as a pre-ID record. Its stored order is the
+    // reverse of the rail, and both rows are ownerless and have no id.
+    const legacyNote = "QA legacy rail selection";
+    const legacyFixture = await worker.evaluate(async ({ url, quote, note }) => {
+      const key = pbpNotesArticleKey(url);
+      const record = (await chrome.storage.local.get(key))[key];
+      const items = [...record.items].reverse().map(item => {
+        const legacy = { ...item };
+        delete legacy.id;
+        delete legacy.owner;
+        if (legacy.quote === quote) legacy.note = note;
+        return legacy;
+      });
+      const index = items.findIndex(item => item.note === note);
+      if (index < 0) throw new Error("legacy fixture has no selected excerpt");
+      await chrome.storage.local.set({ [key]: { v: 1, url, title: record.title, items } });
+      return { key, rowKey: key + "#i" + index, original: record };
+    }, { url: ARTICLE_URL, quote: quotes[1], note: legacyNote });
+    try {
+      savedKeys.set(quotes[1], legacyFixture.rowKey);
+      await library.locator("#notes-filter").fill(marker);
+      await reader.bringToFront();
+      await rail.locator(".hl-item").filter({ hasText: legacyNote }).locator(".hl-item-main").click();
+      const legacyPage = await openDistinctNotes(quotes[1]);
+      requireState((await legacyPage.locator('#notes-detail .notes-excerpt[aria-current="true"]').innerText()).includes(legacyNote),
+        "the library opened the wrong pre-ID note");
+    } finally {
+      await worker.evaluate(({ key, original }) => chrome.storage.local.set({ [key]: original }), legacyFixture);
+    }
+    // Both colours are present after the recolour and account round trip.
+    // An empty rail has no excerpt to hand off, even if the library has notes.
+    await reader.bringToFront();
+    const enabledColors = rail.locator('.hl-filter-dot:visible[aria-pressed="true"]');
+    await enabledColors.nth(1).waitFor();
+    const colors = await enabledColors.evaluateAll(buttons => buttons.map(b => b.dataset.color));
+    for (const color of colors) await rail.locator(`.hl-filter-dot[data-color="${color}"]`).click();
+    requireState(await rail.locator(".hl-item").count() === 0, "rail still shows a highlight");
+    await openDistinctNotes(null);
     s.notes.push("PASS：阅读器保存两条笔记 → 搜索找回 → 同页连续阅读/跳转 → 原文；窄屏返回恢复焦点；切换账号隔离生词与笔记，保留 legacy ownerless 可见性。");
   } catch (e) {
     s.failures.push(`journey: ${e.message}`);
@@ -1277,9 +1498,12 @@ async function driveJourney(context, worker, extId, rep) {
     await worker.evaluate(async token => chrome.storage.local.set({ personalLibraryAccount: token.split(":")[0] }), FAKE_TOKEN);
     // The tour ends on the reader's dark override, which outranks optTheme.
     await reader.evaluate(() => pbpReaderSchemeSet("auto")).catch(() => {});
-    detachReader(); detachLibrary();
+    detachReader();
     await reader.close().catch(() => {});
-    await library.close().catch(() => {});
+    for (const [page, detach] of libraries) {
+      detach();
+      await page.close().catch(() => {});
+    }
   }
 }
 

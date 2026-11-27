@@ -224,7 +224,7 @@ stage "[layouts] nine locales, narrow settings, Ask width and popup semantics"
 gate journeys node scripts/qa-drive.mjs --headless --surfaces layouts --check --label layouts-contract
 
 stage "[journey] note editing, failure retry and clearing combined filters"
-gate journeys node scripts/qa-drive.mjs --headless --surfaces journey --check --label notes-edit-clear-contract
+gate journeys node scripts/qa-drive.mjs --surfaces journey --check --label notes-edit-clear-contract
 
 stage "[discovery] source controls, AI setup and preset CSS"
 gate journeys node scripts/qa-drive.mjs --headless --surfaces discovery --check --label discovery-contract

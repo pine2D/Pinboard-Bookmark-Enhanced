@@ -50,7 +50,7 @@ export const QA_SCENARIOS = [
   row('popup.login', 'layouts', 'popup-login', ['popup'], ['login'], ['accessibility']),
   row('popup.drafts', 'drafts', 'drafts', ['popup'], ['drafts', 'bookmark'], ['interaction'], {}, { headed: true }),
   row('site.theme', 'pinboard', 'theme', ['site'], ['theme'], ['visual']),
-  row('journey.notes-account', 'journey', 'journey', ['reader', 'library'], ['notes', 'highlight', 'account', 'source'], ['interaction', 'journey']),
+  row('journey.notes-account', 'journey', 'journey', ['reader', 'library'], ['notes', 'highlight', 'account', 'source'], ['interaction', 'journey'], {}, { headed: true }),
   row('discovery.appearance', 'discovery', 'appearance', ['options'], ['theme', 'settings'], ['interaction']),
   row('discovery.reader-setup', 'discovery', 'reader-setup', ['reader', 'options'], ['ai', 'settings', 'account'], ['interaction', 'journey'], {}, { needsNetwork: true }),
   row('discovery.popup-setup', 'discovery', 'popup-setup', ['popup', 'options'], ['ai', 'settings'], ['interaction', 'journey']),

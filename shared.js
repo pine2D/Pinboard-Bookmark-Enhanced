@@ -578,33 +578,131 @@ async function pbpPauseSourceVideo(tabId, sourceUrl) {
   }
 }
 
-// Opens one of the extension's own pages, reusing the tab already showing it
-// instead of stacking a duplicate on every click, and only then moving its
-// hash. Generalised from the options-only version below, which every other
-// entry point (popup's library link, the reader's vocabulary and notebook
-// openers) used to skip -- so those piled up a fresh library.html per click.
-// Returns false when no tab could be opened, so callers can fall back.
+const PBP_READER_NOTE_TTL_MS = 15000;
+const _pbpOpeningReaderNotes = new Map();
+function _pbpReaderNoteChannel(token) {
+  if (globalThis.location?.protocol !== "chrome-extension:" || location.host !== globalThis.chrome?.runtime?.id) {
+    throw new Error("Reader notes require an extension page");
+  }
+  return new globalThis.BroadcastChannel("pbp-reader-note:" + token);
+}
+
+function pbpReceiveReaderNote(token, tabId) {
+  const channel = _pbpReaderNoteChannel(token);
+  return new Promise(resolve => {
+    const close = () => { clearTimeout(timer); channel.onmessage = null; channel.close(); resolve(null); };
+    const timer = setTimeout(close, PBP_READER_NOTE_TTL_MS);
+    channel.onmessage = ({ data }) => {
+      if (data?.tabId !== tabId) return;
+      resolve({ ...data, complete() {
+        if (!channel.onmessage) return;
+        channel.postMessage({ ack: tabId });
+        close();
+      } });
+    };
+    channel.postMessage({ ready: tabId });
+  });
+}
+
+// A fresh extension tab announces its own tab ID. A duplicate URL cannot
+// claim the request, and a closed reader leaves an ordinary Notes page.
+async function _pbpCreateReaderNoteTab(base, request) {
+  const token = crypto.randomUUID();
+  const channel = _pbpReaderNoteChannel(token);
+  const expires = Date.now() + PBP_READER_NOTE_TTL_MS;
+  let finish;
+  const mounted = new Promise(resolve => { finish = resolve; });
+  const close = () => { request = null; clearTimeout(timer); channel.close(); finish(); };
+  const timer = setTimeout(close, PBP_READER_NOTE_TTL_MS);
+  try {
+    const created = chrome.tabs.create({ url: base + "?readerNote=" + token + "#notes" });
+    // A fast page may announce readiness before create resolves. Its tab ID
+    // is authoritative once available. The await below reports create errors.
+    const target = created.then(tab => tab?.id, () => null);
+    channel.onmessage = async ({ data }) => {
+      const tabId = await target;
+      if (tabId == null) return;
+      if (!request && data?.ack === tabId) { close(); return; }
+      if (!request || data?.ready !== tabId || Date.now() >= expires) return;
+      channel.postMessage({ tabId, request, expires });
+      request = null;
+    };
+    await created;
+    await mounted;
+  } catch (e) {
+    close();
+    throw e;
+  }
+}
+
+// A view's promises can outlive its document when its tab reloads or closes.
+// Keep the timer in the reader, and give the receiver the same commit deadline.
+async function _pbpTryReaderNoteView(view, request, deadline) {
+  if (view?.pbpAcceptReaderNote?.supportsDeadline !== true) return false;
+  const expires = Math.min(deadline, Date.now() + 750);
+  let timer;
+  try {
+    const timeout = new Promise(resolve => { timer = setTimeout(() => resolve(false), expires - Date.now()); });
+    return await Promise.race([timeout, view.pbpAcceptReaderNote(request, expires)]) === true;
+  } finally { clearTimeout(timer); }
+}
+
+// Options can switch sections in place. A library tab may contain drafts or
+// a query-specific view, so only activate an exact destination. The reader
+// can pass its article and highlight identity in place of the "notes" hash.
 async function pbpOpenExtensionTab(page, hash) {
+  if (page !== "library.html" || !hash || typeof hash !== "object") return _pbpOpenExtensionTab(page, hash);
+  const key = JSON.stringify([hash.url, hash.recordKey, hash.owner, hash.itemId, hash.legacySnapshot]);
+  if (_pbpOpeningReaderNotes.has(key)) return _pbpOpeningReaderNotes.get(key);
+  const opening = _pbpOpenExtensionTab(page, "notes", hash);
+  _pbpOpeningReaderNotes.set(key, opening);
+  try { return await opening; } finally { _pbpOpeningReaderNotes.delete(key); }
+}
+
+async function _pbpOpenExtensionTab(page, hash, request) {
   const name = /^[a-z0-9-]+\.html$/.test(String(page || "")) ? String(page) : "options.html";
+  const library = name === "library.html";
   const frag = /^[a-z0-9-]+$/.test(String(hash || "")) ? "#" + String(hash) : "";
   const base = (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.getURL)
     ? chrome.runtime.getURL(name)
     : name;
   const url = base + frag;
+  const hasNote = !!request?.url && typeof request.owner === "string";
   try {
-    if (chrome && chrome.tabs && chrome.tabs.query && chrome.tabs.update) {
-      const tabs = await chrome.tabs.query({});
-      const hit = (tabs || []).find((tab) => tab && typeof tab.url === "string" && tab.url.startsWith(base));
-      if (hit && hit.id != null) {
-        await chrome.tabs.update(hit.id, { url, active: true });
-        if (hit.windowId != null && chrome.windows && chrome.windows.update) {
+    if ((!request || hasNote) && chrome && chrome.tabs && chrome.tabs.query && chrome.tabs.update) {
+      const tabs = await chrome.tabs.query(library ? { url: base + "*" } : {});
+      const deadline = Date.now() + 2000;
+      for (const hit of tabs || []) {
+        if (hit?.id == null || typeof hit.url !== "string" ||
+            !(library ? hit.url === url : hit.url.startsWith(base))) continue;
+        if (library && (hit.discarded || hit.pendingUrl || hit.incognito !== !!chrome.extension?.inIncognitoContext)) continue;
+        if (request) {
+          if (Date.now() >= deadline) break;
+          try {
+            const view = chrome.extension?.getViews?.({ type: "tab", tabId: hit.id })[0];
+            if (!await _pbpTryReaderNoteView(view, request, deadline)) continue;
+          } catch (e) { console.warn("[open-tab] notes receiver unavailable:", e?.name); continue; }
+        }
+        const active = await chrome.tabs.update(hit.id, library ? { active: true } : { url, active: true });
+        if (request) {
+          if (!active?.active || active.url !== url || active.pendingUrl) break;
+          await chrome.windows.update(active.windowId, { focused: true });
+          const front = await chrome.windows.getLastFocused();
+          if (!front.focused || front.id !== active.windowId) break;
+        } else if (hit.windowId != null && chrome.windows && chrome.windows.update) {
           try { await chrome.windows.update(hit.windowId, { focused: true }); }
           catch (_) { /* swallow-ok: window focus is best-effort after tab activation */ }
         }
         return true;
       }
     }
-  } catch (e) { console.warn("[open-tab] reuse failed:", e?.name, e?.message); }
+  } catch (e) { console.warn("[open-tab] reuse failed:", e?.name); }
+  if (hasNote) {
+    try {
+      await _pbpCreateReaderNoteTab(base, request);
+      return true;
+    } catch (e) { console.warn("[open-tab] notes handoff unavailable:", e?.name); }
+  }
   try {
     if (chrome && chrome.tabs && chrome.tabs.create) {
       await chrome.tabs.create({ url });

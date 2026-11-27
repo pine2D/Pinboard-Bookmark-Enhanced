@@ -49,7 +49,7 @@ const OLD_FIXED_COMMANDS = [
   'node scripts/qa-drive.mjs --headless --surfaces options-save --check --label options-save-contract',
   'node scripts/qa-drive.mjs --headless --surfaces translate-stop --fault ai-429 --check --label translate-stop-contract',
   'node scripts/qa-drive.mjs --headless --surfaces layouts --check --label layouts-contract',
-  'node scripts/qa-drive.mjs --headless --surfaces journey --check --label notes-edit-clear-contract',
+  'node scripts/qa-drive.mjs --surfaces journey --check --label notes-edit-clear-contract',
   'node scripts/qa-drive.mjs --headless --surfaces discovery --check --label discovery-contract',
   'node scripts/qa-drive.mjs --headless --surfaces reader-bookmark,reader-export --check --label reader-save-export-contract',
   'env ESLINT_USE_FLAT_CONFIG=true npx --prefix .qa-scan eslint . --suppressions-location scripts/eslint-suppressions.json',
