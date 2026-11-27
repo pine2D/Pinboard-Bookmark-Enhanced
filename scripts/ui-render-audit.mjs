@@ -276,6 +276,7 @@ const MEDIA_THEME_SET = new Set(MEDIA_THEMES);
 // obfuscateKey()'s algorithm (shared.js), reproduced inline since Node has no
 // window.btoa: "obf:" + base64(utf8(raw)). ----
 const SEED_TOKEN_ACCOUNT = "qa-render";
+const SEED_TAG_COUNTS = { book: 5, books: 3, misc: 1, wip: 0 };
 const SEED_TOKEN_RAW = `${SEED_TOKEN_ACCOUNT}:audit0000000000000000000000000000`;
 const SEED_TOKEN_OBF = "obf:" + Buffer.from(SEED_TOKEN_RAW, "utf8").toString("base64");
 const SEED_OWNER = "acct_" + encodeURIComponent(SEED_TOKEN_ACCOUNT);
@@ -10957,6 +10958,7 @@ async function main() {
         "--no-first-run",
         "--no-default-browser-check",
         "--disable-default-apps",
+        "--host-resolver-rules=MAP api.pinboard.in ~NOTFOUND",
       ],
     });
   } catch (e) {
@@ -11068,10 +11070,9 @@ async function main() {
     process.exit(2);
   }
 
-  // Tag governance reads a LOCAL cache (options.js's renderTagGov ->
-  // chrome.storage.local.cached_user_tags), never a live tags/get fetch on
-  // render -- so a plural pair here reaches .tag-gov-chip-face with no
-  // network mocking needed. book/books is tag-gov.js's own simplest
+  // Tag governance first reads cached_user_tags. Long render runs can pass
+  // its ten-minute lifetime; the context route below returns these same
+  // counts when the real settings panel refreshes. book/books is its simplest
   // heuristic case (_pluralizeCandidates: base + "s", base.length >= 3).
   // misc/wip (count <= 1) seed #tag-gov-lowcount-list's checkbox chips --
   // pbpTagGovLowCountTags's own threshold -- so its disclosure has something
@@ -11082,9 +11083,9 @@ async function main() {
   // gate, and their normalized forms don't collide with book/books or each
   // other, so they can't accidentally form a second plural/separator/typo
   // group and change what the plain-groups checks below expect.
-  await sw.evaluate((account) => chrome.storage.local.set({
-    cached_user_tags: { account, counts: { book: 5, books: 3, misc: 1, wip: 0 }, timestamp: Date.now() },
-  }), SEED_TOKEN_ACCOUNT);
+  await sw.evaluate(({ account, counts }) => chrome.storage.local.set({
+    cached_user_tags: { account, counts, timestamp: Date.now() },
+  }), { account: SEED_TOKEN_ACCOUNT, counts: SEED_TAG_COUNTS });
 
   // Highlight record for library.html's Notes view, which enumerates every
   // pbp_hl_* key -- so this fixed key is fine for it, and the notes list,
@@ -11223,33 +11224,19 @@ async function main() {
   }));
   const page = await ctx.newPage();
 
-  // popup's suggest-row (D6/D7, taste-uplift batch3 Task 5): fetchPinboardSuggestTags
-  // (popup-tags.js) fetches this endpoint DIRECTLY from the popup page (not
-  // proxied through the SW like the AI calls qa-drive.mjs mocks), and its
-  // chrome.storage.local cache key is keyed on the popup's own "current tab"
-  // URL -- which, navigated directly to popup.html?_ra=<theme> the way this
-  // harness does, changes every theme iteration, so there is no stable
-  // storage key to pre-seed the way cached_user_tags is seeded below. Routing
-  // the request itself sidesteps that entirely and survives every
-  // page.goto() on this page for the rest of the run (both the checklist
-  // loop and --sweep, which also opens popup.html). Same fixture shape as
-  // qa-drive.mjs's PINBOARD_API entry for "/v1/posts/suggest" (qa-drive.mjs:178).
-  //
-  // MUST be ctx.route(), not page.route() -- verified live (scratch diagnostic,
-  // not committed): an extension page's fetch() to a cross-origin host is
-  // NOT caught by page-level interception at all (0 hits, the request fell
-  // through to the real network and got a real 401 from the real Pinboard
-  // API using this fixture's fake token), while context-level interception
-  // catches it every time. Same shape as qa-drive.mjs's own comment on this
-  // exact surface ("the popup's Pinboard requests go through the SW proxy;
-  // in this environment, context.route has been observed to intercept SW
-  // requests too" -- an observed behaviour, not a documented Playwright
-  // guarantee, for extension-page/SW requests alike).
-  await ctx.route(/\/v1\/posts\/suggest/, (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify([{ popular: ["reading", "systems"] }, { recommended: ["qa", "设计", "longform"] }]),
-  }));
+  // Context routes also see extension-page requests during navigation. The
+  // tag-entity sweep temporarily installs a more specific response of its own.
+  // Keep every Pinboard request in this rendering profile on local fixtures.
+  await ctx.route("https://api.pinboard.in/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    if (route.request().method() === "GET") {
+      if (path === "/v1/tags/get") return route.fulfill({ json: SEED_TAG_COUNTS });
+      if (path === "/v1/posts/suggest") {
+        return route.fulfill({ json: [{ popular: ["reading", "systems"] }, { recommended: ["qa", "设计", "longform"] }] });
+      }
+    }
+    return route.abort("blockedbyclient");
+  });
 
   if (SWEEP || WRITE_SPACING) {
     let hits = [];
