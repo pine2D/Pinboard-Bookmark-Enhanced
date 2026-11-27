@@ -967,6 +967,8 @@ const ASR_FIXTURE_BODY = "\n\n" + '{"request_id":"req_asr_20261113_01","text":"S
       assert(askMic.dataset.voiceState === "recording", "expected #ask-mic recording");
       document.getElementById("ask-history").click();
       assert(!askMic.dataset.voiceState, "#ask-history click must cancel active #ask-mic recording");
+      // Recording stops in the click handler; the history router first checks for an existing tab.
+      for (let i = 0; i < 100 && !openedUrls.length; i++) await new Promise((r) => setTimeout(r, 10));
       assert(openedUrls.length === 1 && openedUrls[0].includes("library.html#ask"), "expected library.html#ask tab open");
       if (typeof _pbpAskSetOpen === "function") _pbpAskSetOpen(false);
 

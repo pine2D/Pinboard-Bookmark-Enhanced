@@ -11,21 +11,158 @@ const out=process.env.PBP_ASK_QA_OUT||mkdtempSync(join(reportBase,'ask-history-e
 mkdirSync(out,{recursive:true});
 const {chromium}=createRequire(root+'/.qa-scan/package.json')('playwright');
 const profile=mkdtempSync(join(tmpdir(),'pbp-ask-durable-'));
-const context=await chromium.launchPersistentContext(profile,{headless:true,executablePath:chromium.executablePath(),args:[`--disable-extensions-except=${root}`,`--load-extension=${root}`,'--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
+// The official Xvfb run can verify which native window received focus.
+const headed = process.argv.includes('--headed') || (!!process.env.DISPLAY && !process.argv.includes('--headless'));
+const context=await chromium.launchPersistentContext(profile,{headless:!headed,executablePath:chromium.executablePath(),args:[`--disable-extensions-except=${root}`,`--load-extension=${root}`,'--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
 const checks=[]; const errors=[];
 function check(name,ok,detail){checks.push({name,ok,detail});writeFileSync(out+'/results.json',JSON.stringify({checks,errors},null,2));if(!ok)throw new Error(name+': '+JSON.stringify(detail));}
+
+async function checkLibraryRouting(reader, openReader, sw, base, first) {
+ const askUrl = base + '/library.html#ask';
+ const versionsUrl = base + '/library.html?askSession=' + encodeURIComponent(first.id) + '#ask';
+ const vocabUrl = base + '/library.html#vocab';
+ const tabsAt = url => sw.evaluate(async url => (await chrome.tabs.query({}))
+   .filter(tab => (tab.pendingUrl || tab.url) === url).map(tab => tab.id), url);
+ const newTabFrom = async (url, click) => {
+   const [tab] = await Promise.all([context.waitForEvent('page'), click()]);
+   await tab.waitForURL(url);
+   return tab;
+ };
+ const waitForForeground = async page => {
+   const id = await page.evaluate(async () => (await chrome.tabs.getCurrent()).id);
+   const deadline = Date.now() + 5000;
+   let state;
+   do {
+     state = await sw.evaluate(async tabId => {
+       const [tab, front] = await Promise.all([chrome.tabs.get(tabId), chrome.windows.getLastFocused()]);
+       return { active: tab.active, windowFocused: front.focused && front.id === tab.windowId };
+     }, id);
+     if (state.active && (!headed || state.windowFocused)) return;
+     await new Promise(resolve => setTimeout(resolve, 50));
+   } while (Date.now() < deadline);
+   throw new Error('Expected active history or reader tab ' + id + ' in the foreground: ' + JSON.stringify({ headed, ...state }));
+ };
+ const peer = await context.newPage();
+ await openReader('', peer, 'askpeer');
+ const peerId = await peer.evaluate(async () => (await chrome.tabs.getCurrent()).id);
+ // Dispatch both readers' real listeners in one turn, before either tab query can settle.
+ const history = await newTabFrom(askUrl, () => reader.evaluate(id => {
+   const [otherReader] = chrome.extension.getViews({ type: 'tab', tabId: id });
+   const here = document.getElementById('ask-history');
+   const there = otherReader.document.getElementById('ask-history');
+   here.click(); there.click(); here.click(); there.click();
+ }, peerId));
+ const row = history.locator('.ask-library-hit');
+ await row.waitFor();
+ const historyTab = await history.evaluate(() => chrome.tabs.getCurrent());
+ const historyDocument = await history.evaluate(() => performance.timeOrigin);
+ check('rapid history clicks in two readers open one ordinary list',
+   (await tabsAt(askUrl)).length === 1 && await row.getAttribute('data-session') === first.id && !await row.getAttribute('aria-current'));
+ const search = history.locator('#ask-library-search');
+ const question = first.records[0].q;
+ await search.fill(question);
+
+ await reader.bringToFront();
+ const versions = await newTabFrom(versionsUrl, () => reader.locator('.ask-versions').click());
+ const earlier = versions.locator('#ask-library-detail > details');
+ await earlier.locator('summary').first().click();
+ check('the reader versions button opens its own selected session and earlier answer',
+   await versions.locator('.ask-library-hit[aria-current="true"]').getAttribute('data-session') === first.id &&
+   await earlier.locator('.ask-library-question').innerText() === question);
+ check('opening versions preserves the generic list and its search',
+   history.url() === askUrl && await history.evaluate(() => performance.timeOrigin) === historyDocument &&
+   !await row.getAttribute('aria-current') && await search.inputValue() === question);
+
+ await history.bringToFront();
+ await row.click();
+ await search.focus();
+ await versions.bringToFront(); // Leave the ordinary history inactive in this window.
+ const peerWindow = await sw.evaluate(tabId => chrome.windows.create({ tabId, focused: true }), peerId);
+ await waitForForeground(peer);
+ check('the second reader is in a different window and its history target is inactive',
+   peerWindow.id !== historyTab.windowId && !await sw.evaluate(async id => (await chrome.tabs.get(id)).active, historyTab.id));
+ await peer.locator('#ask-history').click();
+ await waitForForeground(history);
+ check('cross-window history reuses the same document, selection and search',
+   (await tabsAt(askUrl)).length === 1 && await history.evaluate(() => performance.timeOrigin) === historyDocument &&
+   await row.getAttribute('aria-current') === 'true' && await search.inputValue() === question &&
+   await search.evaluate(el => el === document.activeElement));
+ check('reactivating ordinary history leaves the version disclosure open',
+   versions.url() === versionsUrl && await earlier.evaluate(el => el.open));
+ await peer.close();
+ await history.close();
+ await reader.bringToFront();
+ const fromVersions = await newTabFrom(askUrl, () => reader.locator('#ask-history').click());
+ await fromVersions.locator('.ask-library-hit').waitFor();
+ check('a session-specific tab alone cannot take over the ordinary history list',
+   versions.url() === versionsUrl && await earlier.evaluate(el => el.open) &&
+   !await fromVersions.locator('.ask-library-hit').getAttribute('aria-current'));
+ await fromVersions.close();
+
+ // Edit a note saved by the real reader in the session-specific library.
+ const quote = await reader.locator('#rendered-view p[data-pb]').first().evaluate(async paragraph => {
+   const range = document.createRange();
+   range.selectNodeContents(paragraph);
+   if (!await pbpHlAttachNote({ range }, 'Original note')) throw new Error('Could not save the fixture note');
+   return paragraph.textContent;
+ });
+ await versions.bringToFront();
+ await versions.locator('#lib-tab-notes').click();
+ await versions.locator('#notes-filter').fill(quote);
+ await versions.locator('#notes-list .notes-hit-btn').filter({ hasText: quote }).click();
+ await versions.locator('#notes-detail .notes-note-edit').click();
+ const draft = versions.locator('#notes-detail textarea');
+ await draft.fill('An unsaved note');
+ await draft.evaluate(el => el.setSelectionRange(2, 6, 'backward'));
+ const notesDocument = await versions.evaluate(() => performance.timeOrigin);
+ const options = await context.newPage();
+ await options.goto(base + '/options.html#vocab');
+ const vocab = await newTabFrom(vocabUrl, () => options.locator('#vocab-open-library').click());
+ check('settings vocabulary preserves the only library tab and its unsaved Notes edit',
+   versions.url() === versionsUrl.replace('#ask', '#notes') && await versions.evaluate(() => performance.timeOrigin) === notesDocument &&
+   await versions.locator('#notes-filter').inputValue() === quote &&
+   await versions.locator('#notes-detail [aria-current="true"] .notes-excerpt-quote').innerText() === quote &&
+   await draft.evaluate(el => el === document.activeElement && el.value === 'An unsaved note' &&
+     el.selectionStart === 2 && el.selectionEnd === 6 && el.selectionDirection === 'backward'));
+ await versions.close();
+ const vocabDocument = await vocab.evaluate(() => performance.timeOrigin);
+ const vocabSearch = vocab.locator('#vocab-search');
+ await vocabSearch.fill('unfinished search');
+ await options.bringToFront();
+ await options.locator('#vocab-open-library').click();
+ await waitForForeground(vocab);
+ check('settings reuses the exact vocabulary tab and keeps its search',
+   (await tabsAt(vocabUrl)).length === 1 && await vocabSearch.inputValue() === 'unfinished search');
+ await options.close();
+ await reader.bringToFront();
+ const reopened = await newTabFrom(askUrl, () => reader.locator('#ask-history').click());
+ await reopened.locator('.ask-library-hit').waitFor();
+ check('opening Ask with only the vocabulary library open preserves its document and filter',
+   vocab.url() === vocabUrl && await vocab.evaluate(() => performance.timeOrigin) === vocabDocument &&
+   await vocabSearch.inputValue() === 'unfinished search' && (await tabsAt(askUrl)).length === 1);
+ await reopened.close();
+ await vocab.close();
+ await reader.bringToFront();
+}
 try{
  await context.route(/^https?:/,route=>route.abort());
  const sw=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker');const base='chrome-extension://'+new URL(sw.url()).hostname;
  await sw.evaluate(()=>chrome.storage.local.set({pinboardToken:'obf:'+btoa('ask-fixture:only-test'),optSyncEnabled:false,optLang:'zh_TW',previewAiEnabled:true,aiProvider:'openai',openaiApiKey:'fixture',md_preview_data_asktest:{markdown:'# A reading example\n\nThe surface of the table is scratched.\n\nA second paragraph supports discussion.',contentHtml:'',title:'Reading',url:'https://example.com/ask-history',baseUrl:'https://example.com/',account:'ask-fixture',tags:[],tokens:0,hasApiKey:true,source:'local',math:false,forum:false,ts:Date.now()}}));
  const previewFixture=await sw.evaluate(async()=> (await chrome.storage.local.get('md_preview_data_asktest')).md_preview_data_asktest);
  const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));page.on('console',message=>{if(message.type()==='warning'||message.type()==='error')console.log(message.type(),message.text());});await page.setViewportSize({width:1280,height:900});
- async function open(query=''){await sw.evaluate(payload=>chrome.storage.local.set({md_preview_data_asktest:payload}),previewFixture);await page.goto(base+'/md-preview.html?k=asktest'+query);await page.waitForFunction(()=>typeof _pbpAskState!=='undefined'&&!!_pbpAskState);await page.evaluate(()=>{window.fixtureCalls=0;getOrCreateInflight=(_key,fn)=>fn();callAIStream=async(_s,_prompt,opts,stream)=>{await opts.beforeRequest?.();fixtureCalls++;const text='The table has visible scratches [P1].\n\nCITES:\nP1: "The surface of the table is scratched."';stream(text,text);return text;};pbpAskOpenPanel();});await page.waitForFunction(()=>!_pbpAskState.archiveLoading);}
+ async function open(query='', reader=page, key='asktest') {
+   await sw.evaluate(({key, payload}) => chrome.storage.local.set({['md_preview_data_' + key]: payload}), {key, payload: previewFixture});
+   await reader.goto(base + '/md-preview.html?k=' + key + query);
+   await reader.waitForFunction(() => typeof _pbpAskState !== 'undefined' && !!_pbpAskState);
+   await reader.evaluate(()=>{window.fixtureCalls=0;getOrCreateInflight=(_key,fn)=>fn();callAIStream=async(_s,_prompt,opts,stream)=>{await opts.beforeRequest?.();fixtureCalls++;const text='The table has visible scratches [P1].\n\nCITES:\nP1: "The surface of the table is scratched."';stream(text,text);return text;};pbpAskOpenPanel();});
+   await reader.waitForFunction(() => !_pbpAskState.archiveLoading);
+ }
  async function send(q){await page.locator('#ask-input').fill(q);await page.locator('#ask-send').click();await page.waitForFunction(()=>!_pbpAskState.running&&_pbpAskState.records.length>0);await page.waitForTimeout(50);}
  await open();await send('What happened?');
  const first=await page.evaluate(async()=>({id:_pbpAskState.sessionId,records:(await pbpAskArchiveRead({owner:pbpDictOwnerScope('ask-fixture')}))[0].records,calls:fixtureCalls,pending:_pbpAskUnpersisted.length}));
  check('completed answer saved with evidence',first.records.length===1&&first.records[0].evidence.length===1&&first.pending===0,first);
  await page.locator('.ask-regenerate').click();await page.waitForFunction(()=>!_pbpAskState.running);const version=await page.evaluate(async()=>({records:(await pbpAskArchiveRead({owner:pbpDictOwnerScope('ask-fixture')}))[0].records,visible:_pbpAskState.records.length,calls:fixtureCalls}));check('regeneration retains old version',version.records.length===2&&version.records.some(r=>r.replacesId)&&version.visible===1,version);
+ await checkLibraryRouting(page, open, sw, base, first);
  await page.locator('#ask-new').click();await send('What is the subject?');const sessions=await page.evaluate(()=>pbpAskArchiveRead({owner:pbpDictOwnerScope('ask-fixture')}));check('new conversation retains previous',sessions.length===2,sessions.map(s=>s.id));
  await page.evaluate(()=>{window.originalAppend=_pbpAskArchiveDefaultStore().append;_pbpAskArchiveDefaultStore().append=async()=>{throw new Error('fixture write failure');};});await send('Keep my paid answer');const failed=await page.evaluate(()=>({pending:_pbpAskUnpersisted.length,calls:fixtureCalls,status:document.getElementById('ask-storage').textContent}));check('write failure retains completed answer',failed.pending===1,failed);check('unsaved answer cannot regenerate before storage retry',await page.locator('.ask-regenerate').last().isDisabled());await page.evaluate(()=>{_pbpAskArchiveDefaultStore().append=originalAppend;});await page.locator('#ask-storage button').click();await page.waitForFunction(()=>_pbpAskUnpersisted.length===0);check('retry storage makes no AI request',await page.evaluate(()=>fixtureCalls)===failed.calls);
  // G7-02/03: a failed Regenerate, then Retry on its error bar.

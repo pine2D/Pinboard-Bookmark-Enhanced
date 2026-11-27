@@ -562,9 +562,11 @@ function _pbpAskBuildPanel() {
   });
   if (_pbpAskState.attachedImage) _pbpAskSetAttachedImage(_pbpAskState.attachedImage);
   panel.querySelector("#ask-new").addEventListener("click", () => _pbpAskNewConversation());
-  panel.querySelector("#ask-history").addEventListener("click", () => {
+  panel.querySelector("#ask-history").addEventListener("click", async () => {
     if (typeof window.pbpSpeechCancelTarget === "function") window.pbpSpeechCancelTarget("ask");
-    chrome.tabs.create({ url: chrome.runtime.getURL("library.html#ask") });
+    if (!await pbpOpenExtensionTab("library.html", "ask") && typeof _pbpHlToast === "function") {
+      _pbpHlToast(t("mdPreviewFailed"));
+    }
   });
   panel.querySelector("#ask-temporary").addEventListener("change", (event) => {
     const st = _pbpAskState;
@@ -4810,12 +4812,16 @@ function _pbpExplainBuildFoot(pop) {
   openVocab.hidden = true;
   _pbpExplainIconBtn(openVocab, PBP_EXPLAIN_VOCAB_OPEN_SVG, t("dictVocabSection"));
   openVocab.addEventListener("click", async () => {
-    // Same shape as pbpOpenOptionsTab's own fallback: the helper reports
-    // whether it actually opened anything, so window.open covers a context
-    // with no tabs API rather than only a missing shared.js.
-    if (typeof pbpOpenExtensionTab === "function"
-        && await pbpOpenExtensionTab("library.html", "vocab")) return;
-    try { window.open(chrome.runtime.getURL("library.html#vocab")); } catch (_) { /* swallow-ok: popup-blocked window.open fallback after tabs API attempt */ }
+    if (typeof pbpOpenExtensionTab === "function") {
+      if (await pbpOpenExtensionTab("library.html", "vocab")) return;
+      // Chrome may have refused to activate an existing tab. Retrying with
+      // window.open here would bypass the library's duplicate check.
+      if (globalThis.chrome?.tabs?.create) {
+        if (typeof _pbpHlToast === "function") _pbpHlToast(t("mdPreviewFailed"));
+        return;
+      }
+    }
+    try { window.open(chrome.runtime.getURL("library.html#vocab")); } catch (_) { /* swallow-ok: popup-blocked window.open fallback without tab routing */ }
   });
   const ask = document.createElement("button");
   ask.type = "button";
