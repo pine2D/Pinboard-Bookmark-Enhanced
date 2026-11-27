@@ -114,16 +114,37 @@ async function checkLibraryRouting(reader, openReader, sw, base, first) {
  const draft = versions.locator('#notes-detail textarea');
  await draft.fill('An unsaved note');
  await draft.evaluate(el => el.setSelectionRange(2, 6, 'backward'));
- const notesDocument = await versions.evaluate(() => performance.timeOrigin);
+ const noteState = () => versions.evaluate(() => {
+   const input = document.querySelector('#notes-detail textarea');
+   return {
+     url: location.href,
+     document: performance.timeOrigin,
+     filter: document.querySelector('#notes-filter')?.value,
+     excerpt: document.querySelector('#notes-detail [aria-current="true"] .notes-excerpt-quote')?.innerText,
+     text: input?.value,
+     focused: !!input && document.activeElement === input,
+     selection: input && [input.selectionStart, input.selectionEnd, input.selectionDirection],
+   };
+ });
+ const before = await noteState();
+ const expectedUrl = versionsUrl.replace('#ask', '#notes');
+ const preservesDraft = state => state.url === expectedUrl && state.document === before.document
+   && state.filter === quote && state.excerpt === quote && state.text === 'An unsaved note'
+   && state.focused && state.selection?.[0] === 2 && state.selection[1] === 6 && state.selection[2] === 'backward';
+ check('the Notes editor has the intended draft and selection before leaving', preservesDraft(before), before);
  const options = await context.newPage();
  await options.goto(base + '/options.html#vocab');
  const vocab = await newTabFrom(vocabUrl, () => options.locator('#vocab-open-library').click());
+ await waitForForeground(vocab);
+ const background = await noteState();
  check('settings vocabulary preserves the only library tab and its unsaved Notes edit',
-   versions.url() === versionsUrl.replace('#ask', '#notes') && await versions.evaluate(() => performance.timeOrigin) === notesDocument &&
-   await versions.locator('#notes-filter').inputValue() === quote &&
-   await versions.locator('#notes-detail [aria-current="true"] .notes-excerpt-quote').innerText() === quote &&
-   await draft.evaluate(el => el === document.activeElement && el.value === 'An unsaved note' &&
-     el.selectionStart === 2 && el.selectionEnd === 6 && el.selectionDirection === 'backward'));
+   preservesDraft(background), { before, background });
+ await versions.bringToFront();
+ await waitForForeground(versions);
+ await versions.locator('#notes-list[aria-busy="false"]').waitFor();
+ const returned = await noteState();
+ check('returning to Notes preserves the draft, focus and selected text',
+   preservesDraft(returned), { before, background, returned });
  await versions.close();
  const vocabDocument = await vocab.evaluate(() => performance.timeOrigin);
  const vocabSearch = vocab.locator('#vocab-search');
