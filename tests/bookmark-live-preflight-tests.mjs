@@ -1659,11 +1659,12 @@ try {
       const drive = async variant => {
         const CHECK = 'bookmarks/check-url?url=x';
         const world = { checkOn: true, pending: 0, icons: {}, reqs: [], faults: [], urls: [] };
+        const requestTime = () => variant.sharedStamp ? 1000 : Date.now();
         const saved = () => world.urls[0];
         const check = (url, delay = 20) => {
           world.pending++;
           setTimeout(() => {
-            world.reqs.push({ path: CHECK, at: Date.now() });
+            world.reqs.push({ path: CHECK, at: requestTime() });
             const fault = world.faults.find(f => f.on);
             if (fault) {
               fault.hits++;
@@ -1684,7 +1685,7 @@ try {
           phase: async () => {}, seed: async () => {}, note: () => {}, check: () => {},
           expect: (ok, code) => { if (!ok) fail(code); },
           expectEq: (a, b, code) => { if (a !== b) fail(code); },
-          now: () => Date.now(),
+          now: requestTime,
           sleep: ms => new Promise(r => setTimeout(r, Math.min(ms, 30))),
           until: async (read, label, timeout = 2000) => { const end = Date.now() + Math.min(timeout, 2000); while (Date.now() < end) { if (await read()) return; await new Promise(r => setTimeout(r, 10)); } fail('timeout_' + label); },
           settings: async values => { if ('optCheckBookmarkStatus' in values) world.checkOn = values.optCheckBookmarkStatus; },
@@ -1711,11 +1712,14 @@ try {
           part: async (name, fn) => { try { await fn(); parts[name] = 'passed'; } catch (e) { parts[name] = e.code || e.message; } },
         };
         await statusModule.steps(t);
+        assert(!world.faults.some(f => f.on), 'a failed part left its simulated error active in the next part');
         return parts;
       };
       assert.deepEqual(await drive({ popupAsks: 1 }), { switch_cost: 'passed', failure_icon: 'passed', failure_popup: 'passed' }, 'a product that asks once passes');
       assert.deepEqual(await drive({ popupAsks: 2 }), { switch_cost: 'passed', failure_icon: 'passed', failure_popup: 'status_failure_popup_lookups' }, 'a second popup lookup fails');
       assert.deepEqual(await drive({ popupAsks: 1, noRecheck: true }), { switch_cost: 'passed', failure_icon: 'timeout_status_failure_checked', failure_popup: 'passed' }, 'a switch back that never checks is not a kept icon');
+      assert.deepEqual(await drive({ popupAsks: 1, noRecheck: true, sharedStamp: true }), { switch_cost: 'passed', failure_icon: 'timeout_status_failure_checked', failure_popup: 'passed' }, 'earlier requests sharing the start timestamp do not belong to the popup');
+      assert.equal((await drive({ popupAsks: 2, sharedStamp: true })).failure_popup, 'status_failure_popup_lookups', 'two real popup checks still fail with tied timestamps');
       assert.deepEqual(await drive({ popupAsks: 1, flips: true }), { switch_cost: 'passed', failure_icon: 'status_failure_icon_flipped', failure_popup: 'passed' }, 'an icon flipped after the failed check is caught');
       // The popup's count is still measured while the icon flips.
       assert.deepEqual(await drive({ popupAsks: 2, flips: true }), { switch_cost: 'passed', failure_icon: 'status_failure_icon_flipped', failure_popup: 'status_failure_popup_lookups' });

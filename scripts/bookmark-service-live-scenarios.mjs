@@ -3411,24 +3411,26 @@ export const H3C_MODULES = [
         await pages[saved].bringToFront();
         await t.activateTab(saved);
         await t.until(async () => (await tabIcon(saved)) === 'saved', 'status_failure_baseline', 8000);
+        await checksSettled();
         await expireStatusCache(t);
         const fault = t.inject({ method: 'GET', path: CHECK_PATH[t.service], status: 503, contentType: 'application/json', body: { detail: 'unavailable' } });
-        await pages[fresh].bringToFront();
-        await t.activateTab(fresh);
-        await t.until(async () => fault.hits() > 0, 'status_failure_fresh_checked', 8000);
-        await checksSettled();
-        await pages[saved].bringToFront();
-        // The switch back must itself ask (and fail): the fresh page's hit
-        // above says nothing about it, and with no check at all the icon
-        // would keep "saved" without a failure ever being met.
-        const hitsBefore = fault.hits();
-        const since = t.now();
-        await t.activateTab(saved);
-        await t.until(async () => fault.hits() > hitsBefore, 'status_failure_checked', 8000);
-        const icon = await settledIcon(saved);
-        t.note('failureIcon', { icon, checks: t.requests({ path: CHECK_PATH[t.service], since }).length });
-        fault.clear();
-        t.expectEq(icon, 'saved', 'status_failure_icon_flipped');
+        try {
+          await pages[fresh].bringToFront();
+          await t.activateTab(fresh);
+          await t.until(async () => fault.hits() > 0, 'status_failure_fresh_checked', 8000);
+          await checksSettled();
+          await pages[saved].bringToFront();
+          // Only a failure from the switch back tests whether its icon is kept.
+          const hitsBefore = fault.hits();
+          const before = t.requests({ path: CHECK_PATH[t.service] }).length;
+          await t.activateTab(saved);
+          await t.until(async () => fault.hits() > hitsBefore, 'status_failure_checked', 8000);
+          const icon = await settledIcon(saved);
+          t.note('failureIcon', { icon, checks: t.requests({ path: CHECK_PATH[t.service] }).length - before });
+          t.expectEq(icon, 'saved', 'status_failure_icon_flipped');
+        } finally {
+          fault.clear();
+        }
       });
 
       await t.part('failure_popup', async () => {
@@ -3445,17 +3447,23 @@ export const H3C_MODULES = [
         await checksSettled();
         await expireStatusCache(t);
         const fault = t.inject({ method: 'GET', path: CHECK_PATH[t.service], status: 503, contentType: 'application/json', body: { detail: 'unavailable' } });
-        const popupSince = t.now();
-        const form = await t.openPopup(saved, { settle: false });
-        await t.until(async () => form.popup.evaluate(() => typeof bookmarkLookup !== 'undefined' && !['idle', 'pending'].includes(bookmarkLookup.status)), 'status_failure_popup', 30000);
-        await checksSettled();
-        const lookup = await form.popup.evaluate(() => bookmarkLookup.status);
-        const checks = t.requests({ path: CHECK_PATH[t.service], since: popupSince }).length;
-        const ms = t.now() - popupSince;
-        t.note('failurePopup', { lookup, checks, ms, at: t.requests({ path: CHECK_PATH[t.service], since: popupSince }).map(r => r.at - popupSince) });
-        fault.clear();
-        await form.close();
-        t.expectEq(checks, 1, 'status_failure_popup_lookups');
+        let form;
+        try {
+          // The request list is ordered. A previous toolbar check may have the
+          // same wall-clock timestamp as the start of this popup operation.
+          const before = t.requests({ path: CHECK_PATH[t.service] }).length;
+          const popupSince = t.now();
+          form = await t.openPopup(saved, { settle: false });
+          await t.until(async () => form.popup.evaluate(() => typeof bookmarkLookup !== 'undefined' && !['idle', 'pending'].includes(bookmarkLookup.status)), 'status_failure_popup', 30000);
+          await checksSettled();
+          const lookup = await form.popup.evaluate(() => bookmarkLookup.status);
+          const checks = t.requests({ path: CHECK_PATH[t.service] }).slice(before);
+          t.note('failurePopup', { lookup, checks: checks.length, ms: t.now() - popupSince, at: checks.map(r => r.at - popupSince) });
+          t.expectEq(checks.length, 1, 'status_failure_popup_lookups');
+        } finally {
+          fault.clear();
+          if (form) await form.close();
+        }
       });
       for (const p of Object.values(pages)) await p.close().catch(() => {});
       t.check(`${t.service}: a failed status check keeps the saved icon and the popup asks once`);
