@@ -112,8 +112,13 @@ async function checkLibraryRouting(reader, openReader, sw, base, first) {
  await versions.locator('#notes-list .notes-hit-btn').filter({ hasText: quote }).click();
  await versions.locator('#notes-detail .notes-note-edit').click();
  const draft = versions.locator('#notes-detail textarea');
- await draft.fill('An unsaved note');
- await draft.evaluate(el => el.setSelectionRange(2, 6, 'backward'));
+ const draftText = 'An unsaved note';
+ await draft.fill(draftText);
+ // A live highlights refresh may replace the textarea. Select from the
+ // keyboard so the action reaches the editor the user is actually typing in.
+ for (let i = 0; i < draftText.length; i++) await versions.keyboard.press('ArrowLeft');
+ for (let i = 0; i < 6; i++) await versions.keyboard.press('ArrowRight');
+ for (let i = 0; i < 4; i++) await versions.keyboard.press('Shift+ArrowLeft');
  const noteState = () => versions.evaluate(() => {
    const input = document.querySelector('#notes-detail textarea');
    return {
@@ -129,7 +134,7 @@ async function checkLibraryRouting(reader, openReader, sw, base, first) {
  const before = await noteState();
  const expectedUrl = versionsUrl.replace('#ask', '#notes');
  const preservesDraft = state => state.url === expectedUrl && state.document === before.document
-   && state.filter === quote && state.excerpt === quote && state.text === 'An unsaved note'
+   && state.filter === quote && state.excerpt === quote && state.text === draftText
    && state.focused && state.selection?.[0] === 2 && state.selection[1] === 6 && state.selection[2] === 'backward';
  check('the Notes editor has the intended draft and selection before leaving', preservesDraft(before), before);
  const options = await context.newPage();
