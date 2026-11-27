@@ -33,3 +33,4 @@
 | 2026-11-25 | render-audit 分片 0：md-preview dict-entry-negative 记忆标记 | 同分片前置 library/dict-entry-paid-negative 遗留同账号 pbpDictNeg:* 键，使后续 md-preview/dict-entry-negative 探针在 pbpDictNegRecord 异步落盘前提前放行重查 | 已根治 f8832b4b | - |
 | 2026-11-27 | tests/popup-draft-tests.html：近期书签草稿的标题 | 四路页面验证时，测试在写消息完成前读到空草稿。给消息加入 75 毫秒延迟能复现，等待在途写入后全页 86/86 通过 | 已根治 5bc93801 | - |
 | 2026-11-27 | tests/bookmark-live-preflight-tests.mjs：弹窗状态查询次数 | 同一提交在完整验证中通过此项，登记走查误判一次查询。固定相同时间戳时旧计数得到 9 次。按请求顺序计数后一次通过，重复两次仍报错 | 已根治 72583065 | - |
+| 2026-11-27 | tests/popup-offline-tests.html：队列按钮的窄窗高度 | 法语按钮在列表入场动画期间测得 23.999969 像素，布局高度为 24。动画结束后测得 24，强制缩至 23 像素仍被拒绝 | 已根治 e1126687 | - |
