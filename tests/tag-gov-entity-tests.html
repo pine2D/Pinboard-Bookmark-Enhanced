@@ -324,13 +324,21 @@ window.showConfirmPopover = (anchor, opts) => { confirmOpts = opts; return true;
         return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
       },
     });
+    async function waitForPanelAccount(account) {
+      const deadline = performance.now() + 5000;
+      while (optRealm.get("_tagGovVisibleAccount") !== account) {
+        if (performance.now() >= deadline) throw new Error("tags panel did not switch to " + account);
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+    }
     try {
       optRealm.doc.getElementById("tab-tags")?.click();
-      await new Promise((r) => setTimeout(r, 30));
+      await waitForPanelAccount("alice");
       await optRealm.win.scanTagGovEntities();
       assert(optRealm.doc.getElementById("tag-gov-entity-list").textContent.includes("c&quot;d"), "booted options precondition");
       await optRealm.mock.chrome.storage.local.set({ pinboardToken: obfuscateKey("bob:TOK2") });
-      await new Promise((r) => setTimeout(r, 30));
+      // The listener clears the previous account's scan when it adopts the new owner.
+      await waitForPanelAccount("bob");
       assert(optRealm.doc.getElementById("tag-gov-entity-list").childNodes.length === 0
         && optRealm.doc.getElementById("tag-gov-entity-count").textContent === ""
         && optRealm.doc.getElementById("tag-gov-entity-status").textContent === ""
