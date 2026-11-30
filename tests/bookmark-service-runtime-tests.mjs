@@ -1367,7 +1367,13 @@ try{
         await options.locator('#connect-'+service).click();
         const status=options.locator('#connect-'+service+'-status');
         await status.filter({hasText:en[key].message}).waitFor({timeout:10000}).catch(async error=>{console.error({service,kind,status:await status.textContent()});throw error;});
-        assert.equal((await status.textContent()).trim(),en[key].message,service+' '+kind);
+        const lnaState=kind==='drop'
+          ? await options.evaluate(()=>navigator.permissions?.query({name:'local-network-access'}).then(p=>p.state,()=>null)??null)
+          : null;
+        const expected=kind==='drop'&&lnaState!=='granted'
+          ? en[key].message+' '+en[lnaState==='denied'?'loopbackLnaDenied':'loopbackLnaCheck'].message
+          : en[key].message;
+        assert.equal((await status.textContent()).trim(),expected,service+' '+kind);
         assert(await options.locator('#connect-'+service+'-status.bad').count(),service+' '+kind+' status is not an error');
         assert.notEqual((await status.textContent()).trim(),en.bookmarkConnectFailed.message);
         shown.add((await status.textContent()).trim());
