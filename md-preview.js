@@ -4632,8 +4632,18 @@ const _pbpReaderBoot = (async function () {
       // Codex-C3: pbpEpubLang canonicalizes to BCP-47 (or "und") -- the translate
       // target can be a free-text label ("Classical Chinese") that isn't a legal tag.
       meta.lang = pbpEpubLang(job.lang || "und");
+      // Translations and saved Ask answers can add code absent from the live article.
+      const codeBlockHint = /```|~~~|<pre\b|^[ >]*(?: {4}|\t)/im;
+      const hasCode = (!job.askOnly && renderedView.querySelector("pre > code")) || codeBlockHint.test(md)
+        || opts.ask?.rounds.some(round => codeBlockHint.test(round.a));
+      let hljsCss = "";
+      if (hasCode) {
+        await ensureHljs();
+        hljsCss = await loadHljsCss();
+      }
+      if (info.math) await ensureKatex();
       if (typeof pbpMermaidWarmExport === "function") await pbpMermaidWarmExport(renderedView);
-      const epub = pbpBuildEpub({ md, meta, images: emb.fetched, ask: opts.ask });
+      const epub = pbpBuildEpub({ md, meta, images: emb.fetched, ask: opts.ask, math: !!info.math, hljsCss });
       await requireExportOwner(job);
       downloadFile(safeTitle + (job.askOnly ? "-qa" : "") + ".epub", epub, "application/epub+zip");
     } catch (e) {

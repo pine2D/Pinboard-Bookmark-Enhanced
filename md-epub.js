@@ -109,17 +109,29 @@ function pbpEpubContentOpf(meta, items) {
 
 function pbpEpubNavXhtml(headings, fallbackTitle) {
   const esc = pbpEpubXmlEscape;
-  const lis = (headings && headings.length ? headings : [{ id: "", text: fallbackTitle || "Content" }])
-    .map(h => `<li><a href="content.xhtml${h.id ? "#" + esc(h.id) : ""}">${esc(h.text)}</a></li>`).join("\n        ");
+  const entries = headings?.length ? headings : [{ text: fallbackTitle || "Content" }];
+  let next = 0;
+  // Each list consumes the descendants of its parent, even when a level was skipped.
+  function listBelow(parentLevel) {
+    const items = [];
+    while (next < entries.length) {
+      const h = entries[next];
+      const level = Math.min(4, Math.max(1, Number(h.level) || 1));
+      if (level <= parentLevel) break;
+      next++;
+      const href = "content.xhtml" + (h.id ? "#" + esc(h.id) : "");
+      const label = String(h.text ?? "").trim() || h.id || fallbackTitle || "Content";
+      items.push(`<li><a href="${href}">${esc(label)}</a>${listBelow(level)}</li>`);
+    }
+    return items.length ? `<ol>${items.join("\n")}</ol>` : "";
+  }
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
   <head><title>${esc(fallbackTitle || "Contents")}</title></head>
   <body>
     <nav epub:type="toc">
-      <ol>
-        ${lis}
-      </ol>
+      ${listBelow(0)}
     </nav>
   </body>
 </html>
@@ -133,6 +145,7 @@ const PBP_EPUB_CSS = `table{border-collapse:collapse;width:100%;margin:1.5em 0}
 th,td{border:1px solid #999;padding:.4em .6em;text-align:left;overflow-wrap:anywhere}
 thead th,tr>th{font-weight:bold;background:#eee}
 pre{overflow-x:auto;white-space:pre-wrap}
+.katex-display{display:block;text-align:center;margin:1em 0}
 img{max-width:100%;height:auto}
 figure{margin:1.5em 0;text-align:center}
 figure.pb-mermaid{background:#fff;padding:8px;border-radius:8px}
@@ -142,43 +155,70 @@ figure.pb-mermaid{background:#fff;padding:8px;border-radius:8px}
 blockquote{border-left:3px solid #999;margin:1em 0;padding:0 1em}`;
 // ── end PURE SECTION ──
 // ── RUNTIME (DOM) ──
-// pbpBuildEpub({ md, meta, images }) -> Blob. Caller contract (md-preview.js):
+// pbpBuildEpub({ md, meta, images, ask, math, hljsCss }) -> Blob. Caller contract (md-preview.js):
 // `md` is the FINAL canonical markdown -- frontmatter/highlightsInline already
 // forced off by the caller's own composeExport call (dc:* metadata covers title/
 // author/date/etc, and the HTML path leaves the inline "==...==" mark off on purpose: highlights go in
 // the aggregation section there, same reasoning as composeStyledHtml).
 // `images`: the fetched Map from resolveEmbed(..., {keepUrls:true}) (absUrl ->
 // {mime, bytes}), or empty/undefined when the export image policy isn't "embed".
-function pbpBuildEpub({ md, meta, images, ask }) {
+function pbpBuildEpub({ md, meta, images, ask, math = false, hljsCss = "" }) {
   // Inert document: a div in the live document would fetch every remote <img>
   // the moment innerHTML is set (same reason as composeStyledHtml).
   const host = typeof _pbpConvertScratchDiv === "function"
     ? _pbpConvertScratchDiv()
     : document.implementation.createHTMLDocument("").createElement("div");
+  if (math && typeof pbpLatexNormalize === "function") md = pbpLatexNormalize(md);
   host.innerHTML = renderMarkdown(md);            // 单点 sanitize：唯一入口
   if (ask && typeof pbpAskExportHtml === "function") host.insertAdjacentHTML("beforeend", pbpAskExportHtml(ask, { occupied: host.innerHTML }));
+  // Read labels before KaTeX adds its TeX annotation to each formula's textContent.
+  const headingSelector = "h1, h2, h3, h4";
+  const idOwners = new Map();
+  for (const el of host.querySelectorAll("[id]")) {
+    // Reserve the first heading's ID and preserve targets outside the nav (e.g. Ask sources).
+    const xmlId = pbpEpubStripXmlInvalid(el.id);
+    if (xmlId !== el.id) el.id = xmlId;
+    if (!idOwners.has(el.id) || !el.matches(headingSelector)) idOwners.set(el.id, el);
+  }
+  const headings = [...host.querySelectorAll(headingSelector)].map((h, i) => {
+    if (!h.id || idOwners.get(h.id) !== h) {
+      let id = "pbp-h-" + i;
+      while (idOwners.has(id)) id += "x";
+      h.id = id;
+      idOwners.set(id, h);
+    }
+    return { id: h.id, text: h.textContent.trim() || h.id, level: Number(h.localName.slice(1)) };
+  });
+  const title = String(meta.title || "Untitled");
+  const first = host.firstElementChild;
+  if (first?.localName !== "h1" || first.textContent.trim() !== title.trim()) {
+    const heading = host.ownerDocument.createElement("h1");
+    heading.textContent = title;
+    host.prepend(heading);
+  }
+  if (typeof hljs !== "undefined" && typeof highlightCodeBlocks === "function") highlightCodeBlocks(host);
+  if (math && typeof renderMathInElement === "function") {
+    try {
+      renderMathInElement(host, {
+        delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }],
+        throwOnError: false,
+        output: "mathml"
+      });
+    } catch (_) { /* swallow-ok: math rendering failure leaves unprocessed TeX readable */ }
+    // The MathML-only renderer supplies display="block" but omits the display wrapper class.
+    for (const el of host.querySelectorAll('.katex > math[display="block"]')) el.parentElement.classList.add("katex-display");
+  }
   // B1: mermaid fences already rendered on the page swap to their cached
   // light-theme data-URI figures (data URLs in img are EPUB-3.3-legal and
   // need no manifest entry). typeof-guarded for the md-convert test harness.
   if (typeof pbpMermaidApplyCached === "function") {
     try { pbpMermaidApplyCached(host); } catch (_) { /* swallow-ok: Mermaid render or retheme failure keeps existing fence or prior SVG */  /* fence stays */ }
   }
-  // nav 数据源 = 渲染后 DOM 的真实 id（含 marked 的 -1/-2 去重），不是 buildToc slug。
-  // 选全部 h2-h4；缺 id / 空 id（纯标点标题 slugify 为空、raw HTML 标题无 id）
-  // 补写确定性 id 并写回 DOM——先写回再序列化，nav 锚点才真实存在。
-  const seenIds = new Set([...host.querySelectorAll("[id]")].map(el => el.id).filter(Boolean));
-  const headings = [...host.querySelectorAll("h2, h3, h4")].map((h, i) => {
-    if (!h.id) {
-      let id = "pbp-h-" + i;
-      while (seenIds.has(id)) id += "x";
-      h.id = id; seenIds.add(id);
-    }
-    return { id: h.id, text: h.textContent.trim() || h.id };
-  });
   const enc = new TextEncoder();
+  const contentItem = { id: "content", href: "content.xhtml", mediaType: "application/xhtml+xml", properties: "" };
   const items = [
     { id: "nav", href: "nav.xhtml", mediaType: "application/xhtml+xml", properties: "nav" },
-    { id: "content", href: "content.xhtml", mediaType: "application/xhtml+xml" },
+    contentItem,
     { id: "css", href: "styles.css", mediaType: "text/css" },
   ];
   const imgEntries = [];
@@ -205,26 +245,24 @@ function pbpBuildEpub({ md, meta, images, ask }) {
       n++;
     }
   }
-  // Codex-C2: any <img src="http(s)://..."> still left in the DOM (default
-  // "keep" policy, permission denied, or a partial embed failure) is a remote
-  // resource EPUB3 requires the content document to declare -- epubcheck fails
-  // without it.
-  if (host.querySelectorAll('img[src^="http"]').length) {
-    const contentItem = items.find(i => i.id === "content");
-    if (contentItem) contentItem.properties = "remote-resources";
-  }
+  // Declare only features still present after rendering and image embedding.
+  const properties = [];
+  if (host.querySelector("math")) properties.push("mathml");
+  if (host.querySelector('img[src^="https://" i], img[src^="http://" i], img[src^="//"]')) properties.push("remote-resources");
+  contentItem.properties = properties.join(" ");
+  const css = hljsCss && host.querySelector(".hljs") ? PBP_EPUB_CSS + "\n" + hljsCss : PBP_EPUB_CSS;
   // host is an HTML-namespace <div> -- XMLSerializer stamps xmlns="…xhtml" on the
   // root element; the strip regex tolerates that (and any other) attribute text.
   const bodyXhtml = pbpEpubStripXmlInvalid(new XMLSerializer().serializeToString(host))
     .replace(/^<div[^>]*>/, "").replace(/<\/div>$/, "");
   const esc = pbpEpubXmlEscape;
-  const contentXhtml = `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml"><head><title>${esc(meta.title || "Untitled")}</title><link rel="stylesheet" type="text/css" href="styles.css"/></head><body>\n<h1>${esc(meta.title || "Untitled")}</h1>\n${bodyXhtml}\n</body></html>\n`;
+  const contentXhtml = `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml"><head><title>${esc(title)}</title><link rel="stylesheet" type="text/css" href="styles.css"/></head><body>\n${bodyXhtml}\n</body></html>\n`;
   const zip = pbpZipStore([
     { name: "mimetype", data: enc.encode("application/epub+zip") },   // 必须第一且 stored
     { name: "META-INF/container.xml", data: enc.encode(pbpEpubContainerXml()) },
     { name: "OEBPS/content.opf", data: enc.encode(pbpEpubContentOpf(meta, items)) },
     { name: "OEBPS/nav.xhtml", data: enc.encode(pbpEpubNavXhtml(headings, meta.title)) },
-    { name: "OEBPS/styles.css", data: enc.encode(PBP_EPUB_CSS) },
+    { name: "OEBPS/styles.css", data: enc.encode(css) },
     { name: "OEBPS/content.xhtml", data: enc.encode(contentXhtml) },
     ...imgEntries,
   ]);

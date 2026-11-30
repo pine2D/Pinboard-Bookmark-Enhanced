@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="948"><title>md-convert Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="971"><title>md-convert Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -3325,6 +3325,25 @@ const _pbpZipTest = pbpZipStore([
   const navEmptyNoTitle = pbpEpubNavXhtml([], undefined);
   assert(navEmptyNoTitle.includes('<a href="content.xhtml">Content</a>') && navEmptyNoTitle.includes("<title>Contents</title>"),
     "with no fallbackTitle: li falls back to 'Content', <title> falls back to 'Contents' (distinct defaults, verbatim): " + navEmptyNoTitle);
+  const blank = new DOMParser().parseFromString(pbpEpubNavXhtml([{ id: "part", text: " " }], ""), "application/xhtml+xml");
+  check("EPUB nav gives an empty heading a readable link", !blank.querySelector("parsererror") && blank.querySelector("li > a")?.textContent === "part");
+
+  for (const [name, levels, parents] of [
+    ["h1 through h4", [1, 2, 3, 4], ["", "0", "1", "2"]],
+    ["skipped levels", [1, 3, 2, 4, 1], ["", "0", "0", "2", ""]],
+    ["starts below h1", [2, 4, 3, 1], ["", "0", "0", ""]],
+    ["legacy flat headings", [undefined, undefined], ["", ""]],
+  ]) {
+    const headings = levels.map((level, i) => ({ id: String(i), text: "Title & " + i, level }));
+    const doc = new DOMParser().parseFromString(pbpEpubNavXhtml(headings, ""), "application/xhtml+xml");
+    const links = [...doc.querySelectorAll("li > a")];
+    const parentIds = links.map(a => a.closest("ol").parentElement.closest("li")?.firstElementChild.getAttribute("href").split("#")[1] || "");
+    check("EPUB nav: " + name + " produces a well-formed list with one link per heading",
+      !doc.querySelector("parsererror") && doc.querySelectorAll("nav > ol").length === 1
+      && [...doc.querySelectorAll("ol")].every(ol => ol.matches("nav > ol, li > a + ol") && [...ol.children].every(el => el.localName === "li"))
+      && links.length === headings.length && links.every((a, i) => a.getAttribute("href") === "content.xhtml#" + i && a.textContent === headings[i].text));
+    assertEq(parentIds.join("/"), parents.join("/"), "EPUB nav: " + name + " links to the closest preceding shallower heading");
+  }
 })();
 
 // xmlEscape: table-driven, all five reserved XML characters (5 assertions)
@@ -3467,6 +3486,60 @@ window._pbpEpubIntegrationDone = (async () => {
   // remote-resources -- no <img src="http..."> is left in the DOM (1 assertion).
   const opf4 = new TextDecoder().decode(entries4.find(e => e.name === "OEBPS/content.opf").data);
   assert(!opf4.includes("remote-resources"), "fully-embedded doc's manifest carries no remote-resources property: " + opf4);
+
+  async function readBook(md, opts = {}) {
+    const bytes = new Uint8Array(await pbpBuildEpub({ md, meta, ...opts }).arrayBuffer());
+    const files = new Map(_pbpZipEntries(bytes).map(e => [e.name, new TextDecoder().decode(e.data)]));
+    const content = parser.parseFromString(files.get("OEBPS/content.xhtml"), "application/xhtml+xml");
+    const nav = parser.parseFromString(files.get("OEBPS/nav.xhtml"), "application/xhtml+xml");
+    const opf = parser.parseFromString(files.get("OEBPS/content.opf"), "application/xml");
+    return { files, content, nav, opf, css: files.get("OEBPS/styles.css"), properties: opf.querySelector('[id="content"]')?.getAttribute("properties") };
+  }
+  const tex = "Inline $E=mc^2$.\n\n$$\\int_0^1 x^2 dx$$\n\n\\begin{align*}\na &= b\n\\end{align*}";
+  const mathBook = await readBook(tex, { math: true });
+  const formulas = [...mathBook.content.getElementsByTagNameNS("http://www.w3.org/1998/Math/MathML", "math")];
+  check("EPUB MathML and its manifest parse strictly as XML", !mathBook.content.querySelector("parsererror") && !mathBook.opf.querySelector("parsererror"), mathBook.files.get("OEBPS/content.xhtml"));
+  check("EPUB represents inline and block TeX with native MathML, including a normalized scraped environment",
+    formulas.length === 3 && !formulas[0].hasAttribute("display") && formulas[1].getAttribute("display") === "block"
+    && formulas[0].querySelector("annotation")?.textContent === "E=mc^2"
+    && formulas[1].querySelector("annotation")?.textContent === "\\int_0^1 x^2 dx"
+    && formulas[2].querySelector("annotation")?.textContent.includes("\\begin{aligned}"));
+  check("EPUB preserves MathML descendant namespaces and gives display math a centered block wrapper",
+    formulas.length === 3 && formulas.every(m => [...m.querySelectorAll("*")].every(el => el.namespaceURI === m.namespaceURI))
+    && !formulas[0].closest(".katex-display") && formulas.slice(1).every(m => m.parentElement.matches(".katex-display"))
+    && /\.katex-display\{[^}]*display:block;[^}]*text-align:center/.test(mathBook.css));
+  check("EPUB math carries no KaTeX HTML or font assets", !mathBook.content.querySelector(".katex-html, .katex-error")
+    && !/url\s*\(|@font-face/i.test(mathBook.css) && ![...mathBook.files.keys()].some(name => /\.(?:woff2?|ttf|otf)$/i.test(name)));
+  assertEq(mathBook.properties, "mathml", "the manifest declares native MathML");
+  const remoteMath = await readBook(tex + "\n\n![remote](https://example.com/remote.png)", { math: true });
+  assertEq(remoteMath.properties, "mathml remote-resources", "remote images and MathML share the content manifest properties");
+  const noMath = await readBook("Keep $5 and $10 as currency.");
+  check("unflagged EPUB text retains its dollar signs and has no math property", !noMath.properties
+    && !noMath.content.querySelector("math") && noMath.content.documentElement.textContent.includes("$5 and $10"));
+  const code = "~~~js\nconst energy = '$E=mc^2$';\n~~~";
+  const hljsCss = ".hljs-keyword{color:#a00}\n@media (prefers-color-scheme:dark){.hljs-keyword{color:#faa}}";
+  const codeBook = await readBook(code, { math: true, hljsCss });
+  check("EPUB code contains highlighted tokens, preserves the literal TeX and needs no math property",
+    !codeBook.content.querySelector("parsererror") && codeBook.content.querySelector("pre > code.hljs > .hljs-keyword")?.textContent === "const"
+    && codeBook.content.querySelector("code").textContent.includes("$E=mc^2$") && !codeBook.properties);
+  check("highlighted EPUB code includes the supplied light and dark theme alongside the structural CSS",
+    codeBook.css.startsWith(PBP_EPUB_CSS) && codeBook.css.includes(hljsCss));
+  assertEq((await readBook(code)).css, PBP_EPUB_CSS, "code with no supplied theme keeps the exact base EPUB stylesheet");
+  for (const md of ["Paragraph", "~~~mermaid\ngraph TD; A-->B\n~~~"]) {
+    const book = await readBook(md, { hljsCss });
+    check("EPUB without highlighted nodes keeps the exact base stylesheet: " + md.split("\n")[0],
+      !book.content.querySelector(".hljs") && book.css === PBP_EPUB_CSS);
+  }
+  const outline = await readBook("# Test Article\n\n### Detail $x$\n\n<h2 id=\"test-\x01article\">Other</h2>\n\n#### !!!\n\n# Test Article\n\n<h5 id=\"pbp-h-3\">Reserved</h5>", { math: true });
+  const titles = [...outline.content.querySelectorAll("h1, h2, h3, h4")];
+  const targets = [...outline.nav.querySelectorAll("li > a")].map(a => a.getAttribute("href"));
+  check("EPUB reuses the matching first h1 and gives every article heading a unique, resolvable navigation target",
+    !outline.nav.querySelector("parsererror") && titles.length === 5 && titles[0].id === "test-article"
+    && new Set(titles.map(h => h.id)).size === titles.length && titles.every((h, i) => h.id && targets[i] === "content.xhtml#" + h.id)
+    && targets.length === titles.length);
+  check("EPUB heading IDs avoid later targets outside the nav and labels keep one copy of each formula",
+    outline.content.querySelector("h4")?.id === "pbp-h-3x" && outline.content.querySelector("h5")?.id === "pbp-h-3"
+    && outline.nav.querySelectorAll("a")[1]?.textContent === "Detail $x$");
 
   // Group G: encodeURI fallback (Fable-A) -- marked encodeURI()s the href it
   // renders, so a source URL containing non-ASCII characters lands percent-
