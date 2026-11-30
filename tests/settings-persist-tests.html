@@ -4046,12 +4046,20 @@ async function run() {
       },
     });
     const syncCalls = { sets: [], removes: [] };
+    const localCalls = { sets: [], removes: [] };
+    const countLastExportWrites = () => localCalls.sets.filter((data) => PBP_BACKUP_LAST_EXPORT_KEY in data).length;
+    const waitForE7d = async (predicate, timeoutMs = 5000) => {
+      const deadline = Date.now() + timeoutMs;
+      while (!predicate() && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    };
     try {
       wrap.innerHTML = '<button id="export-settings" type="button"></button><button id="import-settings" type="button"></button><input id="import-settings-file" type="file"><span id="import-status"></span><input id="opt-backup-include-highlights" type="checkbox"><input id="opt-backup-include-vocabulary" type="checkbox"><input id="opt-backup-include-secrets" type="checkbox"><p id="backup-secrets-warning" hidden></p><span id="backup-export-note"></span>';
       document.body.appendChild(wrap);
       globalThis.chrome = {
         storage: {
-          local: area(localBacking),
+          local: area(localBacking, localCalls),
           sync: area(syncBacking, syncCalls),
           onChanged: { addListener() {} },
         },
@@ -4077,9 +4085,7 @@ async function run() {
       const prevErrorE7d = console.error;
       console.error = (...args) => { exportErrors.push(...args); };
       document.getElementById("export-settings").click();
-      for (let i = 0; i < 30 && !status.textContent; i++) {
-        await new Promise((resolve) => requestAnimationFrame(resolve));
-      }
+      await waitForE7d(() => !!status.textContent);
       console.error = prevErrorE7d;
       check("E7d a chunk still in flight aborts the export instead of writing a hollow backup",
         status.textContent.includes("backupExportSyncPending") &&
@@ -4099,10 +4105,9 @@ async function run() {
       syncBacking.savedThemes_g2_0 = "[]";
       exportedBlob = null;
       status.textContent = "";
+      let writesBefore = countLastExportWrites();
       document.getElementById("export-settings").click();
-      for (let i = 0; i < 30 && !exportedBlob && !status.textContent; i++) {
-        await new Promise((resolve) => requestAnimationFrame(resolve));
-      }
+      await waitForE7d(() => (!!exportedBlob && countLastExportWrites() > writesBefore) || !!status.textContent);
       const emptyThemesExport = exportedBlob ? JSON.parse(await exportedBlob.text()) : null;
       check("E7d a legitimately empty chunked value still exports",
         !!emptyThemesExport && status.textContent === "" &&
@@ -4116,10 +4121,9 @@ async function run() {
       syncBacking.savedThemes_g1_2 = "]";
       exportedBlob = null;
       status.textContent = "";
+      writesBefore = countLastExportWrites();
       document.getElementById("export-settings").click();
-      for (let i = 0; i < 30 && !exportedBlob && !status.textContent; i++) {
-        await new Promise((resolve) => requestAnimationFrame(resolve));
-      }
+      await waitForE7d(() => (!!exportedBlob && countLastExportWrites() > writesBefore) || !!status.textContent);
       const healedExport = exportedBlob ? JSON.parse(await exportedBlob.text()) : null;
       check("E7d the export self-heals as soon as the last chunk propagates",
         !!healedExport && Array.isArray(healedExport.savedThemes) &&
@@ -4134,9 +4138,7 @@ async function run() {
       exportedBlob = null;
       status.textContent = "";
       document.getElementById("export-settings").click();
-      for (let i = 0; i < 30 && !status.textContent; i++) {
-        await new Promise((resolve) => requestAnimationFrame(resolve));
-      }
+      await waitForE7d(() => !!status.textContent);
       check("E7d an unreadable chunked SETTING aborts the export too, not just the themes",
         status.textContent.includes("backupExportSyncPending") &&
         !status.textContent.includes("optSaveFailed") && exportedBlob === null);
@@ -4153,10 +4155,9 @@ async function run() {
       localBacking.savedThemes_localFallback = pbpLargeFallbackRecord([], "gnew", "g1");
       exportedBlob = null;
       status.textContent = "";
+      writesBefore = countLastExportWrites();
       document.getElementById("export-settings").click();
-      for (let i = 0; i < 30 && !exportedBlob && !status.textContent; i++) {
-        await new Promise((resolve) => requestAnimationFrame(resolve));
-      }
+      await waitForE7d(() => (!!exportedBlob && countLastExportWrites() > writesBefore) || !!status.textContent);
       const fallbackExport = exportedBlob ? JSON.parse(await exportedBlob.text()) : null;
       check("E7d a device-local fallback record keeps the export working over an unreadable cloud copy",
         !!fallbackExport && status.textContent === "" &&

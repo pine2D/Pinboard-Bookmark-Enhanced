@@ -74,8 +74,12 @@ const rel = relative(ROOT, abs).split("\\").join("/");
 // ~25-28s under 8-way parallel suite load, exceeding the 30s default's ~20s
 // row-wait budget around case 20-21). Give those two heavy IDB suites 60s;
 // conversion retains its 45s budget.
-const TEST_TIMEOUT_MS = rel === "tests/library-vocab-tests.html" || rel === "tests/ai-cache-tests.html" ? 60000
+// Collecting V8 JS coverage (PBP_COVERAGE_DIR, reportAnonymousScripts: true)
+// slows heavy HTML suites under parallel browser load; give coverage mode 2x
+// budget while keeping normal verify/CI deadlines unchanged.
+const BASE_TIMEOUT_MS = rel === "tests/library-vocab-tests.html" || rel === "tests/ai-cache-tests.html" ? 60000
   : rel === "tests/md-convert-tests.html" ? 45000 : 30000;
+const TEST_TIMEOUT_MS = coverageDir ? BASE_TIMEOUT_MS * 2 : BASE_TIMEOUT_MS;
 const CLEANUP_TIMEOUT_MS = 5000;
 // Cushion between "the wait-for-rows deadline + the diagnostic sample's own
 // bound" and the outer bounded("test", TEST_TIMEOUT_MS) deadline (started
