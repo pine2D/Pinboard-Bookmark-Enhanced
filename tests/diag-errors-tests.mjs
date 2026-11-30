@@ -4,11 +4,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import vm from "node:vm";
 
+const espree = createRequire(new URL("../.qa-scan/package.json", import.meta.url))("espree");
 const SHARED_SRC = readFileSync(new URL("../shared.js", import.meta.url), "utf8");
 const JINA_SRC = readFileSync(new URL("../jina.js", import.meta.url), "utf8");
 const AI_SRC = readFileSync(new URL("../ai.js", import.meta.url), "utf8");
+const BG_SRC = readFileSync(new URL("../background.js", import.meta.url), "utf8");
 
 // Models the browser's origin-wide Web Locks manager, including automatic lock
 // release when a client context closes/terminates mid-callback.
@@ -689,4 +692,99 @@ test("pbpDiagErrors: Jina cache surface attribution and pbpMeasureLocalStorage s
   assert.equal(rows[1].op, "storage_measure");
   assert.equal(rows[1].code, "storage");
   assert.equal(rows[1].errorName, "NotReadableError");
+});
+
+test("pbpDiagErrors: background service worker ops are registered and background.js emits sanitized background entries", async () => {
+  const { ctx, consts } = createOriginHarness();
+  const ops = new Set(plain(consts.PBP_DIAG_OPS));
+  const codes = new Set(plain(consts.PBP_DIAG_CODES));
+  const expectedBgOps = [
+    "batch_save",
+    "bookmark_delete",
+    "bookmark_lookup",
+    "bookmark_save",
+    "dnr_rules",
+    "drive_sync",
+    "offline_replay",
+    "popup_ai_proxy",
+  ];
+  for (const op of expectedBgOps) {
+    assert.ok(ops.has(op), `expected background op ${op} in PBP_DIAG_OPS`);
+  }
+  const ast = espree.parse(BG_SRC, { ecmaVersion: "latest", sourceType: "script" });
+  let helperDecl = null;
+  const callNodes = [];
+  const walk = (node, visit) => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) { for (const item of node) walk(item, visit); return; }
+    visit(node);
+    for (const [k, v] of Object.entries(node)) {
+      if (k === "parent" || k === "loc" || k === "range" || k === "start" || k === "end") continue;
+      if (v && typeof v === "object") walk(v, visit);
+    }
+  };
+  walk(ast, (node) => {
+    if (node.type === "FunctionDeclaration" && node.id?.name === "_bgDiagError") helperDecl = node;
+    if (node.type === "CallExpression" && node.callee?.type === "Identifier" && node.callee.name === "_bgDiagError") {
+      callNodes.push(node);
+    }
+  });
+  assert.ok(helperDecl, "background.js must declare _bgDiagError");
+  let helperSetsBgSurface = false;
+  let helperUsesSafeErrorName = false;
+  let helperCallsRecord = false;
+  walk(helperDecl, (node) => {
+    if (node.type === "Property" && node.key?.name === "surface" && node.value?.type === "Literal" && node.value.value === "background") {
+      helperSetsBgSurface = true;
+    }
+    if (node.type === "CallExpression" && node.callee?.type === "Identifier" && node.callee.name === "pbpSafeErrorName") {
+      helperUsesSafeErrorName = true;
+    }
+    if (node.type === "CallExpression" && node.callee?.type === "Identifier" && node.callee.name === "pbpRecordDiagError") {
+      helperCallsRecord = true;
+    }
+  });
+  assert.ok(helperSetsBgSurface, "_bgDiagError must set surface: 'background'");
+  assert.ok(helperUsesSafeErrorName, "_bgDiagError must sanitize errorName via pbpSafeErrorName");
+  assert.ok(helperCallsRecord, "_bgDiagError must forward entries to pbpRecordDiagError");
+
+  assert.ok(callNodes.length >= expectedBgOps.length, `expected >= ${expectedBgOps.length} _bgDiagError calls in background.js, found ${callNodes.length}`);
+  const seenOps = new Set();
+  const collectStringLiterals = (expr, out) => {
+    if (!expr) return;
+    if (expr.type === "Literal" && typeof expr.value === "string") { out.push(expr.value); return; }
+    if (expr.type === "ConditionalExpression") {
+      collectStringLiterals(expr.consequent, out);
+      collectStringLiterals(expr.alternate, out);
+      return;
+    }
+    assert.fail(`unexpected non-literal _bgDiagError code expression type: ${expr.type}`);
+  };
+  for (const call of callNodes) {
+    const [opArg, codeArg] = call.arguments;
+    assert.equal(opArg?.type, "Literal", "_bgDiagError op argument must be a string literal");
+    assert.ok(ops.has(opArg.value), `background.js _bgDiagError uses unregistered op: ${opArg.value}`);
+    seenOps.add(opArg.value);
+    const codeLits = [];
+    collectStringLiterals(codeArg, codeLits);
+    assert.ok(codeLits.length > 0, "_bgDiagError code argument must resolve to string literal(s)");
+    for (const c of codeLits) {
+      assert.ok(codes.has(c), `background.js _bgDiagError uses unregistered code: ${c}`);
+    }
+  }
+  for (const op of expectedBgOps) {
+    assert.ok(seenOps.has(op), `background.js missing _bgDiagError wiring for ${op}`);
+  }
+
+  const entry = plain(await ctx.pbpRecordDiagError({
+    surface: "background",
+    op: "drive_sync",
+    code: "http",
+    errorName: "AbortError",
+    status: 503,
+  }));
+  assert.deepEqual(
+    { surface: entry.surface, op: entry.op, code: entry.code, errorName: entry.errorName, status: entry.status },
+    { surface: "background", op: "drive_sync", code: "http", errorName: "AbortError", status: 503 },
+  );
 });

@@ -10,6 +10,18 @@ importScripts(
 // Load manual language setting (async, t() falls back to browser locale until ready)
 initI18n();
 
+function _bgDiagError(op, code, err, status) {
+  if (typeof pbpRecordDiagError !== "function") return;
+  const entry = {
+    surface: "background",
+    op,
+    code,
+    errorName: typeof pbpSafeErrorName === "function" ? pbpSafeErrorName(err) : "Error",
+  };
+  if (Number.isInteger(status) && status >= 100 && status <= 599) entry.status = status;
+  void pbpRecordDiagError(entry);
+}
+
 // 图标路径
 const ICONS_DEFAULT = {
   16: "icons/pin-default-16.png", 32: "icons/pin-default-32.png",
@@ -1036,6 +1048,7 @@ async function pbpSendResolvedPlan(plan, settings) {
     let contentType = "";
     try { contentType = String(resp.headers?.get?.("content-type") || "").slice(0, 80); } catch (_) { /* swallow-ok: diagnostic content-type header read only */ }
     console.warn("[save] Pinboard answered without a result_code:", httpStatus, contentType);
+    _bgDiagError("bookmark_save", "parse", null, httpStatus);
   }
   return {
     result: pbpSaveFailure("api", { detail: code || undefined, httpStatus }),
@@ -1413,12 +1426,14 @@ function submitSaveIntent(intent, { deferBadge = false, expectedAccount = "", re
     try { settings = await loadSettings(); }
     catch (e) {
       console.warn("save intent failed:", e?.name, e?.message);
+      _bgDiagError("bookmark_save", "storage", e);
       return pbpSaveFailure("internal");
     }
     let deliveryAuth;
     try { deliveryAuth = await getCurrentBookmarkAuth(); }
     catch (e) {
       console.warn("save intent failed:", e?.name, e?.message);
+      _bgDiagError("bookmark_save", "storage", e);
       return pbpSaveFailure("internal");
     }
     const deliveryAccount = pbpBookmarkConnection(settings).account;
@@ -1472,6 +1487,7 @@ function submitSaveIntent(intent, { deferBadge = false, expectedAccount = "", re
       try { envelope = await deliverSaveIntent(intent, deliverySettings, deliveryAuth, { tagVocab, lookup: prefetched, singleFile, verify }); }
       catch (e) {
         console.warn("save intent failed:", e?.name, e?.message);
+        _bgDiagError("bookmark_save", "failed", e);
         return pbpSaveFailure("internal");
       }
     }
@@ -1508,6 +1524,7 @@ function submitSaveIntent(intent, { deferBadge = false, expectedAccount = "", re
       return { status: "queued", queueId, cause };
     } catch (e) {
       console.warn("[save] offline queue enqueue failed:", e?.name, e?.message);
+      _bgDiagError("bookmark_save", "storage", e);
       return pbpSaveFailure("storage");
     }
   }).then(async (result) => (singleFileRun ? { ...result, singleFile: await pbpRunSingleFile(singleFileTab) } : result));
@@ -1519,12 +1536,14 @@ function sendOfflineItem(item) {
     try { settings = await loadSettings(); }
     catch (e) {
       console.warn("save intent failed:", e?.name, e?.message);
+      _bgDiagError("offline_replay", "storage", e);
       return { result: pbpSaveFailure("internal"), persisted: null, retryable: false, settings: {} };
     }
     let deliveryAuth;
     try { deliveryAuth = await getCurrentBookmarkAuth(); }
     catch (e) {
       console.warn("save intent failed:", e?.name, e?.message);
+      _bgDiagError("offline_replay", "storage", e);
       return { result: pbpSaveFailure("internal"), persisted: null, retryable: false, settings };
     }
     const token = pbpSelfHostedAuth(deliveryAuth)
@@ -1540,6 +1559,7 @@ function sendOfflineItem(item) {
     try { envelope = await deliverSaveIntent(intent, deliverySettings, deliveryAuth); }
     catch (e) {
       console.warn("save intent failed:", e?.name, e?.message);
+      _bgDiagError("offline_replay", "failed", e);
       envelope = { result: pbpSaveFailure("internal"), persisted: null, retryable: false };
     }
     await pbpSettleSummaryOwnershipHold(item.queueId, intent, envelope, deliveryAuth);
@@ -1736,6 +1756,7 @@ function retryOfflineItem(queueId) {
       return { ok: false, result: { status: "gone", reason: "gone" } };
     } catch (e) {
       console.warn("[offline-queue] manual retry failed:", e?.name, e?.message);
+      _bgDiagError("offline_replay", "storage", e);
       return { ok: false, result: pbpSaveFailure("storage") };
     }
   });
@@ -1960,6 +1981,10 @@ function pbpDeleteBookmarkInOrder(account, url) {
         ? { status: "deleted", account: account } : pbpSaveFailure("account_changed");
     } catch (e) {
       console.warn("bookmark delete failed:", e?.name, pbpSaveFailure(failure, { detail: e?.message }).detail);
+      if (e?.code !== "account_changed") {
+        const st = Number.isInteger(e?.status) ? e.status : undefined;
+        _bgDiagError("bookmark_delete", st ? "http" : "network", e, st);
+      }
       if (e?.code === "account_changed") return pbpSaveFailure("account_changed");
       // Self-hosted clients throw classified product errors; keep their code
       // (gateway, auth, remote) instead of folding everything into network.
@@ -2375,7 +2400,10 @@ async function saveFromBackground({ url, pageUrl, title, tab, settingsOverrides,
       notifyCategory,
       undoInfo
     );
-    processOfflineQueue().catch((e) => console.warn("[offline-queue] post-save drain failed:", e?.name, e?.message));
+    processOfflineQueue().catch((e) => {
+      console.warn("[offline-queue] post-save drain failed:", e?.name, e?.message);
+      _bgDiagError("offline_replay", "failed", e);
+    });
     return result;
   }
   if (result.status === "queued") {
@@ -2809,7 +2837,10 @@ function pbpImgFixSweepRules(tabId) {
       ids.forEach((id) => _imgFixRuleOwner.delete(id));
     }
     if (tabId === undefined) _imgFixStartupSweepOk = true;
-  }).catch((e) => { console.warn("[imgfix] session rule sweep failed:", e?.name, e?.message); });
+  }).catch((e) => {
+    console.warn("[imgfix] session rule sweep failed:", e?.name, e?.message);
+    _bgDiagError("dnr_rules", "failed", e);
+  });
 }
 
 // A preview tab navigating AWAY is the leak: the tab id stays the same, so a
@@ -3681,6 +3712,7 @@ async function pbpRunDriveDataset(type, auth, ownerScope, runOptions) {
       result = await (type === "ask" ? runAskArchiveDriveSync : type === "notes" ? runNotesDriveSync : type === "dictionary" ? runDictArchiveDriveSync : runVocabDriveSync)(runOptions);
     } catch (error) {
       console.warn("[drive-sync] dataset run failed:", type, error?.name, error?.message);
+      _bgDiagError("drive_sync", "failed", error);
       result = null;
     }
     if (!result || typeof result !== "object") result = { ok: false, error: "unexpected", retryable: true };
@@ -3696,6 +3728,7 @@ async function pbpRunDriveDataset(type, auth, ownerScope, runOptions) {
         // Same answer as a runner's own uncaught exception, so the round's
         // tail (alarm reconciliation, the notification) still runs.
         console.warn("[drive-sync] connection identity refresh failed:", type, error?.name, error?.message);
+        _bgDiagError("drive_sync", "failed", error);
         refreshed = { ok: false, error: "unexpected", retryable: true };
       }
       if (!refreshed?.ok) result = { ...refreshed, changed: result.changed, status: result.status };
@@ -4189,6 +4222,7 @@ async function pbpDisconnectVocabDrive() {
 
 pbpBootDriveSync({ throttleMs: PBP_VOCAB_BOOT_SYNC_MIN_MS }).catch((e) => {
   console.warn("[drive-sync] cold-start sync failed:", e?.name, e?.message);
+  _bgDiagError("drive_sync", "failed", e);
 });
 
 // One-shot migration (spec 2026-10-12 §2.2). The per-dataset scope switches are
@@ -5160,6 +5194,7 @@ function handleRuntimeMessage(message, sender, sendResponse) {
       // 401 never reaches the popup's Pinboard login reset, while the copy for
       // a refused request can still name it.
       console.warn("[lookup_bookmark] failed:", e && e.name, e && e.message);
+      _bgDiagError("bookmark_lookup", Number.isInteger(e?.status) ? "http" : "network", e, e?.status);
       sendResponse({ ok: false, status: 0, error: e?.code || "Failed to fetch", ...(Number.isInteger(e?.status) ? { httpStatus: e.status } : {}), posts: null, account: "" });
     });
     return true;
@@ -5205,6 +5240,7 @@ function handleRuntimeMessage(message, sender, sendResponse) {
       (envelope) => { try { sendResponse(envelope); } catch (_) { /* swallow-ok: popup closed; result is already cached */ } },
       (e) => {
         console.warn("[pbp-ai] popup AI call crashed:", e && e.name, e && e.message);
+        _bgDiagError("popup_ai_proxy", "failed", e);
         try { sendResponse({ ok: false, error: pbpAiErrorEnvelope(e) }); } catch (_) { /* swallow-ok: popup closed before error delivery */ }
       }
     );
@@ -5429,6 +5465,7 @@ function handleRuntimeMessage(message, sender, sendResponse) {
       .then(() => sendResponse({ ok: true }))
       .catch((e) => {
         console.warn("[imgfix] rule removal failed:", e?.name, e?.message);
+        _bgDiagError("dnr_rules", "failed", e);
         sendResponse({ ok: false });
       });
     return true;
@@ -6085,7 +6122,10 @@ async function _runBatchSave(tabs, expectedAccount, resumeState = null) {
         // interrupted worker resumes at the next unprocessed tab instead of
         // reporting the whole run dead (roadmap #34).
         try { await chrome.storage.local.set({ batch_job: jobRecord() }); }
-        catch (e) { console.warn("[batch] checkpoint failed:", e?.name, e?.message); }
+        catch (e) {
+          console.warn("[batch] checkpoint failed:", e?.name, e?.message);
+          _bgDiagError("batch_save", "storage", e);
+        }
       }
     }
 
@@ -6129,6 +6169,10 @@ async function _runBatchSave(tabs, expectedAccount, resumeState = null) {
     await clearCancel();
     await _writeBatchProgress({ running: false, done: true, error: e.message, ...base() });
     // A stopping save failure gets the same notification a quick save would.
+    if (e?.code !== "account_changed") {
+      const st = Number.isInteger(e?.result?.httpStatus) ? e.result.httpStatus : undefined;
+      _bgDiagError("batch_save", st ? "http" : "failed", e, st);
+    }
     if (e?.result) notifySaveFailure("batch", e.result, runService);
     else if (e?.code !== "account_changed") showNotification("batch-error", t("bgSaveFailed"), e.message, "error");
   } finally {
