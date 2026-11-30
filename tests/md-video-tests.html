@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="604"><title>md-video Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="627"><title>md-video Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -523,6 +523,30 @@ assertEq(pbpVideoRowIndexAt(ROWS, 9999), 2, "past the end holds the last segment
 assertEq(pbpVideoRowIndexAt([], 5), -1, "empty transcript -> -1");
 assertEq(pbpVideoRowIndexAt([{ from: 0, to: 3, content: "only" }], 2), 0, "single segment");
 assertEq(pbpVideoRowIndexAt([{ to: 3, content: "x" }], 5), -1, "segment without from never reads as 0");
+
+section("persistent timeline scroll anchors");
+{
+  const rows = [{ from: 3 }, { from: 8.1231 }, { from: 18 }, { from: 31 }];
+  const rec = { n: 2, from: 8.123, frac: 0.375, density: "cue" };
+  function position(label, patch, density, expected) {
+    const actual = pbpReaderResolveTimelineAnchor(rows, { ...rec, ...patch }, density);
+    assertEq(JSON.stringify(actual), JSON.stringify(expected), label);
+  }
+  position("same cue and timestamp retain the exact fractional row", {}, "cue", { index: 1, frac: .375 });
+  position("paragraphs support exact restoration too", { density: "paragraph", n: 3, from: 18 }, "paragraph", { index: 2, frac: .375 });
+  position("an untimed row can use its ordinal at the same density", { from: undefined }, "cue", { index: 1, frac: .375 });
+  position("regrouping into paragraphs selects the last start at or before the instant", { from: 20 }, "paragraph", { index: 2, frac: 0 });
+  position("paragraph to cue snaps to the matching boundary", { density: "paragraph", from: 18 }, "cue", { index: 2, frac: 0 });
+  position("new track with a conflicting ordinal seeks by time", { from: 4 }, "cue", { index: 0, frac: 0 });
+  position("a shortened track holds its last row past the end", { n: 80, from: 90 }, "cue", { index: 3, frac: 0 });
+  position("a saved instant before the new track lands on the first row", { from: 0 }, "cue", { index: 0, frac: 0 });
+  position("without a timestamp a density change cannot be mapped", { from: undefined }, "paragraph", null);
+  position("an out-of-range untimed ordinal cannot be mapped", { n: 8, from: undefined }, "cue", null);
+  for (const patch of [{ n: 0 }, { n: 1.5 }, { frac: NaN }, { frac: 2 }, { from: -1 }, { from: null }, { density: "other" }]) {
+    position("invalid anchor " + JSON.stringify(patch) + " is ignored", patch, "cue", null);
+  }
+  assertEq(pbpReaderResolveTimelineAnchor([], rec, "cue"), null, "empty track cannot restore an anchor");
+}
 
 section("pbpYtFetchTranscript over the watch page");
 await (async () => {
@@ -2017,6 +2041,22 @@ window.pbpVideoFixture = {
   document.body.appendChild(frame);
   await loaded;
   const w = frame.contentWindow, d = frame.contentDocument;
+  // More than one batch: the initial view switch sees only 200 rows. The
+  // completed render must signal again with the entire live timeline.
+  w.pbpVideoFixture.segments.push(...Array.from({ length: 220 }, (_, i) =>
+    ({ from: 6 + i, to: 7 + i, content: "Later cue " + i })));
+  const notices = [];
+  w.pbpReaderScroll = {
+    restore(view) {
+      const tl = w.pbpVideoTimelineScroll();
+      notices.push({ type: "restore", view, count: tl?.list.children.length, ready: tl?.ready });
+    },
+    leave(view, initial) {
+      notices.push({ type: "leave", view, visible: w.pbpVideoStudyView(), initial });
+      return !initial;
+    },
+    cancel(view) { notices.push({ type: "cancel", view }); }
+  };
   let mountErr = "";
   try {
     w.pbpVideoInit({ pageUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", title: "Fixture", account: "u" });
@@ -2026,6 +2066,20 @@ window.pbpVideoFixture = {
   const ap = d.querySelector(".pbv-autopause"), loop = d.querySelector(".pbv-loop"), follow = d.querySelector(".pbv-follow");
   check("workbench mounts offline and shows the auto-pause toggle", ap && !ap.hidden && loop && follow, mountErr || "no visible .pbv-autopause");
   if (!ap) return;
+  for (let i = 0; i < 40 && !w.pbpVideoTimelineScroll()?.ready; i++) await new Promise(r => setTimeout(r, 50));
+  check("default timeline leaves the reading placeholder eligible for its first real visit",
+    notices.some(e => e.type === "leave" && e.view === "reading" && e.initial && e.visible === "reading"));
+  check("timeline reports readiness again after the last rAF batch",
+    notices.some(e => e.type === "restore" && e.view === "timeline" && e.count === 222 && e.ready));
+  w.pbpVideoStudyView("reading");
+  check("timeline flush runs while its real list is still visible",
+    notices.some(e => e.type === "leave" && e.view === "timeline" && e.visible === "timeline" && !e.initial));
+  check("first entry to reading requests its own persisted anchor and hides the timeline snapshot",
+    notices.at(-1).view === "reading" && notices.at(-1).type === "restore" && w.pbpVideoTimelineScroll() === null);
+  const probes = notices.filter(e => e.type === "restore").length;
+  w.pbpVideoStudyView("timeline");
+  check("a saved session offset wins on the round trip without another cache probe",
+    notices.filter(e => e.type === "restore").length === probes);
   const pressed = (b) => b.getAttribute("aria-pressed");
   const key = (k, target, init) => {
     const ev = new w.KeyboardEvent("keydown", Object.assign({ key: k, bubbles: true, cancelable: true }, init || {}));

@@ -745,6 +745,24 @@ function pbpVideoRowIndexAt(segments, t) {
   return found;
 }
 
+// Within the same segmentation the fractional row survives exactly. A changed
+// track/density can move the same instant to another (and differently sized) row.
+function pbpReaderResolveTimelineAnchor(rows, rec, currentDensity) {
+  if (!rows?.length || !rec || !Number.isInteger(rec.n) || rec.n < 1
+      || !Number.isFinite(rec.frac) || rec.frac < 0 || rec.frac > 1
+      || !["cue", "paragraph"].includes(rec.density) || !["cue", "paragraph"].includes(currentDensity)) return null;
+  const from = rec.from;
+  if (from !== undefined && (!Number.isFinite(from) || from < 0)) return null;
+  const index = rec.n - 1;
+  const row = rows[index];
+  // data-from on the rendered row is rounded to milliseconds.
+  if (rec.density === currentDensity && row && (from === undefined || Math.round(row.from * 1000) / 1000 === from)) {
+    return { index, frac: rec.frac };
+  }
+  if (from === undefined) return null;
+  return { index: Math.max(0, pbpVideoRowIndexAt(rows, from)), frac: 0 };
+}
+
 function pbpVideoFmtTime(sec) {
   sec = Math.max(0, Math.floor(+sec || 0));
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
@@ -2548,6 +2566,7 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
   let _followOn = true, _followBtn = null;
   let _followAutoOff = false; // follow was switched off by scroll/keys (not by the toggle)
   let _currentRowIdx = -1, _currentRowEl = null;
+  let _pendingFollowRow = false; // an explicit seek can precede its row's render batch
   let _helloTimer = null, _helloTries = 0, _relayAlive = false;
   let _relayGaveUp = false; // the greeting loop ran out: no feed is coming (until a late answer)
   // Playback controls (research T3.x). _relayState = last YT.PlayerState the
@@ -3078,10 +3097,10 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
   // return (audit B13 + closing review M5): highlightRowAt's same-index
   // fast path would otherwise swallow the replay -- the index did not
   // change, but the DOM node or the scroll context did.
-  function replayHighlight() {
+  function replayHighlight(allowScroll = true) {
     if (_lastRelayTime == null) return;
     _currentRowIdx = -1; // force the full path (class re-apply + follow scroll)
-    try { highlightRowAt(_lastRelayTime); } catch (_) { /* swallow-ok: scroll or transcript row projection guard across concurrent DOM updates */ }
+    try { highlightRowAt(_lastRelayTime, allowScroll); } catch (_) { /* swallow-ok: scroll or transcript row projection guard across concurrent DOM updates */ }
   }
   // Every position write passes here: the FIRST one (null -> a number) is
   // announced once, so a panel that opened before the player spoke -- the
@@ -3240,6 +3259,7 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
   // 10.2 -> 11.5 jump. Every seek entry (rows, keys, resume) goes through
   // here so none is left without the grace.
   function markSeek(sec) {
+    window.pbpReaderScroll?.cancel("timeline");
     const from = (_lastRelayTime == null) ? sec : _lastRelayTime;
     _seekDir = sec >= from ? 1 : -1;
     _seekTarget = sec;
@@ -3333,6 +3353,7 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
   function jumpToCurrent() {
     const anchor = currentStudyAnchor();
     if (!anchor) return;
+    window.pbpReaderScroll?.cancel();
     const list = transcriptListEl();
     if (anchor === _currentRowEl && list) { try { followScrollTo(anchor, list); } catch (_) { /* swallow-ok: scroll or transcript row projection guard across concurrent DOM updates */ } return; }
     if (typeof pbpScrollIntoView === "function") pbpScrollIntoView(anchor, { block: "center", behavior: "smooth" });
@@ -3709,7 +3730,9 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
     // as the reader last set it.
     if (typeof d.r === "number" && isFinite(d.r) && d.r > 0) syncRateSelect(d.r);
     if (typeof d.state === "number") {
+      const started = d.state === 1 && _relayState !== 1;
       _relayState = d.state;
+      if (started && _studyListEl && !_studyListEl.hidden && followEffective()) window.pbpReaderScroll?.cancel("timeline");
       // The lookup pause's right to resume ends the moment the reader
       // presses play themselves: our pause was SEEN (a PAUSED report), then
       // PLAYING again (Codex retro G). A tick still in flight from before
@@ -3743,9 +3766,10 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
       _autoPauseLatch = _currentRowIdx;
       relayPause();
     }
+    const allowScroll = _relayState === 1 || (_lastRelayTime != null && d.t !== _lastRelayTime);
     setRelayTime(d.t); // replayed after re-renders (audit B13)
     const prevIdx = _currentRowIdx;
-    highlightRowAt(d.t);
+    highlightRowAt(d.t, allowScroll);
     if (_currentRowIdx !== prevIdx) _autoPauseLatch = -1;
     updateBackBtn();
     if (_relayState === 1) savePos(d.t); // research T6.3
@@ -3796,7 +3820,7 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
   // Move the current-row marker. Cheap by design: the relay reports 4x/second
   // but a row change happens at transcript pace, so everything below the
   // index comparison runs only on an actual change.
-  function highlightRowAt(t) {
+  function highlightRowAt(t, allowScroll = true) {
     const list = transcriptListEl();
     if (!list) return;
     const idx = pbpVideoRowIndexAt(_rowSegs, t);
@@ -3806,7 +3830,12 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
     // the target row may not exist yet. Skip this tick entirely (keeping the
     // old index so the change is still pending) and let the next report --
     // 250ms later, by which time more batches have landed -- catch up.
-    if (idx >= 0 && idx >= rows.length) return;
+    if (idx >= rows.length) {
+      if (allowScroll && !list.hidden) _pendingFollowRow = true;
+      return;
+    }
+    allowScroll = allowScroll || _pendingFollowRow;
+    _pendingFollowRow = false;
     if (_currentRowEl) {
       _currentRowEl.classList.remove("pbv-row--current");
       _currentRowEl.removeAttribute("aria-current");
@@ -3821,7 +3850,7 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
     // hidden list is pointless, and in video-mode the list shares the page
     // scroller with the article -- following while the user reads would drag
     // the article out from under them.
-    if (followEffective() && !list.hidden) {
+    if (allowScroll && !list.hidden && followEffective()) {
       try { followScrollTo(_currentRowEl, list); } catch (_) { /* swallow-ok: scroll or transcript row projection guard across concurrent DOM updates */ }
     }
   }
@@ -3858,21 +3887,29 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
   // scroll settles (scrollend, or a timer when it was a no-op) re-measure
   // with the real layout and correct instantly; a user scroll meanwhile
   // has switched follow off, which the check honours.
-  let _settleTimer = null;
+  let _settleTimer = null, _followRevision = 0;
   function settleFollow(row, list, inList) {
+    const revision = ++_followRevision;
     if (_settleTimer) { clearTimeout(_settleTimer); _settleTimer = null; }
     const scroller = inList ? list : window;
-    const done = () => {
-      scroller.removeEventListener("scrollend", done);
-      if (_settleTimer) { clearTimeout(_settleTimer); _settleTimer = null; }
-      // A view toggled mid-settle hides the row: nothing to measure (review C3).
-      if (!followEffective() || row !== _currentRowEl || !row.isConnected || row.offsetParent === null) return;
+    const correct = () => {
+      // A view switch or newer seek owns the viewport, even on a round trip
+      // that makes the very same paused row visible again.
+      if (revision !== _followRevision || !followEffective() || row !== _currentRowEl || !row.isConnected || row.offsetParent === null) return;
       const r = row.getBoundingClientRect();
       const want = Math.round((inList ? list.clientHeight : window.innerHeight) * 0.35);
       const have = inList ? r.top - list.getBoundingClientRect().top : r.top;
       if (Math.abs(have - want) <= 24) return;
       if (inList) list.scrollTo({ top: Math.max(0, row.offsetTop - want), behavior: "auto" });
       else window.scrollTo({ top: Math.max(0, (window.scrollY || 0) + r.top - want), behavior: "auto" });
+    };
+    const done = () => {
+      scroller.removeEventListener("scrollend", done);
+      if (revision !== _followRevision) return;
+      clearTimeout(_settleTimer);
+      _settleTimer = null;
+      // scrollend can precede layout of the auto rows around a far resume.
+      requestAnimationFrame(() => setTimeout(correct, 0));
     };
     scroller.addEventListener("scrollend", done, { once: true });
     _settleTimer = setTimeout(done, 1500);
@@ -3892,6 +3929,7 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
   }
 
   function clearCurrentRow() {
+    _pendingFollowRow = false;
     if (_currentRowEl) {
       _currentRowEl.classList.remove("pbv-row--current");
       _currentRowEl.removeAttribute("aria-current");
@@ -3907,7 +3945,10 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
     if (_followBtn) _followBtn.setAttribute("aria-pressed", _followOn ? "true" : "false");
     // Re-enabling follow on a PAUSED player: no new time event will come to
     // re-anchor the highlight, so replay the last reported position (B13).
-    if (_followOn) replayHighlight();
+    if (_followOn) {
+      if (!was) window.pbpReaderScroll?.cancel("timeline");
+      replayHighlight();
+    }
     // Scroll/touch/keys switched it off silently before (research T3.7):
     // say so once, transiently, and let the back-to-current button appear.
     if (was && !_followOn && auto && _statusElRef) pbvSetStatus(_statusElRef, t("mdVideoFollowPaused"), false);
@@ -4029,7 +4070,11 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
     // / review C1): on a long transcript the target row does not exist
     // until the last batch lands, and a paused player sends no later tick
     // to catch up -- a replay on the line after the call was swallowed.
-    const rendered = () => { scheduleProjectTranslations(); replayHighlight(); };
+    const rendered = () => {
+      scheduleProjectTranslations();
+      replayHighlight(_relayState === 1);
+      if (!listEl.hidden) void window.pbpReaderScroll?.restore("timeline");
+    };
     appendBatch(BATCH); // first batch: same tick as the call, inherently safe
     _rovingBtn = null;
     setRoving(listEl.querySelector(".pbv-row:not(.pbv-row--static) > .pbv-time"));
@@ -4913,7 +4958,7 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
       // Runs once per mount (loadFlow), so a later manual toggle is never
       // fought.
       const savedView = (_savedRec && (_savedRec.view === "reading" || _savedRec.view === "timeline")) ? _savedRec.view : null;
-      setStudyView(savedView || "timeline");
+      setStudyView(savedView || "timeline", false, true);
       // Continue watching (research T6.3): an explicit choice, never a
       // silent jump and never autoplay.
       maybeOfferResume();
@@ -5355,7 +5400,18 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
     return wrap;
   }
 
-  function setStudyView(mode, persist) {
+  // The scroll saver reads only the visible study list. Its live children are
+  // index-aligned with _rowSegs once the last rAF batch is attached.
+  window.pbpVideoTimelineScroll = function () {
+    if (!_studyListEl || _studyListEl.hidden || !_studyListEl.getClientRects().length) return null;
+    return {
+      list: _studyListEl, rows: _rowSegs, density: _density,
+      ready: _rowSegs.length > 0 && _studyListEl.children.length === _rowSegs.length,
+      following: _relayState === 1 && followEffective()
+    };
+  };
+
+  function setStudyView(mode, persist, initial = false) {
     const reading = mode !== "timeline";
     const focused = document.activeElement;
     const outgoing = reading ? _studyListEl : _studyReadingEl;
@@ -5366,13 +5422,20 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
     if (_studyReadingEl && _studyListEl) {
       const prevReading = !_studyReadingEl.hidden;
       flipped = prevReading !== reading;
-      if (flipped) _viewScroll[prevReading ? "reading" : "timeline"] = window.scrollY;
+      if (flipped) {
+        _followRevision++;
+        _pendingFollowRow = false;
+        const from = prevReading ? "reading" : "timeline";
+        if (!window.pbpReaderScroll || window.pbpReaderScroll.leave(from, initial)) _viewScroll[from] = window.scrollY;
+      }
     }
     if (_studyReadingEl) _studyReadingEl.hidden = !reading;
     if (_studyListEl) _studyListEl.hidden = reading;
-    if (flipped) {
-      const saved = _viewScroll[reading ? "reading" : "timeline"];
-      if (saved != null) { try { window.scrollTo({ top: saved, behavior: "instant" }); } catch (_) { /* swallow-ok: scroll or transcript row projection guard across concurrent DOM updates */ } }
+    if (flipped && (reading || _relayState !== 1 || !followEffective())) {
+      const saved = _viewScroll[mode];
+      // A first visit starts at the top until its own persisted anchor lands.
+      // Never inherit the scrollY of the other pane just because both use window.
+      window.scrollTo({ top: saved ?? 0, behavior: "instant" });
     }
     // Follow can only act on the timeline (audit U4): in the reading view
     // the pressed toggle silently did nothing. Disabled with the reason in
@@ -5403,7 +5466,8 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
     }
     // Returning to the timeline while paused: replay the last reported
     // position so the current-row highlight survives the round trip (B13).
-    if (!reading) replayHighlight();
+    if (!reading) replayHighlight(_relayState === 1);
+    if (flipped && _viewScroll[mode] == null) void window.pbpReaderScroll?.restore(mode);
   }
 
   // Ask/skim citation jumps into the transcript need the reading view on

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1183"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1203"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -6247,15 +6247,197 @@ suiteIf("pbpResolveColorScheme", "pbpResolveColorScheme", () => {
 </script>
 
 <script>
-// ============ md-preview.js: pbpReaderScrollNearEnd (K61 tail-delete geometry) ============
-// _pbpReaderSaveScroll itself (the scroll_ cache save/delete closure) is a
-// nested function inside md-preview.js's async IIFE and unreachable from this
-// page (its file://-safe bailout returns before MP_KEY exists, so nothing
-// past that point is ever defined here) -- see the comment on
-// pbpReaderScrollNearEnd's declaration in md-preview.js. This suite exercises
-// the extracted boundary predicate directly: the same function the live save
-// path calls for its symmetric bottom-of-article branch, not a re-implemented
-// copy of the arithmetic.
+suiteIf("reader scroll cache identity", "pbpReaderScrollKey", () => {
+  const base = "https://article.test/story?v=2";
+  test("tracking and ordinary fragments share a reading record, including with legacy clean URLs", () => {
+    assertEq(pbpReaderScrollKey(base + "&utm_source=v36#sec"), pbpReaderScrollLegacyKey(base));
+    assert(pbpReaderScrollKey(base) !== pbpReaderScrollLegacyKey(base + "#sec"));
+  });
+  test("hash routes and meaningful query parameters keep distinct records", () => {
+    for (const suffix of ["#/page", "#!route", "&lang=de"]) {
+      assert(pbpReaderScrollKey(base, "timeline") !== pbpReaderScrollKey(base + suffix, "timeline"), suffix);
+    }
+  });
+  test("reading and timeline use independent keys in the other cache pool", () => {
+    const hash = pbpAiHash(base);
+    assertEq(pbpReaderScrollKey(base), "scroll_" + hash);
+    assertEq(pbpReaderScrollKey(base + "#sec", "timeline"), "scroll_tl_" + hash);
+    for (const view of ["reading", "timeline"]) assertEq(_pbpAiPoolForKey(pbpReaderScrollKey(base, view)), "other");
+  });
+  test("a missing URL normalizer falls back to raw string identity", () => {
+    const norm = window.pbpAiCacheUrlNorm;
+    try {
+      window.pbpAiCacheUrlNorm = undefined;
+      assertEq(pbpReaderScrollKey(base + "#sec"), pbpReaderScrollLegacyKey(base + "#sec"));
+      assertEq(pbpReaderScrollKey(null), pbpReaderScrollLegacyKey(""));
+    } finally { window.pbpAiCacheUrlNorm = norm; }
+  });
+});
+
+// Exercise the real coordinator in its own window. Cache reads and animation
+// frames are controlled independently so a test can interleave a view switch
+// or a genuine input event with the pending IDB read or layout correction.
+{
+  const url = "https://scroll.test/article?utm_source=test#sec";
+  const key = pbpReaderScrollKey(url), legacy = pbpReaderScrollLegacyKey(url), tlKey = pbpReaderScrollKey(url, "timeline");
+  const rec = { n: 2, frac: .25, from: 8, density: "cue" };
+  function scrollCase(name, run) {
+    atestNetSerial(name, async () => {
+      const frame = document.createElement("iframe");
+      frame.style.cssText = "position:fixed;top:0;left:-9999px;width:640px;height:320px";
+      document.body.appendChild(frame);
+      try {
+        const w = frame.contentWindow, doc = w.document;
+        doc.body.className = "video-mode";
+        doc.body.innerHTML = '<article><p></p><p></p></article><div id="list"><div data-from="0"></div><div data-from="8"></div></div>';
+        const article = doc.querySelector("article"), list = doc.querySelector("#list");
+        const tl = { list, rows: [{from: 0}, {from: 8}], density: "cue", ready: true, following: false };
+        const runtime = doc.createElement("script");
+        runtime.textContent = pbpReaderInitScroll.toString();
+        doc.head.appendChild(runtime);
+        const records = new Map(), reads = [], writes = [], deletes = [], jumps = [], shifts = [], frames = [];
+        Object.assign(w, { pbpAiHash, pbpReaderScrollKey, pbpReaderScrollLegacyKey, pbpReaderCollectAnchorRects,
+          pbpReaderPickScrollAnchor, pbpReaderScrollNearEnd, pbpReaderResolveTimelineAnchor, trOnlyScrollTarget: el => el,
+          pbpAiCacheGet: async k => { reads.push(k); return records.has(k) ? { result: records.get(k) } : null; },
+          pbpAiCacheSet: async (k, value) => { writes.push([k, value]); records.set(k, value); },
+          pbpAiCacheDelete: async k => { deletes.push(k); records.delete(k); },
+          pbpVideoTimelineScroll: () => tl, requestAnimationFrame: cb => frames.push(cb), scrollBy: arg => shifts.push(arg.top)
+        });
+        Object.defineProperty(w, "scrollY", { configurable: true, value: 2000, writable: true });
+        Object.defineProperty(doc.documentElement, "scrollHeight", { value: 10000 });
+        for (const host of [article, list]) {
+          Array.from(host.children).forEach((el, i) => {
+            el.scrollIntoView = () => jumps.push(el);
+            el.getBoundingClientRect = () => ({ top: i ? -40 : -120, bottom: i ? 60 : -20, height: 100 });
+          });
+        }
+        const scroll = w.pbpReaderInitScroll(url, article, () => Array.from(article.children, el => ({ el })));
+        async function restore(view) {
+          const restoring = scroll.restore(view);
+          await new Promise(resolve => setTimeout(resolve, 0)); // finish the mock IDB read
+          if (frames.length) frames.shift()(); // first jump runs inside a frame
+          await restoring;
+        }
+        await run({ w, doc, article, list, tl, scroll, restore, records, reads, writes, deletes, jumps, shifts, frames });
+      } finally { frame.remove(); }
+    }, (label, err) => test(label, () => { if (err) throw err; }));
+  }
+
+  scrollCase("normalized cache hit wins over the legacy ordinal without a second read", async f => {
+    f.records.set(key, rec); f.records.set(legacy, { n: 1, frac: 0 });
+    await f.restore("reading");
+    assertEq(f.reads.join(), key);
+    assertEq(f.jumps[0], f.article.lastElementChild);
+  });
+  scrollCase("legacy fallback is read-only, and returning to the first screen deletes both identities", async f => {
+    f.records.set(legacy, rec);
+    await f.restore("reading");
+    assertEq(f.reads.join(), [key, legacy].join());
+    assertEq(f.jumps[0], f.article.lastElementChild);
+    assertEq(f.writes.length, 0);
+    f.w.scrollY = 0;
+    f.w.dispatchEvent(new f.w.Event("pagehide"));
+    assertEq(f.deletes.length, 0, "restore suppression covers pagehide");
+    f.w.dispatchEvent(new f.w.Event("wheel"));
+    f.w.dispatchEvent(new f.w.Event("pagehide"));
+    assertEq(f.deletes.join(), [key, legacy].join());
+  });
+  scrollCase("a completed article drops the raw and clean records even on the view-switch flush", async f => {
+    await f.restore("reading");
+    f.w.scrollY = 9780;
+    assert(f.scroll.leave("reading", false));
+    assertEq(f.deletes.join(), [key, legacy].join());
+  });
+  scrollCase("the hidden reading view and partial transcript cannot consume the timeline restore", async f => {
+    f.article.hidden = true;
+    f.tl.ready = false;
+    await f.restore("reading"); await f.restore("timeline");
+    assertEq(f.reads.length, 0);
+    f.records.set(tlKey, rec);
+    f.tl.ready = true;
+    await f.restore("timeline"); await f.scroll.restore("timeline");
+    assertEq(f.reads.join(), tlKey);
+    assertEq(f.jumps[0], f.list.lastElementChild);
+    assertEq(f.shifts[0], 25);
+    f.list.lastElementChild.getBoundingClientRect = () => ({top: 100, height: 100});
+    f.frames.shift()();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assertEq(f.shifts.join(), "25,125", "one next-frame correction after the far jump");
+  });
+  scrollCase("completed timeline deletes only its own record and suppression protects the incoming view", async f => {
+    f.article.hidden = true;
+    await f.restore("timeline");
+    f.w.scrollY = 0;
+    f.w.dispatchEvent(new f.w.Event("pagehide"));
+    assertEq(f.deletes.join(), tlKey);
+    f.scroll.leave("timeline", false);
+    f.article.hidden = false;
+    f.w.dispatchEvent(new f.w.Event("scroll"));
+    f.w.dispatchEvent(new f.w.Event("pagehide"));
+    assert(f.deletes.every(k => k === tlKey));
+  });
+  scrollCase("translation mode re-anchors to the translated sibling exactly once", async f => {
+    f.records.set(key, rec);
+    await f.restore("reading");
+    const translated = f.doc.createElement("p");
+    f.article.appendChild(translated);
+    translated.scrollIntoView = () => f.jumps.push(translated);
+    f.w.trOnlyScrollTarget = el => f.doc.body.classList.contains("tr-only") ? translated : el;
+    f.doc.body.classList.add("rail-open");
+    await Promise.resolve();
+    assertEq(f.jumps.length, 1, "unrelated class keeps the observer armed");
+    f.doc.body.classList.add("tr-only");
+    await Promise.resolve();
+    assertEq(f.jumps[1], translated);
+    f.doc.body.classList.remove("tr-only");
+    await Promise.resolve();
+    assertEq(f.jumps.length, 2, "one resettle");
+  });
+  scrollCase("the next-frame correction leaves a scrollbar drag at its chosen offset", async f => {
+    f.article.hidden = true; f.records.set(tlKey, rec);
+    await f.restore("timeline");
+    f.w.scrollY += 140;
+    f.list.lastElementChild.getBoundingClientRect = () => ({ top: -180, height: 100 });
+    f.frames.shift()();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assertEq(f.shifts.join(), "25");
+  });
+  scrollCase("leaving the timeline captures its timestamp before the pane hides and raw view leaves it alone", async f => {
+    f.article.hidden = true;
+    f.w.dispatchEvent(new f.w.Event("wheel"));
+    assert(f.scroll.leave("timeline", false));
+    const [savedKey, value] = f.writes[0];
+    assertEq(savedKey, tlKey); assertEq(value.n, 2); assertEq(value.frac, .4); assertEq(value.from, 8); assertEq(value.density, "cue");
+    f.doc.body.classList.add("raw-active");
+    f.w.dispatchEvent(new f.w.Event("wheel")); f.w.dispatchEvent(new f.w.Event("pagehide"));
+    assertEq(f.writes.length, 1);
+  });
+  for (const action of ["wheel", "touchstart", "keydown", "scroll", "seek", "follow", "switch"]) {
+    scrollCase("pending timeline IDB restore yields to " + action, async f => {
+      f.article.hidden = true;
+      let finish;
+      f.w.pbpAiCacheGet = () => new Promise(resolve => { finish = resolve; });
+      const restoring = f.scroll.restore("timeline");
+      if (action === "seek") f.scroll.cancel("timeline");
+      else if (action === "follow") f.tl.following = true;
+      else if (action === "switch") { f.scroll.leave("timeline", false); f.article.hidden = false; }
+      else f.w.dispatchEvent(action === "keydown" ? new f.w.KeyboardEvent(action, { key: "PageDown" }) : new f.w.Event(action));
+      finish({ result: rec });
+      await restoring;
+      assertEq(f.jumps.length, 0);
+    });
+  }
+  scrollCase("a user wheel between restore and the correction frame wins", async f => {
+    f.article.hidden = true; f.records.set(tlKey, rec);
+    await f.restore("timeline");
+    f.list.lastElementChild.getBoundingClientRect = () => ({ top: 150, height: 100 });
+    f.w.dispatchEvent(new f.w.Event("wheel"));
+    f.frames.shift()();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assertEq(f.shifts.join(), "25");
+  });
+}
+
 suiteIf("pbpReaderScrollNearEnd", "pbpReaderScrollNearEnd", () => {
   test("mid-article (more than one viewport left to scroll) is not near the end", () => {
     assertEq(pbpReaderScrollNearEnd(10000, 800, 0), false, "top of a long article, 9200px still below the fold");
@@ -6281,10 +6463,6 @@ suiteIf("pbpReaderScrollNearEnd", "pbpReaderScrollNearEnd", () => {
 
 <script>
 // ============ K153: md-preview.js pbpReaderCollectAnchorRects (sparse anchor-rect scan) ============
-// _pbpReaderSaveScroll itself is unreachable from this harness (same reason
-// as pbpReaderScrollNearEnd above) -- this suite exercises the extracted,
-// pure rect-collection helper directly: the same function the live save
-// path now calls in place of the old unconditional `blocks.map(...)` scan.
 // `rectOf` is a spy so these tests can assert the exact call count/pattern
 // the short-circuit is supposed to produce, then feed the resulting sparse
 // array into the REAL, untouched pbpReaderPickScrollAnchor (md-reader.js,

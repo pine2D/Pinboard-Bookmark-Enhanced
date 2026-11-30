@@ -1303,25 +1303,22 @@ function pbpRailHistoryBtnInit() {
   });
 }
 
-// K61 tail-delete: pure geometry for _pbpReaderSaveScroll's symmetric
-// bottom-of-article branch below (mirrors its existing top-of-article
-// `scrollY <= innerHeight` check). True when less than one viewport of
-// scrollable distance remains -- reading finished the article. A named
-// top-level function (like pbpResolveColorScheme/pbpResolveReaderScheme/
-// pbpRailCollapseState above), not inlined into _pbpReaderSaveScroll,
-// because that function is a closure defined deep inside the async IIFE
-// below: tests/md-ai-tests.html loads this whole file on file://, but the
-// IIFE's own file://-safe bailout (the `if (typeof chrome === "undefined"
-// ...) return;` a few lines down) returns before any MP_KEY payload exists,
-// so _pbpReaderSaveScroll itself is never defined in that harness. This
-// predicate is the one piece of its boundary math a test can actually reach.
+function pbpReaderScrollKey(url, view) {
+  const normalized = typeof pbpAiCacheUrlNorm === "function" ? pbpAiCacheUrlNorm(url) : String(url || "");
+  return (view === "timeline" ? "scroll_tl_" : "scroll_") + pbpAiHash(normalized);
+}
+
+// Only the reading view predates URL normalization. Equal hashes need no second IDB operation.
+function pbpReaderScrollLegacyKey(url) {
+  return "scroll_" + pbpAiHash(String(url || ""));
+}
+
+// K61: within one viewport of the end the article is considered finished.
 function pbpReaderScrollNearEnd(scrollHeight, innerHeight, scrollY) {
   return scrollHeight - innerHeight - scrollY < innerHeight;
 }
 
-// K153: rect-collection for _pbpReaderSaveScroll, extracted for the same
-// reason as pbpReaderScrollNearEnd above (that closure is unreachable from
-// tests/md-ai-tests.html). md-reader.js's pbpReaderPickScrollAnchor only
+// K153: md-reader.js's pbpReaderPickScrollAnchor only
 // ever reads rects[idx] (via `rects.findIndex((r) => r && r.bottom > 0)`)
 // and rects.length -- every other element is dead weight once idx is known.
 // Unconditionally mapping getBoundingClientRect() over every block was pure
@@ -1354,6 +1351,188 @@ function pbpReaderCollectAnchorRects(blocks, rectOf) {
     rects[blocks.length - 1] = rectOf(blocks[blocks.length - 1], blocks.length - 1);
   }
   return rects;
+}
+
+// Both study views scroll the window. Keep cache probes, delayed saves and layout
+// corrections tied to the view that started them, including across an IDB await.
+function pbpReaderInitScroll(url, renderedView, readingBlocks) {
+  const handled = new Set();
+  let pending = null, revision = 0, saveTimer;
+  let readingTouched = false;
+  let _pbpScrollRestoreUntil = 0;
+  const timeline = () => window.pbpVideoTimelineScroll?.();
+
+  function activeView() {
+    if (document.body.classList.contains("raw-active") || renderedView.classList.contains("hidden")) return null;
+    if (!renderedView.hidden) return "reading";
+    if (document.body.classList.contains("video-mode") && timeline()) return "timeline";
+    return null;
+  }
+
+  function suppressScroll() {
+    clearTimeout(saveTimer);
+    _pbpScrollRestoreUntil = Date.now() + 1000;
+  }
+
+  function cancel(view = activeView()) {
+    if (!view) return;
+    handled.add(view);
+    if (view === "reading") readingTouched = true;
+    if (view === activeView()) {
+      pending = null;
+      revision++;
+      _pbpScrollRestoreUntil = 0;
+    }
+  }
+
+  function save(view = activeView()) {
+    if (!view || view !== activeView() || !handled.has(view) || Date.now() < _pbpScrollRestoreUntil || typeof pbpAiHash !== "function") return;
+    const tl = view === "timeline" && timeline();
+    if (tl && !tl.ready) return;
+    const key = pbpReaderScrollKey(url, view);
+    if (window.scrollY <= window.innerHeight || pbpReaderScrollNearEnd(document.documentElement.scrollHeight, window.innerHeight, window.scrollY)) {
+      void pbpAiCacheDelete(key);
+      const legacy = view === "reading" && pbpReaderScrollLegacyKey(url);
+      if (legacy && legacy !== key) void pbpAiCacheDelete(legacy);
+      return;
+    }
+    if (typeof pbpReaderPickScrollAnchor !== "function") return;
+    const blocks = tl ? tl.list.children : readingBlocks();
+    const rects = pbpReaderCollectAnchorRects(blocks, b => (tl ? b : trOnlyScrollTarget(b.el)).getBoundingClientRect());
+    const anchor = pbpReaderPickScrollAnchor(rects);
+    if (!anchor) return;
+    if (tl) {
+      anchor.density = tl.density;
+      const from = Number(blocks[anchor.n - 1].dataset.from);
+      if (Number.isFinite(from) && from >= 0) anchor.from = from;
+    }
+    anchor.ts = Date.now();
+    void pbpAiCacheSet(key, anchor, anchor.ts);
+  }
+
+  // Wheel/touch/keyboard intent precedes the native scroll event. It also wins
+  // during a restore's suppression window, before the next-frame correction.
+  window.addEventListener("wheel", () => cancel(), { capture: true, passive: true });
+  window.addEventListener("touchstart", e => {
+    if (!e.target.closest?.(".pbv-view-toggle [data-view]")) cancel();
+  }, { capture: true, passive: true });
+  window.addEventListener("keydown", e => {
+    // A view-toggle key leaves an unvisited outgoing view eligible for later.
+    if (e.key.toLowerCase() === "b" || ([" ", "Enter"].includes(e.key) && e.target.closest?.(".pbv-view-toggle [data-view]"))) return;
+    cancel();
+  }, true);
+  window.addEventListener("pointerdown", e => {
+    if (e.clientX >= document.documentElement.clientWidth || e.button === 1) cancel();
+  }, true);
+  window.addEventListener("scroll", () => {
+    if (Date.now() < _pbpScrollRestoreUntil) return;
+    const view = activeView();
+    if (!view) return;
+    cancel(view);
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => save(view), 600);
+  }, { passive: true });
+  window.addEventListener("pagehide", () => { clearTimeout(saveTimer); save(); });
+
+  async function restore(view) {
+    if (!view || view !== activeView() || handled.has(view) || pending === view || typeof pbpAiHash !== "function") return;
+    if (view === "timeline") {
+      const tl = timeline();
+      if (tl.following) { cancel(view); return; }
+      if (!tl.ready) return; // rendered() retries after the last row is attached
+    }
+    pending = view;
+    const ticket = ++revision;
+    const current = () => ticket === revision && view === activeView() && !(view === "timeline" && timeline().following);
+    try {
+      const key = pbpReaderScrollKey(url, view);
+      let entry = await pbpAiCacheGet(key);
+      if (!entry && view === "reading" && current()) {
+        const legacy = pbpReaderScrollLegacyKey(url);
+        if (legacy !== key) entry = await pbpAiCacheGet(legacy);
+      }
+      if (!current()) return;
+      if (entry?.result) {
+        // Start the jump inside a frame so Chromium has a layout/paint between
+        // scrollIntoView and the correction. A rAF queued directly from IDB
+        // can still observe the pre-jump content-visibility estimates.
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        if (!current()) return;
+      }
+      const tl = view === "timeline" && timeline();
+      if (tl && !tl.ready) return;
+      handled.add(view);
+      const rec = entry && entry.result;
+      if (!rec || !Number.isInteger(rec.n) || rec.n < 1) return;
+      let target, frac;
+      if (tl) {
+        const pos = pbpReaderResolveTimelineAnchor(tl.rows, rec, tl.density);
+        if (!pos) return;
+        target = tl.list.children[pos.index];
+        frac = pos.frac;
+      } else {
+        const block = readingBlocks()[rec.n - 1];
+        if (!block) return;
+        target = block.el;
+        frac = Math.min(1, Math.max(0, Number(rec.frac) || 0));
+      }
+
+      let restoredAtY;
+      function land() {
+        if (!current() || !target.isConnected) return;
+        const el = tl ? target : trOnlyScrollTarget(target);
+        suppressScroll();
+        el.scrollIntoView({ block: "start", behavior: "instant" });
+        if (frac) window.scrollBy({ top: frac * el.getBoundingClientRect().height, behavior: "instant" });
+        restoredAtY = window.scrollY;
+        const initialDocTop = el.getBoundingClientRect().top + restoredAtY;
+        // Chromium updates the nearby auto rows after the next frame's rAF
+        // callbacks. Measure in that frame's post-layout task, exactly once.
+        requestAnimationFrame(() => setTimeout(() => {
+          if (!current() || !el.isConnected || (!tl && trOnlyScrollTarget(target) !== el)) return;
+          // Far content-visibility:auto rows get their real height after the jump.
+          const rect = el.getBoundingClientRect();
+          // Native scrollbar drags can move the viewport without a DOM pointer
+          // event. A changed scrollY with an unmoved document anchor is theirs.
+          if (Math.abs(window.scrollY - restoredAtY) > 4 && Math.abs(rect.top + window.scrollY - initialDocTop) < 1) return;
+          const delta = rect.top + frac * rect.height;
+          if (Math.abs(delta) > 24) {
+            suppressScroll();
+            window.scrollBy({ top: delta, behavior: "instant" });
+          }
+          restoredAtY = window.scrollY;
+        }, 0));
+      }
+      land();
+      if (tl) return;
+      // A cached translation may switch modes after the first layout. Re-anchor
+      // once to the translated sibling if the reader is still where we put them.
+      const classes = document.body.classList;
+      const trOnly = classes.contains("tr-only"), bilingual = classes.contains("tr-bilingual");
+      const mo = new MutationObserver(() => {
+        if (trOnly === classes.contains("tr-only") && bilingual === classes.contains("tr-bilingual")) return;
+        mo.disconnect();
+        if (Math.abs(window.scrollY - restoredAtY) <= 4) land();
+      });
+      mo.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+      setTimeout(() => mo.disconnect(), 5000);
+    } finally {
+      if (ticket === revision) pending = null;
+    }
+  }
+
+  function leave(view, initial) {
+    // The reading pane is also the mount placeholder for the default timeline.
+    // It has no session position until the reader actually visits it.
+    const remember = handled.has(view) && (!initial || readingTouched);
+    if (remember) save(view); // geometry still belongs to the outgoing view
+    pending = null;
+    revision++;
+    suppressScroll();
+    if (initial && !remember) handled.delete(view);
+    return remember;
+  }
+  return { restore, leave, cancel };
 }
 
 const _pbpReaderBoot = (async function () {
@@ -3958,6 +4137,7 @@ const _pbpReaderBoot = (async function () {
     }
   }
 
+  window.pbpReaderScroll = pbpReaderInitScroll(url, renderedView, pbpScrollMapBlocks);
   renderArticleContent(canonicalMarkdown);
   // One observer for the life of the page: #rendered-view is a stable element
   // (renderArticleContent only swaps its children), so re-installing this per
@@ -4206,6 +4386,7 @@ const _pbpReaderBoot = (async function () {
   }
 
   btnRaw.addEventListener("click", () => {
+    window.pbpReaderScroll.cancel();
     const blocks = pbpScrollMapBlocks();
     let frac = null;
     if (blocks.length && !renderedView.classList.contains("hidden") && !renderedView.hidden) {
@@ -4248,160 +4429,11 @@ const _pbpReaderBoot = (async function () {
     }
   });
 
-  // ---- R9: silent scroll-position restore (spec 2) ----
-  // Records where the reader was (block index n + fraction scrolled into
-  // that block) so a later reopen of the SAME article (exact tab.url string
-  // match -- unlike the tr_/ask_/skim_ caches, which key off the normalized
-  // URL) lands back there with zero UI. Storage: the generic IDB KV in
-  // ai-cache.js, keyed "scroll_" + pbpAiHash(url) -- pbpAiHash/pbpAiBlockEl are defined in
-  // md-ai-core.js, which loads AFTER this file (script tag order), hence the
-  // typeof guards; pbpAiCacheGet/Set/Delete are in ai-cache.js, which loads
-  // BEFORE this file, so those are called ungated (same as md-ai-core.js
-  // itself does).
-  let _pbpScrollSaveTimer = null;
-  // Timestamp (ms, Date.now()) until which the save-side 'scroll' listener
-  // below ignores every event entirely (doesn't even arm the debounce).
-  // Restore's own scrollIntoView/scrollBy calls fire native 'scroll' events
-  // on window exactly like a real user scroll would; without this guard, one
-  // of those restore-triggered events can arm the 600ms debounce, which then
-  // reads a scrollY that -- because hljs/KaTeX/lazy-image layout can differ
-  // slightly between the original save and this reopen -- lands just on the
-  // OTHER side of the one-viewport boundary from where it was originally
-  // saved, so _pbpReaderSaveScroll silently deletes the very record that was
-  // just used to restore. Sole writer: applyRestore() in the rAF block below.
-  let _pbpScrollRestoreUntil = 0;
-
-  function _pbpReaderSaveScroll() {
-    if (renderedView.classList.contains("hidden") || renderedView.hidden) return; // raw or timeline view active: rects would read 0x0
-    if (typeof pbpAiHash !== "function") return;
-    const key = "scroll_" + pbpAiHash(url);
-    if (window.scrollY <= window.innerHeight) {
-      // Back inside the first screen: nothing worth restoring, and any
-      // earlier deeper-scroll record is now stale -- drop it.
-      pbpAiCacheDelete(key).catch(() => { /* swallow-ok: optional IndexedDB AI/reader cache operation degrades without blocking feature */ });
-      return;
-    }
-    if (pbpReaderScrollNearEnd(document.documentElement.scrollHeight, window.innerHeight, window.scrollY)) {
-      // Symmetric with the top-of-article branch above: within one viewport
-      // of the very end, the article has been read to completion, so
-      // restoring to "the last block" on a later reopen is a zero-value
-      // jump -- there is nothing left below it to read. This is also the
-      // bulk of the scroll_ pool's residue in practice (K61): most reads
-      // that go past one screen run all the way to the end.
-      // Combined with the top-of-article branch above: an article shorter
-      // than about three viewports (scrollHeight < 3 * innerHeight) never
-      // has a scroll position that escapes both branches, so it keeps no
-      // scroll memory at all -- intentional, not a bug. Below ~3 viewports
-      // the remaining content is cheap to re-find by eye, so the record has
-      // little value either way.
-      pbpAiCacheDelete(key).catch(() => { /* swallow-ok: optional IndexedDB AI/reader cache operation degrades without blocking feature */ });
-      return;
-    }
-    const blocks = pbpScrollMapBlocks(); // force-index if empty, same defensive call the Raw/Rendered toggle above already makes
-    if (!blocks.length) return;
-    const rects = pbpReaderCollectAnchorRects(blocks, (b) => trOnlyScrollTarget(b.el).getBoundingClientRect());
-    const anchor = typeof pbpReaderPickScrollAnchor === "function" ? pbpReaderPickScrollAnchor(rects) : null;
-    if (!anchor) return;
-    const ts = Date.now();
-    pbpAiCacheSet(key, { n: anchor.n, frac: anchor.frac, ts }, ts).catch(() => { /* swallow-ok: optional IndexedDB AI/reader cache operation degrades without blocking feature */ });
-  }
-
-  window.addEventListener("scroll", () => {
-    if (Date.now() < _pbpScrollRestoreUntil) return; // ignore our own restore's programmatic scroll -- see _pbpScrollRestoreUntil above
-    clearTimeout(_pbpScrollSaveTimer);
-    _pbpScrollSaveTimer = setTimeout(_pbpReaderSaveScroll, 600);
-  }, { passive: true });
-  // Best-effort extra flush: pagehide can race an in-flight IDB write (no
-  // working precedent anywhere in this codebase for a reliable async write
-  // from pagehide -- md-ask.js/md-translate.js's own pagehide handlers only
-  // do synchronous ctrl.abort()), so this is a bonus on top of the debounce
-  // above, not the primary save path.
-  window.addEventListener("pagehide", () => {
-    clearTimeout(_pbpScrollSaveTimer);
-    _pbpReaderSaveScroll();
-  });
-
-  // Restore: after render + two animation frames (one layout pass in) --
-  // hljs/KaTeX/lazy images may still shift things later, but the block
-  // anchor keeps any resulting error inside one block, not the whole page.
-  requestAnimationFrame(() => {
-    requestAnimationFrame(async () => {
-      if (typeof pbpAiHash !== "function") return;
-      const key = "scroll_" + pbpAiHash(url);
-      let entry;
-      try {
-        entry = await pbpAiCacheGet(key);
-      } catch (_) { /* swallow-ok: optional IndexedDB AI/reader cache operation degrades without blocking feature */ 
-        return;
-      }
-      const rec = entry && entry.result;
-      if (!rec || !Number.isFinite(rec.n) || rec.n < 1) return;
-      if (window.scrollY > 200) return; // reader already scrolled on their own -- don't fight them
-      const blocks = pbpScrollMapBlocks();
-      if (!blocks.length) return;
-
-      // Resolves rec against the CURRENT view (trOnlyScrollTarget reads
-      // document.body's tr-only class live each call) and performs the jump.
-      // Factored into a function so it can be re-run once below if the view
-      // mode flips shortly after this first call -- see the MutationObserver.
-      // Returns false (no-op) if the block no longer exists.
-      let restoredAtY = null;
-      const applyRestore = () => {
-        const blockEl = typeof pbpAiBlockEl === "function" ? pbpAiBlockEl(rec.n) : null;
-        if (!blockEl) return false;
-        const target = trOnlyScrollTarget(blockEl);
-        _pbpScrollRestoreUntil = Date.now() + 1000; // suppress the save listener for this programmatic scroll (both calls below fire native 'scroll' events)
-        target.scrollIntoView({ block: "start", behavior: "instant" });
-        const frac = Math.min(Math.max(Number(rec.frac) || 0, 0), 1);
-        if (frac > 0) {
-          const h = target.getBoundingClientRect().height;
-          if (h > 0) window.scrollBy(0, frac * h);
-        }
-        restoredAtY = window.scrollY;
-        return true;
-      };
-      if (!applyRestore()) return;
-
-      // Race guard: md-translate.js's pbpTrInit runs its OWN auto view-restore
-      // (rAF-chunked st.work build, THEN an IDB cache probe, THEN -- only on a
-      // full cache hit with a persisted tr-only/bilingual view -- _pbpTrSetMode,
-      // which is what actually flips document.body's tr-only/tr-bilingual
-      // classes) fully asynchronously, on a timeline this double-rAF window is
-      // too short to observe. trOnlyScrollTarget above only redirects to the
-      // .pb-tr sibling when document.body already carries "tr-only" AT THE
-      // MOMENT IT'S CALLED -- so if translate's mode flip lands moments after
-      // this restore, the reader was just silently placed on the original
-      // block that's about to become display:none. Watch body's class
-      // attribute for that flip; if it fires while the reader is still
-      // sitting exactly where this restore put them (no manual scroll in
-      // between), re-resolve trOnlyScrollTarget against the now-current view
-      // and land again -- still silent, still block-anchored, only ever fires
-      // once. A real scroll away in the meantime means they're reading; back
-      // off and leave them alone.
-      let resettled = false;
-      // Body's class attribute also flips for unrelated reasons during this
-      // window (rail-open, ask-open, ...) -- snapshot the two view-mode
-      // classes up front so an unrelated mutation doesn't consume the
-      // one-shot re-settle before the real tr-only/tr-bilingual flip shows up.
-      const hadTrOnly = document.body.classList.contains("tr-only");
-      const hadTrBilingual = document.body.classList.contains("tr-bilingual");
-      const mo = new MutationObserver(() => {
-        if (resettled) return;
-        const nowTrOnly = document.body.classList.contains("tr-only");
-        const nowTrBilingual = document.body.classList.contains("tr-bilingual");
-        if (nowTrOnly === hadTrOnly && nowTrBilingual === hadTrBilingual) return; // not the flip we're waiting for -- keep observing
-        if (restoredAtY === null || Math.abs(window.scrollY - restoredAtY) > 4) { resettled = true; mo.disconnect(); return; }
-        resettled = true;
-        mo.disconnect();
-        applyRestore();
-      });
-      mo.observe(document.body, { attributes: true, attributeFilter: ["class"] });
-      // pbpTrInit's cache probe is a one-shot pass near page boot -- 5s is a
-      // generous upper bound even for a very long article, so stop watching
-      // well after it could plausibly still be running.
-      setTimeout(() => mo.disconnect(), 5000);
-    });
-  });
+  // Give the article one layout pass. Video retries its own view after the
+  // final transcript batch and on first entry if it opened in the other view.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    void window.pbpReaderScroll.restore(renderedView.hidden ? "timeline" : "reading");
+  }));
 
   // Copy buttons
   document.getElementById("btn-copy-md").addEventListener("click", async (e) => {
@@ -5300,6 +5332,7 @@ function pbpFocusArticleTarget(target) {
   // element (audit U6 -- md-video.js's listener existed with no dispatch
   // site). Covers TOC, Ask citations and highlight jumps in one place.
   try { document.dispatchEvent(new CustomEvent("pbp:ensure-article-visible")); } catch (_) { /* swallow-ok: optional article-visibility event dispatch in partial DOM fixtures */ }
+  window.pbpReaderScroll?.cancel("reading");
   pbpRailDrawerClose();
   if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
   target.focus({ preventScroll: true });
