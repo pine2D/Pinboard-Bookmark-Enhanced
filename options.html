@@ -1768,6 +1768,8 @@
           </details><span class="switch-track" aria-hidden="true"></span></label>
         </div>
         <div class="pref-row"><label class="switch"><input type="checkbox" role="switch" id="opt-backup-include-vocabulary" checked /> <span class="switch-text" data-i18n="backupIncludeVocabularyLabel">Include vocabulary in backups</span><span class="switch-track" aria-hidden="true"></span></label></div>
+        <div class="pref-row"><label class="switch"><input type="checkbox" role="switch" id="opt-backup-include-ask" checked /> <span class="switch-text" data-i18n="backupIncludeAskLabel">Include Ask history in backups</span><span class="switch-track" aria-hidden="true"></span></label></div>
+        <div class="pref-row"><label class="switch"><input type="checkbox" role="switch" id="opt-backup-include-dict" checked /> <span class="switch-text" data-i18n="backupIncludeDictLabel">Include AI dictionary archive in backups</span><span class="switch-track" aria-hidden="true"></span></label></div>
         <div class="pref-row"><label class="switch"><input type="checkbox" role="switch" id="opt-backup-include-secrets" aria-describedby="backup-secrets-warning" /> <span class="switch-text" data-i18n="backupIncludeSecretsLabel">Include API keys and tokens in backups</span><span class="switch-track" aria-hidden="true"></span></label></div>
         </div>
         <p class="hint hint-warn" id="backup-secrets-warning" data-i18n="backupIncludeSecretsHint" hidden>Your Pinboard, Karakeep and linkding tokens and every other key and credential are saved in plain text. Anyone with the file can use them.</p>
@@ -1801,10 +1803,12 @@
             <div><dt data-i18n="backupSectionThemes">Themes</dt><dd id="backup-preview-themes"></dd></div>
             <div><dt data-i18n="backupSectionHighlights">Highlights and notes</dt><dd id="backup-preview-highlights"></dd></div>
             <div><dt data-i18n="backupSectionVocabulary">Vocabulary</dt><dd id="backup-preview-vocabulary"></dd></div>
+            <div><dt data-i18n="backupSectionAsk">Ask history</dt><dd id="backup-preview-ask"></dd></div>
+            <div><dt data-i18n="backupSectionDict">AI dictionary archive</dt><dd id="backup-preview-dict"></dd></div>
             <div><dt data-i18n="backupSectionSecrets">API keys and tokens</dt><dd id="backup-preview-secrets"></dd></div>
             <div><dt data-i18n="backupPreviewLanguageLabel">Languages</dt><dd id="backup-preview-languages"></dd></div>
           </dl>
-          <p class="hint" id="backup-preview-semantics" data-i18n="backupPreviewSemantics">Restoring replaces your custom themes and, on the pages in this file, this account's highlights and notes. Settings and vocabulary are merged, with the file winning where they differ.</p>
+          <p class="hint" id="backup-preview-semantics" data-i18n="backupPreviewSemantics">Restoring replaces your custom themes and, on the pages in this file, this account's highlights and notes. Settings and vocabulary are merged, with the file winning where they differ. Only missing Ask rounds and dictionary records are added. Deleted conversations stay deleted.</p>
           <p class="hint hint-warn backup-preview-warning" id="backup-preview-warning" role="status" aria-live="polite"></p>
           <fieldset class="backup-section-picker">
             <legend data-i18n="backupChooseSections">Choose what to import</legend>
@@ -1813,6 +1817,8 @@
               <div class="pref-row"><label class="pick pick-box"><input type="checkbox" id="backup-section-themes" /> <span class="pick-text" data-i18n="backupSectionThemes">Themes</span><span class="pick-mark" aria-hidden="true"></span></label></div>
               <div class="pref-row"><label class="pick pick-box"><input type="checkbox" id="backup-section-highlights" /> <span class="pick-text" data-i18n="backupSectionHighlights">Highlights and notes</span><span class="pick-mark" aria-hidden="true"></span></label></div>
               <div class="pref-row"><label class="pick pick-box"><input type="checkbox" id="backup-section-vocabulary" /> <span class="pick-text" data-i18n="backupSectionVocabulary">Vocabulary</span><span class="pick-mark" aria-hidden="true"></span></label></div>
+              <div class="pref-row"><label class="pick pick-box"><input type="checkbox" id="backup-section-ask" /> <span class="pick-text" data-i18n="backupSectionAsk">Ask history</span><span class="pick-mark" aria-hidden="true"></span></label></div>
+              <div class="pref-row"><label class="pick pick-box"><input type="checkbox" id="backup-section-dict" /> <span class="pick-text" data-i18n="backupSectionDict">AI dictionary archive</span><span class="pick-mark" aria-hidden="true"></span></label></div>
               <div class="pref-row"><label class="pick pick-box"><input type="checkbox" id="backup-section-secrets" /> <span class="pick-text" data-i18n="backupSectionSecrets">API keys and tokens</span><span class="pick-mark" aria-hidden="true"></span></label></div>
             </div>
           </fieldset>
@@ -1827,6 +1833,8 @@
           <div><span data-i18n="backupSectionThemes">Themes</span><span id="backup-result-themes"></span></div>
           <div><span data-i18n="backupSectionHighlights">Highlights and notes</span><span id="backup-result-highlights"></span></div>
           <div><span data-i18n="backupSectionVocabulary">Vocabulary</span><span id="backup-result-vocabulary"></span></div>
+          <div><span data-i18n="backupSectionAsk">Ask history</span><span id="backup-result-ask"></span></div>
+          <div><span data-i18n="backupSectionDict">AI dictionary archive</span><span id="backup-result-dict"></span></div>
           <div><span data-i18n="backupSectionSecrets">API keys and tokens</span><span id="backup-result-secrets"></span></div>
         </div>
       </section>
@@ -1867,6 +1875,8 @@
   <script defer src="notes-sync.js"></script>
   <script defer src="restore-points.js"></script>
   <script defer src="ai-cache.js"></script>
+  <script defer src="dict-archive.js"></script>
+  <script defer src="ask-archive.js"></script>
   <script defer src="ai.js"></script>
   <script defer src="options-connectivity.js"></script>
   <script defer src="options-backup.js"></script>

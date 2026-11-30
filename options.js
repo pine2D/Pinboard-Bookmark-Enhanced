@@ -2302,6 +2302,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       fields: {
         "opt-backup-include-highlights": true,
         "opt-backup-include-vocabulary": true,
+        "opt-backup-include-ask": true,
+        "opt-backup-include-dict": true,
       },
       skip: ["opt-sync-enabled"],
     },
@@ -3698,6 +3700,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     "opt-batch-tag-enabled": s.optBatchTagEnabled,
     "opt-backup-include-highlights": s.backupIncludeHighlights !== false,
     "opt-backup-include-vocabulary": s.backupIncludeVocabulary !== false,
+    "opt-backup-include-ask": s.backupIncludeAsk !== false,
+    "opt-backup-include-dict": s.backupIncludeDict !== false,
     "batch-ai-tags": s.batchAiTags,
     "batch-ai-summary": s.batchAiSummary,
     "batch-skip-existing": s.batchSkipExisting,
@@ -4817,6 +4821,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       waybackS3Secret: obfuscateKey($id("opt-wayback-s3secret").value.trim()),
       backupIncludeHighlights: $id("opt-backup-include-highlights").checked,
       backupIncludeVocabulary: $id("opt-backup-include-vocabulary").checked,
+      backupIncludeAsk: $id("opt-backup-include-ask").checked,
+      backupIncludeDict: $id("opt-backup-include-dict").checked,
       readerVoiceInputEnabled: $id("opt-reader-voice-input").checked,
       dictTtsVoice: $id("dict-tts-voice").value,
       // @generated:settings-schema end (collect-form-tail)

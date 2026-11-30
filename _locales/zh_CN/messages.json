@@ -1322,15 +1322,6 @@
   "backupPreviewSecretsWarning": {
     "message": "此备份含明文凭据。只在你确认文件来源可靠时才导入。"
   },
-  "backupVocabOwnerMissing": {
-    "message": "个人资料库暂不可用，未包含生词。其他已选数据已导出。"
-  },
-  "backupHighlightsOwnerMissing": {
-    "message": "个人资料库暂不可用，未包含其中的高亮和笔记。其他已选数据已导出。"
-  },
-  "backupHighlightsVocabOwnerMissing": {
-    "message": "个人资料库暂不可用，未包含其中的生词、高亮和笔记。其他已选数据已导出。"
-  },
   "backupPreviewTitle": {
     "message": "导入预览"
   },
@@ -1502,8 +1493,64 @@
     "message": "备份中的以下设置无效，将被跳过，本设备保留现有值：$FIELDS$。",
     "placeholders": { "fields": { "content": "$1" } }
   },
+  "backupSectionAsk": {
+    "message": "Ask 历史"
+  },
+  "backupSectionDict": {
+    "message": "AI 词典归档"
+  },
+  "backupIncludeAskLabel": {
+    "message": "在备份中包含 Ask 历史"
+  },
+  "backupIncludeDictLabel": {
+    "message": "在备份中包含 AI 词典归档"
+  },
+  "backupPreviewAsk": {
+    "message": "$SESSIONS$ 个会话，$ROUNDS$ 轮问答，资料库：$OWNER$",
+    "placeholders": {
+      "sessions": { "content": "$1" },
+      "rounds": { "content": "$2" },
+      "owner": { "content": "$3" }
+    }
+  },
+  "backupPreviewDict": {
+    "message": "$ENTRIES$ 条词条，$SUPPLEMENTS$ 条补充，共 $TOTAL$ 条记录，资料库：$OWNER$",
+    "placeholders": {
+      "entries": { "content": "$1" },
+      "supplements": { "content": "$2" },
+      "total": { "content": "$3" },
+      "owner": { "content": "$4" }
+    }
+  },
+  "backupResultAsk": {
+    "message": "新增 $ADDED$ 轮问答，已有 $EXISTING$ 轮，另有 $DELETED$ 轮属于已删除的会话",
+    "placeholders": {
+      "added": { "content": "$1" },
+      "existing": { "content": "$2" },
+      "deleted": { "content": "$3" }
+    }
+  },
+  "backupResultDict": {
+    "message": "新增 $ADDED$ 条记录，已有 $EXISTING$ 条",
+    "placeholders": {
+      "added": { "content": "$1" },
+      "existing": { "content": "$2" }
+    }
+  },
+  "backupExportLibraryMissing": {
+    "message": "无法读取个人资料库，以下项目缺少该资料库的数据：$SECTIONS$。",
+    "placeholders": {
+      "sections": { "content": "$1" }
+    }
+  },
+  "backupArchiveOwnerMismatch": {
+    "message": "以下项目属于其他资料库，将跳过：$SECTIONS$。",
+    "placeholders": {
+      "sections": { "content": "$1" }
+    }
+  },
   "backupPreviewSemantics": {
-    "message": "还原会替换你的自定义主题；在这份文件涉及的页面上，也会替换当前账号的高亮和笔记。设置和生词按条合并，两边不同的地方以文件为准。"
+    "message": "还原会替换自定义主题，以及文件所列页面上当前账号的高亮和笔记。设置和生词逐项合并，有差异时以文件为准。Ask 历史和 AI 词典归档只补入缺少的记录，已删除的会话会跳过。"
   },
   "backupSectionSettings": {
     "message": "设置"
@@ -5454,7 +5501,7 @@
     "message": "选择书签服务"
   },
   "backupAdoptLibrary": {
-    "message": "个人资料库为空，恢复生词或高亮时会改用备份所属的资料库，原有 Drive 同步数据仍可使用。"
+    "message": "当前个人资料库为空。导入所选资料后会改用备份所属的资料库，仍可使用该资料库的 Google Drive 同步数据。"
   },
   "readerHistoryBtn": {
     "message": "最近预览"

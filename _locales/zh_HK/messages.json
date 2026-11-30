@@ -1322,15 +1322,6 @@
   "backupPreviewSecretsWarning": {
     "message": "此備份含明文憑證。只在你確認檔案來源可靠時才匯入。"
   },
-  "backupVocabOwnerMissing": {
-    "message": "個人資料庫暫時未能使用，未包含生詞。其他已選資料已匯出。"
-  },
-  "backupHighlightsOwnerMissing": {
-    "message": "個人資料庫暫時未能使用，未包含其中的標記和筆記。其他已選資料已匯出。"
-  },
-  "backupHighlightsVocabOwnerMissing": {
-    "message": "個人資料庫暫時未能使用，未包含其中的生詞、標記和筆記。其他已選資料已匯出。"
-  },
   "backupPreviewTitle": {
     "message": "匯入預覽"
   },
@@ -1502,8 +1493,64 @@
     "message": "備份中的以下設定無效，會略過不匯入，本裝置保留現有值：$FIELDS$。",
     "placeholders": { "fields": { "content": "$1" } }
   },
+  "backupSectionAsk": {
+    "message": "Ask 歷史"
+  },
+  "backupSectionDict": {
+    "message": "AI 詞典封存記錄"
+  },
+  "backupIncludeAskLabel": {
+    "message": "備份包括 Ask 歷史"
+  },
+  "backupIncludeDictLabel": {
+    "message": "備份包括 AI 詞典封存記錄"
+  },
+  "backupPreviewAsk": {
+    "message": "$SESSIONS$ 段對話，共 $ROUNDS$ 輪問答，資料庫：$OWNER$",
+    "placeholders": {
+      "sessions": { "content": "$1" },
+      "rounds": { "content": "$2" },
+      "owner": { "content": "$3" }
+    }
+  },
+  "backupPreviewDict": {
+    "message": "$ENTRIES$ 個詞條、$SUPPLEMENTS$ 項補充，共 $TOTAL$ 項記錄，資料庫：$OWNER$",
+    "placeholders": {
+      "entries": { "content": "$1" },
+      "supplements": { "content": "$2" },
+      "total": { "content": "$3" },
+      "owner": { "content": "$4" }
+    }
+  },
+  "backupResultAsk": {
+    "message": "新增 $ADDED$ 輪問答，已有 $EXISTING$ 輪，另有 $DELETED$ 輪屬於已刪除的對話",
+    "placeholders": {
+      "added": { "content": "$1" },
+      "existing": { "content": "$2" },
+      "deleted": { "content": "$3" }
+    }
+  },
+  "backupResultDict": {
+    "message": "新增 $ADDED$ 項記錄，已有 $EXISTING$ 項",
+    "placeholders": {
+      "added": { "content": "$1" },
+      "existing": { "content": "$2" }
+    }
+  },
+  "backupExportLibraryMissing": {
+    "message": "無法讀取個人資料庫，以下項目缺少該資料庫的資料：$SECTIONS$。",
+    "placeholders": {
+      "sections": { "content": "$1" }
+    }
+  },
+  "backupArchiveOwnerMismatch": {
+    "message": "以下項目屬於其他資料庫，將會略過：$SECTIONS$。",
+    "placeholders": {
+      "sections": { "content": "$1" }
+    }
+  },
   "backupPreviewSemantics": {
-    "message": "還原會取代你的自訂主題；在這份檔案涉及的頁面上，也會取代目前帳號的標記和筆記。設定和生詞會逐項合併，兩邊不同的地方以檔案為準。"
+    "message": "還原會取代自訂主題，以及檔案所列網頁上目前帳戶的標記和筆記。設定和生詞逐項合併，有差異時以檔案為準。Ask 歷史和 AI 詞典封存記錄只會補回缺少的記錄，已刪除的對話會略過。"
   },
   "backupSectionSettings": {
     "message": "設定"
@@ -5460,7 +5507,7 @@
     "message": "選擇書籤服務"
   },
   "backupAdoptLibrary": {
-    "message": "個人資料庫是空的，還原生詞或標記時會改用備份所屬的資料庫，原有的 Drive 同步資料仍可使用。"
+    "message": "目前的個人資料庫是空的。匯入所選資料後會改用備份所屬的資料庫，仍可使用該資料庫的 Google Drive 同步資料。"
   },
   "readerHistoryBtn": {
     "message": "最近預覽"

@@ -1322,15 +1322,6 @@
   "backupPreviewSecretsWarning": {
     "message": "Diese Sicherung enthält Zugangsdaten im Klartext. Nur importieren, wenn die Herkunft der Datei vertrauenswürdig ist."
   },
-  "backupVocabOwnerMissing": {
-    "message": "Vokabeln fehlen, weil die persönliche Bibliothek nicht verfügbar ist. Alles andere, was du ausgewählt hast, wurde exportiert."
-  },
-  "backupHighlightsOwnerMissing": {
-    "message": "Markierungen und Notizen aus der persönlichen Bibliothek fehlen, weil sie nicht verfügbar ist. Alles andere, was du ausgewählt hast, wurde exportiert."
-  },
-  "backupHighlightsVocabOwnerMissing": {
-    "message": "Vokabeln, Markierungen und Notizen aus der persönlichen Bibliothek fehlen, weil sie nicht verfügbar ist. Alles andere, was du ausgewählt hast, wurde exportiert."
-  },
   "backupPreviewTitle": {
     "message": "Importvorschau"
   },
@@ -1502,8 +1493,64 @@
     "message": "Diese Einstellungen in der Sicherung sind ungültig und werden übersprungen. Dieses Gerät behält seine aktuellen Werte: $FIELDS$.",
     "placeholders": { "fields": { "content": "$1" } }
   },
+  "backupSectionAsk": {
+    "message": "Ask-Verlauf"
+  },
+  "backupSectionDict": {
+    "message": "KI-Wörterbucharchiv"
+  },
+  "backupIncludeAskLabel": {
+    "message": "Ask-Verlauf in Sicherungen einschließen"
+  },
+  "backupIncludeDictLabel": {
+    "message": "KI-Wörterbucharchiv in Sicherungen einschließen"
+  },
+  "backupPreviewAsk": {
+    "message": "Gespräche: $SESSIONS$ · Frage-Antwort-Paare: $ROUNDS$ · Bibliothek: $OWNER$",
+    "placeholders": {
+      "sessions": { "content": "$1" },
+      "rounds": { "content": "$2" },
+      "owner": { "content": "$3" }
+    }
+  },
+  "backupPreviewDict": {
+    "message": "Einträge: $ENTRIES$ · Ergänzungen: $SUPPLEMENTS$ · Insgesamt: $TOTAL$ · Bibliothek: $OWNER$",
+    "placeholders": {
+      "entries": { "content": "$1" },
+      "supplements": { "content": "$2" },
+      "total": { "content": "$3" },
+      "owner": { "content": "$4" }
+    }
+  },
+  "backupResultAsk": {
+    "message": "Neue Frage-Antwort-Paare: $ADDED$ · Bereits vorhanden: $EXISTING$ · In gelöschten Gesprächen: $DELETED$",
+    "placeholders": {
+      "added": { "content": "$1" },
+      "existing": { "content": "$2" },
+      "deleted": { "content": "$3" }
+    }
+  },
+  "backupResultDict": {
+    "message": "Neue Datensätze: $ADDED$ · Bereits vorhanden: $EXISTING$",
+    "placeholders": {
+      "added": { "content": "$1" },
+      "existing": { "content": "$2" }
+    }
+  },
+  "backupExportLibraryMissing": {
+    "message": "Die persönliche Bibliothek konnte nicht gelesen werden. Daten aus dieser Bibliothek fehlen in folgenden Bereichen: $SECTIONS$.",
+    "placeholders": {
+      "sections": { "content": "$1" }
+    }
+  },
+  "backupArchiveOwnerMismatch": {
+    "message": "Diese Bereiche gehören zu einer anderen Bibliothek und werden übersprungen: $SECTIONS$.",
+    "placeholders": {
+      "sections": { "content": "$1" }
+    }
+  },
   "backupPreviewSemantics": {
-    "message": "Beim Wiederherstellen werden deine eigenen Themes ersetzt, auf den Seiten aus dieser Datei auch die Markierungen und Notizen dieses Kontos. Einstellungen und Vokabeln werden zusammengeführt; bei Abweichungen gilt die Datei."
+    "message": "Beim Wiederherstellen werden deine eigenen Themes ersetzt, auf den Seiten aus dieser Datei auch die Markierungen und Notizen dieses Kontos. Einstellungen und Vokabeln werden zusammengeführt. Bei Abweichungen gilt die Datei. Im Ask-Verlauf und im KI-Wörterbucharchiv kommen nur fehlende Datensätze hinzu. Gelöschte Gespräche bleiben gelöscht."
   },
   "backupSectionSettings": {
     "message": "Einstellungen"
@@ -5460,7 +5507,7 @@
     "message": "Lesezeichendienst wählen"
   },
   "backupAdoptLibrary": {
-    "message": "Deine persönliche Bibliothek ist leer. Beim Wiederherstellen von Vokabeln oder Markierungen wechselst du deshalb zur Bibliothek der Sicherung. Deren Google-Drive-Daten bleiben verfügbar."
+    "message": "Deine persönliche Bibliothek ist leer. Wenn du die ausgewählten Bibliotheksdaten importierst, wechselst du zur Bibliothek der Sicherung. Deren Google-Drive-Daten bleiben verfügbar."
   },
   "readerHistoryBtn": {
     "message": "Letzte Vorschauen"

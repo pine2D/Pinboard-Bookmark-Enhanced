@@ -34,11 +34,11 @@ function _pbpAskArchiveRecord(record) {
     _pbpAskArchiveText(record.q, 32000) && _pbpAskArchiveText(record.a, 512000) &&
     Number.isSafeInteger(record.ts) && record.ts > 0 &&
     _pbpAskArchiveText(record.model, 512, true) && _pbpAskArchiveText(record.blocksHash, 256, true) &&
-    Array.isArray(record.cites) && record.cites.length <= 512 && record.cites.every(cite =>
+    _pbpVocabDenseArray(record.cites) && record.cites.length <= 512 && record.cites.every(cite =>
       _pbpAskArchiveObject(cite, ["p", "quote"]) && Number.isSafeInteger(cite.p) && cite.p > 0 &&
       _pbpAskArchiveText(cite.quote, 8000, true)) &&
-    Array.isArray(record.evidence) && record.evidence.length <= 512 && record.evidence.every(evidence =>
-      _pbpAskArchiveObject(evidence, evidence.time === undefined ? ["p", "quote", "state", "sourceUrl"] :
+    _pbpVocabDenseArray(record.evidence) && record.evidence.length <= 512 && record.evidence.every(evidence =>
+      _pbpAskArchiveObject(evidence, evidence?.time === undefined ? ["p", "quote", "state", "sourceUrl"] :
         ["p", "quote", "state", "sourceUrl", "time", "deepUrl"]) &&
       Number.isSafeInteger(evidence.p) && evidence.p > 0 && _pbpAskArchiveText(evidence.quote, 8000, true) &&
       ["matched", "unverified", "source-changed"].includes(evidence.state) && _pbpAskArchiveUrl(evidence.sourceUrl, true) &&
@@ -70,12 +70,12 @@ function _pbpAskArchiveValue(value) {
     _pbpAskArchiveId(value.sessionId) && Number.isSafeInteger(value.deletedAt) && value.deletedAt > 0;
   return _pbpAskArchiveObject(value, ["kind", "sessionId", "url", "title", "replacesId", "record"]) &&
     value.kind === "round" && _pbpAskArchiveId(value.sessionId) && _pbpAskArchiveUrl(value.url) &&
-    _pbpAskArchiveText(value.title, 2048, true) && (value.replacesId === "" || /^[0-9a-f]{64}$/.test(value.replacesId)) &&
-    _pbpAskArchiveRecord(value.record);
+    _pbpAskArchiveText(value.title, 2048, true) && typeof value.replacesId === "string" &&
+    (value.replacesId === "" || /^[0-9a-f]{64}$/.test(value.replacesId)) && _pbpAskArchiveRecord(value.record);
 }
 function pbpAskArchiveValidateEvent(event) {
   return _pbpAskArchiveObject(event, ["recordKey", "value"]) &&
-    /^[0-9a-f]{64}$/.test(event.recordKey) && _pbpAskArchiveValue(event.value);
+    typeof event.recordKey === "string" && /^[0-9a-f]{64}$/.test(event.recordKey) && _pbpAskArchiveValue(event.value);
 }
 function pbpAskArchiveValidBatchBody(body, ownerHash) {
   return _pbpAskArchiveObject(body, ["schema", "ownerHash", "deviceId", "createdAt", "entries"]) &&
@@ -94,6 +94,15 @@ async function _pbpAskArchiveOwnerHash(owner) {
 async function _pbpAskArchiveHash(value) {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(_pbpVocabCanonicalJson(value)));
   return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+async function _pbpAskArchiveVerifyBackupEvents(events) {
+  if (!_pbpVocabDenseArray(events)) throw _pbpAskArchiveError("invalid_response");
+  for (const event of events) {
+    if (!pbpAskArchiveValidateEvent(event) || event.value.kind !== "round" ||
+        await _pbpAskArchiveHash(event.value) !== event.recordKey) {
+      throw _pbpAskArchiveError("invalid_response");
+    }
+  }
 }
 function _pbpAskArchiveRequest(request) {
   return new Promise((resolve, reject) => {
@@ -118,8 +127,14 @@ function _pbpAskArchiveDirty(owner) {
 
 function pbpCreateAskArchiveStore({
   database = globalThis.indexedDB, dbName = PBP_ASK_ARCHIVE_DB,
-  getCurrentOwner = async (_options) => {
-    const owner = typeof pbpVocabCurrentOwner === "function" ? await pbpVocabCurrentOwner() : null;
+  getCurrentOwner = async (options) => {
+    let owner;
+    if (options?.initialize === false) {
+      if (typeof pbpPersonalLibraryAccount !== "function" || typeof pbpDictOwnerScope !== "function") return null;
+      owner = pbpDictOwnerScope(await pbpPersonalLibraryAccount({ initialize: false }));
+    } else {
+      owner = typeof pbpVocabCurrentOwner === "function" ? await pbpVocabCurrentOwner() : null;
+    }
     return owner ? _pbpAskArchiveOwner(owner) : null;
   },
   // The worker captures its auth/connection epoch here. Checking a synchronous
@@ -191,6 +206,16 @@ function pbpCreateAskArchiveStore({
   };
   const rowOf = (owner, event) => ({ key: keyOf(owner, event.recordKey), owner,
     sessionId: event.value.sessionId, url: event.value.url || "", event });
+  const putMissing = async (records, sync, owner, event) => {
+    const existing = await _pbpAskArchiveRequest(records.get(keyOf(owner, event.recordKey)));
+    if (existing) {
+      if (existing.owner !== owner || !pbpVocabEventContentEqual(existing.event, event)) throw _pbpAskArchiveError("local_store");
+      return false;
+    }
+    records.put(rowOf(owner, event));
+    if (owner) sync.put({ key: outboxKey(owner, event.recordKey), owner, recordKey: event.recordKey, event });
+    return true;
+  };
   const insert = async (owner, event, notify = true, options) => {
     if (!pbpAskArchiveValidateEvent(event) || await _pbpAskArchiveHash(event.value) !== event.recordKey) throw _pbpAskArchiveError("invalid_response");
     const changed = await transaction(owner, async (records, sync) => {
@@ -202,14 +227,7 @@ function pbpCreateAskArchiveStore({
           throw _pbpAskArchiveError("invalid_request");
         }
       }
-      const key = keyOf(owner, event.recordKey), existing = await _pbpAskArchiveRequest(records.get(key));
-      if (existing) {
-        if (existing.owner !== owner || !pbpVocabEventContentEqual(existing.event, event)) throw _pbpAskArchiveError("local_store");
-        return false;
-      }
-      records.put(rowOf(owner, event));
-      if (owner) sync.put({ key: outboxKey(owner, event.recordKey), owner, recordKey: event.recordKey, event });
-      return true;
+      return putMissing(records, sync, owner, event);
     }, options);
     if (changed && notify) _pbpAskArchiveDirty(owner);
     return event;
@@ -299,6 +317,52 @@ function pbpCreateAskArchiveStore({
     }
     await checkOwner(owner);
     return [...sessions.values()].sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+  }
+  async function exportOwner(owner) {
+    const options = { initialize: false };
+    await checkOwner(owner, options);
+    const db = await open();
+    const rows = await _pbpAskArchiveRequest(db.transaction("records").objectStore("records").index("owner").getAll(owner));
+    const deleted = new Set(rows.filter(row => row.event?.value?.kind === "delete").map(row => row.event.value.sessionId));
+    // The owner index orders equal keys by primary key (owner|recordKey).
+    const events = rows.map(row => row.event).filter(event => pbpAskArchiveValidateEvent(event) &&
+      event.value.kind === "round" && !deleted.has(event.value.sessionId));
+    await _pbpAskArchiveVerifyBackupEvents(events);
+    await checkOwner(owner, options);
+    return events;
+  }
+  async function importEvents(owner, events) {
+    await checkOwner(owner);
+    // Hash an owned copy before opening IDB. Digest promises outlive an idle transaction.
+    const incoming = structuredClone(events);
+    await _pbpAskArchiveVerifyBackupEvents(incoming);
+    const result = await transaction(owner, async (records, sync) => {
+      let written = 0, skippedExisting = 0;
+      let skippedDeleted = 0;
+      const sessions = new Map();
+      for (const event of incoming) {
+        const { sessionId, url } = event.value;
+        if (!sessions.has(sessionId)) {
+          const rows = await _pbpAskArchiveRequest(records.index("session").getAll([owner, sessionId]));
+          sessions.set(sessionId, {
+            deleted: rows.some(row => row.event?.value?.kind === "delete"),
+            urls: new Set(rows.filter(row => row.event?.value?.kind === "round").map(row => row.event.value.url)),
+          });
+        }
+        const session = sessions.get(sessionId);
+        if (session.deleted) { skippedDeleted++; continue; }
+        if (session.urls.size > 1 || (session.urls.size === 1 && !session.urls.has(url))) {
+          throw _pbpAskArchiveError("invalid_request");
+        }
+        if (await putMissing(records, sync, owner, event)) written++;
+        else skippedExisting++;
+        session.urls.add(url);
+      }
+      return { ok: true, processed: incoming.length, written, skippedDeleted, skippedExisting };
+    });
+    if (result.written) _pbpAskArchiveDirty(owner);
+    await checkOwner(owner);
+    return result;
   }
   async function getMeta() {
     const db = await open(), tx = db.transaction("sync", "readwrite"), done = _pbpAskArchiveDone(tx);
@@ -411,7 +475,7 @@ function pbpCreateAskArchiveStore({
         return parts[2] === ownerHash ? [{ key, drivePermissionId: parts[1], ownerHash }] : [];
       }), notices: [] };
   }
-  return { append, read, remove, migrate, getMeta, getAccountState, getPreflightState, putAccountState,
+  return { append, read, remove, migrate, exportOwner, importEvents, getMeta, getAccountState, getPreflightState, putAccountState,
     putPreflightState, deletePreflightState, activateAccount, checkpointOwner, applyRemotePage, listOutbox,
     listPendingBatches, freezeOutbox, deletePendingBatch, snapshot,
     seedLegacy: async () => ({ ok: true, processed: 0 }), close: async () => { if (opened) (await opened).close(); opened = null; } };
@@ -420,6 +484,8 @@ function pbpCreateAskArchiveStore({
 let _pbpAskArchiveStore = null;
 function _pbpAskArchiveDefaultStore() { return _pbpAskArchiveStore ||= pbpCreateAskArchiveStore(); }
 const pbpAskArchiveRead = input => _pbpAskArchiveDefaultStore().read(input);
+const pbpAskArchiveExport = owner => _pbpAskArchiveDefaultStore().exportOwner(owner);
+const pbpAskArchiveImport = (owner, events) => _pbpAskArchiveDefaultStore().importEvents(owner, events);
 const pbpAskArchiveAppend = input => _pbpAskArchiveDefaultStore().append(input);
 const pbpAskArchiveMigrate = input => _pbpAskArchiveDefaultStore().migrate(input);
 const pbpAskArchiveDelete = input => _pbpAskArchiveDefaultStore().remove(input);

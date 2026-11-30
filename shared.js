@@ -930,6 +930,8 @@ const SETTINGS_DEFAULTS = {
   waybackS3Secret: "",
   backupIncludeHighlights: true,
   backupIncludeVocabulary: true,
+  backupIncludeAsk: true,
+  backupIncludeDict: true,
   previewAiEnabled: true,
   previewSkimEnabled: false,
   previewAiModel: "",
@@ -1895,8 +1897,7 @@ function pbpSanitizeBackupMetadata(value) {
   return metadata;
 }
 
-// The library half of the backup preflight: schema, _backup, highlights and
-// vocabulary. options-backup.js pbpPreflightBackupPayload runs it for every
+// The library half of the backup preflight. pbpPreflightBackupPayload runs it for every
 // export and import, then checks the settings; restore-points.js runs it on
 // each restore point before storing it.
 function pbpPreflightBackupLibrary(data) {
@@ -1919,6 +1920,10 @@ function pbpPreflightBackupLibrary(data) {
     highlights: data._highlights,
     highlightsOwner: data._highlightsOwner,
     vocabulary,
+    askArchive: schemaVersion === 3 && Object.hasOwn(data, "_askArchive")
+      ? pbpSanitizeBackupAskArchive(data._askArchive) : undefined,
+    dictArchive: schemaVersion === 3 && Object.hasOwn(data, "_dictArchive")
+      ? pbpSanitizeBackupDictArchive(data._dictArchive) : undefined,
   };
 }
 
@@ -2005,6 +2010,43 @@ function pbpSanitizeBackupVocabulary(value) {
   return { owner, records };
 }
 
+function pbpSanitizeBackupArchive(value, field, validate) {
+  if (!validate || typeof _pbpVocabDenseArray !== "function" || typeof pbpDictOwnerScope !== "function" ||
+      !pbpIsPlainRecord(value) || Object.keys(value).length !== 2 ||
+      !Object.hasOwn(value, "owner") || !Object.hasOwn(value, "records") || !_pbpVocabDenseArray(value.records)) {
+    throw pbpBackupValueError(field);
+  }
+  const owner = pbpCanonicalBackupOwner(value.owner);
+  // Adoption persists this name as personalLibraryAccount. Check its encoded size
+  // and disallow controls and lone surrogates before turning it into an IDB scope.
+  if (!owner || owner !== value.owner || /[\p{Cc}\p{Cf}\p{Cs}]/u.test(owner) || encodeURIComponent(owner).length > 200) {
+    throw pbpBackupValueError(field + ".owner");
+  }
+  const seen = new Set(), urls = new Map();
+  for (const [index, event] of value.records.entries()) {
+    if (!validate(event) || seen.has(event.recordKey)) throw pbpBackupValueError(`${field}.records[${index}]`);
+    seen.add(event.recordKey);
+    if (field === "_askArchive") {
+      const { kind, sessionId, url } = event.value;
+      if (kind !== "round" || (urls.has(sessionId) && urls.get(sessionId) !== url)) {
+        throw pbpBackupValueError(`${field}.records[${index}]`);
+      }
+      urls.set(sessionId, url);
+    }
+  }
+  return { owner, records: structuredClone(value.records) };
+}
+
+function pbpSanitizeBackupAskArchive(value) {
+  return pbpSanitizeBackupArchive(value, "_askArchive",
+    typeof pbpAskArchiveValidateEvent === "function" ? pbpAskArchiveValidateEvent : null);
+}
+
+function pbpSanitizeBackupDictArchive(value) {
+  return pbpSanitizeBackupArchive(value, "_dictArchive",
+    typeof pbpDictArchiveValidateEvent === "function" ? pbpDictArchiveValidateEvent : null);
+}
+
 function pbpBackupLocalFallbackFields(prepared, syncState, sections) {
   if (!syncState || syncState.enabled !== true) return [];
   const markers = new Set((Array.isArray(syncState.localFallbackKeys)
@@ -2053,8 +2095,12 @@ function pbpBuildBackupPreview(prepared, currentOwner, syncState, options) {
     });
   }
   const currentScope = pbpBackupOwnerScope(currentOwner);
-  const ownerMismatch = !!vocabulary && (!currentScope ||
-    pbpBackupOwnerScope(vocabulary.owner) !== currentScope);
+  const mismatches = section => !!section && (!currentScope || pbpBackupOwnerScope(section.owner) !== currentScope);
+  const ownerMismatch = mismatches(vocabulary);
+  const { askArchive, dictArchive } = prepared;
+  const askOwnerMismatch = mismatches(askArchive), dictOwnerMismatch = mismatches(dictArchive);
+  const rounds = askArchive?.records || [], dictionary = dictArchive?.records || [];
+  const entries = dictionary.filter(event => event.value.kind === "entry").length;
   const highlightAllowed = !prepared?.highlights ||
     pbpHighlightBackupOwnerAllowed(prepared.highlightsOwner, currentOwner, true);
   const highlightOwnerMismatch = prepared?.highlights !== undefined && !highlightAllowed;
@@ -2072,6 +2118,8 @@ function pbpBuildBackupPreview(prepared, currentOwner, syncState, options) {
     // offered at all.
     highlights: { enabled: prepared.highlights !== undefined && highlightAllowed && (!restorePoint || highlightRows.some(([, value]) => value.items.length > 0)) },
     vocabulary: { enabled: !!vocabulary && !ownerMismatch && (!restorePoint || vocabulary.records.length > 0) },
+    askArchive: { enabled: !restorePoint && !!askArchive && !askOwnerMismatch },
+    dictArchive: { enabled: !restorePoint && !!dictArchive && !dictOwnerMismatch },
     // Credentials are their own section so "restore my settings" never has to
     // mean "and overwrite the keys on this device".
     secrets: { enabled: !restorePoint && secretCount > 0 },
@@ -2101,6 +2149,15 @@ function pbpBuildBackupPreview(prepared, currentOwner, syncState, options) {
     highlightsOwner: prepared.highlightsOwner || "",
     vocabularyCount: vocabulary ? vocabulary.records.length : 0,
     vocabularyOwner: vocabulary ? vocabulary.owner : "",
+    askSessions: new Set(rounds.map(event => event.value.sessionId)).size,
+    askRounds: rounds.length,
+    askOwner: askArchive?.owner || "",
+    askOwnerMismatch,
+    dictEntries: entries,
+    dictSupplements: dictionary.length - entries,
+    dictRecords: dictionary.length,
+    dictOwner: dictArchive?.owner || "",
+    dictOwnerMismatch,
     secretCount,
     languages,
     ownerMismatch,
@@ -4919,6 +4976,8 @@ function pbpBuildBackupSnapshot(settings, extra) {
     if (payload.exportTargets && !includeSecrets) payload.exportTargets = pbpStripExportTargetTokens(payload.exportTargets);
     payload.customOverlayCSS = typeof x.overlay === "string" ? x.overlay : "";
     payload.savedThemes = pbpSanitizeBackupThemes(Array.isArray(x.savedThemes) ? x.savedThemes : []);
+    if (s.backupIncludeAsk !== false && x.askArchive) payload._askArchive = pbpSanitizeBackupAskArchive(x.askArchive);
+    if (s.backupIncludeDict !== false && x.dictArchive) payload._dictArchive = pbpSanitizeBackupDictArchive(x.dictArchive);
   }
   if ((libraryOnly || s.backupIncludeHighlights !== false) && x.highlights) {
     payload._highlights = x.highlights;

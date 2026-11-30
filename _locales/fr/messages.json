@@ -1322,15 +1322,6 @@
   "backupPreviewSecretsWarning": {
     "message": "Cette sauvegarde contient des identifiants en clair. Ne les importez que si vous avez confiance dans la provenance du fichier."
   },
-  "backupVocabOwnerMissing": {
-    "message": "Le vocabulaire n’a pas été inclus, car la bibliothèque personnelle n’est pas disponible. Tout le reste de votre sélection a été exporté."
-  },
-  "backupHighlightsOwnerMissing": {
-    "message": "Les surlignages et les notes de la bibliothèque personnelle n’ont pas été inclus, car elle n’est pas disponible. Tout le reste de votre sélection a été exporté."
-  },
-  "backupHighlightsVocabOwnerMissing": {
-    "message": "Le vocabulaire, les surlignages et les notes de la bibliothèque personnelle n’ont pas été inclus, car elle n’est pas disponible. Tout le reste de votre sélection a été exporté."
-  },
   "backupPreviewTitle": {
     "message": "Aperçu de l’importation"
   },
@@ -1502,8 +1493,64 @@
     "message": "Ces paramètres de la sauvegarde ne sont pas valides et seront ignorés. Cet appareil conserve ses valeurs actuelles : $FIELDS$.",
     "placeholders": { "fields": { "content": "$1" } }
   },
+  "backupSectionAsk": {
+    "message": "Historique Ask"
+  },
+  "backupSectionDict": {
+    "message": "Archives du dictionnaire IA"
+  },
+  "backupIncludeAskLabel": {
+    "message": "Inclure l’historique Ask dans les sauvegardes"
+  },
+  "backupIncludeDictLabel": {
+    "message": "Inclure les archives du dictionnaire IA dans les sauvegardes"
+  },
+  "backupPreviewAsk": {
+    "message": "Conversations : $SESSIONS$ · Questions et réponses : $ROUNDS$ · Bibliothèque : $OWNER$",
+    "placeholders": {
+      "sessions": { "content": "$1" },
+      "rounds": { "content": "$2" },
+      "owner": { "content": "$3" }
+    }
+  },
+  "backupPreviewDict": {
+    "message": "Articles : $ENTRIES$ · Compléments : $SUPPLEMENTS$ · Total : $TOTAL$ · Bibliothèque : $OWNER$",
+    "placeholders": {
+      "entries": { "content": "$1" },
+      "supplements": { "content": "$2" },
+      "total": { "content": "$3" },
+      "owner": { "content": "$4" }
+    }
+  },
+  "backupResultAsk": {
+    "message": "Échanges ajoutés : $ADDED$ · Déjà présents : $EXISTING$ · Dans des conversations supprimées : $DELETED$",
+    "placeholders": {
+      "added": { "content": "$1" },
+      "existing": { "content": "$2" },
+      "deleted": { "content": "$3" }
+    }
+  },
+  "backupResultDict": {
+    "message": "Fiches ajoutées : $ADDED$ · Déjà présentes : $EXISTING$",
+    "placeholders": {
+      "added": { "content": "$1" },
+      "existing": { "content": "$2" }
+    }
+  },
+  "backupExportLibraryMissing": {
+    "message": "Impossible de lire la bibliothèque personnelle. Ses données manquent dans les rubriques suivantes : $SECTIONS$.",
+    "placeholders": {
+      "sections": { "content": "$1" }
+    }
+  },
+  "backupArchiveOwnerMismatch": {
+    "message": "Ces rubriques appartiennent à une autre bibliothèque et seront ignorées : $SECTIONS$.",
+    "placeholders": {
+      "sections": { "content": "$1" }
+    }
+  },
   "backupPreviewSemantics": {
-    "message": "La restauration remplace vos thèmes personnalisés et, sur les pages présentes dans ce fichier, les surlignages et notes de ce compte. Les paramètres et le vocabulaire sont fusionnés : en cas de différence, le fichier fait foi."
+    "message": "La restauration remplace vos thèmes personnalisés et, sur les pages du fichier, les surlignages et notes de ce compte. Les paramètres et le vocabulaire sont fusionnés. En cas de différence, le fichier fait foi. Seules les données manquantes sont ajoutées à l’historique Ask et aux archives du dictionnaire IA. Les conversations supprimées ne sont pas restaurées."
   },
   "backupSectionSettings": {
     "message": "Paramètres"
@@ -5460,7 +5507,7 @@
     "message": "Choisir le service de favoris"
   },
   "backupAdoptLibrary": {
-    "message": "Votre bibliothèque personnelle est vide. Restaurer le vocabulaire ou les surlignages fera donc passer à la bibliothèque de la sauvegarde. Ses données Google Drive restent accessibles."
+    "message": "Votre bibliothèque personnelle est vide. Si vous importez les données sélectionnées, vous passerez à la bibliothèque de la sauvegarde. Ses données Google Drive resteront accessibles."
   },
   "readerHistoryBtn": {
     "message": "Aperçus récents"

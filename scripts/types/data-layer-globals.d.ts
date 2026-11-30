@@ -56,12 +56,19 @@ interface PbpBackupMetadata {
   includesSecrets?: boolean;
 }
 
+interface PbpBackupArchiveSection {
+  owner: string;
+  records: Array<{ recordKey: string; value: Record<string, any> }>;
+}
+
 interface PbpPreflightBackupLibraryResult {
   schemaVersion: number;
   metadata?: PbpBackupMetadata;
   highlights?: Record<string, any>;
   highlightsOwner?: string;
   vocabulary?: { owner: string; records: any[] };
+  askArchive?: PbpBackupArchiveSection;
+  dictArchive?: PbpBackupArchiveSection;
 }
 
 interface PbpBookmarkServiceState {
@@ -401,6 +408,8 @@ declare function pbpBuildBackupSnapshot(
     highlights?: Record<string, any> | null;
     highlightsOwner?: string;
     vocabulary?: { owner: string; records: any[] } | null;
+    askArchive?: PbpBackupArchiveSection | null;
+    dictArchive?: PbpBackupArchiveSection | null;
   },
 ): Record<string, any>;
 declare function pbpCountBackupSecrets(data: unknown): number;

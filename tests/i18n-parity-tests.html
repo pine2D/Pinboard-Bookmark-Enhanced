@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="257"><title>i18n parity tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="266"><title>i18n parity tests</title>
 <style>.case{font-family:monospace;white-space:pre}.pass{color:#176}.fail{color:#b00}</style>
 </head><body>
 <div id="results"></div>
@@ -1244,6 +1244,21 @@ async function loadLocale(loc) {
     const hint = msgs[loc].backupIncludeSecretsHint?.message || "";
     check(`${loc}.backupIncludeSecretsHint lists the Pinboard, Karakeep and linkding tokens`,
       /Pinboard/.test(hint) && /Karakeep/.test(hint) && /linkding/.test(hint), hint);
+  }
+  const backupFields = {
+    backupPreviewAsk: ["sessions", "rounds", "owner"], backupPreviewDict: ["entries", "supplements", "total", "owner"],
+    backupResultAsk: ["added", "existing", "deleted"], backupResultDict: ["added", "existing"],
+    backupExportLibraryMissing: ["sections"], backupArchiveOwnerMismatch: ["sections"],
+    backupSectionAsk: [], backupSectionDict: [], backupIncludeAskLabel: [], backupIncludeDictLabel: [],
+  };
+  for (const loc of LOCALES) {
+    check(loc + " manual archive backup labels and count placeholders are complete",
+      Object.entries(backupFields).every(([key, fields]) => {
+        const entry = msgs[loc][key];
+        return entry?.message.trim() && fields.length === Object.keys(entry.placeholders || {}).length &&
+          fields.every((field, i) => entry.message.includes("$" + field.toUpperCase() + "$") &&
+            entry.placeholders[field].content === "$" + (i + 1));
+      }));
   }
   // Header rows are numbered through one $N$ key, never four copies of one label.
   check("custom gateway header labels carry the row number in every locale",

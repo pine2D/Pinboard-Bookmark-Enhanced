@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="98"><title>Restore Point Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="108"><title>Restore Point Tests</title>
 <!-- The real options stylesheet, so computed display checks on the Data tab
      see what the page sees (the global [hidden] rule included). -->
 <link rel="stylesheet" href="../options.css">
@@ -64,6 +64,8 @@ globalThis.chrome = {
 <script src="../shared.js"></script>
 <script src="../export-targets.js"></script>
 <script src="../vocab-store.js"></script>
+<script src="../dict-archive.js"></script>
+<script src="../ask-archive.js"></script>
 <script src="../notes-sync.js"></script>
 <script src="../restore-points.js"></script>
 <script src="../options-backup.js"></script>
@@ -273,6 +275,24 @@ async function run() {
     pbpPreflightBackupPayload({ ...payload, _backup: { ...payload._backup, includesSecrets: true } }, exportableKeys);
   } catch (error) { claimsSecrets = error; }
   check("a restore point that claims credentials is rejected", claimsSecrets instanceof TypeError);
+  const archive = { owner: "alice", records: [] };
+  const only = pbpBuildBackupSnapshot({}, { libraryOnly: true, askArchive: archive, dictArchive: archive });
+  check("library-only snapshots drop both manual archive sections even when explicitly supplied",
+    !("_askArchive" in only) && !("_dictArchive" in only));
+  const archives = { _askArchive: archive, _dictArchive: archive };
+  for (const [key, value] of Object.entries(archives)) {
+    let rejected;
+    try { _pbpRestorePointPreflight({ ...payload, [key]: value }); } catch (error) { rejected = error.pbpBackupField; }
+    check("restore point storage rejects a structurally valid manual " + key, rejected === key);
+  }
+  const injected = { ...only, ...archives };
+  const manualSections = pbpPreflightBackupPayload(injected, []);
+  const pointPreview = pbpBuildBackupPreview(manualSections, "alice", null, { restorePoint: true });
+  const pointApplied = await pbpApplyBackupPayload(injected, { exportableKeys: [], restorePoint: true,
+    sections: { askArchive: true, dictArchive: true } });
+  check("a trusted restore-point caller forces both archive sections off in preview and apply",
+    !pointPreview.sections.askArchive.enabled && !pointPreview.sections.dictArchive.enabled &&
+    pointApplied.askArchive === "skipped" && pointApplied.dictArchive === "skipped");
   for (const area of [localArea, syncArea]) {
     API_KEY_FIELDS.forEach((key) => { delete area[key]; });
     delete area.exportTargets; delete area.optTheme;
@@ -1039,7 +1059,8 @@ async function run() {
       !!(semanticsEl.compareDocumentPosition(countsEl) & Node.DOCUMENT_POSITION_FOLLOWING));
     check("Restore opens the import preview with only highlights and vocabulary",
       previewHost.hidden === false &&
-      ["backup-section-settings", "backup-section-themes", "backup-section-secrets", "backup-preview-settings", "backup-preview-themes", "backup-preview-secrets"].every(hiddenRow) &&
+      ["settings", "themes", "secrets", "ask", "dict"].every(key =>
+        hiddenRow("backup-section-" + key) && hiddenRow("backup-preview-" + key)) &&
       document.getElementById("backup-section-highlights").checked && document.getElementById("backup-section-vocabulary").checked &&
       getComputedStyle(document.getElementById("backup-preview-settings").parentElement).display === "none");
     document.getElementById("backup-import-apply").click();
@@ -1048,6 +1069,7 @@ async function run() {
     check("applying from the Data tab restores and takes no new point",
       document.getElementById("backup-result-vocabulary").textContent === "backupStatusApplied" &&
       document.getElementById("backup-result-settings").parentElement.hidden === true &&
+      ["ask", "dict"].every(key => document.getElementById("backup-result-" + key).parentElement.hidden) &&
       getComputedStyle(document.getElementById("backup-result-settings").parentElement).display === "none" &&
       list.children.length === 1 && (await pbpRestorePointList("carol")).length === 1 &&
       (await pbpVocabAll(carolScope)).some((row) => row.term === "date"),
@@ -1136,6 +1158,77 @@ async function run() {
     await tick(80);
     check("a restore point that disappeared says so and opens no preview",
       status().includes("restorePointGone") && previewHost.hidden === true);
+
+    // Exercise the manual picker on the same Data tab after leaving a restore point.
+    const dbNames = ["ask", "dict"].map(k => "pbp-test-backup-ui-" + k + "-" + crypto.randomUUID());
+    const oldAsk = _pbpAskArchiveStore, oldDict = _pbpDictArchiveStore;
+    const askStore = pbpCreateAskArchiveStore({ dbName: dbNames[0] }), dictStore = pbpCreateDictArchiveStore({ dbName: dbNames[1] });
+    const askToggle = document.getElementById("opt-backup-include-ask"), dictToggle = document.getElementById("opt-backup-include-dict");
+    const exportButton = document.getElementById("export-settings");
+    let blob;
+    try {
+      _pbpAskArchiveStore = askStore; _pbpDictArchiveStore = dictStore;
+      const sessionId = "manual-ui-session";
+      await askStore.append({ owner: carolScope, sessionId, url: "https://example.test/backup", title: "Backup",
+        record: { q: "When?", a: "May", cites: [], ts: 1, model: "fixture", blocksHash: "", evidence: [] } });
+      const word = { word: "May", language: "en", pronunciation: "", meanings: [], etymology: "", relatedWords: [] };
+      const saved = await dictStore.save({ owner: carolScope, term: "May", sourceLanguage: "en", target: { name: "Chinese", lang: "zh-CN" },
+        record: { entry: word, provider: "fixture", model: "fixture", generatedAt: 1 } });
+      await dictStore.append({ owner: carolScope, archiveId: saved.archiveId, category: "patterns", content: "in May",
+        profile: { nativeLanguage: "", level: "", topic: "" }, provider: "fixture", model: "fixture", generatedAt: 2 });
+      URL.createObjectURL = value => { blob = value; return "blob:manual-backup"; };
+      document.getElementById("opt-backup-include-highlights").checked = false;
+      document.getElementById("opt-backup-include-vocabulary").checked = false;
+      exportButton.click();
+      await waitFor(() => !!blob);
+      const file = JSON.parse(await blob.text());
+      check("manual export defaults to both archives and includes dictionary supplements with their entry",
+        askToggle.checked && dictToggle.checked && file._askArchive.owner === "carol" && file._askArchive.records.length === 1 &&
+        file._dictArchive.owner === "carol" && file._dictArchive.records.length === 2);
+      blob = null; askToggle.checked = false;
+      exportButton.click();
+      await waitFor(() => !!blob);
+      const dictOnly = JSON.parse(await blob.text());
+      check("changing one checkbox exports only the other archive and saves the live choices in the file",
+        !("_askArchive" in dictOnly) && dictOnly.backupIncludeAsk === false && dictOnly.backupIncludeDict === true &&
+        dictOnly._dictArchive.records.length === 2);
+      await askStore.remove({ owner: carolScope, sessionId });
+      const files = new DataTransfer();
+      files.items.add(new File([JSON.stringify(file)], "library.json"));
+      input.files = files.files;
+      input.dispatchEvent(new Event("change"));
+      await waitFor(() => !previewHost.hidden);
+      check("manual file preview shows the archive owners and counts, and selects both available sections",
+        ["ask", "dict"].every(k => !hiddenRow("backup-preview-" + k) && !hiddenRow("backup-section-" + k) &&
+          document.getElementById("backup-section-" + k).checked) &&
+        document.getElementById("backup-preview-ask").textContent === "backupPreviewAsk(1|1|carol)" &&
+        document.getElementById("backup-preview-dict").textContent === "backupPreviewDict(1|1|2|carol)");
+      for (const key of ["settings", "themes", "highlights", "vocabulary", "secrets"]) document.getElementById("backup-section-" + key).checked = false;
+      document.getElementById("backup-import-apply").click();
+      await waitFor(() => !resultHost.hidden);
+      check("manual result rows distinguish deleted Ask rounds and existing dictionary records",
+        document.getElementById("backup-result-ask").textContent === "backupResultAsk(0|0|1)" &&
+        document.getElementById("backup-result-dict").textContent === "backupResultDict(0|2)" &&
+        !(await askStore.exportOwner(carolScope)).length && !(await pbpRestorePointList("carol")).length);
+      for (const key of ["ask", "dict"]) {
+        askToggle.checked = key === "ask"; dictToggle.checked = key === "dict";
+        const store = key === "ask" ? askStore : dictStore;
+        const original = store.exportOwner;
+        store.exportOwner = async owner => { const rows = await original(owner); account = "dave"; return rows; };
+        try {
+          blob = null;
+          document.getElementById("import-status").textContent = "";
+          exportButton.click();
+          await waitFor(() => !!blob || status().includes("backupExportFailedGeneric"));
+          check("switching libraries after the " + key + " IDB export cancels the download",
+            !blob && status().includes("backupExportFailedGeneric"));
+        } finally { account = "carol"; store.exportOwner = original; }
+      }
+    } finally {
+      _pbpAskArchiveStore = oldAsk; _pbpDictArchiveStore = oldDict;
+      await askStore.close(); await dictStore.close();
+      for (const name of dbNames) indexedDB.deleteDatabase(name);
+    }
   }
 }
 

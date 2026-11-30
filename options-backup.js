@@ -226,7 +226,7 @@ function pbpSanitizeBackupSettings(data, exportableKeys, dropped) {
 
 function pbpPreflightBackupPayload(data, exportableKeys) {
   const library = pbpPreflightBackupLibrary(data);
-  const { schemaVersion, metadata } = library;
+  const { schemaVersion } = library;
   const droppedKeys = [];
   const safeData = pbpSanitizeBackupSettings(data, exportableKeys, droppedKeys);
   let customCSS;
@@ -247,8 +247,7 @@ function pbpPreflightBackupPayload(data, exportableKeys) {
     : undefined;
   const secretData = pbpSanitizeBackupSecrets(data);
   return {
-    schemaVersion,
-    metadata,
+    ...library,
     safeData,
     droppedKeys,
     secretData,
@@ -256,9 +255,6 @@ function pbpPreflightBackupPayload(data, exportableKeys) {
     customCSS,
     customOverlayCSS,
     importedThemes,
-    highlights: library.highlights,
-    highlightsOwner: library.highlightsOwner,
-    vocabulary: library.vocabulary,
   };
 }
 
@@ -302,9 +298,13 @@ async function pbpBackupCredentialsConnect(prepared, wanted) {
   return pbpBookmarkServiceReadyHere(merged, wanted, local && local[PBP_PINBOARD_VERIFIED_KEY]);
 }
 
+const PBP_BACKUP_SECTION_IDS = Object.freeze({
+  settings: "settings", themes: "themes", highlights: "highlights", vocabulary: "vocabulary",
+  askArchive: "ask", dictArchive: "dict", secrets: "secrets",
+});
+
 function pbpBackupImportResultKey(result) {
-  const statuses = ["settings", "themes", "highlights", "vocabulary", "secrets"]
-    .map((key) => result && result[key]);
+  const statuses = Object.keys(PBP_BACKUP_SECTION_IDS).map((key) => result && result[key]);
   if (statuses.some((status) => status === "failed" || status === "local-only")) {
     return "backupImportPartialResult";
   }
@@ -453,7 +453,7 @@ async function pbpBackupPersonalLibraryEmpty() {
   return true;
 }
 
-// Preview is read-only. Applying explicit vocabulary/highlight sections may
+// Preview is read-only. Applying explicitly selected library sections may
 // adopt their owner only on an empty, unconnected fresh personal library.
 async function pbpBackupLibraryIdentity(prepared, selected, {
   apply = false,
@@ -466,11 +466,32 @@ async function pbpBackupLibraryIdentity(prepared, selected, {
 } = {}) {
   const owners = [];
   if (selected?.vocabulary && prepared.vocabulary) owners.push(pbpCanonicalBackupOwner(prepared.vocabulary.owner));
-  if (selected?.highlights && prepared.highlightsOwner) owners.push(pbpCanonicalBackupOwner(prepared.highlightsOwner));
+  if (selected?.highlights && prepared.highlights && prepared.highlightsOwner) owners.push(pbpCanonicalBackupOwner(prepared.highlightsOwner));
+  const hasOtherData = owners.length > 0;
+  const archives = ["askArchive", "dictArchive"].filter(key => selected?.[key] === true && prepared[key]);
+  for (const key of archives) owners.push(prepared[key].owner);
   const target = owners[0];
   if (!target || owners.some(owner=>owner!==target)) return "";
   const run = async () => {
-    if (await readOwner() !== "personal:default" || target === "personal:default" || !await isEmpty()) return "";
+    if (target === "personal:default" || await readOwner() !== "personal:default") return "";
+    if (apply && !hasOtherData) {
+      // At least one importable section must justify changing identity. A bad
+      // hash in its sibling is reported independently by that section's import.
+      let verified = false;
+      for (const key of archives) {
+        try {
+          if (key === "askArchive") await _pbpAskArchiveVerifyBackupEvents(prepared[key].records);
+          else await _pbpDictArchiveVerifyBackupEvents(prepared[key].records);
+          verified = true;
+          break;
+        } catch (error) {
+          if (error?.code !== "invalid_response") throw error;
+          console.warn("[backup] archive integrity check failed:", key, error.code);
+        }
+      }
+      if (!verified) return "";
+    }
+    if (!await isEmpty() || await readOwner() !== "personal:default") return "";
     if (apply && !(await persist({personalLibraryAccount:target}))?.ok) throw new Error("personal_library_storage");
     return target;
   };
@@ -554,19 +575,24 @@ async function pbpApplyBackupPayload(data, {
     themes: true,
     highlights: true,
     vocabulary: true,
+    askArchive: true,
+    dictArchive: true,
   }, sections || {}, { secrets: (sections || {}).secrets === true });
   // A restore point (restore-points.js) only ever restores the two library
   // sections, whatever the payload claims to carry. `restorePoint` is set by
   // the caller that read the payload with pbpRestorePointRead; a file that
   // labels itself "restore-point" is an ordinary import.
   const fromRestorePoint = restorePoint === true;
-  if (fromRestorePoint) Object.assign(selected, { settings: false, themes: false, secrets: false });
-  /** @type {{ settings: string, themes: string, highlights: string, vocabulary: string, secrets: string, secretsSkipped: number, vocabularyApplied: number, vocabularyProcessed: number, fromRestorePoint: boolean, restorePointId?: string, bookmarkServiceKept?: { wanted: string, active: string }, libraryAdopted?: boolean, highlightsSkipped?: boolean, statusKey?: string }} */
+  if (fromRestorePoint) Object.assign(selected, { settings: false, themes: false, secrets: false, askArchive: false, dictArchive: false });
+  /** @type {{ settings: string, themes: string, highlights: string, vocabulary: string, askArchive: string, dictArchive: string, archiveCounts: Record<string, { written: number, skippedExisting: number, skippedDeleted?: number }>, secrets: string, secretsSkipped: number, vocabularyApplied: number, vocabularyProcessed: number, fromRestorePoint: boolean, restorePointId?: string, bookmarkServiceKept?: { wanted: string, active: string }, libraryAdopted?: boolean, highlightsSkipped?: boolean, statusKey?: string }} */
   const result = {
     settings: "skipped",
     themes: "skipped",
     highlights: "skipped",
     vocabulary: "skipped",
+    askArchive: "skipped",
+    dictArchive: "skipped",
+    archiveCounts: {},
     secrets: "skipped",
     secretsSkipped: 0,
     vocabularyApplied: 0,
@@ -725,7 +751,10 @@ async function pbpApplyBackupPayload(data, {
   }
 
   try {
-    result.libraryAdopted = !!await pbpBackupLibraryIdentity(prepared, selected, {apply:true});
+    result.libraryAdopted = !!await pbpBackupLibraryIdentity(prepared, {
+      ...selected, askArchive: !fromRestorePoint && sections?.askArchive === true,
+      dictArchive: !fromRestorePoint && sections?.dictArchive === true,
+    }, {apply:true});
   } catch (error) { console.warn("[backup] library adoption failed:", error?.name, error?.message); }
 
   let highlightsSkipped = false;
@@ -802,6 +831,23 @@ async function pbpApplyBackupPayload(data, {
     }
   }
 
+  for (const key of ["askArchive", "dictArchive"]) {
+    const archive = prepared[key];
+    if (!selected[key] || !archive) continue;
+    try {
+      const scope = pbpBackupOwnerScope(archive.owner);
+      if (!scope || pbpBackupOwnerScope(await getOwner()) !== scope) throw new Error("archive owner mismatch");
+      const imported = key === "askArchive" ? await pbpAskArchiveImport(scope, archive.records)
+        : await pbpDictArchiveImport(scope, archive.records);
+      if (!imported.ok || pbpBackupOwnerScope(await getOwner()) !== scope) throw new Error("archive import failed");
+      result.archiveCounts[key] = imported;
+      result[key] = "applied";
+    } catch (error) {
+      console.warn("[backup] archive import failed:", key, error?.name, error?.code);
+      result[key] = "failed";
+    }
+  }
+
   try {
     const local = await chrome.storage.local.get(["optSyncEnabled", ...PBP_LARGE_FALLBACK_KEYS]);
     if (local.optSyncEnabled === true) {
@@ -823,10 +869,7 @@ async function pbpApplyBackupPayload(data, {
   }
 
   result.highlightsSkipped = highlightsSkipped;
-  result.statusKey = ["failed", "local-only"].includes(result.settings) ||
-    ["failed", "local-only"].includes(result.themes) ||
-    result.highlights === "failed" || result.vocabulary === "failed" ||
-    result.secrets === "failed"
+  result.statusKey = pbpBackupImportResultKey(result) === "backupImportPartialResult"
     ? "importPartial" : "importedReload";
   return result;
 }
@@ -941,7 +984,7 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
   // result leave the other sections out instead of listing them as empty.
   /** @param {boolean} libraryOnly @param {Record<string, { enabled?: boolean }>} [sections] */
   const showLibrarySectionsOnly = (libraryOnly, sections) => {
-    ["settings", "themes", "secrets"].forEach((key) => {
+    ["settings", "themes", "ask", "dict", "secrets"].forEach((key) => {
       const count = $id(`backup-preview-${key}`)?.parentElement;
       if (count) count.hidden = libraryOnly;
       const pick = /** @type {HTMLElement | null | undefined} */ ($id(`backup-section-${key}`)?.closest(".pref-row"));
@@ -997,6 +1040,10 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
       : t("backupPreviewVocabulary",
         String(preview.vocabularyCount),
         preview.vocabularyOwner || t("backupPreviewNone")));
+    setPreviewText("backup-preview-ask", t("backupPreviewAsk", String(preview.askSessions), String(preview.askRounds),
+      preview.askOwner || t("backupPreviewNone")));
+    setPreviewText("backup-preview-dict", t("backupPreviewDict", String(preview.dictEntries), String(preview.dictSupplements),
+      String(preview.dictRecords), preview.dictOwner || t("backupPreviewNone")));
     setPreviewText("backup-preview-secrets", t("backupPreviewSecrets", String(preview.secretCount)));
     const languages = Object.entries(preview.languages)
       .sort(([left], [right]) => left.localeCompare(right))
@@ -1008,6 +1055,12 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
     if (preview.libraryAdoption) warnings.push(t("backupAdoptLibrary"));
     if (preview.ownerMismatch) warnings.push(t("backupPreviewOwnerMismatch"));
     if (preview.highlightOwnerMismatch) warnings.push(t("backupPreviewHighlightOwnerMismatch"));
+    if (!preview.restorePoint && (preview.askOwnerMismatch || preview.dictOwnerMismatch)) {
+      const names = [];
+      if (preview.askOwnerMismatch) names.push(t("backupSectionAsk"));
+      if (preview.dictOwnerMismatch) names.push(t("backupSectionDict"));
+      warnings.push(t("backupArchiveOwnerMismatch", names.join(" · ")));
+    }
     if (preview.syncWarning) warnings.push(t("backupPreviewSyncWarning"));
     if (preview.bookmarkServiceKept) {
       const {wanted, active, withCredentials} = preview.bookmarkServiceKept;
@@ -1023,15 +1076,8 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
         .join(", ")));
     }
     setPreviewText("backup-preview-warning", warnings.join(" "));
-    const sectionIds = {
-      settings: "backup-section-settings",
-      themes: "backup-section-themes",
-      highlights: "backup-section-highlights",
-      vocabulary: "backup-section-vocabulary",
-      secrets: "backup-section-secrets",
-    };
-    Object.entries(sectionIds).forEach(([key, id]) => {
-      const checkbox = $id(id);
+    Object.entries(PBP_BACKUP_SECTION_IDS).forEach(([key, suffix]) => {
+      const checkbox = $id(`backup-section-${suffix}`);
       if (!checkbox) return;
       checkbox.disabled = !preview.sections[key].enabled;
       // Credentials are the one section that stays unchecked when available:
@@ -1064,8 +1110,13 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
       "local-only": "backupStatusLocalOnly",
       failed: "backupStatusFailed",
     };
-    ["settings", "themes", "highlights", "vocabulary", "secrets"].forEach((key) => {
-      setPreviewText(`backup-result-${key}`, t(statusKeys[result[key]] || "backupStatusFailed"));
+    Object.entries(PBP_BACKUP_SECTION_IDS).forEach(([key, suffix]) => {
+      const counts = result.archiveCounts?.[key];
+      const text = counts ? (key === "askArchive"
+        ? t("backupResultAsk", String(counts.written), String(counts.skippedExisting), String(counts.skippedDeleted))
+        : t("backupResultDict", String(counts.written), String(counts.skippedExisting)))
+        : t(statusKeys[result[key] ?? "skipped"] || "backupStatusFailed");
+      setPreviewText(`backup-result-${suffix}`, text);
     });
     showLibrarySectionsOnly(result.fromRestorePoint === true);
     const resultHost = $id("backup-import-result");
@@ -1179,6 +1230,8 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
   refreshBackupHistory();
 
   const runExport = async () => {
+    const exportNote = $id("backup-export-note");
+    if (exportNote) exportNote.textContent = "";
     try {
       // The form auto-saves on a debounce. Flush it before reading storage so
       // clicking Export immediately after an edit cannot create a stale backup.
@@ -1198,6 +1251,11 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
       const includeHighlightsEl = $id("opt-backup-include-highlights");
       if (includeHighlightsEl) raw.backupIncludeHighlights = !!includeHighlightsEl.checked;
       const includeVocabulary = $id("opt-backup-include-vocabulary")?.checked !== false;
+      const includeAskEl = $id("opt-backup-include-ask");
+      if (includeAskEl) raw.backupIncludeAsk = !!includeAskEl.checked;
+      const includeDictEl = $id("opt-backup-include-dict");
+      if (includeDictEl) raw.backupIncludeDict = !!includeDictEl.checked;
+      const includeAsk = raw.backupIncludeAsk !== false, includeDict = raw.backupIncludeDict !== false;
       // Read overlay from sync OR local fallback (preserve user data either
       // way — including a legacy oversize overlay, which is why there is no
       // size assert here: a backup that refuses to carry the user's own data
@@ -1220,13 +1278,14 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
       let highlights = null;
       let highlightsOwner = "";
       let vocabulary = null;
+      let askArchive = null, dictArchive = null;
       let owner = "";
       let ownerRead = false;
-      if (raw.backupIncludeHighlights !== false || includeVocabulary) {
+      if (raw.backupIncludeHighlights !== false || includeVocabulary || includeAsk || includeDict) {
         try { owner = pbpCanonicalBackupOwner(await readOwner()); ownerRead = true; }
         catch (e) { console.warn("[export] account read failed:", e && e.name, e && e.message); }
       }
-      // Both account-scoped sections re-check the live account after their own
+      // Account-scoped sections re-check the live account after their own
       // storage round trip. Fail closed either way -- `owner` filters the items
       // AND labels the file -- but only call it a switch when two successful
       // reads actually disagree: a read that threw (or a first read that threw
@@ -1268,30 +1327,21 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
         // every account-owned highlight on this device misses the file. Ticking
         // "include highlights" and getting none of them back is the one outcome
         // the user cannot see in the file, so it is said out loud here -- the
-        // vocabulary side has said it since backupVocabOwnerMissing landed.
+        // other library sections report their omissions on the same line.
         highlightsOwnerDropped = !owner && pbpHighlightBackupHasOwnedItems(allLocal);
       }
-      const exportNote = $id("backup-export-note");
-      // Both account-scoped sections share this one line, so it names whichever
-      // combination was actually left out rather than claiming "the other
-      // selected data was exported" over a section that was also dropped.
-      let exportNoteKey = "";
-      if (includeVocabulary) {
-        if (!owner) {
-          exportNoteKey = highlightsOwnerDropped
-            ? "backupHighlightsVocabOwnerMissing"
-            : "backupVocabOwnerMissing";
-        } else {
-          const scope = pbpDictOwnerScope(owner);
-          const records = await pbpVocabAll(scope);
-          await confirmOwner();
-          vocabulary = { owner, records };
-        }
+      const scope = pbpBackupOwnerScope(owner);
+      if (owner && includeVocabulary) {
+        vocabulary = { owner, records: await pbpVocabAll(scope) };
+        await confirmOwner();
       }
-      if (!exportNoteKey && highlightsOwnerDropped) exportNoteKey = "backupHighlightsOwnerMissing";
-      if (exportNote) {
-        if (exportNoteKey) setStatusIcon(exportNote, false, t(exportNoteKey));
-        else exportNote.textContent = "";
+      if (owner && includeAsk) {
+        askArchive = { owner, records: await pbpAskArchiveExport(scope) };
+        await confirmOwner();
+      }
+      if (owner && includeDict) {
+        dictArchive = { owner, records: await pbpDictArchiveExport(scope) };
+        await confirmOwner();
       }
       const exportData = pbpBuildBackupSnapshot(raw, {
         overlay,
@@ -1299,6 +1349,8 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
         highlights,
         highlightsOwner,
         vocabulary,
+        askArchive,
+        dictArchive,
         includeSecrets,
       });
       // The shared belt strips known nested credentials. Registry metadata
@@ -1319,6 +1371,14 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
       const a = document.createElement("a");
       a.href = url; a.download = pbpBackupFilename(new Date(), includeSecrets); a.click();
       URL.revokeObjectURL(url);
+      if (exportNote && !owner) {
+        const missing = [];
+        if (highlightsOwnerDropped) missing.push(t("backupSectionHighlights"));
+        if (includeVocabulary) missing.push(t("backupSectionVocabulary"));
+        if (includeAsk) missing.push(t("backupSectionAsk"));
+        if (includeDict) missing.push(t("backupSectionDict"));
+        if (missing.length) setStatusIcon(exportNote, false, t("backupExportLibraryMissing", missing.join(" · ")));
+      }
       // The file is out; remember when. A failed write only costs the line
       // on this page, so it is reported and not treated as a failed export.
       try {
@@ -1397,7 +1457,9 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
       if (token !== selectionToken) return;
       selectionText = text;
       selectionIsRestorePoint = fromRestorePoint === true;
-      const adoptOwner = await pbpBackupLibraryIdentity(prepared, {vocabulary:true,highlights:true});
+      const adoptOwner = await pbpBackupLibraryIdentity(prepared, {
+        vocabulary: true, highlights: true, askArchive: !fromRestorePoint, dictArchive: !fromRestorePoint,
+      });
       if (token !== selectionToken) return;
       const preview = pbpBuildBackupPreview(prepared, adoptOwner || currentOwner, {
         enabled: local.optSyncEnabled === true,
@@ -1505,8 +1567,8 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
       if (beforeApply) { await beforeApply(); applyPaused = true; }
       if (token !== selectionToken) return;
       const selected = /** @type {Record<string, boolean>} */ ({});
-      ["settings", "themes", "highlights", "vocabulary", "secrets"].forEach((key) => {
-        const checkbox = $id(`backup-section-${key}`);
+      Object.entries(PBP_BACKUP_SECTION_IDS).forEach(([key, suffix]) => {
+        const checkbox = $id(`backup-section-${suffix}`);
         selected[key] = checkbox?.checked === true && checkbox.disabled !== true;
       });
       const applied = await pbpApplyBackupPayload(data, {

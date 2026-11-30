@@ -1322,15 +1322,6 @@
   "backupPreviewSecretsWarning": {
     "message": "このバックアップには平文の認証情報が含まれています。ファイルの出所が信頼できる場合のみインポートしてください。"
   },
-  "backupVocabOwnerMissing": {
-    "message": "個人ライブラリを利用できないため、単語帳は含まれていません。ほかに選択したデータはエクスポートしました。"
-  },
-  "backupHighlightsOwnerMissing": {
-    "message": "個人ライブラリを利用できないため、そのハイライトとメモは含まれていません。ほかに選択したデータはエクスポートしました。"
-  },
-  "backupHighlightsVocabOwnerMissing": {
-    "message": "個人ライブラリを利用できないため、その単語帳、ハイライト、メモは含まれていません。ほかに選択したデータはエクスポートしました。"
-  },
   "backupPreviewTitle": {
     "message": "インポートのプレビュー"
   },
@@ -1502,8 +1493,64 @@
     "message": "このバックアップの次の設定は無効なため、インポートされません。このデバイスの現在の値はそのまま残ります：$FIELDS$。",
     "placeholders": { "fields": { "content": "$1" } }
   },
+  "backupSectionAsk": {
+    "message": "Askの履歴"
+  },
+  "backupSectionDict": {
+    "message": "AI辞書のアーカイブ"
+  },
+  "backupIncludeAskLabel": {
+    "message": "バックアップにAskの履歴を含める"
+  },
+  "backupIncludeDictLabel": {
+    "message": "バックアップにAI辞書のアーカイブを含める"
+  },
+  "backupPreviewAsk": {
+    "message": "会話 $SESSIONS$ 件、質問と回答 $ROUNDS$ 組、ライブラリ：$OWNER$",
+    "placeholders": {
+      "sessions": { "content": "$1" },
+      "rounds": { "content": "$2" },
+      "owner": { "content": "$3" }
+    }
+  },
+  "backupPreviewDict": {
+    "message": "見出し語 $ENTRIES$ 件、補足 $SUPPLEMENTS$ 件、合計 $TOTAL$ 件、ライブラリ：$OWNER$",
+    "placeholders": {
+      "entries": { "content": "$1" },
+      "supplements": { "content": "$2" },
+      "total": { "content": "$3" },
+      "owner": { "content": "$4" }
+    }
+  },
+  "backupResultAsk": {
+    "message": "追加 $ADDED$ 組、登録済み $EXISTING$ 組、削除済みの会話に含まれるもの $DELETED$ 組",
+    "placeholders": {
+      "added": { "content": "$1" },
+      "existing": { "content": "$2" },
+      "deleted": { "content": "$3" }
+    }
+  },
+  "backupResultDict": {
+    "message": "追加 $ADDED$ 件、登録済み $EXISTING$ 件",
+    "placeholders": {
+      "added": { "content": "$1" },
+      "existing": { "content": "$2" }
+    }
+  },
+  "backupExportLibraryMissing": {
+    "message": "個人ライブラリを読み込めなかったため、次の項目にはライブラリのデータが含まれていません：$SECTIONS$。",
+    "placeholders": {
+      "sections": { "content": "$1" }
+    }
+  },
+  "backupArchiveOwnerMismatch": {
+    "message": "次の項目は別のライブラリに属するため、読み込みをスキップします：$SECTIONS$。",
+    "placeholders": {
+      "sections": { "content": "$1" }
+    }
+  },
   "backupPreviewSemantics": {
-    "message": "復元するとカスタムテーマは置き換わり、このファイルに含まれるページではこのアカウントのハイライトとメモも置き換わります。設定と単語は項目ごとに統合され、内容が異なる場合はファイル側が優先されます。"
+    "message": "復元するとカスタムテーマが置き換わり、ファイルに含まれるページでは、このアカウントのハイライトとメモも置き換わります。設定と単語は項目ごとに統合され、内容が異なる場合はファイル側が優先されます。Askの履歴とAI辞書には未登録の記録だけが追加されます。削除済みの会話は復元されません。"
   },
   "backupSectionSettings": {
     "message": "設定"
@@ -5460,7 +5507,7 @@
     "message": "ブックマークサービスを選択"
   },
   "backupAdoptLibrary": {
-    "message": "個人ライブラリが空なので、単語帳やハイライトを復元するとバックアップのライブラリに切り替わります。その Google Drive のデータも引き続き使えます。"
+    "message": "個人ライブラリが空です。選択したデータを読み込むとバックアップのライブラリに切り替わり、そのGoogle Driveのデータも引き続き利用できます。"
   },
   "readerHistoryBtn": {
     "message": "最近のプレビュー"

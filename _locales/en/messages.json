@@ -1330,15 +1330,6 @@
   "backupPreviewSecretsWarning": {
     "message": "This backup carries credentials in plain text. Import them only if you trust where the file has been."
   },
-  "backupVocabOwnerMissing": {
-    "message": "Vocabulary wasn't included because the personal library isn't available. Everything else you selected was exported."
-  },
-  "backupHighlightsOwnerMissing": {
-    "message": "Highlights and notes from the personal library weren't included because it isn't available. Everything else you selected was exported."
-  },
-  "backupHighlightsVocabOwnerMissing": {
-    "message": "Vocabulary, highlights and notes from the personal library weren't included because it isn't available. Everything else you selected was exported."
-  },
   "backupPreviewTitle": {
     "message": "Import preview"
   },
@@ -1510,8 +1501,64 @@
     "message": "These settings in the backup are invalid and will be skipped. This device keeps its current values: $FIELDS$.",
     "placeholders": { "fields": { "content": "$1" } }
   },
+  "backupSectionAsk": {
+    "message": "Ask history"
+  },
+  "backupSectionDict": {
+    "message": "AI dictionary archive"
+  },
+  "backupIncludeAskLabel": {
+    "message": "Include Ask history in backups"
+  },
+  "backupIncludeDictLabel": {
+    "message": "Include AI dictionary archive in backups"
+  },
+  "backupPreviewAsk": {
+    "message": "Conversations: $SESSIONS$ · Q&A rounds: $ROUNDS$ · Library: $OWNER$",
+    "placeholders": {
+      "sessions": { "content": "$1" },
+      "rounds": { "content": "$2" },
+      "owner": { "content": "$3" }
+    }
+  },
+  "backupPreviewDict": {
+    "message": "Entries: $ENTRIES$ · Supplements: $SUPPLEMENTS$ · Total: $TOTAL$ · Library: $OWNER$",
+    "placeholders": {
+      "entries": { "content": "$1" },
+      "supplements": { "content": "$2" },
+      "total": { "content": "$3" },
+      "owner": { "content": "$4" }
+    }
+  },
+  "backupResultAsk": {
+    "message": "Rounds added: $ADDED$ · Already present: $EXISTING$ · In deleted conversations: $DELETED$",
+    "placeholders": {
+      "added": { "content": "$1" },
+      "existing": { "content": "$2" },
+      "deleted": { "content": "$3" }
+    }
+  },
+  "backupResultDict": {
+    "message": "Records added: $ADDED$ · Already present: $EXISTING$",
+    "placeholders": {
+      "added": { "content": "$1" },
+      "existing": { "content": "$2" }
+    }
+  },
+  "backupExportLibraryMissing": {
+    "message": "The personal library could not be read. Its data was left out of these sections: $SECTIONS$.",
+    "placeholders": {
+      "sections": { "content": "$1" }
+    }
+  },
+  "backupArchiveOwnerMismatch": {
+    "message": "These sections belong to a different library and will be skipped: $SECTIONS$.",
+    "placeholders": {
+      "sections": { "content": "$1" }
+    }
+  },
   "backupPreviewSemantics": {
-    "message": "Restoring replaces your custom themes and, on the pages in this file, this account's highlights and notes. Settings and vocabulary are merged, with the file winning where they differ."
+    "message": "Restoring replaces your custom themes and, on the pages in this file, this account's highlights and notes. Settings and vocabulary are merged, with the file winning where they differ. Only missing Ask rounds and dictionary records are added. Deleted conversations stay deleted."
   },
   "backupSectionSettings": {
     "message": "Settings"
@@ -5482,7 +5529,7 @@
     "message": "Choose bookmark service"
   },
   "backupAdoptLibrary": {
-    "message": "Your personal library is empty, so restoring vocabulary or highlights will switch to the backup's library. Its Google Drive data stays available."
+    "message": "Your personal library is empty. Importing the selected library data switches to the library in the backup, so its Google Drive data stays available."
   },
   "readerHistoryBtn": {
     "message": "Recent previews"

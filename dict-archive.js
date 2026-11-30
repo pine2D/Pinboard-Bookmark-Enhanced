@@ -38,13 +38,13 @@ function _pbpDictArchiveEntry(entry, value) {
   return _pbpDictArchiveObject(entry, keys) &&
     entry.word === value.term && entry.language === value.sourceLanguage &&
     _pbpDictArchiveText(entry.pronunciation, 256, true) && _pbpDictArchiveText(entry.etymology, 1200, true) &&
-    Array.isArray(entry.meanings) && entry.meanings.length <= 4 && entry.meanings.every(meaning =>
+    _pbpVocabDenseArray(entry.meanings) && entry.meanings.length <= 4 && entry.meanings.every(meaning =>
       _pbpDictArchiveObject(meaning, ["partOfSpeech", "definition", "examples"]) &&
       _pbpDictArchiveText(meaning.partOfSpeech, 128, true) && _pbpDictArchiveText(meaning.definition, 1200) &&
-      Array.isArray(meaning.examples) && meaning.examples.length <= 2 && meaning.examples.every(example =>
+      _pbpVocabDenseArray(meaning.examples) && meaning.examples.length <= 2 && meaning.examples.every(example =>
         _pbpDictArchiveObject(example, ["text", "translation"]) &&
         _pbpDictArchiveText(example.text, 600) && _pbpDictArchiveText(example.translation, 600, true))) &&
-    Array.isArray(entry.relatedWords) && entry.relatedWords.length <= 8 &&
+    _pbpVocabDenseArray(entry.relatedWords) && entry.relatedWords.length <= 8 &&
     entry.relatedWords.every(word => _pbpDictArchiveText(word, 128) && !/[\r\n\t]/.test(word)) &&
     (entry.meanings.length > 0 || (!entry.pronunciation && !entry.etymology && !entry.relatedWords.length)) &&
     (!enriched || _pbpDictArchiveEntryLearning(entry.learning, entry));
@@ -70,11 +70,11 @@ function _pbpDictArchiveEntryLearning(learning, entry) {
     (!replaces || (typeof learning.replacesId === "string" && /^[0-9a-f]{64}$/.test(learning.replacesId))) &&
     learning.version === 2 && _pbpDictArchiveText(learning.formation, 1200, true) &&
     _pbpDictArchiveText(learning.history, 1200, true) &&
-    Array.isArray(learning.related) && learning.related.length <= 5 && learning.related.every(item =>
+    _pbpVocabDenseArray(learning.related) && learning.related.length <= 5 && learning.related.every(item =>
       _pbpDictArchiveObject(item, ["word", "relation", "note"]) &&
       _pbpDictArchiveText(item.word, 128) && !/[\r\n\t]/.test(item.word) &&
       ["family", "cognate", "synonym", "topic"].includes(item.relation) && _pbpDictArchiveText(item.note, 400)) &&
-    Array.isArray(learning.sources) && learning.sources.length <= 5 && learning.sources.every(source =>
+    _pbpVocabDenseArray(learning.sources) && learning.sources.length <= 5 && learning.sources.every(source =>
       _pbpDictArchiveSource(source) && Object.hasOwn(source, "retrievedAt") && source.genre === "etymology") &&
     (!learning.history || learning.sources.length > 0) &&
     (entry.meanings.length > 0 || (!learning.formation && !learning.history && !learning.related.length && !learning.sources.length));
@@ -88,7 +88,7 @@ function _pbpDictArchiveSupplementLearning(learning, value) {
       !_pbpDictArchiveText(learning.language.name, 80) || !_pbpDictArchiveLang(learning.language.lang) ||
       !_pbpDictArchiveText(learning.summary, 800, true) ||
       typeof learning.replacesId !== "string" || (learning.replacesId !== "" && !/^[0-9a-f]{64}$/.test(learning.replacesId)) ||
-      !Array.isArray(learning.items) || !learning.items.length || learning.items.length > 5 ||
+      !_pbpVocabDenseArray(learning.items) || !learning.items.length || learning.items.length > 5 ||
       (partial && (!Number.isSafeInteger(learning.omittedItems) || learning.omittedItems <= 0 ||
         learning.items.length + learning.omittedItems > (value.category === "literature" ? 2 : 5)))) return false;
   return learning.items.every(item => {
@@ -124,18 +124,18 @@ function _pbpDictArchiveValue(value) {
       !_pbpDictArchiveLang(value.target.lang) || !_pbpDictArchiveText(value.provider, 80) ||
       !_pbpDictArchiveText(value.model, 256) || !Number.isSafeInteger(value.generatedAt) || value.generatedAt <= 0) return false;
   if (value.kind === "entry") return _pbpDictArchiveEntry(value.entry, value);
-  return value.kind === "supplement" && /^[0-9a-f]{64}$/.test(value.archiveId) &&
+  return value.kind === "supplement" && typeof value.archiveId === "string" && /^[0-9a-f]{64}$/.test(value.archiveId) &&
     PBP_DICT_ARCHIVE_CATEGORIES.includes(value.category) &&
     _pbpDictArchiveObject(value.profile, ["nativeLanguage", "level", "topic"]) &&
     _pbpDictArchiveText(value.profile.nativeLanguage, 80, true) &&
     ["", "beginner", "intermediate", "advanced"].includes(value.profile.level) &&
     _pbpDictArchiveText(value.profile.topic, 120, true) && _pbpDictArchiveText(value.content, 12000) &&
-    Array.isArray(value.sources) && value.sources.length <= 5 && value.sources.every(_pbpDictArchiveSource) &&
+    _pbpVocabDenseArray(value.sources) && value.sources.length <= 5 && value.sources.every(_pbpDictArchiveSource) &&
     (!enriched || _pbpDictArchiveSupplementLearning(value.learning, value));
 }
 function pbpDictArchiveValidateEvent(event) {
   return _pbpDictArchiveObject(event, ["recordKey", "value"]) &&
-    /^[0-9a-f]{64}$/.test(event.recordKey) && _pbpDictArchiveValue(event.value);
+    typeof event.recordKey === "string" && /^[0-9a-f]{64}$/.test(event.recordKey) && _pbpDictArchiveValue(event.value);
 }
 function pbpDictArchiveValidBatchBody(body, ownerHash) {
   return _pbpDictArchiveObject(body, ["schema", "ownerHash", "deviceId", "createdAt", "entries"]) &&
@@ -153,6 +153,14 @@ function pbpDictArchiveValidBatchBody(body, ownerHash) {
 async function _pbpDictArchiveHash(value) {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(_pbpVocabCanonicalJson(value)));
   return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+async function _pbpDictArchiveVerifyBackupEvents(events) {
+  if (!_pbpVocabDenseArray(events)) throw _pbpDictArchiveError("invalid_response");
+  for (const event of events) {
+    if (!pbpDictArchiveValidateEvent(event) || await _pbpDictArchiveHash(event.value) !== event.recordKey) {
+      throw _pbpDictArchiveError("invalid_response");
+    }
+  }
 }
 function _pbpDictArchiveRequest(request) {
   return new Promise((resolve, reject) => {
@@ -177,8 +185,14 @@ function _pbpDictArchiveDirty(owner) {
 
 function pbpCreateDictArchiveStore({
   database = globalThis.indexedDB, dbName = PBP_DICT_ARCHIVE_DB,
-  getCurrentOwner = async (_options) => {
-    const owner = typeof pbpVocabCurrentOwner === "function" ? await pbpVocabCurrentOwner() : null;
+  getCurrentOwner = async (options) => {
+    let owner;
+    if (options?.initialize === false) {
+      if (typeof pbpPersonalLibraryAccount !== "function" || typeof pbpDictOwnerScope !== "function") return null;
+      owner = pbpDictOwnerScope(await pbpPersonalLibraryAccount({ initialize: false }));
+    } else {
+      owner = typeof pbpVocabCurrentOwner === "function" ? await pbpVocabCurrentOwner() : null;
+    }
     return owner ? _pbpDictArchiveOwner(owner) : null;
   },
   // The worker captures its auth/connection epoch here. Checking a synchronous
@@ -258,18 +272,19 @@ function pbpCreateDictArchiveStore({
   const rowOf = (owner, event) => ({ key: keyOf(owner, event.recordKey), owner,
     lookup: _pbpDictArchiveLookup(event.value), parent: event.value.kind === "supplement" ? event.value.archiveId : "",
     event });
+  const putMissing = async (records, sync, owner, event) => {
+    const existing = await _pbpDictArchiveRequest(records.get(keyOf(owner, event.recordKey)));
+    if (existing) {
+      if (existing.owner !== owner || !pbpVocabEventContentEqual(existing.event, event)) throw _pbpDictArchiveError("local_store");
+      return false;
+    }
+    records.put(rowOf(owner, event));
+    if (owner) sync.put({ key: outboxKey(owner, event.recordKey), owner, recordKey: event.recordKey, event });
+    return true;
+  };
   const insert = async (owner, event, notify = true, options) => {
     if (!pbpDictArchiveValidateEvent(event) || await _pbpDictArchiveHash(event.value) !== event.recordKey) throw _pbpDictArchiveError("invalid_response");
-    const changed = await transaction(owner, async (records, sync) => {
-      const key = keyOf(owner, event.recordKey), existing = await _pbpDictArchiveRequest(records.get(key));
-      if (existing) {
-        if (existing.owner !== owner || !pbpVocabEventContentEqual(existing.event, event)) throw _pbpDictArchiveError("local_store");
-        return false;
-      }
-      records.put(rowOf(owner, event));
-      if (owner) sync.put({ key: outboxKey(owner, event.recordKey), owner, recordKey: event.recordKey, event });
-      return true;
-    }, options);
+    const changed = await transaction(owner, (records, sync) => putMissing(records, sync, owner, event), options);
     if (changed && notify) _pbpDictArchiveDirty(owner);
     return event;
   };
@@ -370,6 +385,34 @@ function pbpCreateDictArchiveStore({
     const additions = supplementVersions(rows, owner, entries);
     await checkOwner(owner);
     return output(event, additions, entries.slice(1).map(row => output(row.event)));
+  }
+  async function exportOwner(owner) {
+    const options = { initialize: false };
+    await checkOwner(owner, options);
+    const db = await open();
+    const rows = await _pbpDictArchiveRequest(db.transaction("records").objectStore("records").index("owner").getAll(owner));
+    // The owner index orders equal keys by primary key (owner|recordKey).
+    const events = rows.map(row => row.event).filter(event => pbpDictArchiveValidateEvent(event));
+    await _pbpDictArchiveVerifyBackupEvents(events);
+    await checkOwner(owner, options);
+    return events;
+  }
+  async function importEvents(owner, events) {
+    await checkOwner(owner);
+    // Hash an owned copy before opening IDB. Digest promises outlive an idle transaction.
+    const incoming = structuredClone(events);
+    await _pbpDictArchiveVerifyBackupEvents(incoming);
+    const result = await transaction(owner, async (records, sync) => {
+      let written = 0, skippedExisting = 0;
+      for (const event of incoming) {
+        if (await putMissing(records, sync, owner, event)) written++;
+        else skippedExisting++;
+      }
+      return { ok: true, processed: incoming.length, written, skippedExisting };
+    });
+    if (result.written) _pbpDictArchiveDirty(owner);
+    await checkOwner(owner);
+    return result;
   }
   async function getMeta() {
     const db = await open(), tx = db.transaction("sync", "readwrite"), done = _pbpDictArchiveDone(tx);
@@ -482,7 +525,7 @@ function pbpCreateDictArchiveStore({
         return parts[2] === ownerHash ? [{ key, drivePermissionId: parts[1], ownerHash }] : [];
       }), notices: [] };
   }
-  return { save, append, read, migrate, getMeta, getAccountState, getPreflightState, putAccountState,
+  return { save, append, read, migrate, exportOwner, importEvents, getMeta, getAccountState, getPreflightState, putAccountState,
     putPreflightState, deletePreflightState, activateAccount, checkpointOwner, applyRemotePage, listOutbox,
     listPendingBatches, freezeOutbox, deletePendingBatch, snapshot,
     seedLegacy: owner => migrate(owner), close: async () => { if (opened) (await opened).close(); opened = null; } };
@@ -491,5 +534,7 @@ function pbpCreateDictArchiveStore({
 let _pbpDictArchiveStore = null;
 function _pbpDictArchiveDefaultStore() { return _pbpDictArchiveStore ||= pbpCreateDictArchiveStore(); }
 const pbpDictArchiveRead = input => _pbpDictArchiveDefaultStore().read(input);
+const pbpDictArchiveExport = owner => _pbpDictArchiveDefaultStore().exportOwner(owner);
+const pbpDictArchiveImport = (owner, events) => _pbpDictArchiveDefaultStore().importEvents(owner, events);
 const pbpDictArchiveSave = input => _pbpDictArchiveDefaultStore().save(input);
 const pbpDictArchiveAppend = input => _pbpDictArchiveDefaultStore().append(input);

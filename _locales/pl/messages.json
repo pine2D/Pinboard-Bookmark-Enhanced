@@ -1322,15 +1322,6 @@
   "backupPreviewSecretsWarning": {
     "message": "Ta kopia zapasowa zawiera poświadczenia jawnym tekstem. Importuj je tylko wtedy, gdy ufasz pochodzeniu pliku."
   },
-  "backupVocabOwnerMissing": {
-    "message": "Słówka nie zostały dołączone, bo biblioteka osobista jest niedostępna. Pozostałe wybrane dane wyeksportowano."
-  },
-  "backupHighlightsOwnerMissing": {
-    "message": "Wyróżnienia i notatki z biblioteki osobistej nie zostały dołączone, bo jest ona niedostępna. Pozostałe wybrane dane wyeksportowano."
-  },
-  "backupHighlightsVocabOwnerMissing": {
-    "message": "Słówka, wyróżnienia i notatki z biblioteki osobistej nie zostały dołączone, bo jest ona niedostępna. Pozostałe wybrane dane wyeksportowano."
-  },
   "backupPreviewTitle": {
     "message": "Podgląd importu"
   },
@@ -1502,8 +1493,64 @@
     "message": "Te ustawienia w kopii są nieprawidłowe i zostaną pominięte. To urządzenie zachowa obecne wartości: $FIELDS$.",
     "placeholders": { "fields": { "content": "$1" } }
   },
+  "backupSectionAsk": {
+    "message": "Historia Ask"
+  },
+  "backupSectionDict": {
+    "message": "Archiwum słownika AI"
+  },
+  "backupIncludeAskLabel": {
+    "message": "Uwzględniaj historię Ask w kopiach zapasowych"
+  },
+  "backupIncludeDictLabel": {
+    "message": "Uwzględniaj archiwum słownika AI w kopiach zapasowych"
+  },
+  "backupPreviewAsk": {
+    "message": "Rozmowy: $SESSIONS$ · Pary pytań i odpowiedzi: $ROUNDS$ · Biblioteka: $OWNER$",
+    "placeholders": {
+      "sessions": { "content": "$1" },
+      "rounds": { "content": "$2" },
+      "owner": { "content": "$3" }
+    }
+  },
+  "backupPreviewDict": {
+    "message": "Hasła: $ENTRIES$ · Uzupełnienia: $SUPPLEMENTS$ · Łącznie: $TOTAL$ · Biblioteka: $OWNER$",
+    "placeholders": {
+      "entries": { "content": "$1" },
+      "supplements": { "content": "$2" },
+      "total": { "content": "$3" },
+      "owner": { "content": "$4" }
+    }
+  },
+  "backupResultAsk": {
+    "message": "Dodane pary pytań i odpowiedzi: $ADDED$ · Już zapisane: $EXISTING$ · Z usuniętych rozmów: $DELETED$",
+    "placeholders": {
+      "added": { "content": "$1" },
+      "existing": { "content": "$2" },
+      "deleted": { "content": "$3" }
+    }
+  },
+  "backupResultDict": {
+    "message": "Dodane rekordy: $ADDED$ · Już zapisane: $EXISTING$",
+    "placeholders": {
+      "added": { "content": "$1" },
+      "existing": { "content": "$2" }
+    }
+  },
+  "backupExportLibraryMissing": {
+    "message": "Nie udało się odczytać biblioteki osobistej. Jej danych brakuje w następujących sekcjach kopii: $SECTIONS$.",
+    "placeholders": {
+      "sections": { "content": "$1" }
+    }
+  },
+  "backupArchiveOwnerMismatch": {
+    "message": "Te sekcje należą do innej biblioteki i zostaną pominięte: $SECTIONS$.",
+    "placeholders": {
+      "sections": { "content": "$1" }
+    }
+  },
   "backupPreviewSemantics": {
-    "message": "Przywracanie zastępuje Twoje motywy niestandardowe, a na stronach zawartych w tym pliku również zaznaczenia i notatki tego konta. Ustawienia i słówka są scalane, a w razie różnic decyduje plik."
+    "message": "Przywrócenie kopii zastąpi Twoje motywy, a na stronach z pliku także wyróżnienia i notatki tego konta. Ustawienia i słówka zostaną scalone. W razie różnic pierwszeństwo mają dane z pliku. Do historii Ask i archiwum słownika AI trafią tylko brakujące wpisy. Usunięte rozmowy pozostaną usunięte."
   },
   "backupSectionSettings": {
     "message": "Ustawienia"
@@ -5460,7 +5507,7 @@
     "message": "Wybierz usługę zakładek"
   },
   "backupAdoptLibrary": {
-    "message": "Twoja biblioteka osobista jest pusta, więc przywrócenie słówek lub wyróżnień przełączy Cię na bibliotekę z kopii zapasowej. Jej dane na Dysku Google pozostaną dostępne."
+    "message": "Twoja biblioteka osobista jest pusta. Zaimportowanie wybranych danych przełączy Cię na bibliotekę z kopii zapasowej. Jej dane na Dysku Google pozostaną dostępne."
   },
   "readerHistoryBtn": {
     "message": "Ostatnie podglądy"

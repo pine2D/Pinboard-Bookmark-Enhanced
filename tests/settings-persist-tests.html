@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="614"><title>Settings Persistence Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="630"><title>Settings Persistence Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 900px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -14,6 +14,8 @@ document.addEventListener("DOMContentLoaded", (event) => event.stopImmediateProp
 </script>
 <script src="../shared.js"></script>
 <script src="../vocab-store.js"></script>
+<script src="../dict-archive.js"></script>
+<script src="../ask-archive.js"></script>
 <script src="../options-backup.js"></script>
 <script src="../export-targets.js"></script>
 <script src="../options.js"></script>
@@ -29,7 +31,124 @@ function check(name, cond) {
   div.textContent = `${ok ? "PASS" : "FAIL"}  ${name}`;
   root.appendChild(div);
 }
+async function testManualArchiveBackup() {
+  const owner = "backup-owner", scope = pbpDictOwnerScope(owner);
+  const round = { kind: "round", sessionId: "backup-session", url: "https://example.test/article", title: "Article",
+    replacesId: "", record: { q: "When?", a: "May.", ts: 100, model: "fixture", blocksHash: "", cites: [], evidence: [] } };
+  const entry = { kind: "entry", term: "May", sourceLanguage: "en", target: { name: "Chinese", lang: "zh-CN" },
+    provider: "fixture", model: "fixture", generatedAt: 100,
+    entry: { word: "May", language: "en", pronunciation: "", meanings: [], etymology: "", relatedWords: [] } };
+  const askEvent = { recordKey: await _pbpAskArchiveHash(round), value: round };
+  const dictEvent = { recordKey: await _pbpDictArchiveHash(entry), value: entry };
+  const askArchive = { owner, records: [askEvent] }, dictArchive = { owner, records: [dictEvent] };
+  const payload = { _schemaVersion: 3, _backup: { createdAt: "2026-11-30T00:00:00.000Z", source: "manual", extensionVersion: "3.6" },
+    _askArchive: askArchive, _dictArchive: dictArchive };
+  const prepared = pbpPreflightBackupPayload(payload, []);
+  const preview = pbpBuildBackupPreview(prepared, owner), foreign = pbpBuildBackupPreview(prepared, "another-library");
+  check("manual preview counts archive content and disables both sections for a different library",
+    preview.askSessions === 1 && preview.askRounds === 1 && preview.askOwner === owner && preview.sections.askArchive.enabled &&
+    preview.dictEntries === 1 && preview.dictRecords === 1 && preview.dictSupplements === 0 && preview.dictOwner === owner &&
+    preview.sections.dictArchive.enabled && foreign.askOwnerMismatch && foreign.dictOwnerMismatch &&
+    !foreign.sections.askArchive.enabled && !foreign.sections.dictArchive.enabled);
+  prepared.askArchive.records[0].value.record.a = "changed";
+  prepared.dictArchive.records[0].value.entry.word = "changed";
+  check("archive preflight deep-copies the records", round.record.a === "May." && entry.entry.word === "May");
+  const wrongUrl = structuredClone(askEvent);
+  wrongUrl.value.url += "/different";
+  wrongUrl.recordKey = await _pbpAskArchiveHash(wrongUrl.value);
+  const tombstone = { kind: "delete", sessionId: round.sessionId, deletedAt: 200 };
+  const invalid = [
+    ["_askArchive", { owner, records: [askEvent, wrongUrl] }],
+    ["_askArchive", { owner, records: [{ ...askEvent, value: { ...round, record: { ...round.record, evidence: [null] } } }] }],
+    ["_dictArchive", { owner, records: [{ ...dictEvent, value: { ...entry, entry: { ...entry.entry, meanings: Array(1) } } }] }],
+    ["_askArchive", { owner, records: [{ recordKey: await _pbpAskArchiveHash(tombstone), value: tombstone }] }],
+    ...Object.entries({ _askArchive: askEvent, _dictArchive: dictEvent }).flatMap(([key, event]) =>
+      [{ owner, records: [event, event] }, { owner, records: Array(1) }, { owner: " " + owner, records: [] },
+        { owner: "x".repeat(201), records: [] }, { owner: "bad\u202eowner", records: [] }, { records: [] },
+        { owner, records: [event], deviceId: "local" }, { owner, records: [{ ...event, outbox: [] }] }]
+        .map(value => [key, value])),
+  ];
+  check("archive preflight rejects duplicates, tombstones, mixed articles, sparse arrays, invalid owners and protocol fields",
+    invalid.every(([key, value]) => {
+      try { pbpPreflightBackupPayload({ ...payload, [key]: value }, []); return false; }
+      catch (error) { return error.pbpBackupField?.startsWith(key); }
+    }));
+  const validators = [pbpAskArchiveValidateEvent, pbpDictArchiveValidateEvent];
+  try {
+    pbpAskArchiveValidateEvent = undefined; pbpDictArchiveValidateEvent = undefined;
+    check("missing validators reject even empty archive sections with the field name",
+      [[pbpSanitizeBackupAskArchive, "_askArchive"], [pbpSanitizeBackupDictArchive, "_dictArchive"]].every(([clean, field]) => {
+        try { clean({ owner, records: [] }); return false; } catch (error) { return error.pbpBackupField === field; }
+      }));
+  } finally { [pbpAskArchiveValidateEvent, pbpDictArchiveValidateEvent] = validators; }
+
+  const previous = { chrome: globalThis.chrome, cache: _settingsStorageCache, ask: _pbpAskArchiveStore, dict: _pbpDictArchiveStore };
+  const names = ["ask", "dict"].map(key => "pbp-test-manual-" + key + "-" + crypto.randomUUID());
+  const mock = pbpChromeMock.install({ storage: { local: { optSyncEnabled: false } } });
+  _settingsStorageCache = null;
+  _pbpAskArchiveStore = pbpCreateAskArchiveStore({ dbName: names[0] });
+  _pbpDictArchiveStore = pbpCreateDictArchiveStore({ dbName: names[1] });
+  let points = 0;
+  const apply = (data, sections) => pbpApplyBackupPayload(data, {
+    exportableKeys: [], sections, takeRestorePoint: async () => { points++; return null; },
+  });
+  const both = { askArchive: true, dictArchive: true };
+  try {
+    const fresh = pbpDictOwnerScope("personal:default");
+    const accountReader = pbpPersonalLibraryAccount, scopeReader = pbpDictOwnerScope;
+    const unavailable = [];
+    try {
+      for (const dependency of ["account", "scope"]) {
+        pbpPersonalLibraryAccount = dependency === "account" ? undefined : accountReader;
+        pbpDictOwnerScope = dependency === "scope" ? undefined : scopeReader;
+        unavailable.push(...await Promise.allSettled([pbpAskArchiveExport(fresh), pbpDictArchiveExport(fresh)]));
+      }
+    } finally {
+      pbpPersonalLibraryAccount = accountReader; pbpDictOwnerScope = scopeReader;
+    }
+    check("both archives reject export with account_changed when either owner helper is unavailable",
+      unavailable.length === 4 && unavailable.every(r => r.status === "rejected" && r.reason.code === "account_changed"));
+    await pbpAskArchiveExport(fresh); await pbpDictArchiveExport(fresh);
+    check("exporting archives on a fresh device never persists a library identity", !mock.storageData("local").personalLibraryAccount);
+    await chrome.storage.local.set({ personalLibraryAccount: " " + owner });
+    const normalized = await Promise.allSettled([pbpAskArchiveExport(scope), pbpDictArchiveExport(scope)]);
+    check("a different live owner that trims to the file owner cannot export that owner's archives",
+      normalized.every(r => r.status === "rejected" && r.reason.code === "account_changed"));
+    await chrome.storage.local.remove("personalLibraryAccount");
+    const implicit = await apply(payload);
+    check("default imports do not adopt an archive owner without explicit selection", !implicit.libraryAdopted && !mock.storageData("local").personalLibraryAccount);
+    const mixed = await apply({ ...payload, _dictArchive: { ...dictArchive, owner: "other" } }, both);
+    check("archives with conflicting owners cannot adopt a fresh library", !mixed.libraryAdopted && !mock.storageData("local").personalLibraryAccount);
+    await chrome.storage.local.set({ vocabDriveConnected: true });
+    const connected = await apply(payload, both);
+    check("Drive connection prevents adopting an otherwise empty library", !connected.libraryAdopted && !mock.storageData("local").personalLibraryAccount);
+    await chrome.storage.local.remove("vocabDriveConnected");
+    const tampered = structuredClone(payload);
+    tampered._askArchive.records[0].value.record.a = "tampered";
+    const badOnly = await apply(tampered, { askArchive: true, dictArchive: false });
+    check("a bad hash alone cannot adopt an empty library", !badOnly.libraryAdopted && !mock.storageData("local").personalLibraryAccount);
+    const partial = await apply(tampered, both);
+    check("a healthy selected archive adopts the owner and imports despite failure in the other archive",
+      partial.libraryAdopted && mock.storageData("local").personalLibraryAccount === owner &&
+      partial.askArchive === "failed" && partial.dictArchive === "applied" && partial.archiveCounts.dictArchive.written === 1 &&
+      partial.statusKey === "importPartial" && pbpBackupImportResultKey(partial) === "backupImportPartialResult" &&
+      !(await pbpAskArchiveExport(scope)).length && (await pbpDictArchiveExport(scope)).length === 1);
+    const merged = await apply(payload);
+    check("matching archives import by default and archive-only imports take no restore point",
+      merged.askArchive === "applied" && merged.dictArchive === "applied" && merged.archiveCounts.askArchive.written === 1 &&
+      merged.archiveCounts.dictArchive.skippedExisting === 1 && points === 0 && pbpBackupImportResultKey(merged) === "backupImportComplete");
+    const skipped = await apply(payload, { askArchive: false, dictArchive: false });
+    check("deselected archives report skipped", skipped.askArchive === "skipped" && skipped.dictArchive === "skipped" &&
+      pbpBackupImportResultKey(skipped) === "backupImportNothing");
+  } finally {
+    await _pbpAskArchiveStore.close(); await _pbpDictArchiveStore.close();
+    for (const name of names) indexedDB.deleteDatabase(name);
+    _pbpAskArchiveStore = previous.ask; _pbpDictArchiveStore = previous.dict;
+    globalThis.chrome = previous.chrome; _settingsStorageCache = previous.cache;
+  }
+}
 async function run() {
+  await testManualArchiveBackup();
   {
     const settings={bookmarkService:"linkding",linkdingUrl:"https://bookmarks.example/",linkdingToken:pbpBookmarkCredentialSeal({baseUrl:"https://bookmarks.example/",token:"backup-fixture",connectionId:"c1",sharing:true})};
     const secrets=pbpSanitizeBackupSecrets(settings);
@@ -3660,7 +3779,7 @@ async function run() {
     }
     const wrap = document.createElement("div");
     try {
-      wrap.innerHTML = '<button id="export-settings" type="button"></button><button id="import-settings" type="button"></button><input id="import-settings-file" type="file"><span id="import-status"></span><input id="opt-backup-include-highlights" type="checkbox"><input id="opt-backup-include-vocabulary" type="checkbox" checked><input id="opt-backup-include-secrets" type="checkbox"><p id="backup-secrets-warning" hidden>Plaintext credentials warning</p><span id="backup-export-note"></span>';
+      wrap.innerHTML = '<button id="export-settings" type="button"></button><button id="import-settings" type="button"></button><input id="import-settings-file" type="file"><span id="import-status"></span><input id="opt-backup-include-highlights" type="checkbox"><input id="opt-backup-include-vocabulary" type="checkbox" checked><input id="opt-backup-include-ask" type="checkbox"><input id="opt-backup-include-dict" type="checkbox"><input id="opt-backup-include-secrets" type="checkbox"><p id="backup-secrets-warning" hidden>Plaintext credentials warning</p><span id="backup-export-note"></span>';
       document.body.appendChild(wrap);
       document.getElementById("opt-backup-include-highlights").checked = false;
       _settingsStorageCache = null;
@@ -3753,10 +3872,11 @@ async function run() {
       // cannot show what is not in it.
       const note = document.getElementById("backup-export-note");
       const previousExportT = globalThis.t;
-      globalThis.t = (key) => key;
+      globalThis.t = (key, ...args) => [key, ...args].join("|");
       let noteHighlightsOnly = "";
       let noteBothSections = "";
       let noteVocabOnly = "";
+      let noteArchives = "", omittedArchives = false;
       let highlightsRejected = false;
       const runOwnerlessExport = async () => {
         exportedBlob = null;
@@ -3777,15 +3897,24 @@ async function run() {
         noteBothSections = await runOwnerlessExport();
         document.getElementById("opt-backup-include-highlights").checked = false;
         noteVocabOnly = await runOwnerlessExport();
+        document.getElementById("opt-backup-include-ask").checked = true;
+        document.getElementById("opt-backup-include-dict").checked = true;
+        noteArchives = await runOwnerlessExport();
+        const partialFile = JSON.parse(await exportedBlob.text());
+        omittedArchives = !("_askArchive" in partialFile) && !("_dictArchive" in partialFile);
       } finally {
+        document.getElementById("opt-backup-include-ask").checked = false;
+        document.getElementById("opt-backup-include-dict").checked = false;
         personalOwnerUnavailable = false;
         if (previousExportT === undefined) delete globalThis.t;
         else globalThis.t = previousExportT;
       }
       check("E7 manual export: an unreadable personal library refuses an ambiguous highlights export",
         highlightsRejected && noteHighlightsOnly === "" && noteBothSections === "");
-      check("E7 manual export: the vocabulary-only owner warning is unchanged",
-        noteVocabOnly === "backupVocabOwnerMissing");
+      check("E7 manual export: the owner warning names the omitted vocabulary",
+        noteVocabOnly === "backupExportLibraryMissing|backupSectionVocabulary");
+      check("E7 manual export: missing owner omits both archives and names every affected selection",
+        omittedArchives && noteArchives === "backupExportLibraryMissing|backupSectionVocabulary · backupSectionAsk · backupSectionDict");
 
       // The export catch reported optSaveFailed -- "some other settings may
       // already have been saved" -- for a path that saves nothing at all. A
@@ -3910,8 +4039,8 @@ async function run() {
         jina_md_x: "a".repeat(2048),
       });
 
-      const runExportOnce = async (withGetKeys) => {
-        const localArea = baseFixture();
+      const runExportOnce = async (withGetKeys, archiveSettings = {}) => {
+        const localArea = Object.assign(baseFixture(), archiveSettings);
         let getCalledWithNull = false;
         let getKeysRequestedNonHighlightKey = false;
         let getKeysCalls = 0;
@@ -3969,6 +4098,8 @@ async function run() {
         const exported = JSON.parse(await exportedBlob.text());
         return {
           highlights: exported._highlights || null,
+          ask: "_askArchive" in exported,
+          dict: "_dictArchive" in exported,
           getCalledWithNull,
           getKeysRequestedNonHighlightKey,
           getKeysCalls,
@@ -3977,6 +4108,10 @@ async function run() {
 
       const withGetKeys = await runExportOnce(true);
       const withoutGetKeys = await runExportOnce(false);
+      const askOnly = await runExportOnce(true, { backupIncludeDict: false });
+      const dictOnly = await runExportOnce(true, { backupIncludeAsk: false });
+      check("E7c missing archive controls preserve default-on and each stored opt-out independently",
+        withGetKeys.ask && withGetKeys.dict && askOnly.ask && !askOnly.dict && !dictOnly.ask && dictOnly.dict);
 
       check("E7c getKeys fast path: highlights section (incl. pbp_hl_last_color) is deep-equal to the get(null) fallback",
         JSON.stringify(withGetKeys.highlights) === JSON.stringify(withoutGetKeys.highlights) &&

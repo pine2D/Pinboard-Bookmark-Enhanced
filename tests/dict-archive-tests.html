@@ -1,4 +1,4 @@
-<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="63"><title>Dictionary Archive Tests</title></head>
+<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="68"><title>Dictionary Archive Tests</title></head>
 <body><h1>Dictionary Archive Tests</h1><div id="summary"></div><div id="results"></div>
 <script src="../vocab-store.js"></script><script src="../vocab-gdrive.js"></script>
 <script src="../dict-archive.js"></script><script src="../dict-archive-gdrive.js"></script>
@@ -176,6 +176,82 @@ function fixture(options = {}) {
 async function rejects(run, code) { let failure; try { await run(); } catch (error) { failure = error; }
   assert(failure && (!code || failure.code === code), "expected " + code + ", got " + failure?.code); }
 
+test("manual backup preserves dictionary versions and supplements and only queues missing events", async () => {
+  const source = fixture(), target = fixture();
+  const saved = await source.store.save(input());
+  await source.store.append(supplement(saved.archiveId));
+  await source.store.importEvents(OWNER, [REMOTE]);
+  source.owner(OTHER);
+  await rejects(() => source.store.exportOwner(OWNER), "account_changed");
+  assert(!(await source.store.exportOwner(OTHER)).length);
+  source.owner(OWNER);
+  const events = await source.store.exportOwner(OWNER);
+  assert(events.length === 3 && events.every(pbpDictArchiveValidateEvent));
+  assert(events.every((e, i) => !i || events[i - 1].recordKey < e.recordKey));
+  await target.store.save(input());
+  const first = await target.store.importEvents(OWNER, events.slice().reverse());
+  const retry = await target.store.importEvents(OWNER, events);
+  assert(first.ok && first.processed === 3 && first.written === 2 && first.skippedExisting === 1);
+  assert(!retry.written && retry.skippedExisting === 3 && (await target.store.listOutbox(OWNER)).length === 3);
+  const restored = await target.store.read(request());
+  assert(restored.supplements.length === 1 && restored.previousEntries.length === 1);
+});
+test("dictionary import rejects a tampered last event atomically and isolates owners", async () => {
+  const f = fixture(), tampered = clone(REMOTE);
+  tampered.value.model += "-edited";
+  await rejects(() => f.store.importEvents(OWNER, [REMOTE, tampered]), "invalid_response");
+  assert(!(await f.store.exportOwner(OWNER)).length && !(await f.store.listOutbox(OWNER)).length);
+  f.owner("");
+  await rejects(() => f.store.importEvents(OWNER, [REMOTE]), "account_changed");
+  const result = await f.store.importEvents("", [REMOTE]);
+  assert(result.written === 1 && !(await f.store.listOutbox("")).length);
+});
+test("manual merge leaves remote duplicates out of the outbox and signals one dirty write", async () => {
+  const f = fixture(), incoming = [REMOTE];
+  await f.store.applyRemotePage(OWNER, HASH, [batch()], state());
+  for (const model of ["first", "second"]) {
+    const event = clone(REMOTE);
+    event.value.model = model;
+    event.recordKey = await _pbpDictArchiveHash(event.value);
+    incoming.push(event);
+  }
+  const original = _pbpDictArchiveDirty, dirty = [];
+  _pbpDictArchiveDirty = owner => dirty.push(owner);
+  try {
+    const first = await f.store.importEvents(OWNER, incoming), retry = await f.store.importEvents(OWNER, incoming);
+    const queued = await f.store.listOutbox(OWNER);
+    assert(first.written === 2 && first.skippedExisting === 1 && retry.skippedExisting === 3);
+    assert(queued.length === 2 && !queued.some(row => row.recordKey === REMOTE.recordKey));
+    assert(dirty.length === 1 && dirty[0] === OWNER);
+  } finally { _pbpDictArchiveDirty = original; }
+});
+test("a local recordKey collision aborts the whole import without replacing the local copy", async () => {
+  const f = fixture();
+  await f.store.applyRemotePage(OWNER, HASH, [batch()], state());
+  const db = await _pbpDictArchiveRequest(indexedDB.open(f.settings.dbName));
+  try {
+    const tx = db.transaction("records", "readwrite"), done = _pbpDictArchiveDone(tx);
+    const records = tx.objectStore("records"), row = await _pbpDictArchiveRequest(records.get(OWNER + "|" + REMOTE.recordKey));
+    row.event.value.model = "damaged-local-copy";
+    records.put(row);
+    await done;
+    const missing = clone(REMOTE);
+    missing.value.model = "different";
+    missing.recordKey = await _pbpDictArchiveHash(missing.value);
+    await rejects(() => f.store.importEvents(OWNER, [missing, REMOTE]), "local_store");
+    const rows = await _pbpDictArchiveRequest(db.transaction("records").objectStore("records").getAll());
+    assert(rows.length === 1 && rows[0].event.value.model === "damaged-local-copy" && !(await f.store.listOutbox(OWNER)).length);
+  } finally { db.close(); }
+});
+test("manual archive import rechecks the owner before and after the write transaction", async () => {
+  for (const switchAt of [2, 3]) {
+    let reads = 0;
+    const f = fixture({ getCurrentOwner: async () => ++reads < switchAt ? OWNER : OTHER });
+    await rejects(() => f.store.importEvents(OWNER, [REMOTE]), "account_changed");
+    assert(!(await f.store.listOutbox(OTHER)).length && !(await f.store.exportOwner(OTHER)).length);
+    assert((await f.store.listOutbox(OWNER)).length === (switchAt === 2 ? 0 : 1));
+  }
+});
 test("complete entry survives reopen independently of model and localized target label", async () => {
   const f = fixture(), saved = await f.store.save(input()), reopened = await f.reopen();
   const value = await reopened.read(request({ target: { name: "简体中文", lang: "zh-CN" } }));
