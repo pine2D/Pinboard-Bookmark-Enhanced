@@ -868,8 +868,18 @@ async function _pbpVocabTestAnki() {
     try { granted = await chrome.permissions.request({ origins: [pattern] }); }
     catch (e) { console.warn("[vocab] Anki host permission request failed:", e?.name, e?.message); }
     if (!granted) { _pbpVocabConnectionResult("anki", false, t("dictAnkiHostPermissionDenied"), "permission_denied"); return; }
+    const reportUnreachable = async (response) => {
+      const hint = await pbpGetLoopbackLnaHint({
+        url: pattern, hostGranted: granted, isNetworkFailure: pbpAnkiIsUnreachable(response)
+      });
+      const message = pbpFormatLoopbackLnaHint(t("dictAnkiConnectPermissionFailed"), hint);
+      _pbpVocabConnectionResult("anki", false, message, "unreachable");
+    };
     const perm = await pbpAnkiCall("requestPermission", {}, "", 120000, port);
-    if (!perm.ok || !perm.result) { _pbpVocabConnectionResult("anki", false, t("dictAnkiConnectPermissionFailed"), "unreachable"); return; }
+    if (!perm.ok || !perm.result) {
+      await reportUnreachable(perm);
+      return;
+    }
     if (perm.result.permission !== "granted") { _pbpVocabConnectionResult("anki", false, t("dictAnkiConnectPermissionDenied"), "addon_denied"); return; }
     const apiVersion = Number(perm.result.version);
     if (!Number.isFinite(apiVersion) || apiVersion < 6) { _pbpVocabConnectionResult("anki", false, t("dictAnkiVersionUnsupported"), "unsupported"); return; }
@@ -893,10 +903,10 @@ async function _pbpVocabTestAnki() {
       const key = deobfuscateSettings(rawKey).dictAnkiKey || "";
       if (!key) { _pbpVocabConnectionResult("anki", false, t("dictAnkiKeyRequired"), "missing_key"); return; }
       const keyed = await pbpAnkiCall("version", {}, key, 10000, port);
-      // pbpAnkiCall reports only transport failures as unreachable/timeout;
-      // any other error is AnkiConnect answering, i.e. refusing this key.
+      // Both codes record an unreachable connection. Transport details
+      // determine whether local network access guidance applies.
       if (!keyed.ok && (keyed.error === "unreachable" || keyed.error === "timeout")) {
-        _pbpVocabConnectionResult("anki", false, t("dictAnkiConnectPermissionFailed"), "unreachable");
+        await reportUnreachable(keyed);
         return;
       }
       if (!keyed.ok) { _pbpVocabConnectionResult("anki", false, t("dictAnkiKeyRejected"), "auth"); return; }

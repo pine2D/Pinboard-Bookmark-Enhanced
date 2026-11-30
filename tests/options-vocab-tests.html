@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="216"><title>options-vocab Tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="225"><title>options-vocab Tests</title>
 <link rel="stylesheet" href="../options.css">
 <style>
 body{font-family:monospace;padding:16px}.case{padding:5px;border-bottom:1px solid #ddd}.pass{color:#176}.fail{color:#b00}
@@ -937,14 +937,50 @@ delete document.documentElement.dataset.theme;
       $id("vocab-anki-test-status").textContent);
 
     resetActions();
-    pbpReadSettingsWithSecrets = async () => ({ dictAnkiPort:"8765", dictAnkiKey:"key" });
-    pbpAnkiCall = async (action) => action === "requestPermission"
-      ? pbpAnkiParseResult('{"result":{"permission":"granted","requireApikey":true,"version":6},"error":null}')
-      : { ok:false, result:null, error:"unreachable" };
-    await _pbpVocabTestAnki();
-    check("an AnkiConnect that stops answering mid-test is not blamed on the key",
-      $id("vocab-anki-test-status").textContent.includes("dictAnkiConnectPermissionFailed") &&
-      !$id("vocab-anki-test-status").textContent.includes("dictAnkiKeyRejected"));
+    pbpReadSettingsWithSecrets = async () => ({ dictAnkiKey:"fixture-key" });
+    pbpAnkiCall = realAnkiCall;
+    const testAnkiFetch = window.fetch;
+    const ankiTestButton = $id("vocab-anki-test-btn");
+    const ankiTestLabel = ankiTestButton.textContent;
+    const unreachable = () => { throw new TypeError("Failed to fetch"); };
+    const timeout = () => { throw new DOMException("Timed out", "AbortError"); };
+    const interruptedBody = () => ({ status:200, text:unreachable });
+    const malformed = () => new Response("invalid JSON");
+    const answeredError = () => new Response('{"result":null,"error":"unreachable"}');
+    try {
+      for (const [action, reply, state, expectedQueries, hint] of [
+        ["requestPermission", unreachable, "denied", 1, "loopbackLnaDenied"],
+        ["requestPermission", unreachable, "prompt", 1, "loopbackLnaCheck"],
+        ["requestPermission", unreachable, "granted", 1, ""],
+        ["requestPermission", timeout, "denied", 0, ""],
+        ["requestPermission", malformed, "denied", 0, ""],
+        ["requestPermission", interruptedBody, "denied", 0, ""],
+        ["version", unreachable, "denied", 1, "loopbackLnaDenied"],
+        ["version", timeout, "denied", 0, ""],
+        ["version", interruptedBody, "denied", 0, ""],
+        ["version", answeredError, "denied", 0, ""],
+      ]) {
+        healthCalls.length = 0;
+        let queries = 0;
+        pbpQueryLocalNetworkAccessState = async () => { queries++; return state; };
+        window.fetch = async (_url, { body }) => {
+          const req = JSON.parse(body);
+          if (req.action === action && (action !== "version" || req.key === "fixture-key")) return reply();
+          return new Response('{"result":{"permission":"granted","requireApikey":true,"version":6},"error":null}');
+        };
+        await _pbpVocabTestAnki();
+        const status = $id("vocab-anki-test-status").textContent.trim();
+        const expected = "dictAnkiConnectPermissionFailed" + (hint ? " · " + hint : "");
+        check(`Anki connection test: ${action} / ${reply.name} / ${state}`,
+          status === expected && queries === expectedQueries &&
+          JSON.stringify(healthCalls) === '[["anki",false,"unreachable"]]' &&
+          !ankiTestButton.disabled && ankiTestButton.textContent === ankiTestLabel,
+          `status=${status}, queries=${queries}, health=${JSON.stringify(healthCalls)}`);
+      }
+    } finally {
+      window.fetch = testAnkiFetch;
+      pbpQueryLocalNetworkAccessState = originalQuery;
+    }
 
     // B19: a throwing host-permission request during Send all reports beside
     // the send button -- which now shares the Anki row (and its status slot)

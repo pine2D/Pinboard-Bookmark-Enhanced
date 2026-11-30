@@ -1973,7 +1973,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         pbpMeasureLocalStorage({ surface: "options" }),
         typeof pbpOcrDocsMeasure === "function" ? pbpOcrDocsMeasure() : Promise.resolve({ count: 0, bytes: 0, failed: false }),
         typeof pbpTtsCacheMeasure === "function" ? pbpTtsCacheMeasure() : Promise.resolve({ count: 0, bytes: 0, failed: false }),
-        pbpAiCacheMeasureReclaimable(),
+        typeof pbpAiCacheMeasureReclaimable === "function" ? pbpAiCacheMeasureReclaimable() : Promise.resolve({ count: 0, bytes: 0, failed: false }),
       ]);
       measured = localStats ? { ...localStats, ocr: ocrStats, tts: ttsStats, ai: aiStats } : null;
     } catch (e) {
@@ -2094,7 +2094,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           freed += Math.max(0, Number(ttsRes?.freed) || 0);
           if (ttsRes?.failed) failed = true;
         }
-        if (cats.includes("ai")) {
+        if (cats.includes("ai") && typeof pbpAiCacheClearReclaimable === "function") {
           const aiRes = await pbpAiCacheClearReclaimable();
           freed += aiRes.freed;
           if (aiRes.failed) failed = true;
