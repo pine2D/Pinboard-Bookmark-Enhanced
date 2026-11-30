@@ -7326,6 +7326,47 @@ async function runSimpleTheme(page, url, theme, checks, results, surface, sw) {
       // measures the page. The same click also satisfies presetRowChecks:
       // it's what puts .active on a .theme-preset-btn in the first place.
       await page.click("#tab-appearance");
+      // Observe #auto-save-status across the Flexoki click BEFORE running the
+      // checks below: flashAutoSave() removes .saved after 1500ms without
+      // adding .hidden, so under 4-shard load the presetPreview/presetRow/
+      // savedTheme checks can outlast the 500ms debounce + 1500ms flash window
+      // and leave the post-check waitForFunction() spinning for 15s even
+      // though auto-save already landed and returned to idle.
+      await page.evaluate(() => {
+        window.__pbpPresetAutoSaveCleanup?.();
+        window.__pbpPresetAutoSaveSettled = false;
+        const el = document.getElementById("auto-save-status");
+        const alertEl = document.getElementById("opt-global-alert");
+        if (!el) {
+          window.__pbpPresetAutoSaveSettled = true;
+          return;
+        }
+        let sawSaving = false;
+        const savingText = typeof t === "function" ? String(t("saving") || "").trim() : "";
+        let obs = null;
+        const finish = () => {
+          window.__pbpPresetAutoSaveSettled = true;
+          obs?.disconnect();
+          obs = null;
+        };
+        const check = () => {
+          const txt = (el.textContent || "").trim();
+          if (savingText && txt === savingText) sawSaving = true;
+          if (alertEl?.dataset?.autosaveFailure === "1") { finish(); return; }
+          if (sawSaving && (el.classList.contains("saved") || el.classList.contains("hidden") || (savingText && txt !== savingText))) {
+            finish();
+          }
+        };
+        obs = new MutationObserver(check);
+        obs.observe(el, { attributes: true, attributeFilter: ["class"], childList: true, characterData: true, subtree: true });
+        if (alertEl) obs.observe(alertEl, { attributes: true, attributeFilter: ["data-autosave-failure"] });
+        window.__pbpPresetAutoSaveCleanup = () => {
+          obs?.disconnect();
+          obs = null;
+          delete window.__pbpPresetAutoSaveSettled;
+          delete window.__pbpPresetAutoSaveCleanup;
+        };
+      });
       await page.click(".theme-preset-btn[data-theme='flexoki']");
       await page.waitForSelector("#preset-preview-section:not([hidden])", { timeout: TIMEOUT_MS });
       for (const check of presetPreviewChecks) await runOneCheck(page, theme, check, results);
@@ -7356,14 +7397,17 @@ async function runSimpleTheme(page, url, theme, checks, results, surface, sw) {
       // Wait out options.js's 500ms debounced auto-save armed by clicking the
       // Flexoki preset above before clearing #auto-save-status and restoring the
       // theme; otherwise saveTimer fires mid-otherChecks and re-shows "Saved"
-      // (Codex QA P2).
+      // (Codex QA P2). Rely on the pre-click observer so a completed save whose
+      // 1500ms .saved flash already expired back to idle never stalls here.
       await page.waitForFunction(() => {
+        if (window.__pbpPresetAutoSaveSettled) return true;
         const el = document.getElementById("auto-save-status");
         const alertEl = document.getElementById("opt-global-alert");
         return !el || el.classList.contains("saved") || el.classList.contains("hidden") || alertEl?.dataset?.autosaveFailure === "1";
       }, null, { timeout: TIMEOUT_MS });
       const { themePresetKey: _ptPresetKey, optTheme: _ptMode } = themeToStorage(theme);
       const _ptLanded = await page.evaluate(async ({ mode, presetKey }) => {
+        window.__pbpPresetAutoSaveCleanup?.();
         if (typeof pbpApplyOptionsEarlyTheme !== "function") return null;
         if (typeof chrome !== "undefined" && chrome.storage?.local) {
           await chrome.storage.local.set({ themePresetKey: presetKey, optTheme: mode });
