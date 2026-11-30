@@ -224,9 +224,11 @@ test('store: a table row that is not parsed is reported, not skipped', () => {
 test('readiness: the three-day rule decides ready, counted from the release day', () => {
   const at = (releasedOn) => storeReadiness(store(), { today, version: '3.0.4', releasedOn });
   assert.equal(at('2026-11-08').ready, false);
-  assert.match(at('2026-11-08').lines[0], /只用了 2 天.*最早 2026-11-11/);
+  assert.match(at('2026-11-08').lines[0], /距今 2 天，不满 3 天间隔.*最早 2026-11-11/);
+  assert.doesNotMatch(at('2026-11-08').lines[0], /只用了/);
   assert.equal(at('2026-11-07').ready, true);
-  assert.match(at('2026-11-07').lines[0], /已用 3 天/);
+  assert.match(at('2026-11-07').lines[0], /距今 3 天（满 3 天间隔.*acceptance-debt\.md/);
+  assert.doesNotMatch(at('2026-11-07').lines[0], /已用 3 天/);
   assert.match(at('2026-11-07').lines.join('\n'), /还没有商店提交记录/);
 });
 test('readiness: the gap is measured from the newest dated submission and ignores withdrawn ones', () => {

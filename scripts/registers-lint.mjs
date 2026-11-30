@@ -346,10 +346,11 @@ export function storeReadiness(text, { today, version, releasedOn }) {
   const lines = [];
   const used = daysBetween(today, releasedOn);
   const ready = used >= STORE_SOAK_DAYS;
-  if (ready) lines.push(`v${version} 发版于 ${releasedOn}，已用 ${used} 天，满 ${STORE_SOAK_DAYS} 天`);
-  else {
+  if (ready) {
+    lines.push(`v${version} 标签发版于 ${releasedOn}，距今 ${used} 天（满 ${STORE_SOAK_DAYS} 天间隔；实际须确认同一成品已日用满 ${STORE_SOAK_DAYS} 天并核对 acceptance-debt.md）`);
+  } else {
     const first = new Date(parseDate(releasedOn) + STORE_SOAK_DAYS * DAY_MS).toISOString().slice(0, 10);
-    lines.push(`v${version} 发版于 ${releasedOn}，只用了 ${used} 天，不满 ${STORE_SOAK_DAYS} 天。最早 ${first} 提交`);
+    lines.push(`v${version} 标签发版于 ${releasedOn}，距今 ${used} 天，不满 ${STORE_SOAK_DAYS} 天间隔。最早 ${first} 提交（且须同一成品实际日用满 ${STORE_SOAK_DAYS} 天）`);
   }
   const { submits } = storeTables(text);
   const rows = submits && sameHeader(submits.header, STORE_SUBMIT_HEADER)

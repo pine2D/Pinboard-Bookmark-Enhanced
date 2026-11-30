@@ -6,7 +6,7 @@
 >
 > 「数据」表留空备查，不做例行抄录（2026-11-14 用户裁决取消商店数据记录与受众复盘安排）。没有的数字写 -。
 >
-> 提交前跑 `node scripts/registers-lint.mjs --store-check <版本>`：它算出候选版用了几天、距上次提交多久。规则是候选版先用满 3 天，商店 14 到 28 天提交一版。
+> 提交前跑 `node scripts/registers-lint.mjs --store-check <版本>`：它按版本标签日算出距发版过了几天、距上次提交多久（实际自用天数仍需对照 `.claude/acceptance-debt.md` 人工确认）。规则是候选版先用满 3 天，商店 14 到 28 天提交一版。
 >
 > `scripts/registers-lint.mjs` 检查格式。2026-11-10 建立，更早的提交没有补录。
 
