@@ -20,10 +20,10 @@
       "sha256": "bb95d4c15f1289f78486eaacebf3bb18688475ed58a040ef762ed49337090542"
     },
     "vendor/purify.min.js": {
-      "version": "3.4.18",
+      "version": "3.5.0",
       "source": "npm:dompurify (dist/purify.js, official UMD under historical .min.js name)",
       "license": "Apache-2.0 OR MPL-2.0",
-      "sha256": "cac62f2012e9727b99287dfc355a25e843667356754a1a01c008c1fb9e001c9f"
+      "sha256": "3f0bc73b49c3f827ed57182b52a4ffd928c3cd2ca5fac6c476574ed4b9da2b3d"
     },
     "vendor/highlight.min.js": {
       "version": "11.12.0",

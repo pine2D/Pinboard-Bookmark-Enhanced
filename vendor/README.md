@@ -11,7 +11,7 @@ For Chrome Web Store reviewers: library payloads are unmodified upstream output.
 | `defuddle.js` | 0.19.4 | https://github.com/kepano/defuddle | MIT | Extracts main article content from arbitrary web pages so AI tag/summary requests can send clean text instead of full HTML. Injected via `chrome.scripting.executeScript` into the active tab on user action only. |
 | `turndown.js` | 7.2.5 | https://github.com/mixmark-io/turndown | MIT | Converts captured HTML to canonical Markdown. Loaded in `md-preview.html` and lazily in the popup when conversion is needed. |
 | `marked.min.js` | 18.2.1 | https://github.com/markedjs/marked | MIT | Converts canonical Markdown to HTML for the preview render (then sanitized by DOMPurify). Loaded only inside `md-preview.html`. Vendored from the npm UMD build (`lib/marked.umd.js`) under the historical `.min.js` name. |
-| `purify.min.js` | 3.4.18 | https://github.com/cure53/DOMPurify | Apache-2.0 / MPL-2.0 | The single sanitize point: cleans all HTML before it enters the preview DOM (both `marked` output and arbitrary web-page Markdown). Loaded only inside `md-preview.html`. Official unminified UMD (`dist/purify.js`) under the historical `.min.js` name; see the performance review below. |
+| `purify.min.js` | 3.5.0 | https://github.com/cure53/DOMPurify | Apache-2.0 / MPL-2.0 | The single sanitize point: cleans all HTML before it enters the preview DOM (both `marked` output and arbitrary web-page Markdown). Loaded only inside `md-preview.html`. Official unminified UMD (`dist/purify.js`) under the historical `.min.js` name; see the performance review below. |
 | `highlight.min.js`, `hljs-github*.min.css` | 11.12.0 | https://github.com/highlightjs/highlight.js | BSD-3-Clause | Syntax-highlights fenced/auto-detected code blocks in the Markdown preview. Loaded only inside `md-preview.html`. |
 | `katex/` | 0.19.1 | https://github.com/KaTeX/KaTeX | MIT | Renders LaTeX math (`$...$` / `$$...$$`) in the Markdown preview. Lazy-loaded in `md-preview.html` only for content flagged math-bearing (e.g. arXiv abstracts) — never on other pages, so currency `$` is never touched. woff2 fonts only (Chrome supports woff2). |
 | `mermaid.min.js` | 12.3.0 | https://github.com/mermaid-js/mermaid | MIT | Renders Mermaid diagram code fences to inline SVG in the Markdown preview. Lazy-loaded by `md-mermaid.js` only when Mermaid-flagged content is present. Official npm single-file IIFE build, byte-identical to jsDelivr. |
@@ -43,8 +43,8 @@ diff package/lib/marked.umd.js vendor/marked.min.js   # UMD build, vendored unde
 
 ### `purify.min.js`
 ```bash
-npm pack dompurify@3.4.18
-tar -xzf dompurify-3.4.18.tgz package/dist/purify.js
+npm pack dompurify@3.5.0
+tar -xzf dompurify-3.5.0.tgz package/dist/purify.js
 diff package/dist/purify.js vendor/purify.min.js
 ```
 
@@ -88,7 +88,7 @@ Six of the seven vendored libraries match reviewed upstream stable releases (`de
 
 - [Turndown 7.2.5](https://github.com/mixmark-io/turndown/releases/tag/v7.2.5) strips line breaks inside link destinations while leaving custom highlight, complex-table, math, and media rules untouched.
 - [marked 18.2.1](https://github.com/markedjs/marked/releases/tag/v18.2.1) aligns CommonMark 0.31.2 edge cases (`TextRenderer.image` recursive inline rendering, tab-indented blockquote markers, Setext autolink headings). `md-convert.js` and `md-ask.js` were updated in lockstep for nested-image `pbpMark` flattening, container tab-stop source mapping, and Setext `buildToc` slug parity.
-- [DOMPurify 3.4.18](https://github.com/cure53/DOMPurify/releases/tag/3.4.18) updates attribute and namespace sanitization hardening while preserving the extension's single sanitize point, hooks, and reject-by-default class/id policy. Re-measured in Chromium on a 734,604-byte / 3,601-block Chinese HTML article: the official unminified `dist/purify.js` sanitized in 62.9–74.9 ms (faster than 3.4.16's 75.1–87.1 ms), whereas minified `dist/purify.min.js` took 162.5–198.5 ms. The extension continues to ship verbatim `dist/purify.js` under `vendor/purify.min.js`.
+- [DOMPurify 3.5.0](https://github.com/cure53/DOMPurify/releases/tag/3.5.0) (updated 2026-11-30; upstream closed out the `3.4.x` branch) lands `SAFE_FOR_TEMPLATES` bypass fixes, `setConfig` hook config-leak fixes, and `IN_PLACE` DOM-clobbering hardening while preserving the extension's single string-input sanitize point (`md-convert.js`), hooks (`uponSanitizeElement` / `afterSanitizeAttributes`), and reject-by-default class/id policy. The extension continues to ship verbatim `dist/purify.js` under `vendor/purify.min.js`.
 - [KaTeX 0.19.1](https://github.com/KaTeX/KaTeX/releases/tag/v0.19.1) refreshes math rendering and `katex.min.css`; `auto-render.min.js` and all 20 `.woff2` fonts remain byte-identical to 0.19.0.
 - [Mermaid 12.3.0](https://github.com/mermaid-js/mermaid/releases/tag/mermaid%4012.3.0) updates diagram parsers and layout fixes while keeping `md-mermaid.js`'s explicit `securityLevel: "strict"`, `layout: "dagre"`, `look: "classic"`, and post-render DOMPurify SVG sanitization intact under MV3 CSP (`script-src 'self'; object-src 'none'`).
 
