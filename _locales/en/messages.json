@@ -1095,6 +1095,10 @@
   "notesUnknownPage": {
     "message": "Unknown page"
   },
+  "notesCopied": {"message": "Highlights and notes copied."},
+  "notesReaderPermission": {"message": "Allow access to this page to open it in the reader."},
+  "notesCopyFailed": {"message": "Couldn’t copy the highlights and notes. Try downloading the Markdown file."},
+  "notesDownloadFailed": {"message": "Couldn’t download the Markdown file. Try again."},
   "notesUnknownHint": {
     "message": "Open this page in the reader again and save a highlight to fill in its title and link."
   },

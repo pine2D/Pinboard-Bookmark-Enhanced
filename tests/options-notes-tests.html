@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="36"><title>options-notes Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="51"><title>options-notes Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -106,6 +106,32 @@ section("pbpNotesEntryHasColor");
   assert(pbpNotesEntryHasColor({items:[{color:99}]}, new Set([1])), "invalid color falls back to 1");
   assert(!pbpNotesEntryHasColor({items:[null]}, new Set([2])), "non-object item does not throw or match color 2");
   assert(!pbpNotesEntryHasColor({items:[null]}, new Set([1])), "non-object item is not treated as color 1");
+}
+
+section("Article Markdown export without library, Markdown renderer or Chrome globals");
+{
+  const local = "https://pbp-local-doc.invalid/sha256/" + "a".repeat(64);
+  const first = { item: {quote: "line one\r\n\r\nline three", note: "My note", owner: "private-owner", id: "private-id"}, ts: 1000 };
+  const last = { item: {quote: "译文", side: "tr", lang: "zh-CN"}, ts: 2000 };
+  const row = {title: "Paper\nTitle", url: "https://example.org/a%20b", key: "private-storage-key"};
+  const body = pbpNotesExportMarkdown(row, [first, last]);
+  assertEq(body, "# Paper Title\n\n<https://example.org/a%20b>\n\n> line one\n>\n> line three\n\nMy note\n\n1970-01-01T00:00:01.000Z\n\n> 译文\n\n1970-01-01T00:00:02.000Z · [tr:zh-CN]",
+    "head, safe URL, quoted blank lines, note, times and translation form one chronological stream");
+  assert(!/private-|pbp_hl_/.test(body), "owner, raw IDs and storage keys stay out of Markdown");
+  assertEq(pbpNotesExportMarkdown({url: row.url}, []), "# example.org\n\n<https://example.org/a%20b>", "untitled web article uses its hostname");
+  assertEq(pbpNotesExportMarkdown({title: "扫描件", url: local}, []), "# 扫描件", "named OCR exports its title alone");
+  assertEq(pbpNotesExportMarkdown({title: local, url: local}, []), "# Local OCR", "an OCR locator stored as the legacy title stays private");
+  assertEq(pbpNotesExportMarkdown({url: "https://user:secret@example.org/"}, []), "# Unknown page", "credentialed article URLs are omitted");
+  assertEq(pbpNotesExportMarkdown({url: "javascript:alert(1)"}, []), "# Unknown page", "invalid legacy sources remain exportable without a link");
+  assertEq(pbpNotesExportFilename({title: '文献/研究:稿?.'}), "文献_研究_稿_.md", "CJK survives filesystem cleaning");
+  assertEq(pbpNotesExportFilename({title: "one\ntwo"}), "one_two.md", "filename control characters follow the reader's sanitizer");
+  assertEq(pbpNotesExportFilename({title: "NUL .txt"}), "_NUL .txt.md", "Windows device names cannot capture the output");
+  assertEq(pbpNotesExportFilename({title: "untitled"}), "untitled.md", "the real word untitled is a valid title");
+  assertEq(pbpNotesExportFilename({title: "...   "}), "highlights.md", "empty cleaned title uses the Notes fallback");
+  assertEq(pbpNotesExportFilename({url: local, title: local}), "highlights.md", "an untitled OCR filename never contains the locator");
+  const stem = pbpNotesExportFilename({title: "𐐀".repeat(110)}).slice(0, -3);
+  assert(Array.from(stem).length === 60 && new TextEncoder().encode(stem).length === 240, "UTF-8 filename cap preserves complete supplementary characters");
+  assertEq(pbpNotesExportFilename({title: "a".repeat(90)}), "a".repeat(80) + ".md", "ASCII obeys the independent character cap");
 }
 
 document.getElementById("summary").textContent = `${pass} passed, ${fail} failed`;

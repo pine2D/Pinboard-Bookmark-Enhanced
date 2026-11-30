@@ -30,6 +30,118 @@ function pbpLibSyncSelectHint(hint, rowCount, selectedCount) {
   hint.hidden = _pbpLibSelectHintRetired || rowCount < 2;
 }
 
+function pbpLibReaderUrl(value) {
+  const url = pbpReaderHistorySafeUrl(value);
+  if (url && new URL(url).hostname.replace(/\.$/, "") === PBP_LOCAL_DOC_HOST && !pbpIsLocalDocUrl(url)) return "";
+  return url;
+}
+
+// Notes and Ask open the same reader slot. Each side effect belongs to the
+// library owner and revision captured by the caller from its rendered detail.
+async function pbpLibOpenInReader({ url, title, askSession, checkCurrent }) {
+  url = pbpLibReaderUrl(url);
+  if (!url) throw new Error("invalid_source");
+  const local = pbpIsLocalDocUrl(url);
+  const ocr = !local && pbpIsOcrCandidateUrl(url);
+
+  const stale = Symbol("owner changed");
+  async function checked(operation) {
+    const result = await operation;
+    if (!await checkCurrent()) throw stale;
+    return result;
+  }
+  let slotKey = "", previewTab;
+  try {
+    let tab;
+    if (!local && !ocr) {
+      // Start from the click. Do not query tabs or read settings ahead of the permission prompt.
+      const access = { origins: [new URL(url).origin + "/*"] };
+      const granted = await checked(chrome.permissions.contains(access));
+      if (!granted && !await checked(chrome.permissions.request(access))) return "permission_denied";
+      const tabs = await checked(chrome.tabs.query({ url }));
+      tab = tabs.find(candidate => candidate.url === url && !candidate.incognito);
+      if (!tab) tab = await checked(chrome.tabs.create({ url, active: false }));
+      if (tab.status !== "complete") await checked(_pbpLibWaitForSourceTab(tab.id));
+    } else if (!await checkCurrent()) return "stale";
+
+    // The slot keeps the archived URL for highlights, and a separately cleaned
+    // address for the bookmark service. A failed settings read leaves it intact.
+    let bookmarkUrl = local ? "" : url;
+    if (!local) {
+      try {
+        const area = await checked(getSettingsStorage());
+        const { urlClean } = await checked(area.get({ urlClean: SETTINGS_DEFAULTS.urlClean }));
+        bookmarkUrl = pbpBookmarkLookupUrl(url, urlClean);
+      } catch (error) {
+        if (error === stale) throw error;
+        console.warn("[library] urlClean read failed:", error?.name);
+        if (!await checkCurrent()) return "stale";
+      }
+    }
+    let account = "";
+    try { account = (await checked(pbpReadBookmarkConnection())).account || ""; }
+    catch (error) {
+      if (error === stale) throw error;
+      console.warn("[library] bookmark connection read failed:", error?.name);
+      if (!await checkCurrent()) return "stale";
+    }
+    if (tab) {
+      const current = await checked(chrome.tabs.get(tab.id));
+      if (current.url !== url || current.incognito) throw new Error("source_changed");
+    }
+    const key = crypto.randomUUID();
+    slotKey = "md_preview_data_" + key;
+    await checked(chrome.storage.local.set({ [slotKey]: {
+      pending: true, engine: "local", source: local || ocr ? "deepseek-ocr" : "local",
+      ...(local ? { localOcrReopen: true } : ocr ? { ocrCachedReopen: true } : {}),
+      tabId: tab?.id ?? null, url, baseUrl: local ? "" : url, sourceTabUrl: url, bookmarkUrl,
+      title, sourceIncognito: false, account, tags: [], description: "", ts: Date.now(),
+    } }));
+    const sessionQuery = askSession ? "&askSession=" + encodeURIComponent(askSession) : "";
+    const videoQuery = typeof pbpVideoDetect === "function" && pbpVideoDetect(url) ? "&video=1" : "";
+    previewTab = await chrome.tabs.create({ url: chrome.runtime.getURL("md-preview.html") + "?k=" + key + sessionQuery + videoQuery });
+    if (!await checkCurrent()) return "stale";
+    slotKey = "";
+    return "opened";
+  } catch (error) {
+    if (error === stale) return "stale";
+    throw error;
+  } finally {
+    if (slotKey) {
+      try { await chrome.storage.local.remove(slotKey); }
+      catch (error) { console.warn("[library] reader slot cleanup failed:", error?.name); }
+      if (previewTab?.id != null) {
+        try { await chrome.tabs.remove(previewTab.id); }
+        catch (error) { console.warn("[library] reader tab cleanup failed:", error?.name); }
+      }
+    }
+  }
+}
+
+function _pbpLibWaitForSourceTab(tabId) {
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => finish(new Error("source_load_timeout")), 30000);
+    const listener = (id, change) => { if (id === tabId && change.status === "complete") finish(); };
+    function finish(error) {
+      clearTimeout(timeout);
+      chrome.tabs.onUpdated.removeListener(listener);
+      if (error) reject(error); else resolve();
+    }
+    chrome.tabs.onUpdated.addListener(listener);
+    chrome.tabs.get(tabId).then(current => { if (current.status === "complete") finish(); }, finish);
+  });
+}
+
+function pbpLibDownloadMarkdown(filename, markdown) {
+  const href = URL.createObjectURL(new Blob([markdown], { type: "text/markdown;charset=utf-8" }));
+  try {
+    const link = document.createElement("a");
+    link.href = href;
+    link.download = filename;
+    link.click();
+  } finally { setTimeout(() => URL.revokeObjectURL(href), 1000); }
+}
+
 // macOS reads Ctrl-click as a secondary click (the context menu), so the
 // mouse half of multi-select is Cmd-click there; both lists already accept
 // metaKey wherever they accept ctrlKey. The hint, the Select all titles and

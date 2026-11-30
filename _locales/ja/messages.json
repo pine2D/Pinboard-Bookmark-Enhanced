@@ -1087,6 +1087,10 @@
   "notesUnknownPage": {
     "message": "不明なページ"
   },
+  "notesCopied": {"message": "ハイライトとメモをコピーしました。"},
+  "notesReaderPermission": {"message": "リーダーで開くには、このページへのアクセスを許可してください。"},
+  "notesCopyFailed": {"message": "ハイライトとメモをコピーできませんでした。Markdown ファイルをダウンロードしてください。"},
+  "notesDownloadFailed": {"message": "Markdown ファイルをダウンロードできませんでした。もう一度お試しください。"},
   "notesUnknownHint": {
     "message": "このページをリーダーでもう一度開いてハイライトを保存すると、タイトルとリンクが補完されます。"
   },

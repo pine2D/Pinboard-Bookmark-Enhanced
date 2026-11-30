@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="266"><title>i18n parity tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="267"><title>i18n parity tests</title>
 <style>.case{font-family:monospace;white-space:pre}.pass{color:#176}.fail{color:#b00}</style>
 </head><body>
 <div id="results"></div>
@@ -236,6 +236,10 @@ async function loadLocale(loc) {
     check(`H6 ${loc} has every en key`, missing.length === 0, `missing: ${missing.slice(0,12).join(", ")}`);
     check(`H6 ${loc} has no extra keys`, extra.length === 0, `extra: ${extra.slice(0,12).join(", ")}`);
   }
+  const noteActions = ["mdStripPreview", "mdDownloadMd", "mdCopyMarkdown", "notesCopied",
+    "notesReaderPermission", "notesCopyFailed", "notesDownloadFailed", "mdPreviewOpenFailed"];
+  check("All nine locales name Notes reader and local Markdown actions and their outcomes",
+    LOCALES.every(loc => noteActions.every(key => msgs[loc][key]?.message.trim())));
   // H7: the two shortcut-help surfaces must describe the same new behavior.
   check("H7 all locales expose translation/dictionary help and the three-state view",
     LOCALES.every((loc) => msgs[loc].kbdHelpTranslate?.message &&

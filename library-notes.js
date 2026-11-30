@@ -35,6 +35,69 @@ function pbpNotesRow(key, rec) {
   };
 }
 
+// The standalone Notes tests have no shared.js. Recognize the reserved host
+// even there: an internal OCR address must never become a Markdown link or title.
+function _pbpNotesExportPage(row) {
+  let title = String(row.title || "");
+  let host = "", href = "", local = false;
+  try {
+    const url = new URL(row.url);
+    local = url.hostname.replace(/\.$/, "") === "pbp-local-doc.invalid";
+    const authority = String(row.url).trim().match(/^https?:\/\/([^/?#]*)/i);
+    if (!local && authority && !authority[1].includes("@") && !url.username && !url.password) {
+      href = url.href;
+      host = url.hostname;
+    }
+  } catch (_) { /* swallow-ok: legacy highlights without a usable source can still be exported */ }
+  if (/https?:\/\/pbp-local-doc\.invalid\.?(?=[:/?#\s]|$)/i.test(title)) title = "";
+  const fallback = local ? (typeof t === "function" ? t("mdOcrLocalDocBadge") : "Local OCR")
+    : (typeof t === "function" ? t("notesUnknownPage") : "Unknown page");
+  return { title, heading: title.replace(/[\r\n]+/g, " ").trim() || host || fallback, href };
+}
+
+function pbpNotesExportMarkdown(row, pageHits) {
+  const { heading, href } = _pbpNotesExportPage(row);
+  const parts = ["# " + heading];
+  if (href) parts.push("<" + href + ">");
+  for (const { item, ts } of pageHits) {
+    const quote = String(item.quote || "").replace(/\r\n?/g, "\n");
+    if (quote) parts.push(quote.split("\n").map(line => line ? "> " + line : ">").join("\n"));
+    if (typeof item.note === "string" && item.note.trim()) parts.push(item.note.trim());
+    const metadata = [];
+    const saved = new Date(ts);
+    if (Number.isFinite(ts) && ts > 0 && Number.isFinite(saved.getTime())) metadata.push(saved.toISOString());
+    if (item.side === "tr" && item.lang) metadata.push("[tr:" + String(item.lang).replace(/[\r\n\]]/g, "") + "]");
+    if (metadata.length) parts.push(metadata.join(" · "));
+  }
+  return parts.join("\n\n");
+}
+
+// Shared with Ask. This pure layer also runs without the lazy Markdown renderer.
+function pbpLibMarkdownFilename(title, fallback) {
+  if (typeof safeFilename === "function") {
+    const name = safeFilename(title);
+    if (name !== "untitled") return name + ".md";
+  }
+  // md-convert loads on demand. Match its filesystem rules, including its
+  // byte budget, using the requested fallback only for an empty stem.
+  const limit = value => {
+    const encoder = new TextEncoder();
+    let stem = "", chars = 0, bytes = 0;
+    for (const ch of value) {
+      bytes += encoder.encode(ch).length;
+      if (++chars > 80 || bytes > 240) break;
+      stem += ch;
+    }
+    return stem.replace(/[\s.]+$/g, "");
+  };
+  let stem = limit(String(title || "").replace(/[\\/?%*:|"<>#\x00-\x1F\x7F]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "_"));
+  if (/^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³])(?: *\.| *$)/i.test(stem)) stem = limit("_" + stem);
+  return (stem || fallback) + ".md";
+}
+function pbpNotesExportFilename(row) {
+  return pbpLibMarkdownFilename(_pbpNotesExportPage(row).title, "highlights");
+}
+
 // Case-insensitive substring match across title/url/quote/note. Empty/blank
 // query always matches (spec 3). Operates on the raw rec (not the row model)
 // so it sees every item's quote/note directly.
@@ -210,6 +273,7 @@ let _notesRenderGen = 0;
 let _notesOwnerCache = null; // null = unresolved; string = resolved scope ("" = ownerless)
 let _notesAuthRevision = 0;
 const _notesEditSessions = new Map();
+const _notesOpening = new Set();
 async function _pbpNotesOwner() {
   if (_notesOwnerCache !== null) return _notesOwnerCache;
   const revision = _notesAuthRevision;
@@ -902,6 +966,76 @@ function _pbpNotesUiLang() {
 // lang: the highlight record has no page language (spec S5).
 const PBP_NOTES_CJK_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 
+function _pbpNotesBuildActions(row) {
+  const actions = document.createElement("div");
+  actions.className = "notes-detail-actions";
+  const owner = _notesOwnerCache, revision = _notesAuthRevision;
+  const openingKey = revision + "\n" + row.key;
+  const samePage = () => revision === _notesAuthRevision && owner === _notesOwnerCache && row.key === _notesRenderedPageKey;
+  // A refresh can replace this row while an action is pending. Its feedback
+  // belongs beside the current buttons, including on a long, narrow article.
+  const statusHost = () => $id("notes-detail")?.querySelector(".notes-detail-actions");
+  const checkCurrent = async () => {
+    if (!samePage() || owner === null) return false;
+    try { return await _pbpNotesWriteOwnerMatches(owner, revision) && samePage(); }
+    catch (error) {
+      console.warn("[library-notes] owner check failed:", error?.name);
+      if (samePage()) _pbpNotesSetStatus(_pbpNotesLoadFailedText(), statusHost());
+      return false;
+    }
+  };
+  function add(cls, icon, label, act) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = cls;
+    setBtnIcon(button, icon, t(label));
+    button.addEventListener("click", () => act(button));
+    actions.appendChild(button);
+    return button;
+  }
+  const url = pbpLibReaderUrl(row.url);
+  if (url) {
+    const open = add("btn btn-sm notes-open-reader", "book", "mdStripPreview", async button => {
+      if (!samePage() || button.disabled || _notesOpening.has(openingKey)) return;
+      _notesOpening.add(openingKey);
+      button.disabled = true;
+      _pbpNotesSetStatus("", statusHost());
+      try {
+        const outcome = await pbpLibOpenInReader({ url, title: row.title, checkCurrent });
+        if (outcome === "permission_denied" && await checkCurrent()) _pbpNotesSetStatus(t("notesReaderPermission"), statusHost());
+      } catch (error) {
+        console.warn("[library-notes] reader open failed:", error?.name);
+        if (await checkCurrent()) _pbpNotesSetStatus(t("mdPreviewOpenFailed"), statusHost());
+      } finally {
+        _notesOpening.delete(openingKey);
+        button.disabled = false;
+        const current = samePage() && $id("notes-detail")?.querySelector(".notes-open-reader");
+        if (current) current.disabled = false;
+      }
+    });
+    open.disabled = _notesOpening.has(openingKey);
+  }
+  async function exportPage(copy) {
+    try {
+      if (!await checkCurrent()) return;
+      const hits = _pbpNotesPageHits(row.key);
+      if (!hits.length || !_pbpNotesSameArticle(row, hits[0].row)) return;
+      const markdown = pbpNotesExportMarkdown(hits[0].row, hits);
+      _pbpNotesSetStatus("", statusHost());
+      if (copy) {
+        await navigator.clipboard.writeText(markdown);
+        if (await checkCurrent()) setStatusIcon(_pbpNotesStatusEl(statusHost()), true, t("notesCopied"));
+      } else pbpLibDownloadMarkdown(pbpNotesExportFilename(hits[0].row), markdown);
+    } catch (error) {
+      console.warn("[library-notes] Markdown export failed:", error?.name);
+      if (await checkCurrent()) _pbpNotesSetStatus(t(copy ? "notesCopyFailed" : "notesDownloadFailed"), statusHost());
+    }
+  }
+  add("btn btn-sm ghost notes-export-md", "download", "mdDownloadMd", () => exportPage(false));
+  add("btn btn-sm ghost notes-copy-md", "copy", "mdCopyMarkdown", () => exportPage(true));
+  return actions;
+}
+
 function _pbpNotesBuildHead(hit, count) {
   const head = document.createElement("header");
   head.className = "notes-detail-head";
@@ -947,7 +1081,7 @@ function _pbpNotesBuildHead(hit, count) {
     span.textContent = text;
     meta.appendChild(span);
   }
-  head.appendChild(meta);
+  head.append(meta, _pbpNotesBuildActions(hit.row));
   return head;
 }
 
@@ -1785,8 +1919,7 @@ function _pbpNotesStatusHost() {
 // other counters, so it is already in the accessibility tree when text lands
 // in it (.save-status:empty collapses it the rest of the time). Reuses an
 // element from the markup if one with this id is ever added there.
-function _pbpNotesStatusEl() {
-  const host = _pbpNotesStatusHost();
+function _pbpNotesStatusEl(host = _pbpNotesStatusHost()) {
   if (!host) return null;
   const existing = $id("notes-status");
   // Move the same node rather than build a second one: one id, one live
@@ -1818,8 +1951,8 @@ const PBP_NOTES_DELETE_FAILED_KEY = "notesDeleteFailed";
 // after re-rendering, and the 250ms pbp_hl_ debounce re-scans behind it.
 let _notesLoadFailed = false;
 
-function _pbpNotesSetStatus(text) {
-  const el = _pbpNotesStatusEl();
+function _pbpNotesSetStatus(text, host) {
+  const el = _pbpNotesStatusEl(host);
   if (!el) return;
   // The flag follows the DOM: this write replaces whatever the region held,
   // so whoever wrote it now owns the sentence.

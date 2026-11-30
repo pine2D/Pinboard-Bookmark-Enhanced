@@ -1087,6 +1087,10 @@
   "notesUnknownPage": {
     "message": "未知页面"
   },
+  "notesCopied": {"message": "已复制高亮和笔记。"},
+  "notesReaderPermission": {"message": "请允许访问此网页，以便在阅读器中打开。"},
+  "notesCopyFailed": {"message": "未能复制高亮和笔记，可以改为下载 Markdown 文件。"},
+  "notesDownloadFailed": {"message": "未能下载 Markdown 文件，请重试。"},
   "notesUnknownHint": {
     "message": "在阅读器中重新打开该页并保存一次高亮，即可补全标题与链接。"
   },

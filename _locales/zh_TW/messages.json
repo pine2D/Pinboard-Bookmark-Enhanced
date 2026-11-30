@@ -1087,6 +1087,10 @@
   "notesUnknownPage": {
     "message": "未知頁面"
   },
+  "notesCopied": {"message": "已複製標記與筆記。"},
+  "notesReaderPermission": {"message": "請允許存取這個網頁，以便在閱讀器中開啟。"},
+  "notesCopyFailed": {"message": "無法複製標記與筆記，可以改為下載 Markdown 檔。"},
+  "notesDownloadFailed": {"message": "無法下載 Markdown 檔，請再試一次。"},
   "notesUnknownHint": {
     "message": "在閱讀器中重新開啟該頁並儲存一次標記，即可補全標題與連結。"
   },

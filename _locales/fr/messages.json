@@ -1087,6 +1087,10 @@
   "notesUnknownPage": {
     "message": "Page inconnue"
   },
+  "notesCopied": {"message": "Les surlignages et les notes ont été copiés."},
+  "notesReaderPermission": {"message": "Autorisez l’accès à cette page pour l’ouvrir en mode Lecture."},
+  "notesCopyFailed": {"message": "Impossible de copier les surlignages et les notes. Vous pouvez télécharger le fichier Markdown."},
+  "notesDownloadFailed": {"message": "Impossible de télécharger le fichier Markdown. Réessayez."},
   "notesUnknownHint": {
     "message": "Rouvrez cette page en mode Lecture et enregistrez un surlignage pour compléter son titre et son lien."
   },

@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="342"><title>library-notes Tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="365"><title>library-notes Tests</title>
 <link rel="stylesheet" href="../library.css">
 <style>
 body{font-family:monospace;padding:16px}.case{padding:5px;border-bottom:1px solid #ddd}.pass{color:#176}.fail{color:#b00}
@@ -841,6 +841,24 @@ const fireStorageChange = (changes, area) => { for (const fn of onChangedListene
         rows.every((r) => Math.abs(r.main - 800) <= 0.5 && r.side === (r.c >= 1312) && (!r.side || Math.abs(r.sideW - Math.min(420, r.c - 976)) <= 0.5)),
         JSON.stringify(rows));
     }
+    {
+      const sizes = [420, 960, 2400];
+      const accessible = sizes.map(width => {
+        // The harness viewport stays wide. Mirror the one-track narrow pane
+        // when measuring its content at a phone width.
+        const workbench = document.querySelector(".notes-workbench"), list = document.querySelector(".notes-list-pane");
+        workbench.style.gridTemplateColumns = width < 860 ? "minmax(0,1fr)" : "";
+        list.style.display = width < 860 ? "none" : "";
+        fixtureWidth(width);
+        const head = detail().querySelector(".notes-detail-head");
+        const actions = [...detail().querySelectorAll(".notes-detail-actions > button")];
+        return actions.length === 3 && actions.every(b => shown(b) &&
+          b.parentElement.previousElementSibling?.classList.contains("notes-detail-meta") &&
+          b.getBoundingClientRect().right <= head.getBoundingClientRect().right + 1);
+      });
+      check("one header action row wraps at narrow, middle and wide widths without adding a sheet row",
+        accessible.every(Boolean) && detail().style.getPropertyValue("--notes-rows") === "8", accessible);
+    }
     const headRect = detail().querySelector(":scope > .notes-detail-head")?.getBoundingClientRect();
     const sideRect = side()?.getBoundingClientRect();
     check("the column starts level with the page head, right of the main column (placed by grid lines, not DOM order)",
@@ -848,8 +866,8 @@ const fireStorageChange = (changes, area) => { for (const fn of onChangedListene
       `side ${sideRect?.top},${sideRect?.left} head ${headRect?.top},${headRect?.right}`);
     const focusOrder = [...detail().querySelectorAll("a[href], button")].filter(shown)
       .map((el) => el.classList[el.classList.length - 1]);
-    check("Tab order reaches each color before its excerpt, the current excerpt's own delete after its note, then open original and delete",
-      focusOrder.join(",") === ["notes-detail-link", "notes-excerpt-color", "notes-excerpt-jump", "notes-note-edit", "notes-excerpt-color", "notes-excerpt-jump", "notes-note-edit", "notes-excerpt-color", "notes-excerpt-jump", "notes-note-edit", "notes-excerpt-color", "notes-excerpt-jump", "notes-note-edit", "notes-excerpt-color", "notes-note-edit", "notes-excerpt-delete", "notes-excerpt-color", "notes-excerpt-jump", "notes-note-edit", "notes-open-original", "notes-detail-delete"].join(","),
+    check("Tab order reaches article actions, each color before its excerpt, the current excerpt's own delete after its note, then open original and delete",
+      focusOrder.join(",") === ["notes-detail-link", "notes-open-reader", "notes-export-md", "notes-copy-md", "notes-excerpt-color", "notes-excerpt-jump", "notes-note-edit", "notes-excerpt-color", "notes-excerpt-jump", "notes-note-edit", "notes-excerpt-color", "notes-excerpt-jump", "notes-note-edit", "notes-excerpt-color", "notes-excerpt-jump", "notes-note-edit", "notes-excerpt-color", "notes-note-edit", "notes-excerpt-delete", "notes-excerpt-color", "notes-excerpt-jump", "notes-note-edit", "notes-open-original", "notes-detail-delete"].join(","),
       focusOrder.join(","));
     const facts = () => [...(side()?.querySelectorAll(".notes-side-facts > span") || [])].map((s) => s.textContent);
     check("the column's facts count the page's highlights and notes and give its first and last time",
@@ -2646,6 +2664,162 @@ const fireStorageChange = (changes, area) => { for (const fn of onChangedListene
       window.pbpVocabCurrentOwner = ownerFn;
       delete store[key]; delete store[newer];
       _notesOwnerCache = null;
+    }
+  }
+  // Drive the detail buttons through the real reader handoff and Blob creation.
+  {
+    const key = "pbp_hl_export_actions", local = "https://pbp-local-doc.invalid/sha256/" + "b".repeat(64);
+    const web = "https://www.youtube.com/watch?v=TestNotes01&utm_source=fixture";
+    const original = { owner: window.pbpVocabCurrentOwner, settings: window.getSettingsStorage, account: window.pbpReadBookmarkConnection,
+      tabs: chrome.tabs, runtime: chrome.runtime, permissions: chrome.permissions, write: chrome.storage.local.set,
+      clipboard: Object.getOwnPropertyDescriptor(navigator, "clipboard"), click: HTMLAnchorElement.prototype.click };
+    let owner = "acct_notes_a", source = web, permitted = true, reuse = true, redirected = false;
+    let copied = "", download, deniedCopy = false, onSlot, onPreview, onPermission;
+    const calls = { contains: [], requests: [], sources: [], previews: [], slots: [], closed: [] };
+    const listeners = new Set();
+    const openBtn = () => detail().querySelector(".notes-open-reader");
+    const clickOpen = async () => {
+      const button = openBtn(); button.click(); await settle(() => !button.disabled);
+    };
+    const selectSource = async url => {
+      source = url;
+      store[key] = {v: 1, url, title: "My/Notes", items: [
+        {id: "new", quote: "Later quote", side: "tr", lang: "fr", ts: 2000, owner: "acct_notes_a"},
+        {id: "old", quote: "First quote", note: "My comment", ts: 1000, owner: "acct_notes_a"},
+        {id: "hidden", quote: "Another account", ts: 3000, owner: "acct_notes_b"},
+      ]};
+      _notesOwnerCache = null; await renderNotesPanel(); _pbpNotesSelectRow(key + "#old");
+    };
+    try {
+      window.pbpVocabCurrentOwner = async () => owner;
+      window.pbpReadBookmarkConnection = async () => ({account: "bookmark_account"});
+      window.getSettingsStorage = async () => ({get: async () => ({ urlClean: SETTINGS_DEFAULTS.urlClean })});
+      chrome.runtime = { ...original.runtime, getURL: file => "chrome-extension://fixture/" + file };
+      chrome.permissions = {
+        contains: async ({origins}) => { calls.contains.push(origins); return false; },
+        request: async ({origins}) => { calls.requests.push(origins); return onPermission ? onPermission() : permitted; },
+      };
+      chrome.tabs = {
+        query: async () => [{id: 3, url: source, incognito: true, status: "complete"},
+          {id: 4, url: reuse ? source : "https://other.test/", incognito: false, status: "complete"}],
+        get: async id => ({id, url: redirected ? "https://redirect.test/" : source, incognito: false,
+          status: listeners.size ? "loading" : "complete"}),
+        onUpdated: {
+          addListener(fn) { listeners.add(fn); setTimeout(() => { if (listeners.has(fn)) fn(5, {status: "complete"}); }, 0); },
+          removeListener(fn) { listeners.delete(fn); },
+        },
+        create: async ({url, active}) => {
+          if (active === false) { calls.sources.push(url); return {id: 5, status: "loading"}; }
+          calls.previews.push(url); if (onPreview) onPreview(); return {id: 6};
+        },
+        remove: async id => { calls.closed.push(id); },
+      };
+      chrome.storage.local.set = async values => {
+        await original.write(values);
+        for (const [key, slot] of Object.entries(values)) if (key.startsWith("md_preview_data_")) {
+          calls.slots.push({key, slot}); if (onSlot) onSlot();
+        }
+      };
+      Object.defineProperty(navigator, "clipboard", {configurable:true, value: {writeText: async text => {
+        if (deniedCopy) throw new Error("clipboard denied");
+        copied = text;
+      }}});
+      HTMLAnchorElement.prototype.click = function () {
+        if (this.download) download = {name: this.download, blob: fetch(this.href).then(r => r.blob())};
+        else original.click.call(this);
+      };
+
+      await selectSource(web);
+      const controls = [...detail().querySelectorAll(".notes-detail-actions button")];
+      check("article actions have unique focus keys and labeled book, download and copy icons",
+        controls.map(b => b.classList.item(b.classList.length-1)).join() === "notes-open-reader,notes-export-md,notes-copy-md" &&
+        controls.every(b => b.textContent.trim() && b.querySelector(".btn-ic svg")));
+      for (const cls of ["notes-open-reader", "notes-export-md", "notes-copy-md"]) {
+        detail().querySelector("." + cls).focus(); await _pbpNotesRefreshPreservingState();
+        check("a Notes refresh restores the article action " + cls, document.activeElement?.classList.contains(cls));
+      }
+      detail().querySelector(".notes-copy-md").click(); await settle(() => !!copied);
+      check("copy writes only this owner's full page, oldest first, and announces success",
+        copied.includes("My comment") && copied.includes("[tr:fr]") && !copied.includes("Another account") &&
+        copied.indexOf("First quote") < copied.indexOf("Later quote") && $id("notes-status")?.classList.contains("ok") &&
+        detail().querySelector(".notes-detail-actions #notes-status")?.textContent.includes("notesCopied"));
+      detail().querySelector(".notes-export-md").click(); await settle(() => !!download);
+      const blob = await download.blob;
+      check("download is the same local Markdown file, with sanitized name and MIME type",
+        download.name === "My_Notes.md" && blob.type.startsWith("text/markdown") && await blob.text() === copied);
+      deniedCopy = true; detail().querySelector(".notes-copy-md").click();
+      await settle(() => $id("notes-status")?.textContent.includes("notesCopyFailed"));
+      check("clipboard rejection reports a recoverable error", $id("notes-status")?.classList.contains("bad") &&
+        $id("notes-status").textContent.includes("notesCopyFailed")); deniedCopy = false;
+
+      await clickOpen();
+      let handoff = calls.slots.at(-1), preview = new URL(calls.previews.at(-1));
+      check("web article asks only for the exact origin, reuses the non-private tab and preserves its archive URL",
+        calls.contains[0]?.join() === "https://www.youtube.com/*" && calls.requests[0]?.join() === calls.contains[0].join() &&
+        calls.sources.length === 0 && handoff?.slot.tabId === 4 && handoff.slot.url === web && handoff.slot.sourceTabUrl === web);
+      check("reader gets the bookmark connection and cleaned URL, with video first paint and no Ask session",
+        handoff.slot.account === "bookmark_account" && handoff.slot.bookmarkUrl === "https://www.youtube.com/watch?v=TestNotes01" &&
+        handoff.slot.baseUrl === web && !handoff.slot.sourceIncognito && preview.pathname === "/md-preview.html" &&
+        "md_preview_data_" + preview.searchParams.get("k") === handoff.key && !preview.searchParams.has("askSession") && preview.searchParams.get("video") === "1", JSON.stringify({handoff, preview: preview.href}));
+      const previewsBeforeError = calls.previews.length;
+      onPreview = () => { throw new Error("could not create preview"); };
+      await clickOpen(); onPreview = null;
+      check("a failed reader creation cleans its temporary slot and reports beside the actions",
+        calls.previews.length === previewsBeforeError + 1 && !(calls.slots.at(-1).key in store) &&
+        detail().querySelector(".notes-detail-actions #notes-status.bad")?.textContent.includes("mdPreviewOpenFailed"));
+      reuse = false; await clickOpen();
+      check("a missing public source is opened inactive and awaited before handoff",
+        calls.sources.join() === web && calls.slots.at(-1).slot.tabId === 5 && listeners.size === 0);
+      const slotCount = calls.slots.length, openedCount = calls.previews.length;
+      redirected = true; await clickOpen(); redirected = false;
+      check("a redirected source stops before writing a slot", calls.slots.length === slotCount &&
+        calls.previews.length === openedCount && $id("notes-status").textContent.includes("mdPreviewOpenFailed"));
+      permitted = false; await clickOpen(); permitted = true;
+      check("permission refusal leaves a human-readable hint and no preview", calls.slots.length === slotCount &&
+        calls.previews.length === openedCount && $id("notes-status").textContent.includes("notesReaderPermission"));
+
+      let completePermission;
+      onPermission = () => new Promise(resolve => { completePermission = resolve; });
+      const retained = openBtn(); retained.click(); await settle(() => !!completePermission);
+      await _pbpNotesRefreshPreservingState();
+      const requestCount = calls.requests.length; openBtn().click();
+      check("refresh and repeated open keep just one permission request for the article",
+        openBtn().disabled && calls.requests.length === requestCount);
+      completePermission(false); await settle(() => !openBtn().disabled); onPermission = null;
+      const beforeOcr = calls.contains.length, tabCount = calls.sources.length;
+      await selectSource(local); await clickOpen(); handoff = calls.slots.at(-1);
+      check("local OCR has a reader action but no original link, permission check or source tab",
+        !detail().querySelector(".notes-detail-link, .notes-open-original") && calls.contains.length === beforeOcr &&
+        calls.sources.length === tabCount && handoff.slot.localOcrReopen === true && !handoff.slot.ocrCachedReopen &&
+        handoff.slot.url === local && handoff.slot.baseUrl === "" && handoff.slot.bookmarkUrl === "" && handoff.slot.tabId === null);
+      await selectSource("https://paper.test/paper.pdf"); await clickOpen(); handoff = calls.slots.at(-1);
+      check("online PDF uses cached OCR with its external article URL and no host prompt",
+        handoff.slot.ocrCachedReopen === true && !handoff.slot.localOcrReopen && handoff.slot.bookmarkUrl === source &&
+        handoff.slot.tabId === null && calls.contains.length === beforeOcr);
+      await selectSource(""); check("orphan page offers both local exports and no reader action",
+        !openBtn() && detail().querySelectorAll(".notes-detail-actions button").length === 2);
+      await selectSource("https://user:password@example.test/"); check("credentialed article has no reader action", !openBtn());
+
+      await selectSource(local);
+      const oldCopy = detail().querySelector(".notes-copy-md"), oldDownload = detail().querySelector(".notes-export-md");
+      copied = ""; download = null; owner = "acct_notes_b"; oldCopy.click(); oldDownload.click();
+      await tick(); check("actual owner changes block clipboard and download before the storage event arrives", !copied && !download);
+      owner = "acct_notes_a";
+      let before = calls.previews.length; onSlot = () => { owner = "acct_notes_b"; }; await clickOpen(); onSlot = null;
+      check("owner change while storing an OCR slot removes that slot before the reader opens",
+        calls.previews.length === before && !(calls.slots.at(-1).key in store));
+      owner = "acct_notes_a"; onPreview = () => { _notesAuthRevision++; }; await clickOpen(); onPreview = null;
+      check("revision change during final tab creation retires the new slot and its reader tab",
+        calls.previews.length === before + 1 && !(calls.slots.at(-1).key in store) && calls.closed.at(-1) === 6);
+      oldCopy.click(); await tick(); check("a detached control cannot export an old revision even for the same owner", !copied);
+    } finally {
+      window.pbpVocabCurrentOwner = original.owner; window.getSettingsStorage = original.settings;
+      window.pbpReadBookmarkConnection = original.account; chrome.tabs = original.tabs; chrome.runtime = original.runtime;
+      chrome.permissions = original.permissions; chrome.storage.local.set = original.write;
+      HTMLAnchorElement.prototype.click = original.click;
+      if (original.clipboard) Object.defineProperty(navigator, "clipboard", original.clipboard); else delete navigator.clipboard;
+      for (const handoff of calls.slots) delete store[handoff.key];
+      delete store[key]; _notesOwnerCache = null;
     }
   }
   document.title = fail ? "FAIL library-notes Tests" : "PASS library-notes Tests";

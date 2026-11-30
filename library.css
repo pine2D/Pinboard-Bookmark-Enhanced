@@ -27,7 +27,7 @@
 #ask-library-detail { max-width: 72ch; font-size: 15px; line-height: 25px; overflow-wrap: anywhere; }
 .ask-library-title { font-size: 28px; line-height: 38px; margin: 0 0 var(--lib-sp-2); }
 .ask-library-source { display: block; margin-bottom: var(--lib-sp-4); color: var(--lib-link); font-size: var(--lib-text-secondary); line-height: var(--lib-lh-secondary); }
-.ask-library-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lib-sp-2); }
+.ask-library-actions, .notes-detail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lib-sp-2); }
 .ask-library-round { margin-top: var(--lib-sp-6); }
 .ask-library-question { margin: 0; font-size: 18px; line-height: 28px; }
 .ask-library-stamp { margin: var(--lib-sp-1) 0 0; color: var(--lib-fg-muted); font-size: var(--lib-text-meta); line-height: var(--lib-lh-meta); }
@@ -1211,6 +1211,7 @@ html.motion-ready .notes-hit-btn { transition: background-color var(--motion-sta
    (§6.5), never more: CJK and accented capitals must not be clipped by the
    pane's top edge. Body text at rest, underline on interaction (D4). */
 .notes-detail-head { min-width: 0; }
+.notes-detail-head > .notes-detail-actions { margin-top: var(--lib-sp-3); }
 .notes-detail-source {
   --fs: 32px;
   --lh: 40px;

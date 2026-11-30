@@ -1087,6 +1087,10 @@
   "notesUnknownPage": {
     "message": "Unbekannte Seite"
   },
+  "notesCopied": {"message": "Markierungen und Notizen kopiert."},
+  "notesReaderPermission": {"message": "Erlaube den Zugriff auf diese Seite, um sie in der Leseansicht zu öffnen."},
+  "notesCopyFailed": {"message": "Markierungen und Notizen konnten nicht kopiert werden. Lade die Markdown-Datei herunter."},
+  "notesDownloadFailed": {"message": "Die Markdown-Datei konnte nicht heruntergeladen werden. Versuche es erneut."},
   "notesUnknownHint": {
     "message": "Öffne diese Seite erneut in der Leseansicht und speichere eine Markierung, um Titel und Link zu ergänzen."
   },

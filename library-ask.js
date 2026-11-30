@@ -69,26 +69,7 @@ function pbpLibAskFilter(sessions, query, matches) {
   });
 }
 function pbpLibAskFilename(session) {
-  const title = session.title || session.records[0]?.q || pbpLibAskExternalUrl(session.url);
-  if (typeof safeFilename === "function") {
-    const name = safeFilename(title);
-    if (name !== "untitled") return name + ".md";
-  }
-  // md-convert loads on demand. Match its filesystem rules, including its
-  // byte budget, while using the Ask fallback only for an empty stem.
-  const limit = value => {
-    const encoder = new TextEncoder();
-    let stem = "", chars = 0, bytes = 0;
-    for (const ch of value) {
-      bytes += encoder.encode(ch).length;
-      if (++chars > 80 || bytes > 240) break;
-      stem += ch;
-    }
-    return stem.replace(/[\s.]+$/g, "");
-  };
-  let stem = limit(String(title || "").replace(/[\\/?%*:|"<>#\x00-\x1F\x7F]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "_"));
-  if (/^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³])(?: *\.| *$)/i.test(stem)) stem = limit("_" + stem);
-  return (stem || "questions-and-answers") + ".md";
+  return pbpLibMarkdownFilename(session.title || session.records[0]?.q || pbpLibAskExternalUrl(session.url), "questions-and-answers");
 }
 function pbpLibAskEvidence(record) {
   const rows = new Map();
@@ -422,9 +403,7 @@ async function _pbpLibAskCopy(session) {
 async function _pbpLibAskDownload(session) {
   const owner = _libAskOwner, revision = _libAskRevision;
   if (!await _pbpLibAskCurrent(owner, revision)) return;
-  const url = URL.createObjectURL(new Blob([pbpLibAskExport(session)], { type: "text/markdown;charset=utf-8" }));
-  const anchor = document.createElement("a"); anchor.href = url; anchor.download = pbpLibAskFilename(session);
-  anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  pbpLibDownloadMarkdown(pbpLibAskFilename(session), pbpLibAskExport(session));
 }
 function _pbpLibAskDelete(session, anchor) {
   const owner = _libAskOwner, revision = _libAskRevision;
@@ -445,102 +424,20 @@ async function _pbpLibAskContinue(session, button) {
   if (!url || button.disabled || _libAskOpening.has(openingKey)) return;
   _libAskOpening.add(openingKey);
   button.disabled = true;
-  let key = "";
+  const checkCurrent = () => _pbpLibAskCurrent(owner, revision);
   try {
-    if (!await _pbpLibAskCurrent(owner, revision)) return;
-    const isLocalDoc = typeof pbpIsLocalDocUrl === "function" && pbpIsLocalDocUrl(url);
-    const isOcrCandidate = !isLocalDoc && typeof pbpIsOcrCandidateUrl === "function" && pbpIsOcrCandidateUrl(url);
-    if (isLocalDoc || isOcrCandidate) {
-      let urlClean = SETTINGS_DEFAULTS.urlClean, cleanFailed = false;
-      if (!isLocalDoc) {
-        try { urlClean = (await (await getSettingsStorage()).get({ urlClean })).urlClean; }
-        catch (error) { cleanFailed = true; console.warn("[library] urlClean read failed:", error?.name, error?.message); }
-      }
-      let account = "";
-      try { account = (await pbpReadBookmarkConnection()).account || ""; }
-      catch (error) { console.warn("[library] bookmark connection read failed:", error?.name, error?.message); }
-      if (!await _pbpLibAskCurrent(owner, revision)) return;
-      key = crypto.randomUUID();
-      await chrome.storage.local.set({
-        ["md_preview_data_" + key]: {
-          pending: true,
-          ...(isLocalDoc ? { localOcrReopen: true } : { ocrCachedReopen: true }),
-          engine: "local",
-          source: "deepseek-ocr",
-          tabId: null,
-          url,
-          baseUrl: isLocalDoc ? "" : url,
-          sourceTabUrl: url,
-          bookmarkUrl: isLocalDoc ? "" : (cleanFailed ? url : pbpBookmarkLookupUrl(url, urlClean)),
-          title: session.title,
-          sourceIncognito: false,
-          account,
-          tags: [],
-          description: "",
-          ts: Date.now()
-        }
-      });
-      if (!await _pbpLibAskCurrent(owner, revision)) return;
-      const videoQ = (typeof pbpVideoDetect === "function" && pbpVideoDetect(url)) ? "&video=1" : "";
-      await chrome.tabs.create({ url: chrome.runtime.getURL("md-preview.html") + "?k=" + key + "&askSession=" + encodeURIComponent(session.id) + videoQ });
-      key = "";
-      return;
-    }
-    const origin = new URL(url).origin + "/*";
-    let allowed = await chrome.permissions.contains({ origins: [origin] });
-    if (!await _pbpLibAskCurrent(owner, revision)) return;
-    if (!allowed) allowed = await chrome.permissions.request({ origins: [origin] });
-    if (!await _pbpLibAskCurrent(owner, revision)) return;
-    if (!allowed) { _pbpLibAskStatus(t("askHistoryPermissionNeeded"), true); return; }
-    const tabs = await chrome.tabs.query({ url });
-    if (!await _pbpLibAskCurrent(owner, revision)) return;
-    let tab = tabs.find(row => row.url === url && !row.incognito);
-    if (!tab) tab = await chrome.tabs.create({ url, active: false });
-    if (!await _pbpLibAskCurrent(owner, revision)) return;
-    if (tab.status !== "complete") await new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => finish(new Error("source_load_timeout")), 30000);
-      const listener = (id, change) => { if (id === tab.id && change.status === "complete") finish(); };
-      function finish(error) { clearTimeout(timeout); chrome.tabs.onUpdated.removeListener(listener); error ? reject(error) : resolve(); }
-      chrome.tabs.onUpdated.addListener(listener);
-      chrome.tabs.get(tab.id).then(current => { if (current.status === "complete") finish(); }, finish);
-    });
-    if (!await _pbpLibAskCurrent(owner, revision)) return;
-    const current = await chrome.tabs.get(tab.id);
-    if (!await _pbpLibAskCurrent(owner, revision) || current.url !== url) throw new Error("source_changed");
-    // The reader's bookmark bar looks up and saves under the address the
-    // toolbar icon asks about (pbpBookmarkLookupUrl); url stays the archived
-    // page address so highlights keep their key.
-    // A failed read only costs the cleaned address: the reader still opens.
-    // An unreadable setting leaves the page address untouched.
-    let urlClean = SETTINGS_DEFAULTS.urlClean, cleanFailed = false;
-    try { urlClean = (await (await getSettingsStorage()).get({ urlClean })).urlClean; }
-    catch (error) { cleanFailed = true; console.warn("[library] urlClean read failed:", error?.name, error?.message); }
-    // The slot's account is the bookmark connection (as the popup hands over),
-    // not the library owner; the reader retires the slot's bookmark data when
-    // it differs from the current connection.
-    let account = "";
-    try { account = (await pbpReadBookmarkConnection()).account || ""; }
-    catch (error) { console.warn("[library] bookmark connection read failed:", error?.name, error?.message); }
-    if (!await _pbpLibAskCurrent(owner, revision)) return;
-    key = crypto.randomUUID();
-    await chrome.storage.local.set({ ["md_preview_data_" + key]: { pending: true, engine: "local", source: "local", tabId: tab.id,
-      url, baseUrl: url, sourceTabUrl: url, bookmarkUrl: cleanFailed ? url : pbpBookmarkLookupUrl(url, urlClean), title: session.title, sourceIncognito: false, account, tags: [], description: "", ts: Date.now() } });
-    if (!await _pbpLibAskCurrent(owner, revision)) return;
-    // video=1 lets md-preview-theme-early.js apply the video dark default
-    // before first paint, as the popup and the shortcut do.
-    const videoQ = (typeof pbpVideoDetect === "function" && pbpVideoDetect(url)) ? "&video=1" : "";
-    await chrome.tabs.create({ url: chrome.runtime.getURL("md-preview.html") + "?k=" + key + "&askSession=" + encodeURIComponent(session.id) + videoQ });
-    key = "";
-  } catch (error) { console.warn("[library] Ask reader open failed:", error?.name); if (revision === _libAskRevision) _pbpLibAskStatus(t("askHistoryOpenFailed"), true); }
-  finally {
+    const outcome = await pbpLibOpenInReader({ url, title: session.title, askSession: session.id, checkCurrent });
+    if (outcome === "permission_denied" && await checkCurrent()) _pbpLibAskStatus(t("askHistoryPermissionNeeded"), true);
+  } catch (error) {
+    console.warn("[library] Ask reader open failed:", error?.name);
+    if (revision === _libAskRevision && owner === _libAskOwner) _pbpLibAskStatus(t("askHistoryOpenFailed"), true);
+  } finally {
     _libAskOpening.delete(openingKey);
     button.disabled = false;
     if (revision === _libAskRevision && owner === _libAskOwner && $id("ask-library-detail")?.dataset.session === session.id) {
       const currentButton = $id("ask-library-detail").querySelector(".ask-library-actions button");
       if (currentButton) currentButton.disabled = false;
     }
-    if (key) try { await chrome.storage.local.remove("md_preview_data_" + key); }
-    catch (error) { console.warn("[library] Ask preview cleanup failed:", error?.name); }
   }
 }
 function pbpLibAskRouteListKey(event) {

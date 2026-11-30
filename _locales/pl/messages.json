@@ -1087,6 +1087,10 @@
   "notesUnknownPage": {
     "message": "Nieznana strona"
   },
+  "notesCopied": {"message": "Skopiowano zaznaczenia i notatki."},
+  "notesReaderPermission": {"message": "Zezwól na dostęp do tej strony, aby otworzyć ją w czytniku."},
+  "notesCopyFailed": {"message": "Nie udało się skopiować zaznaczeń i notatek. Możesz pobrać plik Markdown."},
+  "notesDownloadFailed": {"message": "Nie udało się pobrać pliku Markdown. Spróbuj ponownie."},
   "notesUnknownHint": {
     "message": "Otwórz tę stronę ponownie w czytniku i zapisz zaznaczenie, aby uzupełnić jej tytuł i link."
   },

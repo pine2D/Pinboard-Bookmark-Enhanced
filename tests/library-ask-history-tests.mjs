@@ -1,6 +1,6 @@
 // Real extension UI against an isolated production archive. All network is blocked.
 import { createRequire } from 'node:module';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
@@ -16,6 +16,85 @@ const profile = mkdtempSync(join(tmpdir(), 'pbp-ask-library-'));
 const context = await chromium.launchPersistentContext(profile, { headless: true, executablePath: chromium.executablePath(), args: [`--disable-extensions-except=${root}`, `--load-extension=${root}`, '--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND'] });
 const checks = [], errors = [];
 function check(name, ok, detail) { checks.push({ name, ok, detail }); writeFileSync(out + '/results.json', JSON.stringify({ checks, errors }, null, 2)); if (!ok) throw new Error(name + ': ' + JSON.stringify(detail)); }
+// Verify the shared library handoff end-to-end with the real on-device OCR
+// cache. The Notes page and the opened reader are fresh extension documents.
+async function checkNotesReader(base) {
+  const notes = await context.newPage();
+  notes.on('pageerror', error => errors.push(error.message));
+  await notes.setViewportSize({width: 1080, height: 760});
+  await notes.goto(base + '/library.html#notes');
+  const fixture = await notes.evaluate(async () => {
+    const url = pbpLocalDocUrlFromSha256('c'.repeat(64)), key = pbpNotesArticleKey(url);
+    const owner = await pbpVocabCurrentOwner();
+    const cached = await pbpOcrDocsPut({url, fileName:'Scanned.pdf', mimeType:'application/pdf',
+      pageCount:1, markdown:'# Scanned article\n\nOffline OCR test passage.'});
+    await chrome.storage.local.set({[key]: {v:1, url, title:'扫描/Notes', items:[
+      {id:'first', owner, n:1, quote:'Offline OCR test passage.', note:'Keep this paragraph', ts:1000},
+    ]}});
+    await renderNotesPanel();
+    return {url, key, cached: !!cached};
+  });
+  check('an isolated OCR document and its Notes entry are ready', fixture.cached);
+  await notes.locator('.notes-hit-btn').filter({hasText: 'Offline OCR test passage.'}).click();
+  for (const [width, preset, mode] of [[390, '', 'light'], [1080, '', 'dark'], [2000, 'platinum', 'light'], [390, 'platinum', 'dark']]) {
+    await notes.setViewportSize({width, height:760});
+    await notes.evaluate(([mode,preset]) => pbpApplyOptionsEarlyTheme(mode,preset,true), [mode,preset]);
+    await notes.waitForFunction(w => innerWidth === w && document.querySelector('.notes-open-reader')?.getBoundingClientRect().height > 0, width);
+    // Storage refresh can replace the header between locator resolution and
+    // evaluate. Resolve and measure the connected buttons in one browser task.
+    const layout = await notes.evaluate(() => {
+      const pane = document.getElementById('notes-detail-pane').getBoundingClientRect();
+      return [...document.querySelectorAll('#notes-detail .notes-detail-actions button')].map(b => {
+        const r = b.getBoundingClientRect();
+        return {cls:b.classList.item(b.classList.length-1), height:r.height, reachable:r.left >= pane.left && r.right <= pane.right + 1 &&
+          r.top >= pane.top && r.bottom <= pane.bottom + 1 && b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))};
+      });
+    });
+    check('single Notes header action row is reachable at ' + width + 'px ' + (preset || 'default') + '-' + mode,
+      layout.length === 3 && layout.every(b => b.height > 0 && b.reachable), layout);
+  }
+  await notes.bringToFront(); await notes.locator('.notes-copy-md').click();
+  await notes.waitForFunction(() => document.getElementById('notes-status')?.classList.contains('ok'));
+  // The copy above uses the user's click. Grant only the read-back probe in
+  // this disposable context (CDP cannot grant to a chrome-extension origin).
+  await context.grantPermissions(['clipboard-read']);
+  const copied = await notes.evaluate(() => navigator.clipboard.readText());
+  await context.clearPermissions();
+  const [download] = await Promise.all([notes.waitForEvent('download'), notes.locator('.notes-export-md').click()]);
+  check('Chromium downloads exactly the copied Notes Markdown and omits the OCR locator',
+    download.suggestedFilename() === '扫描_Notes.md' && readFileSync(await download.path(), 'utf8') === copied &&
+    copied.includes('> Offline OCR test passage.') && copied.includes('Keep this paragraph') && !copied.includes('pbp-local-doc'));
+  const [reader] = await Promise.all([context.waitForEvent('page'), notes.locator('.notes-open-reader').click()]);
+  await reader.waitForURL('**/md-preview.html?k=*');
+  await reader.locator('#rendered-view').getByText('Offline OCR test passage.', {exact:false}).first().waitFor();
+  check('the Notes action restores the cached body in a real reader with a fresh slot and no Ask session',
+    new URL(reader.url()).searchParams.size === 1 && await reader.locator('#rendered-view').innerText().then(text => text.includes('Scanned article')));
+  await reader.close(); await notes.bringToFront();
+  await notes.setViewportSize({width:1080,height:760});
+  await notes.evaluate(async () => {
+    const url = 'https://api.pinboard.in/fixture', key = pbpNotesArticleKey(url);
+    await chrome.storage.local.set({[key]:{v:1,url,title:'Permission fixture',items:[
+      {id:'gesture',quote:'Click to verify access',ts:2000,owner:await pbpVocabCurrentOwner()}]}});
+    await renderNotesPanel();
+    // Exercise the actual MV3 request on an already-granted origin. Return a
+    // refusal to the caller afterwards so no external article tab is opened.
+    const request = chrome.permissions.request.bind(chrome.permissions);
+    chrome.permissions.contains = async () => false;
+    chrome.permissions.request = async access => {
+      const probe = {active:navigator.userActivation.isActive, origins:access.origins};
+      try { probe.granted = await request(access); } catch (error) { probe.error = error.message; }
+      window.notesPermissionProbe = probe;
+      return false;
+    };
+  });
+  await notes.locator('.notes-hit-btn').filter({hasText:'Click to verify access'}).click();
+  await notes.locator('.notes-open-reader').click();
+  await notes.waitForFunction(() => !!window.notesPermissionProbe);
+  const probe = await notes.evaluate(() => window.notesPermissionProbe);
+  check('the Notes click retains native Chrome user activation through the exact-origin request',
+    probe.active && probe.granted && probe.origins.join() === 'https://api.pinboard.in/*', probe);
+  await notes.close();
+}
 try {
   await context.route(/^https?:/, route => route.abort());
   const sw = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
@@ -236,6 +315,7 @@ try {
   await page.evaluate(() => { _libAskSelected = 's240'; _pbpLibAskRenderList(); });
   check('a selected session beyond the cap is rendered', await page.evaluate(() => !!document.querySelector('#ask-library-list [data-session="s240"][aria-current="true"]')));
   await page.evaluate(() => { _libAskSessions = []; _libAskSelected = ''; _pbpLibAskRenderList(true); });
+  await checkNotesReader(base);
   check('no browser exceptions', errors.length === 0, errors);
   console.log(JSON.stringify({ checks: checks.length, ok: true, out }));
 } catch (error) {
