@@ -204,7 +204,8 @@ async function loadLocale(loc) {
   // Per-locale exemptions: a word that is genuinely the same in that one
   // language, so the key stays checked everywhere else.
   const LOCALE_SAME_OK = {
-    fr: new Set(["labelDescription", "libraryCountPages", "libraryCountPagesOne", "readerBookmarkNotes", "askExportSources", "dictSupplementSources", "mdExportArticle", "mdExportSummaryArticle", "askHistoryTab", "optArkRegionIntl"]), // These words, including "Description", "Questions" and "International", are also French
+    fr: new Set(["labelDescription", "libraryCountPages", "libraryCountPagesOne", "readerBookmarkNotes", "askExportSources", "dictSupplementSources", "mdExportArticle", "mdExportSummaryArticle", "askHistoryTab", "optArkRegionIntl",
+      "askHistoryConversations", "askHistoryConversationsOne", "askHistoryArticles", "askHistoryArticlesOne"]), // These counted nouns and labels have identical French and English spelling.
     pl: new Set(["askExportModel", "labelAiRegion"]), // "Model" and "Region" are also Polish
     de: new Set(["labelAiRegion", "optArkRegionIntl", "bookmarkGatewayHeaderN"]), // "Region" and "International" are also German; "Header $N$" is the German term too
   };
@@ -599,6 +600,10 @@ async function loadLocale(loc) {
   // T4b / T4c extend SPLIT_KEYS with the keys they add.
   const SPLIT_KEYS = [
     ["libraryStatsWords", ["16"]],
+    ["askHistoryConversations", ["16"]],
+    ["askHistoryConversationsOne", ["1"]],
+    ["askHistoryArticles", ["6"]],
+    ["askHistoryArticlesOne", ["1"]],
     ["libraryStatsGroups", ["2"]],
     ["libraryStatsLearning", ["13"]],
     ["libraryStatsKnown", ["3"]],
@@ -671,7 +676,7 @@ async function loadLocale(loc) {
     // invariant word -- "5 found", "5 shown", "5 Treffer", "davon 2 mit Notiz",
     // "dont 2 avec une note" read the same at one.
     en: new Set(["vocabResultFoundOne", "vocabResultSavedOne", "notesResultShownOne"]),
-    de: new Set(["vocabResultFoundOne", "vocabResultSavedOne", "notesResultShownOne", "libraryCountNotedOne"]),
+    de: new Set(["vocabResultFoundOne", "vocabResultSavedOne", "notesResultShownOne", "libraryCountNotedOne", "askHistoryArticlesOne"]), // der Artikel / die Artikel
     fr: new Set(["libraryCountNotedOne"]),
   };
   const twinUnwritten = [];

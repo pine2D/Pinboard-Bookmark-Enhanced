@@ -21,7 +21,11 @@ export async function installAskHistoryFixture(page) {
 }
 export async function openAskHistoryState(page, state) {
   if (state === 'list') return true;
-  if (state === 'detail') {
+  if (state === 'search-hit' || state === 'search-empty') {
+    await page.locator('#ask-library-search').fill(state === 'search-hit' ? 'definitions explain' : 'absent fixture phrase');
+    await page.locator(state === 'search-hit' ? '.ask-library-snippet' : '#ask-library-empty button').waitFor();
+  } else if (state === 'detail') {
+    await page.locator('#ask-library-search').fill('');
     await page.locator('#ask-library-list .ask-library-hit').first().click();
     await page.waitForSelector('#ask-library-detail:not([hidden])');
   } else if (state === 'evidence') {

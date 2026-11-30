@@ -3,6 +3,8 @@ import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {tmpdir,homedir} from 'node:os';
 import {join} from 'node:path';
+import {installAskHistoryFixture} from '../scripts/audit-ask-history-fixture.mjs';
+import {cr, parseRgba} from '../docs/theme-surface/tools/contrast-audit.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url)).replace(/\/$/, '');
 // Evidence goes under $PBP_QA_REPORT_DIR, outside the repo and the system temp dir.
 const reportBase=process.env.PBP_QA_REPORT_DIR||join(homedir(),'.local/share/pbp-qa-report');
@@ -16,6 +18,172 @@ const headed = process.argv.includes('--headed') || (!!process.env.DISPLAY && !p
 const context=await chromium.launchPersistentContext(profile,{headless:!headed,executablePath:chromium.executablePath(),args:[`--disable-extensions-except=${root}`,`--load-extension=${root}`,'--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
 const checks=[]; const errors=[];
 function check(name,ok,detail){checks.push({name,ok,detail});writeFileSync(out+'/results.json',JSON.stringify({checks,errors},null,2));if(!ok)throw new Error(name+': '+JSON.stringify(detail));}
+
+async function checkLibrarySearch(base) {
+ const page = await context.newPage();
+ page.on('pageerror', error => errors.push(error.message));
+ try {
+   await page.setViewportSize({width: 1180, height: 720});
+   await page.goto(base + '/library.html#ask');
+   await installAskHistoryFixture(page);
+   const fixture = await page.evaluate(async () => {
+     const owner = await _pbpLibAskCurrentOwner();
+     const session = _libAskSessions.find(row => row.id === 'render-session-main');
+     const input = {owner, sessionId: session.id, url: session.url, title: session.title};
+     const [original, replacement] = session.records;
+     const text = ('A paragraph with enough content to scroll.\n\n').repeat(8);
+     const add = (q, a, ts, extra = {}) => pbpAskArchiveAppend({...input, ...extra,
+       record: {q, a, ts, model: 'fixture', cites: [{p: 1, quote: 'Example passage.'}], evidence: [], blocksHash: ''}});
+     await add('Another question', text, 1792800003000);
+     const hit = await add('A later question', 'Before '.repeat(40) + '<b> LandingMark </b>    with some context. ' +
+       text + '\n\n<details><summary>Reading note</summary>Extra context.</details>', 1792800004000);
+     await add('Last question', text, 1792800005000);
+     await add('Different article', 'A separate answer.', 1792800006000,
+       {sessionId: 'a2-other-article', title: 'Other article', url: 'https://example.test/other'});
+     await pbpLibAskRefresh();
+     return {title: session.title, question: original.q, oldId: original.id, liveId: replacement.id, target: hit.id};
+   });
+   const search = page.locator('#ask-library-search'), row = page.locator('[data-session="render-session-main"].ask-library-hit');
+   const count = page.locator('#ask-library-count');
+   const countText = () => count.locator('.lib-count-item').allTextContents();
+   const wanted = (conversations, articles) => page.evaluate(([c,a]) => [t('askHistoryConversations', c), t('askHistoryArticles', a)], [conversations,articles]);
+   const all = await countText();
+   check('Ask counts distinct articles and all conversations before pagination',
+     JSON.stringify(all) === JSON.stringify(await wanted('3','2')), all);
+   const match = await page.evaluate(() => {
+     const main = _libAskSessions.find(row => row.id === 'render-session-main');
+     return ['definitions', 'surrounding words', 'across languages', 'example.test/reading', 'Context helps readers distinguish meanings.']
+       .map(query => pbpLibAskMatch(main, query)?.recordId ?? null);
+   });
+   check('matches prefer current rounds, then earlier versions, then article metadata; citation tails stay out',
+     JSON.stringify(match) === JSON.stringify([fixture.liveId, fixture.oldId, '', '', null]), match);
+   const unicode = await page.evaluate(() => {
+     const session = {title: '', url: '', records: [{id: 'unicode', q: '', a: 'ﬃ'.repeat(100) + ' Ｌｅｎｓ\tNoTe ' + '𠀀'.repeat(90)}]};
+     return pbpLibAskMatch(session, 'lens')?.excerpt;
+   });
+   check('length-changing Unicode folds locate the original glyphs and preserve case and surrogate pairs',
+     unicode?.includes('ﬃ Ｌｅｎｓ NoTe') && unicode.isWellFormed() && [...unicode].length <= 100, unicode);
+   await search.fill('ＬＡＮＤＩＮＧＭＡＲＫ');
+   const snippet = row.locator('.ask-library-snippet');
+   const preview = await snippet.evaluate(el => ({
+     text: el.textContent, previous: el.previousElementSibling.textContent, next: el.nextElementSibling.className,
+     children: el.childElementCount, lines: getComputedStyle(el).webkitLineClamp,
+     height: el.getBoundingClientRect().height, lineHeight: parseFloat(getComputedStyle(el).lineHeight),
+     ordered: el.previousElementSibling.getBoundingClientRect().bottom <= el.getBoundingClientRect().top &&
+       el.getBoundingClientRect().bottom <= el.nextElementSibling.getBoundingClientRect().top,
+     stops: document.querySelectorAll('.ask-library-hit[tabindex="0"]').length,
+   }));
+   check('a width-insensitive hit shows a bounded plain-text excerpt between the unchanged first question and time',
+     preview.previous === fixture.question && preview.next === 'ask-library-stamp' && preview.children === 0 && preview.lines === '2' &&
+     preview.text.includes('<b> LandingMark </b> with') && !/\s{2}/.test(preview.text) &&
+     [...preview.text].length <= 100 && preview.stops === 1 && preview.ordered &&
+     preview.height > 0 && preview.height <= 2 * preview.lineHeight + 1, preview);
+   const filtered = await countText();
+   check('search counts matching conversations and distinct articles against their respective totals',
+     JSON.stringify(filtered) === JSON.stringify(await wanted('1 / 3','1 / 2')) &&
+     (await count.getAttribute('title')) === filtered.join(' · '), filtered);
+   const landing = id => page.evaluate(id => {
+     const pane = document.getElementById('ask-library-detail-pane');
+     const round = [...pane.querySelectorAll('.ask-library-round')].find(el => el.dataset.recordId === id);
+     const heading = round.querySelector('h3').getBoundingClientRect(), bounds = pane.getBoundingClientRect();
+     const padding = parseFloat(getComputedStyle(pane).scrollPaddingTop) || 0;
+     return {inPane: heading.height > 0 && heading.top >= bounds.top + pane.clientTop + padding - 1 &&
+       heading.bottom <= bounds.bottom, scroll: pane.scrollTop, padding, pageScroll: window.scrollY};
+   }, id);
+   await row.evaluate(el => { window.a2OriginalButton = el; });
+   await row.click();
+   const position = await landing(fixture.target);
+   check('choosing a later answer scrolls the detail pane and retains the focused list button',
+     position.inPane && position.scroll > 0 && position.pageScroll === 0 &&
+     await row.evaluate(el => el === window.a2OriginalButton && el === document.activeElement), position);
+   const colors = () => row.evaluate(el => [getComputedStyle(el.querySelector('.ask-library-snippet')).color, getComputedStyle(el).backgroundColor]);
+   const contrast = ([fg, bg]) => cr(parseRgba(fg), parseRgba(bg));
+   for (const preset of ['', 'platinum']) {
+     for (const mode of ['light', 'dark']) {
+       await page.evaluate(([mode, preset]) => pbpApplyOptionsEarlyTheme(mode, preset, true), [mode, preset]);
+       await row.click();
+       const landed = await landing(fixture.target);
+       await page.mouse.move(0, 0);
+       const current = contrast(await colors());
+       await row.hover();
+       const hovered = contrast(await colors());
+       check((preset || 'default') + '-' + mode + ' keeps the matched heading visible and excerpt AA on both current fills',
+         landed.inPane && (!preset || landed.padding > 0) && current >= 4.5 && hovered >= 4.5, {landed, current, hovered});
+     }
+   }
+   const retained = await page.evaluate(async id => {
+     const pane = document.getElementById('ask-library-detail-pane');
+     const round = () => [...pane.querySelectorAll('.ask-library-round')].find(el => el.dataset.recordId === id);
+     const disclosure = () => round().querySelector('.ask-library-answer details');
+     disclosure().open = true;
+     disclosure().querySelector('summary').focus({preventScroll: true});
+     const before = pane.scrollTop;
+     const main = _libAskSessions.find(row => row.id === 'render-session-main');
+     await pbpAskArchiveAppend({owner: await _pbpLibAskCurrentOwner(), sessionId: main.id, title: main.title, url: main.url,
+       record: {q: 'An earlier round just synced', a: 'A short answer.', ts: 1792800000750, model: 'fixture',
+         cites: [{p: 1, quote: 'Earlier passage.'}], evidence: [], blocksHash: ''}});
+     await pbpLibAskRefresh();
+     return {before, after: pane.scrollTop, open: disclosure().open, evidence: round().querySelector(':scope > details').open,
+       focus: document.activeElement === disclosure().querySelector('summary')};
+   }, fixture.target);
+   check('inserting an earlier round on refresh preserves focus and separate Markdown and evidence disclosures',
+     retained.open && !retained.evidence && retained.focus && retained.before === retained.after, retained);
+   await search.fill('surrounding words');
+   await page.setViewportSize({width: 390, height: 640});
+   await page.locator('.ask-library-back').click();
+   await row.click();
+   const versions = page.locator('#ask-library-detail details[data-ask-versions="1"]');
+   const old = await landing(fixture.oldId);
+   check('a narrow-screen earlier-version hit opens only the versions disclosure and lands on its round',
+     await versions.evaluate(el => el.open) && await page.locator('.ask-library-round > .ask-library-evidence[open]').count() === 0 &&
+     await page.locator('.ask-library-answer details[open]').count() === 1 &&
+     old.inPane && old.scroll > 0 && await page.locator('.ask-library-back').evaluate(el => document.activeElement === el), old);
+   const preserved = await page.evaluate(async () => {
+     const pane = document.getElementById('ask-library-detail-pane');
+     pane.querySelector('[data-ask-versions]').open = false;
+     pane.scrollTop = 120;
+     const before = pane.scrollTop;
+     await pbpLibAskRefresh();
+     return {before, after: pane.scrollTop, open: pane.querySelector('[data-ask-versions]').open};
+   });
+   check('background refresh respects the manually collapsed versions and reading position',
+     preserved.before > 0 && preserved.before === preserved.after && !preserved.open, preserved);
+   await page.locator('.ask-library-back').click();
+   await search.fill('example.test/reading');
+   await row.click();
+   check('a URL-only hit opens at the article heading without expanding earlier versions',
+     await page.locator('#ask-library-detail-pane').evaluate(pane => pane.scrollTop === 0) && !await versions.evaluate(el => el.open));
+   await page.locator('.ask-library-back').click();
+   await search.fill('nothing matches this phrase');
+   const clear = page.locator('#ask-library-empty button.btn.btn-sm.ghost');
+   const none = await countText();
+   check('a search with no hits offers a clear button and announces zero results',
+     await clear.isVisible() && JSON.stringify(none) === JSON.stringify(await wanted('0 / 3','0 / 2')), none);
+   await clear.click();
+   check('clearing the search restores all rows, the render cap and focus to search',
+     await search.inputValue() === '' && await page.locator('.ask-library-hit').count() === 3 && await snippet.count() === 0 &&
+     await search.evaluate(el => document.activeElement === el && _libAskRenderLimit === PBP_ASK_RENDER_BATCH));
+   const names = await page.evaluate(() => {
+     const naming = (title, q = '', url = '') => pbpLibAskFilename({title, records: [{q}], url});
+     const cases = () => [
+       naming('讀書/筆記:*?'), naming('', '下一題'), naming('', '', 'https://example.test/path'),
+       naming('... '), naming('', '', 'file:///local'), naming('untitled'), naming('NUL .log'),
+       naming('𠀀'.repeat(85)), naming('\uD800a\uDC00'), naming('CONIN$'),
+     ];
+     const shared = safeFilename, loaded = cases();
+     try { globalThis.safeFilename = undefined; return {loaded, fallback: cases()}; }
+     finally { globalThis.safeFilename = shared; }
+   });
+   const expected = ['讀書_筆記___.md', '下一題.md', 'https___example.test_path.md', 'questions-and-answers.md',
+     'questions-and-answers.md', 'untitled.md', '_NUL .log.md', '𠀀'.repeat(60) + '.md', '_a_.md', '_CONIN$.md'];
+   check('filenames have safe CJK, URL and fallback stems, reserved-name and byte limits, even without md-convert',
+     JSON.stringify(names.loaded) === JSON.stringify(expected) && JSON.stringify(names.fallback) === JSON.stringify(expected), names);
+   await row.click();
+   const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#ask-library-detail .ask-library-actions button').nth(1).click()]);
+   check('the actual Markdown download is named after the selected article',
+     download.suggestedFilename() === fixture.title + '.md', download.suggestedFilename());
+ } finally { await page.close(); }
+}
 
 async function checkLibraryRouting(reader, openReader, sw, base, first) {
  const askUrl = base + '/library.html#ask';
@@ -344,5 +512,6 @@ try{
  await page.waitForFunction(()=>!_pbpAskState.archiveLoading);
  check('explicit missing askSession still sets archiveMissing during Drive backoff',await page.evaluate(()=>_pbpAskState.archiveMissing&&!_pbpAskState.archiveError&&document.getElementById('ask-input').disabled));
  await sw.evaluate(()=>chrome.storage.local.set({vocabDriveConnected:false}));
+ await checkLibrarySearch(base);
  check('no browser exceptions',errors.length===0,errors);console.log(JSON.stringify({checks:checks.length,ok:true,out}));
 }finally{await context.close();rmSync(profile,{recursive:true,force:true});}

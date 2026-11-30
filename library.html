@@ -347,10 +347,13 @@
             <input type="search" id="ask-library-search" data-i18n-placeholder="askHistorySearch" data-i18n-aria="askHistorySearch" aria-label="Search articles, questions and answers" placeholder="Search articles, questions and answers" autocomplete="off" />
             <button type="button" class="btn" id="ask-library-retry" data-i18n-title="askHistoryRefresh" data-i18n-aria="askHistoryRefresh" title="Refresh history" aria-label="Refresh history"><span class="btn-ic" data-ic="refresh"></span></button>
           </div>
+          <div class="lib-count-row" hidden>
+            <span class="notes-count" id="ask-library-count" aria-live="polite"></span>
+          </div>
           <p class="save-status" id="ask-library-status" role="status" aria-live="polite"></p>
           <div class="ask-library-scroll">
             <div id="ask-library-list" data-i18n-aria="askHistory" aria-label="Conversation history"></div>
-            <p class="notes-empty" id="ask-library-empty" data-i18n="askHistoryEmpty">Completed answers appear here automatically. Temporary conversations are not saved.</p>
+            <div class="notes-empty" id="ask-library-empty" hidden><span data-i18n="askHistoryEmpty">Completed answers appear here automatically. Temporary conversations are not saved.</span></div>
           </div>
         </div>
         <aside class="ask-library-pane" id="ask-library-detail-pane" data-i18n-aria="askHistory" aria-label="Conversation history">

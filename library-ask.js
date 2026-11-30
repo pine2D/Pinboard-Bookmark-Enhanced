@@ -20,11 +20,75 @@ function pbpLibAskExternalUrl(value) {
   if (typeof pbpIsLocalDocUrl === "function" && pbpIsLocalDocUrl(value)) return "";
   return pbpLibAskSafeUrl(value);
 }
-function pbpLibAskFilter(sessions, query) {
-  const needle = String(query || "").trim().normalize("NFKC").toLocaleLowerCase();
-  return sessions.filter(session => !needle || [session.title, pbpLibAskExternalUrl(session.url),
-    ...session.records.flatMap(record => [record.q, record.a])]
-    .some(value => String(value || "").normalize("NFKC").toLocaleLowerCase().includes(needle)));
+function _pbpLibAskFold(text) {
+  return text.normalize("NFKC").toLocaleLowerCase();
+}
+function _pbpLibAskExcerpt(value, needle) {
+  const text = String(value || ""), folded = _pbpLibAskFold(text);
+  let at = folded.indexOf(needle);
+  if (at < 0) return "";
+  // A ligature or combining sequence can shift an index in the folded string.
+  // Map just this hit back to the source so its excerpt keeps the author's text.
+  if (_pbpLibAskFold(text.slice(at, at + needle.length)) !== needle) {
+    let lo = 0, hi = text.length;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (_pbpLibAskFold(text.slice(0, mid)).length <= at) lo = mid;
+      else hi = mid - 1;
+    }
+    at = lo;
+  }
+  const before = text.slice(0, at).replace(/\s+/g, " ").trimStart();
+  const after = text.slice(at).replace(/\s+/g, " ").trimEnd();
+  const limit = 96;
+  const tail = Array.from(after.slice(0, 2 * limit)).slice(0, limit);
+  const head = Array.from(before.slice(-2 * limit)).slice(-Math.max(20, limit - tail.length));
+  const left = head.join(""), right = tail.slice(0, limit - head.length).join("");
+  return (left.length < before.length ? "…" : "") + left + right + (right.length < after.length ? "…" : "");
+}
+function pbpLibAskMatch(session, query) {
+  const needle = _pbpLibAskFold(String(query || "").trim());
+  if (!needle) return null;
+  const replaced = new Set(session.records.map(record => record.replacesId).filter(Boolean));
+  for (const previous of [false, true]) {
+    for (const record of session.records) {
+      if (replaced.has(record.id) !== previous) continue;
+      const excerpt = _pbpLibAskExcerpt(record.q, needle) || _pbpLibAskExcerpt(pbpAiParseCites(record.a).body, needle);
+      if (excerpt) return { recordId: record.id, excerpt };
+    }
+  }
+  const excerpt = _pbpLibAskExcerpt(session.title, needle) || _pbpLibAskExcerpt(pbpLibAskExternalUrl(session.url), needle);
+  return excerpt ? { recordId: "", excerpt } : null;
+}
+function pbpLibAskFilter(sessions, query, matches) {
+  if (!String(query || "").trim()) return sessions.slice();
+  return sessions.filter(session => {
+    const match = pbpLibAskMatch(session, query);
+    if (match) matches?.set(session.id, match);
+    return !!match;
+  });
+}
+function pbpLibAskFilename(session) {
+  const title = session.title || session.records[0]?.q || pbpLibAskExternalUrl(session.url);
+  if (typeof safeFilename === "function") {
+    const name = safeFilename(title);
+    if (name !== "untitled") return name + ".md";
+  }
+  // md-convert loads on demand. Match its filesystem rules, including its
+  // byte budget, while using the Ask fallback only for an empty stem.
+  const limit = value => {
+    const encoder = new TextEncoder();
+    let stem = "", chars = 0, bytes = 0;
+    for (const ch of value) {
+      bytes += encoder.encode(ch).length;
+      if (++chars > 80 || bytes > 240) break;
+      stem += ch;
+    }
+    return stem.replace(/[\s.]+$/g, "");
+  };
+  let stem = limit(String(title || "").replace(/[\\/?%*:|"<>#\x00-\x1F\x7F]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "_"));
+  if (/^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³])(?: *\.| *$)/i.test(stem)) stem = limit("_" + stem);
+  return (stem || "questions-and-answers") + ".md";
 }
 function pbpLibAskEvidence(record) {
   const rows = new Map();
@@ -108,14 +172,28 @@ function _pbpLibAskAnswer(record) {
   answer.append(template.content);
   return answer;
 }
+// Only the detail's own rounds are navigation targets; an answer can itself
+// contain Markdown articles and disclosures.
+const PBP_LIB_ASK_ROUNDS = ':scope > .ask-library-round, :scope > details[data-ask-versions="1"] > .ask-library-round';
 function _pbpLibAskRenderDetail() {
   const host = $id("ask-library-detail"), cover = $id("ask-library-cover");
   if (!host || !cover) return;
   const session = _libAskSessions.find(row => row.id === _libAskSelected);
   const same = host.dataset.session === session?.id;
   const pane = $id("ask-library-detail-pane"), top = same ? pane.scrollTop : 0;
-  const focused = host.contains(document.activeElement) ? [...host.querySelectorAll("button, summary")].indexOf(document.activeElement) : -1;
-  const opened = same ? [...host.querySelectorAll("details")].map(detail => detail.open) : [];
+  const active = same && host.contains(document.activeElement) ? document.activeElement : null;
+  const focusedButton = active?.matches("button") ? [...host.querySelectorAll("button")].indexOf(active) : -1;
+  const previousVersions = same ? host.querySelector(':scope > details[data-ask-versions="1"]') : null;
+  const disclosures = new Map();
+  if (same) {
+    for (const round of host.querySelectorAll(PBP_LIB_ASK_ROUNDS)) {
+      // Within one immutable record the order of answer and evidence disclosures is stable.
+      disclosures.set(round.dataset.recordId, [...round.querySelectorAll("details")].map(el => ({
+        open: el.open, focused: el.querySelector(":scope > summary") === active,
+      })));
+    }
+  }
+  let focusTarget;
   host.dataset.session = session?.id || "";
   host.replaceChildren(); host.hidden = !session; cover.hidden = !!session;
   if (!session) return;
@@ -138,6 +216,7 @@ function _pbpLibAskRenderDetail() {
   const replaced = new Set(session.records.map(record => record.replacesId).filter(Boolean));
   const makeRound = record => {
     const round = _pbpLibAskElement("article", "ask-library-round");
+    round.dataset.recordId = record.id;
     const question = _pbpLibAskElement("h3", "ask-library-question", record.q); question.dir = "auto";
     const metadata = _pbpLibAskElement("p", "ask-library-stamp", [pbpLibFormatDay(record.ts), pbpLibFormatTime(record.ts), record.model].filter(Boolean).join(" · "));
     round.append(question, metadata, _pbpLibAskAnswer(record));
@@ -157,21 +236,28 @@ function _pbpLibAskRenderDetail() {
       }
       round.append(details);
     }
+    const saved = disclosures.get(record.id);
+    round.querySelectorAll("details").forEach((detail, index) => {
+      detail.open = !!saved?.[index]?.open;
+      if (saved?.[index]?.focused) focusTarget = detail.querySelector(":scope > summary");
+    });
     return round;
   };
   for (const record of session.records.filter(row => !replaced.has(row.id))) host.append(makeRound(record));
   const earlier = session.records.filter(row => replaced.has(row.id));
   if (earlier.length) {
     const versions = _pbpLibAskElement("details", "ask-library-evidence");
+    versions.dataset.askVersions = "1"; versions.open = !!previousVersions?.open;
     const summary = _pbpLibAskElement("summary", "", t("askVersions"));
+    if (active && active === previousVersions?.querySelector(":scope > summary")) focusTarget = summary;
     const icon = _pbpLibAskElement("span", "btn-ic"); icon.innerHTML = PBP_ICONS.chevronDown; summary.append(icon);
     versions.append(summary, ...earlier.map(makeRound)); host.append(versions);
   }
   const remove = _pbpLibAskButton("cross", "askDeleteConversation", event => _pbpLibAskDelete(session, event.currentTarget), true);
   remove.classList.add("danger", "ask-library-delete"); host.append(remove);
-  [...host.querySelectorAll("details")].forEach((detail, index) => { detail.open = !!opened[index]; });
   pane.scrollTop = top;
-  if (focused >= 0) host.querySelectorAll("button, summary")[focused]?.focus({ preventScroll: true });
+  if (focusedButton >= 0) focusTarget = host.querySelectorAll("button")[focusedButton];
+  focusTarget?.focus({ preventScroll: true });
 }
 // Render cap, the notes and vocabulary lists' contract (library-notes.js's
 // PBP_NOTES_RENDER_BATCH): a heavy Ask user has hundreds of sessions and every
@@ -180,15 +266,23 @@ function _pbpLibAskRenderDetail() {
 // background refresh so it never collapses what was expanded.
 const PBP_ASK_RENDER_BATCH = 100;
 let _libAskRenderLimit = PBP_ASK_RENDER_BATCH;
-function _pbpLibAskSelect(button, session) {
+function _pbpLibAskSelect(button, session, recordId) {
   _libAskSelected = session.id;
   for (const row of $id("ask-library-list").querySelectorAll(".ask-library-hit")) {
     const on = row === button;
     row.tabIndex = on ? 0 : -1;
     if (on) row.setAttribute("aria-current", "true"); else row.removeAttribute("aria-current");
   }
+  document.body.classList.add("lib-narrow-ask");
   _pbpLibAskRenderDetail();
-  document.body.classList.add("lib-narrow-ask"); $id("ask-library-detail-pane").scrollTop = 0;
+  const pane = $id("ask-library-detail-pane");
+  const target = recordId && [...$id("ask-library-detail").querySelectorAll(PBP_LIB_ASK_ROUNDS)]
+    .find(round => round.dataset.recordId === recordId);
+  if (target) {
+    const versions = target.closest('details[data-ask-versions="1"]');
+    if (versions) versions.open = true;
+    target.scrollIntoView({ block: "start", inline: "nearest" });
+  } else pane.scrollTop = 0;
   if (matchMedia("(max-width: 860px)").matches) $id("ask-library-detail").querySelector("button")?.focus({ preventScroll: true });
   else button.focus({ preventScroll: true });
 }
@@ -218,16 +312,34 @@ function _pbpLibAskLoadMore() {
   for (const row of rows) row.tabIndex = row === target ? 0 : -1;
   target.focus({ preventScroll: true });
 }
+function _pbpLibAskRenderCount(shown, articles, filtered) {
+  const count = $id("ask-library-count"), total = _libAskSessions.length;
+  if (!count) return;
+  count.parentElement.hidden = !total;
+  if (!total) { pbpLibRenderCount(count, [], ""); return; }
+  const parts = (visible, all, one, many) => {
+    const key = pbpLibCountKey(all, one, many);
+    return filtered ? pbpLibSplitCount((n, m) => t(key, n + " / " + m), [String(visible), String(all)])
+      : pbpLibSplitCount(n => t(key, n), [String(all)]);
+  };
+  const allArticles = filtered ? new Set(_libAskSessions.map(session => session.url)).size : articles;
+  const items = [parts(shown, total, "askHistoryConversationsOne", "askHistoryConversations"),
+    parts(articles, allArticles, "askHistoryArticlesOne", "askHistoryArticles")];
+  pbpLibRenderCount(count, items, items.map(item => item.map(part => part.text).join("")).join(" · "));
+}
 function _pbpLibAskRenderList(resetLimit) {
   const list = $id("ask-library-list"); if (!list) return;
   if (resetLimit === true) _libAskRenderLimit = PBP_ASK_RENDER_BATCH;
-  const matched = pbpLibAskFilter(_libAskSessions, $id("ask-library-search")?.value);
+  const search = $id("ask-library-search"), query = search?.value.trim() || "";
+  const matches = new Map();
+  const matched = pbpLibAskFilter(_libAskSessions, query, matches);
   // Group by article BEFORE capping: sessions of one article are not adjacent in time
   // order, so capping first would slot a later batch into an earlier article's group
   // (mid-list) instead of appending it.
   const byArticle = new Map();
   for (const session of matched) { if (!byArticle.has(session.url)) byArticle.set(session.url, []); byArticle.get(session.url).push(session); }
   const rows = [].concat(...byArticle.values());
+  _pbpLibAskRenderCount(rows.length, byArticle.size, !!query);
   const selectedAt = rows.findIndex(row => row.id === _libAskSelected);
   const hasSelected = selectedAt >= 0;
   // A selection beyond the cap pulls the cap out to it, or the list would show nothing current.
@@ -244,14 +356,27 @@ function _pbpLibAskRenderList(resetLimit) {
       button.tabIndex = session.id === _libAskSelected || (!hasSelected && session === rows[0]) ? 0 : -1;
       if (session.id === _libAskSelected) button.setAttribute("aria-current", "true");
       const question = _pbpLibAskElement("span", "ask-library-question", session.records[0]?.q || session.title); question.dir = "auto";
-      button.append(question, _pbpLibAskElement("span", "ask-library-stamp", pbpLibFormatDay(session.updatedAt) + " · " + pbpLibFormatTime(session.updatedAt)));
-      button.addEventListener("click", () => _pbpLibAskSelect(button, session)); list.append(button);
+      button.append(question);
+      const match = matches.get(session.id);
+      if (match) {
+        const snippet = _pbpLibAskElement("span", "ask-library-snippet", match.excerpt);
+        snippet.dir = "auto"; button.append(snippet);
+      }
+      button.append(_pbpLibAskElement("span", "ask-library-stamp", pbpLibFormatDay(session.updatedAt) + " · " + pbpLibFormatTime(session.updatedAt)));
+      button.addEventListener("click", () => _pbpLibAskSelect(button, session, match?.recordId)); list.append(button);
     }
   }
   _pbpLibAskSyncLoadMore(rows.length - shown.length);
   if (focusedId) [...list.querySelectorAll("button")].find(row => row.dataset.session === focusedId)?.focus({ preventScroll: true });
   const empty = $id("ask-library-empty"); empty.hidden = !!rows.length;
   empty.textContent = t(_libAskSessions.length ? "askHistoryNoResults" : "askHistoryEmpty");
+  if (_libAskSessions.length && !rows.length) {
+    const clear = _pbpLibAskElement("button", "btn btn-sm ghost", t("askHistoryClearSearch"));
+    clear.type = "button"; clear.addEventListener("click", () => {
+      search.value = ""; _pbpLibAskRenderList(true); search.focus({ preventScroll: true });
+    });
+    empty.append(clear);
+  }
 }
 async function pbpLibAskRefresh() {
   if (!$id("view-ask") || $id("view-ask").hidden) return;
@@ -298,7 +423,7 @@ async function _pbpLibAskDownload(session) {
   const owner = _libAskOwner, revision = _libAskRevision;
   if (!await _pbpLibAskCurrent(owner, revision)) return;
   const url = URL.createObjectURL(new Blob([pbpLibAskExport(session)], { type: "text/markdown;charset=utf-8" }));
-  const anchor = document.createElement("a"); anchor.href = url; anchor.download = "questions-and-answers.md";
+  const anchor = document.createElement("a"); anchor.href = url; anchor.download = pbpLibAskFilename(session);
   anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 function _pbpLibAskDelete(session, anchor) {
@@ -433,7 +558,10 @@ document.addEventListener("pbp-lib-view", event => {
   if (event.detail?.view === "ask") { pbpLibAskRefresh(); _pbpLibAskRestore(); }
 });
 document.addEventListener("DOMContentLoaded", () => {
-  $id("ask-library-search")?.addEventListener("input", () => _pbpLibAskRenderList(true));
+  $id("ask-library-search")?.addEventListener("input", () => {
+    pbpLibQuietCount($id("ask-library-count"));
+    _pbpLibAskRenderList(true);
+  });
   $id("ask-library-retry")?.addEventListener("click", () => { pbpLibAskRefresh(); _pbpLibAskRestore(true); });
   $id("ask-library-list")?.addEventListener("keydown", event => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.defaultPrevented || event.isComposing) return;

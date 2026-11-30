@@ -120,6 +120,8 @@ export const RENDER_SWEEP_CONTEXTS = Object.freeze({
     context('dict-entry-paid-negative', [], { target: DICT_PAID_NEGATIVE_TARGET, locales: DICT_PAID_NEGATIVE_LOCALES, ...sticky }),
     context('vocab-batch-bar', ['vocab-detail'], { target: '#vocab-batch-toolbar.selecting' }),
     context('ask-history-list', [], { target: '#ask-library-list .ask-library-hit' }),
+    context('ask-history-search-hit', ['ask-history-list'], { target: '.ask-library-hit .ask-library-snippet' }),
+    context('ask-history-search-empty', ['ask-history-list'], { target: '#ask-library-empty button' }),
     context('ask-history-detail', ['ask-history-list'], { target: '#ask-library-detail:not([hidden])' }),
     context('ask-history-evidence', ['ask-history-detail'], { target: '.ask-library-round .ask-library-evidence[open]' }),
     context('ask-history-versions', ['ask-history-detail'], { target: '#ask-library-detail > .ask-library-evidence[open]' }),

@@ -10350,7 +10350,7 @@ async function runSweep(page, sw, extBase) {
     }
     if ([...contexts.library].some(name => name.startsWith("ask-history-"))) {
       await installAskHistoryFixture(page);
-      for (const state of ["list", "detail", "evidence", "versions", "delete"]) {
+      for (const state of ["list", "search-hit", "search-empty", "detail", "evidence", "versions", "delete"]) {
         if (wants("library", "ask-history-" + state)) await scan("library", "ask-history-" + state, () => openAskHistoryState(page, state));
       }
       await page.keyboard.press("Escape");

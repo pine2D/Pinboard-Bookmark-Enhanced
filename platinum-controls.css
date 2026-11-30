@@ -3077,7 +3077,7 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
 }
 
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
-  .ask-library-hit[aria-current] :is(.ask-library-stamp, .notes-row-meta) {
+  .ask-library-hit[aria-current] :is(.ask-library-stamp, .ask-library-snippet, .notes-row-meta) {
   color: var(--pt-sel-muted);
 }
 

@@ -857,6 +857,7 @@ try {
         list.innerHTML = `
           <button type="button" class="ask-library-hit" aria-current="true">
             <span class="ask-library-question">Platinum UI Design System Backport</span>
+            <span class="ask-library-snippet">The selected conversation contains the search term.</span>
             <span class="ask-library-stamp">2026-11-22 · 02:35</span>
           </button>
           <button type="button" class="ask-library-hit">
@@ -882,6 +883,7 @@ try {
       }
       const currentHit = document.querySelector(".ask-library-hit[aria-current]");
       const currentStamp = document.querySelector(".ask-library-hit[aria-current] .ask-library-stamp");
+      const currentSnippet = document.querySelector(".ask-library-hit[aria-current] .ask-library-snippet");
       const pre = document.querySelector(".ask-library-answer pre");
       const colorMenu = document.createElement("div");
       colorMenu.id = "pt-nc-menu";
@@ -903,6 +905,7 @@ try {
       return {
         currentHitBg: currentHit ? getComputedStyle(currentHit).backgroundColor : "",
         currentStampFg: currentStamp ? getComputedStyle(currentStamp).color : "",
+        currentSnippetFg: currentSnippet ? getComputedStyle(currentSnippet).color : "",
         preBg: pre ? getComputedStyle(pre).backgroundColor : "",
         ncAudit,
       };
@@ -919,6 +922,7 @@ try {
     record(
       libraryExtra.currentHitBg === wantSelBg &&
       libraryExtra.currentStampFg === wantSelMuted &&
+      libraryExtra.currentSnippetFg === wantSelMuted && rgbContrast(libraryExtra.currentSnippetFg, libraryExtra.currentHitBg) >= 4.5 &&
       libraryExtra.preBg === wantPreBg &&
       libraryExtra.ncAudit.chkOp === "1" && libraryExtra.ncAudit.chkBg === "rgba(0, 0, 0, 0)" &&
       rgbContrast(libraryExtra.ncAudit.chkFg, libraryExtra.ncAudit.menuBg) >= 4.5 &&

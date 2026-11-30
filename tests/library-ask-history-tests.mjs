@@ -196,6 +196,8 @@ try {
   check('late previous-account read cannot repopulate history', await page.locator('.ask-library-hit').count() === 0 && await page.evaluate(() => _libAskSessions.length === 0));
   await page.evaluate(() => pendingReads.new([]));
   await page.waitForFunction(() => !document.getElementById('ask-library-status').textContent);
+  check('an empty archive hides its count and has no clear-search action',
+    await page.locator('#ask-library-count').isHidden() && await page.locator('#ask-library-empty button').count() === 0);
   // Render cap: the list grows 100 sessions at a time like the notes and vocabulary lists, and picking a session never rebuilds it.
   await page.evaluate(() => {
     _libAskSessions = Array.from({ length: 250 }, (_, i) => ({ id: 's' + i, url: 'https://example.test/p' + (i % 40), title: 'Page ' + (i % 40), updatedAt: 1792800000000 - i, records: [{ id: 'r' + i, q: 'Question ' + i, a: 'Answer ' + i, ts: 1792800000000 - i }] }));
@@ -204,6 +206,10 @@ try {
   const askCounts = () => page.evaluate(() => ({ hits: document.querySelectorAll('#ask-library-list .ask-library-hit').length, stops: document.querySelectorAll('#ask-library-list .ask-library-hit[tabindex="0"]').length, more: !!document.getElementById('ask-load-more') }));
   let askC = await askCounts();
   check('long Ask history renders one batch with a load-more control', askC.hits === 100 && askC.stops === 1 && askC.more, askC);
+  check('count row covers all sessions and articles beyond the first render batch', await page.evaluate(() => {
+    const labels = [...document.querySelectorAll('#ask-library-count .lib-count-item')].map(el => el.textContent);
+    return labels[0] === t('askHistoryConversations', '250') && labels[1] === t('askHistoryArticles', '40');
+  }));
   await page.locator('#ask-library-list .ask-library-hit').nth(3).click();
   check('picking a session keeps the list nodes and moves the single tab stop', await page.evaluate(() => { const hits = [...document.querySelectorAll('#ask-library-list .ask-library-hit')]; return hits.length === 100 && hits[3].getAttribute('aria-current') === 'true' && hits.filter(b => b.getAttribute('aria-current') === 'true').length === 1 && hits.filter(b => b.tabIndex === 0).length === 1 && hits[3].tabIndex === 0 && _libAskSelected === hits[3].dataset.session; }));
   await page.evaluate(() => { window.askHitRef = document.querySelector('#ask-library-list .ask-library-hit'); });
