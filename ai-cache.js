@@ -182,6 +182,10 @@ function _pbpAiIsSummaryHoldKey(key) {
   return typeof key === "string" && key.startsWith(_PBP_AI_SUMMARY_HOLD_PREFIX);
 }
 
+function _pbpAiIsProtectedKey(key) {
+  return _pbpAiIsSummaryOwnerKey(key) || _pbpAiIsSummaryHoldKey(key);
+}
+
 function _pbpAiIsTrKey(key) {
   return typeof key === "string" && key.startsWith(_PBP_AI_TR_PREFIX);
 }
@@ -409,6 +413,58 @@ async function pbpAiCacheDelete(key) {
   } catch (e) {
     _pbpAiWarn("delete", key, e);
   }
+}
+
+// Both Storage actions count the UTF-8 key and JSON payload. Receipts and
+// offline queue holds share this store but belong to the bookmark save path.
+async function _pbpAiScanReclaimable(mode) {
+  try {
+    const db = await _pbpAiOpenDB();
+    const encoder = new TextEncoder();
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(_PBP_AI_STORE, mode);
+      let count = 0, bytes = 0;
+      tx.oncomplete = () => resolve({ count, bytes, failed: false });
+      tx.onabort = () => reject(tx.error || new Error("Cache scan aborted"));
+      const abort = () => {
+        try { tx.abort(); }
+        catch (_) { /* swallow-ok: queued requests also receive errors while the transaction is already aborting */ }
+      };
+      tx.onerror = abort;
+      const req = tx.objectStore(_PBP_AI_STORE).openCursor();
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) return;
+        try {
+          if (!_pbpAiIsProtectedKey(cursor.primaryKey)) {
+            let payload = "";
+            try { payload = JSON.stringify(cursor.value.result) || ""; }
+            catch (_) { /* swallow-ok: a legacy non-JSON payload still contributes its key bytes */ }
+            bytes += encoder.encode(String(cursor.primaryKey)).byteLength + encoder.encode(payload).byteLength;
+            count++;
+            if (mode === "readwrite") cursor.delete();
+          }
+          cursor.continue();
+        } catch (_) {
+          // swallow-ok: abort rolls back queued deletions; onabort reports the failure without exposing a key.
+          abort();
+        }
+      };
+    });
+  } catch (error) {
+    // IDB exceptions can quote the offending key in their message.
+    console.warn("[ai-cache] reclaimable scan failed:", typeof pbpSafeErrorName === "function" ? pbpSafeErrorName(error) : "Error");
+    return { count: 0, bytes: 0, failed: true };
+  }
+}
+
+function pbpAiCacheMeasureReclaimable() {
+  return _pbpAiScanReclaimable("readonly");
+}
+
+async function pbpAiCacheClearReclaimable() {
+  const { count, bytes, failed } = await _pbpAiScanReclaimable("readwrite");
+  return { count, freed: bytes, failed };
 }
 
 // Read-only pool-count snapshot for the diagnostics export (options.js).

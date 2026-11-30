@@ -202,15 +202,18 @@ function pbpAnkiFieldsMatch(names, format = "legacy") {
 async function pbpAnkiCall(action, params, key, timeoutMs, port) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs || 10000);
+  let resp;
   try {
-    const resp = await fetch(pbpAnkiEndpointFor(port), {
+    resp = await fetch(pbpAnkiEndpointFor(port), {
       method: "POST",
       body: JSON.stringify(pbpAnkiBuildRequest(action, params, key)),
       signal: ctrl.signal
     });
     return pbpAnkiParseResult(await resp.text());
   } catch (e) {
-    return { ok: false, result: null, error: (e && e.name === "AbortError") ? "timeout" : "unreachable", transport: true };
+    const timedOut = e?.name === "AbortError" || e?.name === "TimeoutError";
+    return { ok: false, result: null, error: timedOut ? "timeout" : "unreachable", transport: true,
+      ...(resp ? { status: resp.status } : {}) };
   } finally {
     clearTimeout(timer);
   }
@@ -222,6 +225,11 @@ async function pbpAnkiCall(action, params, key, timeoutMs, port) {
 // send-failure message instead of printing an English code.
 function pbpAnkiAnsweredError(res) {
   return (res && !res.transport && res.error) ? String(res.error) : null;
+}
+
+// A body read can fail after Anki has already answered the HTTP request.
+function pbpAnkiIsUnreachable(res) {
+  return res?.transport === true && res.error === "unreachable" && !res.status;
 }
 
 // Full send pipeline. opts: {deck, key, port, format, ownerCheck: async () => bool}.
@@ -238,8 +246,14 @@ async function pbpAnkiSendRows(rows, opts) {
   const modelName = format === "multilingual" ? PBP_ANKI_MULTILINGUAL_MODEL : PBP_ANKI_MODEL;
   // failedTerms names every counted failure so the UI can say WHICH words
   // need attention -- a bare count sent users re-sending the whole library.
-  /** @type {{ stage: string, added: number, skipped: number, failed: number, failedTerms: string[], error: string | null }} */
+  /** @type {{ stage: string, added: number, skipped: number, failed: number, failedTerms: string[], error: string | null, unreachable?: boolean }} */
   const out = { stage: "", added: 0, skipped: 0, failed: 0, failedTerms: [], error: null };
+  const callFailed = (stage, res) => {
+    out.stage = stage;
+    out.error = pbpAnkiAnsweredError(res);
+    if (pbpAnkiIsUnreachable(res)) out.unreachable = true;
+    return out;
+  };
   let notes;
   try { notes = rows.map((r) => pbpAnkiNoteFromRow(r, deck, format)); }
   catch (e) {
@@ -256,21 +270,19 @@ async function pbpAnkiSendRows(rows, opts) {
   // settings/owner (spec §3 ordering) -- this pipeline starts at createDeck.
   if (!(await ownerCheck())) { out.stage = "owner"; out.error = "account changed"; return out; }
   const deckRes = await pbpAnkiCall("createDeck", { deck }, key, 10000, port); // idempotent
-  if (!deckRes.ok) { out.stage = "deck"; out.error = pbpAnkiAnsweredError(deckRes); return out; }
+  if (!deckRes.ok) return callFailed("deck", deckRes);
 
   if (!(await ownerCheck())) { out.stage = "owner"; out.error = "account changed"; return out; }
   const models = await pbpAnkiCall("modelNames", {}, key, 10000, port);
-  if (!models.ok || !Array.isArray(models.result)) { out.stage = "model"; out.error = pbpAnkiAnsweredError(models); return out; }
+  if (!models.ok || !Array.isArray(models.result)) return callFailed("model", models);
   if (!(await ownerCheck())) { out.stage = "owner"; out.error = "account changed"; return out; }
   if (!models.result.includes(modelName)) {
     const created = await pbpAnkiCall("createModel", pbpAnkiModelDef(format), key, 10000, port);
-    if (!created.ok) { out.stage = "model"; out.error = pbpAnkiAnsweredError(created); return out; }
+    if (!created.ok) return callFailed("model", created);
   } else {
     const fields = await pbpAnkiCall("modelFieldNames", { modelName }, key, 10000, port);
     if (!fields.ok || !Array.isArray(fields.result)) {
-      out.stage = "modelFields";
-      out.error = pbpAnkiAnsweredError(fields);
-      return out;
+      return callFailed("modelFields", fields);
     }
     if (!pbpAnkiFieldsMatch(fields.result, format)) {
       // AnkiConnect silently drops values for unknown field names -- a
@@ -284,9 +296,7 @@ async function pbpAnkiSendRows(rows, opts) {
   if (!(await ownerCheck())) { out.stage = "owner"; out.error = "account changed"; return out; }
   const can = await pbpAnkiCall("canAddNotesWithErrorDetail", { notes }, key, 30000, port);
   if (!can.ok || !Array.isArray(can.result) || can.result.length !== notes.length) {
-    out.stage = "precheck";
-    out.error = pbpAnkiAnsweredError(can);
-    return out;
+    return callFailed("precheck", can);
   }
   /** @type {any[]} */
   const addable = [];
@@ -320,11 +330,9 @@ async function pbpAnkiSendRows(rows, opts) {
     // as failed, never claim partial success. A response array shorter than
     // the request (malformed/truncated) is symmetric with the length check
     // on canAddNotesWithErrorDetail above and must fail closed the same way.
-    out.stage = "add";
     out.failed += addable.length;
     out.failedTerms.push(...addableTerms);
-    out.error = pbpAnkiAnsweredError(added);
-    return out;
+    return callFailed("add", added);
   }
   for (let i = 0; i < added.result.length; i++) {
     if (added.result[i] == null) { out.failed++; out.failedTerms.push(addableTerms[i]); }

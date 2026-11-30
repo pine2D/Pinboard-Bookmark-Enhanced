@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="32"><title>ai-cache Tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="37"><title>ai-cache Tests</title>
 <style>body{font-family:monospace;padding:16px}.case{padding:5px;border-bottom:1px solid #ddd}.pass{color:#176}.fail{color:#b00}</style>
 </head><body><div id="results"></div>
 <script src="../ai-cache.js"></script>
@@ -407,6 +407,98 @@ async function cursorSteps(run) {
     const entry = await rawEntry("ask_append_rollback");
     assert(count.other === 200 && count.dict2 === 0, JSON.stringify(count));
     assert(entry && entry.ts === 200 && entry.result.join(",") === "kept", "append rollback changed record");
+  });
+
+  await test("Storage measures all cache families in UTF-8 and clears only their rows", async () => {
+    await clearEntries();
+    const cache = ["ai_cache_", "tr_", "trview_", "gloss_", "skim_", "ask_", "vpunct_",
+      "dict2_", "dictctx2_", "scroll_", "scroll_tl_", "future_"].map((prefix) =>
+      ({ key: prefix + "生詞", result: { text: "译文 café" }, ts: 17 }));
+    const protectedRows = [
+      { key: "summary_owner_\uffffaccount|page", result: { range: [5, 12] }, ts: 4e12 },
+      { key: "summary_hold_job", result: { queueId: "Q", receipt: "private" }, ts: 891 },
+    ];
+    const expectedBytes = cache.reduce((sum, row) => sum + new Blob([row.key, JSON.stringify(row.result)]).size, 0);
+    await seed(cache.concat(protectedRows));
+    const before = await allEntries();
+    const measured = await pbpAiCacheMeasureReclaimable();
+    assert(measured.failed === false && measured.count === cache.length && measured.bytes === expectedBytes, "wrong measure");
+    assert(JSON.stringify(await allEntries()) === JSON.stringify(before), "measurement changed a stored record");
+    const clear = await pbpAiCacheClearReclaimable();
+    assert(clear.failed === false && clear.freed === expectedBytes && clear.count === cache.length, "wrong committed totals");
+    const remaining = before.filter(row => protectedRows.some(protectedRow => protectedRow.key === row.key));
+    assert(JSON.stringify(await allEntries()) === JSON.stringify(remaining), "receipt or hold changed");
+    const again = await pbpAiCacheClearReclaimable();
+    assert(again.failed === false && again.count === 0 && again.freed === 0, "repeated clear charged protected rows");
+    const stats = await pbpAiCacheStats();
+    assert(stats.total === 2 && stats.pools["summary-owner"] === 1 && stats.pools["summary-hold"] === 1, "diagnostics lost protected pools");
+  });
+
+  await test("non-JSON legacy payloads still contribute their key bytes and can be cleared", async () => {
+    await clearEntries();
+    const circular = {};
+    circular.self = circular;
+    await seed([{ key: "ask_旧", result: circular }, { key: "tr_旧", result: 12n }]);
+    const expectedBytes = new Blob(["ask_旧", "tr_旧"]).size;
+    const measured = await pbpAiCacheMeasureReclaimable(), cleared = await pbpAiCacheClearReclaimable();
+    assert(measured.count === 2 && measured.bytes === expectedBytes && !measured.failed, "legacy measure");
+    assert(cleared.count === 2 && cleared.freed === expectedBytes && !cleared.failed, "legacy clear");
+  });
+
+  await test("open, transaction and cursor failures return failed zero totals without logging keys", async () => {
+    const realOpen = _pbpAiOpenDB, realWarn = console.warn, warnings = [];
+    const sensitive = "dict2_private-fixture-key";
+    const fail = () => { throw new DOMException(sensitive, "UnknownError"); };
+    console.warn = (...args) => warnings.push(args.join(" "));
+    try {
+      for (const open of [fail, async () => ({ transaction: fail }),
+        async () => ({ transaction: () => ({ objectStore: () => ({ openCursor: fail }) }) })]) {
+        _pbpAiOpenDB = open;
+        const measured = await pbpAiCacheMeasureReclaimable(), cleared = await pbpAiCacheClearReclaimable();
+        assert(measured.failed && measured.count === 0 && measured.bytes === 0, "failure reported as a measurement");
+        assert(cleared.failed && cleared.count === 0 && cleared.freed === 0, "failure reported as a clear");
+      }
+      assert(warnings.length === 6 && warnings.every(line => !line.includes(sensitive)), "missing or unredacted warnings");
+    } finally { _pbpAiOpenDB = realOpen; console.warn = realWarn; }
+  });
+
+  await test("aborting after a queued deletion rolls back the entire clear", async () => {
+    await clearEntries();
+    await seed(rows("ai_cache_", 3, 100).concat(rows("summary_owner_", 1, 200), rows("summary_hold_", 1, 300)));
+    const before = JSON.stringify(await allEntries());
+    const realDelete = IDBCursor.prototype.delete;
+    let attempts = 0;
+    IDBCursor.prototype.delete = function () {
+      if (++attempts === 2) throw new DOMException("private fixture", "InvalidStateError");
+      return realDelete.call(this);
+    };
+    try {
+      const cleared = await pbpAiCacheClearReclaimable();
+      assert(attempts === 2 && cleared.failed && cleared.freed === 0 && cleared.count === 0, "partial success reported");
+      assert(JSON.stringify(await allEntries()) === before, "partial deletion committed");
+    } finally { IDBCursor.prototype.delete = realDelete; }
+  });
+
+  await test("an asynchronous request error rolls back even if a database listener cancels its default action", async () => {
+    await clearEntries();
+    await seed(rows("ai_cache_", 3, 1).concat(rows("summary_hold_", 1, 4)));
+    const before = JSON.stringify(await allEntries()), opened = await db();
+    const realDelete = IDBCursor.prototype.delete;
+    const preventDefault = event => event.preventDefault();
+    opened.addEventListener("error", preventDefault);
+    let deletes = 0;
+    IDBCursor.prototype.delete = function () {
+      if (++deletes === 2) return this.source.add({ key: this.primaryKey }); // existing key: asynchronous ConstraintError
+      return realDelete.call(this);
+    };
+    try {
+      const cleared = await pbpAiCacheClearReclaimable();
+      assert(deletes >= 2 && cleared.failed && cleared.count === 0 && cleared.freed === 0, "failed request counted as a clear");
+      assert(JSON.stringify(await allEntries()) === before, "transaction committed partial changes");
+    } finally {
+      IDBCursor.prototype.delete = realDelete;
+      opened.removeEventListener("error", preventDefault);
+    }
   });
 
   await test("pbpAiCacheStats reports exact per-pool counts and a matching total", async () => {

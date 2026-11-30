@@ -304,6 +304,21 @@ declare function pbpBookmarkDescriptionChanged(next: unknown, stored: unknown): 
 declare function pbpLinkdingOverlongTag(names: unknown): string;
 declare function pbpLinkdingUrlRejected(url: unknown): boolean;
 declare function pbpEndpointOriginPattern(raw: unknown): string | null;
+declare function pbpIsLoopbackEndpoint(raw: unknown): boolean;
+type PbpLnaHint = "" | "denied" | "check";
+type PbpLnaFailure = {
+  url: unknown;
+  hostGranted: boolean;
+  isNetworkFailure: boolean;
+  isTimeout?: boolean;
+  hasHttpStatus?: boolean;
+};
+declare function pbpQueryLocalNetworkAccessState(): Promise<PermissionState | null>;
+declare function pbpClassifyLoopbackLnaHint(failure: PbpLnaFailure & { lnaState?: PermissionState | null }): PbpLnaHint;
+declare function pbpGetLoopbackLnaHint(failure: PbpLnaFailure): Promise<PbpLnaHint>;
+declare function pbpFormatLoopbackLnaHint(baseMessage: string, hintKind: PbpLnaHint): string;
+declare function pbpAiCacheMeasureReclaimable(): Promise<{ count: number; bytes: number; failed: boolean }>;
+declare function pbpAiCacheClearReclaimable(): Promise<{ count: number; freed: number; failed: boolean }>;
 declare function pbpBookmarkServiceId(settings?: Record<string, any> | null): string;
 declare function pbpBookmarkServiceLabel(settings?: Record<string, any> | null): string;
 declare function pbpBookmarkConnection(settings?: Record<string, any> | null): {

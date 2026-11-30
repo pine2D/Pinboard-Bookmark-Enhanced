@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="72"><title>anki-connect Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="76"><title>anki-connect Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -289,39 +289,41 @@ async function runTransportErrorChecks() {
   const realFetch = window.fetch;
   const send = () => pbpAnkiSendRows([{ term:"word" }], { deck:"D", key:"k", port:"9999", ownerCheck:async () => true });
   const cases = [
-    ["fetch rejects with TypeError (Anki closed)", async () => { throw new TypeError("Failed to fetch"); }],
+    ["fetch rejects with TypeError (Anki closed)", async () => { throw new TypeError("Failed to fetch"); }, true],
     ["fetch aborted (timeout)", async () => { const e = new Error("aborted"); e.name = "AbortError"; throw e; }],
+    ["fetch deadline", async () => { throw new DOMException("deadline", "TimeoutError"); }],
+    ["HTTP failure with interrupted body", async () => ({ ok:false, status:503, text:async () => { throw new TypeError("network"); } })],
     ["reply is not JSON", async () => ({ ok:true, text:async () => "<html>Bad gateway</html>" })],
     ["reply is JSON but not an object", async () => ({ ok:true, text:async () => "null" })]
   ];
   try {
-    for (const [label, impl] of cases) {
+    for (const [label, impl, unreachable = false] of cases) {
       window.fetch = impl;
       const out = await send();
-      check(label + ": no internal code reaches the UI", out.stage === "deck" && out.error === null, JSON.stringify(out));
+      check(label + ": transport classification", out.stage === "deck" && out.error === null && !!out.unreachable === unreachable, JSON.stringify(out));
     }
     window.fetch = async () => ({ ok:true, text:async () => '{"result":null,"error":"collection is not available"}' });
     const answered = await send();
-    check("AnkiConnect's own error text is passed through", answered.stage === "deck" && answered.error === "collection is not available", JSON.stringify(answered));
+    check("AnkiConnect's own error text is passed through", answered.stage === "deck" && answered.error === "collection is not available" && !answered.unreachable, JSON.stringify(answered));
 
     // Later stages: createDeck answers fine, the failing call is a transport error.
-    for (const stage of ["modelNames", "canAddNotesWithErrorDetail", "addNotes"]) {
+    for (const stage of ["modelNames", "createModel", "modelFieldNames", "canAddNotesWithErrorDetail", "addNotes"]) {
       window.fetch = async (_u, init) => {
         const act = JSON.parse(init.body).action;
+        if (act === stage) throw new TypeError("Failed to fetch");
         if (act === "createDeck") return { ok:true, text:async () => '{"result":1700000000001,"error":null}' };
         if (act === "modelNames") {
-          if (stage === "modelNames") throw new TypeError("Failed to fetch");
+          if (stage === "createModel") return { ok:true, text:async () => '{"result":[],"error":null}' };
           return { ok:true, text:async () => '{"result":["Pinboard Vocab"],"error":null}' };
         }
         if (act === "modelFieldNames") return { ok:true, text:async () => JSON.stringify({ result: PBP_ANKI_FIELDS, error:null }) };
         if (act === "canAddNotesWithErrorDetail") {
-          if (stage === "canAddNotesWithErrorDetail") throw new TypeError("Failed to fetch");
           return { ok:true, text:async () => '{"result":[{"canAdd":true}],"error":null}' };
         }
         throw new TypeError("Failed to fetch");
       };
       const out = await send();
-      check(stage + " transport failure carries no internal code", out.stage !== "done" && out.error === null && out.stage !== "deck", JSON.stringify(out));
+      check(stage + " transport failure carries the unreachable flag", out.stage !== "done" && out.error === null && out.stage !== "deck" && out.unreachable === true, JSON.stringify(out));
     }
   } finally {
     window.fetch = realFetch;

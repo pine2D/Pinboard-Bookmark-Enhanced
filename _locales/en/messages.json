@@ -100,6 +100,8 @@
   "readLater": {
     "message": "read later"
   },
+  "loopbackLnaDenied": {"message":"Chrome has blocked local network access for this extension. Allow local network access in the extension’s site settings."},
+  "loopbackLnaCheck": {"message":"If the local service is running, check that local network access is allowed in the extension’s site settings in Chrome 142 or later."},
   "networkError": {
     "message": "Network error"
   },
@@ -901,6 +903,7 @@
   "secStorage": {
     "message": "Storage Management"
   },
+  "storageCatAiCache": {"message":"AI and reader cache (includes translations)"},
   "storageIntro": {
     "message": "Reclaim local cache space. These caches rebuild automatically after clearing. Your settings, credentials, pending saves and in-progress data are never touched."
   },

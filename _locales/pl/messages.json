@@ -100,6 +100,8 @@
   "readLater": {
     "message": "przeczytaj później"
   },
+  "loopbackLnaDenied": {"message":"Chrome blokuje temu rozszerzeniu dostęp do sieci lokalnej. Zezwól na dostęp w ustawieniach witryny tego rozszerzenia."},
+  "loopbackLnaCheck": {"message":"Jeśli usługa lokalna jest uruchomiona i używasz Chrome w wersji 142 lub nowszej, sprawdź w ustawieniach witryny tego rozszerzenia, czy ma dostęp do sieci lokalnej."},
   "networkError": {
     "message": "Błąd sieci"
   },
@@ -893,6 +895,7 @@
   "secStorage": {
     "message": "Zarządzanie pamięcią"
   },
+  "storageCatAiCache": {"message":"Pamięć podręczna AI i czytnika (w tym tłumaczenia)"},
   "storageIntro": {
     "message": "Zwolnij miejsce w pamięci podręcznej. Te pamięci odbudowują się automatycznie po wyczyszczeniu. Twoje ustawienia, dane logowania, oczekujące zapisy i dane w toku nigdy nie są naruszane."
   },

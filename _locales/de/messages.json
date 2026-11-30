@@ -100,6 +100,8 @@
   "readLater": {
     "message": "Später lesen"
   },
+  "loopbackLnaDenied": {"message":"Chrome blockiert für diese Erweiterung den Zugriff auf das lokale Netzwerk. Den Zugriff in den Website-Einstellungen der Erweiterung erlauben."},
+  "loopbackLnaCheck": {"message":"Wenn der lokale Dienst läuft, ab Chrome 142 in den Website-Einstellungen der Erweiterung prüfen, ob der Zugriff auf das lokale Netzwerk erlaubt ist."},
   "networkError": {
     "message": "Netzwerkfehler"
   },
@@ -893,6 +895,7 @@
   "secStorage": {
     "message": "Speicherverwaltung"
   },
+  "storageCatAiCache": {"message":"Cache für KI und Leseansicht (mit Übersetzungen)"},
   "storageIntro": {
     "message": "Lokalen Cache freigeben. Diese Caches werden nach dem Löschen automatisch neu aufgebaut. Deine Einstellungen, Zugangsdaten, ausstehenden Speicherungen und laufenden Daten werden nie angetastet."
   },

@@ -1,0 +1,139 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="20"><title>Options connectivity tests</title></head>
+<body><div id="results"></div>
+<div hidden>
+  <select id="opt-ai-provider"><option>ollama</option><option>custom</option><option>openai</option></select>
+  <input id="opt-ollama-baseurl"><input id="opt-openai-baseurl"><input id="opt-custom-baseurl">
+  <input id="opt-openai-key" value="fixture"><input id="opt-custom-key" value="fixture"><input id="opt-custom-model" value="test">
+  <input id="opt-preview-ai-enabled" type="checkbox" checked><input id="opt-preview-ai-model">
+  <button id="test-ollama"></button><span id="test-ollama-status"></span>
+  <button id="test-openai"></button><span id="test-openai-status"></span>
+  <button id="test-custom"></button><span id="test-custom-status"></span>
+  <input id="opt-pinboard-token"><span id="token-format-warn"></span>
+</div>
+<script src="fixtures/chrome-mock.js"></script>
+<script src="../i18n.js"></script>
+<script src="../shared.js"></script>
+<script src="../ai.js"></script>
+<script src="../options-connectivity.js"></script>
+<script>
+const results = document.getElementById("results");
+function assert(value, message) { if (!value) throw new Error(message); }
+async function test(name, run) {
+  const row = document.createElement("div");
+  try { await run(); row.className = "case pass"; row.textContent = "PASS " + name; }
+  catch (error) { row.className = "case fail"; row.textContent = "FAIL " + name + ": " + error.message; }
+  results.appendChild(row);
+}
+
+(async () => {
+  const messages = await fetch("../_locales/en/messages.json").then(r => r.json());
+  const mock = pbpChromeMock.install({ messages, userGesture: true });
+  setupApiTests();
+  await test("only literal HTTP(S) loopback hosts qualify, including permission patterns", () => {
+    for (const host of ["127.0.0.1", "localhost", "[::1]"]) {
+      for (const scheme of ["http", "https"]) for (const tail of ["", ":8765/*", "/v1/chat"]) {
+        assert(pbpIsLoopbackEndpoint(scheme + "://" + host + tail), host + tail);
+      }
+    }
+    for (const input of [null, "", {}, "localhost", "file://localhost/", "ftp://127.0.0.1", "https://localhost.example.com",
+      "https://127.0.0.1.evil.com", "https://*.localhost", "http://localhost:65536", "https://@localhost/", "https://x@localhost/",
+      "https://127.1", "https://0x7f000001", "https://2130706433", "https://%6cocalhost", "https://[0:0:0:0:0:0:0:1]",
+      "https://localhost.", "http://localhost\\@evil.example/"]) {
+      assert(!pbpIsLoopbackEndpoint(input), "accepted " + input);
+    }
+  });
+
+  await test("LNA classification truth table", () => {
+    const states = [["granted", ""], ["denied", "denied"], ["prompt", "check"], [null, "check"]];
+    for (const url of ["http://[::1]/", "https://not-local.example/"]) {
+      for (const hostGranted of [true, false]) for (const isNetworkFailure of [true, false]) {
+        for (const isTimeout of [true, false]) for (const hasHttpStatus of [true, false]) {
+          for (const [lnaState, eligibleHint] of states) {
+            const input = { url, hostGranted, isNetworkFailure, isTimeout, hasHttpStatus, lnaState };
+            const eligible = url.startsWith("http://[") && hostGranted && isNetworkFailure && !isTimeout && !hasHttpStatus;
+            assert(pbpClassifyLoopbackLnaHint(input) === (eligible ? eligibleHint : ""), JSON.stringify(input));
+          }
+        }
+      }
+    }
+    for (const [hostGranted, isNetworkFailure] of [[1, true], [true, "true"]]) {
+      assert(pbpClassifyLoopbackLnaHint({ url:"http://localhost", hostGranted, isNetworkFailure, lnaState:"denied" }) === "", "truthy flag");
+    }
+  });
+
+  let queryResult = "denied", queries = 0;
+  const ownPermissions = Object.getOwnPropertyDescriptor(navigator, "permissions");
+  const realFetch = window.fetch;
+  try {
+    Object.defineProperty(navigator, "permissions", { configurable: true, value: { query: async (descriptor) => {
+      assert(JSON.stringify(descriptor) === '{"name":"local-network-access"}', "unexpected permission query");
+      queries++;
+      if (queryResult === null) throw new TypeError("unsupported");
+      return { state: queryResult };
+    } } });
+    await test("permission query returns known states and tolerates unsupported names", async () => {
+      for (const state of ["denied", "prompt", "granted", "unknown", null]) {
+        queryResult = state;
+        assert(await pbpQueryLocalNetworkAccessState() === (state === "unknown" ? null : state), String(state));
+      }
+      assert(queries === 5, "query did not reach the Permissions API");
+    });
+    const local = "http://localhost:11434/v1", remote = "https://remote.example/v1";
+    const denied = "loopbackLnaDenied", check = "loopbackLnaCheck";
+    const typeError = new TypeError("Failed to fetch");
+    const sensitiveError = new TypeError("Failed to fetch http://localhost:11434/?key=private-fixture");
+    for (const [provider, url, fault, state, hint, probe, override = false, grant = true] of [
+      ["ollama", local, sensitiveError, "denied", denied, true],
+      ["custom", "http://[::1]:8777/v1", typeError, "prompt", check, true],
+      ["openai", "https://127.0.0.1/v1", Object.assign(new Error("offline"), { code: "network" }), null, check, true],
+      ["ollama", local, new Error("Network request failed"), "denied", denied, true],
+      ["openai", local, sensitiveError, "granted", "", true],
+      ["openai", remote, typeError, "denied", "", false],
+      ["custom", "https://127.1/v1", typeError, "denied", "", false],
+      ["ollama", local, new DOMException("deadline", "TimeoutError"), "denied", "", false],
+      ["ollama", local, new DOMException("aborted", "AbortError"), "denied", "", false],
+      ["openai", local, 503, "denied", "", false],
+      ["custom", local, 404, "denied", "", false],
+      ["custom", local, Object.assign(new TypeError("Failed to fetch"), { code: "model_not_found" }), "denied", "", false],
+      ["ollama", local, new Error("Invalid response"), "denied", "", false],
+      ["ollama", local, typeError, "denied", "", false, false, false],
+      ["openai", local, sensitiveError, "denied", denied, true, true],
+      ["openai", local, new DOMException("deadline", "TimeoutError"), "denied", "", false, true],
+      ["openai", local, 429, "denied", "", false, true],
+    ]) {
+      const leg = override ? "reader override" : "main model";
+      await test([provider, url, leg, fault.name || fault, state || "unsupported", grant ? "host granted" : "host denied"].join(" / "), async () => {
+        queryResult = state;
+        queries = 0;
+        let calls = 0;
+        $id("opt-ai-provider").value = provider;
+        $id("opt-" + provider + "-baseurl").value = url;
+        $id("opt-preview-ai-model").value = override ? "reader-fixture" : "";
+        await chrome.permissions.remove({ origins: [pbpEndpointOriginPattern(url)] });
+        mock.setPermissionRequestAnswer(grant);
+        window.fetch = async () => {
+          calls++;
+          if (override && calls === 1) return Response.json({ choices: [{ message: { content: "OK" } }] });
+          if (typeof fault === "number") return Response.json({ error: { message: "fixture HTTP failure" } }, { status: fault });
+          throw fault;
+        };
+        const button = $id("test-" + provider), status = $id(button.id + "-status");
+        button.click();
+        for (let i = 0; i < 100 && button.disabled; i++) await new Promise(resolve => setTimeout(resolve, 10));
+        assert(!button.disabled && status.classList.contains(override ? "warn" : "bad"), "wrong status: " + status.textContent);
+        assert(calls === (grant ? override ? 2 : 1 : 0), "unexpected fetch count " + calls);
+        assert(queries === Number(probe), "unexpected LNA query count " + queries);
+        for (const kind of [denied, check]) assert(status.textContent.includes(t(kind)) === (kind === hint), status.textContent);
+        if (probe) assert(!/11434|8777|private-fixture|Failed to fetch/.test(status.textContent), "raw transport text in status");
+        if (override) assert(status.textContent.includes("reader-fixture"), "reader model lost");
+      });
+    }
+  } finally {
+    window.fetch = realFetch;
+    if (ownPermissions) Object.defineProperty(navigator, "permissions", ownPermissions);
+    else delete navigator.permissions;
+  }
+  document.title = results.querySelector(".fail") ? "FAIL options connectivity" : "PASS options connectivity";
+})().catch(error => test("fixture setup", () => { throw error; }));
+</script></body></html>

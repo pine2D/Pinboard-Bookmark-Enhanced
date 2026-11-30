@@ -100,6 +100,8 @@
   "readLater": {
     "message": "稍后阅读"
   },
+  "loopbackLnaDenied": {"message":"Chrome 已阻止此扩展访问本地网络。请在此扩展的网站设置中允许访问本地网络。"},
+  "loopbackLnaCheck": {"message":"如果本机服务已启动，请在 Chrome 142 或更高版本中打开此扩展的网站设置，确认已允许访问本地网络。"},
   "networkError": {
     "message": "网络错误"
   },
@@ -893,6 +895,7 @@
   "secStorage": {
     "message": "存储管理"
   },
+  "storageCatAiCache": {"message":"AI 与阅读器缓存（含译文）"},
   "storageIntro": {
     "message": "清理本地缓存以腾出空间，这些缓存之后会按需自动重建。你的设置、凭据、待保存的书签和进行中的数据不受影响。"
   },

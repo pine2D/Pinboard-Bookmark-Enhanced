@@ -302,7 +302,12 @@ async function pbpVocabSendToAnki({ flash = () => {}, flush, port: clickedPort }
     // requestPermission FIRST (spec §3): the long human-approval wait happens
     // BEFORE owner derivation, so the owner snapshot below stays fresh.
     const perm = await pbpAnkiCall("requestPermission", {}, "", 120000, port);
-    if (!perm.ok || !perm.result) { flash(false, t("dictAnkiConnectPermissionFailed")); return; }
+    if (!perm.ok || !perm.result) {
+      const hint = await pbpGetLoopbackLnaHint({ url: pattern, hostGranted: granted,
+        isNetworkFailure: pbpAnkiIsUnreachable(perm) });
+      flash(false, pbpFormatLoopbackLnaHint(t("dictAnkiConnectPermissionFailed"), hint));
+      return;
+    }
     if (perm.result.permission !== "granted") { flash(false, t("dictAnkiConnectPermissionDenied")); return; }
     const apiVersion = Number(perm.result.version);
     if (!Number.isFinite(apiVersion) || apiVersion < 6) {
@@ -337,6 +342,8 @@ async function pbpVocabSendToAnki({ flash = () => {}, flush, port: clickedPort }
       format,
       ownerCheck: async () => (await pbpVocabCurrentOwner()) === owner
     });
+    const hint = !res.error && res.unreachable
+      ? await pbpGetLoopbackLnaHint({ url: pattern, hostGranted: granted, isNetworkFailure: true }) : "";
     if ((await pbpVocabCurrentOwner()) !== owner) { flash(false, t("vocabAccountChanged")); return; }
     if (res.stage === "done") {
       let msg = t("dictAnkiResult", String(res.added), String(res.skipped), String(res.failed));
@@ -351,14 +358,14 @@ async function pbpVocabSendToAnki({ flash = () => {}, flush, port: clickedPort }
         ? t("dictAnkiModelMismatchNamed", pbpAnkiModelDef(format).modelName)
         : t("dictAnkiModelMismatch"));
     } else if (res.stage === "modelFields") {
-      flash(false, t("dictAnkiFieldCheckFailed"));
+      flash(false, pbpFormatLoopbackLnaHint(t("dictAnkiFieldCheckFailed"), hint));
     } else if (res.stage === "owner") {
       flash(false, t("vocabAccountChanged"));
     } else {
       // Pipeline stages (deck/model/precheck/add) carry AnkiConnect's own
       // answer; transport failures (Anki closed, timeout, unreadable reply)
       // arrive as null, so they get the localized send failure.
-      flash(false, res.error || t("dictAnkiFailed"));
+      flash(false, pbpFormatLoopbackLnaHint(res.error || t("dictAnkiFailed"), hint));
     }
   } catch (e) {
     console.warn("[vocab] Anki send failed:", e?.name, e?.message);

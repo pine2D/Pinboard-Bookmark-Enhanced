@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="50"><title>Options Listbox Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="52"><title>Options Listbox Tests</title>
 <style>
 .case.pass{color:#0a0}.case.fail{color:#c00;font-weight:bold}
 #fixture{position:absolute;left:-10000px;top:0;width:1200px;height:900px;border:0}
@@ -17,7 +17,7 @@
 // _locales/en) injected ahead of options-theme-early.js. That is what makes
 // the two integration cases real: the provider .pf reveal and the translate
 // "custom" input are options.js's own change listeners, not test doubles.
-const TOTAL = 47;
+const TOTAL = Number(document.querySelector('meta[name="pbp-expected-count"]').content);
 const results = document.getElementById("results");
 function report(name, error) {
   const row = document.createElement("div");
@@ -1165,7 +1165,7 @@ function pbpTestChromeStub(enMessages, storageDelayMs, localSeed) {
     const group = host.querySelector(".pref-group");
     assert(group, "renderStoragePanel never emitted a .pref-group");
     const rows = [...group.querySelectorAll(":scope > .pref-row")];
-    assert(rows.length === 6, "expected 6 storage category rows (jina/urls/tags/ocr/tts/misc), got " + rows.length);
+    assert(rows.length === 7, "expected 7 storage category rows (jina/urls/tags/ocr/tts/ai/misc), got " + rows.length);
     const picks = [...group.querySelectorAll(":scope > .pref-row > label.pick.pick-box")];
     assert(picks.length === rows.length,
       "every storage category .pref-row must have a label.pick.pick-box child, got " + picks.length + " of " + rows.length);
@@ -1564,6 +1564,94 @@ function pbpTestChromeStub(enMessages, storageDelayMs, localSeed) {
       win.pbpTtsCacheMeasure = origTtsMeasure;
       win.history.replaceState = originalReplaceState;
     }
+  });
+
+  test("AI storage measurement, retry and clear use the separate IndexedDB category", async () => {
+    const host = doc.getElementById("storage-cats"), retry = doc.getElementById("storage-retry-btn");
+    const clear = doc.getElementById("storage-clear-btn"), status = doc.getElementById("storage-status");
+    const ai = () => host.querySelector('input[data-cat="ai"]');
+    const originals = [win.pbpAiCacheMeasureReclaimable, win.pbpAiCacheClearReclaimable, win.pbpReclaimLocalStorage];
+    let measurement = { count: 0, bytes: 0, failed: true }, clearFailed = false, clears = 0;
+    const localCalls = [];
+    const wait = async (predicate) => {
+      for (let i = 0; i < 80 && !predicate(); i++) await sleep(10);
+      assert(predicate(), "storage action did not settle");
+    };
+    try {
+      win.pbpAiCacheMeasureReclaimable = async () => measurement;
+      win.pbpAiCacheClearReclaimable = async () => {
+        clears++;
+        if (clearFailed) return { count: 0, freed: 0, failed: true };
+        measurement = { count: 0, bytes: 0, failed: false };
+        return { count: 2, freed: 107, failed: false };
+      };
+      win.pbpReclaimLocalStorage = async (cats) => { localCalls.push(cats); return { freed: 12, failed: false }; };
+      doc.getElementById("tab-storage").click();
+      await wait(() => ai()?.dataset.failed === "1");
+      assert(!ai().disabled && !ai().checked && !retry.hidden &&
+        ai().closest("label").textContent.includes(win.t("storageMeasureFailed")), "failed measurement disguised as empty");
+      measurement = { count: 2, bytes: 107, failed: false };
+      retry.click();
+      await wait(() => ai()?.dataset.bytes === "107");
+      assert(retry.hidden && !ai().checked && !ai().disabled && ai().closest("label").textContent.includes("(2)"), "paid cache default or count");
+
+      for (const box of host.querySelectorAll("input:checked")) box.click();
+      ai().click();
+      clearFailed = true;
+      clear.click();
+      await wait(() => !clear.dataset.busy && status.classList.contains("err"));
+      assert(clears === 1 && !localCalls.length && !ai().checked && !ai().disabled, "failed AI-only clear or routing");
+
+      for (const box of host.querySelectorAll("input:checked")) box.click();
+      host.querySelector('input[data-cat="jina"]').click();
+      ai().click();
+      clearFailed = false;
+      clear.click();
+      await wait(() => !clear.dataset.busy && status.classList.contains("ok"));
+      assert(clears === 2 && JSON.stringify(localCalls) === '[["jina"]]', "AI clear forwarded to local storage");
+      assert(ai().disabled && !ai().checked && ai().dataset.bytes === "0", "clear did not refresh the empty row");
+      assert(status.textContent === win.t("storageCleared", win.pbpFormatBytes(119)), "mixed clear did not total freed bytes");
+    } finally {
+      [win.pbpAiCacheMeasureReclaimable, win.pbpAiCacheClearReclaimable, win.pbpReclaimLocalStorage] = originals;
+    }
+  });
+
+  test("connecting linkding and Karakeep only shows LNA guidance for an authorised, unreachable loopback", async () => {
+    const perms = win.chrome.permissions, runtime = win.chrome.runtime;
+    const originals = [perms.request, runtime.sendMessage, win.pbpQueryLocalNetworkAccessState];
+    const local = "http://127.0.0.1:8989/", remote = "https://bookmark.example/";
+    try {
+      for (const service of ["linkding", "karakeep"]) {
+        const url = doc.getElementById("opt-" + service + "-url"), token = doc.getElementById("opt-" + service + "-token");
+        const button = doc.getElementById("connect-" + service), status = doc.getElementById(button.id + "-status");
+        for (const [base, grant, error, http, state, expected] of [
+          [local, true, "network", undefined, "denied", "loopbackLnaDenied"],
+          [local, true, "network", 0, "prompt", "loopbackLnaCheck"],
+          [local, true, "network", undefined, "granted", ""],
+          [local, true, "network", 503, "denied", ""], [local, true, "timeout", 0, "denied", ""],
+          [remote, true, "network", 0, "denied", ""], [local, false, "network", 0, "denied", ""],
+        ]) {
+          let queries = 0, sends = 0;
+          url.value = base;
+          token.value = "fixture-value";
+          perms.request = async () => grant;
+          runtime.sendMessage = async (m) => {
+            if (m.type === "bookmark_connect") { sends++; return { ok: false, error, status: http }; }
+            return originals[1].call(runtime, m);
+          };
+          win.pbpQueryLocalNetworkAccessState = async () => { queries++; return state; };
+          button.click();
+          for (let i = 0; i < 80 && button.disabled; i++) await sleep(10);
+          const msg = status.textContent;
+          assert(!button.disabled && status.classList.contains("bad") && sends === Number(grant), service + " connect skipped");
+          assert(queries === Number(grant && error === "network" && !http && base === local), service + " query count");
+          for (const key of ["loopbackLnaCheck", "loopbackLnaDenied"]) {
+            assert(msg.includes(win.t(key)) === (key === expected), service + " wrong guidance: " + msg);
+          }
+          assert(!msg.includes("8989") && !msg.includes(token.value), "connection details in hint");
+        }
+      }
+    } finally { [perms.request, runtime.sendMessage, win.pbpQueryLocalNetworkAccessState] = originals; }
   });
 
   // B28 + B29: the "Save as theme" name popover. The label must name the

@@ -1951,6 +1951,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     { id: "tags", labelKey: "storageCatTags", defaultOn: false },
     { id: "ocr", labelKey: "storageCatOcr", defaultOn: false },
     { id: "tts", labelKey: "storageCatTts", defaultOn: false },
+    { id: "ai", labelKey: "storageCatAiCache", defaultOn: false },
     { id: "misc", labelKey: "storageCatMisc", defaultOn: true },
   ];
   function showStorageStatus(msg, kind) {
@@ -1968,24 +1969,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (!host) return;
     let measured = null;
     try {
-      const [localStats, ocrStats, ttsStats] = await Promise.all([
+      const [localStats, ocrStats, ttsStats, aiStats] = await Promise.all([
         pbpMeasureLocalStorage({ surface: "options" }),
         typeof pbpOcrDocsMeasure === "function" ? pbpOcrDocsMeasure() : Promise.resolve({ count: 0, bytes: 0, failed: false }),
         typeof pbpTtsCacheMeasure === "function" ? pbpTtsCacheMeasure() : Promise.resolve({ count: 0, bytes: 0, failed: false }),
+        pbpAiCacheMeasureReclaimable(),
       ]);
-      measured = localStats ? {
-        ...localStats,
-        ocr: {
-          keys: Array.from({ length: Math.max(0, Number(ocrStats?.count) || 0) }, (_, i) => String(i)),
-          bytes: Math.max(0, Number(ocrStats?.bytes) || 0),
-          failed: ocrStats?.failed === true,
-        },
-        tts: {
-          keys: Array.from({ length: Math.max(0, Number(ttsStats?.count) || 0) }, (_, i) => String(i)),
-          bytes: Math.max(0, Number(ttsStats?.bytes) || 0),
-          failed: ttsStats?.failed === true,
-        },
-      } : null;
+      measured = localStats ? { ...localStats, ocr: ocrStats, tts: ttsStats, ai: aiStats } : null;
     } catch (e) {
       const errName = typeof pbpSafeErrorName === "function" ? pbpSafeErrorName(e) : "Error";
       console.warn("[options] storage panel measurement failed:", errName);
@@ -2011,6 +2001,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     let anyFailed = false;
     STORAGE_CATS.forEach((c) => {
       const m = measured[c.id] || { keys: [], bytes: 0, failed: false };
+      const count = Math.max(0, Number(m.count ?? m.keys?.length) || 0);
       if (m.failed) anyFailed = true;
       const row = document.createElement("div");
       row.className = "pref-row";
@@ -2024,15 +2015,15 @@ document.addEventListener("DOMContentLoaded", async () => {
       // still matches the :checked collection query used by "clear selected".
       // Failed categories stay unchecked by default, remain selectable so the
       // user can still attempt a clear, and surface storageMeasureFailed + Retry.
-      cb.checked = c.defaultOn && !m.failed && m.keys.length > 0;
-      cb.disabled = !m.failed && m.keys.length === 0;
+      cb.checked = c.defaultOn && !m.failed && count > 0;
+      cb.disabled = !m.failed && count === 0;
       cb.dataset.bytes = String(m.bytes);
       if (m.failed) cb.dataset.failed = "1";
       const span = document.createElement("span");
       span.className = "pick-text";
       span.textContent = m.failed
-        ? `${t(c.labelKey)} — ${t("storageMeasureFailed")}`
-        : `${t(c.labelKey)} — ${pbpFormatBytes(m.bytes)} (${m.keys.length})`;
+        ? `${t(c.labelKey)} · ${t("storageMeasureFailed")}`
+        : `${t(c.labelKey)} · ${pbpFormatBytes(m.bytes)} (${count})`;
       const mark = document.createElement("span");
       mark.className = "pick-mark";
       mark.setAttribute("aria-hidden", "true");
@@ -2087,7 +2078,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         // without rolling back, so the rows have to come from the fresh re-read
         // below, not from an optimistic update. `failed` is what keeps that
         // case from reading as a successful "Freed 0 B.".
-        const localCats = cats.filter((c) => c !== "ocr" && c !== "tts");
+        const localCats = cats.filter((c) => c !== "ocr" && c !== "tts" && c !== "ai");
         const wantOcr = cats.includes("ocr");
         const wantTts = cats.includes("tts");
         if (localCats.length) {
@@ -2102,6 +2093,11 @@ document.addEventListener("DOMContentLoaded", async () => {
           const ttsRes = await pbpTtsCacheClear();
           freed += Math.max(0, Number(ttsRes?.freed) || 0);
           if (ttsRes?.failed) failed = true;
+        }
+        if (cats.includes("ai")) {
+          const aiRes = await pbpAiCacheClearReclaimable();
+          freed += aiRes.freed;
+          if (aiRes.failed) failed = true;
         }
       } catch (e) {
         console.warn("[storage] clear failed:", e?.name, e?.message);
@@ -3401,7 +3397,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (lastConnectStatus) setConnectStatus(lastConnectStatus.state, lastConnectStatus.makeText);
     });
     $id("connect-" + service).addEventListener("click", async () => {
-      const baseUrl = pbpBookmarkEndpoint($id("opt-" + service + "-url").value);
+      const rawUrl = $id("opt-" + service + "-url").value;
+      const baseUrl = pbpBookmarkEndpoint(rawUrl);
       const token = $id("opt-" + service + "-token").value.trim();
       const button = $id("connect-" + service);
       const urlField = $id("opt-" + service + "-url"), tokenField = $id("opt-" + service + "-token");
@@ -3433,6 +3430,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         const granted = await chrome.permissions.request({origins:[pbpEndpointOriginPattern(baseUrl)]});
         if (!granted) { setConnectStatus("bad", () => t("bookmarkPermissionDenied")); pbpConnectFailed.add(service); void renderConnectionOverview(); return; }
         const result = await chrome.runtime.sendMessage({type:"bookmark_connect",service,baseUrl,token,gateway});
+        const hint = result?.ok === false && result.error === "network"
+          ? await pbpGetLoopbackLnaHint({ url: rawUrl, hostGranted: granted, isNetworkFailure: true, hasHttpStatus: !!result.status }) : "";
         const gatewayNow = pbpOptGatewayRead(service);
         if (pbpBookmarkEndpoint($id("opt-" + service + "-url").value) !== baseUrl || $id("opt-" + service + "-token").value.trim() !== token ||
           !gatewayNow.ok || JSON.stringify(gatewayNow.gateway) !== gatewayJson) { setConnectStatus("clear"); return; }
@@ -3442,8 +3441,11 @@ document.addEventListener("DOMContentLoaded", async () => {
           // The shared auth copy says "check the token in Settings", which points
           // at the page the user is already on; here the token field is just above.
           const authRejected = failureKey === "bookmarkErrAuth";
-          setConnectStatus("bad", () => authRejected ? t("bookmarkConnectErrAuth") : failureKey ? t(failureKey, ...pbpBookmarkFailureArgs(failure))
-            : t(result?.error === "invalid_request" ? "bookmarkInvalidConfig" : "bookmarkConnectFailed"));
+          setConnectStatus("bad", () => {
+            const message = authRejected ? t("bookmarkConnectErrAuth") : failureKey ? t(failureKey, ...pbpBookmarkFailureArgs(failure))
+              : t(result?.error === "invalid_request" ? "bookmarkInvalidConfig" : "bookmarkConnectFailed");
+            return pbpFormatLoopbackLnaHint(message, hint);
+          });
           if (authRejected) pbpOptMarkFieldInvalid?.(tokenField, statusId);
           // The server answered with a web page (wrong port or path): the
           // address is what to fix. gateway_redirect points at the gateway

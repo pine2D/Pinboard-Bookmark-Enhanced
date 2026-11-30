@@ -434,13 +434,21 @@ function deobfuscateKey(val) {
 // Plain HTTP is accepted only for the three literal loopback host spellings;
 // URL() normalizes alternate IPv4/IPv6 forms, so inspect the raw authority too.
 function pbpEndpointOriginPattern(raw) {
+  return _pbpEndpointOriginPattern(raw, false);
+}
+
+function pbpIsLoopbackEndpoint(raw) {
+  return typeof raw === "string" && !!_pbpEndpointOriginPattern(raw, true);
+}
+
+function _pbpEndpointOriginPattern(raw, loopbackOnly) {
   try {
     const text = String(raw == null ? "" : raw).trim();
     const u = new URL(text);
     const authority = text.match(/^https?:\/\/([^/?#]*)(?:[/?#]|$)/i);
     if ((u.protocol !== "https:" && u.protocol !== "http:") || !authority || authority[1].includes("@") ||
         /(?:\*|%2a)/i.test(authority[1]) || /(?:\*|%2a)/i.test(u.hostname) || u.username || u.password) return null;
-    if (u.protocol === "http:") {
+    if (loopbackOnly || u.protocol === "http:") {
       if (!/^(?:(?:localhost|127\.0\.0\.1)(?::\d+)?|\[::1\](?::\d+)?)$/.test(authority[1])) return null;
     }
     return u.origin + "/*";
@@ -448,6 +456,36 @@ function pbpEndpointOriginPattern(raw) {
     // swallow-ok: URL parser rejects malformed endpoint input
     return null;
   }
+}
+
+async function pbpQueryLocalNetworkAccessState() {
+  try {
+    const permission = await globalThis.navigator?.permissions?.query({ name: "local-network-access" });
+    const state = permission?.state;
+    return state === "granted" || state === "denied" || state === "prompt" ? state : null;
+  } catch (_) {
+    // swallow-ok: browsers that lack this permission name reject a read-only query.
+    return null;
+  }
+}
+
+function pbpClassifyLoopbackLnaHint({ url, hostGranted, isNetworkFailure, isTimeout, hasHttpStatus, lnaState }) {
+  if (hostGranted !== true || isNetworkFailure !== true || isTimeout || hasHttpStatus ||
+      !pbpIsLoopbackEndpoint(url) || lnaState === "granted") return "";
+  return lnaState === "denied" ? "denied" : "check";
+}
+
+// Only query Chrome after a failed loopback transport with its host grant.
+async function pbpGetLoopbackLnaHint(failure) {
+  if (!pbpClassifyLoopbackLnaHint(failure)) return "";
+  return pbpClassifyLoopbackLnaHint({ ...failure, lnaState: await pbpQueryLocalNetworkAccessState() });
+}
+
+function pbpFormatLoopbackLnaHint(baseMessage, hintKind) {
+  if (hintKind !== "denied" && hintKind !== "check") return baseMessage;
+  const hint = hintKind === "denied" ? t("loopbackLnaDenied") : t("loopbackLnaCheck");
+  const separator = /[。！？]$/.test(baseMessage) ? "" : /[.!?…]$/.test(baseMessage) ? " " : " · ";
+  return baseMessage + separator + hint;
 }
 
 // A provider workspace ID becomes the first DNS label of the request host

@@ -100,6 +100,8 @@
   "readLater": {
     "message": "稍後閱讀"
   },
+  "loopbackLnaDenied": {"message":"Chrome 已封鎖這個擴充功能存取本機網絡。請在擴充功能的網站設定中允許存取本機網絡。"},
+  "loopbackLnaCheck": {"message":"如本機服務已啟動，請在 Chrome 142 或以上版本開啟這個擴充功能的網站設定，確認已允許存取本機網絡。"},
   "networkError": {
     "message": "網絡錯誤"
   },
@@ -893,6 +895,7 @@
   "secStorage": {
     "message": "儲存管理"
   },
+  "storageCatAiCache": {"message":"AI 及閱讀器快取（包括譯文）"},
   "storageIntro": {
     "message": "清理本機快取以騰出空間，這些快取之後會按需自動重建。你的設定、憑證、待儲存的書籤和進行中的資料不受影響。"
   },

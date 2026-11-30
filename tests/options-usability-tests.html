@@ -194,6 +194,9 @@ const PBP_EUDIC_ENDPOINT = "https://api.frdic.com";
 async function pbpAiCacheStats() {
   return { pools: { dict2:3, dictctx:0, "summary-owner":1, tr:2, vpunct:0, other:4 }, total:10 };
 }
+async function pbpAiCacheMeasureReclaimable() {
+  return { count: 9, bytes: 100, failed: false };
+}
 </script>
 <script src="../shared.js"></script>
 <script src="../vocab-store.js"></script>
@@ -1577,17 +1580,14 @@ function assert(value, message) { if (!value) throw new Error(message || "assert
     }
   });
 
-  // Stage-3b Task 2 (2026-09-24-ui-system-stage3b): general + storage move
-  // onto the row model. Since the 2026-10-15 IA the Data tab (panel id
-  // "storage") holds Data Sync (2: Chrome Sync and synced credentials; the two
-  // Google Drive data-scope switches were retired in 2026-10, spec §6.1) +
-  // Backup & Restore (3: highlights/vocabulary/secrets); Notifications (5)
-  // went to Quick Actions and the Account tab has no switch at all.
   await test("stage3b: every switch in the Data panel sits in a .pref-row", async () => {
     const panel = await panelDoc("storage");
     assert(!!panel, "panel-storage is missing");
     const switches = [...panel.querySelectorAll("label.switch")];
-    assert(switches.length === 5, "expected 5 switches in panel-storage, got " + switches.length);
+    const expected = ["opt-sync-enabled", "opt-sync-api-keys", ...["highlights", "vocabulary", "ask", "dict", "secrets"]
+      .map(suffix => "opt-backup-include-" + suffix)];
+    const ids = switches.map(label => label.querySelector("input")?.id);
+    assert(ids.length === expected.length && expected.every(id => ids.includes(id)), "Data switches: " + ids);
     assert(switches.every((l) => l.parentElement.classList.contains("pref-row") && l.closest(".pref-group")),
       "every switch in panel-storage must sit directly in a .pref-row inside a .pref-group");
   });
@@ -1606,7 +1606,9 @@ function assert(value, message) { if (!value) throw new Error(message || "assert
     assert(!!fieldset && fieldset.querySelector("legend"), "backup-section-picker lost its fieldset/legend");
     const checkboxes = [...fieldset.querySelectorAll('input[type="checkbox"]')];
     const picks = [...fieldset.querySelectorAll("label.pick.pick-box")];
-    assert(checkboxes.length === 5, "expected 5 checkboxes in the backup section picker, got " + checkboxes.length);
+    const expected = Object.values(PBP_BACKUP_SECTION_IDS).map(suffix => "backup-section-" + suffix);
+    assert(checkboxes.length === expected.length && expected.every(id => checkboxes.some(box => box.id === id)),
+      "backup section picker does not match the import sections");
     assert(picks.length === checkboxes.length,
       "expected one label.pick.pick-box per checkbox, got " + picks.length + " for " + checkboxes.length + " checkboxes");
     picks.forEach((l) => {

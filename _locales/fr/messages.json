@@ -100,6 +100,8 @@
   "readLater": {
     "message": "à lire"
   },
+  "loopbackLnaDenied": {"message":"Chrome bloque l’accès de cette extension au réseau local. Autorisez cet accès dans les paramètres de site de l’extension."},
+  "loopbackLnaCheck": {"message":"Si le service local est en cours d’exécution, vérifiez dans Chrome 142 ou ultérieur que l’accès au réseau local est autorisé dans les paramètres de site de l’extension."},
   "networkError": {
     "message": "Erreur réseau"
   },
@@ -893,6 +895,7 @@
   "secStorage": {
     "message": "Gestion du stockage"
   },
+  "storageCatAiCache": {"message":"Cache de l’IA et du lecteur (traductions comprises)"},
   "storageIntro": {
     "message": "Libérez de l'espace de cache local. Ces caches se reconstruisent automatiquement après nettoyage. Vos paramètres, identifiants, enregistrements en attente et données en cours ne sont jamais touchés."
   },

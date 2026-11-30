@@ -616,6 +616,23 @@ function setupApiTests() {
         return;
       }
 
+      // Keep the provider's own error for answered requests. A transport
+      // error can contain its URL, so use localised copy with the LNA hint.
+      const isTimeout = (err) => err?.name === "AbortError" || err?.name === "TimeoutError" || err?.code === "timeout";
+      async function failureText(err) {
+        const message = err?.message || "";
+        if (isTimeout(err)) return t("testTimeout");
+        const networkFailure = err?.code === "network" || err?.name === "TypeError" || err?.name === "NetworkError" ||
+          /^(?:failed to fetch|fetch failed|network request failed|load failed|networkerror when attempting to fetch resource\.?)$/i.test(message);
+        if (!err?.status && err?.code !== "model_not_found" && networkFailure && pbpIsLoopbackEndpoint(originPattern)) {
+          // Inspect the configured spelling too: URL.origin normalises IPv4 aliases.
+          const hint = await pbpGetLoopbackLnaHint({ url: pbpAiResolveTarget(cs).endpoint, hostGranted: granted,
+            isNetworkFailure: true });
+          return pbpFormatLoopbackLnaHint(t("networkError"), hint);
+        }
+        return message || t("networkError");
+      }
+
       try {
         const callOpts = dom === "deepseek-tools" && typeof SETTINGS_DEFAULTS === "object" && SETTINGS_DEFAULTS?.deepseekModel
           ? { model: SETTINGS_DEFAULTS.deepseekModel }
@@ -653,14 +670,12 @@ function setupApiTests() {
           try {
             await callAI(cs, "Reply with just the word: OK", { model: ov });
           } catch (ovErr) {
-            console.warn("[connectivity] reader model override failed:", ovErr?.name, ovErr?.message);
-            const ovTimedOut = ovErr?.name === "AbortError" || ovErr?.name === "TimeoutError";
+            console.warn("[connectivity] reader model override failed:", pbpSafeErrorName(ovErr));
             // ok:true on purpose. The provider answered a moment ago, so filing
             // this as a provider failure would render "this API key is broken"
             // over a mistyped or retired reader model; the overview reads
             // override_bad as its own warning row instead.
-            warn(t("testOverrideFailed", ov,
-              ovTimedOut ? t("testTimeout") : (ovErr?.message || "")));
+            warn(t("testOverrideFailed", ov, await failureText(ovErr)));
             recordHealth(`ai:${provider}`, true, "override_bad");
             return;
           }
@@ -679,17 +694,16 @@ function setupApiTests() {
         // Two names, one meaning: the request deadline is an AbortSignal.timeout
         // (TimeoutError) while a caller-driven cancel is AbortError — same pairing
         // as pbpClassifyPinboardError and wayback.js.
-        const timedOut = err?.name === "AbortError" || err?.name === "TimeoutError";
-        let msg = timedOut ? t("testTimeout") : err.message;
+        let msg;
         if (err?.code === "model_not_found") {
           // Display name from the provider picker's own option, not the internal id.
           const provOpt = [...($id("opt-ai-provider")?.options || [])].find((o) => o.value === cs.aiProvider);
           const mnf = pbpAiModelNotFoundText(provOpt?.textContent.trim() || cs.aiProvider);
           msg = mnf.msg + " " + mnf.hint;
-        }
+        } else msg = await failureText(err);
         result(false, msg);
         recordHealth(`ai:${provider}`, false,
-          timedOut ? "timeout" : (err?.code === "model_not_found" ? "model_not_found" : "failed"));
+          isTimeout(err) ? "timeout" : (err?.code === "model_not_found" ? "model_not_found" : "failed"));
       }
     } finally {
       pbpAiTestInflight.delete(provider);
