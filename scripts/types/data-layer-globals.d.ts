@@ -354,6 +354,18 @@ declare function pbpAiCustomKeyOpen(
 declare function pbpSanitizeAiCustomProviders(list: unknown): PbpAiCustomProviderEntry[] | null;
 declare function pbpExportTargetSecretKeys(targetId: string): string[];
 declare function pbpIsLocalDocUrl(rawUrl: unknown): boolean;
+declare function pbpOcrDocsList(opts?: { localOnly?: boolean }): Promise<Array<{
+  url: string;
+  sha256: string;
+  fileName: string;
+  mimeType: string;
+  purpose: "text_recognition" | "rich_layout_recognition";
+  pageCount: number;
+  truncatedPages: number[];
+  byteSize: number;
+  createdAt: number;
+  accessedAt: number;
+}>>;
 
 declare function stripTrackingParams(
   urlStr: string,

@@ -3978,12 +3978,28 @@ body.ask-open main { margin-right: calc(480px + var(--sp-4)); }
   font-size: 14px;
   font-weight: 600;
 }
-.empty-state.es-history .rh-list {
+.empty-state.es-history .rh-list,
+.empty-state.es-ocr .rh-list {
   max-height: 320px;
   padding: var(--sp-2);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
+}
+@media (forced-colors: none) {
+  html[data-reader-theme="platinum"] .es-ocr .rh-list {
+    --radius-md: 0;
+    --radius-lg: 0;
+    --btn-hover: var(--pt-row-hover);
+    padding: 2px;
+    background: var(--pt-paper);
+    border-color: var(--pt-field-edge);
+    box-shadow: var(--pt-well-shadow);
+  }
+  html[data-reader-theme="platinum"] .es-ocr .rh-open {
+    padding-inline-end: 6px;
+    border: 0;
+  }
 }
 .empty-state.es-history > .row,
 .empty-state.es-ocr > .row {

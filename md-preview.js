@@ -43,6 +43,38 @@ function _pbpReaderCanImportOcr() {
   return _pbpReaderHasDeepseekKey;
 }
 
+// Cached OCR is an offline read. Prepare images in an inert template before
+// attaching the article so a linked illustration cannot start a download.
+function _pbpReaderOfflineOcrImages(html) {
+  if (!/<img\b/i.test(html)) return html;
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  for (const img of template.content.querySelectorAll("img")) {
+    img.removeAttribute("srcset");
+    if (!/^data:image\//i.test(img.getAttribute("src") || "")) img.replaceWith(img.alt);
+  }
+  return template.innerHTML;
+}
+
+function _pbpReaderAddEmptyOcrEntry(wrap, row) {
+  if (typeof pbpOcrOpenImportEntry !== "function") return;
+  function add(labelKey) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = row.childElementCount ? "action-btn es-quiet" : "action-btn";
+    button.textContent = t(labelKey);
+    button.addEventListener("click", () => pbpOcrOpenImportEntry({ forceInPlace: true }));
+    row.appendChild(button);
+    if (!row.parentNode) wrap.appendChild(row);
+  }
+  if (_pbpReaderCanImportOcr()) add("mdOcrImportBtn");
+  else if (typeof pbpOcrDocsList === "function") {
+    void pbpOcrDocsList({ localOnly: true }).then((items) => {
+      if (wrap.isConnected && items.length) add("mdOcrCachedLocalDocs");
+    });
+  }
+}
+
 // Render the styled empty state and hide the rail so the page reads as
 // intentional (not a half-rendered document). textContent only — no innerHTML.
 function renderEmptyState(message, actionKey) {
@@ -58,30 +90,18 @@ function renderEmptyState(message, actionKey) {
     const p = document.createElement("p");
     p.textContent = message;
     wrap.appendChild(p);
-    const canImportOcr = typeof pbpOcrOpenImportEntry === "function" && _pbpReaderCanImportOcr();
-    if (actionKey || canImportOcr) {
-      // Same .row shell as renderErrorState's actions, so both states space
-      // their buttons from the message the same way.
-      const row = document.createElement("div");
-      row.className = "row";
-      if (actionKey) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "action-btn";
-        button.textContent = t(actionKey);
-        button.addEventListener("click", () => window.close());
-        row.appendChild(button);
-      }
-      if (canImportOcr) {
-        const importBtn = document.createElement("button");
-        importBtn.type = "button";
-        importBtn.className = actionKey ? "action-btn es-quiet" : "action-btn";
-        importBtn.textContent = t("mdOcrImportBtn");
-        importBtn.addEventListener("click", () => pbpOcrOpenImportEntry({ forceInPlace: true }));
-        row.appendChild(importBtn);
-      }
+    const row = document.createElement("div");
+    row.className = "row";
+    if (actionKey) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "action-btn";
+      button.textContent = t(actionKey);
+      button.addEventListener("click", () => window.close());
+      row.appendChild(button);
       wrap.appendChild(row);
     }
+    _pbpReaderAddEmptyOcrEntry(wrap, row);
     view.replaceChildren(wrap);
   }
   document.body.classList.add("md-empty");
@@ -1142,14 +1162,7 @@ function renderHistoryEmptyState(initialItems, currentKey, opts) {
     closeBtn.textContent = t("mdPreviewClose");
     closeBtn.addEventListener("click", () => window.close());
     foot.appendChild(closeBtn);
-    if (typeof pbpOcrOpenImportEntry === "function" && _pbpReaderCanImportOcr()) {
-      const importBtn = document.createElement("button");
-      importBtn.type = "button";
-      importBtn.className = "action-btn es-quiet";
-      importBtn.textContent = t("mdOcrImportBtn");
-      importBtn.addEventListener("click", () => pbpOcrOpenImportEntry({ forceInPlace: true }));
-      foot.appendChild(importBtn);
-    }
+    _pbpReaderAddEmptyOcrEntry(wrap, foot);
     if (rest.length === 0) {
       const clearOnlyBtn = document.createElement("button");
       clearOnlyBtn.type = "button";
@@ -2565,6 +2578,7 @@ const _pbpReaderBoot = (async function () {
                 sourceTabUrl,
                 ...handedBookmarkUrl,
                 ocrFileName: _cachedOcr.fileName || ocrFileName,
+                ...(_isLocalOcr ? { localOcrReopen: true } : {}),
                 source: "deepseek-ocr",
                 engine: "local",
                 site: _isLocalOcr ? (_cachedOcr.fileName || site) : site,
@@ -4052,6 +4066,7 @@ const _pbpReaderBoot = (async function () {
     // corruption. Do not read the guards below as stronger than that.
     const rev = _articleRevision;
     let renderedHtml = renderMarkdown(markdown);
+    if (info.localOcrReopen === true && pbpIsLocalDocUrl(url)) renderedHtml = _pbpReaderOfflineOcrImages(renderedHtml);
     // Lazy-load images / async decode (sanitizer keeps these attributes).
     renderedHtml = renderedHtml.replace(/<img(?=\s)/gi, '<img loading="lazy" decoding="async"');
     // Everything above is pure: a throw in renderMarkdown leaves the current

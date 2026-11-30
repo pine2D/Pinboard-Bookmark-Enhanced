@@ -584,6 +584,8 @@ async function pbpOcrRunUpload({ bytes, fileName, mimeType, purpose, sourceUrl =
 let _pbpOcrHiddenInput = null;
 let _pbpOcrDropPop = null;
 let _pbpOcrPanelActiveAbort = null;
+let _pbpOcrPanelRenderGen = 0;
+let _pbpOcrPanelReopening = false;
 let _pbpOcrDropActiveAbort = null;
 let _pbpOcrKeyReady = false;
 let _pbpOcrKeyLoaded = false;
@@ -797,6 +799,7 @@ async function _pbpOcrOpenDocInReader(doc, handoff = {}, openInNewTab = false) {
     bookmarkUrl: isLocal ? "" : (handoff.bookmarkUrl || doc.url),
     ocrFileName: doc.fileName || "",
     ocrCacheSaved: doc.cacheSaved !== false,
+    ...(isLocal && handoff.localOcrReopen === true ? { localOcrReopen: true } : {}),
     source: "deepseek-ocr",
     engine: "local",
     site: isLocal ? (doc.fileName || "") : (handoff.site || ""),
@@ -881,9 +884,83 @@ function _pbpOcrBuildRichLayoutToggle(idPrefix) {
   return { field, input };
 }
 
+async function _pbpOcrMountCachedList({ wrap, foot, errBar, renderGen, sourceIncognito }) {
+  const isCurrent = () => renderGen === _pbpOcrPanelRenderGen && wrap.isConnected;
+  const items = await pbpOcrDocsList({ localOnly: true });
+  if (!isCurrent() || !items.length) return;
+
+  const head = document.createElement("div");
+  head.className = "panel-head";
+  const heading = document.createElement("h3");
+  heading.className = "rh-title";
+  heading.id = "ocr-cached-title";
+  heading.textContent = t("mdOcrCachedLocalDocs");
+  head.appendChild(heading);
+  const list = document.createElement("div");
+  list.className = "rh-list";
+  list.setAttribute("role", "list");
+  list.setAttribute("aria-labelledby", heading.id);
+  for (const item of items) {
+    const row = document.createElement("div");
+    row.className = "rh-item";
+    row.setAttribute("role", "listitem");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "rh-open";
+    const title = document.createElement("span");
+    title.className = "rh-item-title";
+    title.dir = "auto";
+    title.textContent = _pbpOcrTitleFromFileName(item.fileName) || item.fileName || t("mdPreviewUntitled");
+    const meta = document.createElement("span");
+    meta.className = "rh-meta";
+    meta.textContent = [t("mdOcrPageCount", String(item.pageCount)), pbpFormatBytes(item.byteSize),
+      pbpReaderHistoryFormatTime(item.accessedAt)].filter(Boolean).join(" · ");
+    button.append(title, meta);
+    row.appendChild(button);
+    list.appendChild(row);
+
+    button.addEventListener("click", async () => {
+      if (!isCurrent() || _pbpOcrPanelActiveAbort || _pbpOcrPanelReopening) return;
+      _pbpOcrPanelReopening = true;
+      errBar.hidden = true;
+      try {
+        const doc = await pbpOcrDocsGet(item.url);
+        if (!isCurrent()) return;
+        if (!doc) {
+          const focusTarget = (row.nextElementSibling || row.previousElementSibling)?.firstElementChild || foot.firstElementChild;
+          if (document.activeElement === button) focusTarget?.focus();
+          row.remove();
+          if (!list.childElementCount) { head.remove(); list.remove(); }
+          errBar.textContent = t("mdOcrCachedUnavailable");
+          errBar.hidden = false;
+          return;
+        }
+        const opened = await _pbpOcrOpenDocInReader(doc, {
+          expectedUrl: doc.url, title: _pbpOcrTitleFromFileName(doc.fileName),
+          sourceTabUrl: doc.url, bookmarkUrl: "", site: doc.fileName || "", sourceIncognito, localOcrReopen: true
+        }, false);
+        if (!opened && isCurrent()) {
+          errBar.textContent = t("mdPreviewOpenFailed");
+          errBar.hidden = false;
+        }
+      } catch (e) {
+        console.warn("[ocr] cached document open failed:", pbpSafeErrorName(e));
+        if (isCurrent()) {
+          errBar.textContent = t("mdPreviewOpenFailed");
+          errBar.hidden = false;
+        }
+      } finally {
+        _pbpOcrPanelReopening = false;
+      }
+    });
+  }
+  foot.before(head, list);
+}
+
 function pbpOcrRenderPanel(opts = {}) {
   const view = document.getElementById("rendered-view");
   if (!view) return;
+  const renderGen = ++_pbpOcrPanelRenderGen;
   if (_pbpOcrPanelActiveAbort) {
     _pbpOcrPanelActiveAbort.abort("replaced");
     _pbpOcrPanelActiveAbort = null;
@@ -924,6 +1001,27 @@ function pbpOcrRenderPanel(opts = {}) {
     wrap.appendChild(lead);
   }
 
+  const errBar = document.createElement("div");
+  errBar.className = "msg-bar error";
+  errBar.setAttribute("role", "alert");
+  errBar.hidden = true;
+  wrap.appendChild(errBar);
+  const foot = document.createElement("div");
+  foot.className = "row";
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = "action-btn es-quiet";
+  closeBtn.textContent = t("mdPreviewClose");
+  closeBtn.addEventListener("click", () => window.close());
+  foot.appendChild(closeBtn);
+  function mountPanel() {
+    wrap.appendChild(foot);
+    view.replaceChildren(wrap);
+    if (mode === "local") {
+      void _pbpOcrMountCachedList({ wrap, foot, errBar, renderGen, sourceIncognito: opts.sourceIncognito === true });
+    }
+  }
+
   if (_pbpOcrKeyLoaded && !_pbpOcrKeyReady) {
     wrap.dataset.ocrMissingKey = "1";
     const card = document.createElement("div");
@@ -961,24 +1059,9 @@ function pbpOcrRenderPanel(opts = {}) {
     card.append(missingEl, setupActions);
     wrap.appendChild(card);
 
-    const foot = document.createElement("div");
-    foot.className = "row";
-    const closeBtn = document.createElement("button");
-    closeBtn.type = "button";
-    closeBtn.className = "action-btn es-quiet";
-    closeBtn.textContent = t("mdPreviewClose");
-    closeBtn.addEventListener("click", () => window.close());
-    foot.appendChild(closeBtn);
-    wrap.appendChild(foot);
-    view.replaceChildren(wrap);
+    mountPanel();
     return;
   }
-
-  const errBar = document.createElement("div");
-  errBar.className = "msg-bar error";
-  errBar.setAttribute("role", "alert");
-  errBar.hidden = true;
-  wrap.appendChild(errBar);
 
   const card = document.createElement("div");
   card.className = "rh-match";
@@ -1026,16 +1109,6 @@ function pbpOcrRenderPanel(opts = {}) {
 
   card.append(subjectEl, metaEl, richField, paidEl, actions);
   wrap.appendChild(card);
-
-  const foot = document.createElement("div");
-  foot.className = "row";
-  const closeBtn = document.createElement("button");
-  closeBtn.type = "button";
-  closeBtn.className = "action-btn es-quiet";
-  closeBtn.textContent = t("mdPreviewClose");
-  closeBtn.addEventListener("click", () => window.close());
-  foot.appendChild(closeBtn);
-  wrap.appendChild(foot);
 
   function showErr(res) {
     errBar.textContent = typeof res === "string" ? res : pbpOcrErrorMessage(res);
@@ -1100,7 +1173,7 @@ function pbpOcrRenderPanel(opts = {}) {
   });
 
   secondaryBtn.addEventListener("click", () => {
-    if (activeAbort) return;
+    if (activeAbort || _pbpOcrPanelReopening) return;
     _pbpOcrEnsureFileInput((file) => {
       if (mode === "online") {
         pbpOcrRenderPanel({ ...opts, mode: "local", initialFile: file, leadText: "", expectedUrl: onlineUrl });
@@ -1111,7 +1184,7 @@ function pbpOcrRenderPanel(opts = {}) {
   });
 
   primaryBtn.addEventListener("click", async () => {
-    if (activeAbort || primaryBtn.getAttribute("aria-disabled") === "true") return;
+    if (activeAbort || _pbpOcrPanelReopening || primaryBtn.getAttribute("aria-disabled") === "true") return;
     if (mode === "local" && !stagedFile) {
       _pbpOcrEnsureFileInput((file) => stageLocalFile(file));
       return;
@@ -1204,7 +1277,7 @@ function pbpOcrRenderPanel(opts = {}) {
 
   if (stagedFile) stageLocalFile(stagedFile);
   else syncCard();
-  view.replaceChildren(wrap);
+  mountPanel();
 }
 
 function pbpOcrOpenImportEntry(opts = {}) {

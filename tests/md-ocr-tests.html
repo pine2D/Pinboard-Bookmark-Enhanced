@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="19"><title>DeepSeek OCR Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="28"><title>DeepSeek OCR Tests</title>
 <link rel="stylesheet" href="../md-preview.css">
 <style>
 #results { font-family: monospace; padding: 16px; max-width: 960px; }
@@ -896,6 +896,240 @@ const DEEPSEEK_OCR_LIVE_20261115 = {
     } finally {
       window.fetch = origFetch;
     }
+  });
+
+  function cachedDoc(id, props = {}) {
+    const sha256 = id.repeat(64);
+    return { url: pbpLocalDocUrlFromSha256(sha256), sha256, markdown: "# Cached " + id,
+      fileName: "Scan " + id + ".pdf", mimeType: "application/pdf", pageCount: 3,
+      purpose: "text_recognition", createdAt: 10, accessedAt: 20, ...props };
+  }
+  const view = document.getElementById("rendered-view");
+  function resetPanel(keyReady) {
+    view.replaceChildren();
+    const mock = freshMock();
+    pbpOcrSetKeyAvailable(keyReady);
+    return mock;
+  }
+  const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  await test("OCR list filters stored records, sorts all ties and returns only metadata without touching access times", async () => {
+    await pbpOcrDocsClear();
+    assert(!(await pbpOcrDocsList()).length, "empty store");
+    const db = await _pbpOcrOpenDB();
+    const records = [cachedDoc("a"), cachedDoc("b", { createdAt: 15 }), cachedDoc("c", { createdAt: 15 }),
+      cachedDoc("d", { accessedAt: 21 }), cachedDoc("e", { url: "https://example.org/scan.pdf", accessedAt: 22 }),
+      cachedDoc("f", { markdown: "" })];
+    try {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction("docs", "readwrite");
+        for (const doc of records) tx.objectStore("docs").put(doc);
+        tx.oncomplete = resolve;
+        tx.onabort = () => reject(tx.error);
+      });
+      const local = await pbpOcrDocsList();
+      const all = await pbpOcrDocsList({ localOnly: false });
+      assert(local.map(r => r.sha256[0]).join("") === "dbca", "local order");
+      assert(all.map(r => r.sha256[0]).join("") === "edbca", "inclusive order");
+      const fields = "accessedAt,byteSize,createdAt,fileName,mimeType,pageCount,purpose,sha256,truncatedPages,url";
+      assert(all.every(r => Object.keys(r).sort().join() === fields), "unexpected list fields");
+      const first = local[0];
+      assert(first.accessedAt === 21 && first.createdAt === 10 && first.pageCount === 3 &&
+        first.byteSize > 0 && first.mimeType === "application/pdf" && first.truncatedPages.length === 0, "metadata values");
+      assert((await pbpOcrDocsGet(first.url, { touch: false })).accessedAt === 21, "listing touched the document");
+    } finally { await pbpOcrDocsClear(); }
+  });
+
+  await test("OCR list recovers from storage errors and normalizes corrupted numeric metadata", async () => {
+    const open = _pbpOcrOpenDB, warn = console.warn, warnings = [];
+    const db = await open();
+    console.warn = (...args) => warnings.push(args.join(" "));
+    try {
+      for (const value of [null,
+        { transaction() { throw new Error("private-filename.pdf"); } },
+        { transaction(...args) { const tx = db.transaction(...args); queueMicrotask(() => tx.abort()); return tx; } }
+      ]) {
+        _pbpOcrOpenDB = async () => value;
+        assert((await pbpOcrDocsList()).length === 0, "failed list must be empty");
+      }
+      _pbpOcrOpenDB = open;
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction("docs", "readwrite");
+        tx.objectStore("docs").put(cachedDoc("a", { pageCount: { toString: null, valueOf: null } }));
+        tx.oncomplete = resolve;
+        tx.onabort = () => reject(tx.error);
+      });
+      const [doc] = await pbpOcrDocsList();
+      assert(doc?.pageCount === 1, "invalid page count uses the default");
+      assert(warnings.length === 3 && !warnings.join(" ").includes("private-filename"), "sanitized storage warnings");
+    } finally { _pbpOcrOpenDB = open; console.warn = warn; await pbpOcrDocsClear(); }
+  });
+
+  await test("only local panels with cached documents show a named list, with or without a key", async () => {
+    const original = pbpOcrDocsList, calls = [];
+    let items = [cachedDoc("a", { byteSize: 512 }), cachedDoc("b", { fileName: "", byteSize: 100 })];
+    pbpOcrDocsList = async opts => { calls.push(opts); return items; };
+    try {
+      for (const ready of [true, false]) {
+        resetPanel(ready);
+        pbpOcrRenderPanel({ mode: "local" });
+        await until(() => view.querySelector(".rh-list"), "cached list");
+        const title = view.querySelector(".panel-head > h3.rh-title");
+        const list = view.querySelector('.rh-list[role="list"]');
+        const buttons = list.querySelectorAll('.rh-item[role="listitem"] > button.rh-open');
+        assert(title?.textContent === "mdOcrCachedLocalDocs" && list.getAttribute("aria-labelledby") === title.id, "list name");
+        assert(buttons.length === 2 && buttons[0].type === "button" &&
+          buttons[0].querySelector('.rh-item-title[dir="auto"]').textContent === "Scan a" &&
+          buttons[1].querySelector(".rh-item-title").textContent === "mdPreviewUntitled", "file names");
+        assert(buttons[0].querySelector(".rh-meta").textContent ===
+          ["mdOcrPageCount:3", pbpFormatBytes(512), pbpReaderHistoryFormatTime(20)].join(" · "), "metadata");
+        assert(!view.innerHTML.includes("pbp-local-doc.invalid") && !list.querySelector(".rh-remove"), "internal link or remove action");
+        assert(!!view.querySelector("[data-ocr-missing-key]") === !ready, "wrong key state");
+      }
+      items = [];
+      pbpOcrRenderPanel({ mode: "local" });
+      await nextTask();
+      assert(!view.querySelector("h3.rh-title, .rh-list"), "empty section");
+      for (const ready of [true, false]) {
+        resetPanel(ready);
+        pbpOcrRenderPanel({ mode: "online", url: "https://example.org/scan.pdf" });
+        await nextTask();
+        assert(!view.querySelector("h3.rh-title, .rh-list"), "online section");
+      }
+      assert(calls.length === 3 && calls.every(o => o.localOnly === true), "online query or unfiltered list");
+    } finally { view.replaceChildren(); pbpOcrDocsList = original; }
+  });
+
+  await test("late OCR list and document reads cannot update an old or detached panel", async () => {
+    const originalList = pbpOcrDocsList, get = pbpOcrDocsGet, open = _pbpOcrOpenDocInReader;
+    const pending = [], doc = cachedDoc("a");
+    let releaseGet, opened = 0;
+    resetPanel(true);
+    pbpOcrDocsList = () => new Promise(resolve => pending.push(resolve));
+    pbpOcrDocsGet = () => new Promise(resolve => { releaseGet = resolve; });
+    _pbpOcrOpenDocInReader = async () => { opened++; return true; };
+    try {
+      pbpOcrRenderPanel({ mode: "local" });
+      const old = view.firstElementChild;
+      pbpOcrRenderPanel({ mode: "local" });
+      const current = view.firstElementChild;
+      view.after(old); // A still-connected retired panel must also reject its late result.
+      pending[1]([doc]);
+      pending[0]([doc]);
+      await nextTask();
+      assert(!old.querySelector(".rh-list") && current.querySelector(".rh-list"), "render generation");
+      old.remove();
+      current.querySelector(".rh-open").click();
+      pbpOcrRenderPanel({ mode: "local" });
+      const detached = view.firstElementChild;
+      detached.remove();
+      pending[2]([doc]);
+      releaseGet(doc);
+      await nextTask();
+      assert(!detached.querySelector(".rh-list") && opened === 0, "detached update or stale navigation");
+    } finally {
+      view.replaceChildren(); pbpOcrDocsList = originalList; pbpOcrDocsGet = get; _pbpOcrOpenDocInReader = open;
+    }
+  });
+
+  await test("reopening a cached document reads its full text once, touches LRU and excludes a simultaneous upload", async () => {
+    const mock = resetPanel(true);
+    const get = pbpOcrDocsGet, open = _pbpOcrOpenDocInReader, fetch = window.fetch;
+    const doc = cachedDoc("a");
+    const reads = [], opened = [];
+    let requests = 0, release;
+    const gate = new Promise(resolve => { release = resolve; });
+    await pbpOcrDocsPut(doc, { now: 100 });
+    pbpOcrDocsGet = async url => { reads.push(url); await gate; return get(url); };
+    _pbpOcrOpenDocInReader = async (...args) => { opened.push(args); return true; };
+    window.fetch = async () => { requests++; throw new Error("unexpected network"); };
+    try {
+      pbpOcrRenderPanel({ mode: "local", sourceIncognito: true, initialFile: new File([PNG_MAGIC], "new.png", { type: "image/png" }) });
+      await until(() => view.querySelector(".rh-open"), "cached row");
+      view.querySelector(".rh-open").click();
+      view.querySelector(".rh-open").click();
+      view.querySelector("button.es-primary").click();
+      release();
+      await until(() => opened.length, "same-tab reader handoff");
+      const [full, opts, newTab] = opened[0];
+      assert(reads.join() === doc.url && opened.length === 1 && full.markdown === doc.markdown &&
+        full.accessedAt > 100 && (await get(doc.url, { touch: false })).accessedAt === full.accessedAt, "one touched read");
+      assert(opts.expectedUrl === full.url && opts.sourceTabUrl === full.url && opts.title === "Scan a" &&
+        opts.site === full.fileName && opts.bookmarkUrl === "" && opts.sourceIncognito === true &&
+        opts.localOcrReopen === true && newTab === false, "reader handoff");
+      assert(!requests && !mock.callsOf("permissions.request").length, "reopen requested network access");
+    } finally {
+      release(); view.replaceChildren(); pbpOcrDocsGet = get; _pbpOcrOpenDocInReader = open; window.fetch = fetch;
+      await pbpOcrDocsClear();
+    }
+  });
+
+  await test("offline OCR rendering keeps embedded images and link text without loading external illustrations", async () => {
+    const remote = "https://images.example.test/figure.png";
+    const inline = "data:image/png;base64,AA==";
+    const html = '<p><a href="https://example.org/">Source</a><img alt="Figure &lt;1&gt;" src="' + remote + '">' +
+      '<img alt="Embedded figure" src="' + inline + '" srcset="' + remote + ' 2x"></p>';
+    const template = document.createElement("template");
+    template.innerHTML = _pbpReaderOfflineOcrImages(html);
+    assert(!template.innerHTML.includes(remote) && template.content.textContent.includes("Figure <1>"), "external image fallback");
+    assert(template.content.querySelector("img")?.getAttribute("src") === inline &&
+      template.content.querySelector("a")?.textContent === "Source", "embedded image and link");
+  });
+
+  await test("a no-key panel removes evicted rows and hides the section after the last one", async () => {
+    resetPanel(false);
+    await pbpOcrDocsPut(cachedDoc("a"));
+    await pbpOcrDocsPut(cachedDoc("b"));
+    try {
+      pbpOcrRenderPanel({ mode: "local" });
+      await until(() => view.querySelectorAll(".rh-open").length === 2, "two cached rows");
+      await pbpOcrDocsClear();
+      view.querySelector(".rh-open").click();
+      await until(() => view.querySelectorAll(".rh-open").length === 1, "remove stale row");
+      assert(view.querySelector('[role="alert"]:not([hidden])')?.textContent === "mdOcrCachedUnavailable", "missing document message");
+      view.querySelector(".rh-open").click();
+      await until(() => !view.querySelector(".rh-list"), "remove empty section");
+      assert(!view.querySelector("h3.rh-title") && view.querySelector("[data-ocr-missing-key]"), "panel preserved");
+    } finally { view.replaceChildren(); await pbpOcrDocsClear(); }
+  });
+
+  await test("a pending OCR upload ignores cached document clicks", async () => {
+    resetPanel(true);
+    const req = chrome.permissions.request, get = pbpOcrDocsGet;
+    let reads = 0, finishPermission;
+    await pbpOcrDocsPut(cachedDoc("a"));
+    chrome.permissions.request = () => new Promise(resolve => { finishPermission = resolve; });
+    pbpOcrDocsGet = async () => { reads++; return null; };
+    try {
+      pbpOcrRenderPanel({ mode: "local", initialFile: new File([PNG_MAGIC], "new.png", { type: "image/png" }) });
+      await until(() => view.querySelector(".rh-open"), "cached row");
+      view.querySelector("button.es-primary").click();
+      await until(() => finishPermission, "pending upload permission");
+      view.querySelector(".rh-open").click();
+      finishPermission(false);
+      await until(() => !_pbpOcrPanelActiveAbort, "upload settled");
+      assert(!reads && view.querySelector(".rh-open"), "cached click during upload");
+    } finally { finishPermission?.(false); chrome.permissions.request = req; pbpOcrDocsGet = get; view.replaceChildren(); await pbpOcrDocsClear(); }
+  });
+
+  await test("a no-key empty reader gains a cache entry only when a local document exists", async () => {
+    resetPanel(false);
+    await pbpOcrDocsClear();
+    const entry = () => [...view.querySelectorAll("button")].find(btn => btn.textContent === "mdOcrCachedLocalDocs");
+    try {
+      renderEmptyState("empty", "mdPreviewClose");
+      assert(!entry() && view.querySelector("button").textContent === "mdPreviewClose", "synchronous empty state");
+      await pbpOcrDocsList();
+      assert(!entry(), "empty cache offered");
+      await pbpOcrDocsPut(cachedDoc("a"));
+      for (const draw of [() => renderEmptyState("empty", "mdPreviewClose"),
+        () => renderHistoryEmptyState([{ url: "https://example.org/a", title: "A" }], "")]) {
+        draw();
+        await until(entry, "cache entry in reader empty state");
+        entry().click();
+        await until(() => view.querySelector(".es-ocr[data-ocr-missing-key] .rh-open"), "offline list");
+      }
+    } finally { view.replaceChildren(); await pbpOcrDocsClear(); }
   });
 
   document.title = (failed === 0 ? "PASS" : "FAIL") + ` (${passed}/${passed + failed})`;

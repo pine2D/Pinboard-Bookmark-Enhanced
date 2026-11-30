@@ -6634,6 +6634,11 @@ function _pbpOcrUtf8Bytes(str) {
   return String(str || "").length * 2;
 }
 
+function _pbpOcrPositiveInt(value, fallback) {
+  const number = typeof value === "number" || typeof value === "string" ? Number(value) : NaN;
+  return Number.isFinite(number) && number > 0 ? Math.floor(number) : fallback;
+}
+
 function _pbpOcrNormalizeRecord(raw, now = Date.now()) {
   if (!raw || typeof raw !== "object") return null;
   // Security & storage invariant: never accept or persist raw binary PDF/image payloads.
@@ -6651,12 +6656,12 @@ function _pbpOcrNormalizeRecord(raw, now = Date.now()) {
   const fileName = typeof raw.fileName === "string" ? raw.fileName.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 240) : "";
   const mimeType = typeof raw.mimeType === "string" ? raw.mimeType.trim().slice(0, 80) : "";
   const purpose = raw.purpose === "rich_layout_recognition" ? "rich_layout_recognition" : "text_recognition";
-  const pageCount = Number.isFinite(Number(raw.pageCount)) && Number(raw.pageCount) > 0 ? Math.floor(Number(raw.pageCount)) : 1;
+  const pageCount = _pbpOcrPositiveInt(raw.pageCount, 1);
   const truncatedPages = Array.isArray(raw.truncatedPages)
-    ? raw.truncatedPages.map((n) => Math.floor(Number(n))).filter((n) => Number.isFinite(n) && n > 0)
+    ? raw.truncatedPages.map((n) => _pbpOcrPositiveInt(n, 0)).filter((n) => n > 0)
     : [];
-  const createdAt = Number.isFinite(Number(raw.createdAt)) && Number(raw.createdAt) > 0 ? Math.floor(Number(raw.createdAt)) : Math.floor(now);
-  const accessedAt = Number.isFinite(Number(raw.accessedAt)) && Number(raw.accessedAt) > 0 ? Math.floor(Number(raw.accessedAt)) : Math.floor(now);
+  const createdAt = _pbpOcrPositiveInt(raw.createdAt, Math.floor(now));
+  const accessedAt = _pbpOcrPositiveInt(raw.accessedAt, Math.floor(now));
   const metaJson = JSON.stringify({ url, sha256, sourceUrl, fileName, mimeType, purpose, pageCount, truncatedPages, createdAt, accessedAt });
   const byteSize = _pbpOcrUtf8Bytes(markdown) + _pbpOcrUtf8Bytes(metaJson);
   return {
@@ -6674,7 +6679,7 @@ function _pbpOcrOpenDB() {
     try {
       req = indexedDB.open(PBP_OCR_DB_NAME, PBP_OCR_DB_VERSION);
     } catch (e) {
-      console.warn("[ocr-store] open threw:", e?.name, e?.message);
+      console.warn("[ocr-store] open threw:", pbpSafeErrorName(e));
       _pbpOcrDbPromise = null;
       resolve(null);
       return;
@@ -6696,7 +6701,7 @@ function _pbpOcrOpenDB() {
       resolve(db);
     };
     req.onerror = () => {
-      console.warn("[ocr-store] open failed:", req.error?.name, req.error?.message);
+      console.warn("[ocr-store] open failed:", pbpSafeErrorName(req.error));
       _pbpOcrDbPromise = null;
       resolve(null);
     };
@@ -6822,6 +6827,46 @@ async function pbpOcrDocsFindBySha256(sha256, purpose) {
     };
     req.onerror = () => resolve(null);
   });
+}
+
+// Read one document at a time so the list never retains the cached Markdown bodies.
+async function pbpOcrDocsList(opts = {}) {
+  try {
+    const db = await _pbpOcrOpenDB();
+    if (!db) {
+      console.warn("[ocr-store] list unavailable");
+      return [];
+    }
+    const rows = [];
+    const now = Date.now();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(PBP_OCR_STORE_NAME, "readonly");
+      const req = tx.objectStore(PBP_OCR_STORE_NAME).openCursor();
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        try {
+          const cursor = req.result;
+          if (!cursor) return;
+          const doc = _pbpOcrNormalizeRecord(cursor.value, now);
+          if (doc && (opts.localOnly === false || pbpIsLocalDocUrl(doc.url))) {
+            const { url, sha256, fileName, mimeType, purpose, pageCount, truncatedPages, byteSize, createdAt, accessedAt } = doc;
+            rows.push({ url, sha256, fileName, mimeType, purpose, pageCount, truncatedPages, byteSize, createdAt, accessedAt });
+          }
+          cursor.continue();
+        } catch (e) {
+          reject(e);
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    });
+    return rows.sort((a, b) => b.accessedAt - a.accessedAt || b.createdAt - a.createdAt ||
+      (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
+  } catch (e) {
+    console.warn("[ocr-store] list failed:", pbpSafeErrorName(e));
+    if (e?.name === "InvalidStateError") _pbpOcrDbPromise = null;
+    return [];
+  }
 }
 
 async function pbpOcrDocsMeasure() {
