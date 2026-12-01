@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="155"><title>AI completion and required-thinking tests</title>
+<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="156"><title>AI completion and required-thinking tests</title>
 <div id="results"></div><div id="summary"></div>
 <script src="../i18n.js"></script><script src="../shared.js"></script><script src="../ai.js"></script>
 <script>
@@ -2426,6 +2426,56 @@ await test('Final R2 #1: unstable verification loop fails closed after 4 concurr
     }catch(e){caught=e;}
     assert(caught&&caught.name==='AbortError'&&caught.code==='target_changed'&&calls.length===0&&guardCalls===4&&storageListeners.size===0,
       'Final R2 #1 expected fail-closed after 4 unstable passes: code='+caught?.code+' calls='+calls.length+' guardCalls='+guardCalls+' leaks='+storageListeners.size);
+  }finally{chrome.permissions=oldPerms;chrome.storage.onChanged=oldOnChanged;}
+});
+
+await test('Final R3 #1: mutating qwenWorkspaceId or customApiKey2 during final permission check forces re-verification while unrelated prefs do not',async()=>{
+  const oldPerms=chrome.permissions;
+  const oldOnChanged=chrome.storage.onChanged;
+  const imgGood={mimeType:'image/png',base64:'iVBORw0KGgo='};
+  const remoteOllama={aiProvider:'ollama',ollamaBaseUrl:'https://ollama-finalr3.example.test',ollamaModel:'gemma4'};
+  const storageListeners=new Set();
+  try{
+    for(const key of ['qwenWorkspaceId','customApiKey2']){
+      reset([STREAM_DONE.ollama]);
+      chrome.storage.onChanged={addListener:(fn)=>storageListeners.add(fn),removeListener:(fn)=>storageListeners.delete(fn)};
+      let permCalls=0,guardCalls=0,caught=null;
+      chrome.permissions={
+        contains:async()=>{
+          permCalls++;
+          if(permCalls===2){
+            for(const fn of storageListeners) fn({[key]:{newValue:key==='qwenWorkspaceId'?'ws-next':''}},'local');
+          }
+          return true;
+        }
+      };
+      try{
+        await stream({
+          images:[imgGood],
+          afterPermissionCheck:async()=>{
+            guardCalls++;
+            if(guardCalls>=2) throw Object.assign(new Error('target changed'),{name:'AbortError',code:'target_changed'});
+          }
+        },remoteOllama);
+      }catch(e){caught=e;}
+      assert(caught&&caught.name==='AbortError'&&caught.code==='target_changed'&&calls.length===0&&guardCalls===2&&storageListeners.size===0,
+        'Final R3 #1 '+key+' must re-run guard and abort: code='+caught?.code+' calls='+calls.length+' guardCalls='+guardCalls+' leaks='+storageListeners.size);
+    }
+    reset([STREAM_DONE.ollama]);
+    chrome.storage.onChanged={addListener:(fn)=>storageListeners.add(fn),removeListener:(fn)=>storageListeners.delete(fn)};
+    let permCalls=0,guardCalls=0;
+    chrome.permissions={
+      contains:async()=>{
+        permCalls++;
+        if(permCalls===2){
+          for(const fn of storageListeners) fn({optLang:{newValue:'ja'}},'local');
+        }
+        return true;
+      }
+    };
+    await stream({images:[imgGood],afterPermissionCheck:async()=>{guardCalls++;}},remoteOllama);
+    assert(guardCalls===1&&calls.length===1&&storageListeners.size===0,
+      'Final R3 #1 unrelated pref must not trigger extra guard pass: guardCalls='+guardCalls+' calls='+calls.length+' leaks='+storageListeners.size);
   }finally{chrome.permissions=oldPerms;chrome.storage.onChanged=oldOnChanged;}
 });
 document.getElementById('summary').textContent=pass+' passed, '+fail+' failed';

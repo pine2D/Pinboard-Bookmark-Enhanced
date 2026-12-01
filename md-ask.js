@@ -6220,16 +6220,21 @@ function _pbpAskOnArticleReplaced(detail) {
   // the reader can click one.
   _pbpAskMarkCitesStale();
   const st = _pbpAskState;
-  if (st && Array.isArray(st.rounds)) {
-    // Prompt history keeps the prose but loses the dead paragraph numbers --
-    // the same rule _pbpAskHistRestore applies to a stale record, so the model
-    // is never re-taught indexes the UI has just disabled. st.records is left
-    // alone on purpose: it is the persisted transcript, and its per-record
-    // blocksHash is what makes the NEXT restore detect the drift by itself.
-    st.rounds = st.rounds.map((r) => ({
-      q: String((r && r.q) || ""),
-      a: _pbpAskStripCiteTokens(String((r && r.a) || ""))
-    }));
+  if (st) {
+    if (Array.isArray(st.rounds)) {
+      // Prompt history keeps the prose but loses the dead paragraph numbers --
+      // the same rule _pbpAskHistRestore applies to a stale record, so the model
+      // is never re-taught indexes the UI has just disabled. st.records is left
+      // alone on purpose: it is the persisted transcript, and its per-record
+      // blocksHash is what makes the NEXT restore detect the drift by itself.
+      st.rounds = st.rounds.map((r) => ({
+        q: String((r && r.q) || ""),
+        a: _pbpAskStripCiteTokens(String((r && r.a) || ""))
+      }));
+    }
+    // Strip stale [Pn] citations from pre-seeded archive prompt history even
+    // before st.rounds exists (e.g. subtitle track switch while long-archive
+    // DOM bubbles are still painting across frames — Codex final-audit R3 #4).
     if (Array.isArray(st._histPromptRounds)) {
       st._histPromptRounds = st._histPromptRounds.map((r) => ({
         q: String((r && r.q) || ""),

@@ -53,6 +53,8 @@ function _pbpNotesExportPage(row) {
         cleanUrl.searchParams.forEach((_v, k) => { keysLower.add(k.toLowerCase()); });
         const hasAwsV2 = keysLower.has("awsaccesskeyid") || keysLower.has("googleaccessid") || keysLower.has("ossaccesskeyid")
           || (keysLower.has("signature") && keysLower.has("expires"));
+        const hasCloudFront = (keysLower.has("key-pair-id") && (keysLower.has("signature") || keysLower.has("policy")))
+          || (keysLower.has("policy") && keysLower.has("signature"));
         const hasAzureSas = keysLower.has("sig") && (
           keysLower.has("sv") || keysLower.has("se") || keysLower.has("sp") || keysLower.has("sr") || keysLower.has("ss")
         );
@@ -62,8 +64,9 @@ function _pbpNotesExportPage(row) {
           const isDirectSecret = lk.startsWith("x-amz-") || lk.startsWith("x-goog-") || lk.startsWith("x-oss-") || lk.startsWith("x-cos-")
             || /^(?:awsaccesskeyid|googleaccessid|ossaccesskeyid|q-signature|q-ak|q-sign-time|q-key-time|q-header-list|q-url-param-list|q-sign-algorithm|access_token|auth_token|api_key|apikey|x-api-key)$/.test(lk);
           const isAwsV2Param = hasAwsV2 && /^(?:signature|expires|security-token)$/.test(lk);
+          const isCloudFrontParam = hasCloudFront && /^(?:policy|signature|key-pair-id|expires)$/.test(lk);
           const isAzureSasParam = hasAzureSas && /^(?:sig|sv|se|sp|sr|st|spr|ss|srt|sip|skoid|sktid|skt|ske|sks|skv|rscd|rsct|rsce|rscl|rscc)$/.test(lk);
-          if (isDirectSecret || isAwsV2Param || isAzureSasParam) dropParams.push(k);
+          if (isDirectSecret || isAwsV2Param || isCloudFrontParam || isAzureSasParam) dropParams.push(k);
         });
         for (const k of dropParams) cleanUrl.searchParams.delete(k);
         href = cleanUrl.href;

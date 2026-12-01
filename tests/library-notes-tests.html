@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="365"><title>library-notes Tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="366"><title>library-notes Tests</title>
 <link rel="stylesheet" href="../library.css">
 <style>
 body{font-family:monospace;padding:16px}.case{padding:5px;border-bottom:1px solid #ddd}.pass{color:#176}.fail{color:#b00}
@@ -2812,6 +2812,20 @@ const fireStorageChange = (changes, area) => { for (const fn of onChangedListene
       check("revision change during final tab creation retires the new slot and its reader tab",
         calls.previews.length === before + 1 && !(calls.slots.at(-1).key in store) && calls.closed.at(-1) === 6);
       oldCopy.click(); await tick(); check("a detached control cannot export an old revision even for the same owner", !copied);
+
+      const savedSanitize = window.pbpSanitizeExportUrl;
+      try {
+        window.pbpSanitizeExportUrl = undefined;
+        const cfRes = _pbpNotesExportPage({ title: "Manual", url: "https://d111111abcdef8.cloudfront.net/docs/manual.pdf?page=4&Policy=eyJzdGF0ZW1lbnQiOltdfQ__&Signature=cfSig999&Key-Pair-Id=APKAIEXAMPLE" });
+        const pubA = _pbpNotesExportPage({ title: "Table A", url: "https://archive.example.org/selection.pdf?st=north&sp=2" });
+        const pubB = _pbpNotesExportPage({ title: "Table B", url: "https://archive.example.org/selection.pdf?st=south&sp=5" });
+        check("standalone export fallback strips CloudFront custom policy while preserving public ?st=&sp= selectors",
+          cfRes.href === "https://d111111abcdef8.cloudfront.net/docs/manual.pdf?page=4" &&
+          pubA.href === "https://archive.example.org/selection.pdf?st=north&sp=2" &&
+          pubB.href === "https://archive.example.org/selection.pdf?st=south&sp=5");
+      } finally {
+        window.pbpSanitizeExportUrl = savedSanitize;
+      }
     } finally {
       window.pbpVocabCurrentOwner = original.owner; window.getSettingsStorage = original.settings;
       window.pbpReadBookmarkConnection = original.account; chrome.tabs = original.tabs; chrome.runtime = original.runtime;

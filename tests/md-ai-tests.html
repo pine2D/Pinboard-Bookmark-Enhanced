@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1212"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1213"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -18027,6 +18027,30 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       window.pbpPersonalLibraryAccount = oldAccount;
       rail.remove();
       view.remove();
+    }
+  });
+
+  test("Final R3 #4: _pbpAskOnArticleReplaced strips stale [Pn] citations from pre-seeded _histPromptRounds even before st.rounds exists", () => {
+    const prevState = _pbpAskState;
+    const prevRestored = _pbpAskHistRestored;
+    try {
+      _pbpAskHistRestored = true;
+      _pbpAskState = {
+        url: "https://video.example/watch?v=1",
+        title: "Old Track",
+        _histPromptRounds: [
+          { q: "Summarize", a: "The opening explains the chart [P1] and table [P2]." }
+        ]
+      };
+      _pbpAskOnArticleReplaced({ url: "https://video.example/watch?v=1", title: "New Track" });
+      assertEq(_pbpAskState._histPromptRounds.length, 1, "pre-seeded round kept");
+      assert(!/\[P\d+\]/.test(_pbpAskState._histPromptRounds[0].a),
+        "stale [Pn] must be stripped when st.rounds is undefined: " + _pbpAskState._histPromptRounds[0].a);
+      assert(_pbpAskState._histPromptRounds[0].a.includes("The opening explains the chart"),
+        "archived answer prose must stay intact");
+    } finally {
+      _pbpAskState = prevState;
+      _pbpAskHistRestored = prevRestored;
     }
   });
 })();

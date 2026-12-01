@@ -6717,6 +6717,8 @@ function pbpSanitizeExportUrl(rawUrl) {
     u.searchParams.forEach((_val, key) => { keysLower.add(key.toLowerCase()); });
     const hasAwsV2 = keysLower.has("awsaccesskeyid") || keysLower.has("googleaccessid") || keysLower.has("ossaccesskeyid")
       || (keysLower.has("signature") && keysLower.has("expires"));
+    const hasCloudFront = (keysLower.has("key-pair-id") && (keysLower.has("signature") || keysLower.has("policy")))
+      || (keysLower.has("policy") && keysLower.has("signature"));
     const hasAzureSas = keysLower.has("sig") && (
       keysLower.has("sv") || keysLower.has("se") || keysLower.has("sp") || keysLower.has("sr") || keysLower.has("ss")
     );
@@ -6730,8 +6732,9 @@ function pbpSanitizeExportUrl(rawUrl) {
         lk.startsWith("x-cos-") ||
         /^(?:awsaccesskeyid|googleaccessid|ossaccesskeyid|q-signature|q-ak|q-sign-time|q-key-time|q-header-list|q-url-param-list|q-sign-algorithm|access_token|auth_token|api_key|apikey|x-api-key)$/.test(lk);
       const isAwsV2Param = hasAwsV2 && /^(?:signature|expires|security-token)$/.test(lk);
+      const isCloudFrontParam = hasCloudFront && /^(?:policy|signature|key-pair-id|expires)$/.test(lk);
       const isAzureSasParam = hasAzureSas && /^(?:sig|sv|se|sp|sr|st|spr|ss|srt|sip|skoid|sktid|skt|ske|sks|skv|rscd|rsct|rsce|rscl|rscc)$/.test(lk);
-      if (isDirectSecret || isAwsV2Param || isAzureSasParam) drop.push(key);
+      if (isDirectSecret || isAwsV2Param || isCloudFrontParam || isAzureSasParam) drop.push(key);
     });
     if (!drop.length) return u.href;
     for (const k of drop) u.searchParams.delete(k);
@@ -7113,8 +7116,11 @@ function pbpOcrSanitizeMarkdown(rawMd) {
   // 2c) Strip Markdown angle-bracket autolinks carrying `data:image/` payloads
   //     (e.g. `<data:image/png;base64,...>`) so raw image data never enters
   //     cache, exports, or plain-text Ask prompts (Codex final-audit R2 #2).
+  //     CommonMark autolinks cannot contain whitespace/newlines and a data URI
+  //     always has a comma delimiter, so unclosed literals like `` `<data:image/png` ``
+  //     never match across prose into a later `>` blockquote (Codex final-audit R3 #2).
   if (/data:image\//i.test(text) && text.includes("<")) {
-    text = text.replace(/<data:image\/[^<>]+>/gi, "");
+    text = text.replace(/<data:image\/[a-z0-9.+-]+(?:;[^<>\s`,]*)*,[^<>\s`]*>/gi, "");
   }
 
   // 3) Remove reference definitions that hold `data:image/` or were used ONLY

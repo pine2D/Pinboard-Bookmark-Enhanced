@@ -1692,15 +1692,25 @@ function _aiWrapBeforeRequestWithPerm(opts, checkPerm) {
       // never reaches transport (Codex final-audit #1).
       let mutationSeq = 0;
       const onPermRemoved = () => { mutationSeq++; };
+      const relevantExactKeys = new Set([
+        "aiProvider", "personalLibraryAccount", "optSyncEnabled", "syncApiKeys",
+        "previewAiEnabled", "aiCustomProviders", "previewAiModel", "previewAiModelByProvider",
+        "pinboardToken", "qwenWorkspaceId", "customProtocol",
+        ...(typeof API_KEY_FIELDS !== "undefined" && Array.isArray(API_KEY_FIELDS) ? API_KEY_FIELDS : []),
+      ]);
+      for (const cfg of Object.values(OPENAI_COMPAT_PROVIDERS)) {
+        if (!cfg || typeof cfg !== "object") continue;
+        for (const fk of ["keyField", "modelField", "baseField", "regionField", "workspaceField", "protocolField"]) {
+          if (typeof cfg[fk] === "string" && cfg[fk]) relevantExactKeys.add(cfg[fk]);
+        }
+      }
       const isRelevantStorageMutation = (changes) => {
         if (!changes || typeof changes !== "object") return true;
         const keys = Object.keys(changes);
         if (!keys.length) return true;
         return keys.some((k) =>
-          k === "aiProvider" || k === "personalLibraryAccount" || k === "optSyncEnabled" ||
-          k === "syncApiKeys" || k === "previewAiEnabled" || k === "aiCustomProviders" ||
-          k === "previewAiModel" || k === "previewAiModelByProvider" ||
-          /(?:ApiKey|Model|BaseUrl|Region|Protocol)$/.test(k)
+          relevantExactKeys.has(k) ||
+          /(?:ApiKey|Model|BaseUrl|Region|Protocol|WorkspaceId)\d*$/.test(k)
         );
       };
       const onStorageChanged = (changes, area) => {
