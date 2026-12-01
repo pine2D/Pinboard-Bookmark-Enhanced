@@ -581,6 +581,7 @@
               <option value="ark" data-i18n="provArk">Volcengine Ark</option>
               <option value="opencode" data-i18n="provOpencode">OpenCode Zen</option>
               <option value="commandcode" data-i18n="provCommandcode">Command Code</option>
+              <option value="ollamacloud" data-i18n="provOllamacloud">Ollama Cloud</option>
             </optgroup>
             <optgroup data-i18n-label="providerGroupLocal" label="Local">
               <option value="ollama" data-i18n="provOllama">Ollama (Local)</option>
@@ -824,6 +825,17 @@
           <div class="fg-actions">
             <button class="btn btn-sm" id="test-commandcode" data-i18n="testConnection">Test connection</button>
             <span class="save-status" id="test-commandcode-status" role="status" aria-live="polite"></span>
+          </div>
+        </div>
+
+        <!-- Ollama Cloud -->
+        <div class="pf" hidden id="fields-ollamacloud">
+          <h3 class="sr-only" data-i18n="provOllamacloud">Ollama Cloud</h3>
+          <div class="fg entry-block"><label class="bl" for="opt-ollamacloud-key" data-i18n="labelApiKey">API Key</label><span class="key-wrap"><input type="password" id="opt-ollamacloud-key" /><button type="button" class="key-toggle" data-target="opt-ollamacloud-key" title="Show/hide key" data-i18n-title="showHideKey" data-i18n-aria="showHideKey" aria-label="Show/hide key"></button></span><p class="hint"><a href="https://ollama.com/settings/keys" target="_blank" data-i18n="getKey" rel="noopener">Get key</a></p></div>
+          <div class="fg entry-block context-help-host" data-help-role="field"><label class="bl" for="opt-ollamacloud-model" data-i18n="labelModel">Model</label><details class="context-help"><summary class="btn btn-sm ghost context-help-toggle" title="More information" aria-label="More information" data-i18n-title="contextHelpTitle" data-i18n-aria="contextHelpTitle"><span class="btn-ic" data-ic="help"></span></summary><p class="hint context-help-body" data-i18n="hintOllamacloudModel">Enter the cloud model name directly without a :cloud suffix.</p></details><input type="text" id="opt-ollamacloud-model" value="gemma4:31b" /><p class="hint"><span data-i18n="browseModelsAt">Browse models at</span> <a href="https://ollama.com/search?c=cloud" target="_blank" rel="noopener">ollama.com/search?c=cloud</a></p></div>
+          <div class="fg-actions">
+            <button class="btn btn-sm" id="test-ollamacloud" data-i18n="testConnection">Test connection</button>
+            <span class="save-status" id="test-ollamacloud-status" role="status" aria-live="polite"></span>
           </div>
         </div>
 

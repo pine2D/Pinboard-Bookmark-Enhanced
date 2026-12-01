@@ -1845,6 +1845,9 @@
   "hintOllamaModel": {
     "message": "Сначала выполните ollama pull llama3.2"
   },
+  "hintOllamacloudModel": {
+    "message": "Введите название облачной модели напрямую, без суффикса :cloud."
+  },
   "hintCustomBaseUrl": {
     "message": "К этому URL добавляется /chat/completions; эндпоинт должен поддерживать этот путь"
   },
@@ -2209,6 +2212,9 @@
   },
   "provCommandcode": {
     "message": "Command Code"
+  },
+  "provOllamacloud": {
+    "message": "Ollama Cloud"
   },
   "optArkRegionCn": {
     "message": "Китай (Пекин)"

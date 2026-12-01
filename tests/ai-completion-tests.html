@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="131"><title>AI completion and required-thinking tests</title>
+<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="132"><title>AI completion and required-thinking tests</title>
 <div id="results"></div><div id="summary"></div>
 <script src="../i18n.js"></script><script src="../shared.js"></script><script src="../ai.js"></script>
 <script>
@@ -1582,6 +1582,40 @@ await test('live-captured 2026-11-23 Command Code OpenAI and Anthropic (/message
   assert(await run({maxTokens:32,requireComplete:true},ccAnth)==='OK','commandcode anthropic json');
   const truncErr=await rejected(()=>stream({maxTokens:600,requireComplete:true},ccAnth),'output_truncated');
   assert(truncErr.status===200&&seenAnth.length===2&&seenAnth[0].url==='https://api.commandcode.ai/provider/v1/messages'&&seenAnth[0].headers['x-api-key']==='fixture'&&!seenAnth[0].headers.authorization,'commandcode anthropic headers or truncation');
+});
+const OLLAMACLOUD_LIVE_20261201={
+  plainJson:{
+    id:'chatcmpl-66',object:'chat.completion',created:1796095711,model:'gemma4:31b',system_fingerprint:'fp_ollama',
+    choices:[{index:0,message:{role:'assistant',content:'OK'},finish_reason:'stop'}],
+    usage:{prompt_tokens:20,completion_tokens:2,total_tokens:22,prompt_tokens_details:{cached_tokens:0}}
+  },
+  jsonMode:{
+    id:'chatcmpl-138',object:'chat.completion',created:1796095712,model:'gemma4:31b',system_fingerprint:'fp_ollama',
+    choices:[{index:0,message:{role:'assistant',content:'```json\n{\n  "ok": true\n}\n```'},finish_reason:'stop'}],
+    usage:{prompt_tokens:28,completion_tokens:15,total_tokens:43,prompt_tokens_details:{cached_tokens:0}}
+  },
+  streamSse:
+    'data: '+JSON.stringify({id:'chatcmpl-321',object:'chat.completion.chunk',created:1796095713,model:'gemma4:31b',system_fingerprint:'fp_ollama',choices:[{index:0,delta:{role:'assistant',content:'OK'},finish_reason:null}]})+'\n\n'+
+    'data: '+JSON.stringify({id:'chatcmpl-321',object:'chat.completion.chunk',created:1796095713,model:'gemma4:31b',system_fingerprint:'fp_ollama',choices:[{index:0,delta:{content:''},finish_reason:null}]})+'\n\n'+
+    'data: '+JSON.stringify({id:'chatcmpl-321',object:'chat.completion.chunk',created:1796095713,model:'gemma4:31b',system_fingerprint:'fp_ollama',choices:[{index:0,delta:{},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n',
+  effortNoneRefused:{error:{message:'Unsupported value: reasoning_effort must be one of low, medium, high',param:'reasoning_effort',type:'invalid_request_error'}}
+};
+await test('live-captured 2026-12-01 Ollama Cloud gemma4:31b JSON, json_object, SSE and low-effort fallback envelopes',async()=>{
+  const oc={aiProvider:'ollamacloud',ollamacloudApiKey:'fixture',ollamacloudModel:'gemma4:31b'};
+  const ocPhases=[];
+  reset([reply(OLLAMACLOUD_LIVE_20261201.plainJson),reply(OLLAMACLOUD_LIVE_20261201.jsonMode),{status:200,raw:OLLAMACLOUD_LIVE_20261201.streamSse}]);
+  const seenOc=captureRequests();
+  assert(await run({maxTokens:64,requireComplete:true},oc)==='OK','ollamacloud plain json');
+  assert(await run({maxTokens:128,jsonMode:true,requireComplete:true},oc)==='```json\n{\n  "ok": true\n}\n```','ollamacloud json_object');
+  assert(await stream({maxTokens:128,requireComplete:true,onProgress:p=>ocPhases.push(p.phase)},oc)==='OK','ollamacloud sse');
+  assert(seenOc.length===3&&seenOc.every(r=>r.url==='https://ollama.com/v1/chat/completions'&&r.headers.Authorization==='Bearer fixture'),'ollamacloud endpoint or auth');
+  assert(calls[0].reasoning_effort==='none'&&calls[1].response_format?.type==='json_object'&&calls[2].stream===true&&calls[2].reasoning_effort==='none'&&ocPhases.join(',')==='streaming','ollamacloud request bodies or phases');
+
+  const ocMandatory={aiProvider:'ollamacloud',ollamacloudApiKey:'fixture',ollamacloudModel:'gpt-oss:20b'};
+  const ocKey=JSON.stringify([2,'ollamacloud','https://ollama.com/v1','gpt-oss:20b']);
+  reset([reply(OLLAMACLOUD_LIVE_20261201.effortNoneRefused,400),reply(OLLAMACLOUD_LIVE_20261201.plainJson)]);
+  assert(await run({maxTokens:64,requireComplete:true},ocMandatory)==='OK','ollamacloud low fallback reply');
+  assert(calls.length===2&&calls[0].reasoning_effort==='none'&&calls[1].reasoning_effort==='low'&&stored.pbpThinkReject?.[ocKey]?.rejected===true,'ollamacloud low fallback memo');
 });
 document.getElementById('summary').textContent=pass+' passed, '+fail+' failed';
 })();

@@ -1845,6 +1845,9 @@
   "hintOllamaModel": {
     "message": "需先运行 ollama pull llama3.2"
   },
+  "hintOllamacloudModel": {
+    "message": "直接填写云端模型名，不要带 :cloud 后缀。"
+  },
   "hintCustomBaseUrl": {
     "message": "请求时会在此地址后追加 /chat/completions，接口须支持该路径"
   },
@@ -2209,6 +2212,9 @@
   },
   "provCommandcode": {
     "message": "Command Code"
+  },
+  "provOllamacloud": {
+    "message": "Ollama Cloud"
   },
   "optArkRegionCn": {
     "message": "国内（北京）"

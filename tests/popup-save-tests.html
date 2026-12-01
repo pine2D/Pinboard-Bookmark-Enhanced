@@ -4500,8 +4500,8 @@ async function withPopupSubmitFixture(options, check) {
       assert(at >= 0 && candidates[at + 1] === "custom-bbbbbb" && candidates[at + 2] === "custom-cccccc",
         "entries are not expanded in place after custom: " + candidates.join(","));
       const minimax = candidates.indexOf("minimax"), ollama = candidates.indexOf("ollama");
-      assert(["ark", "opencode", "commandcode"].every((p) => candidates.indexOf(p) > minimax && candidates.indexOf(p) < ollama),
-        "ark/opencode/commandcode are not between minimax and ollama: " + candidates.join(","));
+      assert(["ark", "opencode", "commandcode", "ollamacloud"].every((p) => candidates.indexOf(p) > minimax && candidates.indexOf(p) < ollama),
+        "ark/opencode/commandcode/ollamacloud are not between minimax and ollama: " + candidates.join(","));
       assert(f.pickFallbackProvider(chainBase, new Set(["openai"])) === "custom", "the first entry is not offered first");
       assert(f.pickFallbackProvider({ ...chainBase, aiProvider: "custom" }, new Set(["openai", "custom"])) === "custom-bbbbbb",
         "the second entry is not offered after the first");

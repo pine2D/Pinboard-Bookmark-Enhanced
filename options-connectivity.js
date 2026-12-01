@@ -26,6 +26,7 @@ function pbpLiveAiSettingsSnapshot(provider) {
     arkApiKey: getOptVal("opt-ark-key"), arkModel: getOptVal("opt-ark-model", "doubao-seed-2-1-lite-260915"), arkRegion: $id("opt-ark-region")?.value ?? "cn",
     opencodeApiKey: getOptVal("opt-opencode-key"), opencodeModel: getOptVal("opt-opencode-model", "glm-5.3-flash"), opencodeProtocol: $id("opt-opencode-protocol")?.value ?? "openai",
     commandcodeApiKey: getOptVal("opt-commandcode-key"), commandcodeModel: getOptVal("opt-commandcode-model", "deepseek/deepseek-v4.1-flash"), commandcodeProtocol: $id("opt-commandcode-protocol")?.value ?? "openai",
+    ollamacloudApiKey: getOptVal("opt-ollamacloud-key"), ollamacloudModel: getOptVal("opt-ollamacloud-model", "gemma4:31b"),
     ollamaBaseUrl: getOptVal("opt-ollama-baseurl", "http://localhost:11434"), ollamaModel: getOptVal("opt-ollama-model", "llama3.2"),
     customApiKey: getOptVal("opt-custom-key"), customModel: getOptVal("opt-custom-model"), customBaseUrl: getOptVal("opt-custom-baseurl"),
     // @generated:ai-providers end (live-snapshot)

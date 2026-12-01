@@ -1845,6 +1845,9 @@
   "hintOllamaModel": {
     "message": "需先執行 ollama pull llama3.2"
   },
+  "hintOllamacloudModel": {
+    "message": "直接輸入雲端模型名稱，無需加上 :cloud。"
+  },
   "hintCustomBaseUrl": {
     "message": "請求時會在此網址後加上 /chat/completions，端點必須支援該路徑"
   },
@@ -2209,6 +2212,9 @@
   },
   "provCommandcode": {
     "message": "Command Code"
+  },
+  "provOllamacloud": {
+    "message": "Ollama Cloud"
   },
   "optArkRegionCn": {
     "message": "中國（北京）"

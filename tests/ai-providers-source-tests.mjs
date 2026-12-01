@@ -26,13 +26,13 @@ function makeTempWorkspace(t) {
   return dir;
 }
 
-test("source catalog exports 18 deeply frozen providers with distinct ids and fallback ranks", () => {
-  assert.equal(AI_PROVIDERS.length, 18);
+test("source catalog exports 19 deeply frozen providers with distinct ids and fallback ranks", () => {
+  assert.equal(AI_PROVIDERS.length, 19);
   assert.ok(Object.isFrozen(AI_PROVIDERS));
   assert.ok(Object.isFrozen(AI_PROVIDER_CATALOG_IDS));
   assert.ok(Object.isFrozen(AI_PROVIDER_FALLBACK_IDS));
-  assert.equal(new Set(AI_PROVIDER_CATALOG_IDS).size, 18);
-  assert.equal(new Set(AI_PROVIDER_FALLBACK_IDS).size, 18);
+  assert.equal(new Set(AI_PROVIDER_CATALOG_IDS).size, 19);
+  assert.equal(new Set(AI_PROVIDER_FALLBACK_IDS).size, 19);
   assert.notDeepEqual(AI_PROVIDER_CATALOG_IDS, AI_PROVIDER_FALLBACK_IDS);
   assert.equal(AI_PROVIDERS[0].id, "gemini");
   assert.ok(Object.isFrozen(AI_PROVIDERS.find((p) => p.id === "qwen").regions));

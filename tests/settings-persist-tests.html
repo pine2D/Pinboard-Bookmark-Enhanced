@@ -5429,7 +5429,7 @@ async function run() {
     let kept25 = -1;
     try { kept25 = Object.keys(preflight({ previewAiModelByProvider: map25 }).safeData.previewAiModelByProvider).length; } catch (_) {}
     check("E7g preview map: every built-in provider plus 7 custom entries fit the 32-key cap",
-      order.length === 18 && kept25 === 25 && throwsType(() => preflight({ previewAiModelByProvider: map33 })));
+      order.length === 19 && kept25 === 26 && throwsType(() => preflight({ previewAiModelByProvider: map33 })));
 
     // Import combinations against one stateful store: persistSettings writes
     // through the harness seam, pbpReadSettingsWithSecrets reads the same

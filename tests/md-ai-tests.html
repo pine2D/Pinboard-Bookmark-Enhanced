@@ -10329,7 +10329,7 @@ suite("pbpAiResolveTarget: Ark / OpenCode Zen / Command Code", () => {
     assertEq(pbpAiResolveTarget(d({ aiProvider: "commandcode", commandcodeProtocol: "gemini" })).error, "endpoint_invalid", "unknown format");
   });
   test("new builtins read their own key and model fields", () => {
-    for (const id of ["ark", "opencode", "commandcode"]) {
+    for (const id of ["ark", "opencode", "commandcode", "ollamacloud"]) {
       const cfg = OPENAI_COMPAT_PROVIDERS[id];
       assert(cfg, "no " + id + " registry entry");
       assertEq(cfg.keyField, id + "ApiKey", id + " keyField");
@@ -10342,6 +10342,11 @@ suite("pbpAiResolveTarget: Ark / OpenCode Zen / Command Code", () => {
       assertEq(hasAIKey({ aiProvider: id }), false, id + " without key");
       assertEq(hasAIKey({ aiProvider: id, [id + "ApiKey"]: "k" }), true, id + " with key");
     }
+    const oc = pbpAiResolveTarget({ aiProvider: "ollamacloud", ollamacloudApiKey: "k-oc" });
+    assertEq(oc.endpoint, "https://ollama.com/v1", "ollamacloud endpoint");
+    assertEq(oc.protocol, "openai", "ollamacloud protocol");
+    assertEq(pbpAiSupportsVision({ aiProvider: "ollamacloud", ollamacloudApiKey: "k-oc" }), false, "ollamacloud vision off");
+    assertEq(pbpAiStatusPageUrl({ aiProvider: "ollamacloud" }, { status: 503, message: "x" }), "", "ollamacloud has no status page");
   });
 });
 </script>

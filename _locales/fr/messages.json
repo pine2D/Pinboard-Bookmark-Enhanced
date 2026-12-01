@@ -1845,6 +1845,9 @@
   "hintOllamaModel": {
     "message": "Exécutez d'abord ollama pull llama3.2"
   },
+  "hintOllamacloudModel": {
+    "message": "Saisissez directement le nom du modèle cloud, sans le suffixe :cloud."
+  },
   "hintCustomBaseUrl": {
     "message": "/chat/completions est ajouté à cette URL ; l'endpoint doit le prendre en charge"
   },
@@ -2209,6 +2212,9 @@
   },
   "provCommandcode": {
     "message": "Command Code"
+  },
+  "provOllamacloud": {
+    "message": "Ollama Cloud"
   },
   "optArkRegionCn": {
     "message": "Chine (Pékin)"

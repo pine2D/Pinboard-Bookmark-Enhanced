@@ -282,7 +282,7 @@ function pbpTestChromeStub(enMessages, storageDelayMs, localSeed) {
     const btn = btnOf(provider());
     key(btn, "ArrowDown");
     key(btn, "o"); key(btn, "l");
-    assert(itemsOf(provider())[activeIndex(provider())]?.dataset.value === "ollama", "'ol' landed on " + itemsOf(provider())[activeIndex(provider())]?.dataset.value);
+    assert(itemsOf(provider())[activeIndex(provider())]?.dataset.value === "ollamacloud", "'ol' landed on " + itemsOf(provider())[activeIndex(provider())]?.dataset.value);
     await sleep(650);
     key(btn, "m");
     assert(itemsOf(provider())[activeIndex(provider())]?.dataset.value === "minimax", "'m' after the buffer expired landed on " + itemsOf(provider())[activeIndex(provider())]?.dataset.value);

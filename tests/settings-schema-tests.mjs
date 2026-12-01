@@ -60,11 +60,11 @@ test("schema exports 126 deeply frozen non-provider settings disjoint from AI_PR
     if (p.workspaceField) aiKeys.add(p.workspaceField);
     if (p.protocolField) aiKeys.add(p.protocolField);
   }
-  assert.equal(aiKeys.size, 43);
+  assert.equal(aiKeys.size, 45);
   for (const k of schemaKeys) {
     assert.equal(aiKeys.has(k), false, `key "${k}" must not overlap AI_PROVIDERS`);
   }
-  assert.equal(schemaKeys.size + aiKeys.size, 169);
+  assert.equal(schemaKeys.size + aiKeys.size, 171);
   assert.deepEqual(validateSettingsSchema(), []);
 });
 

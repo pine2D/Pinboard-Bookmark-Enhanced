@@ -12,7 +12,7 @@ paths:
 
 # AI provider 深水区：单一事实源与关思考（thinking/reasoning）方言
 
-**18 家内置 provider 的单一事实源在 `scripts/ai-providers-source.mjs`**：新增 provider、修改默认模型、默认端点、支持页面、地域或协议字段时，只改 `scripts/ai-providers-source.mjs`，随后运行 `node scripts/sync-ai-providers.mjs --write` 生成 `ai.js`、`shared.js`、`popup-ai.js`、`options.html`、`options.js`、`options-connectivity.js` 中所有 `@generated:ai-providers` 区块并同步 `options.html` 输入框 `value=` 属性，再用 `node scripts/sync-ai-providers.mjs --check` 校验零漂移且根目录运行时脚本无第二份手写副本（由 pre-commit、UI 契约测试与 `verify.sh` 静态门强制把关）。不要手工编辑 `@generated:ai-providers` 区块，也不要在运行时脚本里手写平行的 provider 数组或默认模型字面量。
+**19 家内置 provider 的单一事实源在 `scripts/ai-providers-source.mjs`**：新增 provider、修改默认模型、默认端点、支持页面、地域或协议字段时，只改 `scripts/ai-providers-source.mjs`，随后运行 `node scripts/sync-ai-providers.mjs --write` 生成 `ai.js`、`shared.js`、`popup-ai.js`、`options.html`、`options.js`、`options-connectivity.js` 中所有 `@generated:ai-providers` 区块并同步 `options.html` 输入框 `value=` 属性，再用 `node scripts/sync-ai-providers.mjs --check` 校验零漂移且根目录运行时脚本无第二份手写副本（由 pre-commit、UI 契约测试与 `verify.sh` 静态门强制把关）。不要手工编辑 `@generated:ai-providers` 区块，也不要在运行时脚本里手写平行的 provider 数组或默认模型字面量。
 
 **勿凭记忆改 provider 表**——model 字段是自由文本，blanket 关思考字段会打到用户切换后的不兼容模型（400/422）。机制：`ai.js` 的 `OPENAI_COMPAT_PROVIDERS` 每家用 per-provider `thinkingOff` 方言字段（非 always-on `extraBody`），经 `_aiWithDialectFallback` 仅在 400/422 明确指出该思考参数不支持时调整字段 + `storage.local` 记忆。
 
@@ -31,6 +31,7 @@ paths:
 | groq / custom / ollama | 默认不加 thinkingOff；兼容协议的任务级低思考偏好见后文，Ollama 不发送该字段 |
 | ark（火山方舟，国内与 BytePlus 海外两个地域同一方言） | `{"thinking":{"type":"disabled"}}`，2026-10-28 按官方原文核实，见注 |
 | opencode / commandcode（转发网关） | 不加 thinkingOff：上游模型各异。Anthropic 格式走 Messages 调用器，不请求 extended thinking |
+| ollamacloud（Ollama Cloud 直连） | 先传 `{"reasoning_effort":"none"}`（2026-12-01 实测 `https://ollama.com/v1` `gemma4:31b` 纯文本、`json_object` 与 SSE 均 HTTP 200 接受且零思考泄漏）；服务端拒绝（如仅支持 low/medium/high 的型号）后回退 `{"reasoning_effort":"low"}`，再被拒剥离。直连使用 `Authorization: Bearer`（托管 `/v1/messages` 不支持仅 `x-api-key`，故不接入 Anthropic 协议切换）；云端暂不支持 structured outputs（`json_object` 被接受但可能返回围栏 JSON，由解析层剥离或 4xx 自愈兜底）；无官方状态页，不加 `PBP_AI_STATUS_PAGES` |
 
 百炼地域与业务空间（2026-10-28 按阿里云官方文档核实）：[Base URL 总览](https://help.aliyun.com/zh/model-studio/base-url) 的「DashScope 域名」表把 OpenAI 兼容地址列为北京 `https://dashscope.aliyuncs.com/compatible-mode/v1`、新加坡 `https://dashscope-intl.aliyuncs.com/compatible-mode/v1`、美国（弗吉尼亚）`https://dashscope-us.aliyuncs.com/compatible-mode/v1`，日本（东京）不在该表；[地域与接入域名](https://help.aliyun.com/zh/model-studio/regions) 表中东京的 DashScope 域名为「不支持」，四地的业务空间专属域名均为 `{WorkspaceId}.{地域 ID}.maas.aliyuncs.com`（cn-beijing / ap-southeast-1 / us-east-1 / ap-northeast-1）。因此注册表 `regions.tokyo` 为 `""`（必须填业务空间 ID），弗吉尼亚用 dashscope-us。业务空间 ID 官方示例为 `llm-7c72iiw36kd8****`（[业务空间管理](https://docs.modelstudio.console.alibabacloud.com/zh/model-studio/use-workspace)），小写字母数字加连字符，满足 `pbpAiWorkspaceIdOk` 的 DNS 标签规则，不放宽。[深度思考](https://help.aliyun.com/zh/model-studio/deep-thinking/) 页按模型说明 `enable_thinking`（混合思考模型可关、仅思考模型无法关闭），未按地域区分，故保留 provider 级 `thinkingOff`，由 `_aiWithDialectFallback` 按精确 endpoint 隔离 400 自愈，不写地域分支。地域与 ID 的解析规则见 `ai.js` 注册表表头与 `pbpAiEndpointProblem`：表外或空地域、东京缺 ID、ID 非法一律 `endpoint_invalid`，不回落北京。
 

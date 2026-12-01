@@ -26,6 +26,7 @@
 | ark | doubao-seed-2-1-lite-260915 | 未核实 | - |
 | opencode | glm-5.3-flash | 未核实 | - |
 | commandcode | deepseek/deepseek-v4.1-flash | 2026-11-23 | 2026-11-23 经本机 agentgateway 实测 Command Code 上游 deepseek/deepseek-v4.1-flash JSON 与 SSE（含 reasoning_effort: low 自愈）通过 |
+| ollamacloud | gemma4:31b | 2026-12-01 | 2026-12-01 实测 https://ollama.com/v1 gemma4:31b 纯文本、json_object 与 SSE 流式（reasoning_effort: none）全部通过 |
 | gemini | gemini-3.5-flash-lite | 2026-11-23 | 2026-11-23 实测切换 thinkingLevel: low 后 generateContent 与 streamGenerateContent?alt=sse（含 thoughtSignature）全部通过 |
 | claude | claude-haiku-5-5 | 未核实 | 2026-11-23 经 Command Code /messages 实测同型号响应结构；直连 api.anthropic.com 未配 Key |
 | ollama | llama3.2 | 未核实 | - |
@@ -67,6 +68,7 @@
 | MiniMax | tests/ai-completion-tests.html#MINIMAX_M31_FLASH_LIVE_20261123 | 2026-11-23 | 2026-11-23 实测 MiniMax-M3.1-Flash 400 (2013) 回退与 JSON/SSE 响应夹具 |
 | SiliconFlow | tests/ai-completion-tests.html#SILICONFLOW_DEEPSEEK_V41_LIVE_20261123 | 2026-11-23 | 2026-11-23 实测 deepseek-ai/DeepSeek-V4.1-Flash JSON 与逐块 usage SSE 响应夹具 |
 | Command Code | tests/ai-completion-tests.html#COMMANDCODE_LIVE_20261123 | 2026-11-23 | 2026-11-23 经 agentgateway 实测 Command Code OpenAI (/chat/completions) 与 Anthropic (/messages) 双协议 JSON/SSE 夹具 |
+| Ollama Cloud | tests/ai-completion-tests.html#OLLAMACLOUD_LIVE_20261201 | 2026-12-01 | 2026-12-01 实测 ollama.com/v1 gemma4:31b（fp_ollama）纯文本、json_object 与 SSE（reasoning_effort: none）响应夹具 |
 | OpenAI 兼容接口 | tests/popup-ai-sw-tests.html | 2026-11-23 | 2026-11-23 对照百炼/MiniMax/硅基流动实测 chat.completion 响应包络核实 |
 | OpenAI 兼容接口 | tests/fixtures/dict-live-responses.mjs | 2026-11-23 | 2026-11-23 对照百炼/硅基流动/Command Code 实测 chat.completion 包络（model、logprobs、tokens_details）核实 |
 | OpenAI 兼容接口 | tests/fixtures/dict-chat-stream.mjs | 2026-11-23 | 2026-11-23 对照百炼/MiniMax/硅基流动/Command Code 实测 chat.completion.chunk 流式包络核实 |

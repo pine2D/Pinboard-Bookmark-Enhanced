@@ -18,7 +18,7 @@ Chrome Extension (Manifest V3)，将当前页面保存到可选主服务 Pinboar
 | 平台 | Chrome Extension Manifest V3 |
 | 语言 | Vanilla JavaScript（无框架、无构建步骤、零运行时依赖——保持这一点） |
 | 存储 | Chrome Storage API（sync + local）+ IndexedDB |
-| AI providers | OpenAI / Anthropic / Gemini / DeepSeek / Alibaba Cloud Model Studio (Bailian) / MiniMax / OpenRouter / Groq / Mistral / Cohere / SiliconFlow / Zhipu (BigModel) / Moonshot (Kimi) / Volcengine Ark / BytePlus ModelArk / OpenCode Zen / Command Code / Ollama (local)；另可添加多个 OpenAI / Anthropic 兼容的自定义端点 |
+| AI providers | OpenAI / Anthropic / Gemini / DeepSeek / Alibaba Cloud Model Studio (Bailian) / MiniMax / OpenRouter / Groq / Mistral / Cohere / SiliconFlow / Zhipu (BigModel) / Moonshot (Kimi) / Volcengine Ark / BytePlus ModelArk / OpenCode Zen / Command Code / Ollama Cloud / Ollama (local)；另可添加多个 OpenAI / Anthropic 兼容的自定义端点 |
 | 页面正文抽取 | Defuddle（vendor/ 本地化，懒注入）；备用 Jina Reader API / DeepSeek Fetch API；另有配 DeepSeek Key 可用的 PDF/图片 OCR 导入（`md-ocr.js`）及查词发音/语音输入（`md-speech.js`） |
 | 主题生产 | 自建 theme factory（`docs/theme-surface/`） |
 

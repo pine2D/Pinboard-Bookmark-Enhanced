@@ -33,7 +33,7 @@
       "customCSSOverlayHelp", "diagnosticsHint", "dictDefaultViewHint", "dictDefinitionLangHint", "dictEchoHint",
       "dictEudicSupportedHint", "dictLearnerProfileHint", "dictTtsVoiceHint", "freeTierResourcesPrefix", "freeTierTitle",
       "hintCustomBaseUrl", "hintCustomKey", "hintDeepseekModel",
-      "hintOllamaModel", "hintOpenAIBaseUrl", "jinaFreeTierHint",
+      "hintOllamaModel", "hintOllamacloudModel", "hintOpenAIBaseUrl", "jinaFreeTierHint",
       "mdExportImagePolicyHint", "openrouterTagline", "optAiUseTranscriptHint", "optPopupWidthHelp", "optSyncHint",
       "optThemeHint", "optVideoLangPrefHint", "optVideoUseLoginHint", "optWaybackBatchHint", "optWaybackHint",
       "optWaybackS3Hint", "popupFollowHint", "promptsHint", "readerVoiceInputHint", "saveAsThemeHint", "skimEnableHint", "storageIntro",

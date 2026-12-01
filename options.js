@@ -82,7 +82,7 @@ const PBP_CONNECTION_HEALTH_KEY = "_connectionHealthV1";
 const PBP_CONNECTION_HEALTH_IDS = new Set([
   "pinboard", "anki", "eudic",
   // @generated:ai-providers start (health-ids)
-  "ai:gemini", "ai:openai", "ai:claude", "ai:deepseek", "ai:qwen", "ai:minimax", "ai:openrouter", "ai:groq", "ai:mistral", "ai:cohere", "ai:siliconflow", "ai:zhipu", "ai:kimi", "ai:ark", "ai:opencode", "ai:commandcode", "ai:ollama", "ai:custom",
+  "ai:gemini", "ai:openai", "ai:claude", "ai:deepseek", "ai:qwen", "ai:minimax", "ai:openrouter", "ai:groq", "ai:mistral", "ai:cohere", "ai:siliconflow", "ai:zhipu", "ai:kimi", "ai:ark", "ai:opencode", "ai:commandcode", "ai:ollamacloud", "ai:ollama", "ai:custom",
   // @generated:ai-providers end (health-ids)
 ]);
 let _connectionHealthWriteTail = Promise.resolve();
@@ -2191,13 +2191,13 @@ document.addEventListener("DOMContentLoaded", async () => {
         "opt-ai-provider": "gemini",
         // @generated:settings-schema end (panel-defaults-ai-fields-head)
         // @generated:ai-providers start (panel-defaults-fields)
-        "opt-gemini-model": "gemini-3.5-flash-lite", "opt-openai-model": "gpt-6-luna", "opt-openai-baseurl": "https://api.openai.com/v1", "opt-claude-model": "claude-haiku-5-5", "opt-deepseek-model": "deepseek-flash", "opt-qwen-model": "qwen3.8-flash", "opt-qwen-region": "beijing", "opt-qwen-workspace": "", "opt-minimax-model": "MiniMax-M3.1-Flash", "opt-openrouter-model": "openai/gpt-oss-20b", "opt-groq-model": "openai/gpt-oss-20b", "opt-mistral-model": "mistral-small-latest", "opt-cohere-model": "command-r7b-12-2024", "opt-siliconflow-model": "deepseek-ai/DeepSeek-V4.1-Flash", "opt-zhipu-model": "glm-5.3-flash", "opt-kimi-model": "kimi-k3.1-pro", "opt-ark-model": "doubao-seed-2-1-lite-260915", "opt-ark-region": "cn", "opt-opencode-model": "glm-5.3-flash", "opt-opencode-protocol": "openai", "opt-commandcode-model": "deepseek/deepseek-v4.1-flash", "opt-commandcode-protocol": "openai", "opt-ollama-baseurl": "http://localhost:11434", "opt-ollama-model": "llama3.2",
+        "opt-gemini-model": "gemini-3.5-flash-lite", "opt-openai-model": "gpt-6-luna", "opt-openai-baseurl": "https://api.openai.com/v1", "opt-claude-model": "claude-haiku-5-5", "opt-deepseek-model": "deepseek-flash", "opt-qwen-model": "qwen3.8-flash", "opt-qwen-region": "beijing", "opt-qwen-workspace": "", "opt-minimax-model": "MiniMax-M3.1-Flash", "opt-openrouter-model": "openai/gpt-oss-20b", "opt-groq-model": "openai/gpt-oss-20b", "opt-mistral-model": "mistral-small-latest", "opt-cohere-model": "command-r7b-12-2024", "opt-siliconflow-model": "deepseek-ai/DeepSeek-V4.1-Flash", "opt-zhipu-model": "glm-5.3-flash", "opt-kimi-model": "kimi-k3.1-pro", "opt-ark-model": "doubao-seed-2-1-lite-260915", "opt-ark-region": "cn", "opt-opencode-model": "glm-5.3-flash", "opt-opencode-protocol": "openai", "opt-commandcode-model": "deepseek/deepseek-v4.1-flash", "opt-commandcode-protocol": "openai", "opt-ollamacloud-model": "gemma4:31b", "opt-ollama-baseurl": "http://localhost:11434", "opt-ollama-model": "llama3.2",
         // @generated:ai-providers end (panel-defaults-fields)
       },
       keepsSecrets: true,
       skip: [
         // @generated:ai-providers start (panel-defaults-skip)
-        "opt-gemini-key", "opt-openai-key", "opt-claude-key", "opt-deepseek-key", "opt-qwen-key", "opt-minimax-key", "opt-openrouter-key", "opt-groq-key", "opt-mistral-key", "opt-cohere-key", "opt-siliconflow-key", "opt-zhipu-key", "opt-kimi-key", "opt-ark-key", "opt-opencode-key", "opt-commandcode-key", "opt-custom-key",
+        "opt-gemini-key", "opt-openai-key", "opt-claude-key", "opt-deepseek-key", "opt-qwen-key", "opt-minimax-key", "opt-openrouter-key", "opt-groq-key", "opt-mistral-key", "opt-cohere-key", "opt-siliconflow-key", "opt-zhipu-key", "opt-kimi-key", "opt-ark-key", "opt-opencode-key", "opt-commandcode-key", "opt-ollamacloud-key", "opt-custom-key",
         // @generated:ai-providers end (panel-defaults-skip)
         // @generated:settings-schema start (panel-defaults-ai-skip-tail)
         "opt-custom-name", "opt-custom-protocol", "opt-custom-baseurl", "opt-custom-model", "opt-deepseek-tools-key",
@@ -3578,6 +3578,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     "opt-ark-key": s.arkApiKey, "opt-ark-model": s.arkModel, "opt-ark-region": s.arkRegion,
     "opt-opencode-key": s.opencodeApiKey, "opt-opencode-model": s.opencodeModel, "opt-opencode-protocol": s.opencodeProtocol,
     "opt-commandcode-key": s.commandcodeApiKey, "opt-commandcode-model": s.commandcodeModel, "opt-commandcode-protocol": s.commandcodeProtocol,
+    "opt-ollamacloud-key": s.ollamacloudApiKey, "opt-ollamacloud-model": s.ollamacloudModel,
     "opt-ollama-baseurl": s.ollamaBaseUrl, "opt-ollama-model": s.ollamaModel,
     // @generated:ai-providers end (field-map)
     // @generated:settings-schema start (field-map-tail)
@@ -4757,6 +4758,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       commandcodeApiKey: obfuscateKey($id("opt-commandcode-key").value.trim()),
       commandcodeModel: $id("opt-commandcode-model").value.trim() || "deepseek/deepseek-v4.1-flash",
       ...pbpOptKnownEnumPatch("commandcodeProtocol", $id("opt-commandcode-protocol").value, PBP_AI_PROTOCOLS),
+      ollamacloudApiKey: obfuscateKey($id("opt-ollamacloud-key").value.trim()),
+      ollamacloudModel: $id("opt-ollamacloud-model").value.trim() || "gemma4:31b",
       ollamaBaseUrl: $id("opt-ollama-baseurl").value.trim() || "http://localhost:11434",
       ollamaModel: $id("opt-ollama-model").value.trim() || "llama3.2",
       // @generated:ai-providers end (collect-form)
@@ -5258,7 +5261,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
   for (const id of ["opt-pinboard-token", "opt-ai-provider",
     // @generated:ai-providers start (overview-inputs)
-    "opt-gemini-key", "opt-openai-key", "opt-claude-key", "opt-deepseek-key", "opt-qwen-key", "opt-qwen-region", "opt-qwen-workspace", "opt-minimax-key", "opt-openrouter-key", "opt-groq-key", "opt-mistral-key", "opt-cohere-key", "opt-siliconflow-key", "opt-zhipu-key", "opt-kimi-key", "opt-ark-key", "opt-ark-region", "opt-opencode-key", "opt-opencode-protocol", "opt-commandcode-key", "opt-commandcode-protocol", "opt-ollama-baseurl", "opt-custom-key", "opt-custom-baseurl",
+    "opt-gemini-key", "opt-openai-key", "opt-claude-key", "opt-deepseek-key", "opt-qwen-key", "opt-qwen-region", "opt-qwen-workspace", "opt-minimax-key", "opt-openrouter-key", "opt-groq-key", "opt-mistral-key", "opt-cohere-key", "opt-siliconflow-key", "opt-zhipu-key", "opt-kimi-key", "opt-ark-key", "opt-ark-region", "opt-opencode-key", "opt-opencode-protocol", "opt-commandcode-key", "opt-commandcode-protocol", "opt-ollamacloud-key", "opt-ollama-baseurl", "opt-custom-key", "opt-custom-baseurl",
     // @generated:ai-providers end (overview-inputs)
     "opt-deepseek-tools-key", "dict-anki-port", "dict-eudic-token", "opt-custom-protocol", "opt-custom-name",
   ]) {

@@ -1845,6 +1845,9 @@
   "hintOllamaModel": {
     "message": "先に ollama pull llama3.2 を実行してください"
   },
+  "hintOllamacloudModel": {
+    "message": "クラウドモデル名をそのまま入力してください（:cloud は不要）。"
+  },
   "hintCustomBaseUrl": {
     "message": "この URL の末尾に /chat/completions が付加されます。エンドポイントがこのパスに対応している必要があります"
   },
@@ -2209,6 +2212,9 @@
   },
   "provCommandcode": {
     "message": "Command Code"
+  },
+  "provOllamacloud": {
+    "message": "Ollama Cloud"
   },
   "optArkRegionCn": {
     "message": "中国（北京）"

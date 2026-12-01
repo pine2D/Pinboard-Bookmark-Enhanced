@@ -876,6 +876,7 @@ const SETTINGS_DEFAULTS = {
   arkApiKey: "", arkModel: "doubao-seed-2-1-lite-260915", arkRegion: "cn",
   opencodeApiKey: "", opencodeModel: "glm-5.3-flash", opencodeProtocol: "openai",
   commandcodeApiKey: "", commandcodeModel: "deepseek/deepseek-v4.1-flash", commandcodeProtocol: "openai",
+  ollamacloudApiKey: "", ollamacloudModel: "gemma4:31b",
   ollamaBaseUrl: "http://localhost:11434", ollamaModel: "llama3.2",
   customApiKey: "", customModel: "", customBaseUrl: "",
   // @generated:ai-providers end (settings-defaults)
@@ -4661,8 +4662,8 @@ async function persistSettings(data, { previewModelChanges, previewModelReset = 
 // setting (ai.js resolver, Settings selects, the entry sanitizer below).
 const PBP_AI_PROTOCOLS = Object.freeze(["openai", "anthropic"]);
 // @generated:ai-providers start (provider-lists)
-const PBP_AI_PROVIDER_IDS = Object.freeze(["gemini","openai","claude","deepseek","qwen","minimax","openrouter","groq","mistral","cohere","siliconflow","zhipu","kimi","ark","opencode","commandcode","ollama","custom"]);
-const PBP_AI_FALLBACK_ORDER = Object.freeze(["gemini","openai","claude","deepseek","qwen","openrouter","groq","mistral","cohere","siliconflow","zhipu","kimi","minimax","ark","opencode","commandcode","ollama","custom"]);
+const PBP_AI_PROVIDER_IDS = Object.freeze(["gemini","openai","claude","deepseek","qwen","minimax","openrouter","groq","mistral","cohere","siliconflow","zhipu","kimi","ark","opencode","commandcode","ollamacloud","ollama","custom"]);
+const PBP_AI_FALLBACK_ORDER = Object.freeze(["gemini","openai","claude","deepseek","qwen","openrouter","groq","mistral","cohere","siliconflow","zhipu","kimi","minimax","ark","opencode","commandcode","ollamacloud","ollama","custom"]);
 // @generated:ai-providers end (provider-lists)
 
 // Entry "custom" is slot 1 (customBaseUrl / customApiKey / customModel /
@@ -4802,7 +4803,7 @@ const API_KEY_FIELDS = [
   "pinboardToken", "karakeepToken", "linkdingToken",
   // @generated:settings-schema end (api-key-fields-head)
   // @generated:ai-providers start (api-key-fields)
-  "geminiApiKey", "openaiApiKey", "claudeApiKey", "deepseekApiKey", "qwenApiKey", "minimaxApiKey", "openrouterApiKey", "groqApiKey", "mistralApiKey", "cohereApiKey", "siliconflowApiKey", "zhipuApiKey", "kimiApiKey", "arkApiKey", "opencodeApiKey", "commandcodeApiKey", "customApiKey",
+  "geminiApiKey", "openaiApiKey", "claudeApiKey", "deepseekApiKey", "qwenApiKey", "minimaxApiKey", "openrouterApiKey", "groqApiKey", "mistralApiKey", "cohereApiKey", "siliconflowApiKey", "zhipuApiKey", "kimiApiKey", "arkApiKey", "opencodeApiKey", "commandcodeApiKey", "ollamacloudApiKey", "customApiKey",
   // @generated:ai-providers end (api-key-fields)
   // @generated:settings-schema start (api-key-fields-tail)
   "customApiKey2", "customApiKey3", "customApiKey4", "customApiKey5", "customApiKey6", "customApiKey7", "customApiKey8", "jinaApiKey", "waybackS3Key", "waybackS3Secret", "dictAnkiKey", "dictEudicToken",
@@ -4836,7 +4837,7 @@ const API_KEY_FIELDS = [
 const PBP_AI_OVERRIDE_FIELDS = Object.freeze([
   "aiProvider", "aiTagLang", "aiSummaryLang", "aiTagSeparator", "optRespectTagCase",
   // @generated:ai-providers start (override-fields)
-  "geminiModel", "openaiModel", "claudeModel", "deepseekModel", "qwenModel", "minimaxModel", "openrouterModel", "groqModel", "mistralModel", "cohereModel", "siliconflowModel", "zhipuModel", "kimiModel", "arkModel", "opencodeModel", "commandcodeModel", "ollamaModel", "customModel",
+  "geminiModel", "openaiModel", "claudeModel", "deepseekModel", "qwenModel", "minimaxModel", "openrouterModel", "groqModel", "mistralModel", "cohereModel", "siliconflowModel", "zhipuModel", "kimiModel", "arkModel", "opencodeModel", "commandcodeModel", "ollamacloudModel", "ollamaModel", "customModel",
   "openaiBaseUrl", "ollamaBaseUrl", "customBaseUrl",
   "qwenRegion", "qwenWorkspaceId", "arkRegion", "opencodeProtocol", "commandcodeProtocol",
   // @generated:ai-providers end (override-fields)
