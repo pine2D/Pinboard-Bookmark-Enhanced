@@ -7991,10 +7991,10 @@
     "message": "音声の文字起こしに失敗しました。しばらくしてからもう一度お試しください。"
   },
   "hintDeepseekKey": {
-    "message": "通常の AI 機能に加え、DeepSeek Fetch ページ抽出、PDF・画像 OCR、リーダーの音声入力、辞書の発音読み上げ、deepseek-flash 利用時のリーダー内画像クリック解説にも使われます。"
+    "message": "通常の AI 機能に加え、DeepSeek Fetch ページ抽出、PDF・画像 OCR、リーダーの音声入力、辞書の発音読み上げにも使われます。"
   },
   "hintDeepseekModel": {
-    "message": "deepseek-flash、deepseek-chat、deepseek-reasoner に対応。deepseek-flash では、リーダー内の画像をクリックして AI 画像解説を利用できます。"
+    "message": "deepseek-flash、deepseek-chat、deepseek-reasoner に対応。"
   },
   "deepseekToolsCredentialsSection": {
     "message": "DeepSeek ツール認証情報（OCR・ページ抽出・音声入力・発音）"
@@ -8008,9 +8008,6 @@
   "deepseekToolsConnectionName": {
     "message": "DeepSeek ツール"
   },
-  "previewAiModelDeepseekVisionNote": {
-    "message": "deepseek-flash では、リーダー内の画像をクリックして AI 画像解説も利用できます。"
-  },
   "mdOcrKeyMissingLead": {
     "message": "PDF・画像 OCR を使うには、設定で DeepSeek API キーを追加してください。"
   },
@@ -8018,7 +8015,7 @@
     "message": "この OCR 文書はこの端末のキャッシュに残っていません。もう一度 OCR を実行するか、ローカルファイルを選択してください。"
   },
   "deepseekExtraGuide": {
-    "message": "DeepSeek API キーを保存すると、現在の AI プロバイダーを変えずに DeepSeek Fetch ページ抽出、PDF・画像 OCR、リーダーの音声入力、辞書の発音読み上げを使えます。プロバイダーに DeepSeek（deepseek-flash）を選ぶと、リーダー内の画像クリック解説も利用できます。"
+    "message": "DeepSeek API キーを保存すると、現在の AI プロバイダーを変えずに DeepSeek Fetch ページ抽出、PDF・画像 OCR、リーダーの音声入力、辞書の発音読み上げを使えます。"
   },
   "deepseekExtraGuideBtn": {
     "message": "DeepSeek キーを入力"
@@ -8051,5 +8048,20 @@
   },
   "askThinkingSavedLocalOnly": {
     "message": "同期できなかったため、この端末のみに保存しました。"
+  },
+  "visionImageInvalid": {
+    "message": "この画像は読み取れないか、モデルの形式・サイズ上限を超えています。トリミングするか別の画像をお試しください。"
+  },
+  "visionEncodingUnsupported": {
+    "message": "現在のプロバイダーまたはルートは画像の直接アップロードに対応していません。別のプロバイダーやルートに切り替えてお試しください。"
+  },
+  "visionTargetChanged": {
+    "message": "送信前に AI プロバイダーまたはモデルが変更されたため、画像は送信されませんでした。確認のうえ再送信してください。"
+  },
+  "visionRegenerateReattach": {
+    "message": "履歴に画像データは保存されないため、画像を再添付して質問してください。"
+  },
+  "visionTargetChangedAfterSend": {
+    "message": "応答の待機中に AI プロバイダーまたはモデルが変更されたため、このリクエストを停止しました。"
   }
 }

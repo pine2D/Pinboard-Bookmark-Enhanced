@@ -525,7 +525,10 @@ function pbpAiInvalidateSettingsCache() {
   _pbpAiSettingsPromise = null;
 }
 
-function pbpAiGetSettings() {
+function pbpAiGetSettings(opts) {
+  if (opts && opts.fresh === true) {
+    return pbpReadSettingsWithSecrets(SETTINGS_DEFAULTS).then((s) => deobfuscateSettings(s));
+  }
   if (!_pbpAiSettingsPromise) {
     // Memoize the promise, but NEVER a rejected one: a rejected promise is
     // truthy, so the `!_pbpAiSettingsPromise` guard above would pin one
@@ -698,6 +701,7 @@ function pbpAiOverrideErrHint(err, s) {
   const model = pbpAiResolveModelOverride(s);
   if (!model) return "";
   const code = err && err.code;
+  if (code === "vision_unsupported" || code === "vision_encoding_unsupported" || code === "vision_image_invalid") return "";
   const status = err && err.status;
   if (code !== "model_not_found" && status !== 400 && status !== 404 && status !== 422) return "";
   return t("previewAiOverrideErrHint", model, pbpAiProviderName(s));

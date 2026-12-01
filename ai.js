@@ -495,8 +495,105 @@ function _aiRejectedParam(body, detail) {
   return _aiClassifyRejection(body, detail).paramHint;
 }
 
-async function handleAIError(res, provider) {
+/**
+ * @param {string} text
+ * @param {{ hasImages?: boolean, imagePayloads?: string[] } | null} [ctx]
+ */
+function _aiScrubErrorText(text, ctx = null) {
+  let out = String(text || "").replace(
+    /[dD][aA][tT][aA]:[iI][mM][aA][gG][eE]\/[A-Za-z0-9.+-]+;[bB][aA][sS][eE]64,[A-Za-z0-9+/=]+(?:[\r\n]+[ \t]*(?=[A-Za-z0-9+/=]*(?:[0-9+/=]|[A-Z]{2}|[a-z][A-Z]))[A-Za-z0-9+/=]+)*/g,
+    "[image-data]"
+  );
+  if (ctx && ctx.hasImages === true) {
+    // 1) Fast O(N) sweep for long (>=48 char) base64 blobs and wrapped continuations
+    // (including key=value echoes like images[0]=<base64>, hence lookbehind excludes '=').
+    out = out.replace(/(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{48,}={0,2}(?:[\r\n]+[ \t]*[A-Za-z0-9+/]{16,}={0,2})*/g, "[image-data]");
+    const payloads = Array.isArray(ctx.imagePayloads)
+      ? ctx.imagePayloads.map((raw) => String(raw || "").replace(/\s+/g, "")).filter((p) => p.length >= 4)
+      : [];
+    if (payloads.length) {
+      // 2) Cursor-tracked O(N) match for shorter (<48 char) echoed fragments (e.g.
+      // 16-char indented wraps or short synthetic payloads) without consuming a
+      // leading '=' delimiter from key=value pairs.
+      const cursors = payloads.map(() => 0);
+      const matchesPayload = (tok) => {
+        for (let i = 0; i < payloads.length; i++) {
+          const p = payloads[i];
+          if (tok.length < 8) {
+            if (p === tok) return true;
+            continue;
+          }
+          let pos = p.indexOf(tok, cursors[i]);
+          if (pos < 0 && cursors[i] > 0) pos = p.indexOf(tok);
+          if (pos >= 0) {
+            cursors[i] = pos + tok.length;
+            return true;
+          }
+        }
+        return false;
+      };
+      out = out.replace(/[A-Za-z0-9+/]{4,}={0,2}/g, (tok) => (matchesPayload(tok) ? "[image-data]" : tok));
+      // 3) Catch a short (<8-char) final wrapped tail immediately following a scrubbed chunk.
+      out = out.replace(/(\[image-data\][\r\n \t]+)([A-Za-z0-9+/]{2,7}={0,2})(?=[\r\n \t]|$)/g, (m, lead, tail) =>
+        payloads.some((p) => p.endsWith(tail)) ? "[image-data]" : m
+      );
+      out = out.replace(/\[image-data\](?:[\r\n \t]*\[image-data\])+/g, "[image-data]");
+    }
+  }
+  return out;
+}
+function _aiImageErrorCtx(imgs) {
+  return imgs && imgs.length ? { hasImages: true, imagePayloads: imgs.map((i) => i.base64) } : null;
+}
+function _aiSafeT(key, fallback, ...args) {
+  if (typeof t === "function") {
+    try {
+      const s = t(key, ...args);
+      if (s && s !== key) return s;
+    } catch (_) { /* swallow-ok: t() unavailable in bare realm */ }
+  }
+  return fallback;
+}
+function _aiClassifyVisionError(status, detail, errCode = "") {
+  if (![400, 404, 413, 415, 422].includes(status)) return null;
+  // 1) Transfer encoding refusal (e.g. base64 / data URI disallowed; only public URLs accepted)
+  // Checked before 413/415 and material errors so "415: image_url must be a public URL"
+  // or "Invalid image: base64 not supported" maps here, while "invalid/illegal base64 data" maps to material.
+  if (/\b(?:base64|data[\s_-]*uri|data[\s_-]*url|inline[\s_-]*image)\b[^.\n]{0,80}\b(?:not\s+(?:supported|allowed|accepted)|unsupported|disallowed|forbidden|must\s+be\s+(?:a\s+)?(?:https?|public|remote)?\s*url|requires?\s+(?:a\s+)?(?:public|https?|remote)?\s*url)\b|\bimage_url\b[^.\n]{0,80}\b(?:must\s+be\s+(?:a\s+)?(?:https?|public|remote)\s*url|requires?\s+(?:a\s+)?(?:public|https?|remote)\s*url)\b|(?:does\s+not|doesn'?t|do\s+not|cannot|can'?t)\s+(?:support|accept|allow)\s+(?:direct\s+)?(?:base64|data[\s_-]*uri|data[\s_-]*url|inline[\s_-]*image)|only\s+(?:supports?|allows?|accepts?)\s+(?:https?|remote|public)\s+(?:image\s+)?urls?|\bonly\s+(?:https?|remote|public)\s+(?:image\s+)?urls?\s+(?:are|is)\s+(?:supported|allowed|accepted)\b|\b(?:https?|remote|public)\s+(?:image\s+)?urls?\s+only\b|no\s+endpoints?\s+found\s+that\s+support\s+base64|不支持\s*base64|仅支持.*图片\s*url/i.test(detail)) {
+    return { code: "vision_encoding_unsupported", message: _aiSafeT("visionEncodingUnsupported", "The current provider or route doesn't accept direct base64 image uploads.") };
+  }
+  // 2) Payload-too-large / unsupported-media HTTP statuses and material / format / decode errors
+  if (status === 413 || status === 415) {
+    return { code: "vision_image_invalid", message: _aiSafeT("visionImageInvalid", "This image couldn't be read or exceeds the model's format or dimension limits.") };
+  }
+  if (/(?:corrupt(?:ed)?|malformed|broken|unreadable|invalid|illegal|bad|damaged)\s+(?:image|png|jpe?g|webp|gif|media|base64|data[\s_-]*uri)\b|(?:base64|data[\s_-]*uri)[^.\n]{0,40}\b(?:invalid|illegal|malformed|corrupt(?:ed)?|truncated|decode\s+fail(?:ed)?)\b|(?:cannot|unable\s+to|failed\s+to)\s+(?:decode|parse|load|read|open|decompress)\s+(?:the\s+)?(?:image|base64)\b|image\s+(?:is\s+)?(?:too\s+(?:large|big|small)|corrupt(?:ed)?|malformed|invalid|broken|unreadable|exceeds?)|aspect[\s_-]*ratio|short(?:er)?\s+side|image\s+dimensions?|(?:width|height)\s+(?:must\s+be|is\s+too|exceeds?|cannot\s+exceed|below\s+minimum|out\s+of\s+range)|unsupported\s+(?:image\s+)?(?:format|mime|media[\s_-]*type|file\s*type)|(?:mime[\s_-]*type|media[\s_-]*type)\s+[^.\n]{0,40}(?:not\s+supported|unsupported|invalid)|(?:does\s+not|doesn'?t|do\s+not|cannot|can'?t)\s+(?:support|accept|handle|process)[^.\n]{0,40}\b(?:png|jpe?g|webp|gif|svg|bmp|tiff|heic|avif)\b|\b(?:png|jpe?g|webp|gif|svg|bmp|tiff|heic|avif)\b[^.\n]{0,40}\b(?:is|are)?\s*(?:not\s+(?:supported|accepted|allowed)|unsupported|invalid)\b|image\/(?:png|jpe?g|webp|gif|svg|bmp|tiff|heic|avif)[^.\n]{0,40}(?:not\s+supported|unsupported|invalid)|(?:exceeds?|over|above)\s+(?:the\s+)?(?:maximum\s+)?(?:image|file|payload)\s+(?:size|limit)|图片(?:损坏|无效|格式不支持|过大|过小|尺寸|宽高比|比例|分辨率|无法解析|解码失败)/i.test(detail)) {
+    return { code: "vision_image_invalid", message: _aiSafeT("visionImageInvalid", "This image couldn't be read or exceeds the model's format or dimension limits.") };
+  }
+  // 3) Model or route lacks image-input modality (including OpenRouter 404 image-routing denial)
+  if (status === 404) {
+    if (errCode === "model_not_found" || /\b(?:unsupported|unknown|invalid)\s+model\b/i.test(detail)) {
+      return null;
+    }
+    if (/no\s+endpoints?\s+found\s+that\s+(?:can\s+)?(?:support|accept|handle)\s+(?:the\s+)?(?:image|images|vision|multimodal)(?:\s+input)?|(?:does\s+not\s+support|no\s+support\s+for)\s+(?:the\s+)?(?:image|images|image\s+input|visual\s+input|multimodal(?:\s+input)?)\b|\b(?:image|visual|multimodal)\s+input\b[^.\n]{0,40}\b(?:not\s+supported|unsupported|unavailable)\b|\b(?:unsupported|not\s+supported|unavailable)\s+(?:the\s+)?(?:image|images|visual|multimodal)(?:\s+input)?\b/i.test(detail)) {
+      return { code: "vision_unsupported", message: _aiSafeT("visionModelUnsupported", "The selected AI model does not support image input.") };
+    }
+    return null;
+  }
+  if (/(?:does\s+not|doesn'?t|do\s+not|cannot|can'?t)\s+(?:support|accept|handle|process)\s+(?:the\s+)?(?:image|images|vision|multimodal|image_url|image\s+input|visual\s+input)|(?:image|images|image_url|image\s+input|visual\s+input|multimodal|vision)\s+(?:is|are)?\s*(?:not\s+(?:supported|allowed|available)|unsupported|only\s+supported\s+by)|unknown\s+variant\s+['"`]?image_url['"`]?|invalid\s+content\s+type[^.\n]{0,60}image|not\s+a\s+(?:vision|multimodal)\s+model|text[\s-]*only\s+model|unsupported\s+(?:input\s+)?modality|missing\s+data\s+required\s+for\s+image\s+input|不支持(?:图片|图像|视觉|多模态|识图)|仅支持文本/i.test(detail)) {
+    return { code: "vision_unsupported", message: _aiSafeT("visionModelUnsupported", "The selected AI model does not support image input.") };
+  }
+  return null;
+}
+
+/**
+ * @param {Response} res
+ * @param {string} provider
+ * @param {{ hasImages?: boolean, imagePayloads?: string[] } | null} [ctx]
+ */
+async function handleAIError(res, provider, ctx = null) {
   let msg = `${provider} failed (HTTP ${res.status})`;
+  let detail = "";
+  let rawErrCode = "";
   let errorType = null;
   let paramHint = null;
   let paramRefusalKind = null;
@@ -505,23 +602,22 @@ async function handleAIError(res, provider) {
     const body = await res.json();
     // Ollama answers {"error":"<string>"}; the others nest {error:{message}}.
     const errText = typeof body.error === "string" ? body.error : body.error?.message;
-    if (errText) msg = `${provider}: ${errText}`;
-    else if (body.error?.type) msg = `${provider}: ${body.error.type}`;
+    if (errText) msg = `${provider}: ${_aiScrubErrorText(errText, ctx)}`;
+    else if (body.error?.type) msg = `${provider}: ${_aiScrubErrorText(body.error.type, ctx)}`;
+    rawErrCode = String(body.error?.code || "").toLowerCase();
     // Detect model-not-found errors. Match ONLY explicit model-error phrasing, never a
     // bare "model" substring: provider auth errors often embed a help-link URL containing
     // the word "model" (e.g. DashScope's invalid-key message links to
     // ".../model-studio/error-code"), which previously flagged every bad-KEY error as
     // "model expired" and misdirected the user to change the model instead of the key.
-    const detail = String((errText || "") + " " + (body.error?.code || "") + " " + (body.error?.type || "")).toLowerCase();
+    detail = String((errText || "") + " " + (body.error?.code || "") + " " + (body.error?.type || "")).toLowerCase();
     const modelErr =
       /model[_\s-]?not[_\s-]?(?:found|exist)/.test(detail) ||
       /\b(?:model|deployment)\b[^.]{0,40}\b(?:not\s+found|not\s+exist|does\s*not\s+exist|is\s+invalid|unavailable|unsupported|deprecated|decommissioned|no\s+longer\s+(?:available|supported))\b/.test(detail) ||
       /\b(?:unknown|invalid|unsupported|no\s+such|non[\s-]?existent)\s+model\b/.test(detail);
-    // Only a 4xx can say the MODEL is wrong. A gateway 524/503 reads "Upstream model
-    // provider is temporarily unavailable" -- the phrasing above matches it, but the
-    // provider is down and telling the user to change the model points the wrong way.
-    // A 5xx keeps only its status (pbpAiStatusPageUrl then offers the status page).
-    if (res.status >= 400 && res.status < 500 && (res.status === 404 || modelErr)) {
+    // Only 400/404/422 can say the MODEL is wrong. Auth/quota/rate-limit statuses
+    // (401/402/403/429) and 5xx outages must never point the user at their model override.
+    if ((res.status === 400 || res.status === 404 || res.status === 422) && (res.status === 404 || modelErr)) {
       errorType = "model_not_found";
     }
     const classified = _aiClassifyRejection(body, detail);
@@ -529,6 +625,19 @@ async function handleAIError(res, provider) {
     paramRefusalKind = classified.refusalKind;
     maxTokensHint = classified.maxTokensHint;
   } catch (_) { /* swallow-ok: non-JSON provider error body keeps HTTP status message */ }
+  // Vision-specific classification runs ONLY when the request actually sent
+  // image attachment(s). Classified vision errors emit fixed safe localized
+  // text (never echoing raw upstream body) and clear paramHint/maxTokensHint
+  // so the dialect self-healer never retries or poisons capability memos.
+  if (ctx && ctx.hasImages === true) {
+    const visionErr = _aiClassifyVisionError(res.status, detail, rawErrCode);
+    if (visionErr) {
+      const err = /** @type {PbpCodedError} */ (new Error(visionErr.message));
+      err.code = visionErr.code;
+      err.status = res.status;
+      throw err;
+    }
+  }
   const err = /** @type {PbpCodedError} */ (new Error(msg));
   if (errorType) err.code = errorType;
   if (paramHint) err.paramHint = paramHint;
@@ -1326,8 +1435,7 @@ async function ensureAIHostPermissionWithGesture(s) {
 // No-op only outside an extension context (e.g. unit-test pages).
 // The narrow origin is a subset of the declared optional *://*/* permission, which is
 // how the options-page Test button requests it on a real gesture.
-async function _ensureAIHostPermission(s) {
-  const pattern = _aiTargetOriginPattern(s);
+async function _ensureAIHostPermissionPattern(pattern) {
   if (!pattern) return;
   if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.id) return;
   let has = false;
@@ -1337,10 +1445,15 @@ async function _ensureAIHostPermission(s) {
     }
   } catch (e) { console.warn("[pbp-ai] permissions.contains failed:", e?.name); }
   if (!has) {
-    const err = /** @type {PbpCodedError} */ (new Error(t("aiErrorHostPermission", pattern.replace(/\/\*$/, ""))));
+    const originLabel = pattern.replace(/\/\*$/, "");
+    const err = /** @type {PbpCodedError} */ (new Error(_aiSafeT("aiErrorHostPermission", `Permission required for ${originLabel}`, originLabel)));
     err.code = "host_permission";
     throw err;
   }
+}
+
+async function _ensureAIHostPermission(s) {
+  return _ensureAIHostPermissionPattern(_aiTargetOriginPattern(s));
 }
 
 // ---- Provider fallback order ----
@@ -1388,6 +1501,10 @@ function pbpAiFirstConfiguredProvider(s, skip, { ollamaGranted = false, order = 
 // registered provider entry plus its endpoint and two false flags, which the
 // body dialect already defaulted to — their requests stay byte-identical.
 const _AI_VISION_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+function _aiIsValidBase64(s) {
+  // Flat char-class regex (no repeated group): validates multi-MB base64 in O(1) stack.
+  return typeof s === "string" && s.length >= 4 && s.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(s);
+}
 function _aiNormalizeImages(opts) {
   const raw = opts && opts.images;
   if (!Array.isArray(raw) || !raw.length) return null;
@@ -1399,28 +1516,41 @@ function _aiNormalizeImages(opts) {
     const rawB64 = typeof item.base64 === "string" ? item.base64 : (typeof item.dataBase64 === "string" ? item.dataBase64 : "");
     let base64 = rawB64.trim();
     if (!base64) continue;
-    base64 = base64.replace(/^data:[^;,]+;base64,/i, "");
-    if (!base64) continue;
+    if (/^data:/i.test(base64)) {
+      const m = base64.match(/^data:([^;,]+);base64,([\s\S]+)$/i);
+      if (!m) continue;
+      const prefixMime = m[1].trim().toLowerCase();
+      if (!_AI_VISION_MIME_TYPES.has(prefixMime) || prefixMime !== mimeType) continue;
+      base64 = m[2];
+    }
+    base64 = base64.replace(/\s+/g, "");
+    if (!_aiIsValidBase64(base64)) continue;
     out.push({ mimeType, base64 });
   }
   return out.length ? out : null;
 }
 
-// Reader click-image multimodal support: enabled only for the four vision
-// providers (gemini, openai, claude, and deepseek exclusively on
-// deepseek-flash; text-only DeepSeek models such as deepseek-v4-pro,
-// deepseek-chat, and deepseek-reasoner return false).
-function pbpAiSupportsVision(s, modelOverride) {
-  const target = pbpAiResolveTarget(s);
-  if (!target || target.error || !target.apiKey) return false;
-  const p = target.provider;
-  if (p === "gemini" || p === "openai" || p === "claude") return true;
-  if (p === "deepseek") {
-    const m = String(modelOverride || target.model || "").trim().toLowerCase();
-    const visionModel = String((OPENAI_COMPAT_PROVIDERS.deepseek && OPENAI_COMPAT_PROVIDERS.deepseek.defaultModel) || "").trim().toLowerCase();
-    return !!visionModel && m === visionModel;
+function _aiRequireNormalizedImages(opts) {
+  if (!opts || !Object.hasOwn(opts, "images") || opts.images == null) return null;
+  if (Array.isArray(opts.images) && opts.images.length === 0) return null;
+  const imgs = _aiNormalizeImages(opts);
+  if (!imgs || !Array.isArray(opts.images) || imgs.length !== opts.images.length) {
+    const err = /** @type {PbpCodedError} */ (new Error(_aiSafeT("visionImageInvalid", "This image couldn't be read or exceeds the model's format or dimension limits.")));
+    err.code = "vision_image_invalid";
+    throw err;
   }
-  return false;
+  return imgs;
+}
+
+// Reader click-image multimodal support (zero static provider/model allowlist):
+// enabled for any valid configured AI target. Local Ollama does not require an
+// API key (remote HTTPS Ollama still checks host permission at dispatch); all
+// other providers including Custom still require an API key.
+function pbpAiSupportsVision(s, _modelOverride) {
+  const target = pbpAiResolveTarget(s);
+  if (!target || target.error) return false;
+  if (target.provider === "ollama") return true;
+  return !!target.apiKey;
 }
 
 function _aiCompatCfg(s, p, opts = {}, target = pbpAiResolveTarget(s, p)) {
@@ -1542,18 +1672,42 @@ function _aiOllamaCfg(s, opts = {}) {
 // fetch (including dialect retries), after permission and memo reads. Keep
 // the signal check in that same continuation so cancellation during the gate
 // cannot send a request. Calls without the callback retain their existing path.
+function _aiWrapBeforeRequestWithPerm(opts, checkPerm) {
+  const userGuard = opts && typeof opts.beforeRequest === "function" ? opts.beforeRequest : null;
+  const postPermGuard = opts && typeof opts.afterPermissionCheck === "function" ? opts.afterPermissionCheck : null;
+  return {
+    ...opts,
+    beforeRequest: async () => {
+      if (userGuard) await userGuard();
+      // Always re-verify exact host grant immediately before fetch on every
+      // attempt (including attempt 1 without userGuard, after async dialect or
+      // param-fix memo reads, and after any slow caller guard like account locks).
+      await checkPerm();
+      // Optional post-permission verification (used by image requests to confirm
+      // the frozen recipient did not change during chrome.permissions.contains).
+      if (postPermGuard) await postPermGuard();
+    }
+  };
+}
+
 async function callAI(s, prompt, opts = {}) {
-  await _ensureAIHostPermission(s);
+  const normalizedImgs = _aiRequireNormalizedImages(opts);
+  const checkPerm = () => _ensureAIHostPermission(s);
+  const callOpts = _aiWrapBeforeRequestWithPerm(
+    { ...opts, images: normalizedImgs || undefined },
+    checkPerm
+  );
+  await checkPerm();
   const target = pbpAiResolveTarget(s);
   if (target.error) throw _aiTargetErrorFor(target, s);
   const p = target.provider;
-  if (target.protocol === "gemini") return callGemini(s, prompt, opts);
-  if (target.protocol === "anthropic") return callAnthropicMessages(target, prompt, opts);
-  if (target.protocol === "ollama") return callOllama(s, prompt, opts);
-  const cfg = _aiCompatCfg(s, p, opts, target);
-  const model = opts.model || target.model;
+  if (target.protocol === "gemini") return callGemini(s, prompt, callOpts);
+  if (target.protocol === "anthropic") return callAnthropicMessages(target, prompt, callOpts);
+  if (target.protocol === "ollama") return callOllama(s, prompt, callOpts);
+  const cfg = _aiCompatCfg(s, p, callOpts, target);
+  const model = callOpts.model || target.model;
   return _aiWithDialectFallback(p, model, cfg, (extraBody, dialect) =>
-    callOpenAICompat(cfg.endpoint, target.apiKey, model, prompt, { ...opts, extraBody, ...dialect }));
+    callOpenAICompat(cfg.endpoint, target.apiKey, model, prompt, { ...callOpts, extraBody, ...dialect }));
 }
 
 // Non-streaming protocols have different envelopes, but the same answer
@@ -1917,7 +2071,7 @@ async function _callGeminiOnce(s, model, prompt, opts, extraBody) {
   // Gemini's dialect nests under generationConfig, unlike the top-level merge
   // the OpenAI-compat callers use — apply the one relevant key explicitly.
   if (extraBody && extraBody.thinkingConfig) generationConfig.thinkingConfig = extraBody.thinkingConfig;
-  const imgs = _aiNormalizeImages(opts);
+  const imgs = _aiRequireNormalizedImages(opts);
   const parts = imgs
     ? [...imgs.map((img) => ({ inlineData: { mimeType: img.mimeType, data: img.base64 } })), { text: prompt }]
     : [{ text: prompt }];
@@ -1926,11 +2080,12 @@ async function _callGeminiOnce(s, model, prompt, opts, extraBody) {
     await opts.beforeRequest();
     opts.signal?.throwIfAborted();
   }
+  if (typeof opts.onDispatch === "function") opts.onDispatch();
   const res = await fetchWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${s.geminiApiKey}`, {
     method: "POST", headers: { "Content-Type": "application/json" }, signal: opts.signal,
     body: JSON.stringify({ contents: [{ parts }], generationConfig })
   }, _aiCompletionTimeout(opts));
-  if (!res.ok) await handleAIError(res, "Gemini");
+  if (!res.ok) await handleAIError(res, "Gemini", _aiImageErrorCtx(imgs));
   return _aiReadCompletion(res, "gemini", opts);
 }
 
@@ -1946,7 +2101,7 @@ async function callAnthropicMessages(target, prompt, opts = {}) {
 
 async function _callAnthropicOnce(target, prompt, opts, extraBody) {
   const maxTokens = _aiResolvedMaxTokens(opts);
-  const imgs = _aiNormalizeImages(opts);
+  const imgs = _aiRequireNormalizedImages(opts);
   const content = imgs
     ? [...imgs.map((img) => ({ type: "image", source: { type: "base64", media_type: img.mimeType, data: img.base64 } })), { type: "text", text: prompt }]
     : prompt;
@@ -1960,12 +2115,13 @@ async function _callAnthropicOnce(target, prompt, opts, extraBody) {
     messages: [{ role: "user", content }],
     ..._aiAnthropicSafeExtra(extraBody, maxTokens)
   };
+  if (typeof opts.onDispatch === "function") opts.onDispatch();
   const res = await fetchWithTimeout(target.endpoint.replace(/\/+$/, "") + "/messages", {
     method: "POST", signal: opts.signal,
     headers: { "Content-Type": "application/json", "x-api-key": target.apiKey, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
     body: JSON.stringify(body)
   }, _aiCompletionTimeout(opts));
-  if (!res.ok) await handleAIError(res, _aiTransportLabel(target));
+  if (!res.ok) await handleAIError(res, _aiTransportLabel(target), _aiImageErrorCtx(imgs));
   return _aiReadCompletion(res, "claude", opts);
 }
 
@@ -1973,7 +2129,7 @@ async function callOpenAICompat(baseUrl, apiKey, model, prompt, opts = {}) {
   const maxTokens = _aiResolvedMaxTokens(opts);
   const headers = { "Content-Type": "application/json" };
   if (apiKey) headers["Authorization"] = `Bearer ${apiKey}`;
-  const imgs = _aiNormalizeImages(opts);
+  const imgs = _aiRequireNormalizedImages(opts);
   const content = imgs
     ? [...imgs.map((img) => ({ type: "image_url", image_url: { url: "data:" + img.mimeType + ";base64," + img.base64 } })), { type: "text", text: prompt }]
     : prompt;
@@ -1981,6 +2137,7 @@ async function callOpenAICompat(baseUrl, apiKey, model, prompt, opts = {}) {
     await opts.beforeRequest();
     opts.signal?.throwIfAborted();
   }
+  if (typeof opts.onDispatch === "function") opts.onDispatch();
   const res = await fetchWithTimeout(`${baseUrl.replace(/\/+$/, "")}/chat/completions`, {
     method: "POST", headers, signal: opts.signal,
     body: JSON.stringify({
@@ -1994,7 +2151,7 @@ async function callOpenAICompat(baseUrl, apiKey, model, prompt, opts = {}) {
       ...(opts.extraBody || {})
     })
   }, _aiCompletionTimeout(opts));
-  if (!res.ok) await handleAIError(res, "API");
+  if (!res.ok) await handleAIError(res, "API", _aiImageErrorCtx(imgs));
   return _aiReadCompletion(res, "openai", opts);
 }
 
@@ -2007,10 +2164,15 @@ async function callOllama(s, prompt, opts = {}) {
 
 async function _callOllamaOnce(s, model, prompt, opts, extraBody) {
   const base = (s.ollamaBaseUrl || _AI_BESPOKE_PROVIDERS.ollama.base).replace(/\/+$/, "");
+  const imgs = _aiRequireNormalizedImages(opts);
+  const messages = [];
+  if (opts.system) messages.push({ role: "system", content: opts.system });
+  messages.push(imgs ? { role: "user", content: prompt, images: imgs.map((img) => img.base64) } : { role: "user", content: prompt });
   if (typeof opts.beforeRequest === "function") {
     await opts.beforeRequest();
     opts.signal?.throwIfAborted();
   }
+  if (typeof opts.onDispatch === "function") opts.onDispatch();
   const res = await fetchWithTimeout(`${base}/api/chat`, {
     method: "POST", headers: { "Content-Type": "application/json" }, signal: opts.signal,
     // options mirrors the streaming path (_streamOllama): without num_predict
@@ -2018,13 +2180,13 @@ async function _callOllamaOnce(s, model, prompt, opts, extraBody) {
     // size the output budget per request (AI punctuation batches) silently got
     // the server default and truncated long outputs.
     body: JSON.stringify({
-      model, messages: [{ role: "user", content: prompt }], stream: false,
+      model, messages, stream: false,
       ...(extraBody && typeof extraBody.think === "boolean" ? { think: extraBody.think } : {}),
       ...(opts.jsonMode ? { format: opts.responseSchema || "json" } : {}),
       options: { num_predict: _aiResolvedMaxTokens(opts) }
     })
   }, _aiCompletionTimeout(opts));
-  if (!res.ok) await handleAIError(res, "Ollama");
+  if (!res.ok) await handleAIError(res, "Ollama", _aiImageErrorCtx(imgs));
   return _aiReadCompletion(res, "ollama", opts);
 }
 
@@ -2599,7 +2761,15 @@ function _pbpStreamControl(deadlineMs, callerSignal) {
 // deadline) > Error("AI stream timeout") (idle timer); handleAIError(res,
 // providerName) on non-ok. Resolves with the HTTP status, which a
 // requireComplete stream's contract errors carry.
-async function _pbpStreamRead(url, init, opts, providerName, consume) {
+/**
+ * @param {string} url
+ * @param {RequestInit} init
+ * @param {any} opts
+ * @param {string} providerName
+ * @param {(buf: string, isFinal: boolean) => any} consume
+ * @param {{ hasImages?: boolean, imagePayloads?: string[] } | null} [errCtx]
+ */
+async function _pbpStreamRead(url, init, opts, providerName, consume, errCtx = null) {
   const ctrl = _pbpChainAbort(opts.signal);
   const control = opts[_PBP_STREAM_CONTROL] || null;
   const wait = control ? promise => control.race(promise) : promise => promise;
@@ -2623,6 +2793,7 @@ async function _pbpStreamRead(url, init, opts, providerName, consume) {
   if (control) control.signal.addEventListener("abort", followDeadline, { once: true });
   try {
     resetIdle();
+    if (typeof opts.onDispatch === "function") opts.onDispatch();
     const res = await wait(fetch(url, { ...init, redirect: "error", signal: ctrl.signal }));
     status = res.status;
     // Headers received: start a fresh idle window for time-to-first-byte.
@@ -2631,7 +2802,7 @@ async function _pbpStreamRead(url, init, opts, providerName, consume) {
       // Keep the idle guard armed while reading the error body too: response
       // headers alone do not guarantee the server will finish its JSON body.
       // always throws (same semantics as the non-streaming callers)
-      await wait(handleAIError(res, providerName));
+      await wait(handleAIError(res, providerName, errCtx));
     }
     if (!res.body) {
       clearTimeout(idleTimer);
@@ -2768,7 +2939,7 @@ async function _streamOpenAICompat(baseUrl, apiKey, model, prompt, opts, onDelta
   if (apiKey) headers["Authorization"] = `Bearer ${apiKey}`;
   const messages = [];
   if (opts.system) messages.push({ role: "system", content: opts.system });
-  const imgs = _aiNormalizeImages(opts);
+  const imgs = _aiRequireNormalizedImages(opts);
   const userContent = imgs
     ? [...imgs.map((img) => ({ type: "image_url", image_url: { url: "data:" + img.mimeType + ";base64," + img.base64 } })), { type: "text", text: prompt }]
     : prompt;
@@ -2817,7 +2988,8 @@ async function _streamOpenAICompat(baseUrl, apiKey, model, prompt, opts, onDelta
         }
         usage.onRaw(obj);
         contract.onRaw(obj);
-      }, contract.onParseError, () => thinkFilter.flush())
+      }, contract.onParseError, () => thinkFilter.flush()),
+    _aiImageErrorCtx(imgs)
   );
   contract.finish(full, status);
   if (!full.trim()) throw new Error("API returned empty response");
@@ -2841,7 +3013,7 @@ async function _streamGemini(s, prompt, opts, onDelta) {
   // opts.noThinking alone remains the fallback when called directly.
   if (opts.extraBody && opts.extraBody.thinkingConfig) generationConfig.thinkingConfig = opts.extraBody.thinkingConfig;
   else if (opts.noThinking && !opts.extraBody) generationConfig.thinkingConfig = _AI_BESPOKE_PROVIDERS.gemini.thinkingOff.thinkingConfig;
-  const imgs = _aiNormalizeImages(opts);
+  const imgs = _aiRequireNormalizedImages(opts);
   const parts = imgs
     ? [...imgs.map((img) => ({ inlineData: { mimeType: img.mimeType, data: img.base64 } })), { text: prompt }]
     : [{ text: prompt }];
@@ -2856,7 +3028,8 @@ async function _streamGemini(s, prompt, opts, onDelta) {
     { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
     opts, "Gemini",
     _pbpSseConsumer(_pbpGeminiDelta, (d) => { contract.onText(d); full += d; onDelta(d, full); },
-      (obj) => { usage.onRaw(obj); contract.onRaw(obj); }, contract.onParseError)
+      (obj) => { usage.onRaw(obj); contract.onRaw(obj); }, contract.onParseError),
+    _aiImageErrorCtx(imgs)
   );
   contract.finish(full, status);
   if (!full.trim()) throw new Error("Gemini returned empty response");
@@ -2876,7 +3049,7 @@ async function _streamGemini(s, prompt, opts, onDelta) {
 // strict parsing, never another protocol's response_format field.
 async function _streamAnthropicMessages(target, prompt, opts, onDelta) {
   const effMaxTokens = _aiResolvedMaxTokens(opts);
-  const imgs = _aiNormalizeImages(opts);
+  const imgs = _aiRequireNormalizedImages(opts);
   const userContent = imgs
     ? [...imgs.map((img) => ({ type: "image", source: { type: "base64", media_type: img.mimeType, data: img.base64 } })), { type: "text", text: prompt }]
     : prompt;
@@ -2905,7 +3078,8 @@ async function _streamAnthropicMessages(target, prompt, opts, onDelta) {
     },
     opts, _aiTransportLabel(target),
     _pbpSseConsumer(_pbpClaudeDelta, (d) => { contract.onText(d); full += d; onDelta(d, full); },
-      (obj) => { usage.onRaw(obj); contract.onRaw(obj); }, contract.onParseError)
+      (obj) => { usage.onRaw(obj); contract.onRaw(obj); }, contract.onParseError),
+    _aiImageErrorCtx(imgs)
   );
   contract.finish(full, status);
   if (!full.trim()) throw new Error(_aiTransportLabel(target) + " returned empty response");
@@ -2915,9 +3089,10 @@ async function _streamAnthropicMessages(target, prompt, opts, onDelta) {
 
 async function _streamOllama(s, prompt, opts, onDelta) {
   const base = (s.ollamaBaseUrl || _AI_BESPOKE_PROVIDERS.ollama.base).replace(/\/+$/, "");
+  const imgs = _aiRequireNormalizedImages(opts);
   const messages = [];
   if (opts.system) messages.push({ role: "system", content: opts.system });
-  messages.push({ role: "user", content: prompt });
+  messages.push(imgs ? { role: "user", content: prompt, images: imgs.map((img) => img.base64) } : { role: "user", content: prompt });
   const body = {
     model: opts.model || s.ollamaModel || _AI_BESPOKE_PROVIDERS.ollama.defaultModel,
     messages,
@@ -2951,7 +3126,7 @@ async function _streamOllama(s, prompt, opts, onDelta) {
   const status = await _pbpStreamRead(
     `${base}/api/chat`,
     { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
-    opts, "Ollama", consume
+    opts, "Ollama", consume, _aiImageErrorCtx(imgs)
   );
   contract.finish(full, status);
   if (!full.trim()) throw new Error("Ollama returned empty response");
@@ -2996,6 +3171,9 @@ async function _streamOllama(s, prompt, opts, onDelta) {
 //   contract's coded errors (stream_error, invalid_response, output_refused,
 //   output_truncated, empty_response, each with the HTTP status).
 async function callAIStream(s, prompt, opts = {}, onDelta) {
+  const normalizedImgs = _aiRequireNormalizedImages(opts);
+  const checkPerm = () => _ensureAIHostPermission(s);
+  opts = _aiWrapBeforeRequestWithPerm({ ...opts, images: normalizedImgs || undefined }, checkPerm);
   const cb = (typeof onDelta === "function") ? onDelta : () => {};
   // One phase reporter for the whole call, so a dialect retry cannot report a
   // phase twice. Never serialized: request bodies list their fields explicitly.

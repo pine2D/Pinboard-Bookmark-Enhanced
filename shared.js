@@ -1585,7 +1585,7 @@ const PBP_RECLAIM_CATEGORIES = {
   // (pbpDictNeg:, batch 1C). All are local-only diagnostics/memos: outside
   // SETTINGS_DEFAULTS, backups and Drive. The archive log/dedup map stay with
   // the archive panel's own owner-scoped Clear button.
-  misc: { keys: ["pbp_ai_usage", "pbpThinkReject", "pbpAiParamFix", "pbpDiagErrors"], prefixes: ["pbpDictFailures:", "pbpDictNeg:"] },
+  misc: { keys: ["pbp_ai_usage", "pbpThinkReject", "pbpAiParamFix", "pbpDiagErrors", "pbpAskVisionRounds"], prefixes: ["pbpDictFailures:", "pbpDictNeg:"] },
 };
 
 // When this device last wrote a manual backup file (ISO string). Local only:

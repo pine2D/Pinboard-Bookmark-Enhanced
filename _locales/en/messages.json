@@ -8019,10 +8019,10 @@
     "message": "Voice transcription failed. Try again in a moment."
   },
   "hintDeepseekKey": {
-    "message": "Also powers DeepSeek Fetch, PDF and image OCR, Reader voice input, dictionary pronunciation, and (with deepseek-flash) clicking images in Reader for AI explanation."
+    "message": "Also powers DeepSeek Fetch, PDF and image OCR, Reader voice input, and dictionary pronunciation."
   },
   "hintDeepseekModel": {
-    "message": "Supports deepseek-flash, deepseek-chat, and deepseek-reasoner. With deepseek-flash, clicking an image in Reader opens AI visual explanation."
+    "message": "Supports deepseek-flash, deepseek-chat, and deepseek-reasoner."
   },
   "deepseekToolsCredentialsSection": {
     "message": "DeepSeek Tool Credentials (OCR, Fetch, Voice & TTS)"
@@ -8036,9 +8036,6 @@
   "deepseekToolsConnectionName": {
     "message": "DeepSeek Tools"
   },
-  "previewAiModelDeepseekVisionNote": {
-    "message": "deepseek-flash also supports clicking images in Reader for AI visual explanation."
-  },
   "mdOcrKeyMissingLead": {
     "message": "Add a DeepSeek API key in Settings to use PDF and image OCR."
   },
@@ -8046,7 +8043,7 @@
     "message": "This OCR document is no longer cached on this device. Run OCR again to convert it, or choose a local file."
   },
   "deepseekExtraGuide": {
-    "message": "Save a DeepSeek API key to use DeepSeek Fetch, PDF and image OCR, Reader voice input, and dictionary pronunciation without switching your AI provider. Choosing DeepSeek with deepseek-flash also lets you click images in Reader for AI explanation."
+    "message": "Save a DeepSeek API key to use DeepSeek Fetch, PDF and image OCR, Reader voice input, and dictionary pronunciation without switching your AI provider."
   },
   "deepseekExtraGuideBtn": {
     "message": "Add DeepSeek key"
@@ -8079,5 +8076,20 @@
   },
   "askThinkingSavedLocalOnly": {
     "message": "Couldn’t sync; saved on this device only."
+  },
+  "visionImageInvalid": {
+    "message": "This image can’t be read or exceeds the model’s format or dimension limits. Try cropping it or choosing another image."
+  },
+  "visionEncodingUnsupported": {
+    "message": "This provider or route doesn’t accept direct image uploads. Switch to another provider or route to analyze images."
+  },
+  "visionTargetChanged": {
+    "message": "AI provider or model changed before sending. Review your draft and send again."
+  },
+  "visionRegenerateReattach": {
+    "message": "Reattach the image to ask again (saved history doesn’t keep image bytes)."
+  },
+  "visionTargetChangedAfterSend": {
+    "message": "AI provider or model changed while waiting for a reply. This request was stopped."
   }
 }

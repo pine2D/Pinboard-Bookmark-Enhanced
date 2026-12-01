@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1206"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1212"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -4703,7 +4703,7 @@ suite("htmlToMarkdown table rule: nested table promotes outer table to HTML pass
   const RECLAIMABLE = [
     "jina_md_https://ex.com/a", "jina_md_https://ex.com/b", "cached_existing_urls",
     "cached_user_tags", "cached_suggest_https://ex.com/a",
-    "pbp_ai_usage", "pbpThinkReject", "pbpAiParamFix", "pbpDiagErrors",
+    "pbp_ai_usage", "pbpThinkReject", "pbpAiParamFix", "pbpDiagErrors", "pbpAskVisionRounds",
   ];
   // K169: out of the reclaim allowlist entirely (not in any PBP_RECLAIM_CATEGORIES
   // row) — owned solely by the archive panel's own owner-scoped Clear button, which
@@ -4850,7 +4850,7 @@ suite("htmlToMarkdown table rule: nested table promotes outer table to HTML pass
       assertEq(m.jina.keys.length, 2, "two jina keys");
       assertEq(m.urls.keys.length, 1, "one url key");
       assertEq(m.tags.keys.length, 2, "cached_user_tags + one suggest");
-      assertEq(m.misc.keys.length, 4, "ai usage + think reject + param fix + diag errors");
+      assertEq(m.misc.keys.length, 5, "ai usage + think reject + param fix + diag errors + ask vision rounds");
       ["jina", "urls", "tags", "misc"].forEach((c) => assert(m[c].bytes > 0, c + " bytes > 0"));
       // never-clear keys never appear in any category
       const allMeasured = [].concat(m.jina.keys, m.urls.keys, m.tags.keys, m.misc.keys);
@@ -10351,7 +10351,7 @@ suite("pbpAiResolveTarget: Ark / OpenCode Zen / Command Code", () => {
     const oc = pbpAiResolveTarget({ aiProvider: "ollamacloud", ollamacloudApiKey: "k-oc" });
     assertEq(oc.endpoint, "https://ollama.com/v1", "ollamacloud endpoint");
     assertEq(oc.protocol, "openai", "ollamacloud protocol");
-    assertEq(pbpAiSupportsVision({ aiProvider: "ollamacloud", ollamacloudApiKey: "k-oc" }), false, "ollamacloud vision off");
+    assertEq(pbpAiSupportsVision({ aiProvider: "ollamacloud", ollamacloudApiKey: "k-oc" }), true, "ollamacloud vision enabled (zero static allowlist)");
     assertEq(pbpAiStatusPageUrl({ aiProvider: "ollamacloud" }, { status: 503, message: "x" }), "", "ollamacloud has no status page");
   });
 });
@@ -16612,33 +16612,42 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       const savedLongQ = _pbpAskState.records[0].q;
       assert(savedLongQ.endsWith(longUserQ) && !savedLongQ.includes("EXTRA"), "user question capped at 4000 before prefix, never truncated by prefix");
 
-      // 2) Switching to text-only deepseek-v4-pro disables Regenerate on vision round
+      // 2) Zero static allowlist keeps Regenerate enabled on deepseek-v4-pro; losing vision support disables Regenerate
       const regenBtn = document.querySelector("#ask-thread .ask-regenerate");
       assert(!!regenBtn && regenBtn.disabled === false, "Regenerate enabled on deepseek-flash");
       liveSettings = { aiProvider: "deepseek", deepseekApiKey: "sk-test", deepseekModel: "deepseek-v4-pro" };
       pbpAskRefreshSettings(liveSettings);
-      assertEq(regenBtn.disabled, true, "Regenerate disabled after switching to deepseek-v4-pro");
-      assertEq(regenBtn.title, t("visionModelUnsupported"), "Regenerate tooltip explains vision unsupported");
+      assertEq(regenBtn.disabled, false, "Regenerate stays enabled on deepseek-v4-pro (zero static allowlist)");
+      const oldSupportsVision = window.pbpAiSupportsVision;
+      try {
+        window.pbpAiSupportsVision = () => false;
+        pbpAskRefreshSettings(liveSettings);
+        assertEq(regenBtn.disabled, true, "Regenerate disabled when vision target becomes unsupported");
+        assertEq(regenBtn.title, t("visionModelUnsupported"), "Regenerate tooltip explains vision unsupported");
 
-      // 3) Failed vision round + switch to text-only model fails closed on Retry (never drops image)
-      liveSettings = { aiProvider: "deepseek", deepseekApiKey: "sk-test", deepseekModel: "deepseek-flash" };
-      pbpAskRefreshSettings(liveSettings);
-      shouldFailStream = true;
-      pbpAskAttachImage({ el: null, src: pngA, alt: "Chart Retry", label: "Chart Retry" });
-      ta.value = "Explain retry chart";
-      await _pbpAskSend();
-      assertEq(streamCalls.length, 2, "initial failed attempt hit callAIStream");
-      liveSettings = { aiProvider: "deepseek", deepseekApiKey: "sk-test", deepseekModel: "deepseek-v4-pro" };
-      pbpAskRefreshSettings(liveSettings);
-      shouldFailStream = false;
-      const retryBtns = document.querySelectorAll("#ask-thread .ask-retry");
-      const lastRetry = retryBtns[retryBtns.length - 1];
-      assert(!!lastRetry, "Retry button rendered");
-      lastRetry.click();
-      await new Promise((r) => setTimeout(r, 35));
-      assertEq(streamCalls.length, 2, "Retry failed closed before calling callAIStream without image");
-      const bubbles = document.querySelectorAll("#ask-thread .ask-a");
-      assert(bubbles[bubbles.length - 1].querySelector(".ask-err")?.textContent.includes(t("visionModelUnsupported")), "visionModelUnsupported error rendered on Retry");
+        // 3) Failed vision round + vision becoming unsupported fails closed on Retry (never drops image)
+        window.pbpAiSupportsVision = oldSupportsVision;
+        liveSettings = { aiProvider: "deepseek", deepseekApiKey: "sk-test", deepseekModel: "deepseek-flash" };
+        pbpAskRefreshSettings(liveSettings);
+        shouldFailStream = true;
+        pbpAskAttachImage({ el: null, src: pngA, alt: "Chart Retry", label: "Chart Retry" });
+        ta.value = "Explain retry chart";
+        await _pbpAskSend();
+        assertEq(streamCalls.length, 2, "initial failed attempt hit callAIStream");
+        window.pbpAiSupportsVision = () => false;
+        pbpAskRefreshSettings(liveSettings);
+        shouldFailStream = false;
+        const retryBtns = document.querySelectorAll("#ask-thread .ask-retry");
+        const lastRetry = retryBtns[retryBtns.length - 1];
+        assert(!!lastRetry, "Retry button rendered");
+        lastRetry.click();
+        await new Promise((r) => setTimeout(r, 35));
+        assertEq(streamCalls.length, 2, "Retry failed closed before calling callAIStream without image");
+        const bubbles = document.querySelectorAll("#ask-thread .ask-a");
+        assert(bubbles[bubbles.length - 1].querySelector(".ask-err")?.textContent.includes(t("visionModelUnsupported")), "visionModelUnsupported error rendered on Retry");
+      } finally {
+        window.pbpAiSupportsVision = oldSupportsVision;
+      }
 
       // 4) Archive-await race: swapping attached image while _pbpAskLoadArchive awaits bails without clearing new attachment
       liveSettings = { aiProvider: "deepseek", deepseekApiKey: "sk-test", deepseekModel: "deepseek-flash" };
@@ -17023,6 +17032,999 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       chrome.permissions = oldPerms;
       window.pbpAiGetSettings = oldGetSettings;
       window.getOrCreateInflight = oldInflight;
+      rail.remove();
+      view.remove();
+    }
+  });
+
+  test("Batch 2 B1: pbpAiOverrideErrHint suppresses model-override advice for classified vision errors while keeping model_not_found", () => {
+    const s = { aiProvider: "openrouter", openrouterApiKey: "sk-or", openrouterModel: "default/m", previewAiModelByProvider: { openrouter: "override/vlm" } };
+    assertEq(pbpAiOverrideErrHint({ code: "vision_unsupported", status: 404 }, s), "", "suppresses vision_unsupported 404");
+    assertEq(pbpAiOverrideErrHint({ code: "vision_encoding_unsupported", status: 400 }, s), "", "suppresses vision_encoding_unsupported 400");
+    assertEq(pbpAiOverrideErrHint({ code: "vision_image_invalid", status: 422 }, s), "", "suppresses vision_image_invalid 422");
+    assert(pbpAiOverrideErrHint({ code: "model_not_found", status: 404 }, s).length > 0, "keeps model_not_found 404 hint");
+    assert(pbpAiOverrideErrHint({ status: 400 }, s).length > 0, "keeps generic 400 hint");
+  });
+
+  await atest("Batch 2 B2: switching between two authorized custom hosts during archive load, image load, or beforeRequest never forwards image to new host (Ask & Explain)", async () => {
+    const entryA = { id: "custom-host01", name: "Host A", baseUrl: "https://host-a.example/v1", model: "vlm-a", protocol: "openai", slot: 2 };
+    const entryB = { id: "custom-host02", name: "Host B", baseUrl: "https://host-b.example/v1", model: "vlm-b", protocol: "openai", slot: 3 };
+    const hostA = {
+      aiEnabled: true, aiProvider: "custom-host01",
+      aiCustomProviders: [entryA, entryB],
+      customApiKey2: pbpAiCustomKeySeal(entryA, "k-a"),
+      customApiKey3: pbpAiCustomKeySeal(entryB, "k-b")
+    };
+    const hostB = { ...hostA, aiProvider: "custom-host02" };
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    const pngA = makePngDataUrl(24, 24);
+    view.innerHTML = '<p data-pb="1">System topology overview.</p><figure data-pb="2"><img id="b2-img" alt="Topology" src="' + pngA + '"></figure>';
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.innerHTML = '<div class="view-toggle"></div>';
+    document.body.append(rail, view);
+
+    const oldStream = window.callAIStream;
+    const oldGetSettings = window.pbpAiGetSettings;
+    const oldAskState = _pbpAskState;
+    const oldAskOpenPanel = window.pbpAskOpenPanel;
+    const oldArchiveMigrate = window.pbpAskArchiveMigrate;
+    const oldArchiveRead = window.pbpAskArchiveRead;
+    const oldLoadImg = window._pbpVisionLoadImage;
+    const oldToast = window._pbpHlToast;
+    const oldAccount = window.pbpPersonalLibraryAccount;
+    const oldExplainSettings = _pbpExplainSettings;
+    const oldExplainAiOk = _pbpExplainAiOk;
+    let liveSettings = hostA;
+    const toasts = [];
+    const sentTo = [];
+    window.pbpAiGetSettings = async () => liveSettings;
+    window.pbpPersonalLibraryAccount = async () => "tester";
+    window._pbpHlToast = (msg) => toasts.push(msg);
+    window.callAIStream = async (s, _p, opts, onDelta) => {
+      if (opts && typeof opts.beforeRequest === "function") await opts.beforeRequest();
+      sentTo.push(pbpAiResolveTarget(s).endpoint);
+      onDelta("ok", "ok");
+      return "ok";
+    };
+    try {
+      await new Promise((r) => setTimeout(r, 20));
+      _pbpAskState = null;
+      pbpAiIndexBlocks(view);
+      await pbpAskInit({ url: "https://example.com/b2-race", title: "B2", account: "tester" });
+
+      // 1) Ask: switch A -> B while archive read awaits
+      let releaseArchive = null;
+      _pbpAskState.archiveReady = null;
+      window.pbpAskArchiveMigrate = async () => {};
+      window.pbpAskArchiveRead = () => new Promise((resolve) => { releaseArchive = () => resolve([]); });
+      const att1 = { el: null, src: pngA, alt: "Topology", label: "Topology" };
+      pbpAskAttachImage(att1);
+      const ta = document.getElementById("ask-input");
+      ta.value = "Describe Host A image";
+      const p1 = _pbpAskSend();
+      await new Promise((r) => setTimeout(r, 15));
+      liveSettings = hostB;
+      pbpAskRefreshSettings(hostB);
+      releaseArchive();
+      await p1;
+      assertEq(sentTo.length, 0, "Ask archive-await switch sent 0 requests");
+      assertEq(ta.value, "Describe Host A image", "Ask draft preserved after archive-await switch");
+      assertEq(_pbpAskState.attachedImage, att1, "Ask attachment preserved after archive-await switch");
+      assert(toasts.includes(t("visionTargetChanged")), "visionTargetChanged toasted on archive-await switch");
+
+      // 2) Ask: switch A -> B while _pbpVisionLoadImage awaits (cross-tab storage change without refresh event yet)
+      liveSettings = hostA;
+      pbpAskRefreshSettings(hostA);
+      window.pbpAskArchiveRead = async () => [];
+      _pbpAskState.archiveReady = Promise.resolve([]);
+      let releaseImg = null;
+      window._pbpVisionLoadImage = () => new Promise((resolve) => {
+        releaseImg = () => resolve({ mimeType: "image/png", base64: "iVBORw0KGgo=" });
+      });
+      const att2 = { el: null, src: pngA, alt: "Topology 2", label: "Topology 2" };
+      pbpAskAttachImage(att2);
+      ta.value = "Explain after image load";
+      const p2 = _pbpAskSend();
+      await new Promise((r) => setTimeout(r, 15));
+      liveSettings = hostB; // simulate storage update before onChanged delivers
+      releaseImg();
+      await p2;
+      assertEq(sentTo.length, 0, "Ask image-load switch sent 0 requests");
+      assertEq(ta.value, "Explain after image load", "Ask draft restored after image-load switch");
+      assertEq(_pbpAskState.attachedImage, att2, "Ask attachment restored after image-load switch");
+      assertEq(document.querySelectorAll("#ask-thread .ask-a").length, 0, "empty placeholder bubble removed");
+
+      // 3) Ask: switch A -> B right before beforeRequest
+      liveSettings = hostA;
+      pbpAskRefreshSettings(hostA);
+      window._pbpVisionLoadImage = async () => ({ mimeType: "image/png", base64: "iVBORw0KGgo=" });
+      const origStreamSpy = window.callAIStream;
+      window.callAIStream = async (s, p, opts, onDelta) => {
+        liveSettings = hostB; // cross-tab change right before network dispatch
+        return origStreamSpy(s, p, opts, onDelta);
+      };
+      const att3 = { el: null, src: pngA, alt: "Topology 3", label: "Topology 3" };
+      pbpAskAttachImage(att3);
+      ta.value = "Before request guard";
+      await _pbpAskSend();
+      assertEq(sentTo.length, 0, "Ask beforeRequest switch sent 0 requests");
+      assertEq(ta.value, "Before request guard", "Ask draft restored after beforeRequest switch");
+      assertEq(_pbpAskState.attachedImage, att3, "Ask attachment restored after beforeRequest switch");
+
+      // 4) Explain: switch A -> B while image loads AND inside beforeRequest
+      if (!_pbpExplainImgClickWired) {
+        _pbpExplainImgClickWired = true;
+        document.addEventListener("click", _pbpExplainOnImageClick);
+      }
+      liveSettings = hostA;
+      pbpExplainRefreshSettings(hostA);
+      let releaseExplainImg = null;
+      window._pbpVisionLoadImage = () => new Promise((resolve) => {
+        releaseExplainImg = () => resolve({ mimeType: "image/png", base64: "iVBORw0KGgo=" });
+      });
+      window.callAIStream = origStreamSpy;
+      document.getElementById("b2-img").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+      await new Promise((r) => setTimeout(r, 15));
+      liveSettings = hostB;
+      pbpExplainRefreshSettings(hostB);
+      releaseExplainImg();
+      await new Promise((r) => setTimeout(r, 25));
+      assertEq(sentTo.length, 0, "Explain refresh switch sent 0 requests");
+
+      // Explain beforeRequest cross-tab switch (without pbpExplainRefreshSettings firing yet)
+      liveSettings = hostA;
+      pbpExplainRefreshSettings(hostA);
+      window._pbpVisionLoadImage = async () => ({ mimeType: "image/png", base64: "iVBORw0KGgo=" });
+      window.callAIStream = async (s, p, opts, onDelta) => {
+        liveSettings = hostB;
+        return origStreamSpy(s, p, opts, onDelta);
+      };
+      document.getElementById("b2-img").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+      await new Promise((r) => setTimeout(r, 40));
+      assertEq(sentTo.length, 0, "Explain beforeRequest switch sent 0 requests");
+      const pop = document.getElementById("explain-pop");
+      assert(!pop || !pop.matches(":popover-open"), "Explain popover closed after beforeRequest target change");
+    } finally {
+      if (_pbpExplainPopEl) { _pbpExplainClose(_pbpExplainPopEl); _pbpExplainPopEl.remove(); _pbpExplainPopEl = null; }
+      _pbpExplainCap = null; _pbpExplainCtx = null;
+      pbpExplainRefreshSettings(oldExplainSettings || { aiEnabled: false });
+      _pbpExplainAiOk = oldExplainAiOk;
+      if (oldArchiveMigrate === undefined) delete window.pbpAskArchiveMigrate;
+      else window.pbpAskArchiveMigrate = oldArchiveMigrate;
+      if (oldArchiveRead === undefined) delete window.pbpAskArchiveRead;
+      else window.pbpAskArchiveRead = oldArchiveRead;
+      if (_pbpAskIsOpen()) _pbpAskSetOpen(false);
+      if (_pbpReaderPanel) { _pbpReaderPanel.remove(); _pbpReaderPanel = null; }
+      document.getElementById("ask-section")?.remove();
+      window.pbpAskOpenPanel = oldAskOpenPanel;
+      _pbpAskState = oldAskState;
+      window.callAIStream = oldStream;
+      window.pbpAiGetSettings = oldGetSettings;
+      window._pbpVisionLoadImage = oldLoadImg;
+      window._pbpHlToast = oldToast;
+      window.pbpPersonalLibraryAccount = oldAccount;
+      rail.remove();
+      view.remove();
+    }
+  });
+
+  await atest("Batch 2 B3: restored historical image rounds disable Regenerate (local marker + cross-device prefix) while ordinary text rounds keep Regenerate", async () => {
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    view.innerHTML = '<p data-pb="1">Cache hit rate reached 94%.</p>';
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.innerHTML = '<div class="view-toggle"></div>';
+    document.body.append(rail, view);
+
+    const oldStream = window.callAIStream;
+    const oldGetSettings = window.pbpAiGetSettings;
+    const oldAskState = _pbpAskState;
+    const oldAskOpenPanel = window.pbpAskOpenPanel;
+    const oldHistUrl = _pbpAskHistUrl;
+    const oldHistAcct = _pbpAskHistAccount;
+    const oldHistRestored = _pbpAskHistRestored;
+    const oldHistGet = window.pbpAskHistGet;
+    const oldArchiveMigrate = window.pbpAskArchiveMigrate;
+    const oldArchiveRead = window.pbpAskArchiveRead;
+    const oldAccount = window.pbpPersonalLibraryAccount;
+    const oldLocal = chrome.storage.local;
+    const memLocal = {};
+    chrome.storage.local = {
+      get: async (k) => (typeof k === "string" ? (k in memLocal ? { [k]: memLocal[k] } : {}) : { ...memLocal }),
+      set: async (obj) => { Object.assign(memLocal, obj); },
+      remove: async (k) => { (Array.isArray(k) ? k : [k]).forEach((key) => delete memLocal[key]); }
+    };
+    const s = { aiEnabled: true, aiProvider: "openai", openaiApiKey: "sk-b3", openaiModel: "gpt-6-luna" };
+    window.pbpAiGetSettings = async () => s;
+    window.pbpPersonalLibraryAccount = async () => "tester";
+    let calls = 0;
+    window.callAIStream = async (_s, _p, _opts, onDelta) => {
+      calls++;
+      const ans = 'Hit rate is 94% [P1].\n\nCITES:\nP1: "Cache hit rate reached 94%."';
+      onDelta(ans, ans);
+      return ans;
+    };
+    const articleUrl = "https://example.com/b3-history";
+    try {
+      await chrome.storage.local.set({ pbpAskVisionRounds: [] });
+      _pbpAskState = null;
+      pbpAiIndexBlocks(view);
+      await pbpAskInit({ url: articleUrl, title: "B3", account: "tester" });
+      const png = makePngDataUrl(20, 20);
+      pbpAskAttachImage({ el: null, src: png, alt: "Figure [1]", label: "Figure [1]" });
+      const ta = document.getElementById("ask-input");
+      ta.value = "Summarize this chart";
+      await _pbpAskSend();
+      assertEq(calls, 1, "live image round sent");
+      const rec = _pbpAskState.records[0];
+      assertEq(Object.keys(rec).sort().join(","), "a,blocksHash,cites,evidence,model,q,ts", "archive record keeps exact 7 keys unchanged");
+      await new Promise((r) => setTimeout(r, 30));
+      const storedMarkers = (await chrome.storage.local.get("pbpAskVisionRounds")).pbpAskVisionRounds;
+      assert(Array.isArray(storedMarkers) && storedMarkers.length === 1 && !storedMarkers[0].includes("example.com"), "local hashed marker recorded without plaintext URL");
+      const liveRegen = document.querySelector("#ask-thread .ask-regenerate");
+      assert(!!liveRegen && liveRegen.disabled === false, "live image round keeps Regenerate enabled");
+
+      // 1) Simulate F5 reload with local marker present (even if question text lacks prefix)
+      const localMarkerRec = { ...rec, q: "Opaque custom question without prefix" };
+      await _pbpAskRememberVisionRound("tester", articleUrl, localMarkerRec);
+      const thread = document.getElementById("ask-thread");
+      thread.replaceChildren();
+      _pbpAskState.records = [];
+      _pbpAskState.rounds = [];
+      _pbpAskHistUrl = articleUrl;
+      _pbpAskHistAccount = "tester";
+      _pbpAskHistRestored = false;
+      window.pbpAskArchiveMigrate = undefined;
+      window.pbpAskHistGet = async () => [localMarkerRec];
+      await _pbpAskHistRestore();
+      const restoredA1 = thread.querySelector(".ask-a");
+      const restoredBtn1 = thread.querySelector(".ask-regenerate");
+      assertEq(restoredA1.dataset.askImageRound, "1", "local marker flagged restored image round");
+      assertEq(restoredBtn1.disabled, true, "Regenerate disabled after F5 via local marker");
+      assertEq(restoredBtn1.title, t("visionRegenerateReattach"), "tooltip instructs reattach");
+      _pbpAskRegenerate(restoredA1);
+      await new Promise((r) => setTimeout(r, 20));
+      assertEq(calls, 1, "direct _pbpAskRegenerate blocked on local-marker restored image round");
+
+      // 2) Simulate cross-device Drive restore (no local markers, localized prefix with nested brackets)
+      // Advisory 2 note: conservative prefix matching also treats a hand-typed question starting with the
+      // exact "[Image: ...]" prefix as an image round when no local marker is present.
+      await chrome.storage.local.set({ pbpAskVisionRounds: [] });
+      const crossDeviceRec = { ...rec, q: "[图片：架构图 [1]] 解释变化趋势" };
+      thread.replaceChildren();
+      _pbpAskState.records = [];
+      _pbpAskState.rounds = [];
+      _pbpAskHistRestored = false;
+      window.pbpAskHistGet = async () => [crossDeviceRec];
+      await _pbpAskHistRestore();
+      const restoredA2 = thread.querySelector(".ask-a");
+      const restoredBtn2 = thread.querySelector(".ask-regenerate");
+      assertEq(restoredA2.dataset.askImageRound, "1", "localized prefix flagged cross-device image round");
+      assertEq(restoredBtn2.disabled, true, "Regenerate disabled on cross-device image round");
+      _pbpAskRegenerate(restoredA2);
+      await new Promise((r) => setTimeout(r, 20));
+      assertEq(calls, 1, "direct _pbpAskRegenerate blocked on cross-device image round");
+
+      // 3) Restored ordinary text round keeps Regenerate enabled and callable
+      const textRec = { ...rec, ts: rec.ts + 1000, q: "What is the hit rate?" };
+      thread.replaceChildren();
+      _pbpAskState.records = [];
+      _pbpAskState.rounds = [];
+      _pbpAskHistRestored = false;
+      window.pbpAskHistGet = async () => [textRec];
+      await _pbpAskHistRestore();
+      const restoredTextBtn = thread.querySelector(".ask-regenerate");
+      assertEq(restoredTextBtn.disabled, false, "ordinary text round keeps Regenerate enabled");
+      restoredTextBtn.click();
+      await new Promise((r) => setTimeout(r, 35));
+      assertEq(calls, 2, "ordinary text round Regenerate executed normally");
+    } finally {
+      chrome.storage.local = oldLocal;
+      if (oldArchiveMigrate === undefined) delete window.pbpAskArchiveMigrate;
+      else window.pbpAskArchiveMigrate = oldArchiveMigrate;
+      if (oldArchiveRead === undefined) delete window.pbpAskArchiveRead;
+      else window.pbpAskArchiveRead = oldArchiveRead;
+      window.pbpAskHistGet = oldHistGet;
+      _pbpAskHistUrl = oldHistUrl;
+      _pbpAskHistAccount = oldHistAcct;
+      _pbpAskHistRestored = oldHistRestored;
+      if (_pbpAskIsOpen()) _pbpAskSetOpen(false);
+      if (_pbpReaderPanel) { _pbpReaderPanel.remove(); _pbpReaderPanel = null; }
+      document.getElementById("ask-section")?.remove();
+      window.pbpAskOpenPanel = oldAskOpenPanel;
+      _pbpAskState = oldAskState;
+      window.callAIStream = oldStream;
+      window.pbpAiGetSettings = oldGetSettings;
+      window.pbpPersonalLibraryAccount = oldAccount;
+      rail.remove();
+      view.remove();
+    }
+  });
+
+  await atest("Batch 2 R2 (F1/F2/F3/F5/F6/F14): fresh settings read, permission-retry target freeze, new-session isolation, Explain->Translate ownership, after-send copy, and text endpoint_invalid", async () => {
+    const entryA = { id: "custom-r20001", name: "Host A", baseUrl: "https://host-a.example/v1", model: "vlm-a", protocol: "openai", slot: 2 };
+    const entryB = { id: "custom-r20002", name: "Host B", baseUrl: "https://host-b.example/v1", model: "vlm-b", protocol: "openai", slot: 3 };
+    const hostA = {
+      aiEnabled: true, previewAiEnabled: true, aiProvider: "custom-r20001",
+      aiCustomProviders: [entryA, entryB],
+      customApiKey2: pbpAiCustomKeySeal(entryA, "k-a"),
+      customApiKey3: pbpAiCustomKeySeal(entryB, "k-b")
+    };
+    const hostB = { ...hostA, aiProvider: "custom-r20002" };
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    const pngA = makePngDataUrl(24, 24);
+    view.innerHTML = '<p data-pb="1">Telemetry metrics for round 2.</p><figure data-pb="2"><img id="r2-img" alt="Telemetry" src="' + pngA + '"></figure>';
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.innerHTML = '<div class="view-toggle"></div>';
+    document.body.append(rail, view);
+
+    const oldReadSecrets = window.pbpReadSettingsWithSecrets;
+    const oldGetSettings = window.pbpAiGetSettings;
+    const oldStream = window.callAIStream;
+    const oldReqPerm = window.requestAIHostPermissions;
+    const oldAskState = _pbpAskState;
+    const oldAskOpenPanel = window.pbpAskOpenPanel;
+    const oldLoadImg = window._pbpVisionLoadImage;
+    const oldToast = window._pbpHlToast;
+    const oldAccount = window.pbpPersonalLibraryAccount;
+    const oldExplainSettings = _pbpExplainSettings;
+    const oldExplainAiOk = _pbpExplainAiOk;
+    const oldArchiveMigrate = window.pbpAskArchiveMigrate;
+    const oldArchiveRead = window.pbpAskArchiveRead;
+    let storedSettings = hostA;
+    const toasts = [];
+    const sentTo = [];
+    window.pbpReadSettingsWithSecrets = async () => ({ ...storedSettings });
+    window.pbpPersonalLibraryAccount = async () => "tester";
+    window._pbpHlToast = (msg) => toasts.push(msg);
+    try {
+      // F1: real pbpAiGetSettings({ fresh: true }) bypasses memoized _pbpAiSettingsPromise, and master-switch off fails validation
+      pbpAiInvalidateSettingsCache();
+      const cachedA = await pbpAiGetSettings();
+      assertEq(cachedA.aiProvider, "custom-r20001", "initial cached read is A");
+      storedSettings = hostB; // storage updated without firing onChanged
+      assertEq((await pbpAiGetSettings()).aiProvider, "custom-r20001", "memoized read still returns A");
+      assertEq((await pbpAiGetSettings({ fresh: true })).aiProvider, "custom-r20002", "fresh read returns live B");
+      assertEq(_pbpAiVisionTargetStillValid(_pbpAiFreezeTarget(hostA), { ...hostA, previewAiEnabled: false }), false, "master switch off fails target validity");
+      assertEq(_pbpAiVisionTargetStillValid(_pbpAiFreezeTarget(hostA), { ...hostA, customApiKey2: "" }), false, "cleared key fails target validity");
+
+      storedSettings = hostA;
+      pbpAiInvalidateSettingsCache();
+      await new Promise((r) => setTimeout(r, 20));
+      _pbpAskState = null;
+      pbpAiIndexBlocks(view);
+      window.pbpAskArchiveMigrate = undefined;
+      window.pbpAskArchiveRead = undefined;
+      await pbpAskInit({ url: "https://example.com/r2-guards", title: "R2", account: "tester" });
+      window._pbpVisionLoadImage = async () => ({ mimeType: "image/png", base64: "iVBORw0KGgo=" });
+
+      // F2-a: Ask permission Retry switches A -> B during chrome.permissions.request -> 0 requests to B, failed bubble preserved
+      window.callAIStream = async () => { throw Object.assign(new Error("need grant"), { code: "host_permission" }); };
+      pbpAskAttachImage({ el: null, src: pngA, alt: "Chart", label: "Chart" });
+      const ta = document.getElementById("ask-input");
+      ta.value = "Check grant";
+      await _pbpAskSend();
+      const askRetryBtn = document.querySelector("#ask-thread .ask-retry");
+      assert(!!askRetryBtn, "Ask permission retry button present");
+      let resolvePerm = null;
+      window.requestAIHostPermissions = () => new Promise((r) => { resolvePerm = r; });
+      window.callAIStream = async (s, _p, opts, onDelta) => {
+        if (opts && typeof opts.beforeRequest === "function") await opts.beforeRequest();
+        sentTo.push(pbpAiResolveTarget(s).endpoint);
+        onDelta("ok", "ok");
+        return "ok";
+      };
+      askRetryBtn.click();
+      await new Promise((r) => setTimeout(r, 10));
+      storedSettings = hostB;
+      pbpAskRefreshSettings(hostB);
+      resolvePerm(true);
+      await new Promise((r) => setTimeout(r, 30));
+      assertEq(sentTo.length, 0, "F2-a Ask permission retry sent 0 requests to B");
+      assert(!!document.querySelector("#ask-thread .ask-retry"), "F2-a failed Ask bubble preserved");
+
+      // F2-b: Ask normal 429 Retry aborted before dispatch restores draft + attachment (never leaves 0 questions + empty draft)
+      storedSettings = hostA;
+      pbpAiInvalidateSettingsCache();
+      pbpAskRefreshSettings(hostA);
+      document.getElementById("ask-thread").replaceChildren();
+      window.callAIStream = async () => { throw Object.assign(new Error("rate limited"), { status: 429 }); };
+      const att429 = { el: null, src: pngA, alt: "Chart 429", label: "Chart 429" };
+      pbpAskAttachImage(att429);
+      ta.value = "Retry after 429";
+      await _pbpAskSend();
+      const retry429 = document.querySelector("#ask-thread .ask-retry");
+      assert(!!retry429, "429 retry button present");
+      window.callAIStream = async (s, _p, opts, onDelta) => {
+        storedSettings = hostB; // switches right before beforeRequest
+        if (opts && typeof opts.beforeRequest === "function") await opts.beforeRequest();
+        sentTo.push(pbpAiResolveTarget(s).endpoint);
+        onDelta("ok", "ok");
+        return "ok";
+      };
+      retry429.click();
+      await new Promise((r) => setTimeout(r, 35));
+      assertEq(sentTo.length, 0, "F2-b 429 retry sent 0 requests to B");
+      assertEq(ta.value, "Retry after 429", "F2-b draft restored after 429 retry abort");
+      assertEq(_pbpAskState.attachedImage, att429, "F2-b attachment restored after 429 retry abort");
+
+      // F3: clicking New Conversation during pending fresh settings read in _pbpAskSend never writes old image question into new session
+      storedSettings = hostA;
+      pbpAiInvalidateSettingsCache();
+      pbpAskRefreshSettings(hostA);
+      ta.value = "";
+      _pbpAskSetAttachedImage(null);
+      document.getElementById("ask-thread").replaceChildren();
+      let releaseFreshRead = null;
+      const origReadFn = window.pbpReadSettingsWithSecrets;
+      window.pbpReadSettingsWithSecrets = () => new Promise((r) => { releaseFreshRead = () => r({ ...storedSettings }); });
+      pbpAskAttachImage({ el: null, src: pngA, alt: "Old Session", label: "Old Session" });
+      ta.value = "Old session question";
+      const oldSendP = _pbpAskSend();
+      await new Promise((r) => setTimeout(r, 15));
+      _pbpAskNewConversation();
+      ta.value = "Fresh session draft";
+      releaseFreshRead();
+      await oldSendP;
+      window.pbpReadSettingsWithSecrets = origReadFn;
+      assertEq(sentTo.length, 0, "F3 stale send after New Conversation sent 0 requests");
+      assertEq(ta.value, "Fresh session draft", "F3 new session draft preserved");
+      assertEq(document.querySelectorAll("#ask-thread .ask-q").length, 0, "F3 no old bubble leaked into new session");
+
+      // F6: target switch AFTER beforeRequest passed (image already submitted to A) shows visionTargetChangedAfterSend (not "not sent")
+      storedSettings = hostA;
+      pbpAiInvalidateSettingsCache();
+      pbpAskRefreshSettings(hostA);
+      toasts.length = 0;
+      let finishHungStream = null;
+      window.callAIStream = async (s, _p, opts) => {
+        if (opts && typeof opts.beforeRequest === "function") await opts.beforeRequest();
+        if (opts && typeof opts.afterPermissionCheck === "function") await opts.afterPermissionCheck();
+        if (opts && typeof opts.onDispatch === "function") opts.onDispatch();
+        sentTo.push(pbpAiResolveTarget(s).endpoint);
+        return new Promise((_res, rej) => {
+          opts.signal.addEventListener("abort", () => rej(Object.assign(new Error("aborted"), { name: "AbortError" })), { once: true });
+          finishHungStream = rej;
+        });
+      };
+      pbpAskAttachImage({ el: null, src: pngA, alt: "InFlight", label: "InFlight" });
+      ta.value = "In-flight switch";
+      const inflightP = _pbpAskSend();
+      await new Promise((r) => setTimeout(r, 25));
+      assertEq(sentTo.length, 1, "F6 image submitted to Host A");
+      storedSettings = hostB;
+      pbpAskRefreshSettings(hostB);
+      await inflightP;
+      assert(toasts.includes(t("visionTargetChangedAfterSend")), "F6 toasted after-send message");
+      assert(!toasts.includes(t("visionTargetChanged")), "F6 did NOT falsely claim image was not sent");
+
+      // F14: plain-text Ask on Custom with valid key + invalid non-loopback HTTP endpoint reaches callAIStream (not silent no-op)
+      const brokenCustom = { aiEnabled: true, previewAiEnabled: true, aiProvider: "custom", customApiKey: "k-bad", customBaseUrl: "http://remote.example/v1", customModel: "m" };
+      storedSettings = brokenCustom;
+      pbpAiInvalidateSettingsCache();
+      pbpAskRefreshSettings(brokenCustom);
+      let sawBrokenCall = false;
+      window.callAIStream = async () => { sawBrokenCall = true; throw Object.assign(new Error("Invalid endpoint"), { code: "endpoint_invalid" }); };
+      ta.value = "Plain text on broken custom";
+      await _pbpAskSend();
+      assertEq(sawBrokenCall, true, "F14 plain-text Ask reached callAIStream and surfaced endpoint_invalid error");
+
+      // F5 + F2-c: Explain -> Translate switch while Explain beforeRequest pending keeps popover open; Explain permission Retry blocks A -> B
+      if (!_pbpExplainImgClickWired) {
+        _pbpExplainImgClickWired = true;
+        document.addEventListener("click", _pbpExplainOnImageClick);
+      }
+      storedSettings = hostA;
+      pbpAiInvalidateSettingsCache();
+      pbpExplainRefreshSettings(hostA);
+      toasts.length = 0;
+      sentTo.length = 0;
+      let releaseFirstGuard = null;
+      let guardCount = 0;
+      window.pbpReadSettingsWithSecrets = () => {
+        guardCount++;
+        if (guardCount === 1) return new Promise((r) => { releaseFirstGuard = () => r({ ...storedSettings }); });
+        return Promise.resolve({ ...storedSettings });
+      };
+      window.callAIStream = async (s, _p, opts, onDelta) => {
+        if (opts && typeof opts.beforeRequest === "function") await opts.beforeRequest();
+        sentTo.push(pbpAiResolveTarget(s).endpoint);
+        onDelta("Translated image text.", "Translated image text.");
+        return "Translated image text.";
+      };
+      document.getElementById("r2-img").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+      await new Promise((r) => setTimeout(r, 20));
+      const pop = document.getElementById("explain-pop");
+      assert(!!pop && pop.matches(":popover-open"), "F5 popover opened");
+      pop.querySelector('.xp-act[data-action="translate"]').click();
+      await new Promise((r) => setTimeout(r, 15));
+      releaseFirstGuard(); // stale Explain beforeRequest finishes AFTER Translate took over
+      await new Promise((r) => setTimeout(r, 35));
+      assert(pop.matches(":popover-open"), "F5 stale Explain did not close Translate popover");
+      assertEq(toasts.length, 0, "F5 zero bogus target-changed toasts");
+      assertEq(sentTo.length, 1, "F5 Translate submitted once cleanly");
+
+      // F2-c: Explain permission Retry with A -> B switch during permission prompt
+      window.pbpReadSettingsWithSecrets = async () => ({ ...storedSettings });
+      window.callAIStream = async () => { throw Object.assign(new Error("need grant"), { code: "host_permission" }); };
+      pop.querySelector('.xp-act[data-action="explain"]').click();
+      await new Promise((r) => setTimeout(r, 30));
+      const xpRetry = pop.querySelector(".xp-retry");
+      assert(!!xpRetry, "F2-c Explain retry button rendered");
+      let resolveXpPerm = null;
+      window.requestAIHostPermissions = () => new Promise((r) => { resolveXpPerm = r; });
+      sentTo.length = 0;
+      window.callAIStream = async (s, _p, opts, onDelta) => {
+        if (opts && typeof opts.beforeRequest === "function") await opts.beforeRequest();
+        sentTo.push(pbpAiResolveTarget(s).endpoint);
+        onDelta("ok", "ok");
+        return "ok";
+      };
+      xpRetry.click();
+      await new Promise((r) => setTimeout(r, 10));
+      storedSettings = hostB; // switched while permission dialog open (even before onChanged!)
+      resolveXpPerm(true);
+      await new Promise((r) => setTimeout(r, 35));
+      assertEq(sentTo.length, 0, "F2-c Explain permission retry sent 0 requests to B");
+      assert(!pop.matches(":popover-open"), "F2-c Explain popover closed on target change");
+    } finally {
+      if (_pbpExplainPopEl) { _pbpExplainClose(_pbpExplainPopEl); _pbpExplainPopEl.remove(); _pbpExplainPopEl = null; }
+      _pbpExplainCap = null; _pbpExplainCtx = null;
+      pbpExplainRefreshSettings(oldExplainSettings || { aiEnabled: false });
+      _pbpExplainAiOk = oldExplainAiOk;
+      if (oldArchiveMigrate === undefined) delete window.pbpAskArchiveMigrate;
+      else window.pbpAskArchiveMigrate = oldArchiveMigrate;
+      if (oldArchiveRead === undefined) delete window.pbpAskArchiveRead;
+      else window.pbpAskArchiveRead = oldArchiveRead;
+      if (_pbpAskIsOpen()) _pbpAskSetOpen(false);
+      if (_pbpReaderPanel) { _pbpReaderPanel.remove(); _pbpReaderPanel = null; }
+      document.getElementById("ask-section")?.remove();
+      window.pbpAskOpenPanel = oldAskOpenPanel;
+      _pbpAskState = oldAskState;
+      window.pbpReadSettingsWithSecrets = oldReadSecrets;
+      window.pbpAiGetSettings = oldGetSettings;
+      pbpAiInvalidateSettingsCache();
+      window.callAIStream = oldStream;
+      window.requestAIHostPermissions = oldReqPerm;
+      window._pbpVisionLoadImage = oldLoadImg;
+      window._pbpHlToast = oldToast;
+      window.pbpPersonalLibraryAccount = oldAccount;
+      rail.remove();
+      view.remove();
+    }
+  });
+
+  await atest("Batch 2 R2 (F7/F8/F9/F10): temporary session skips storage, reclaim serializes lock, multiline filename label & legacy prefix, and spoofed JPEG-as-PNG re-encodes", async () => {
+    // F9-a: pbpVisionImageLabel collapses %0A newline in URL filename
+    assertEq(pbpVisionImageLabel("", "https://cdn.example.com/figure%0A02.png", "Image"), "figure 02.png", "F9-a newline collapsed in filename label");
+    // F9-b: legacy multiline saved prefix is still recognized as an image round
+    assertEq(_pbpAskIsHistoricalImageRound({ ts: 1, q: "[Image: figure\n02.png] Explain" }, "tester", "https://example.com/a", new Set()), true, "F9-b legacy multiline prefix detected");
+
+    // F10: real 4x4 JPEG bytes disguised under data:image/png;base64, must NOT return PNG mime with JPEG FF D8 FF bytes
+    const c = document.createElement("canvas");
+    c.width = 4; c.height = 4;
+    const g = c.getContext("2d");
+    g.fillStyle = "#336699"; g.fillRect(0, 0, 4, 4);
+    const realJpegDataUrl = c.toDataURL("image/jpeg", 0.85);
+    const jpegB64 = realJpegDataUrl.split(",")[1];
+    const spoofedPngUrl = "data:image/png;base64," + jpegB64;
+    const loaded = await _pbpVisionLoadImage(null, spoofedPngUrl, "https://example.com/post");
+    const decodedHead = atob(loaded.base64.slice(0, 24));
+    const headBytes = new Uint8Array(decodedHead.length);
+    for (let i = 0; i < decodedHead.length; i++) headBytes[i] = decodedHead.charCodeAt(i);
+    assertEq(_pbpVisionDetectMagicMime(headBytes), loaded.mimeType, "F10 output mimeType matches actual magic bytes: " + loaded.mimeType);
+
+    // F7 + F8: temporary Ask session writes 0 markers; reclaim(["misc"]) serializes with _pbpAskRememberVisionRound
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    view.innerHTML = '<p data-pb="1">Storage serialization test.</p>';
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.innerHTML = '<div class="view-toggle"></div>';
+    document.body.append(rail, view);
+    const oldStream = window.callAIStream;
+    const oldGetSettings = window.pbpAiGetSettings;
+    const oldAskState = _pbpAskState;
+    const oldAskOpenPanel = window.pbpAskOpenPanel;
+    const oldAccount = window.pbpPersonalLibraryAccount;
+    const oldLocal = chrome.storage.local;
+    const memLocal = { pbpAskVisionRounds: ["old_1", "old_2"] };
+    let pauseFirstGet = false;
+    let releaseFirstGet = null;
+    chrome.storage.local = {
+      get: async (k) => {
+        if (pauseFirstGet && k === "pbpAskVisionRounds") {
+          pauseFirstGet = false;
+          await new Promise((r) => { releaseFirstGet = r; });
+        }
+        if (k == null) return { ...memLocal };
+        if (typeof k === "string") return k in memLocal ? { [k]: memLocal[k] } : {};
+        if (Array.isArray(k)) {
+          const out = {};
+          k.forEach((key) => { if (key in memLocal) out[key] = memLocal[key]; });
+          return out;
+        }
+        return { ...memLocal };
+      },
+      set: async (obj) => { Object.assign(memLocal, obj); },
+      remove: async (k) => { (Array.isArray(k) ? k : [k]).forEach((key) => delete memLocal[key]); }
+    };
+    const s = { aiEnabled: true, previewAiEnabled: true, aiProvider: "openai", openaiApiKey: "sk-r2", openaiModel: "gpt-6-luna" };
+    window.pbpAiGetSettings = async () => s;
+    window.pbpPersonalLibraryAccount = async () => "tester";
+    window.callAIStream = async (_s, _p, _opts, onDelta) => {
+      const ans = 'OK [P1].\n\nCITES:\nP1: "Storage serialization test."';
+      onDelta(ans, ans);
+      return ans;
+    };
+    try {
+      // F8: start remember write (pauses inside _pbpDiagWithLock), concurrently call pbpReclaimLocalStorage(["misc"])
+      // Reclaim MUST wait until remember completes, then clear EVERYTHING — old markers never resurrected!
+      pauseFirstGet = true;
+      const writeP = _pbpAskRememberVisionRound("tester", "https://example.com/f8", { ts: 123, q: "[Image: x] hi" });
+      await new Promise((r) => setTimeout(r, 10));
+      const reclaimP = pbpReclaimLocalStorage(["misc"]);
+      await new Promise((r) => setTimeout(r, 15));
+      releaseFirstGet();
+      await Promise.all([writeP, reclaimP]);
+      assertEq(memLocal.pbpAskVisionRounds, undefined, "F8 reclaim removed pbpAskVisionRounds cleanly without resurrection");
+
+      // F7: temporary session writes 0 entries to pbpAskVisionRounds
+      _pbpAskState = null;
+      pbpAiIndexBlocks(view);
+      await pbpAskInit({ url: "https://example.com/f7-temp", title: "F7", account: "tester" });
+      _pbpAskState.temporary = true;
+      pbpAskAttachImage({ el: null, src: makePngDataUrl(16, 16), alt: "Temp", label: "Temp" });
+      document.getElementById("ask-input").value = "Temporary image question";
+      await _pbpAskSend();
+      await new Promise((r) => setTimeout(r, 25));
+      assertEq(memLocal.pbpAskVisionRounds, undefined, "F7 temporary Ask session wrote 0 persistent markers");
+    } finally {
+      chrome.storage.local = oldLocal;
+      if (_pbpAskIsOpen()) _pbpAskSetOpen(false);
+      if (_pbpReaderPanel) { _pbpReaderPanel.remove(); _pbpReaderPanel = null; }
+      document.getElementById("ask-section")?.remove();
+      window.pbpAskOpenPanel = oldAskOpenPanel;
+      _pbpAskState = oldAskState;
+      window.callAIStream = oldStream;
+      window.pbpAiGetSettings = oldGetSettings;
+      window.pbpPersonalLibraryAccount = oldAccount;
+      rail.remove();
+      view.remove();
+    }
+  });
+
+  await atest("Batch 2 R3 (F1/F2/F3/F4/F7): fresh read after account lock, AI-off preserves recoverable retry, no old-image graft onto new draft, Explain retry ownership, and remote HTTP MIME spoof re-encode", async () => {
+    const entryA = { id: "custom-r30001", name: "Host A", baseUrl: "https://host-a.example/v1", model: "vlm-a", protocol: "openai", slot: 2 };
+    const entryB = { id: "custom-r30002", name: "Host B", baseUrl: "https://host-b.example/v1", model: "vlm-b", protocol: "openai", slot: 3 };
+    const hostA = {
+      aiEnabled: true, previewAiEnabled: true, aiProvider: "custom-r30001",
+      aiCustomProviders: [entryA, entryB],
+      customApiKey2: pbpAiCustomKeySeal(entryA, "k-a"),
+      customApiKey3: pbpAiCustomKeySeal(entryB, "k-b")
+    };
+    const hostB = { ...hostA, aiProvider: "custom-r30002" };
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    const pngA = makePngDataUrl(24, 24);
+    const pngB = makePngDataUrl(26, 26);
+    view.innerHTML = '<p data-pb="1">Round 3 verification metrics.</p>'
+      + '<figure data-pb="2"><img id="r3-img-1" alt="First image" src="' + pngA + '"></figure>'
+      + '<figure data-pb="3"><img id="r3-img-2" alt="Second image" src="' + pngB + '"></figure>';
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.innerHTML = '<div class="view-toggle"></div>';
+    document.body.append(rail, view);
+
+    const oldReadSecrets = window.pbpReadSettingsWithSecrets;
+    const oldGetSettings = window.pbpAiGetSettings;
+    const oldStream = window.callAIStream;
+    const oldReqPerm = window.requestAIHostPermissions;
+    const oldAskState = _pbpAskState;
+    const oldAskOpenPanel = window.pbpAskOpenPanel;
+    const oldLoadImg = window._pbpVisionLoadImage;
+    const oldToast = window._pbpHlToast;
+    const oldAccount = window.pbpPersonalLibraryAccount;
+    const oldExplainSettings = _pbpExplainSettings;
+    const oldExplainAiOk = _pbpExplainAiOk;
+    const oldArchiveMigrate = window.pbpAskArchiveMigrate;
+    const oldArchiveRead = window.pbpAskArchiveRead;
+    const oldFetch = window.fetch;
+    const oldPerms = chrome.permissions;
+    const oldRuntime = chrome.runtime;
+    const oldEmbedFetchOne = window._pbpEmbedFetchOne;
+    let storedSettings = hostA;
+    const sentTo = [];
+    const toasts = [];
+    window.pbpReadSettingsWithSecrets = async () => ({ ...storedSettings });
+    window.pbpPersonalLibraryAccount = async () => "tester";
+    window._pbpHlToast = (msg) => { toasts.push(String(msg || "")); };
+    try {
+      // F7: Remote HTTP image served with Content-Type: image/png but JPEG magic bytes re-encodes so MIME matches bytes
+      const c = document.createElement("canvas");
+      c.width = 4; c.height = 4;
+      const ctx2d = c.getContext("2d");
+      ctx2d.fillStyle = "#aa4422"; ctx2d.fillRect(0, 0, 4, 4);
+      const jpegBytes = Uint8Array.from(atob(c.toDataURL("image/jpeg", 0.9).split(",")[1]), (ch) => ch.charCodeAt(0));
+      chrome.permissions = { contains: async () => true };
+      window._pbpEmbedFetchOne = async () => ({ mime: "image/png", bytes: jpegBytes });
+      const remoteLoaded = await _pbpVisionLoadImage(null, "https://cdn.example.test/fake.png", "https://example.com/post");
+      const rHead = Uint8Array.from(atob(remoteLoaded.base64.slice(0, 24)), (ch) => ch.charCodeAt(0));
+      assertEq(_pbpVisionDetectMagicMime(rHead), remoteLoaded.mimeType, "F7 remote spoofed PNG->JPEG MIME matches magic bytes");
+      window._pbpEmbedFetchOne = oldEmbedFetchOne;
+
+      // Boot Ask
+      pbpAiInvalidateSettingsCache();
+      await new Promise((r) => setTimeout(r, 20));
+      _pbpAskState = null;
+      pbpAiIndexBlocks(view);
+      window.pbpAskArchiveMigrate = undefined;
+      window.pbpAskArchiveRead = undefined;
+      await pbpAskInit({ url: "https://example.com/r3-guards", title: "R3", account: "tester" });
+
+      // F1: storage switches A -> B DURING pbpPersonalLibraryAccount() wait inside beforeRequest -> 0 requests to A
+      window._pbpVisionLoadImage = async () => ({ mimeType: "image/png", base64: "iVBORw0KGgo=" });
+      let releaseAcct = null;
+      window.pbpPersonalLibraryAccount = () => new Promise((r) => { releaseAcct = () => r("tester"); });
+      window.callAIStream = async (s, _p, opts, onDelta) => {
+        if (opts && typeof opts.beforeRequest === "function") await opts.beforeRequest();
+        sentTo.push(pbpAiResolveTarget(s).endpoint);
+        onDelta("ok", "ok");
+        return "ok";
+      };
+      pbpAskAttachImage({ el: null, src: pngA, alt: "LockRace", label: "LockRace" });
+      const ta = document.getElementById("ask-input");
+      ta.value = "Account lock race";
+      const f1P = _pbpAskSend();
+      await new Promise((r) => setTimeout(r, 15));
+      storedSettings = hostB; // changed while account lock was pending (no onChanged!)
+      releaseAcct();
+      await f1P;
+      assertEq(sentTo.length, 0, "F1 switch during account lock sent 0 requests to A");
+      window.pbpPersonalLibraryAccount = async () => "tester";
+
+      // F2: disabling Reader AI during image decode preserves recoverable Retry with original image once AI re-enabled
+      storedSettings = hostA;
+      pbpAiInvalidateSettingsCache();
+      pbpAskRefreshSettings(hostA);
+      ta.value = "";
+      _pbpAskSetAttachedImage(null);
+      document.getElementById("ask-thread").replaceChildren();
+      let releaseImgF2 = null;
+      window._pbpVisionLoadImage = () => new Promise((r) => { releaseImgF2 = () => r({ mimeType: "image/png", base64: "iVBORw0KGgo=" }); });
+      pbpAskAttachImage({ el: null, src: pngA, alt: "Recoverable", label: "Recoverable" });
+      ta.value = "Survive AI toggle";
+      const f2P = _pbpAskSend();
+      await new Promise((r) => setTimeout(r, 15));
+      const aiOff = { ...hostA, previewAiEnabled: false };
+      storedSettings = aiOff;
+      pbpAskRefreshSettings(aiOff);
+      releaseImgF2();
+      await f2P;
+      assertEq(sentTo.length, 0, "F2 AI-off during decode sent 0 requests");
+      const f2Retry = document.querySelector("#ask-thread .ask-retry");
+      assert(!!f2Retry, "F2 recoverable Retry button kept on bubble after AI turned off");
+      // Re-enable AI and click Retry -> sends original question + image cleanly
+      storedSettings = hostA;
+      pbpAiInvalidateSettingsCache();
+      pbpAskRefreshSettings(hostA);
+      window._pbpVisionLoadImage = async () => ({ mimeType: "image/png", base64: "iVBORw0KGgo=" });
+      let retryImages = null;
+      window.callAIStream = async (s, _p, opts, onDelta) => {
+        if (opts && typeof opts.beforeRequest === "function") await opts.beforeRequest();
+        retryImages = opts.images;
+        sentTo.push(pbpAiResolveTarget(s).endpoint);
+        onDelta("Recovered [P1].\n\nCITES:\nP1: \"Round 3 verification metrics.\"", "Recovered [P1].\n\nCITES:\nP1: \"Round 3 verification metrics.\"");
+        return "Recovered [P1].\n\nCITES:\nP1: \"Round 3 verification metrics.\"";
+      };
+      f2Retry.click();
+      await new Promise((r) => setTimeout(r, 35));
+      assertEq(sentTo.length, 1, "F2 Retry succeeded once AI re-enabled");
+      assert(Array.isArray(retryImages) && retryImages.length === 1, "F2 Retry kept original image attachment");
+
+      // F3: typing a new unrelated draft while image decodes + target switches A -> B NEVER grafts old image onto new draft
+      sentTo.length = 0;
+      storedSettings = hostA;
+      pbpAiInvalidateSettingsCache();
+      pbpAskRefreshSettings(hostA);
+      let releaseImgF3 = null;
+      window._pbpVisionLoadImage = () => new Promise((r) => { releaseImgF3 = () => r({ mimeType: "image/png", base64: "iVBORw0KGgo=" }); });
+      pbpAskAttachImage({ el: null, src: pngA, alt: "OldChart", label: "OldChart" });
+      ta.value = "First chart question";
+      const f3P = _pbpAskSend();
+      await new Promise((r) => setTimeout(r, 15));
+      ta.value = "Unrelated text question"; // user edits next draft during decode
+      storedSettings = hostB;
+      pbpAskRefreshSettings(hostB);
+      releaseImgF3();
+      await f3P;
+      assertEq(sentTo.length, 0, "F3 aborted send sent 0 requests");
+      assertEq(ta.value, "Unrelated text question", "F3 new unrelated draft preserved");
+      assertEq(_pbpAskState.attachedImage, null, "F3 old image NOT grafted onto new draft");
+
+      // F4: Explain old permission Retry superseded by clicking Image 2 NEVER submits Image 1 or overwrites Image 2 popover
+      if (!_pbpExplainImgClickWired) {
+        _pbpExplainImgClickWired = true;
+        document.addEventListener("click", _pbpExplainOnImageClick);
+      }
+      storedSettings = hostA;
+      pbpAiInvalidateSettingsCache();
+      pbpExplainRefreshSettings(hostA);
+      window._pbpVisionLoadImage = async (el) => ({ mimeType: "image/png", base64: el?.id === "r3-img-2" ? "BBBB" : "AAAA" });
+      window.callAIStream = async () => { throw Object.assign(new Error("need grant"), { code: "host_permission" }); };
+      document.getElementById("r3-img-1").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+      await new Promise((r) => setTimeout(r, 30));
+      const pop = document.getElementById("explain-pop");
+      const xpRetry = pop.querySelector(".xp-retry");
+      assert(!!xpRetry, "F4 Explain retry button rendered for Image 1");
+      let releaseOldRetryRead = null;
+      let retryReadHeld = false;
+      window.requestAIHostPermissions = async () => true;
+      const submittedImages = [];
+      window.pbpReadSettingsWithSecrets = () => {
+        if (!retryReadHeld) {
+          retryReadHeld = true;
+          return new Promise((r) => { releaseOldRetryRead = () => r({ ...storedSettings }); });
+        }
+        return Promise.resolve({ ...storedSettings });
+      };
+      window.callAIStream = async (_s, _p, opts, onDelta) => {
+        if (opts && typeof opts.beforeRequest === "function") await opts.beforeRequest();
+        submittedImages.push(opts.images?.[0]?.base64 || "");
+        onDelta("Image 2 answer.", "Image 2 answer.");
+        return "Image 2 answer.";
+      };
+      xpRetry.click();
+      await new Promise((r) => setTimeout(r, 15));
+      // User clicks Image 2 while Image 1's retry fresh read is pending
+      document.getElementById("r3-img-2").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+      await new Promise((r) => setTimeout(r, 30));
+      releaseOldRetryRead();
+      await new Promise((r) => setTimeout(r, 30));
+      assertEq(submittedImages.join(","), "BBBB", "F4 only Image 2 submitted; superseded Image 1 retry did not fire");
+      assertEq(pop.querySelector(".xp-term").textContent, "Second image", "F4 popover title remained Second image");
+
+      // R3-1, R3-2, R3-3 through REAL callAIStream (un-stubbed):
+      chrome.runtime = { ...(oldRuntime || {}), id: "pbp-r3-test" };
+      window.callAIStream = oldStream;
+      window.pbpReadSettingsWithSecrets = async () => ({ ...storedSettings });
+      const fetchedUrls = [];
+      window.fetch = async (url) => {
+        fetchedUrls.push(String(url));
+        return new Response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n', {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" }
+        });
+      };
+      // R3-1: switching A -> B (without onChanged) DURING final chrome.permissions.contains sends 0 fetches to A and keeps draft/image
+      storedSettings = hostA;
+      pbpAiInvalidateSettingsCache();
+      pbpAskRefreshSettings(hostA);
+      ta.value = "";
+      _pbpAskSetAttachedImage(null);
+      document.getElementById("ask-thread").replaceChildren();
+      window._pbpVisionLoadImage = async () => ({ mimeType: "image/png", base64: "iVBORw0KGgo=" });
+      let permWaitCount = 0;
+      let releaseFinalPerm = null;
+      chrome.permissions = {
+        contains: () => {
+          permWaitCount++;
+          if (permWaitCount === 2) return new Promise((r) => { releaseFinalPerm = () => r(true); });
+          return Promise.resolve(true);
+        }
+      };
+      pbpAskAttachImage({ el: null, src: pngA, alt: "PermRace", label: "PermRace" });
+      ta.value = "Permission wait race";
+      const r31P = _pbpAskSend();
+      for (let i = 0; i < 20 && !releaseFinalPerm; i++) await new Promise((r) => setTimeout(r, 10));
+      assert(!!releaseFinalPerm, "R3-1 reached final chrome.permissions.contains");
+      storedSettings = hostB; // silent switch while final permissions.contains is pending
+      releaseFinalPerm();
+      await r31P;
+      assertEq(fetchedUrls.length, 0, "R3-1 silent target switch during final permissions.contains sent 0 fetches to A");
+      assertEq(ta.value, "Permission wait race", "R3-1 draft preserved after silent switch during perm wait");
+      assert(!!_pbpAskState.attachedImage, "R3-1 image attachment preserved after silent switch during perm wait");
+
+      // R3-2: onChanged arriving DURING final chrome.permissions.contains -> 0 fetches, NOT visionTargetChangedAfterSend, draft preserved
+      fetchedUrls.length = 0;
+      toasts.length = 0;
+      storedSettings = hostA;
+      pbpAiInvalidateSettingsCache();
+      pbpAskRefreshSettings(hostA);
+      ta.value = "";
+      _pbpAskSetAttachedImage(null);
+      document.getElementById("ask-thread").replaceChildren();
+      permWaitCount = 0;
+      releaseFinalPerm = null;
+      pbpAskAttachImage({ el: null, src: pngA, alt: "OnChangedRace", label: "OnChangedRace" });
+      ta.value = "OnChanged perm race";
+      const r32P = _pbpAskSend();
+      for (let i = 0; i < 20 && !releaseFinalPerm; i++) await new Promise((r) => setTimeout(r, 10));
+      assert(!!releaseFinalPerm, "R3-2 reached final chrome.permissions.contains");
+      storedSettings = hostB;
+      pbpAskRefreshSettings(hostB); // immediate onChanged delivery during final perm check
+      releaseFinalPerm();
+      await r32P;
+      assertEq(fetchedUrls.length, 0, "R3-2 onChanged during final permissions.contains sent 0 fetches");
+      assert(toasts.includes(t("visionTargetChanged")), "R3-2 toasted pre-send visionTargetChanged");
+      assert(!toasts.includes(t("visionTargetChangedAfterSend")), "R3-2 did NOT falsely toast visionTargetChangedAfterSend");
+      assertEq(ta.value, "OnChanged perm race", "R3-2 draft preserved on 0-fetch abort");
+      assert(!!_pbpAskState.attachedImage, "R3-2 image attachment preserved on 0-fetch abort");
+
+      // R3-3: personalLibraryAccount adopted in storage AFTER pbpPersonalLibraryAccount() resolved -> 0 fetches
+      fetchedUrls.length = 0;
+      chrome.permissions = { contains: async () => true };
+      storedSettings = { ...hostA, personalLibraryAccount: "tester" };
+      pbpAiInvalidateSettingsCache();
+      pbpAskRefreshSettings(storedSettings);
+      ta.value = "";
+      _pbpAskSetAttachedImage(null);
+      document.getElementById("ask-thread").replaceChildren();
+      let readCallsR33 = 0;
+      window.pbpReadSettingsWithSecrets = async () => {
+        readCallsR33++;
+        // On fresh read inside beforeRequest, another tab adopted a different library owner
+        if (readCallsR33 >= 3) return { ...hostA, personalLibraryAccount: "adopted-owner" };
+        return { ...hostA, personalLibraryAccount: "tester" };
+      };
+      pbpAskAttachImage({ el: null, src: pngA, alt: "OwnerAdopt", label: "OwnerAdopt" });
+      ta.value = "Library owner changed";
+      await _pbpAskSend();
+      assertEq(fetchedUrls.length, 0, "R3-3 adopted personalLibraryAccount in fresh settings sent 0 fetches");
+
+      // R3-1 (Explain): switching A -> B (without onChanged) DURING final chrome.permissions.contains sends 0 fetches to A
+      fetchedUrls.length = 0;
+      storedSettings = hostA;
+      window.pbpReadSettingsWithSecrets = async () => ({ ...storedSettings });
+      pbpAiInvalidateSettingsCache();
+      pbpExplainRefreshSettings(hostA);
+      let expPermCalls = 0;
+      let releaseExpPerm = null;
+      chrome.permissions = {
+        contains: () => {
+          expPermCalls++;
+          if (expPermCalls === 2) return new Promise((r) => { releaseExpPerm = () => r(true); });
+          return Promise.resolve(true);
+        }
+      };
+      document.getElementById("r3-img-1").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+      for (let i = 0; i < 20 && !releaseExpPerm; i++) await new Promise((r) => setTimeout(r, 10));
+      assert(!!releaseExpPerm, "R3-1 Explain reached final chrome.permissions.contains");
+      storedSettings = hostB;
+      releaseExpPerm();
+      await new Promise((r) => setTimeout(r, 40));
+      assertEq(fetchedUrls.length, 0, "R3-1 Explain silent switch during final permissions.contains sent 0 fetches to A");
+    } finally {
+      window._pbpEmbedFetchOne = oldEmbedFetchOne;
+      window.fetch = oldFetch;
+      chrome.permissions = oldPerms;
+      chrome.runtime = oldRuntime;
+      if (_pbpExplainPopEl) { _pbpExplainClose(_pbpExplainPopEl); _pbpExplainPopEl.remove(); _pbpExplainPopEl = null; }
+      _pbpExplainCap = null; _pbpExplainCtx = null;
+      pbpExplainRefreshSettings(oldExplainSettings || { aiEnabled: false });
+      _pbpExplainAiOk = oldExplainAiOk;
+      if (oldArchiveMigrate === undefined) delete window.pbpAskArchiveMigrate;
+      else window.pbpAskArchiveMigrate = oldArchiveMigrate;
+      if (oldArchiveRead === undefined) delete window.pbpAskArchiveRead;
+      else window.pbpAskArchiveRead = oldArchiveRead;
+      if (_pbpAskIsOpen()) _pbpAskSetOpen(false);
+      if (_pbpReaderPanel) { _pbpReaderPanel.remove(); _pbpReaderPanel = null; }
+      document.getElementById("ask-section")?.remove();
+      window.pbpAskOpenPanel = oldAskOpenPanel;
+      _pbpAskState = oldAskState;
+      window.pbpReadSettingsWithSecrets = oldReadSecrets;
+      window.pbpAiGetSettings = oldGetSettings;
+      pbpAiInvalidateSettingsCache();
+      window.callAIStream = oldStream;
+      window.requestAIHostPermissions = oldReqPerm;
+      window._pbpVisionLoadImage = oldLoadImg;
+      window._pbpHlToast = oldToast;
+      window.pbpPersonalLibraryAccount = oldAccount;
       rail.remove();
       view.remove();
     }

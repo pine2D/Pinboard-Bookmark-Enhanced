@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="147"><title>AI completion and required-thinking tests</title>
+<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="152"><title>AI completion and required-thinking tests</title>
 <div id="results"></div><div id="summary"></div>
 <script src="../i18n.js"></script><script src="../shared.js"></script><script src="../ai.js"></script>
 <script>
@@ -1388,23 +1388,27 @@ await test('Ollama string error bodies reach the message, code and status on bot
     }
   }
 });
-// ---- Reader vision multimodal support (P1-C) ----
-await test('pbpAiSupportsVision gates the four vision providers and allows only deepseek-flash on DeepSeek',async()=>{
-  assert(pbpAiSupportsVision({aiProvider:'openai',openaiApiKey:'k',openaiModel:'gpt-6-luna'})===true,'openai');
-  assert(pbpAiSupportsVision({aiProvider:'claude',claudeApiKey:'k',claudeModel:'claude-haiku-4-5'})===true,'claude');
-  assert(pbpAiSupportsVision({aiProvider:'gemini',geminiApiKey:'k',geminiModel:'gemini-3.5-flash-lite'})===true,'gemini');
-  assert(pbpAiSupportsVision({aiProvider:'deepseek',deepseekApiKey:'k',deepseekModel:'deepseek-flash'})===true,'deepseek-flash');
-  assert(pbpAiSupportsVision({aiProvider:'deepseek',deepseekApiKey:'k',deepseekModel:'deepseek-v4-pro'})===false,'deepseek-v4-pro');
-  assert(pbpAiSupportsVision({aiProvider:'deepseek',deepseekApiKey:'k',deepseekModel:'deepseek-custom-text'})===false,'custom deepseek slug');
-  assert(pbpAiSupportsVision({aiProvider:'deepseek',deepseekApiKey:'k',deepseekModel:'deepseek-chat'})===false,'deepseek-chat');
-  assert(pbpAiSupportsVision({aiProvider:'deepseek',deepseekApiKey:'k',deepseekModel:'deepseek-reasoner'})===false,'deepseek-reasoner');
-  assert(pbpAiSupportsVision({aiProvider:'deepseek',deepseekApiKey:'k',deepseekModel:'deepseek-flash'},'deepseek-chat')===false,'override to deepseek-chat');
-  assert(pbpAiSupportsVision({aiProvider:'deepseek',deepseekApiKey:'k',deepseekModel:'deepseek-flash'},'deepseek-v4-pro')===false,'override to deepseek-v4-pro');
-  assert(pbpAiSupportsVision({aiProvider:'deepseek',deepseekApiKey:'k',deepseekModel:'deepseek-chat'},'deepseek-flash')===true,'override to deepseek-flash');
-  assert(pbpAiSupportsVision({aiProvider:'deepseek',deepseekApiKey:'',deepseekModel:'deepseek-flash'})===false,'missing key');
-  for(const p of ['ollama','qwen','minimax','openrouter','custom']){
-    assert(pbpAiSupportsVision({aiProvider:p,[p+'ApiKey']:'k',customBaseUrl:'https://example.test/v1',ollamaBaseUrl:'http://127.0.0.1:11434'})===false,'non-vision '+p);
+// ---- Reader vision multimodal support (Batch 2: zero static allowlist) ----
+await test('pbpAiSupportsVision allows any valid configured target (including keyless local Ollama, excluding keyless Custom)',async()=>{
+  const allKeyed=['gemini','openai','claude','deepseek','qwen','minimax','openrouter','groq','mistral','cohere','siliconflow','zhipu','kimi','ark','opencode','commandcode','ollamacloud','custom'];
+  for(const p of allKeyed){
+    const s={aiProvider:p,[p+'ApiKey']:'k',customBaseUrl:'https://example.test/v1',customModel:'m'};
+    assert(pbpAiSupportsVision(s)===true,'keyed '+p);
+    assert(pbpAiSupportsVision({...s,[p+'ApiKey']:''})===false,'keyless '+p);
   }
+  for(const m of ['deepseek-flash','deepseek-v4-pro','deepseek-chat','deepseek-reasoner','deepseek-custom-text']){
+    assert(pbpAiSupportsVision({aiProvider:'deepseek',deepseekApiKey:'k',deepseekModel:m})===true,'deepseek '+m);
+    assert(pbpAiSupportsVision({aiProvider:'deepseek',deepseekApiKey:'k',deepseekModel:'deepseek-flash'},m)===true,'deepseek override '+m);
+  }
+  assert(pbpAiSupportsVision({aiProvider:'ollama',ollamaBaseUrl:'http://127.0.0.1:11434',ollamaModel:'gemma4'})===true,'keyless local ollama');
+  assert(pbpAiSupportsVision({aiProvider:'ollama',ollamaBaseUrl:'https://ollama.example.test',ollamaModel:'gemma4'})===true,'remote https ollama');
+  assert(pbpAiSupportsVision({aiProvider:'ollama',ollamaBaseUrl:'http://192.168.1.5:11434',ollamaModel:'gemma4'})===false,'unsafe lan http ollama');
+  assert(pbpAiSupportsVision({aiProvider:'custom',customBaseUrl:'http://example.test/v1',customApiKey:'k',customModel:'m'})===false,'unsafe custom http');
+  const dynEntry={id:'custom-v10001',name:'V1',baseUrl:'https://v1.example.test/v1',model:'vision-1',protocol:'openai',slot:2};
+  const dyn={aiProvider:'custom-v10001',aiCustomProviders:[dynEntry],customApiKey2:pbpAiCustomKeySeal(dynEntry,'k')};
+  assert(pbpAiSupportsVision(dyn)===true,'dynamic custom with key');
+  assert(pbpAiSupportsVision({...dyn,customApiKey2:''})===false,'dynamic custom keyless');
+  assert(pbpAiSupportsVision({aiProvider:'custom-000000',aiCustomProviders:[]})===false,'missing custom entry');
 });
 await test('vision wire payloads format multimodal content across OpenAI/DeepSeek, Anthropic and Gemini',async()=>{
   const img={mimeType:'image/png',dataBase64:'iVBORw0KGgo='};
@@ -1432,12 +1436,21 @@ await test('vision wire payloads format multimodal content across OpenAI/DeepSee
     assert(Array.isArray(parts)&&parts.length===2&&parts[0].inlineData?.mimeType==='image/png'&&parts[0].inlineData?.data==='iVBORw0KGgo='&&parts[1].text==='Synthetic provider learning request',JSON.stringify(parts));
   }
 });
-await test('text-only requests stay byte-identical when images is absent, empty, or unsupported MIME',async()=>{
+await test('text-only requests stay byte-identical when images is absent or empty, while explicit invalid images fail before fetch',async()=>{
   const bad=[{mimeType:'image/svg+xml',dataBase64:'PHN2Zz4='}];
-  for(const p of [PROTOCOLS[0],PROTOCOLS[1],PROTOCOLS[2]]){
-    reset([reply(p.complete),reply(p.complete),reply(p.complete)]);
-    await run({},p.settings);await run({images:[]},p.settings);await run({images:bad},p.settings);
-    assert(raw.length===3&&raw[0]===raw[1]&&raw[0]===raw[2],p.name+' drifted: '+raw[0]+' vs '+raw[2]);
+  const blank=[{mimeType:'image/png',base64:'   '}];
+  const mixed=[{mimeType:'image/png',base64:'iVBORw0KGgo='},bad[0]];
+  for(const p of PROTOCOLS){
+    reset([reply(p.complete),reply(p.complete)]);
+    await run({},p.settings);await run({images:[]},p.settings);
+    assert(raw.length===2&&raw[0]===raw[1],p.name+' drifted: '+raw[0]+' vs '+raw[1]);
+    for(const invalidImages of [bad,blank,mixed,'not-an-array']){
+      reset([]);let e1=null,e2=null;
+      try{await run({images:invalidImages},p.settings);}catch(e){e1=e;}
+      try{await stream({images:invalidImages},p.settings);}catch(e){e2=e;}
+      assert(e1&&e1.code==='vision_image_invalid'&&e2&&e2.code==='vision_image_invalid'&&calls.length===0,
+        p.name+' invalid images: '+e1?.code+'/'+e2?.code+' calls='+calls.length);
+    }
   }
 });
 await test('vision capability memos isolate under vision=1 without poisoning text-only calls',async()=>{
@@ -2059,6 +2072,292 @@ await test('R08/R09/R03-r3: empty role content:[], >16k tail divergence, split f
   reset([reply({error:{param:'max_tokens',message:'max_tokens must be less than or equal to 128'}},400),STREAM_DONE.compatible]);
   assert(await stream({reasoningEffort:'high',omitTemperature:true,maxTokens:16384,allowTokenCapFallback:true},{...r3Cap,customModel:'cap-128'})==='ready');
   assert(calls.length===2&&calls[1].max_tokens===128,'Cap 128 did not downgrade directly: '+JSON.stringify(calls));
+});
+await test('Batch 2: local Ollama sends native message.images (preserving system) while Ollama Cloud keeps OpenAI image_url',async()=>{
+  const img={mimeType:'image/png',base64:'data:image/png;base64,iVBORw0KGgo='};
+  const os=PROTOCOLS[3].settings;
+  reset([reply(PROTOCOLS[3].complete),STREAM_DONE.ollama]);
+  assert(await run({system:'Be concise.',images:[img]},os)==='ready','ollama vision complete');
+  assert(await stream({system:'Be concise.',images:[img]},os)==='ready','ollama vision stream');
+  assert(calls.length===2,'ollama 2 calls');
+  for(const body of calls){
+    assert(body.messages.length===2&&body.messages[0].role==='system'&&body.messages[0].content==='Be concise.',
+      'ollama system lost: '+JSON.stringify(body.messages));
+    assert(body.messages[1].role==='user'&&body.messages[1].content==='Synthetic provider learning request'
+      &&Array.isArray(body.messages[1].images)&&body.messages[1].images.length===1&&body.messages[1].images[0]==='iVBORw0KGgo=',
+      'ollama native images: '+JSON.stringify(body.messages[1]));
+  }
+  const oc={aiProvider:'ollamacloud',ollamacloudApiKey:'fixture',ollamacloudModel:'gemma4:31b'};
+  reset([reply(PROTOCOLS[0].complete),STREAM_DONE.compatible]);
+  assert(await run({system:'Be concise.',images:[img]},oc)==='ready','ollamacloud vision complete');
+  assert(await stream({system:'Be concise.',images:[img]},oc)==='ready','ollamacloud vision stream');
+  assert(calls.length===2,'ollamacloud 2 calls');
+  for(const body of calls){
+    const u=body.messages[body.messages.length-1].content;
+    assert(Array.isArray(u)&&u[0].type==='image_url'&&u[0].image_url.url==='data:image/png;base64,iVBORw0KGgo='&&!('images'in body.messages[body.messages.length-1]),
+      'ollamacloud wire: '+JSON.stringify(body.messages));
+  }
+});
+
+await test('Batch 2 B1: vision error classification separates modality/encoding/material, scrubs fake data URIs, and never triggers on text-only or auth/5xx',async()=>{
+  const img={mimeType:'image/png',base64:'iVBORw0KGgo='};
+  const or={aiProvider:'openrouter',openrouterApiKey:'fixture',openrouterModel:'acme/text-only'};
+  const fakeUri='data:image/png;base64,iVBORw0KGgoFakeSecret==';
+  const cases=[
+    // OpenRouter 404 image-route denial -> vision_unsupported (NOT model_not_found)
+    [404,{error:{message:'No endpoints found that support image input. '+fakeUri}},'vision_unsupported'],
+    // Plain 404 model not found with image -> stays model_not_found, scrubs fake data URI
+    [404,{error:{message:'Model acme/missing not found while reading '+fakeUri}},'model_not_found'],
+    // Base64/data-URI refusal -> vision_encoding_unsupported (even when phrased "Invalid image: base64 ...")
+    [400,{error:{message:'Invalid image: base64 data URI is not supported; requires a public https URL '+fakeUri}},'vision_encoding_unsupported'],
+    // Material / aspect ratio / corrupt / 413 / 415 -> vision_image_invalid
+    [400,{error:{message:'Image aspect ratio exceeds 200:1 limit '+fakeUri}},'vision_image_invalid'],
+    [400,{error:{message:'Cannot decode corrupt image bytes '+fakeUri}},'vision_image_invalid'],
+    [413,{error:{message:'Payload too large'}},'vision_image_invalid'],
+    [415,{error:{message:'Unsupported media type'}},'vision_image_invalid'],
+    [422,{error:{message:'Unsupported image format image/webp'}},'vision_image_invalid'],
+    // Modality denial ("cannot process image") -> vision_unsupported (not vision_image_invalid)
+    [400,{error:{message:'This model cannot process image inputs; text-only model'}},'vision_unsupported'],
+    // Non-vision HTTP statuses with image -> never misclassified as vision_*
+    [401,{error:{message:'Invalid API key for image endpoint'}},undefined],
+    [403,{error:{message:'Access forbidden for image input'}},undefined],
+    [429,{error:{message:'Rate limit exceeded for image requests'}},undefined],
+    [500,{error:{message:'Internal server error processing image'}},undefined]
+  ];
+  for(const [status,body,expectedCode] of cases){
+    for(const mode of ['complete','stream']){
+      reset([reply(body,status)]);let caught=null;
+      try{await (mode==='complete'?run({images:[img]},or):stream({images:[img]},or));}catch(e){caught=e;}
+      assert(caught&&caught.status===status&&caught.code===expectedCode&&calls.length===1,
+        mode+' '+status+' expected '+expectedCode+' got '+caught?.code+' calls='+calls.length+' msg='+caught?.message);
+      assert(!caught.message.includes('iVBORw0KGgoFakeSecret'),'data URI leaked in '+mode+' '+status+': '+caught.message);
+      if(expectedCode&&expectedCode.startsWith('vision_')){
+        assert(!caught.paramHint&&!caught.maxTokensHint&&!stored.pbpThinkReject&&!stored.pbpAiParamFix,
+          'classified vision error leaked paramHint or poisoned memo: '+JSON.stringify(stored));
+        assert(!caught.message.includes('No endpoints found')&&!caught.message.includes('200:1'),
+          'raw upstream body leaked in classified vision error: '+caught.message);
+      }
+      if(expectedCode==='model_not_found'){
+        assert(caught.message.includes('[image-data]')&&caught.message.includes('not found'),
+          'data URI scrub ate trailing error text: '+caught.message);
+      }
+    }
+  }
+  // Identical error wording on text-only calls (hasImages: false) must NEVER classify as vision_*
+  for(const [status,body,expectedCode] of [
+    [404,{error:{message:'No endpoints found that support image input'}},'model_not_found'],
+    [400,{error:{message:'Image aspect ratio exceeds 200:1 limit'}},undefined],
+    [413,{error:{message:'Payload too large'}},undefined]
+  ]){
+    for(const mode of ['complete','stream']){
+      reset([reply(body,status)]);let caught=null;
+      try{await (mode==='complete'?run({},or):stream({},or));}catch(e){caught=e;}
+      assert(caught&&caught.code===expectedCode,'text-only '+mode+' '+status+' misclassified: '+caught?.code);
+    }
+  }
+});
+await test('Batch 2 R2 (F4/F10/F13): retry re-checks revoked HTTPS Ollama permission, strict base64/MIME validation, and serialized image snapshot',async()=>{
+  // F10: non-empty invalid base64 & mismatched data-URI MIME prefix reject before fetch across complete & stream
+  const imgGood={mimeType:'image/png',base64:'iVBORw0KGgo='};
+  const badList=[
+    [{mimeType:'image/png',base64:'%%%'}],
+    [{mimeType:'image/png',base64:'===='}],
+    [{mimeType:'image/png',base64:'data:text/plain;base64,iVBORw0KGgo='}],
+    [{mimeType:'image/png',base64:'data:image/jpeg;base64,iVBORw0KGgo='}],
+    [imgGood,{mimeType:'image/png',base64:'%%%'}]
+  ];
+  for(const bad of badList){
+    for(const p of PROTOCOLS){
+      reset([]);let e1=null,e2=null;
+      try{await run({images:bad},p.settings);}catch(e){e1=e;}
+      try{await stream({images:bad},p.settings);}catch(e){e2=e;}
+      assert(e1?.code==='vision_image_invalid'&&e2?.code==='vision_image_invalid'&&calls.length===0,
+        'F10 '+p.name+' accepted bad attachment: '+JSON.stringify(bad));
+    }
+  }
+  // F4: revoking remote HTTPS Ollama permission after attempt-1 400 blocks attempt-2 fetch on BOTH callAI and callAIStream
+  const remoteOllama={aiProvider:'ollama',ollamaBaseUrl:'https://ollama-remote.example.test',ollamaModel:'gemma4'};
+  const oldRuntime=chrome.runtime,oldPerms=chrome.permissions;
+  try{
+    for(const mode of ['complete','stream']){
+      let permCalls=0;
+      reset([reply({error:'unknown field "think"'},400),mode==='complete'?reply(PROTOCOLS[3].complete):STREAM_DONE.ollama]);
+      chrome.permissions={contains:async()=>{permCalls++;return calls.length===0;}};
+      let caught=null;
+      try{await (mode==='complete'?run({images:[imgGood]},remoteOllama):stream({images:[imgGood],reasoningEffort:'minimum'},remoteOllama));}catch(e){caught=e;}
+      assert(caught&&caught.code==='host_permission'&&calls.length===1&&permCalls>=2,
+        'F4 '+mode+' sent retry after grant revoked: code='+caught?.code+' calls='+calls.length+' permCalls='+permCalls);
+    }
+  }finally{chrome.runtime=oldRuntime;chrome.permissions=oldPerms;}
+  // F13: mutating opts.images array after callAIStream serializes request never flips error classification
+  const or={aiProvider:'openrouter',openrouterApiKey:'fixture',openrouterModel:'acme/text-only'};
+  const mutEmpty=[];
+  const origFetch=globalThis.fetch;
+  try{
+    reset([]);
+    globalThis.fetch=async()=>{mutEmpty.push(imgGood);return new Response(JSON.stringify({error:{message:'This model does not support image input'}}),{status:400,headers:{'Content-Type':'application/json'}});};
+    let eEmpty=null;
+    try{await stream({images:mutEmpty},or);}catch(e){eEmpty=e;}
+    assert(eEmpty&&eEmpty.code!=='vision_unsupported','F13 mutated empty->image misclassified text-only error: '+eEmpty?.code);
+    const mutFull=[imgGood];
+    globalThis.fetch=async()=>{mutFull.length=0;return new Response(JSON.stringify({error:{message:'This model does not support image input'}}),{status:400,headers:{'Content-Type':'application/json'}});};
+    let eFull=null;
+    try{await stream({images:mutFull},or);}catch(e){eFull=e;}
+    assert(eFull&&eFull.code==='vision_unsupported','F13 mutated image->empty lost vision classification: '+eFull?.code);
+  }finally{globalThis.fetch=origFetch;}
+});
+
+await test('Batch 2 R2 (F11/F12): precise B1 classification edge cases, 401/403/429 never model_not_found, and multiline/type/raw base64 scrubbing',async()=>{
+  const rawSecret='iVBORw0KGgoFakeOllamaSecretPayload12345678==';
+  const img={mimeType:'image/png',base64:rawSecret};
+  const or={aiProvider:'openrouter',openrouterApiKey:'fixture',openrouterModel:'acme/old-vision-model'};
+  const cases=[
+    // F11: 404 with "vision" inside model slug -> model_not_found (NOT vision_unsupported)
+    [404,{error:{message:'No endpoints found for acme/old-vision-model'}},'model_not_found'],
+    // F11: 400 rejecting specific format GIF -> vision_image_invalid (NOT vision_unsupported)
+    [400,{error:{message:'Model does not accept GIF images, please use PNG or JPEG'}},'vision_image_invalid'],
+    // F11: 400 invalid base64 payload -> vision_image_invalid (NOT vision_encoding_unsupported)
+    [400,{error:{message:'Invalid base64 image data'}},'vision_image_invalid'],
+    // F11: 415 stating only public URLs accepted -> vision_encoding_unsupported (NOT vision_image_invalid)
+    [415,{error:{message:'Unsupported media type: only public image URLs are supported'}},'vision_encoding_unsupported'],
+    // F11: reversed word order URL-only -> vision_encoding_unsupported
+    [400,{error:{message:'Only HTTPS URLs are supported for image_url'}},'vision_encoding_unsupported'],
+    // F11: 401/403/429 with "Model unavailable under your plan" -> NEVER model_not_found
+    [401,{error:{message:'Model unavailable under your plan'}},undefined],
+    [403,{error:{message:'Model unavailable under your plan'}},undefined],
+    [429,{error:{message:'Model unavailable under your plan'}},undefined]
+  ];
+  for(const [status,body,expectedCode] of cases){
+    for(const mode of ['complete','stream']){
+      reset([reply(body,status)]);let caught=null;
+      try{await (mode==='complete'?run({images:[img]},or):stream({images:[img]},or));}catch(e){caught=e;}
+      assert(caught&&caught.status===status&&caught.code===expectedCode,
+        'F11 '+mode+' '+status+' expected '+expectedCode+' got '+caught?.code+' msg='+caught?.message);
+    }
+  }
+  // F12: multiline data URI in 401 message, data URI in 403 error.type, and raw base64 echo in Ollama 500
+  const scrubCases=[
+    [401,{error:{message:'Unauthorized reading data:image/png;base64,LINEONE1234\nLINETWO5678 trailing'}},or,['LINEONE1234','LINETWO5678'],'trailing'],
+    [403,{error:{type:'data:image/png;base64,TYPELEAK9999=='}},or,['TYPELEAK9999'],''],
+    [500,{error:'failed decoding '+rawSecret.slice(0,20)+'\n'+rawSecret.slice(20)+' end'},PROTOCOLS[3].settings,['FakeOllamaSecret','Payload123456'],'end']
+  ];
+  for(const [status,body,settings,forbidden,mustKeep] of scrubCases){
+    for(const mode of ['complete','stream']){
+      reset([reply(body,status)]);let caught=null;
+      try{await (mode==='complete'?run({images:[img]},settings):stream({images:[img]},settings));}catch(e){caught=e;}
+      assert(caught,'F12 expected throw');
+      for(const secret of forbidden) assert(!caught.message.includes(secret),'F12 leaked '+secret+': '+caught.message);
+      if(mustKeep) assert(caught.message.includes(mustKeep),'F12 ate trailing text '+mustKeep+': '+caught.message);
+    }
+  }
+});
+await test('Batch 2 R3 (F5/F6/F8/F9/A1/R3-4..6): post-beforeRequest perm recheck, 4MB PNG base64 stack safety, B1 edge cases, indented/key=value scrub, fast large scrub, and opts={} mutation freeze',async()=>{
+  const oldPerms=chrome.permissions;
+  try{
+  // F6: 4 MiB PNG (~5.46M base64 chars) validates without RangeError stack overflow on both paths
+  const bigB64='A'.repeat(5460000);
+  const bigImg={mimeType:'image/png',base64:bigB64};
+  reset([reply(PROTOCOLS[3].complete),STREAM_DONE.ollama]);
+  assert(await run({images:[bigImg]},PROTOCOLS[3].settings)==='ready','F6 4MB PNG complete');
+  assert(await stream({images:[bigImg]},PROTOCOLS[3].settings)==='ready','F6 4MB PNG stream');
+  // F5: revoking HTTPS Ollama permission DURING async beforeRequest on retry blocks attempt-2 fetch
+  const remoteOllama={aiProvider:'ollama',ollamaBaseUrl:'https://ollama-r3.example.test',ollamaModel:'gemma4'};
+  const imgGood={mimeType:'image/png',base64:'iVBORw0KGgo='};
+  for(const mode of ['complete','stream']){
+    let allowPerm=true;
+    let guardNum=0;
+    reset([reply({error:'unknown field "think"'},400),mode==='complete'?reply(PROTOCOLS[3].complete):STREAM_DONE.ollama]);
+    chrome.permissions={contains:async()=>allowPerm};
+    const beforeRequest=async()=>{
+      guardNum++;
+      if(guardNum===2) allowPerm=false; // revoke INSIDE attempt-2 beforeRequest!
+    };
+    let caught=null;
+    try{await (mode==='complete'?run({images:[imgGood],beforeRequest},remoteOllama):stream({images:[imgGood],reasoningEffort:'minimum',beforeRequest},remoteOllama));}catch(e){caught=e;}
+    assert(caught&&caught.code==='host_permission'&&calls.length===1,
+      'F5 '+mode+' sent retry after grant revoked inside beforeRequest: code='+caught?.code+' calls='+calls.length);
+  }
+  // F8: 404 code=model_not_found "Unsupported model acme/image-model", 415 "image_url must be a public URL", 400 "illegal base64 data"
+  const or={aiProvider:'openrouter',openrouterApiKey:'fixture',openrouterModel:'acme/image-model'};
+  for(const [status,body,expectedCode] of [
+    [404,{error:{code:'model_not_found',message:'Unsupported model acme/image-model'}},'model_not_found'],
+    [415,{error:{message:'image_url must be a public URL'}},'vision_encoding_unsupported'],
+    [400,{error:{message:'illegal base64 data at input byte 2'}},'vision_image_invalid']
+  ]){
+    for(const mode of ['complete','stream']){
+      reset([reply(body,status)]);let caught=null;
+      try{await (mode==='complete'?run({images:[imgGood]},or):stream({images:[imgGood]},or));}catch(e){caught=e;}
+      assert(caught&&caught.code===expectedCode,'F8 '+mode+' '+status+' expected '+expectedCode+' got '+caught?.code);
+    }
+  }
+  // F9: indented CRLF + 4-space wrapped base64 echo in error.type & error.message leaves zero leaked chunks
+  const sampleB64='iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAADklEQVQI12NgGAWjYBSMglEwCkbBSAcACBAAAeaR9cIAAAAASUVORK5CYII=';
+  const wrappedLines=[];
+  for(let i=0;i<sampleB64.length;i+=16) wrappedLines.push(sampleB64.slice(i,i+16));
+  const indentedUri='data:image/png;base64,'+wrappedLines.join('\r\n    ');
+  for(const body of [{error:{type:indentedUri}},{error:{message:'Auth failed on '+indentedUri+' tail'}}]){
+    for(const mode of ['complete','stream']){
+      reset([reply(body,401)]);let caught=null;
+      try{await (mode==='complete'?run({images:[{mimeType:'image/png',base64:sampleB64}]},or):stream({images:[{mimeType:'image/png',base64:sampleB64}]},or));}catch(e){caught=e;}
+      assert(caught,'F9 expected throw');
+      for(const seg of wrappedLines){
+        assert(!caught.message.includes(seg),'F9 leaked chunk '+seg+' in: '+caught.message);
+      }
+      if(body.error.message) assert(caught.message.includes('tail'),'F9 ate trailing text: '+caught.message);
+    }
+  }
+  // A1: mutating opts={} to add images during initial permission wait never injects images into text-only call
+  for(const mode of ['complete','stream']){
+    const mutOpts={};
+    reset([mode==='complete'?reply(PROTOCOLS[0].complete):STREAM_DONE.compatible]);
+    chrome.permissions={contains:async()=>{mutOpts.images=[imgGood];return true;}};
+    assert(await (mode==='complete'?run(mutOpts,PROTOCOLS[0].settings):stream(mutOpts,PROTOCOLS[0].settings))==='ready','A1 '+mode);
+    const content=calls[0].messages[calls[0].messages.length-1].content;
+    assert(typeof content==='string','A1 '+mode+' leaked injected image into text-only opts={}: '+JSON.stringify(content));
+  }
+  // R3-4: attempt-1 WITHOUT beforeRequest re-checks exact host permission after async memo read before fetch
+  const oldStorageGet=chrome.storage.local.get;
+  try{
+    for(const mode of ['complete','stream']){
+      let permAllowed=true;
+      reset([mode==='complete'?reply(PROTOCOLS[3].complete):STREAM_DONE.ollama]);
+      chrome.permissions={contains:async()=>permAllowed};
+      chrome.storage.local.get=async(k)=>{
+        // Revoke permission during async pbpAiParamFix / pbpThinkReject memo read
+        if(k==='pbpAiParamFix'||k==='pbpThinkReject') permAllowed=false;
+        return oldStorageGet(k);
+      };
+      let caught=null;
+      try{await (mode==='complete'?run({images:[imgGood]},remoteOllama):stream({images:[imgGood],reasoningEffort:'minimum'},remoteOllama));}catch(e){caught=e;}
+      assert(caught&&caught.code==='host_permission'&&calls.length===0,
+        'R3-4 '+mode+' sent attempt-1 without beforeRequest after grant revoked during memo read: code='+caught?.code+' calls='+calls.length);
+    }
+  }finally{chrome.storage.local.get=oldStorageGet;chrome.permissions=oldPerms;}
+  // R3-5: 404 "Unsupported image input for this model" maps to vision_unsupported (NOT model_not_found)
+  for(const mode of ['complete','stream']){
+    reset([reply({error:{code:404,message:'Unsupported image input for this model'}},404)]);
+    let caught=null;
+    try{await (mode==='complete'?run({images:[imgGood]},or):stream({images:[imgGood]},or));}catch(e){caught=e;}
+    assert(caught&&caught.code==='vision_unsupported','R3-5 '+mode+' expected vision_unsupported got '+caught?.code);
+  }
+  // R3-6: Ollama key=value echo "Authentication failed. images[0]=<base64>" scrubs the entire image payload
+  for(const mode of ['complete','stream']){
+    reset([reply({error:'Authentication failed. images[0]='+sampleB64},401)]);
+    let caught=null;
+    try{await (mode==='complete'?run({images:[{mimeType:'image/png',base64:sampleB64}]},PROTOCOLS[3].settings):stream({images:[{mimeType:'image/png',base64:sampleB64}]},PROTOCOLS[3].settings));}catch(e){caught=e;}
+    assert(caught&&!caught.message.includes('iVBORw0KGgo')&&!caught.message.includes(sampleB64.slice(0,24))&&caught.message.includes('[image-data]'),
+      'R3-6 '+mode+' leaked key=value Ollama image echo: '+caught?.message);
+  }
+  // R3-A1: 76-char wrapped ~600 KB base64 echo scrubs cleanly and fast (<150 ms)
+  const largeB64='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'.repeat(12000)+'==';
+  const lines76=[];
+  for(let i=0;i<largeB64.length;i+=76) lines76.push(largeB64.slice(i,i+76));
+  const t0=performance.now();
+  const scrubbedLarge=_aiScrubErrorText('err: '+lines76.join('\n')+' end',{hasImages:true,imagePayloads:[largeB64]});
+  const scrubMs=performance.now()-t0;
+  assert(!scrubbedLarge.includes(lines76[0])&&!scrubbedLarge.includes(lines76[lines76.length-1])&&scrubbedLarge.includes('end')&&scrubMs<150,
+    'R3-A1 large wrapped scrub failed or too slow: ms='+scrubMs.toFixed(1)+' outLen='+scrubbedLarge.length);
+  }finally{chrome.permissions=oldPerms;}
 });
 document.getElementById('summary').textContent=pass+' passed, '+fail+' failed';
 })();

@@ -1948,9 +1948,9 @@ function assert(value, message) { if (!value) throw new Error(message || "assert
       guide.hidden = false;
       guide.removeAttribute("data-search-skip");
       index = pbpBuildSettingsSearchIndex(doc);
-      const flashHits = pbpSearchSettings(index, "deepseek-flash");
-      assert(flashHits.some((e) => e.panel === "ai" && e.targetId === "deepseek-extra-guide-btn"),
-        `${lang} (guide shown): searching "deepseek-flash" should surface #deepseek-extra-guide-btn, got ` + JSON.stringify(flashHits));
+      const fetchHits = pbpSearchSettings(index, "DeepSeek Fetch");
+      assert(fetchHits.some((e) => e.panel === "ai" && e.targetId === "deepseek-extra-guide-btn"),
+        `${lang} (guide shown): searching "DeepSeek Fetch" should surface #deepseek-extra-guide-btn, got ` + JSON.stringify(fetchHits));
       const btnHits = pbpSearchSettings(index, btnQuery);
       assert(btnHits.length === 1 && btnHits[0].targetId === "deepseek-extra-guide-btn",
         `${lang} (guide shown): searching "${btnQuery}" should target deepseek-extra-guide-btn, got ` + JSON.stringify(btnHits));

@@ -4295,10 +4295,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const cap = $id("preview-ai-model-provider");
     const opt = $id("opt-ai-provider").selectedOptions[0];
     if (cap) {
-      const baseText = t("previewAiModelFor", opt ? opt.textContent.trim() : selected);
-      cap.textContent = selected === "deepseek"
-        ? baseText + " " + t("previewAiModelDeepseekVisionNote")
-        : baseText;
+      cap.textContent = t("previewAiModelFor", opt ? opt.textContent.trim() : selected);
     }
   }
   function updateProviderFields() {

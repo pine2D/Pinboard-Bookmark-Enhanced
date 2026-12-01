@@ -7991,10 +7991,10 @@
     "message": "Die Sprachtranskription ist fehlgeschlagen. Versuche es gleich noch einmal."
   },
   "hintDeepseekKey": {
-    "message": "Wird neben den KI-Funktionen auch für DeepSeek Fetch, PDF- und Bild-OCR, Spracheingabe im Reader, Wörterbuch-Aussprache sowie (mit deepseek-flash) die Bilderklärung per Klick im Reader genutzt."
+    "message": "Wird neben den KI-Funktionen auch für DeepSeek Fetch, PDF- und Bild-OCR, Spracheingabe im Reader und Wörterbuch-Aussprache genutzt."
   },
   "hintDeepseekModel": {
-    "message": "Unterstützt deepseek-flash, deepseek-chat und deepseek-reasoner. Mit deepseek-flash öffnet ein Klick auf ein Bild im Reader die KI-Bilderklärung."
+    "message": "Unterstützt deepseek-flash, deepseek-chat und deepseek-reasoner."
   },
   "deepseekToolsCredentialsSection": {
     "message": "DeepSeek-Werkzeuge (OCR, Fetch, Sprache & TTS)"
@@ -8008,9 +8008,6 @@
   "deepseekToolsConnectionName": {
     "message": "DeepSeek-Werkzeuge"
   },
-  "previewAiModelDeepseekVisionNote": {
-    "message": "deepseek-flash unterstützt im Reader außerdem die KI-Bilderklärung per Klick auf ein Bild."
-  },
   "mdOcrKeyMissingLead": {
     "message": "Hinterlege in den Einstellungen einen DeepSeek-API-Schlüssel, um die PDF- und Bild-OCR zu nutzen."
   },
@@ -8018,7 +8015,7 @@
     "message": "Dieses OCR-Dokument ist auf diesem Gerät nicht mehr zwischengespeichert. Führe die OCR erneut aus oder wähle eine lokale Datei."
   },
   "deepseekExtraGuide": {
-    "message": "Mit einem DeepSeek-API-Schlüssel kannst du DeepSeek Fetch, PDF- und Bild-OCR, Spracheingabe im Reader und Wörterbuch-Aussprache nutzen, ohne deinen aktuellen KI-Anbieter zu wechseln. Wählst du DeepSeek mit deepseek-flash, lassen sich Bilder im Reader außerdem per Klick erklären."
+    "message": "Mit einem DeepSeek-API-Schlüssel kannst du DeepSeek Fetch, PDF- und Bild-OCR, Spracheingabe im Reader und Wörterbuch-Aussprache nutzen, ohne deinen aktuellen KI-Anbieter zu wechseln."
   },
   "deepseekExtraGuideBtn": {
     "message": "DeepSeek-Schlüssel eintragen"
@@ -8051,5 +8048,20 @@
   },
   "askThinkingSavedLocalOnly": {
     "message": "Konnte nicht synchronisiert werden; nur auf diesem Gerät gespeichert."
+  },
+  "visionImageInvalid": {
+    "message": "Dieses Bild kann nicht gelesen werden oder überschreitet die Format- bzw. Größenlimits des Modells. Schneide es zu oder wähle ein anderes Bild."
+  },
+  "visionEncodingUnsupported": {
+    "message": "Dieser Anbieter oder diese Route akzeptiert keine direkten Bild-Uploads. Wechsle zu einem anderen Anbieter oder einer anderen Route."
+  },
+  "visionTargetChanged": {
+    "message": "KI-Anbieter oder Modell wurde vor dem Senden geändert. Prüfe deinen Entwurf und sende erneut."
+  },
+  "visionRegenerateReattach": {
+    "message": "Hänge das Bild erneut an, um noch einmal zu fragen (der Verlauf speichert keine Bilddaten)."
+  },
+  "visionTargetChangedAfterSend": {
+    "message": "KI-Anbieter oder Modell wurde während des Wartens geändert. Diese Anfrage wurde angehalten."
   }
 }

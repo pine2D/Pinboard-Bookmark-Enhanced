@@ -7991,10 +7991,10 @@
     "message": "Transkrypcja głosu nie powiodła się. Spróbuj ponownie za chwilę."
   },
   "hintDeepseekKey": {
-    "message": "Oprócz funkcji AI obsługuje także DeepSeek Fetch, OCR plików PDF i obrazów, wprowadzanie głosowe w czytniku, wymowę słownikową oraz (z modelem deepseek-flash) wyjaśnianie obrazów kliknięciem w czytniku."
+    "message": "Oprócz funkcji AI obsługuje także DeepSeek Fetch, OCR plików PDF i obrazów, wprowadzanie głosowe w czytniku oraz wymowę słownikową."
   },
   "hintDeepseekModel": {
-    "message": "Obsługuje modele deepseek-flash, deepseek-chat i deepseek-reasoner. Z modelem deepseek-flash kliknięcie obrazu w czytniku otwiera wyjaśnienie wizualne AI."
+    "message": "Obsługuje modele deepseek-flash, deepseek-chat i deepseek-reasoner."
   },
   "deepseekToolsCredentialsSection": {
     "message": "Klucz narzędzi DeepSeek (OCR, Fetch, głos i wymowa)"
@@ -8008,9 +8008,6 @@
   "deepseekToolsConnectionName": {
     "message": "Narzędzia DeepSeek"
   },
-  "previewAiModelDeepseekVisionNote": {
-    "message": "Model deepseek-flash obsługuje również wyjaśnianie obrazów przez AI po kliknięciu w czytniku."
-  },
   "mdOcrKeyMissingLead": {
     "message": "Dodaj klucz API DeepSeek w Ustawieniach, aby korzystać z OCR plików PDF i obrazów."
   },
@@ -8018,7 +8015,7 @@
     "message": "Ten dokument OCR nie jest już zapisany w pamięci podręcznej na tym urządzeniu. Uruchom OCR ponownie lub wybierz plik lokalny."
   },
   "deepseekExtraGuide": {
-    "message": "Zapisanie klucza API DeepSeek włącza DeepSeek Fetch, OCR plików PDF i obrazów, wprowadzanie głosowe w czytniku oraz wymowę słownikową bez zmiany obecnego dostawcy AI. Wybranie DeepSeek z modelem deepseek-flash pozwala też klikać obrazy w czytniku, aby uzyskać wyjaśnienie AI."
+    "message": "Zapisanie klucza API DeepSeek włącza DeepSeek Fetch, OCR plików PDF i obrazów, wprowadzanie głosowe w czytniku oraz wymowę słownikową bez zmiany obecnego dostawcy AI."
   },
   "deepseekExtraGuideBtn": {
     "message": "Dodaj klucz DeepSeek"
@@ -8051,5 +8048,20 @@
   },
   "askThinkingSavedLocalOnly": {
     "message": "Nie udało się zsynchronizować; zapisano tylko na tym urządzeniu."
+  },
+  "visionImageInvalid": {
+    "message": "Nie można odczytać tego obrazu lub przekracza on limity formatu albo wymiarów modelu. Przytnij go lub wybierz inny obraz."
+  },
+  "visionEncodingUnsupported": {
+    "message": "Ten dostawca lub ta trasa nie obsługuje bezpośredniego przesyłania obrazów. Przełącz na innego dostawcę lub trasę."
+  },
+  "visionTargetChanged": {
+    "message": "Dostawca AI lub model zmienił się przed wysłaniem. Sprawdź treść i wyślij ponownie."
+  },
+  "visionRegenerateReattach": {
+    "message": "Dołącz obraz ponownie, aby zapytać jeszcze raz (historia nie przechowuje danych obrazu)."
+  },
+  "visionTargetChangedAfterSend": {
+    "message": "Dostawca AI lub model zmienił się podczas oczekiwania na odpowiedź. Żądanie zostało zatrzymane."
   }
 }

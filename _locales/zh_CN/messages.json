@@ -7991,10 +7991,10 @@
     "message": "语音转写失败，请稍后再试。"
   },
   "hintDeepseekKey": {
-    "message": "除常规 AI 功能外，还用于网页提取（DeepSeek Fetch）、PDF 与图片 OCR 导入、阅读页语音输入、单词发音，以及使用 deepseek-flash 时点击阅读页图片解释。"
+    "message": "除常规 AI 功能外，还用于网页提取（DeepSeek Fetch）、PDF 与图片 OCR 导入、阅读页语音输入和单词发音。"
   },
   "hintDeepseekModel": {
-    "message": "支持 deepseek-flash、deepseek-chat 和 deepseek-reasoner；使用 deepseek-flash 时，在阅读页点击图片可调用 AI 解释图片。"
+    "message": "支持 deepseek-flash、deepseek-chat 和 deepseek-reasoner。"
   },
   "deepseekToolsCredentialsSection": {
     "message": "DeepSeek 工具凭据（OCR、网页提取、语音与发音）"
@@ -8008,9 +8008,6 @@
   "deepseekToolsConnectionName": {
     "message": "DeepSeek 工具"
   },
-  "previewAiModelDeepseekVisionNote": {
-    "message": "deepseek-flash 还支持在阅读页点击图片调用 AI 解释图片。"
-  },
   "mdOcrKeyMissingLead": {
     "message": "请先在设置中填写 DeepSeek API Key，再使用 PDF 与图片 OCR。"
   },
@@ -8018,7 +8015,7 @@
     "message": "这份 OCR 文档在本机的缓存已过期或被清理，可重新识别，或选择本地文件导入。"
   },
   "deepseekExtraGuide": {
-    "message": "填写 DeepSeek API Key 可启用网页提取（DeepSeek Fetch）、PDF 与图片 OCR 导入、阅读页语音输入和单词发音，无需切换当前 AI 服务商。若将服务商选为 DeepSeek 并使用 deepseek-flash，还支持在阅读页点击图片调用 AI 解释。"
+    "message": "填写 DeepSeek API Key 可启用网页提取（DeepSeek Fetch）、PDF 与图片 OCR 导入、阅读页语音输入和单词发音，无需切换当前 AI 服务商。"
   },
   "deepseekExtraGuideBtn": {
     "message": "填写 DeepSeek Key"
@@ -8051,5 +8048,20 @@
   },
   "askThinkingSavedLocalOnly": {
     "message": "无法同步，已仅保存在本机。"
+  },
+  "visionImageInvalid": {
+    "message": "无法读取这张图片，或其格式、尺寸比例超出模型限制。请裁剪后重试，或换一张图片。"
+  },
+  "visionEncodingUnsupported": {
+    "message": "当前服务商或路由不支持直接上传图片数据，请切换其他服务商或路由后再试。"
+  },
+  "visionTargetChanged": {
+    "message": "发送前 AI 服务商或模型已变更，本次未发出图片，请确认后重新发送。"
+  },
+  "visionRegenerateReattach": {
+    "message": "请重新附上图片后再提问（历史记录不保存图片原图）。"
+  },
+  "visionTargetChangedAfterSend": {
+    "message": "等待回复期间 AI 服务商或模型已变更，已停止本次请求。"
   }
 }

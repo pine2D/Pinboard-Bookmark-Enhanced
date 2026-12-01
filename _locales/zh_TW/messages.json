@@ -7991,10 +7991,10 @@
     "message": "語音轉寫失敗，請稍後再試。"
   },
   "hintDeepseekKey": {
-    "message": "除一般 AI 功能外，還用於網頁擷取（DeepSeek Fetch）、PDF 與圖片 OCR 匯入、閱讀頁語音輸入、單字發音，以及使用 deepseek-flash 時點擊閱讀頁圖片解釋。"
+    "message": "除一般 AI 功能外，還用於網頁擷取（DeepSeek Fetch）、PDF 與圖片 OCR 匯入、閱讀頁語音輸入及單字發音。"
   },
   "hintDeepseekModel": {
-    "message": "支援 deepseek-flash、deepseek-chat 與 deepseek-reasoner；使用 deepseek-flash 時，在閱讀頁點擊圖片可呼叫 AI 解釋圖片。"
+    "message": "支援 deepseek-flash、deepseek-chat 與 deepseek-reasoner。"
   },
   "deepseekToolsCredentialsSection": {
     "message": "DeepSeek 工具憑證（OCR、網頁擷取、語音與發音）"
@@ -8008,9 +8008,6 @@
   "deepseekToolsConnectionName": {
     "message": "DeepSeek 工具"
   },
-  "previewAiModelDeepseekVisionNote": {
-    "message": "deepseek-flash 也支援在閱讀頁點擊圖片呼叫 AI 解釋圖片。"
-  },
   "mdOcrKeyMissingLead": {
     "message": "請先在設定中填寫 DeepSeek API 金鑰，再使用 PDF 與圖片 OCR。"
   },
@@ -8018,7 +8015,7 @@
     "message": "這份 OCR 文件在此裝置上的快取已清除，可重新辨識，或選擇本機檔案匯入。"
   },
   "deepseekExtraGuide": {
-    "message": "填寫 DeepSeek API 金鑰可啟用網頁擷取（DeepSeek Fetch）、PDF 與圖片 OCR 匯入、閱讀頁語音輸入及單字發音，無需切換目前的 AI 服務供應商。若選用 DeepSeek 搭配 deepseek-flash，還支援在閱讀頁點擊圖片呼叫 AI 解釋。"
+    "message": "填寫 DeepSeek API 金鑰可啟用網頁擷取（DeepSeek Fetch）、PDF 與圖片 OCR 匯入、閱讀頁語音輸入及單字發音，無需切換目前的 AI 服務供應商。"
   },
   "deepseekExtraGuideBtn": {
     "message": "填寫 DeepSeek 金鑰"
@@ -8051,5 +8048,20 @@
   },
   "askThinkingSavedLocalOnly": {
     "message": "無法同步，已僅儲存在本機。"
+  },
+  "visionImageInvalid": {
+    "message": "無法讀取這張圖片，或其格式、尺寸比例超出模型限制。請裁切後再試，或改用其他圖片。"
+  },
+  "visionEncodingUnsupported": {
+    "message": "目前的服務供應商或路由不支援直接上傳圖片資料，請切換其他服務供應商或路由後再試。"
+  },
+  "visionTargetChanged": {
+    "message": "送出前 AI 服務供應商或模型已變更，本次未送出圖片，請確認後重新送出。"
+  },
+  "visionRegenerateReattach": {
+    "message": "請重新附上圖片後再提問（歷史紀錄不保存原始圖片）。"
+  },
+  "visionTargetChangedAfterSend": {
+    "message": "等待回覆期間 AI 服務供應商或模型已變更，已停止本次請求。"
   }
 }

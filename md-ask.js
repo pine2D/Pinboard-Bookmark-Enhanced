@@ -223,6 +223,97 @@ function _pbpAskToggleThinking() {
   _pbpAskFlushThinking().catch(() => { /* swallow-ok: _pbpAskFlushThinking handles persistence errors and rollback */ });
 }
 
+const _PBP_ASK_VISION_ROUNDS_KEY = "pbpAskVisionRounds";
+const _PBP_ASK_VISION_PREFIX_RE = /^\[(?:Image|图片|圖片|画像|Bild|Obraz|Изображение)\s*[:：]\s*[\s\S]{1,160}?\](?:\s|$)/i;
+let _pbpExplainActiveTarget = null;
+
+function _pbpAiFreezeTarget(s) {
+  if (!s || typeof pbpAiResolveTarget !== "function") return null;
+  const target = pbpAiResolveTarget(s);
+  if (!target || target.error) return null;
+  const override = typeof pbpAiResolveModelOverride === "function" ? pbpAiResolveModelOverride(s) : "";
+  return {
+    provider: String(target.provider || ""),
+    protocol: String(target.protocol || ""),
+    endpoint: String(target.endpoint || "").trim().replace(/\/+$/, ""),
+    model: String(override || target.model || "").trim()
+  };
+}
+
+function _pbpAiSameTarget(a, b) {
+  return !!(a && b && a.provider === b.provider && a.protocol === b.protocol
+    && a.endpoint === b.endpoint && a.model === b.model);
+}
+
+function _pbpAiVisionTargetStillValid(frozenTarget, s) {
+  if (!frozenTarget || !s) return false;
+  if (!pbpAiAvailable(s)) return false;
+  if (typeof pbpAiSupportsVision !== "function"
+      || !pbpAiSupportsVision(s, pbpAiResolveModelOverride(s))) return false;
+  return _pbpAiSameTarget(frozenTarget, _pbpAiFreezeTarget(s));
+}
+
+function _pbpAskVisionRoundHash(account, url, rec) {
+  let normUrl = String(url || "");
+  if (typeof _pbpAskArchiveUrlNorm === "function" && normUrl) {
+    try { normUrl = _pbpAskArchiveUrlNorm(normUrl); } catch (_) { /* swallow-ok: non-http fixture URL keeps raw string */ }
+  }
+  const src = String(account || "") + "|" + normUrl + "|" + String(rec?.ts || "") + "|" + String(rec?.q || "");
+  let h1 = 2166136261, h2 = 5381;
+  for (let i = 0; i < src.length; i++) {
+    const c = src.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 16777619);
+    h2 = ((h2 << 5) + h2 + c) | 0;
+  }
+  return (h1 >>> 0).toString(36) + "_" + (h2 >>> 0).toString(36);
+}
+
+async function _pbpAskLoadVisionRounds() {
+  try {
+    if (typeof chrome === "undefined" || !chrome.storage?.local) return new Set();
+    const o = await chrome.storage.local.get(_PBP_ASK_VISION_ROUNDS_KEY);
+    const list = o && Array.isArray(o[_PBP_ASK_VISION_ROUNDS_KEY]) ? o[_PBP_ASK_VISION_ROUNDS_KEY] : [];
+    return new Set(list.filter((v) => typeof v === "string" && v));
+  } catch (e) {
+    console.warn("[pbp-ask] vision round marker read failed:", e?.name);
+    return new Set();
+  }
+}
+
+async function _pbpAskRememberVisionRound(account, url, rec) {
+  if (!rec) return;
+  const hash = _pbpAskVisionRoundHash(account, url, rec);
+  try {
+    if (typeof chrome === "undefined" || !chrome.storage?.local) return;
+    const write = async () => {
+      const o = await chrome.storage.local.get(_PBP_ASK_VISION_ROUNDS_KEY);
+      const list = (o && Array.isArray(o[_PBP_ASK_VISION_ROUNDS_KEY]) ? o[_PBP_ASK_VISION_ROUNDS_KEY] : [])
+        .filter((v) => typeof v === "string" && v && v !== hash);
+      list.push(hash);
+      await chrome.storage.local.set({ [_PBP_ASK_VISION_ROUNDS_KEY]: list.slice(-500) });
+    };
+    // Share the misc-reclaim diagnostic lock (_pbpDiagWithLock) so a concurrent
+    // Storage Management reclaim of ["misc"] cannot be resurrected by an
+    // in-flight read-modify-write of pbpAskVisionRounds.
+    if (typeof _pbpDiagWithLock === "function") {
+      await _pbpDiagWithLock(write);
+    } else if (typeof navigator !== "undefined" && navigator.locks && typeof navigator.locks.request === "function") {
+      const lockName = typeof PBP_DIAG_LOCK_NAME === "string" ? PBP_DIAG_LOCK_NAME : "pbp-diag-errors";
+      await navigator.locks.request(lockName, write);
+    } else {
+      await write();
+    }
+  } catch (e) {
+    console.warn("[pbp-ask] vision round marker write failed:", e?.name);
+  }
+}
+
+function _pbpAskIsHistoricalImageRound(rec, account, url, markers) {
+  if (!rec) return false;
+  if (markers && markers.has(_pbpAskVisionRoundHash(account, url, rec))) return true;
+  return _PBP_ASK_VISION_PREFIX_RE.test(String(rec.q || ""));
+}
+
 // Settings changes affect new requests, while saved history stays readable.
 function pbpAskRefreshSettings(settings) {
   const st = _pbpAskState;
@@ -234,7 +325,13 @@ function pbpAskRefreshSettings(settings) {
     _pbpAskThinkingSeq++;
     st.s = settings;
   }
-  if (!pbpAiAvailable(settings) && st.ctrl) st.ctrl.abort();
+  if (st.running && st.ctrl && st._activeVisionTarget
+      && !_pbpAiVisionTargetStillValid(st._activeVisionTarget, settings)) {
+    st._targetChangedAbort = true;
+    st.ctrl.abort();
+  } else if (!pbpAiAvailable(settings) && st.ctrl) {
+    st.ctrl.abort();
+  }
   if (st.attachedImage && (typeof pbpAiSupportsVision !== "function"
       || !pbpAiSupportsVision(settings, typeof pbpAiResolveModelOverride === "function" ? pbpAiResolveModelOverride(settings) : undefined))) {
     _pbpAskSetAttachedImage(null);
@@ -1082,6 +1179,8 @@ function _pbpAskNewConversation() {
   if (!st || st.running || _pbpAskUnpersisted.some(item => item.account === st.account && item.sessionId === st.sessionId)) return;
   if (typeof window.pbpSpeechCancelTarget === "function") window.pbpSpeechCancelTarget("ask");
   st.archiveRev = (st.archiveRev || 0) + 1;
+  st._sendSeq = (st._sendSeq || 0) + 1;
+  st._sendPending = false;
   st.sessionId = crypto.randomUUID(); st.autoSessionId = ""; st.archiveSession = null; st.archiveAllRecords = [];
   st.archiveReady = Promise.resolve(null); st.archiveStale = false; st.archiveLoading = false; st.archiveError = false; st.archiveMissing = false; st.temporary = false;
   st.rounds = []; st.records = []; st.ctrl = null;
@@ -1724,9 +1823,36 @@ function _pbpAskErrorUi(aEl, error, question, runOpts) {
     // (_pbpAskRestoreFailedRegens), so an earlier-round Retry should not exist.
     const giveUp = () => { delete aEl._askPendingRestore; aEl.replaceChildren(...runOpts.restoreNodes); };
     if (replacing && !isLastRound()) { giveUp(); return; }
-    pbpAiRetryWithPermission(error, _pbpAskState && _pbpAskState.s, () => {
+    const stAtClick = _pbpAskState;
+    const hasVisionAtt = !!(runOpts && runOpts.visionAttachment);
+    const retrySettings = stAtClick && stAtClick.s;
+    const hadVisionAtClick = hasVisionAtt && typeof pbpAiSupportsVision === "function"
+      && pbpAiSupportsVision(retrySettings, pbpAiResolveModelOverride(retrySettings));
+    const retryFrozenTarget = hasVisionAtt ? _pbpAiFreezeTarget(retrySettings) : null;
+    const retrySession = stAtClick ? stAtClick.sessionId : "";
+    const retryArchiveRev = stAtClick ? (stAtClick.archiveRev || 0) : 0;
+    const retryAccount = stAtClick ? stAtClick.account : "";
+    const retryArticleRev = _pbpAskArticleRev;
+    pbpAiRetryWithPermission(error, retrySettings, async () => {
       if (!runnable()) return;
+      const st = _pbpAskState;
+      if (!st || st !== stAtClick || st.sessionId !== retrySession
+          || (st.archiveRev || 0) !== retryArchiveRev || st.account !== retryAccount
+          || _pbpAskArticleRev !== retryArticleRev || !aEl.isConnected) return;
       if (replacing && !isLastRound()) { giveUp(); return; }
+      if (hadVisionAtClick && retryFrozenTarget) {
+        let fresh = null;
+        try { fresh = await pbpAiGetSettings({ fresh: true }); } catch (_) { /* swallow-ok: fail closed on settings read error */ }
+        if (!runnable() || st !== _pbpAskState || st.sessionId !== retrySession
+            || (st.archiveRev || 0) !== retryArchiveRev || st.account !== retryAccount
+            || _pbpAskArticleRev !== retryArticleRev || !aEl.isConnected) return;
+        if (!_pbpAiVisionTargetStillValid(retryFrozenTarget, st.s)
+            || !_pbpAiVisionTargetStillValid(retryFrozenTarget, fresh)) {
+          if (typeof _pbpHlToast === "function") _pbpHlToast(t("visionTargetChanged"));
+          return;
+        }
+      }
+      const errRestoreNodes = !replacing ? Array.from(aEl.childNodes) : null;
       delete aEl._askPendingRestore;
       const hadFocus = aEl.contains(document.activeElement);
       // A plain failed question is appended to st.records/rounds and the
@@ -1757,10 +1883,20 @@ function _pbpAskErrorUi(aEl, error, question, runOpts) {
       // other failed Regenerates go back to their old answers first (A-01).
       return _pbpAskRun(question, aEl, runOpts && runOpts.restoreNodes
         ? { replaceLast: !!runOpts.replaceLast, restoreNodes: runOpts.restoreNodes, newRound: !replacing,
-            visionAttachment: runOpts.visionAttachment || null, rawQuestion: runOpts.rawQuestion || "" }
+            visionAttachment: runOpts.visionAttachment || null, rawQuestion: runOpts.rawQuestion || "",
+            ...(hasVisionAtt ? { runSettings: retrySettings, frozenTarget: retryFrozenTarget } : {}) }
         : { newRound: true,
             visionAttachment: (runOpts && runOpts.visionAttachment) || null,
-            rawQuestion: (runOpts && runOpts.rawQuestion) || "" });
+            rawQuestion: (runOpts && runOpts.rawQuestion) || "",
+            ...(hasVisionAtt ? {
+              runSettings: retrySettings,
+              frozenTarget: retryFrozenTarget,
+              draftOnTargetChange: {
+                rawQ: (runOpts && runOpts.rawQuestion) || "",
+                att: runOpts.visionAttachment,
+                restoreFailedNodes: errRestoreNodes
+              }
+            } : {}) });
     }).catch(() => { /* swallow-ok: _pbpAskRun manages its own streaming error bar and retry UI */ });
   });
   aEl.appendChild(err);
@@ -1809,7 +1945,8 @@ async function _pbpAskRun(question, aEl, opts) {
   // reader's own words, and ask_<owner>_<url> is where the OTHER account will
   // read it back.
   const runAccount = st.account;
-  const runSettings = st.s;
+  const runSettings = opts.runSettings || st.s;
+  const frozenTarget = opts.frozenTarget || _pbpAiFreezeTarget(runSettings);
   const runThinking = typeof opts.thinkingEnabled === "boolean" ? opts.thinkingEnabled : (runSettings?.askThinkingEnabled === true);
   const runSession = st.sessionId;
   const runArchiveRev = st.archiveRev || 0;
@@ -1817,6 +1954,8 @@ async function _pbpAskRun(question, aEl, opts) {
   const replacedRecord = opts.replaceLast ? st.records?.[st.records.length - 1] : null;
   st.ctrl = new AbortController();
   const runCtrl = st.ctrl;
+  st._activeVisionTarget = opts.visionAttachment ? frozenTarget : null;
+  st._targetChangedAbort = false;
   _pbpAskWireStop();
   const stopBtn = document.getElementById("ask-stop");
   const sendBtn = document.getElementById("ask-send");
@@ -1832,6 +1971,7 @@ async function _pbpAskRun(question, aEl, opts) {
   let thinkStartedAt = 0;
   let thinkTimer = null;
   let answerTruncated = false;
+  let dispatched = false;
   const stopPhaseTimer = () => {
     if (thinkTimer) { clearInterval(thinkTimer); thinkTimer = null; }
   };
@@ -1903,7 +2043,13 @@ async function _pbpAskRun(question, aEl, opts) {
       if (runCtrl.signal.aborted) {
         const abortedErr = new Error("aborted");
         abortedErr.name = "AbortError";
+        if (st._targetChangedAbort) abortedErr.code = "target_changed";
         throw abortedErr;
+      }
+      const freshAfterImg = await pbpAiGetSettings({ fresh: true });
+      if (!_pbpAiVisionTargetStillValid(frozenTarget, st.s)
+          || !_pbpAiVisionTargetStillValid(frozenTarget, freshAfterImg)) {
+        throw Object.assign(new Error("target changed"), { name: "AbortError", code: "target_changed", freshSettings: freshAfterImg });
       }
     }
     const built = pbpAskBuildPrompt({
@@ -1938,15 +2084,43 @@ async function _pbpAskRun(question, aEl, opts) {
         },
         onTruncated: () => { answerTruncated = true; },
         beforeRequest: async () => {
-          const fresh = await pbpAiGetSettings();
           const live = await pbpPersonalLibraryAccount();
+          const fresh = await pbpAiGetSettings({ fresh: true });
+          const freshAccount = typeof fresh?.personalLibraryAccount === "string" ? fresh.personalLibraryAccount : "";
+          if (reqAtt && (!_pbpAiVisionTargetStillValid(frozenTarget, fresh)
+              || !_pbpAiVisionTargetStillValid(frozenTarget, st.s))) {
+            throw Object.assign(new Error("target changed"), { name: "AbortError", code: "target_changed", freshSettings: fresh });
+          }
           if (runCtrl.signal.aborted || !pbpAiAvailable(fresh) || st.account !== runAccount ||
-              live !== runAccount ||
+              live !== runAccount || (freshAccount && freshAccount !== runAccount) ||
               (st.archiveRev || 0) !== runArchiveRev || st.sessionId !== runSession) {
             throw Object.assign(new Error("request cancelled"), { name: "AbortError" });
           }
-        }
+        },
+        ...(imgPayload ? {
+          afterPermissionCheck: async () => {
+            if (runCtrl.signal.aborted) {
+              const abortedErr = new Error("aborted");
+              abortedErr.name = "AbortError";
+              if (st._targetChangedAbort) abortedErr.code = "target_changed";
+              throw abortedErr;
+            }
+            const fresh = await pbpAiGetSettings({ fresh: true });
+            const freshAccount = typeof fresh?.personalLibraryAccount === "string" ? fresh.personalLibraryAccount : "";
+            if (!_pbpAiVisionTargetStillValid(frozenTarget, fresh)
+                || !_pbpAiVisionTargetStillValid(frozenTarget, st.s)) {
+              throw Object.assign(new Error("target changed"), { name: "AbortError", code: "target_changed", freshSettings: fresh });
+            }
+            if (runCtrl.signal.aborted || !pbpAiAvailable(fresh) || st.account !== runAccount ||
+                (freshAccount && freshAccount !== runAccount) ||
+                (st.archiveRev || 0) !== runArchiveRev || st.sessionId !== runSession) {
+              throw Object.assign(new Error("request cancelled"), { name: "AbortError" });
+            }
+          }
+        } : {}),
+        onDispatch: () => { dispatched = true; }
       }, (d, accText) => {
+        dispatched = true;
         // rAF throttle: deltas land as plain textContent at most once per
         // frame; markdown renders exactly once, at finalize.
         if (runPhase !== "streaming") {
@@ -2038,6 +2212,12 @@ async function _pbpAskRun(question, aEl, opts) {
       if (!_pbpAskArchiveEnabled()) st.records = _pbpAskHistTrim(st.records);
     }
     aEl._askExportRecord = record;
+    if (reqAtt) {
+      aEl.dataset.askImageRound = "1";
+      if (!st.temporary) {
+        _pbpAskRememberVisionRound(runAccount, st.url, record).catch(() => { /* swallow-ok: local marker helper already logs */ });
+      }
+    }
     const pending = { url: st.url, title: typeof pbpAskArchiveSafeTitle === "function" ? pbpAskArchiveSafeTitle(st.title) : st.title, account: runAccount, sessionId: runSession, record, replaceLast: !!opts.replaceLast, replacesId: replacedRecord?.id || "" };
     if (!st.temporary) _pbpAskUnpersisted.push(pending);
     if (!_pbpAskArchiveEnabled()) _pbpAskUnpersisted = _pbpAskHistTrim(_pbpAskUnpersisted);
@@ -2112,7 +2292,47 @@ async function _pbpAskRun(question, aEl, opts) {
     } else {
       aEl.textContent = acc; // keep whatever already streamed in
     }
-    if (e && e.name === "AbortError") {
+    const targetChanged = !!((e && e.code === "target_changed") || (e && e.name === "AbortError" && st._targetChangedAbort));
+    if (targetChanged) {
+      const msgKey = dispatched ? "visionTargetChangedAfterSend" : "visionTargetChanged";
+      if (!dispatched) {
+        const checkSettings = (e && e.freshSettings) || st.s;
+        const ta = document.getElementById("ask-input");
+        const origAtt = opts.draftOnTargetChange ? opts.draftOnTargetChange.att : null;
+        const composerClean = !!(ta && !ta.value.trim() && !st.attachedImage);
+        const canReattachNow = !!(origAtt && pbpAiAvailable(checkSettings)
+          && typeof pbpAiSupportsVision === "function"
+          && pbpAiSupportsVision(checkSettings, pbpAiResolveModelOverride(checkSettings)));
+        if (opts.draftOnTargetChange && composerClean && canReattachNow) {
+          if (opts.draftOnTargetChange.rawQ) ta.value = opts.draftOnTargetChange.rawQ;
+          _pbpAskSetAttachedImage(origAtt);
+          if (opts.newRound && !acc && aEl && aEl.isConnected) {
+            const prevQ = aEl.previousElementSibling;
+            if (prevQ && prevQ.classList && prevQ.classList.contains("ask-q")) prevQ.remove();
+            aEl.remove();
+          }
+        } else if (opts.draftOnTargetChange && opts.draftOnTargetChange.restoreFailedNodes && opts.draftOnTargetChange.restoreFailedNodes.length && aEl && aEl.isConnected) {
+          aEl.replaceChildren(...opts.draftOnTargetChange.restoreFailedNodes);
+        } else if (opts.restoreNodes && opts.restoreNodes.length) {
+          // Regenerate: previous answer already restored above; leave it clean.
+        } else if (aEl && aEl.isConnected) {
+          // Composer already holds a newer draft OR AI/vision was turned off:
+          // never graft the old image onto a new draft and never lose this round.
+          const retryOpts = { ...opts };
+          delete retryOpts.thinkingEnabled;
+          delete retryOpts.frozenTarget;
+          delete retryOpts.runSettings;
+          delete retryOpts.draftOnTargetChange;
+          _pbpAskErrorUi(aEl, new Error(t(msgKey)), question, retryOpts);
+        }
+      } else if (!(opts.restoreNodes && opts.restoreNodes.length) && aEl && aEl.isConnected) {
+        const note = document.createElement("p");
+        note.className = "ask-stopped";
+        note.textContent = t(msgKey);
+        aEl.appendChild(note);
+      }
+      if (typeof _pbpHlToast === "function") _pbpHlToast(t(msgKey));
+    } else if (e && e.name === "AbortError") {
       const note = document.createElement("p");
       note.className = "ask-stopped";
       note.textContent = t("askStopped");
@@ -2120,6 +2340,9 @@ async function _pbpAskRun(question, aEl, opts) {
     } else {
       const retryOpts = { ...opts };
       delete retryOpts.thinkingEnabled;
+      delete retryOpts.frozenTarget;
+      delete retryOpts.runSettings;
+      delete retryOpts.draftOnTargetChange;
       const displayErr = (answerTruncated && !acc.trim() && e && /empty response/i.test(e.message || ""))
         ? new Error(t("askAnswerTruncated"))
         : (e || new Error(t("aiErrRequestFailed")));
@@ -2129,6 +2352,8 @@ async function _pbpAskRun(question, aEl, opts) {
     stopPhaseTimer();
     if (aEl) delete aEl.dataset.askPhase;
     if (st.ctrl !== runCtrl) return;
+    st._activeVisionTarget = null;
+    st._targetChangedAbort = false;
     st.running = false;
     st.ctrl = null;
     const stopHadFocus = document.activeElement === stopBtn;
@@ -2148,14 +2373,19 @@ async function _pbpAskRun(question, aEl, opts) {
 // here (Task 12 already routes chip clicks through _pbpAskOnSubmit).
 async function _pbpAskSend() {
   const st = _pbpAskState;
-  if (!st || st.running) return;
+  if (!st || st.running || st._sendPending) return;
   const ta = document.getElementById("ask-input");
   const rawQ = ta ? ta.value.trim() : "";
   const sendRev = _pbpAskArticleRev;
-  const sendThinking = st.s?.askThinkingEnabled === true;
+  const sendAccount = st.account;
+  const sendSession = st.sessionId;
+  const sendArchiveRev = st.archiveRev || 0;
+  const sendSettings = st.s;
+  const frozenTarget = _pbpAiFreezeTarget(sendSettings);
+  const sendThinking = sendSettings?.askThinkingEnabled === true;
   const initialAttached = st.attachedImage || null;
   const visionSupported = typeof pbpAiSupportsVision === "function"
-    && pbpAiSupportsVision(st.s, pbpAiResolveModelOverride(st.s));
+    && pbpAiSupportsVision(sendSettings, pbpAiResolveModelOverride(sendSettings));
   if (initialAttached && !visionSupported) {
     _pbpAskSetAttachedImage(null);
     return;
@@ -2163,19 +2393,45 @@ async function _pbpAskSend() {
   const att = initialAttached && visionSupported ? initialAttached : null;
   const userQ = rawQ || (att ? t("visionAskDefaultQuestion") : "");
   if (!userQ) { if (ta) ta.focus(); return; }
-  if (!pbpAiAvailable(st.s)) return;
-  if (_pbpAskArchiveEnabled()) {
-    const revision = st.archiveRev || 0;
-    try { await _pbpAskLoadArchive(st); } catch (_diagErr) { console.warn("[md-ask] archive load before send failed:", typeof pbpSafeErrorName === "function" ? pbpSafeErrorName(_diagErr) : "Error");  return; }
-    if (st !== _pbpAskState || _pbpAskArticleRev !== sendRev || (st.archiveRev || 0) !== revision
-        || st.running || st.archiveMissing || !pbpAiAvailable(st.s)
-        || (st.attachedImage || null) !== initialAttached) return;
-    if (att && !(typeof pbpAiSupportsVision === "function"
-        && pbpAiSupportsVision(st.s, pbpAiResolveModelOverride(st.s)))) {
-      _pbpAskSetAttachedImage(null);
-      return;
+  if (!pbpAiAvailable(sendSettings)) return;
+  if (att && !frozenTarget) return;
+  const sendSeq = (st._sendSeq || 0) + 1;
+  st._sendSeq = sendSeq;
+  st._sendPending = true;
+  let activeSession = sendSession;
+  const stillSameContext = () => (
+    st === _pbpAskState
+    && st._sendSeq === sendSeq
+    && _pbpAskArticleRev === sendRev
+    && st.account === sendAccount
+    && (!activeSession || st.sessionId === activeSession)
+    && (st.archiveRev || 0) === sendArchiveRev
+    && !st.running && !st.archiveMissing
+    && (st.attachedImage || null) === initialAttached
+    && (ta ? ta.value.trim() : "") === rawQ
+  );
+  let proceed = false;
+  try {
+    if (_pbpAskArchiveEnabled()) {
+      try { await _pbpAskLoadArchive(st); } catch (_diagErr) { console.warn("[md-ask] archive load before send failed:", typeof pbpSafeErrorName === "function" ? pbpSafeErrorName(_diagErr) : "Error");  return; }
+      if (!stillSameContext() || !pbpAiAvailable(st.s)) return;
+      if (!activeSession && st.sessionId) activeSession = st.sessionId;
     }
+    if (att) {
+      let fresh = null;
+      try { fresh = await pbpAiGetSettings({ fresh: true }); } catch (_) { /* swallow-ok: fail closed on settings read error */ }
+      if (!stillSameContext()) return;
+      if (!_pbpAiVisionTargetStillValid(frozenTarget, st.s)
+          || !_pbpAiVisionTargetStillValid(frozenTarget, fresh)) {
+        if (typeof _pbpHlToast === "function") _pbpHlToast(t("visionTargetChanged"));
+        return;
+      }
+    }
+    proceed = true;
+  } finally {
+    if (st._sendSeq === sendSeq) st._sendPending = false;
   }
+  if (!proceed || !stillSameContext()) return;
   const boundedUserQ = userQ.slice(0, 4000);
   const question = att
     ? "[" + _pbpVisionPrefixText(att.label) + "] " + boundedUserQ
@@ -2185,7 +2441,15 @@ async function _pbpAskSend() {
   if (!aEl) return;
   if (ta) ta.value = "";
   if (att && st.attachedImage === att) _pbpAskSetAttachedImage(null);
-  await _pbpAskRun(question, aEl, { newRound: true, visionAttachment: att, rawQuestion: boundedUserQ, thinkingEnabled: sendThinking });
+  await _pbpAskRun(question, aEl, {
+    newRound: true,
+    visionAttachment: att,
+    rawQuestion: boundedUserQ,
+    thinkingEnabled: sendThinking,
+    runSettings: sendSettings,
+    frozenTarget,
+    ...(att ? { draftOnTargetChange: { rawQ, att } } : {})
+  });
 }
 
 // ============================================================
@@ -3186,9 +3450,11 @@ function _pbpAskSyncRegenerate() {
     btn.hidden = !latest;
     const aEl = btn.closest(".ask-a");
     const unsaved = _pbpAskUnpersisted.some(item => item.record === aEl?._askExportRecord);
+    const missingImage = !!(aEl && aEl.dataset.askImageRound === "1" && !aEl._askVisionAttachment);
     const visionBlocked = !!(aEl && aEl._askVisionAttachment && !visionOk);
-    btn.disabled = !latest || !_pbpAskState || !pbpAiAvailable(_pbpAskState.s) || (_pbpAskArchiveEnabled() && unsaved) || visionBlocked;
-    if (visionBlocked) btn.title = t("visionModelUnsupported");
+    btn.disabled = !latest || !_pbpAskState || !pbpAiAvailable(_pbpAskState.s) || (_pbpAskArchiveEnabled() && unsaved) || visionBlocked || missingImage;
+    if (missingImage) btn.title = t("visionRegenerateReattach");
+    else if (visionBlocked) btn.title = t("visionModelUnsupported");
     else btn.removeAttribute("title");
   });
 }
@@ -3196,6 +3462,7 @@ function _pbpAskSyncRegenerate() {
 function _pbpAskRegenerate(el) {
   const st = _pbpAskState;
   if (!st || st.running || !pbpAiAvailable(st.s) || st.archiveMissing || st.archiveError || !el || !el.dataset.askQuestion) return;
+  if (el.dataset.askImageRound === "1" && !el._askVisionAttachment) return;
   if (el._askVisionAttachment && !(typeof pbpAiSupportsVision === "function"
       && pbpAiSupportsVision(st.s, pbpAiResolveModelOverride(st.s)))) return;
   if (_pbpAskArchiveEnabled() && _pbpAskUnpersisted.some(item => item.record === el._askExportRecord)) return;
@@ -3380,6 +3647,8 @@ async function _pbpAskHistRestore() {
   if (_pbpAskHistAccount !== acct) return;
   if (superseded()) return;
   if (!hist.length) return;
+  const localVisionMarkers = await _pbpAskLoadVisionRounds();
+  if ((_pbpAskState?.archiveRev || 0) !== archiveRevision || !_pbpAskHistRestored || _pbpAskHistAccount !== acct || superseded()) return;
   if (_pbpAskState) _pbpAskState.records = hist.slice();
   // Restored rounds replace the empty-state hint; the starter chips
   // collapse (thread is no longer empty) — mirrors the live send path.
@@ -3440,6 +3709,9 @@ async function _pbpAskHistRestore() {
         const aEl = document.createElement("div");
         aEl.className = "ask-a";
         aEl.dataset.askQuestion = String(rec.q || "");
+        if (_pbpAskIsHistoricalImageRound(rec, acct, _pbpAskHistUrl, localVisionMarkers)) {
+          aEl.dataset.askImageRound = "1";
+        }
         frag.appendChild(qEl);
         frag.appendChild(aEl);
         // SAME pipeline as live answers: pbpAiParseCites -> renderMarkdown
@@ -3621,9 +3893,9 @@ function pbpVisionImageLabel(alt, src, fallback) {
   if (rawSrc && !/^data:/i.test(rawSrc) && !/^blob:/i.test(rawSrc)) {
     const pathOnly = rawSrc.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i, "").split(/[?#]/)[0];
     const rawSeg = pathOnly.split("/").filter(Boolean).pop() || "";
-    let seg = rawSeg.trim();
+    let seg = rawSeg.replace(/\s+/g, " ").trim();
     try {
-      seg = decodeURIComponent(rawSeg).trim();
+      seg = decodeURIComponent(rawSeg).replace(/\s+/g, " ").trim();
     } catch (_) {
       // swallow-ok: malformed percent-encoding falls back to raw segment
     }
@@ -3847,6 +4119,18 @@ async function _pbpVisionDecodeBlob(blob) {
   }
 }
 
+function _pbpVisionDetectMagicMime(bytes) {
+  if (!bytes || bytes.length < 4) return "";
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
+      && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) return "image/png";
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46
+      && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return "image/webp";
+  if (bytes.length >= 6 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38
+      && (bytes[4] === 0x37 || bytes[4] === 0x39) && bytes[5] === 0x61) return "image/gif";
+  return "";
+}
+
 async function _pbpVisionLoadImage(imgEl, srcUrl, pageUrl, opts) {
   const signal = opts && opts.signal ? opts.signal : null;
   _pbpVisionThrowIfAborted(signal);
@@ -3872,20 +4156,31 @@ async function _pbpVisionLoadImage(imgEl, srcUrl, pageUrl, opts) {
     const mimeType = dataMatch[1].toLowerCase();
     const base64 = dataMatch[2].replace(/\s+/g, "");
     const byteLen = _pbpVisionBase64Bytes(base64);
-    // Transcode GIF to static PNG so Gemini (no GIF support) and OpenAI
-    // (rejects animated GIFs) receive a universally supported raster format.
-    const needsTranscode = mimeType === "image/gif";
-    const targetMime = needsTranscode ? "image/png" : mimeType;
+    let headBytes = null;
+    try {
+      const headBin = atob(base64.slice(0, 24));
+      headBytes = new Uint8Array(headBin.length);
+      for (let i = 0; i < headBin.length; i++) headBytes[i] = headBin.charCodeAt(i);
+    } catch (_) {
+      // swallow-ok: invalid base64 payload fails cleanly
+      throw new Error(t("visionImageLoadFailed"));
+    }
+    const magicMime = _pbpVisionDetectMagicMime(headBytes);
+    // Transcode GIF to static PNG, and re-encode whenever the declared data-URI
+    // MIME disagrees with the actual raster magic bytes (e.g. JPEG served as PNG).
+    const needsTranscode = mimeType === "image/gif" || !magicMime || magicMime !== mimeType;
+    const targetMime = (mimeType === "image/gif" || magicMime === "image/gif") ? "image/png" : (magicMime || mimeType);
     if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
       if (!needsTranscode && imgEl.naturalWidth <= PBP_VISION_MAX_DIM && imgEl.naturalHeight <= PBP_VISION_MAX_DIM && byteLen <= PBP_VISION_MAX_BYTES) {
         return { mimeType, base64 };
       }
       return _pbpVisionEncodeCanvas(imgEl, imgEl.naturalWidth, imgEl.naturalHeight, targetMime);
     }
-    const bin = atob(base64);
+    let bin = "";
+    try { bin = atob(base64); } catch (_) { /* swallow-ok: malformed base64 fails cleanly */ throw new Error(t("visionImageLoadFailed")); }
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const decoded = await _pbpVisionDecodeBlob(new Blob([bytes], { type: mimeType }));
+    const decoded = await _pbpVisionDecodeBlob(new Blob([bytes], { type: magicMime || mimeType }));
     try {
       _pbpVisionThrowIfAborted(signal);
       if (!needsTranscode && decoded.width <= PBP_VISION_MAX_DIM && decoded.height <= PBP_VISION_MAX_DIM && byteLen <= PBP_VISION_MAX_BYTES) {
@@ -3954,17 +4249,19 @@ async function _pbpVisionLoadImage(imgEl, srcUrl, pageUrl, opts) {
   }
   _pbpVisionThrowIfAborted(signal);
 
-  const decoded = await _pbpVisionDecodeBlob(new Blob([got.bytes], { type: got.mime })).catch((err) => {
+  const magicMime = _pbpVisionDetectMagicMime(got.bytes);
+  const decoded = await _pbpVisionDecodeBlob(new Blob([got.bytes], { type: magicMime || got.mime })).catch((err) => {
     if (err && err.name === "AbortError") throw err;
     throw new Error(t("visionImageLoadFailed"));
   });
   try {
     _pbpVisionThrowIfAborted(signal);
-    const needsTranscode = got.mime === "image/gif";
+    const needsTranscode = got.mime === "image/gif" || !magicMime || magicMime !== got.mime;
+    const targetMime = (got.mime === "image/gif" || magicMime === "image/gif") ? "image/png" : (magicMime || got.mime);
     if (!needsTranscode && decoded.width <= PBP_VISION_MAX_DIM && decoded.height <= PBP_VISION_MAX_DIM && got.bytes.byteLength <= PBP_VISION_MAX_BYTES) {
       return { mimeType: got.mime, base64: _pbpVisionBytesToBase64(got.bytes) };
     }
-    return _pbpVisionEncodeCanvas(decoded.source, decoded.width, decoded.height, needsTranscode ? "image/png" : got.mime);
+    return _pbpVisionEncodeCanvas(decoded.source, decoded.width, decoded.height, targetMime);
   } finally {
     decoded.close();
   }
@@ -4088,9 +4385,13 @@ function pbpExplainRefreshSettings(s) {
     document.body.classList.toggle("vision-ready", _pbpExplainVisionReady(s));
   }
   _pbpExplainSyncImageA11y();
-  if (_pbpExplainCap && _pbpExplainCap.image && !_pbpExplainVisionReady(s)) {
-    if (_pbpExplainAbort) { _pbpExplainAbort.abort(); _pbpExplainAbort = null; }
-    if (_pbpExplainPopEl) _pbpExplainClose(_pbpExplainPopEl);
+  if (_pbpExplainCap && _pbpExplainCap.image) {
+    const targetChanged = !!(_pbpExplainActiveTarget && !_pbpAiVisionTargetStillValid(_pbpExplainActiveTarget, s));
+    if (!_pbpExplainVisionReady(s) || targetChanged) {
+      if (_pbpExplainAbort) { _pbpExplainAbort.abort(); _pbpExplainAbort = null; }
+      _pbpExplainActiveTarget = null;
+      if (_pbpExplainPopEl) _pbpExplainClose(_pbpExplainPopEl);
+    }
   }
 }
 
@@ -5460,7 +5761,7 @@ function _pbpExplainPackContext(cap) {
 }
 
 // ---- Explain: streamed request into the popover body ----
-async function _pbpExplainRun(cap, ctx, pop) {
+async function _pbpExplainRun(cap, ctx, pop, runOpts = null) {
   if (_pbpExplainAction === "dict" && typeof window.pbpDictRun === "function") {
     if (_pbpExplainAbort) { _pbpExplainAbort.abort(); _pbpExplainAbort = null; }
     await _pbpReaderLookup(cap, ctx, "bubble");
@@ -5470,7 +5771,7 @@ async function _pbpExplainRun(cap, ctx, pop) {
   // Translate still act on the original native selection and captured context.
   const heading = pop.querySelector(".xp-term");
   if (heading) { heading.textContent = cap.text; heading.title = cap.text; }
-  const s = _pbpExplainSettings || await pbpAiGetSettings();
+  const s = (runOpts && runOpts.runSettings) || _pbpExplainSettings || await pbpAiGetSettings();
   const body = pop.querySelector(".xp-body");
   // H4 2.2: reset the save button on every run -- hidden + re-enabled +
   // default label until this run's answer actually finishes. Target derives
@@ -5525,6 +5826,9 @@ async function _pbpExplainRun(cap, ctx, pop) {
   if (_pbpExplainAbort) _pbpExplainAbort.abort();
   const ctrl = new AbortController();
   _pbpExplainAbort = ctrl;
+  const frozenTarget = cap.image ? ((runOpts && runOpts.frozenTarget) || _pbpAiFreezeTarget(s)) : null;
+  _pbpExplainActiveTarget = frozenTarget;
+  let explainDispatched = false;
   // dict P1: explain/translate need AI; render a not-configured message
   // instead of attempting a request when the master switch/key gate fails.
   if (!_pbpExplainAiOk) {
@@ -5561,8 +5865,14 @@ async function _pbpExplainRun(cap, ctx, pop) {
   try {
     let imgPayload = null;
     if (cap.image) {
+      if (!frozenTarget) return;
       imgPayload = cap._resolvedImage || (cap._resolvedImage = await _pbpVisionLoadImage(cap.image.el, cap.image.src, _pbpExplainPage.url, { signal: ctrl.signal }));
       if (ctrl.signal.aborted || _pbpExplainAbort !== ctrl) return;
+      if (!_pbpAiVisionTargetStillValid(frozenTarget, _pbpExplainSettings)) {
+        if (_pbpExplainPopEl === pop) _pbpExplainClose(pop);
+        if (typeof _pbpHlToast === "function") _pbpHlToast(t("visionTargetChanged"));
+        return;
+      }
     }
     // temperature intentionally omitted: callAIStream defaults to 0.3 (the
     // existing ask/explain default). maxTokens 1024 per spec 5.3.
@@ -5571,9 +5881,39 @@ async function _pbpExplainRun(cap, ctx, pop) {
       model: pbpAiResolveModelOverride(s),
       system,
       signal: ctrl.signal,
-      ...(imgPayload ? { images: [imgPayload] } : {})
+      ...(imgPayload ? {
+        images: [imgPayload],
+        beforeRequest: async () => {
+          if (ctrl.signal.aborted || _pbpExplainAbort !== ctrl) {
+            throw Object.assign(new Error("aborted"), { name: "AbortError" });
+          }
+          const fresh = await pbpAiGetSettings({ fresh: true });
+          if (ctrl.signal.aborted || _pbpExplainAbort !== ctrl) {
+            throw Object.assign(new Error("aborted"), { name: "AbortError" });
+          }
+          if (!_pbpAiVisionTargetStillValid(frozenTarget, _pbpExplainSettings)
+              || !_pbpAiVisionTargetStillValid(frozenTarget, fresh)) {
+            throw Object.assign(new Error("target changed"), { name: "AbortError", code: "target_changed" });
+          }
+        },
+        afterPermissionCheck: async () => {
+          if (ctrl.signal.aborted || _pbpExplainAbort !== ctrl) {
+            throw Object.assign(new Error("aborted"), { name: "AbortError" });
+          }
+          const fresh = await pbpAiGetSettings({ fresh: true });
+          if (ctrl.signal.aborted || _pbpExplainAbort !== ctrl) {
+            throw Object.assign(new Error("aborted"), { name: "AbortError" });
+          }
+          if (!_pbpAiVisionTargetStillValid(frozenTarget, _pbpExplainSettings)
+              || !_pbpAiVisionTargetStillValid(frozenTarget, fresh)) {
+            throw Object.assign(new Error("target changed"), { name: "AbortError", code: "target_changed" });
+          }
+        },
+        onDispatch: () => { explainDispatched = true; }
+      } : {})
     }, (delta, acc) => {
       if (ctrl.signal.aborted || _pbpExplainAbort !== ctrl) return;
+      explainDispatched = true;
       if (!started) { started = true; body.replaceChildren(stream); }
       pending = acc; // markers can split across chunks: always render the accumulated text
       if (!rafId) rafId = requestAnimationFrame(flush); // rAF-throttled DOM writes
@@ -5595,7 +5935,13 @@ async function _pbpExplainRun(cap, ctx, pop) {
     if (!cap.image && typeof window.pbpHlAttachNote === "function") save.hidden = false;
   } catch (e) {
     if (rafId) cancelAnimationFrame(rafId);
-    if ((e && e.name === "AbortError") || ctrl.signal.aborted || _pbpExplainAbort !== ctrl) return; // closed or superseded: silent
+    if (_pbpExplainAbort !== ctrl) return; // superseded by a newer run: exit silently
+    if (e && e.code === "target_changed") {
+      if (_pbpExplainPopEl === pop) _pbpExplainClose(pop);
+      if (typeof _pbpHlToast === "function") _pbpHlToast(t(explainDispatched ? "visionTargetChangedAfterSend" : "visionTargetChanged"));
+      return;
+    }
+    if ((e && e.name === "AbortError") || ctrl.signal.aborted) return; // closed or aborted: silent
     const wrap = document.createElement("div");
     wrap.className = "xp-error";
     const msg = document.createElement("p");
@@ -5610,11 +5956,34 @@ async function _pbpExplainRun(cap, ctx, pop) {
     retry.addEventListener("click", async () => {
       if (retry.disabled) return;
       retry.disabled = true;
+      const clickSettings = _pbpExplainSettings || s;
+      const clickFrozenTarget = cap.image ? _pbpAiFreezeTarget(clickSettings) : null;
+      const retryStillOwned = () => (
+        _pbpExplainAbort === ctrl
+        && _pbpExplainCap === cap
+        && retry.isConnected
+        && pop.isConnected
+        && pop.matches(":popover-open")
+      );
       try {
-        const recovered = await pbpAiRetryWithPermission(e, s, () => _pbpExplainRun(cap, ctx, pop));
-        if (!recovered) retry.disabled = false;
+        const recovered = await pbpAiRetryWithPermission(e, clickSettings, async () => {
+          if (!retryStillOwned()) return;
+          if (cap.image) {
+            let fresh = null;
+            try { fresh = await pbpAiGetSettings({ fresh: true }); } catch (_) { /* swallow-ok: fail closed on settings read error */ }
+            if (!retryStillOwned()) return;
+            if (!_pbpAiVisionTargetStillValid(clickFrozenTarget, _pbpExplainSettings)
+                || !_pbpAiVisionTargetStillValid(clickFrozenTarget, fresh)) {
+              if (_pbpExplainPopEl === pop) _pbpExplainClose(pop);
+              if (typeof _pbpHlToast === "function") _pbpHlToast(t("visionTargetChanged"));
+              return;
+            }
+          }
+          await _pbpExplainRun(cap, ctx, pop, cap.image ? { runSettings: clickSettings, frozenTarget: clickFrozenTarget } : null);
+        });
+        if (!recovered && retryStillOwned()) retry.disabled = false;
       } catch (_diagErr) { console.warn("[md-ask] explain retry failed:", typeof pbpSafeErrorName === "function" ? pbpSafeErrorName(_diagErr) : "Error"); 
-        retry.disabled = false;
+        if (retryStillOwned()) retry.disabled = false;
       }
     });
     wrap.appendChild(msg);
@@ -5624,6 +5993,7 @@ async function _pbpExplainRun(cap, ctx, pop) {
     // A superseded run may settle after its replacement has already marked
     // the shared body busy. Only the controller that still owns the popover
     // may clear that state.
+    if (_pbpExplainAbort === ctrl) _pbpExplainActiveTarget = null;
     if (_pbpExplainAbort === ctrl) body.removeAttribute("aria-busy");
   }
 }
