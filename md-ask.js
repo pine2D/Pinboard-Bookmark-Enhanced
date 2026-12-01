@@ -2957,7 +2957,8 @@ function _pbpAskExportSafeUrl(value) {
   if (typeof pbpIsLocalDocUrl === "function" && pbpIsLocalDocUrl(value)) return "";
   try {
     const u = new URL(String(value || ""));
-    return /^https?:$/.test(u.protocol) && !u.username && !u.password ? u.href : "";
+    if (!/^https?:$/.test(u.protocol) || u.username || u.password) return "";
+    return typeof pbpSanitizeExportUrl === "function" ? pbpSanitizeExportUrl(u.href) : u.href;
   } catch (_) { /* swallow-ok: untrusted or relative URL string fails URL parse cleanly */  return ""; }
 }
 function _pbpAskExportEscape(value) {
@@ -3649,7 +3650,6 @@ async function _pbpAskHistRestore() {
   if (!hist.length) return;
   const localVisionMarkers = await _pbpAskLoadVisionRounds();
   if ((_pbpAskState?.archiveRev || 0) !== archiveRevision || !_pbpAskHistRestored || _pbpAskHistAccount !== acct || superseded()) return;
-  if (_pbpAskState) _pbpAskState.records = hist.slice();
   // Restored rounds replace the empty-state hint; the starter chips
   // collapse (thread is no longer empty) — mirrors the live send path.
   const empty = document.getElementById("ask-empty");
@@ -3758,10 +3758,16 @@ async function _pbpAskHistRestore() {
   // restored history still reads in chronological order above it - and
   // st.rounds gets the SAME ordering (history first, live rounds after),
   // so slice(-4) keeps favoring the newest answers.
+  if ((_pbpAskState?.archiveRev || 0) !== archiveRevision) return;
+  // Commit records, prompt rounds, and restored DOM fragment atomically so
+  // callers observing `_pbpAskState.records.length > 0` always see the rendered
+  // `.ask-a` / `.ask-regenerate` controls in the same tick.
   if (_pbpAskState) {
+    const liveRecords = Array.isArray(_pbpAskState.records) && _pbpAskState.records.length ? _pbpAskState.records : null;
+    _pbpAskState.records = hist.slice();
+    if (liveRecords) _pbpAskState.records = _pbpAskState.records.concat(liveRecords);
     _pbpAskState.rounds = _pbpAskHistTrim(restoredRounds.concat(_pbpAskState.rounds || []));
   }
-  if ((_pbpAskState?.archiveRev || 0) !== archiveRevision) return;
   thread.insertBefore(frag, thread.firstChild);
   _pbpAskArchiveStatus();
   _pbpAskHistoryChanged();

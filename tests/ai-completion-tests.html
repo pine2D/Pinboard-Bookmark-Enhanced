@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="152"><title>AI completion and required-thinking tests</title>
+<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="154"><title>AI completion and required-thinking tests</title>
 <div id="results"></div><div id="summary"></div>
 <script src="../i18n.js"></script><script src="../shared.js"></script><script src="../ai.js"></script>
 <script>
@@ -2358,6 +2358,49 @@ await test('Batch 2 R3 (F5/F6/F8/F9/A1/R3-4..6): post-beforeRequest perm recheck
   assert(!scrubbedLarge.includes(lines76[0])&&!scrubbedLarge.includes(lines76[lines76.length-1])&&scrubbedLarge.includes('end')&&scrubMs<150,
     'R3-A1 large wrapped scrub failed or too slow: ms='+scrubMs.toFixed(1)+' outLen='+scrubbedLarge.length);
   }finally{chrome.permissions=oldPerms;}
+});
+
+await test('Final #1: revoking host permission during afterPermissionCheck aborts vision call with 0 fetches',async()=>{
+  const oldPerms=chrome.permissions;
+  const imgGood={mimeType:'image/png',base64:'iVBORw0KGgo='};
+  const remoteOllama={aiProvider:'ollama',ollamaBaseUrl:'https://ollama-final1.example.test',ollamaModel:'gemma4'};
+  try{
+    for(const mode of ['complete','stream']){
+      let allowed=true;
+      reset([mode==='complete'?reply(PROTOCOLS[3].complete):STREAM_DONE.ollama]);
+      chrome.permissions={contains:async()=>allowed};
+      let caught=null;
+      try{
+        await (mode==='complete'
+          ? run({images:[imgGood],afterPermissionCheck:async()=>{allowed=false;}},remoteOllama)
+          : stream({images:[imgGood],afterPermissionCheck:async()=>{allowed=false;}},remoteOllama));
+      }catch(e){caught=e;}
+      assert(caught&&caught.code==='host_permission'&&calls.length===0,
+        'Final #1 '+mode+' dispatched after permission revoked during afterPermissionCheck: code='+caught?.code+' calls='+calls.length);
+    }
+  }finally{chrome.permissions=oldPerms;}
+});
+
+await test('Final #2: native Ollama strips leading <think>...</think> blocks from message.content in both streaming and non-streaming',async()=>{
+  // Non-streaming native Ollama with leading <think> inside message.content
+  reset([reply({message:{role:'assistant',content:'<think>fixture analysis</think>\nVisible Ollama Answer'},done:true,done_reason:'stop'})]);
+  const nonStreamOut=await run({},PROTOCOLS[3].settings);
+  assert(nonStreamOut==='Visible Ollama Answer','Final #2 non-stream Ollama leaked <think>: '+JSON.stringify(nonStreamOut));
+
+  // Streaming native Ollama with chunk-split <think>...</think> inside message.content
+  const chunks=[
+    JSON.stringify({message:{role:'assistant',content:'<thi'},done:false})+'\n',
+    JSON.stringify({message:{role:'assistant',content:'nk>fixture analysis</th'},done:false})+'\n',
+    JSON.stringify({message:{role:'assistant',content:'ink>\nVisible Stream Answer'},done:false})+'\n',
+    JSON.stringify({message:{role:'assistant',content:''},done:true,done_reason:'stop'})+'\n',
+  ];
+  reset([{status:200,raw:chunks.join('')}]);
+  const deltas=[];
+  const phases=[];
+  const streamOut=await callAIStream(PROTOCOLS[3].settings,'Synthetic Ollama prompt',{maxTokens:2048,onProgress:(p)=>phases.push(p.phase)},(d)=>deltas.push(d));
+  assert(streamOut.trim()==='Visible Stream Answer'&&!streamOut.includes('fixture analysis')&&!deltas.join('').includes('<think>'),
+    'Final #2 stream Ollama leaked <think>: out='+JSON.stringify(streamOut)+' deltas='+JSON.stringify(deltas));
+  assert(phases.includes('thinking')&&phases.includes('streaming'),'Final #2 stream Ollama progress phases missing: '+JSON.stringify(phases));
 });
 document.getElementById('summary').textContent=pass+' passed, '+fail+' failed';
 })();

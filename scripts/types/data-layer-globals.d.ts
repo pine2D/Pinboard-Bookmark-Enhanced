@@ -365,6 +365,7 @@ declare function pbpOcrEngineFromSource(source: unknown, explicitEngine?: unknow
 declare function pbpOcrConfiguredEngines(s?: Record<string, any> | null): Array<"deepseek" | "mistral">;
 declare function pbpOcrVariantKey(rawUrl: unknown, engine?: unknown, purpose?: unknown): string;
 declare function pbpOcrSanitizeMarkdown(rawMd: unknown): string;
+declare function pbpSanitizeExportUrl(rawUrl: unknown): string;
 declare function pbpOcrDocsListByUrl(rawUrl: unknown): Promise<Array<{
   url: string;
   engine: "deepseek" | "mistral";

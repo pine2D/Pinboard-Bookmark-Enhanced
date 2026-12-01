@@ -4929,6 +4929,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     overlay: $id("opt-custom-css").value,
   };
 
+  let _deepseekFieldEditRev = 0;
+  let _deepseekDeferredRefill = null;
   let _mistralFieldEditRev = 0;
   let _mistralDeferredRefill = null;
   let autoSaveRevision = 0;
@@ -4936,9 +4938,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     const revision = autoSaveRevision;
     setAutoSaveProgress("saving");
     const data = collectSettingsFromForm();
-    // If an external change updated mistralApiKey while the input was focused
-    // and untouched, keep the externally persisted value out of the delta so
-    // an unrelated auto-save never resurrects the old key (Codex R2-3).
+    // If an external change updated deepseekApiKey or mistralApiKey while the
+    // input was focused and untouched, keep the externally persisted value out
+    // of the delta so an unrelated auto-save never resurrects the old key
+    // (Codex R2-3 + final-audit #6).
+    if (_deepseekDeferredRefill !== null && _deepseekDeferredRefill.rev === _deepseekFieldEditRev) {
+      data.deepseekApiKey = obfuscateKey(_deepseekDeferredRefill.plain);
+    }
     if (_mistralDeferredRefill !== null && _mistralDeferredRefill.rev === _mistralFieldEditRev) {
       data.mistralApiKey = obfuscateKey(_mistralDeferredRefill.plain);
     }
@@ -5219,9 +5225,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   $id("opt-preview-ai-model").addEventListener("input", capturePreviewModelEdit);
   let _pinboardFieldEditRev = 0;
   $id("opt-pinboard-token")?.addEventListener("input", () => { _pinboardFieldEditRev++; });
-  let _deepseekFieldEditRev = 0;
   deepseekKeyInput?.addEventListener("input", () => {
     _deepseekFieldEditRev++;
+    _deepseekDeferredRefill = null;
     if (deepseekToolsKeyInput && deepseekToolsKeyInput.value !== deepseekKeyInput.value) {
       deepseekToolsKeyInput.value = deepseekKeyInput.value;
     }
@@ -5229,6 +5235,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
   deepseekToolsKeyInput?.addEventListener("input", () => {
     _deepseekFieldEditRev++;
+    _deepseekDeferredRefill = null;
     if (deepseekKeyInput && deepseekKeyInput.value !== deepseekToolsKeyInput.value) {
       deepseekKeyInput.value = deepseekToolsKeyInput.value;
     }
@@ -5401,6 +5408,19 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   });
   let _deepseekFieldRefillTail = Promise.resolve();
+  function _applyDeepseekDeferredRefill() {
+    if (!_deepseekDeferredRefill) return;
+    const { rev, plain } = _deepseekDeferredRefill;
+    _deepseekDeferredRefill = null;
+    if (_deepseekFieldEditRev !== rev) return;
+    if (deepseekKeyInput) deepseekKeyInput.value = plain;
+    if (deepseekToolsKeyInput) deepseekToolsKeyInput.value = plain;
+    savedState.settings.deepseekApiKey = obfuscateKey(plain);
+    syncDeepseekToolsSummary();
+    scheduleConnectionOverview();
+  }
+  deepseekKeyInput?.addEventListener("blur", _applyDeepseekDeferredRefill);
+  deepseekToolsKeyInput?.addEventListener("blur", _applyDeepseekDeferredRefill);
   chrome.storage.onChanged?.addListener((changes, area) => {
     if ((area !== "sync" && area !== "local")
         || !(changes.deepseekApiKey || changes.optSyncEnabled || changes.syncApiKeys)) return;
@@ -5408,27 +5428,50 @@ document.addEventListener("DOMContentLoaded", async () => {
       const inputs = [deepseekKeyInput, deepseekToolsKeyInput].filter(Boolean);
       const revBefore = _deepseekFieldEditRev;
       const writeSeqBefore = _savedDeepseekKeyWriteSeq;
-      const canCheckRefill = inputs.length > 0
-        && !(document.hasFocus() && inputs.includes(document.activeElement))
-        && obfuscateKey((inputs[0].value || "").trim()) === (savedState.settings.deepseekApiKey || "");
+      const currentInputObf = inputs.length > 0 ? obfuscateKey((inputs[0].value || "").trim()) : "";
+      const matchesBaseline = inputs.length > 0
+        && (currentInputObf === (savedState.settings.deepseekApiKey || "")
+          || (_deepseekDeferredRefill !== null && _deepseekDeferredRefill.rev === revBefore));
       const fresh = await pbpReadSettingsWithSecrets({ deepseekApiKey: SETTINGS_DEFAULTS.deepseekApiKey });
       const plain = deobfuscateKey(typeof fresh.deepseekApiKey === "string" ? fresh.deepseekApiKey : "");
       if (writeSeqBefore === _savedDeepseekKeyWriteSeq) {
         _savedDeepseekKeyPresent = !!plain;
         syncDeepseekExtraGuide();
       }
-      if (!canCheckRefill || !pbpShouldRefillSecretField({
+      const freshObf = obfuscateKey(plain);
+      if (revBefore !== _deepseekFieldEditRev) {
+        // User edited the DeepSeek key while the external storage read was in
+        // flight: advance persisted baseline to `freshObf` so clearing and
+        // re-pasting the prior value triggers auto-save (Codex final-audit #6).
+        savedState.settings.deepseekApiKey = freshObf;
+        _deepseekDeferredRefill = null;
+        const nowObf = inputs.length > 0 ? obfuscateKey((inputs[0].value || "").trim()) : "";
+        if (nowObf !== freshObf) scheduleAutoSave();
+        return;
+      }
+      const isFocusedAfter = document.hasFocus() && inputs.includes(document.activeElement);
+      if (isFocusedAfter) {
+        savedState.settings.deepseekApiKey = freshObf;
+        if (matchesBaseline) {
+          _deepseekDeferredRefill = currentInputObf === freshObf
+            ? null
+            : { rev: _deepseekFieldEditRev, plain };
+        }
+        return;
+      }
+      if (!matchesBaseline || !pbpShouldRefillSecretField({
         inputs,
         hasFocus: document.hasFocus(),
         activeElement: document.activeElement,
         revBefore,
         revAfter: _deepseekFieldEditRev,
-        baselineObfuscated: savedState.settings.deepseekApiKey || "",
+        baselineObfuscated: currentInputObf,
         freshPlain: plain,
       })) return;
+      _deepseekDeferredRefill = null;
       if (deepseekKeyInput) deepseekKeyInput.value = plain;
       if (deepseekToolsKeyInput) deepseekToolsKeyInput.value = plain;
-      savedState.settings.deepseekApiKey = obfuscateKey(plain);
+      savedState.settings.deepseekApiKey = freshObf;
       syncDeepseekToolsSummary();
       scheduleConnectionOverview();
     }).catch((e) => {

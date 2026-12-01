@@ -3120,9 +3120,12 @@ const _pbpReaderBoot = (async function () {
   // Shared export metadata + per-export option resolution (used by Copy/Download MD and Download .html).
   function buildMeta() {
     const isLocalDoc = typeof pbpIsLocalDocUrl === "function" && pbpIsLocalDocUrl(url);
+    const safeExportUrl = isLocalDoc
+      ? ""
+      : (typeof pbpSanitizeExportUrl === "function" ? pbpSanitizeExportUrl(url || "") : (url || ""));
     const meta = {
       title: title || "",
-      url: isLocalDoc ? "" : (url || ""),
+      url: safeExportUrl,
       date: clippedDate,
       tags,
       source: _isOcrSource ? _resolvedOcrSource : (source === "jina" ? "jina" : (source === "deepseek" ? "deepseek" : "defuddle"))

@@ -890,7 +890,8 @@ async function pbpOcrRunUpload({ bytes, fileName, mimeType, purpose, engine = "d
       });
     }
 
-    // Bounded response body read (32 MiB cap) so an abnormal response cannot OOM the reader.
+    // Bounded response byte cap (32 MiB on the wire; note transient decoded JS
+    // string + chunk buffers use additional heap during assembly).
     const PBP_OCR_MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
     if (resp.body && typeof resp.body.getReader === "function") {
       const reader = resp.body.getReader();
@@ -1281,8 +1282,12 @@ async function _pbpOcrOpenDocInReader(doc, handoff = {}, openInNewTab = false) {
     if (typeof pbpWithPreviewSlotLock === "function") await pbpWithPreviewSlotLock(slotKey, writeNewSlot);
     else await writeNewSlot();
   }
+  const hasAskParam = (() => {
+    try { return Boolean(new URLSearchParams(location.search).get("askSession")); }
+    catch (_) { /* swallow-ok: no askSession query */ return false; }
+  })();
   const askQ = (() => {
-    if (!sameDocAsSlot) return "";
+    if (!sameDocAsSlot || handoff.preserveAskSession === false) return "";
     try {
       const s = new URLSearchParams(location.search).get("askSession");
       return s ? "&askSession=" + encodeURIComponent(s) : "";
@@ -1294,7 +1299,7 @@ async function _pbpOcrOpenDocInReader(doc, handoff = {}, openInNewTab = false) {
     await chrome.tabs.create({ url: chrome.runtime.getURL("md-preview.html") + "?k=" + encodeURIComponent(k) + incogQ + videoQ });
     return true;
   }
-  if (currentKey === k) {
+  if (currentKey === k && (!hasAskParam || askQ)) {
     location.reload();
   } else {
     location.replace("?k=" + encodeURIComponent(k) + incogQ + askQ);
@@ -1357,7 +1362,7 @@ function _pbpOcrBuildEnginePicker(idPrefix, engines, initialEngine, onChange) {
   };
 }
 
-async function _pbpOcrMountCachedList({ wrap, foot, errBar, renderGen, sourceIncognito }) {
+async function _pbpOcrMountCachedList({ wrap, foot, errBar, renderGen, sourceIncognito, expectedUrl = "" }) {
   const isCurrent = () => renderGen === _pbpOcrPanelRenderGen && wrap.isConnected;
   const items = await pbpOcrDocsList({ localOnly: true });
   if (!isCurrent() || !items.length) return;
@@ -1427,8 +1432,11 @@ async function _pbpOcrMountCachedList({ wrap, foot, errBar, renderGen, sourceInc
           errBar.hidden = false;
           return;
         }
+        const panelExpected = typeof expectedUrl === "string" ? expectedUrl : "";
         const opened = await _pbpOcrOpenDocInReader(doc, {
-          expectedUrl: doc.url, title: _pbpOcrTitleFromFileName(doc.fileName),
+          expectedUrl: panelExpected || doc.url,
+          preserveAskSession: Boolean(panelExpected && panelExpected === doc.url),
+          title: _pbpOcrTitleFromFileName(doc.fileName),
           sourceTabUrl: doc.url, bookmarkUrl: "", site: doc.fileName || "", sourceIncognito, localOcrReopen: true
         }, false);
         if (!opened && isCurrent()) {
@@ -1681,7 +1689,11 @@ function pbpOcrRenderPanel(opts = {}) {
     wrap.appendChild(foot);
     view.replaceChildren(wrap);
     if (mode === "local") {
-      void _pbpOcrMountCachedList({ wrap, foot, errBar, renderGen, sourceIncognito: opts.sourceIncognito === true });
+      void _pbpOcrMountCachedList({
+        wrap, foot, errBar, renderGen,
+        sourceIncognito: opts.sourceIncognito === true,
+        expectedUrl: typeof opts.expectedUrl === "string" ? opts.expectedUrl : "",
+      });
     }
   }
 

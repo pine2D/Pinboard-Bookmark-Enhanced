@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="49"><title>Multi-Engine OCR Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="52"><title>Multi-Engine OCR Tests</title>
 <link rel="stylesheet" href="../md-preview.css">
 <style>
 #results { font-family: monospace; padding: 16px; max-width: 960px; }
@@ -1861,24 +1861,31 @@ const DEEPSEEK_OCR_LIVE_20261115 = {
         });
         let granted = true;
         let fetches = 0;
-        let keyReads = 0;
+        let permChecks = 0;
+        let keyFieldReads = 0;
         let releaseKeyRead = null;
         const origGet = mock.chrome.storage.local.get;
         mock.chrome.storage.local.get = (keys) => {
-          keyReads++;
-          // Intercept the post-encode / pre-fetch secret read (2nd local.get call)
-          if (keyReads === 2) {
-            return new Promise((resolve) => {
-              releaseKeyRead = () => origGet(keys).then(resolve);
-            });
+          const wantsKey = (typeof keys === "string" && keys === keyField)
+            || (Array.isArray(keys) && keys.includes(keyField))
+            || (keys && typeof keys === "object" && Object.prototype.hasOwnProperty.call(keys, keyField));
+          if (wantsKey) {
+            keyFieldReads++;
+            // Intercept the 2nd key-field read (inside verifyFreshCredsAndPerm AFTER initial permission check!)
+            if (keyFieldReads === 2) {
+              return new Promise((resolve) => {
+                releaseKeyRead = () => origGet(keys).then(resolve);
+              });
+            }
           }
           return origGet(keys);
         };
-        mock.chrome.permissions.contains = async () => granted;
+        mock.chrome.permissions.contains = async () => { permChecks++; return granted; };
         window.fetch = async () => { fetches++; return new Response("{}", { status: 200 }); };
         const p = pbpOcrRunUpload({ bytes: PDF_MAGIC, fileName: "perm-" + eng + ".pdf", mimeType: "application/pdf", engine: eng });
         await until(() => typeof releaseKeyRead === "function", "reached final key read for " + eng);
-        // Revoke permission while key read is still in flight
+        assert(permChecks >= 1, eng + " must have completed initial permission check before final key read: permChecks=" + permChecks);
+        // Revoke permission while final key read is still in flight
         granted = false;
         releaseKeyRead();
         const res = await p;
@@ -1936,6 +1943,74 @@ const DEEPSEEK_OCR_LIVE_20261115 = {
       pbpOcrRenderPanel = origRenderPanel;
       view.replaceChildren();
     }
+  });
+
+  await test("Final #3 + #4: strips inline [Original figure](data:image/...), 32-col wrapped 627B PNG tail QmCC, and preserves Q4 after 624B PNG", async () => {
+    const makePngB64 = (byteLen) => {
+      const buf = new Uint8Array(byteLen);
+      buf.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+      for (let i = 8; i < byteLen - 12; i++) buf[i] = (i * 17 + 3) & 0xff;
+      // Exact PNG IEND chunk + fixed CRC AE 42 60 82
+      buf.set([0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82], byteLen - 12);
+      let bin = "";
+      for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+      return btoa(bin);
+    };
+    const wrap32 = (s) => s.match(/.{1,32}/g).join("\n");
+    const png627 = makePngB64(627); // 836 chars, ends with QmCC (no '=')
+    const png624 = makePngB64(624); // 832 chars, exact 26x32 (no '=')
+    assert(png627.length === 836 && png627.endsWith("QmCC"), "627B PNG fixture ends with QmCC");
+    assert(png624.length === 832 && !png624.includes("="), "624B PNG fixture is exact 32-col multiple");
+
+    const md = [
+      "See [Original figure](data:image/png;base64," + png627 + ") and [Normal Link](https://example.org/paper).",
+      "",
+      "![Wrapped 627][p627]",
+      "[p627]: data:image/png;base64," + wrap32(png627),
+      "1847",
+      "",
+      "![Wrapped 624][p624]",
+      "[p624]: data:image/png;base64," + wrap32(png624),
+      "Q4",
+      "",
+      "Revenue grew 12%.",
+    ].join("\n");
+    const clean = pbpOcrSanitizeMarkdown(md);
+    assert(!clean.includes("data:image/") && !clean.includes("iVBORw0KGgo") && !clean.includes("QmCC"), "PNG bytes or QmCC tail leaked: " + clean);
+    assert(clean.includes("Original figure") && clean.includes("[Normal Link](https://example.org/paper)"), "link label or normal link lost: " + clean);
+    assert(clean.includes("1847") && clean.includes("Q4") && clean.includes("Revenue grew 12%."), "1847 or Q4 financial label swallowed: " + clean);
+  });
+
+  await test("Final #5: clicking another cached file B from document A's re-import panel never carries A's askSession", async () => {
+    await pbpOcrDocsClear();
+    resetPanel(true);
+    const urlA = pbpLocalDocUrlFromSha256("a".repeat(64));
+    const urlB = pbpLocalDocUrlFromSha256("b".repeat(64));
+    await pbpOcrDocsPut({ url: urlB, engine: "mistral", sha256: "b".repeat(64), fileName: "FileB.pdf", markdown: "# File B", pageCount: 1 }, { now: 200 });
+    const opened = [];
+    const origOpen = _pbpOcrOpenDocInReader;
+    _pbpOcrOpenDocInReader = async (doc, handoff) => { opened.push({ doc, handoff }); return true; };
+    try {
+      pbpOcrRenderPanel({ mode: "local", expectedUrl: urlA });
+      await until(() => view.querySelector(".rh-open"), "cached row B rendered");
+      view.querySelector(".rh-open").click();
+      await until(() => opened.length === 1, "clicked cached row B");
+      assert(opened[0].doc.url === urlB && opened[0].handoff.expectedUrl === urlA && opened[0].handoff.preserveAskSession === false,
+        "opening cached B from A's panel must not match expectedUrl A or preserveAskSession: " + JSON.stringify(opened[0].handoff));
+    } finally {
+      _pbpOcrOpenDocInReader = origOpen;
+      view.replaceChildren();
+      await pbpOcrDocsClear();
+    }
+  });
+
+  await test("Final #7: pbpSanitizeExportUrl strips presigned cloud signatures while keeping clean URLs intact", async () => {
+    const signed = "https://bucket.s3.amazonaws.com/docs/report.pdf?page=2&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=deadbeef123456&X-Amz-Security-Token=secretTok";
+    const clean = pbpSanitizeExportUrl(signed);
+    assert(!clean.includes("X-Amz-Signature") && !clean.includes("deadbeef123456") && !clean.includes("secretTok"), "presigned AWS params leaked: " + clean);
+    assert(clean === "https://bucket.s3.amazonaws.com/docs/report.pdf?page=2", "non-sensitive query param must remain intact: " + clean);
+    const plain = "https://example.org/paper.pdf?lang=en#sec-2";
+    assert(pbpSanitizeExportUrl(plain) === plain, "ordinary URL must stay untouched");
   });
 
   document.title = (failed === 0 ? "PASS" : "FAIL") + ` (${passed}/${passed + failed})`;

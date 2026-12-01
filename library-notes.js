@@ -45,7 +45,21 @@ function _pbpNotesExportPage(row) {
     local = url.hostname.replace(/\.$/, "") === "pbp-local-doc.invalid";
     const authority = String(row.url).trim().match(/^https?:\/\/([^/?#]*)/i);
     if (!local && authority && !authority[1].includes("@") && !url.username && !url.password) {
-      href = url.href;
+      if (typeof pbpSanitizeExportUrl === "function") {
+        href = pbpSanitizeExportUrl(url.href);
+      } else {
+        const cleanUrl = new URL(url.href);
+        const dropParams = [];
+        cleanUrl.searchParams.forEach((_v, k) => {
+          const lk = k.toLowerCase();
+          if (lk.startsWith("x-amz-") || lk.startsWith("x-goog-")
+              || /^(?:awsaccesskeyid|signature|expires|googleaccessid|ossaccesskeyid|sig|sv|se|sp|sr|st|spr|q-signature|q-ak|q-sign-time|q-key-time|q-header-list|q-url-param-list|access_token|auth_token|api_key|apikey|x-api-key)$/.test(lk)) {
+            dropParams.push(k);
+          }
+        });
+        for (const k of dropParams) cleanUrl.searchParams.delete(k);
+        href = cleanUrl.href;
+      }
       host = url.hostname;
     }
   } catch (_) { /* swallow-ok: legacy highlights without a usable source can still be exported */ }

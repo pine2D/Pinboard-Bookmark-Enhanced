@@ -6703,6 +6703,57 @@ function _pbpOcrNormRefLabel(rawLabel) {
   return String(rawLabel == null ? "" : rawLabel).trim().replace(/\s+/g, " ").toLowerCase();
 }
 
+// Strip presigned cloud / auth query parameters when formatting a source URL
+// for shareable Markdown/HTML exports, while preserving internal URLs intact
+// for accurate reopening and highlight matching (Codex final-audit #7).
+function pbpSanitizeExportUrl(rawUrl) {
+  if (typeof rawUrl !== "string" || !rawUrl.trim()) return "";
+  try {
+    const u = new URL(rawUrl.trim());
+    if (u.protocol !== "http:" && u.protocol !== "https:") return rawUrl.trim();
+    if (!u.search) return u.href;
+    const drop = [];
+    u.searchParams.forEach((_val, key) => {
+      const lk = key.toLowerCase();
+      if (
+        lk.startsWith("x-amz-") ||
+        lk.startsWith("x-goog-") ||
+        /^(?:awsaccesskeyid|signature|expires|googleaccessid|ossaccesskeyid|sig|sv|se|sp|sr|st|spr|q-signature|q-ak|q-sign-time|q-key-time|q-header-list|q-url-param-list|access_token|auth_token|api_key|apikey|x-api-key)$/.test(lk)
+      ) {
+        drop.push(key);
+      }
+    });
+    if (!drop.length) return u.href;
+    for (const k of drop) u.searchParams.delete(k);
+    return u.href;
+  } catch (_) {
+    // swallow-ok: malformed URL input returns original string unchanged
+    return rawUrl;
+  }
+}
+
+// Check whether an accumulated base64 data:image/ tail has mathematically
+// reached its end (`=` padding, exact PNG IEND+CRC 12-byte trailer, or JPEG EOI).
+function _pbpOcrDataImageComplete(destUri, tailB64, totalLen) {
+  if (tailB64.includes("=")) return true;
+  if (totalLen < 4 || totalLen % 4 !== 0 || typeof atob !== "function") return false;
+  try {
+    if (/^data:image\/png/i.test(destUri) && totalLen >= 16 && tailB64.length >= 16) {
+      const raw = atob(tailB64.slice(-16));
+      // Exact PNG IEND chunk: length 0 (4 bytes) + "IEND" + fixed CRC AE 42 60 82.
+      const iend = "\x00\x00\x00\x00IEND\xae\x42\x60\x82";
+      return raw.length === 12 && raw === iend;
+    }
+    if (/^data:image\/jpe?g/i.test(destUri) && tailB64.length >= 4) {
+      const raw = atob(tailB64.slice(-4));
+      return raw.length >= 2 && raw.charCodeAt(raw.length - 2) === 0xff && raw.charCodeAt(raw.length - 1) === 0xd9;
+    }
+  } catch (_) {
+    // swallow-ok: non-decodable base64 fragment is treated as incomplete
+  }
+  return false;
+}
+
 // Parse Markdown link/image reference definitions line-by-line (including
 // blockquote/list-indented defs, escaped brackets in labels, multiline
 // `[label]:\n  destination`, and wrapped `data:image/` definitions without
@@ -6740,13 +6791,18 @@ function _pbpOcrParseRefDefs(text) {
       : destRaw;
     const isDataImage = /^data:image\//i.test(destUnwrapped);
     // Only consume genuine wrapped base64 continuation lines (e.g. 32/64/76-char
-    // chunks or lines following a bare `;base64,` prefix); never swallow Setext
-    // headings (`Results\n=======`), pure numeric lines (`1847`), or prose.
+    // chunks or lines following a bare `;base64,` prefix); stop immediately on
+    // `=` padding, complete PNG IEND / JPEG EOI trailers, or shorter final tail
+    // chunks so Setext headings (`Results`), numeric lines (`1847`), and labels
+    // (`Q4`) immediately after a complete image are preserved (Codex R2-5/R3-5/Final #4).
     if (isDataImage) {
       const endsWithPrefixOnly = /;base64,$/i.test(destUnwrapped);
       const firstPayload = destUnwrapped.replace(/^data:image\/[^,]*,/i, "");
+      let accLen = endsWithPrefixOnly ? 0 : firstPayload.length;
+      let tailBuf = endsWithPrefixOnly ? "" : firstPayload.slice(-24);
       let wrapWidth = endsWithPrefixOnly ? 0 : firstPayload.length;
-      let canContinue = endsWithPrefixOnly || (wrapWidth >= 16 && wrapWidth <= 120 && !firstPayload.includes("="));
+      let canContinue = !_pbpOcrDataImageComplete(destUnwrapped, tailBuf, accLen)
+        && (endsWithPrefixOnly || (wrapWidth >= 16 && wrapWidth <= 120));
       while (canContinue && endLine + 1 < lines.length) {
         const nextStripped = stripBq(lines[endLine + 1]);
         const cont = nextStripped.trim();
@@ -6756,20 +6812,32 @@ function _pbpOcrParseRefDefs(text) {
           ? stripBq(lines[endLine + 2]).trim()
           : "";
         if (/^(?:={2,}|-{2,})$/.test(afterNext)) break;
-        if (!/^[A-Za-z0-9+/=<>]+$/.test(cont)) break;
-        const isPureWord = /^[A-Za-z]+$/.test(cont) && cont.length < 24;
+        if (!/^[A-Za-z0-9+/=]+$/.test(cont)) break;
+        // Genuine mixed-case base64 (e.g. PNG tail `QmCC` with `[a-z][A-Z]`) is
+        // not a plain prose word like `Introduction` or `Results`.
+        const hasInternalUpper = /[a-z][A-Z]/.test(cont);
+        const isPureWord = /^[A-Za-z]+$/.test(cont) && cont.length < 24 && !hasInternalUpper;
         const isIndented = /^[ \t]+/.test(nextStripped);
         if (isPureWord && !(endsWithPrefixOnly && isIndented && wrapWidth === 0)) break;
+        // A line shorter than the established wrap width can only be the final
+        // tail chunk of the base64 stream, which must end on a 4-char boundary
+        // (rejecting 2-char labels like `Q4` after a complete 832-char block).
+        const isFinalTail = wrapWidth > 0 && cont.length < wrapWidth;
+        if (isFinalTail && (accLen + cont.length) % 4 !== 0) break;
         const hasMixedBase64 = cont.length >= 24 || cont.includes("=")
-          || (/[A-Za-z]/.test(cont) && /[0-9+/]/.test(cont))
-          || (/[A-Z]/.test(cont) && /[a-z]/.test(cont) && !/^[A-Z][a-z]+$/.test(cont));
+          || hasInternalUpper
+          || (/[A-Za-z]/.test(cont) && /[0-9+/]/.test(cont) && cont.length >= 4);
         if (!isIndented && !hasMixedBase64) break;
         endLine++;
-        if (wrapWidth === 0) {
+        accLen += cont.length;
+        tailBuf = (tailBuf + cont).slice(-24);
+        if (_pbpOcrDataImageComplete(destUnwrapped, tailBuf, accLen)) {
+          canContinue = false;
+        } else if (wrapWidth === 0) {
           wrapWidth = cont.length;
-          canContinue = !cont.includes("=") && wrapWidth >= 16 && wrapWidth <= 120;
+          canContinue = wrapWidth >= 16 && wrapWidth <= 120;
         } else {
-          canContinue = !cont.includes("=") && cont.length >= wrapWidth && cont.length <= 120;
+          canContinue = !isFinalTail && cont.length >= wrapWidth && cont.length <= 120;
         }
       }
     }
@@ -6789,15 +6857,18 @@ function _pbpOcrParseRefDefs(text) {
   return { lines, defs, defLineRanges, maxDefRawLen };
 }
 
-// Unified OCR Markdown sanitizer (Codex B6 + R1/R2):
+// Unified OCR Markdown sanitizer (Codex B6 + R1/R2/Final):
 // - Strips ALL Markdown image embeds: inline `![alt](url)` (including titles
 //   with parentheses), full ref `![alt][id]`, collapsed ref `![alt][]`, and
 //   shortcut ref `![alt]` (when defined), plus raw HTML `<img>` / `<picture>` /
 //   `<source>` tags (including quoted `>` inside attributes).
-// - Removes reference definitions (top-level or blockquote-prefixed) that carry
-//   `data:image/` or are used solely by stripped images, while keeping normal
-//   hyperlinks, shared link definitions, Setext headings, and prose intact.
-// - Strictly O(N) across both adversarial unclosed delimiters and dense refs.
+// - Strips inline Markdown links `[label](data:image/...)` and HTML `<a href="data:image/...">`
+//   so embedded image payloads cannot enter IDB, copy, or Markdown downloads.
+// - Removes reference definitions (top-level, blockquote, or list-indented)
+//   that carry `data:image/` or are used solely by stripped images, while
+//   keeping normal hyperlinks, shared link definitions, headings, and prose.
+// - Uses stack-precomputed bracket/paren tables and per-paragraph blank-line
+//   caching to avoid quadratic backtracking on unclosed delimiters and dense refs.
 function pbpOcrSanitizeMarkdown(rawMd) {
   if (typeof rawMd !== "string" || !rawMd) return "";
   let text = rawMd.replace(/\r\n?/g, "\n");
@@ -6942,7 +7013,77 @@ function pbpOcrSanitizeMarkdown(rawMd) {
     }
   }
 
-  // 2) Strip empty link wrappers left over from image-only links `[](url)`.
+  // 2) Strip inline Markdown links whose destination is a `data:image/` URI
+  //    (e.g. `[Original figure](data:image/png;base64,...)`) while keeping the
+  //    label text and preserving all ordinary HTTP/S links (Codex final-audit #3).
+  if (/data:image\//i.test(text) && text.includes("](")) {
+    const linkCloseBracket = new Map();
+    const lbStack = [];
+    for (let p = 0; p < text.length; p++) {
+      const ch = text[p];
+      if (ch === "\\" && p + 1 < text.length) { p++; continue; }
+      if (ch === "\n" && text[p + 1] === "\n") { lbStack.length = 0; p++; continue; }
+      if (ch === "[") lbStack.push(p);
+      else if (ch === "]" && lbStack.length) {
+        const open = lbStack.pop();
+        if (text[p + 1] === "(") linkCloseBracket.set(open, p);
+      }
+    }
+    if (linkCloseBracket.size) {
+      const lpClose = new Map();
+      const lpStack = [];
+      let inAngle = false;
+      let angleAllowed = false;
+      let inQuote = "";
+      for (let p = 0; p < text.length; p++) {
+        const ch = text[p];
+        if (ch === "\\" && p + 1 < text.length) { p++; angleAllowed = false; continue; }
+        if (ch === "\n") {
+          inAngle = false;
+          if (text[p + 1] === "\n") { lpStack.length = 0; angleAllowed = false; inQuote = ""; p++; }
+          continue;
+        }
+        if (inAngle) { if (ch === ">") inAngle = false; continue; }
+        if (inQuote) { if (ch === inQuote) inQuote = ""; continue; }
+        if (lpStack.length && (ch === "\"" || ch === "'")) {
+          const prev = p > 0 ? text[p - 1] : "";
+          if (prev === " " || prev === "\t" || prev === "\n") { inQuote = ch; angleAllowed = false; continue; }
+        }
+        if (ch === "<" && angleAllowed && lpStack.length) { inAngle = true; angleAllowed = false; continue; }
+        if (ch === "(") {
+          if (lpStack.length > 0 || (p > 0 && text[p - 1] === "]")) { lpStack.push(p); angleAllowed = true; }
+          continue;
+        }
+        if (ch === ")" && lpStack.length) {
+          const open = lpStack.pop();
+          angleAllowed = false;
+          if (open > 0 && text[open - 1] === "]") lpClose.set(open, p);
+          continue;
+        }
+        if (angleAllowed && ch !== " " && ch !== "\t") angleAllowed = false;
+      }
+      let out2 = "";
+      let i2 = 0;
+      while (i2 < text.length) {
+        const cb = text[i2] === "[" ? linkCloseBracket.get(i2) : undefined;
+        const cp = cb !== undefined ? lpClose.get(cb + 1) : undefined;
+        if (cb !== undefined && cp !== undefined) {
+          const innerDest = text.slice(cb + 2, cp).trim();
+          const unwrapped = innerDest.startsWith("<") ? innerDest.slice(1).trim() : innerDest;
+          if (/^data:image\//i.test(unwrapped)) {
+            out2 += _pbpOcrCleanImageAlt(text.slice(i2 + 1, cb));
+            i2 = cp + 1;
+            continue;
+          }
+        }
+        out2 += text[i2];
+        i2++;
+      }
+      text = out2;
+    }
+  }
+
+  // 2b) Strip empty link wrappers left over from image-only links `[](url)`.
   text = text.replace(/\[\s*\]\((?:[^()\n]|(?:\([^()\n]*\)))*\)/g, "");
 
   // 3) Remove reference definitions that hold `data:image/` or were used ONLY
@@ -6979,16 +7120,23 @@ function pbpOcrSanitizeMarkdown(rawMd) {
     }
   }
 
-  // 4) Strip raw HTML `<img>`, `<picture>`, `</picture>`, and `<source>` tags
-  //    (quote-aware so `>` inside `alt="a > b"` never splits the tag early),
-  //    preserving any meaningful `alt` caption text.
-  if (/<(?:img|picture|source|\/picture)\b/i.test(text)) {
+  // 4) Strip raw HTML `<img>`, `<picture>`, `</picture>`, `<source>`, and
+  //    `<a href="data:image/...">` tags (quote-aware so `>` inside attributes
+  //    never splits the tag early), preserving any meaningful caption/link text.
+  if (/<(?:img|picture|source|\/picture|a)\b/i.test(text)) {
     text = text.replace(/<img\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi, (_m, attrs) => {
       const altMatch = /\balt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i.exec(attrs || "");
       const rawAlt = altMatch ? (altMatch[1] ?? altMatch[2] ?? altMatch[3] ?? "") : "";
       return _pbpOcrCleanImageAlt(rawAlt);
     });
     text = text.replace(/<\/?(?:picture|source)\b(?:"[^"]*"|'[^']*'|[^>"'])*>/gi, "");
+    if (/data:image\//i.test(text)) {
+      text = text.replace(/<a\b((?:"[^"]*"|'[^']*'|[^>"'])*)>([\s\S]*?)<\/a>/gi, (full, attrs, inner) => {
+        const hrefMatch = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i.exec(attrs || "");
+        const hrefVal = hrefMatch ? (hrefMatch[1] ?? hrefMatch[2] ?? hrefMatch[3] ?? "").trim() : "";
+        return /^data:image\//i.test(hrefVal) ? _pbpOcrCleanImageAlt(inner) : full;
+      });
+    }
   }
 
   return text.replace(/\n{3,}/g, "\n\n").trim();

@@ -1679,13 +1679,41 @@ function _aiWrapBeforeRequestWithPerm(opts, checkPerm) {
     ...opts,
     beforeRequest: async () => {
       if (userGuard) await userGuard();
-      // Always re-verify exact host grant immediately before fetch on every
-      // attempt (including attempt 1 without userGuard, after async dialect or
-      // param-fix memo reads, and after any slow caller guard like account locks).
-      await checkPerm();
-      // Optional post-permission verification (used by image requests to confirm
-      // the frozen recipient did not change during chrome.permissions.contains).
-      if (postPermGuard) await postPermGuard();
+      if (!postPermGuard) {
+        // Always re-verify exact host grant immediately before fetch on every
+        // attempt (including attempt 1 without userGuard, after async dialect or
+        // param-fix memo reads, and after any slow caller guard like account locks).
+        await checkPerm();
+        return;
+      }
+      // Verify host grant -> frozen-target settings -> final host grant while
+      // subscribing to permission removal and settings mutations so revoking
+      // host access during postPermGuard (or switching target during checkPerm)
+      // never reaches transport (Codex final-audit #1).
+      let mutationSeq = 0;
+      const onPermRemoved = () => { mutationSeq++; };
+      const onStorageChanged = (_changes, area) => {
+        if (area === "local" || area === "sync") mutationSeq++;
+      };
+      const hasPermEvents = typeof chrome !== "undefined" && Boolean(chrome.permissions?.onRemoved?.addListener);
+      const hasStorageEvents = typeof chrome !== "undefined" && Boolean(chrome.storage?.onChanged?.addListener);
+      if (hasPermEvents) chrome.permissions.onRemoved.addListener(onPermRemoved);
+      if (hasStorageEvents) chrome.storage.onChanged.addListener(onStorageChanged);
+      try {
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const seqStart = mutationSeq;
+          await checkPerm();
+          await postPermGuard();
+          await checkPerm();
+          if (mutationSeq === seqStart) return;
+        }
+        await checkPerm();
+        await postPermGuard();
+        await checkPerm();
+      } finally {
+        if (hasPermEvents) chrome.permissions.onRemoved.removeListener(onPermRemoved);
+        if (hasStorageEvents) chrome.storage.onChanged.removeListener(onStorageChanged);
+      }
     }
   };
 }
@@ -2008,13 +2036,15 @@ function _aiCompletionEnvelope(data, protocol) {
   }
   if (protocol === "ollama") {
     // Ollama chat separates thinking and answer content.
-    // message.thinking is intentionally never read as the answer.
+    // message.thinking is intentionally never read as the answer, and leading
+    // inline <think>...</think> blocks emitted in message.content are stripped
+    // just like OpenAI-compatible responses (Codex final-audit #2).
     if (!record(data.message)) invalid();
     if (data.done != null && typeof data.done !== "boolean") invalid();
     let status = state(data.done_reason);
     if (data.done === false || (Array.isArray(data.message.tool_calls) && data.message.tool_calls.length)) status = "incomplete";
     else if (data.done === true && status === "unknown") status = "complete";
-    return { text: text(data.message.content), state: status };
+    return { text: _pbpStripLeadingThink(text(data.message.content)), state: status };
   }
   invalid();
 }
@@ -3107,6 +3137,13 @@ async function _streamOllama(s, prompt, opts, onDelta) {
   let full = "";
   const usage = _pbpUsageSink(_pbpOllamaUsage, opts);
   const contract = _pbpStreamContract("ollama", opts);
+  const thinkFilter = _pbpCreateLeadingThinkFilter({
+    onThinking: (th) => contract.onThinking(th),
+    onLeadChunk: (c) => contract.onLeadChunk(c),
+    onLeadClear: () => contract.onLeadClear(),
+    onLeadWhitespace: (ws) => contract.onLeadWhitespace(ws),
+    onAnswer: (d) => { contract.onText(d); full += d; onDelta(d, full); }
+  });
   // Ollama streams NDJSON (one JSON object per line), not SSE.
   const consume = (buf, isFinal) => {
     const lines = buf.split("\n");
@@ -3119,8 +3156,9 @@ async function _streamOllama(s, prompt, opts, onDelta) {
       usage.onRaw(obj);                 // T4: final done:true chunk carries the counts
       contract.onRaw(obj);
       const d = _pbpOllamaDelta(obj);
-      if (d) { contract.onText(d); full += d; onDelta(d, full); }
+      if (d) thinkFilter.push(d);
     }
+    if (isFinal) thinkFilter.flush();
     return rest;
   };
   const status = await _pbpStreamRead(
