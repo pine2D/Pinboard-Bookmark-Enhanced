@@ -521,6 +521,10 @@ if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
   });
 }
 
+function pbpAiInvalidateSettingsCache() {
+  _pbpAiSettingsPromise = null;
+}
+
 function pbpAiGetSettings() {
   if (!_pbpAiSettingsPromise) {
     // Memoize the promise, but NEVER a rejected one: a rejected promise is

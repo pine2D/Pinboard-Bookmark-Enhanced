@@ -2699,16 +2699,16 @@ button.xp-dict-connect > .xp-dict-model:empty { display: none; }
    paragraph's mm:ss instead of a sequence number -- a little wider, and
    tabular so a column of them lines up as a chapter list. */
 .ask-chip--time { padding: 0 var(--sp-2); font-variant-numeric: tabular-nums; }
-/* Ask scope toggle (research T1.5): a real toggle in the project's
-   aria-pressed vocabulary (same pressed look as .pbv-follow); has its own
-   composer row. Hidden unless the transcript paragraphs are timed. */
-#ask-scope-near { align-self: flex-start; margin: 0 var(--sp-3); max-width: calc(100% - 2 * var(--sp-3)); white-space: normal; text-align: start; }
+/* Ask composer toggles (deep thinking + transcript near-moment scope): real
+   toggles in the project's aria-pressed vocabulary sharing one .row strip. */
+#ask-toggles { margin: 0 var(--sp-3); }
+#ask-scope-near, #ask-thinking { max-width: 100%; white-space: normal; text-align: start; font-size: 12px; }
 #ask-scope-near[hidden] { display: none; }
 /* Text is --link-on-raised, not a flat link -- see the .toggle-
    btn.active comment (md-preview.css ~:265) for the measured numbers;
    border-color stays a flat link (non-text edge, 3:1 floor). Dark-mode text
    fix round, Ruling 21. */
-#ask-scope-near[aria-pressed="true"] { background: var(--btn-hover); border-color: var(--link); color: var(--link-on-raised); }
+#ask-scope-near[aria-pressed="true"], #ask-thinking[aria-pressed="true"] { background: var(--btn-hover); border-color: var(--link); color: var(--link-on-raised); }
 /* Verified marker: pure CSS dot (no glyph). */
 .ask-chip.verified::after {
   content: "";
@@ -3713,7 +3713,9 @@ body.ask-open main { margin-right: calc(480px + var(--sp-4)); }
 }
 @keyframes pbp-ask-caret { 50% { opacity: 0; } }
 
+.ask-a.streaming[data-ask-phase]::after { display: none; }
 .ask-stopped { font-size: 0.8em; color: var(--fg-muted); margin: var(--sp-2) 0 0; }
+.ask-stopped[data-ask-phase] { margin: 0; font-variant-numeric: tabular-nums; }
 .ask-err { font-size: 0.85em; color: var(--danger); margin: 0 0 var(--sp-2); overflow-wrap: break-word; }
 /* Provider status page after a failure the service itself may have caused
    (ask / skim error line, translate rail). Takes the line's own color so it

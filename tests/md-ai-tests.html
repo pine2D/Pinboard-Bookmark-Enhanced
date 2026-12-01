@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1203"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1206"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -3896,13 +3896,14 @@ suite("effectiveExtraBody: provider dialect when not rejected", () => {
   test("deepseek migrated to thinkingOff", () => {
     assertEq(JSON.stringify(_aiEffectiveExtraBody(OPENAI_COMPAT_PROVIDERS.deepseek, false)), '{"thinking":{"type":"disabled"}}', "deepseek migrated to thinkingOff");
   });
-  test("ark thinkingOff matches the verified Ark doc", () => {
+  test("ark thinkingOff matches the verified Ark doc and falls back to reasoning_effort low", () => {
     // Volcengine Ark "深度思考" doc: the thinking field's `disabled` value turns
     // deep thinking off; the OpenAI SDK example sends it at the body's top level.
     const cfg = OPENAI_COMPAT_PROVIDERS.ark;
     assert(cfg, "no ark registry entry");
     assertEq(JSON.stringify(_aiEffectiveExtraBody(cfg, false)), '{"thinking":{"type":"disabled"}}', "ark");
-    assertEq(JSON.stringify(_aiEffectiveExtraBody(cfg, true)), "{}", "rejected ark -> stripped");
+    assertEq(JSON.stringify(_aiEffectiveExtraBody(cfg, true)), '{"reasoning_effort":"low"}', "rejected ark -> low fallback");
+    assertEq(JSON.stringify(_aiEffectiveExtraBody(cfg, true, true)), "{}", "ark fallback omitted -> stripped");
   });
   test("opencode and commandcode declare no thinkingOff", () => {
     for (const id of ["opencode", "commandcode"]) {
@@ -3912,13 +3913,18 @@ suite("effectiveExtraBody: provider dialect when not rejected", () => {
   });
 });
 suite("effectiveExtraBody: fallback or empty when rejected or no thinkingOff", () => {
-  test("rejected zhipu -> low fallback, stripped once fallback also omitted", () => {
+  test("rejected zhipu/kimi -> low fallback, provider without fallback -> stripped", () => {
     assertEq(JSON.stringify(_aiEffectiveExtraBody(OPENAI_COMPAT_PROVIDERS.zhipu, true)), '{"reasoning_effort":"low"}', "zhipu rejected -> low fallback");
     assertEq(JSON.stringify(_aiEffectiveExtraBody(OPENAI_COMPAT_PROVIDERS.zhipu, true, true)), "{}", "zhipu fallback omitted -> stripped");
-    assertEq(JSON.stringify(_aiEffectiveExtraBody(OPENAI_COMPAT_PROVIDERS.kimi, true)), "{}", "provider without fallback -> stripped");
+    assertEq(JSON.stringify(_aiEffectiveExtraBody(OPENAI_COMPAT_PROVIDERS.kimi, true)), '{"reasoning_effort":"low"}', "kimi rejected -> low fallback");
+    assertEq(JSON.stringify(_aiEffectiveExtraBody(OPENAI_COMPAT_PROVIDERS.kimi, true, true)), "{}", "kimi fallback omitted -> stripped");
+    assertEq(JSON.stringify(_aiEffectiveExtraBody(OPENAI_COMPAT_PROVIDERS.qwen, true)), "{}", "qwen without fallback -> stripped");
   });
-  test("groq has no thinkingOff", () => {
-    assertEq(JSON.stringify(_aiEffectiveExtraBody(OPENAI_COMPAT_PROVIDERS.groq, false)), "{}", "groq has none");
+  test("groq uses reasoning_effort none with low+parsed and low fallbacks", () => {
+    assertEq(JSON.stringify(_aiEffectiveExtraBody(OPENAI_COMPAT_PROVIDERS.groq, 0)), '{"reasoning_effort":"none"}', "groq thinkingOff");
+    assertEq(JSON.stringify(_aiEffectiveExtraBody(OPENAI_COMPAT_PROVIDERS.groq, 1)), '{"reasoning_effort":"low","reasoning_format":"parsed"}', "groq fallback 1");
+    assertEq(JSON.stringify(_aiEffectiveExtraBody(OPENAI_COMPAT_PROVIDERS.groq, 2)), '{"reasoning_effort":"low"}', "groq fallback 2");
+    assertEq(JSON.stringify(_aiEffectiveExtraBody(OPENAI_COMPAT_PROVIDERS.groq, 3)), "{}", "groq stripped");
   });
   test("custom has no thinkingOff", () => {
     assertEq(JSON.stringify(_aiEffectiveExtraBody(OPENAI_COMPAT_PROVIDERS.custom, false)), "{}", "custom untouched");
@@ -3937,8 +3943,8 @@ suite("shouldRetryNoThink: only named thinking refusals on 400/422", () => {
   test("already rejected -> no retry", () => {
     assertEq(_aiShouldRetryNoThink(OPENAI_COMPAT_PROVIDERS.zhipu, true, {status:400,paramHint:"thinking"}), false, "already rejected");
   });
-  test("groq no thinkingOff -> no retry", () => {
-    assertEq(_aiShouldRetryNoThink(OPENAI_COMPAT_PROVIDERS.groq, false, {status:400,paramHint:"thinking"}), false, "no thinkingOff");
+  test("custom no thinkingOff -> no retry", () => {
+    assertEq(_aiShouldRetryNoThink(OPENAI_COMPAT_PROVIDERS.custom, false, {status:400,paramHint:"thinking"}), false, "no thinkingOff");
   });
 });
 
@@ -9414,96 +9420,96 @@ const GOLDEN_READER = {
   "entry/dangling": "custom-zz99zz:default‖default"
 };
 const GOLDEN_CAPABILITY = {
-  "openai/defaults": "[2,\"openai\",\"https://api.openai.com/v1\",\"m\"]‖https://api.openai.com/v1",
-  "openai/configured": "[2,\"openai\",\"https://api.openai.com/v1\",\"m\"]‖https://api.openai.com/v1",
-  "openai/blank-model": "[2,\"openai\",\"https://api.openai.com/v1\",\"m\"]‖https://api.openai.com/v1",
-  "openai/padded-model": "[2,\"openai\",\"https://api.openai.com/v1\",\"m\"]‖https://api.openai.com/v1",
-  "openai/override": "[2,\"openai\",\"https://api.openai.com/v1\",\"m\"]‖https://api.openai.com/v1",
-  "deepseek/defaults": "[2,\"deepseek\",\"https://api.deepseek.com/v1\",\"m\"]‖https://api.deepseek.com/v1",
-  "deepseek/configured": "[2,\"deepseek\",\"https://api.deepseek.com/v1\",\"m\"]‖https://api.deepseek.com/v1",
-  "deepseek/blank-model": "[2,\"deepseek\",\"https://api.deepseek.com/v1\",\"m\"]‖https://api.deepseek.com/v1",
-  "deepseek/padded-model": "[2,\"deepseek\",\"https://api.deepseek.com/v1\",\"m\"]‖https://api.deepseek.com/v1",
-  "deepseek/override": "[2,\"deepseek\",\"https://api.deepseek.com/v1\",\"m\"]‖https://api.deepseek.com/v1",
-  "qwen/defaults": "[2,\"qwen\",\"https://dashscope.aliyuncs.com/compatible-mode/v1\",\"m\"]‖https://dashscope.aliyuncs.com/compatible-mode/v1",
-  "qwen/configured": "[2,\"qwen\",\"https://dashscope.aliyuncs.com/compatible-mode/v1\",\"m\"]‖https://dashscope.aliyuncs.com/compatible-mode/v1",
-  "qwen/blank-model": "[2,\"qwen\",\"https://dashscope.aliyuncs.com/compatible-mode/v1\",\"m\"]‖https://dashscope.aliyuncs.com/compatible-mode/v1",
-  "qwen/padded-model": "[2,\"qwen\",\"https://dashscope.aliyuncs.com/compatible-mode/v1\",\"m\"]‖https://dashscope.aliyuncs.com/compatible-mode/v1",
-  "qwen/override": "[2,\"qwen\",\"https://dashscope.aliyuncs.com/compatible-mode/v1\",\"m\"]‖https://dashscope.aliyuncs.com/compatible-mode/v1",
-  "minimax/defaults": "[2,\"minimax\",\"https://api.minimaxi.com/v1\",\"m\"]‖https://api.minimaxi.com/v1",
-  "minimax/configured": "[2,\"minimax\",\"https://api.minimaxi.com/v1\",\"m\"]‖https://api.minimaxi.com/v1",
-  "minimax/blank-model": "[2,\"minimax\",\"https://api.minimaxi.com/v1\",\"m\"]‖https://api.minimaxi.com/v1",
-  "minimax/padded-model": "[2,\"minimax\",\"https://api.minimaxi.com/v1\",\"m\"]‖https://api.minimaxi.com/v1",
-  "minimax/override": "[2,\"minimax\",\"https://api.minimaxi.com/v1\",\"m\"]‖https://api.minimaxi.com/v1",
-  "openrouter/defaults": "[2,\"openrouter\",\"https://openrouter.ai/api/v1\",\"m\"]‖https://openrouter.ai/api/v1",
-  "openrouter/configured": "[2,\"openrouter\",\"https://openrouter.ai/api/v1\",\"m\"]‖https://openrouter.ai/api/v1",
-  "openrouter/blank-model": "[2,\"openrouter\",\"https://openrouter.ai/api/v1\",\"m\"]‖https://openrouter.ai/api/v1",
-  "openrouter/padded-model": "[2,\"openrouter\",\"https://openrouter.ai/api/v1\",\"m\"]‖https://openrouter.ai/api/v1",
-  "openrouter/override": "[2,\"openrouter\",\"https://openrouter.ai/api/v1\",\"m\"]‖https://openrouter.ai/api/v1",
-  "groq/defaults": "[2,\"groq\",\"https://api.groq.com/openai/v1\",\"m\"]‖https://api.groq.com/openai/v1",
-  "groq/configured": "[2,\"groq\",\"https://api.groq.com/openai/v1\",\"m\"]‖https://api.groq.com/openai/v1",
-  "groq/blank-model": "[2,\"groq\",\"https://api.groq.com/openai/v1\",\"m\"]‖https://api.groq.com/openai/v1",
-  "groq/padded-model": "[2,\"groq\",\"https://api.groq.com/openai/v1\",\"m\"]‖https://api.groq.com/openai/v1",
-  "groq/override": "[2,\"groq\",\"https://api.groq.com/openai/v1\",\"m\"]‖https://api.groq.com/openai/v1",
-  "mistral/defaults": "[2,\"mistral\",\"https://api.mistral.ai/v1\",\"m\"]‖https://api.mistral.ai/v1",
-  "mistral/configured": "[2,\"mistral\",\"https://api.mistral.ai/v1\",\"m\"]‖https://api.mistral.ai/v1",
-  "mistral/blank-model": "[2,\"mistral\",\"https://api.mistral.ai/v1\",\"m\"]‖https://api.mistral.ai/v1",
-  "mistral/padded-model": "[2,\"mistral\",\"https://api.mistral.ai/v1\",\"m\"]‖https://api.mistral.ai/v1",
-  "mistral/override": "[2,\"mistral\",\"https://api.mistral.ai/v1\",\"m\"]‖https://api.mistral.ai/v1",
-  "cohere/defaults": "[2,\"cohere\",\"https://api.cohere.ai/compatibility/v1\",\"m\"]‖https://api.cohere.ai/compatibility/v1",
-  "cohere/configured": "[2,\"cohere\",\"https://api.cohere.ai/compatibility/v1\",\"m\"]‖https://api.cohere.ai/compatibility/v1",
-  "cohere/blank-model": "[2,\"cohere\",\"https://api.cohere.ai/compatibility/v1\",\"m\"]‖https://api.cohere.ai/compatibility/v1",
-  "cohere/padded-model": "[2,\"cohere\",\"https://api.cohere.ai/compatibility/v1\",\"m\"]‖https://api.cohere.ai/compatibility/v1",
-  "cohere/override": "[2,\"cohere\",\"https://api.cohere.ai/compatibility/v1\",\"m\"]‖https://api.cohere.ai/compatibility/v1",
-  "siliconflow/defaults": "[2,\"siliconflow\",\"https://api.siliconflow.cn/v1\",\"m\"]‖https://api.siliconflow.cn/v1",
-  "siliconflow/configured": "[2,\"siliconflow\",\"https://api.siliconflow.cn/v1\",\"m\"]‖https://api.siliconflow.cn/v1",
-  "siliconflow/blank-model": "[2,\"siliconflow\",\"https://api.siliconflow.cn/v1\",\"m\"]‖https://api.siliconflow.cn/v1",
-  "siliconflow/padded-model": "[2,\"siliconflow\",\"https://api.siliconflow.cn/v1\",\"m\"]‖https://api.siliconflow.cn/v1",
-  "siliconflow/override": "[2,\"siliconflow\",\"https://api.siliconflow.cn/v1\",\"m\"]‖https://api.siliconflow.cn/v1",
-  "zhipu/defaults": "[2,\"zhipu\",\"https://open.bigmodel.cn/api/paas/v4\",\"m\"]‖https://open.bigmodel.cn/api/paas/v4",
-  "zhipu/configured": "[2,\"zhipu\",\"https://open.bigmodel.cn/api/paas/v4\",\"m\"]‖https://open.bigmodel.cn/api/paas/v4",
-  "zhipu/blank-model": "[2,\"zhipu\",\"https://open.bigmodel.cn/api/paas/v4\",\"m\"]‖https://open.bigmodel.cn/api/paas/v4",
-  "zhipu/padded-model": "[2,\"zhipu\",\"https://open.bigmodel.cn/api/paas/v4\",\"m\"]‖https://open.bigmodel.cn/api/paas/v4",
-  "zhipu/override": "[2,\"zhipu\",\"https://open.bigmodel.cn/api/paas/v4\",\"m\"]‖https://open.bigmodel.cn/api/paas/v4",
-  "kimi/defaults": "[2,\"kimi\",\"https://api.moonshot.cn/v1\",\"m\"]‖https://api.moonshot.cn/v1",
-  "kimi/configured": "[2,\"kimi\",\"https://api.moonshot.cn/v1\",\"m\"]‖https://api.moonshot.cn/v1",
-  "kimi/blank-model": "[2,\"kimi\",\"https://api.moonshot.cn/v1\",\"m\"]‖https://api.moonshot.cn/v1",
-  "kimi/padded-model": "[2,\"kimi\",\"https://api.moonshot.cn/v1\",\"m\"]‖https://api.moonshot.cn/v1",
-  "kimi/override": "[2,\"kimi\",\"https://api.moonshot.cn/v1\",\"m\"]‖https://api.moonshot.cn/v1",
-  "custom/defaults": "[2,\"custom\",\"\",\"m\"]‖",
-  "custom/configured": "[2,\"custom\",\"\",\"m\"]‖",
-  "custom/blank-model": "[2,\"custom\",\"\",\"m\"]‖",
-  "custom/padded-model": "[2,\"custom\",\"\",\"m\"]‖",
-  "custom/override": "[2,\"custom\",\"\",\"m\"]‖",
-  "openai/base-slash": "[2,\"openai\",\"https://proxy.example/v1\",\"m\"]‖https://proxy.example/v1/",
-  "openai/base-builtin": "[2,\"openai\",\"https://api.openai.com/v1\",\"m\"]‖https://api.openai.com/v1/",
-  "openai/base-space": "[2,\"openai\",\"\",\"m\"]‖ ",
-  "custom/base": "[2,\"custom\",\"https://gw.example/v1\",\"m\"]‖https://gw.example/v1",
-  "custom/base-padded": "[2,\"custom\",\"https://gw.example/v1\",\"m\"]‖ https://gw.example/v1/ ",
-  "custom/base-lan": "[2,\"custom\",\"http://192.168.1.2/v1\",\"m\"]‖http://192.168.1.2/v1",
-  "ark/defaults": "[2,\"ark\",\"https://ark.cn-beijing.volces.com/api/v3\",\"m\"]‖https://ark.cn-beijing.volces.com/api/v3",
-  "ark/configured": "[2,\"ark\",\"https://ark.cn-beijing.volces.com/api/v3\",\"m\"]‖https://ark.cn-beijing.volces.com/api/v3",
-  "ark/blank-model": "[2,\"ark\",\"https://ark.cn-beijing.volces.com/api/v3\",\"m\"]‖https://ark.cn-beijing.volces.com/api/v3",
-  "ark/padded-model": "[2,\"ark\",\"https://ark.cn-beijing.volces.com/api/v3\",\"m\"]‖https://ark.cn-beijing.volces.com/api/v3",
-  "ark/override": "[2,\"ark\",\"https://ark.cn-beijing.volces.com/api/v3\",\"m\"]‖https://ark.cn-beijing.volces.com/api/v3",
-  "opencode/defaults": "[2,\"opencode\",\"https://opencode.ai/inference/openai/v1\",\"m\"]‖https://opencode.ai/inference/openai/v1",
-  "opencode/configured": "[2,\"opencode\",\"https://opencode.ai/inference/openai/v1\",\"m\"]‖https://opencode.ai/inference/openai/v1",
-  "opencode/blank-model": "[2,\"opencode\",\"https://opencode.ai/inference/openai/v1\",\"m\"]‖https://opencode.ai/inference/openai/v1",
-  "opencode/padded-model": "[2,\"opencode\",\"https://opencode.ai/inference/openai/v1\",\"m\"]‖https://opencode.ai/inference/openai/v1",
-  "opencode/override": "[2,\"opencode\",\"https://opencode.ai/inference/openai/v1\",\"m\"]‖https://opencode.ai/inference/openai/v1",
-  "commandcode/defaults": "[2,\"commandcode\",\"https://api.commandcode.ai/provider/v1\",\"m\"]‖https://api.commandcode.ai/provider/v1",
-  "commandcode/configured": "[2,\"commandcode\",\"https://api.commandcode.ai/provider/v1\",\"m\"]‖https://api.commandcode.ai/provider/v1",
-  "commandcode/blank-model": "[2,\"commandcode\",\"https://api.commandcode.ai/provider/v1\",\"m\"]‖https://api.commandcode.ai/provider/v1",
-  "commandcode/padded-model": "[2,\"commandcode\",\"https://api.commandcode.ai/provider/v1\",\"m\"]‖https://api.commandcode.ai/provider/v1",
-  "commandcode/override": "[2,\"commandcode\",\"https://api.commandcode.ai/provider/v1\",\"m\"]‖https://api.commandcode.ai/provider/v1",
-  "ark/region-intl": "[2,\"ark\",\"https://ark.ap-southeast.bytepluses.com/api/v3\",\"m\"]‖https://ark.ap-southeast.bytepluses.com/api/v3",
-  "ark/region-empty": "[2,\"ark\",\"https://ark.cn-beijing.volces.com/api/v3\",\"m\"]‖",
-  "ark/region-unknown": "[2,\"ark\",\"https://ark.cn-beijing.volces.com/api/v3\",\"m\"]‖",
+  "openai/defaults": "[3,\"openai\",\"openai\",\"https://api.openai.com#wtd29b_1hven87\",\"m\",\"6asxat\",\"off\",0]‖https://api.openai.com/v1",
+  "openai/configured": "[3,\"openai\",\"openai\",\"https://api.openai.com#wtd29b_1hven87\",\"m\",\"6asxat\",\"off\",0]‖https://api.openai.com/v1",
+  "openai/blank-model": "[3,\"openai\",\"openai\",\"https://api.openai.com#wtd29b_1hven87\",\"m\",\"6asxat\",\"off\",0]‖https://api.openai.com/v1",
+  "openai/padded-model": "[3,\"openai\",\"openai\",\"https://api.openai.com#wtd29b_1hven87\",\"m\",\"6asxat\",\"off\",0]‖https://api.openai.com/v1",
+  "openai/override": "[3,\"openai\",\"openai\",\"https://api.openai.com#wtd29b_1hven87\",\"m\",\"6asxat\",\"off\",0]‖https://api.openai.com/v1",
+  "deepseek/defaults": "[3,\"openai\",\"deepseek\",\"https://api.deepseek.com#eqmmgf_1p8wq3l\",\"m\",\"1tggyxy\",\"off\",0]‖https://api.deepseek.com/v1",
+  "deepseek/configured": "[3,\"openai\",\"deepseek\",\"https://api.deepseek.com#eqmmgf_1p8wq3l\",\"m\",\"1tggyxy\",\"off\",0]‖https://api.deepseek.com/v1",
+  "deepseek/blank-model": "[3,\"openai\",\"deepseek\",\"https://api.deepseek.com#eqmmgf_1p8wq3l\",\"m\",\"1tggyxy\",\"off\",0]‖https://api.deepseek.com/v1",
+  "deepseek/padded-model": "[3,\"openai\",\"deepseek\",\"https://api.deepseek.com#eqmmgf_1p8wq3l\",\"m\",\"1tggyxy\",\"off\",0]‖https://api.deepseek.com/v1",
+  "deepseek/override": "[3,\"openai\",\"deepseek\",\"https://api.deepseek.com#eqmmgf_1p8wq3l\",\"m\",\"1tggyxy\",\"off\",0]‖https://api.deepseek.com/v1",
+  "qwen/defaults": "[3,\"openai\",\"qwen\",\"https://dashscope.aliyuncs.com#kloez0_xjgppg\",\"m\",\"1p5fig0\",\"off\",0]‖https://dashscope.aliyuncs.com/compatible-mode/v1",
+  "qwen/configured": "[3,\"openai\",\"qwen\",\"https://dashscope.aliyuncs.com#kloez0_xjgppg\",\"m\",\"1p5fig0\",\"off\",0]‖https://dashscope.aliyuncs.com/compatible-mode/v1",
+  "qwen/blank-model": "[3,\"openai\",\"qwen\",\"https://dashscope.aliyuncs.com#kloez0_xjgppg\",\"m\",\"1p5fig0\",\"off\",0]‖https://dashscope.aliyuncs.com/compatible-mode/v1",
+  "qwen/padded-model": "[3,\"openai\",\"qwen\",\"https://dashscope.aliyuncs.com#kloez0_xjgppg\",\"m\",\"1p5fig0\",\"off\",0]‖https://dashscope.aliyuncs.com/compatible-mode/v1",
+  "qwen/override": "[3,\"openai\",\"qwen\",\"https://dashscope.aliyuncs.com#kloez0_xjgppg\",\"m\",\"1p5fig0\",\"off\",0]‖https://dashscope.aliyuncs.com/compatible-mode/v1",
+  "minimax/defaults": "[3,\"openai\",\"minimax\",\"https://api.minimaxi.com#iygi5v_15zjhqv\",\"m\",\"1tggyxy\",\"off\",0]‖https://api.minimaxi.com/v1",
+  "minimax/configured": "[3,\"openai\",\"minimax\",\"https://api.minimaxi.com#iygi5v_15zjhqv\",\"m\",\"1tggyxy\",\"off\",0]‖https://api.minimaxi.com/v1",
+  "minimax/blank-model": "[3,\"openai\",\"minimax\",\"https://api.minimaxi.com#iygi5v_15zjhqv\",\"m\",\"1tggyxy\",\"off\",0]‖https://api.minimaxi.com/v1",
+  "minimax/padded-model": "[3,\"openai\",\"minimax\",\"https://api.minimaxi.com#iygi5v_15zjhqv\",\"m\",\"1tggyxy\",\"off\",0]‖https://api.minimaxi.com/v1",
+  "minimax/override": "[3,\"openai\",\"minimax\",\"https://api.minimaxi.com#iygi5v_15zjhqv\",\"m\",\"1tggyxy\",\"off\",0]‖https://api.minimaxi.com/v1",
+  "openrouter/defaults": "[3,\"openai\",\"openrouter\",\"https://openrouter.ai#1twndd2_1wkuooq\",\"m\",\"1lnjokf\",\"off\",0]‖https://openrouter.ai/api/v1",
+  "openrouter/configured": "[3,\"openai\",\"openrouter\",\"https://openrouter.ai#1twndd2_1wkuooq\",\"m\",\"1lnjokf\",\"off\",0]‖https://openrouter.ai/api/v1",
+  "openrouter/blank-model": "[3,\"openai\",\"openrouter\",\"https://openrouter.ai#1twndd2_1wkuooq\",\"m\",\"1lnjokf\",\"off\",0]‖https://openrouter.ai/api/v1",
+  "openrouter/padded-model": "[3,\"openai\",\"openrouter\",\"https://openrouter.ai#1twndd2_1wkuooq\",\"m\",\"1lnjokf\",\"off\",0]‖https://openrouter.ai/api/v1",
+  "openrouter/override": "[3,\"openai\",\"openrouter\",\"https://openrouter.ai#1twndd2_1wkuooq\",\"m\",\"1lnjokf\",\"off\",0]‖https://openrouter.ai/api/v1",
+  "groq/defaults": "[3,\"openai\",\"groq\",\"https://api.groq.com#d7w21j_107aozj\",\"m\",\"1w0oxsj\",\"off\",0]‖https://api.groq.com/openai/v1",
+  "groq/configured": "[3,\"openai\",\"groq\",\"https://api.groq.com#d7w21j_107aozj\",\"m\",\"1w0oxsj\",\"off\",0]‖https://api.groq.com/openai/v1",
+  "groq/blank-model": "[3,\"openai\",\"groq\",\"https://api.groq.com#d7w21j_107aozj\",\"m\",\"1w0oxsj\",\"off\",0]‖https://api.groq.com/openai/v1",
+  "groq/padded-model": "[3,\"openai\",\"groq\",\"https://api.groq.com#d7w21j_107aozj\",\"m\",\"1w0oxsj\",\"off\",0]‖https://api.groq.com/openai/v1",
+  "groq/override": "[3,\"openai\",\"groq\",\"https://api.groq.com#d7w21j_107aozj\",\"m\",\"1w0oxsj\",\"off\",0]‖https://api.groq.com/openai/v1",
+  "mistral/defaults": "[3,\"openai\",\"mistral\",\"https://api.mistral.ai#14a4nlw_1dgm3du\",\"m\",\"6asxat\",\"off\",0]‖https://api.mistral.ai/v1",
+  "mistral/configured": "[3,\"openai\",\"mistral\",\"https://api.mistral.ai#14a4nlw_1dgm3du\",\"m\",\"6asxat\",\"off\",0]‖https://api.mistral.ai/v1",
+  "mistral/blank-model": "[3,\"openai\",\"mistral\",\"https://api.mistral.ai#14a4nlw_1dgm3du\",\"m\",\"6asxat\",\"off\",0]‖https://api.mistral.ai/v1",
+  "mistral/padded-model": "[3,\"openai\",\"mistral\",\"https://api.mistral.ai#14a4nlw_1dgm3du\",\"m\",\"6asxat\",\"off\",0]‖https://api.mistral.ai/v1",
+  "mistral/override": "[3,\"openai\",\"mistral\",\"https://api.mistral.ai#14a4nlw_1dgm3du\",\"m\",\"6asxat\",\"off\",0]‖https://api.mistral.ai/v1",
+  "cohere/defaults": "[3,\"openai\",\"cohere\",\"https://api.cohere.ai#4h1vth_5navid\",\"m\",\"px2vki\",\"off\",0]‖https://api.cohere.ai/compatibility/v1",
+  "cohere/configured": "[3,\"openai\",\"cohere\",\"https://api.cohere.ai#4h1vth_5navid\",\"m\",\"px2vki\",\"off\",0]‖https://api.cohere.ai/compatibility/v1",
+  "cohere/blank-model": "[3,\"openai\",\"cohere\",\"https://api.cohere.ai#4h1vth_5navid\",\"m\",\"px2vki\",\"off\",0]‖https://api.cohere.ai/compatibility/v1",
+  "cohere/padded-model": "[3,\"openai\",\"cohere\",\"https://api.cohere.ai#4h1vth_5navid\",\"m\",\"px2vki\",\"off\",0]‖https://api.cohere.ai/compatibility/v1",
+  "cohere/override": "[3,\"openai\",\"cohere\",\"https://api.cohere.ai#4h1vth_5navid\",\"m\",\"px2vki\",\"off\",0]‖https://api.cohere.ai/compatibility/v1",
+  "siliconflow/defaults": "[3,\"openai\",\"siliconflow\",\"https://api.siliconflow.cn#1jlcagk_o3snzq\",\"m\",\"1p5fig0\",\"off\",0]‖https://api.siliconflow.cn/v1",
+  "siliconflow/configured": "[3,\"openai\",\"siliconflow\",\"https://api.siliconflow.cn#1jlcagk_o3snzq\",\"m\",\"1p5fig0\",\"off\",0]‖https://api.siliconflow.cn/v1",
+  "siliconflow/blank-model": "[3,\"openai\",\"siliconflow\",\"https://api.siliconflow.cn#1jlcagk_o3snzq\",\"m\",\"1p5fig0\",\"off\",0]‖https://api.siliconflow.cn/v1",
+  "siliconflow/padded-model": "[3,\"openai\",\"siliconflow\",\"https://api.siliconflow.cn#1jlcagk_o3snzq\",\"m\",\"1p5fig0\",\"off\",0]‖https://api.siliconflow.cn/v1",
+  "siliconflow/override": "[3,\"openai\",\"siliconflow\",\"https://api.siliconflow.cn#1jlcagk_o3snzq\",\"m\",\"1p5fig0\",\"off\",0]‖https://api.siliconflow.cn/v1",
+  "zhipu/defaults": "[3,\"openai\",\"zhipu\",\"https://open.bigmodel.cn#1csbc2s_1uaubqg\",\"m\",\"1tggyxy\",\"off\",0]‖https://open.bigmodel.cn/api/paas/v4",
+  "zhipu/configured": "[3,\"openai\",\"zhipu\",\"https://open.bigmodel.cn#1csbc2s_1uaubqg\",\"m\",\"1tggyxy\",\"off\",0]‖https://open.bigmodel.cn/api/paas/v4",
+  "zhipu/blank-model": "[3,\"openai\",\"zhipu\",\"https://open.bigmodel.cn#1csbc2s_1uaubqg\",\"m\",\"1tggyxy\",\"off\",0]‖https://open.bigmodel.cn/api/paas/v4",
+  "zhipu/padded-model": "[3,\"openai\",\"zhipu\",\"https://open.bigmodel.cn#1csbc2s_1uaubqg\",\"m\",\"1tggyxy\",\"off\",0]‖https://open.bigmodel.cn/api/paas/v4",
+  "zhipu/override": "[3,\"openai\",\"zhipu\",\"https://open.bigmodel.cn#1csbc2s_1uaubqg\",\"m\",\"1tggyxy\",\"off\",0]‖https://open.bigmodel.cn/api/paas/v4",
+  "kimi/defaults": "[3,\"openai\",\"kimi\",\"https://api.moonshot.cn#1nw0pkw_zlhetg\",\"m\",\"1tggyxy\",\"off\",0]‖https://api.moonshot.cn/v1",
+  "kimi/configured": "[3,\"openai\",\"kimi\",\"https://api.moonshot.cn#1nw0pkw_zlhetg\",\"m\",\"1tggyxy\",\"off\",0]‖https://api.moonshot.cn/v1",
+  "kimi/blank-model": "[3,\"openai\",\"kimi\",\"https://api.moonshot.cn#1nw0pkw_zlhetg\",\"m\",\"1tggyxy\",\"off\",0]‖https://api.moonshot.cn/v1",
+  "kimi/padded-model": "[3,\"openai\",\"kimi\",\"https://api.moonshot.cn#1nw0pkw_zlhetg\",\"m\",\"1tggyxy\",\"off\",0]‖https://api.moonshot.cn/v1",
+  "kimi/override": "[3,\"openai\",\"kimi\",\"https://api.moonshot.cn#1nw0pkw_zlhetg\",\"m\",\"1tggyxy\",\"off\",0]‖https://api.moonshot.cn/v1",
+  "custom/defaults": "[3,\"openai\",\"custom\",\"\",\"m\",\"0\",\"default\",0]‖",
+  "custom/configured": "[3,\"openai\",\"custom\",\"\",\"m\",\"0\",\"default\",0]‖",
+  "custom/blank-model": "[3,\"openai\",\"custom\",\"\",\"m\",\"0\",\"default\",0]‖",
+  "custom/padded-model": "[3,\"openai\",\"custom\",\"\",\"m\",\"0\",\"default\",0]‖",
+  "custom/override": "[3,\"openai\",\"custom\",\"\",\"m\",\"0\",\"default\",0]‖",
+  "openai/base-slash": "[3,\"openai\",\"openai\",\"https://proxy.example#10x15fa_16bxo4i\",\"m\",\"6asxat\",\"off\",0]‖https://proxy.example/v1/",
+  "openai/base-builtin": "[3,\"openai\",\"openai\",\"https://api.openai.com#wtd29b_1hven87\",\"m\",\"6asxat\",\"off\",0]‖https://api.openai.com/v1/",
+  "openai/base-space": "[3,\"openai\",\"openai\",\"\",\"m\",\"6asxat\",\"off\",0]‖ ",
+  "custom/base": "[3,\"openai\",\"custom\",\"https://gw.example#4aqkrk_1rahz32\",\"m\",\"0\",\"default\",0]‖https://gw.example/v1",
+  "custom/base-padded": "[3,\"openai\",\"custom\",\"https://gw.example#4aqkrk_1rahz32\",\"m\",\"0\",\"default\",0]‖ https://gw.example/v1/ ",
+  "custom/base-lan": "[3,\"openai\",\"custom\",\"http://192.168.1.2#eihz89_w02trv\",\"m\",\"0\",\"default\",0]‖http://192.168.1.2/v1",
+  "ark/defaults": "[3,\"openai\",\"ark\",\"https://ark.cn-beijing.volces.com#1ju5yu0_37bb5m\",\"m\",\"1tggyxy\",\"off\",0]‖https://ark.cn-beijing.volces.com/api/v3",
+  "ark/configured": "[3,\"openai\",\"ark\",\"https://ark.cn-beijing.volces.com#1ju5yu0_37bb5m\",\"m\",\"1tggyxy\",\"off\",0]‖https://ark.cn-beijing.volces.com/api/v3",
+  "ark/blank-model": "[3,\"openai\",\"ark\",\"https://ark.cn-beijing.volces.com#1ju5yu0_37bb5m\",\"m\",\"1tggyxy\",\"off\",0]‖https://ark.cn-beijing.volces.com/api/v3",
+  "ark/padded-model": "[3,\"openai\",\"ark\",\"https://ark.cn-beijing.volces.com#1ju5yu0_37bb5m\",\"m\",\"1tggyxy\",\"off\",0]‖https://ark.cn-beijing.volces.com/api/v3",
+  "ark/override": "[3,\"openai\",\"ark\",\"https://ark.cn-beijing.volces.com#1ju5yu0_37bb5m\",\"m\",\"1tggyxy\",\"off\",0]‖https://ark.cn-beijing.volces.com/api/v3",
+  "opencode/defaults": "[3,\"openai\",\"opencode\",\"https://opencode.ai#4dtyyw_1kx2das\",\"m\",\"0\",\"default\",0]‖https://opencode.ai/inference/openai/v1",
+  "opencode/configured": "[3,\"openai\",\"opencode\",\"https://opencode.ai#4dtyyw_1kx2das\",\"m\",\"0\",\"default\",0]‖https://opencode.ai/inference/openai/v1",
+  "opencode/blank-model": "[3,\"openai\",\"opencode\",\"https://opencode.ai#4dtyyw_1kx2das\",\"m\",\"0\",\"default\",0]‖https://opencode.ai/inference/openai/v1",
+  "opencode/padded-model": "[3,\"openai\",\"opencode\",\"https://opencode.ai#4dtyyw_1kx2das\",\"m\",\"0\",\"default\",0]‖https://opencode.ai/inference/openai/v1",
+  "opencode/override": "[3,\"openai\",\"opencode\",\"https://opencode.ai#4dtyyw_1kx2das\",\"m\",\"0\",\"default\",0]‖https://opencode.ai/inference/openai/v1",
+  "commandcode/defaults": "[3,\"openai\",\"commandcode\",\"https://api.commandcode.ai#8norrk_ddzshm\",\"m\",\"0\",\"default\",0]‖https://api.commandcode.ai/provider/v1",
+  "commandcode/configured": "[3,\"openai\",\"commandcode\",\"https://api.commandcode.ai#8norrk_ddzshm\",\"m\",\"0\",\"default\",0]‖https://api.commandcode.ai/provider/v1",
+  "commandcode/blank-model": "[3,\"openai\",\"commandcode\",\"https://api.commandcode.ai#8norrk_ddzshm\",\"m\",\"0\",\"default\",0]‖https://api.commandcode.ai/provider/v1",
+  "commandcode/padded-model": "[3,\"openai\",\"commandcode\",\"https://api.commandcode.ai#8norrk_ddzshm\",\"m\",\"0\",\"default\",0]‖https://api.commandcode.ai/provider/v1",
+  "commandcode/override": "[3,\"openai\",\"commandcode\",\"https://api.commandcode.ai#8norrk_ddzshm\",\"m\",\"0\",\"default\",0]‖https://api.commandcode.ai/provider/v1",
+  "ark/region-intl": "[3,\"openai\",\"ark\",\"https://ark.ap-southeast.bytepluses.com#18m37jy_1j0eoh2\",\"m\",\"1tggyxy\",\"off\",0]‖https://ark.ap-southeast.bytepluses.com/api/v3",
+  "ark/region-empty": "[3,\"openai\",\"ark\",\"https://ark.cn-beijing.volces.com#1ju5yu0_37bb5m\",\"m\",\"1tggyxy\",\"off\",0]‖",
+  "ark/region-unknown": "[3,\"openai\",\"ark\",\"https://ark.cn-beijing.volces.com#1ju5yu0_37bb5m\",\"m\",\"1tggyxy\",\"off\",0]‖",
   "opencode/protocol-anthropic": "throw:Unknown provider: opencode",
-  "opencode/protocol-empty": "[2,\"opencode\",\"https://opencode.ai/inference/openai/v1\",\"m\"]‖",
+  "opencode/protocol-empty": "[3,\"openai\",\"opencode\",\"https://opencode.ai#4dtyyw_1kx2das\",\"m\",\"0\",\"default\",0]‖",
   "commandcode/protocol-anthropic": "throw:Unknown provider: commandcode",
   "custom/anthropic": "throw:Unknown provider: custom",
-  "custom/display-name": "[2,\"custom\",\"https://gw.example/v1\",\"m\"]‖https://gw.example/v1",
-  "entry/openai": "[2,\"custom-ab12cd\",\"https://gw.example/v1\",\"m\"]‖https://gw.example/v1",
+  "custom/display-name": "[3,\"openai\",\"custom\",\"https://gw.example#4aqkrk_1rahz32\",\"m\",\"0\",\"default\",0]‖https://gw.example/v1",
+  "entry/openai": "[3,\"openai\",\"custom-ab12cd\",\"https://gw.example#4aqkrk_1rahz32\",\"m\",\"0\",\"default\",0]‖https://gw.example/v1",
   "entry/anthropic": "throw:Unknown provider: custom-ab12cd",
   "entry/dangling": "throw:Unknown provider: custom-zz99zz"
 };
@@ -16664,6 +16670,359 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       _pbpAskState = oldAskState;
       window.callAIStream = oldStream;
       window.pbpAiGetSettings = oldGetSettings;
+      rail.remove();
+      view.remove();
+    }
+  });
+
+  await atest("Ask deep thinking toggle: always visible, serialized single-key persist, rollback & fallback toast, refresh sync", async () => {
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    view.innerHTML = '<p data-pb="1">Deep thinking toggle persistence test paragraph.</p>';
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.innerHTML = '<div class="view-toggle"></div>';
+    document.body.append(rail, view);
+
+    const oldGetSettings = window.pbpAiGetSettings;
+    const oldPersist = window.persistSettings;
+    const oldToast = window._pbpHlToast;
+    const oldAskState = _pbpAskState;
+    const oldAskOpenPanel = window.pbpAskOpenPanel;
+    const savedPayloads = [];
+    const toasts = [];
+    let stored = { aiProvider: "custom", customBaseUrl: "https://relay.example/v1", customApiKey: "sk-custom", customModel: "m1", askThinkingEnabled: false };
+    window.pbpAiGetSettings = async () => ({ ...stored });
+    window._pbpHlToast = (msg) => toasts.push(msg);
+
+    let resolveFirst = null;
+    let mode = "ok";
+    window.persistSettings = async (patch) => {
+      savedPayloads.push(patch);
+      if (mode === "slow-first") {
+        mode = "ok";
+        await new Promise((r) => { resolveFirst = r; });
+        stored = { ...stored, ...patch };
+        return { ok: true, fellBackToLocal: false };
+      }
+      if (mode === "fail") return { ok: false, fellBackToLocal: false };
+      if (mode === "local") {
+        stored = { ...stored, ...patch };
+        return { ok: true, fellBackToLocal: true };
+      }
+      stored = { ...stored, ...patch };
+      return { ok: true, fellBackToLocal: false };
+    };
+    try {
+      _pbpAskState = null;
+      pbpAiIndexBlocks(view);
+      await pbpAskInit({ url: "https://example.com/think-toggle", title: "Toggle Test", account: "tester" });
+      _pbpAskSetOpen(true);
+
+      const btn = document.getElementById("ask-thinking");
+      assert(!!btn && btn.hidden === false, "#ask-thinking visible even for custom provider");
+      assertEq(btn.getAttribute("aria-pressed"), "false", "initial aria-pressed is false");
+
+      // 1) Rapid double click serializes single-key patches (true then false) without leaking other keys
+      mode = "slow-first";
+      btn.click();
+      assertEq(btn.getAttribute("aria-pressed"), "true", "optimistic true on first click");
+      btn.click();
+      assertEq(btn.getAttribute("aria-pressed"), "false", "optimistic false on rapid second click");
+      assertEq(savedPayloads.length, 1, "second click queued behind in-flight persist");
+      if (resolveFirst) resolveFirst();
+      await new Promise((r) => setTimeout(r, 25));
+      assertEq(savedPayloads.length, 2, "queued second patch flushed after first");
+      assertEq(JSON.stringify(savedPayloads[0]), '{"askThinkingEnabled":true}', "first patch single-key only");
+      assertEq(JSON.stringify(savedPayloads[1]), '{"askThinkingEnabled":false}', "second patch single-key only");
+      assertEq(btn.getAttribute("aria-pressed"), "false", "settled at false");
+
+      // 2) Storage failure rolls back via re-read and shows error toast
+      mode = "fail";
+      btn.click();
+      await new Promise((r) => setTimeout(r, 25));
+      assertEq(btn.getAttribute("aria-pressed"), "false", "rolled back to persisted false on ok:false");
+      assert(toasts.includes(t("askThinkingSaveFailed")), "save-failed toast shown");
+
+      // 3) Sync-to-local fallback keeps toggle ON and notifies user
+      toasts.length = 0;
+      mode = "local";
+      btn.click();
+      await new Promise((r) => setTimeout(r, 25));
+      assertEq(btn.getAttribute("aria-pressed"), "true", "remains true on fellBackToLocal");
+      assert(toasts.includes(t("askThinkingSavedLocalOnly")), "local-only fallback toast shown");
+
+      // 4) External settings update reflects live on toggle
+      pbpAskRefreshSettings({ ...stored, askThinkingEnabled: false });
+      assertEq(btn.getAttribute("aria-pressed"), "false", "pbpAskRefreshSettings syncs aria-pressed");
+
+      // 5) R10: Stale failed rollback re-read resolving AFTER newer successful clicks never overwrites final choice
+      let releaseStaleRead = null;
+      stored = { ...stored, askThinkingEnabled: false };
+      pbpAskRefreshSettings({ ...stored });
+      const origGet = window.pbpAiGetSettings;
+      let stallNextRead = true;
+      window.pbpAiGetSettings = () => {
+        if (stallNextRead) {
+          stallNextRead = false;
+          return new Promise((resolve) => { releaseStaleRead = () => resolve({ ...stored, askThinkingEnabled: false }); });
+        }
+        return origGet();
+      };
+      mode = "fail";
+      btn.click(); // false -> true (fails, starts stalled rollback re-read)
+      await new Promise((r) => setTimeout(r, 15));
+      mode = "ok";
+      btn.click(); // true -> false (succeeds)
+      await new Promise((r) => setTimeout(r, 15));
+      btn.click(); // false -> true (succeeds; stored is now true)
+      await new Promise((r) => setTimeout(r, 15));
+      if (releaseStaleRead) releaseStaleRead();
+      await new Promise((r) => setTimeout(r, 20));
+      window.pbpAiGetSettings = origGet;
+      assertEq(btn.getAttribute("aria-pressed"), "true", "stale rollback re-read did not revert newer saved true");
+      assertEq(_pbpAskState.s.askThinkingEnabled, true, "stale rollback re-read did not clobber st.s.askThinkingEnabled");
+    } finally {
+      if (_pbpAskIsOpen()) _pbpAskSetOpen(false);
+      if (_pbpReaderPanel) { _pbpReaderPanel.remove(); _pbpReaderPanel = null; }
+      document.getElementById("ask-section")?.remove();
+      window.pbpAskOpenPanel = oldAskOpenPanel;
+      _pbpAskState = oldAskState;
+      window.pbpAiGetSettings = oldGetSettings;
+      window.persistSettings = oldPersist;
+      window._pbpHlToast = oldToast;
+      rail.remove();
+      view.remove();
+    }
+  });
+
+  await atest("Ask deep thinking run: options, waiting->thinking->streaming phases, no reasoning in DOM/archive, truncation notice & inflight isolation", async () => {
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    view.innerHTML = '<p data-pb="1">Cache coherence reduces tail latency by 18%.</p>';
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.innerHTML = '<div class="view-toggle"></div>';
+    document.body.append(rail, view);
+
+    const oldStream = window.callAIStream;
+    const oldGetSettings = window.pbpAiGetSettings;
+    const oldAskState = _pbpAskState;
+    const oldAskOpenPanel = window.pbpAskOpenPanel;
+    const oldInflight = window.getOrCreateInflight;
+    let liveSettings = { aiProvider: "openai", openaiApiKey: "sk-test", openaiModel: "gpt-6-luna", askThinkingEnabled: true };
+    window.pbpAiGetSettings = async () => ({ ...liveSettings });
+    const inflightKeys = [];
+    window.getOrCreateInflight = (key, fn) => { inflightKeys.push(key); return fn(); };
+
+    const streamCalls = [];
+    let phaseAtWaiting = "";
+    let phaseAtThinking = "";
+    let textAtThinking = "";
+    let phaseAtStreaming = "";
+    window.callAIStream = async (s, prompt, opts, onDelta) => {
+      streamCalls.push({ s, prompt, opts });
+      const bubble = document.querySelector("#ask-thread .ask-a:last-child");
+      if (s.askThinkingEnabled) {
+        phaseAtWaiting = bubble.dataset.askPhase || "";
+        opts.onProgress?.({ phase: "thinking" });
+        phaseAtThinking = bubble.dataset.askPhase || "";
+        textAtThinking = bubble.textContent;
+        const ans = 'Tail latency drops 18% [P1].\n\nCITES:\nP1: "Cache coherence reduces tail latency by 18%."';
+        onDelta(ans, ans);
+        phaseAtStreaming = bubble.dataset.askPhase || "";
+        opts.onTruncated?.();
+        return ans;
+      }
+      const offAns = 'Regular answer [P1].\n\nCITES:\nP1: "Cache coherence reduces tail latency by 18%."';
+      onDelta(offAns, offAns);
+      return offAns;
+    };
+    try {
+      _pbpAskState = null;
+      pbpAiIndexBlocks(view);
+      await pbpAskInit({ url: "https://example.com/think-run", title: "Latency Study", account: "tester" });
+      _pbpAskSetOpen(true);
+
+      // 1) Deep thinking ON: check options, phases, truncation notice placement, no reasoning stored
+      const ta = document.getElementById("ask-input");
+      ta.value = "Why does latency drop?";
+      await _pbpAskSend();
+      assertEq(streamCalls.length, 1, "deep thinking ON call sent");
+      const onOpts = streamCalls[0].opts;
+      assertEq(onOpts.maxTokens, 16384, "ON maxTokens=16384");
+      assertEq(onOpts.reasoningEffort, "high", "ON reasoningEffort=high");
+      assertEq(onOpts.omitTemperature, true, "ON omitTemperature=true");
+      assertEq(onOpts.allowTokenCapFallback, true, "ON allowTokenCapFallback=true");
+      assertEq(onOpts.deadlineMs, 180000, "ON deadlineMs=180000");
+      assertEq(phaseAtWaiting, "waiting", "starts in waiting phase");
+      assertEq(phaseAtThinking, "thinking", "transitions to thinking phase on progress event");
+      assert(textAtThinking.includes(t("askThinking")), "thinking label rendered without leaking raw reasoning");
+      assertEq(phaseAtStreaming, "", "phase cleared once streaming deltas arrive");
+
+      const firstBubble = document.querySelectorAll("#ask-thread .ask-a")[0];
+      const truncEl = firstBubble.querySelector('[data-ask-truncated="1"]');
+      const footEl = firstBubble.querySelector(".ask-versions, .ask-copy-btn, .ask-regenerate");
+      assert(!!truncEl, "truncation notice rendered on onTruncated");
+      assert(!!footEl && truncEl.nextElementSibling === footEl, "truncation notice placed directly above answer action buttons");
+      assert(!firstBubble.textContent.includes("secret thought"), "no reasoning text in bubble");
+      assertEq(_pbpAskState.records.length, 1, "one record stored");
+      assert(!("thinking" in _pbpAskState.records[0]) && !("reasoning" in _pbpAskState.records[0]), "no reasoning field in saved Ask record");
+
+      // 2) Deep thinking OFF: check standard options and distinct inflight key
+      liveSettings = { ...liveSettings, askThinkingEnabled: false };
+      pbpAskRefreshSettings(liveSettings);
+      ta.value = "Why does latency drop?";
+      await _pbpAskSend();
+      assertEq(streamCalls.length, 2, "deep thinking OFF call sent");
+      const offOpts = streamCalls[1].opts;
+      assertEq(offOpts.maxTokens, 4096, "OFF maxTokens=4096");
+      assertEq(offOpts.reasoningEffort, "minimum", "OFF reasoningEffort=minimum");
+      assertEq(offOpts.omitTemperature, undefined, "OFF omits omitTemperature");
+      assertEq(offOpts.deadlineMs, undefined, "OFF uses default deadline");
+      assert(inflightKeys[0].includes("_think:on") && inflightKeys[1].includes("_think:off") && inflightKeys[0] !== inflightKeys[1], "inflight keys isolate thinking mode");
+    } finally {
+      if (_pbpAskIsOpen()) _pbpAskSetOpen(false);
+      if (_pbpReaderPanel) { _pbpReaderPanel.remove(); _pbpReaderPanel = null; }
+      document.getElementById("ask-section")?.remove();
+      window.pbpAskOpenPanel = oldAskOpenPanel;
+      _pbpAskState = oldAskState;
+      window.callAIStream = oldStream;
+      window.pbpAiGetSettings = oldGetSettings;
+      window.getOrCreateInflight = oldInflight;
+      rail.remove();
+      view.remove();
+    }
+  });
+
+  await atest("R08/R11/R13 & imgKey: real callAIStream strips consecutive <think> from Ask archive, archive-await locks send mode, empty length shows truncation, and imgKey hashes content", async () => {
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    view.innerHTML = '<p data-pb="1">Memory ordering prevents torn reads.</p>';
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.innerHTML = '<div class="view-toggle"></div>';
+    document.body.append(rail, view);
+
+    const oldFetch = window.fetch;
+    const oldPerms = chrome.permissions;
+    const oldGetSettings = window.pbpAiGetSettings;
+    const oldAskState = _pbpAskState;
+    const oldAskOpenPanel = window.pbpAskOpenPanel;
+    const oldInflight = window.getOrCreateInflight;
+    const oldArchiveMigrate = window.pbpAskArchiveMigrate;
+    const oldArchiveRead = window.pbpAskArchiveRead;
+    const oldStream = window.callAIStream;
+    const oldAccount = window.pbpPersonalLibraryAccount;
+
+    let liveSettings = { aiProvider: "openai", openaiApiKey: "sk-test", openaiModel: "gpt-6-luna", askThinkingEnabled: true };
+    window.pbpAiGetSettings = async () => ({ ...liveSettings });
+    window.pbpPersonalLibraryAccount = async () => "tester";
+    chrome.permissions = { contains: async () => true };
+
+    const sseBody = (events) => {
+      const enc = new TextEncoder();
+      return new Response(new ReadableStream({
+        start(c) {
+          for (const ev of events) c.enqueue(enc.encode("data: " + JSON.stringify(ev) + "\n\n"));
+          c.enqueue(enc.encode("data: [DONE]\n\n"));
+          c.close();
+        }
+      }), { status: 200, headers: { "content-type": "text/event-stream" } });
+    };
+
+    try {
+      _pbpAskState = null;
+      pbpAiIndexBlocks(view);
+      await pbpAskInit({ url: "https://example.com/e2e-ask-think", title: "Memory Ordering", account: "tester" });
+      _pbpAskSetOpen(true);
+
+      // 1) Real callAIStream -> _pbpAskRun strips TWO consecutive leading <think> blocks from DOM and record.a
+      window.fetch = async () => sseBody([
+        { choices: [{ index: 0, delta: { content: "<think>SECRET_BLOCK_ONE</think>\n\n<think>SECRET_BLOCK_TWO</think>\nClean answer [P1].\n\nCITES:\nP1: \"Memory ordering prevents torn reads.\"" }, finish_reason: null }] },
+        { choices: [{ index: 0, delta: {}, finish_reason: "stop" }] }
+      ]);
+      const ta = document.getElementById("ask-input");
+      ta.value = "What prevents torn reads?";
+      await _pbpAskSend();
+      const firstBubble = document.querySelectorAll("#ask-thread .ask-a")[0];
+      assert(!firstBubble.textContent.includes("SECRET_BLOCK_ONE") && !firstBubble.textContent.includes("SECRET_BLOCK_TWO"), "no consecutive <think> leaked to DOM");
+      assert(firstBubble.textContent.includes("Clean answer"), "clean answer rendered");
+      assertEq(_pbpAskState.records.length, 1, "one record persisted");
+      assert(!_pbpAskState.records[0].a.includes("SECRET_BLOCK_ONE") && !_pbpAskState.records[0].a.includes("SECRET_BLOCK_TWO"), "no consecutive <think> leaked to record.a");
+
+      // 2) R13: Real whitespace-only stream ending with finish_reason="length" renders askAnswerTruncated in Ask error UI
+      window.fetch = async () => sseBody([
+        { choices: [{ index: 0, delta: { reasoning_content: "exhausted all reasoning tokens", content: "  \n" }, finish_reason: null }] },
+        { choices: [{ index: 0, delta: {}, finish_reason: "length" }] }
+      ]);
+      ta.value = "Exhaust budget";
+      await _pbpAskSend();
+      const bubbles = document.querySelectorAll("#ask-thread .ask-a");
+      const errText = bubbles[bubbles.length - 1].querySelector(".ask-err")?.textContent || "";
+      assert(errText.includes(t("askAnswerTruncated")), "whitespace-only length-truncated stream shows askAnswerTruncated instead of generic empty error: " + errText);
+
+      // 3) R11: Toggling #ask-thinking ON during _pbpAskLoadArchive await does NOT mutate already-submitted question mode
+      liveSettings = { ...liveSettings, askThinkingEnabled: false };
+      pbpAskRefreshSettings(liveSettings);
+      const captured = [];
+      const inflightSeen = [];
+      window.getOrCreateInflight = (k, fn) => { inflightSeen.push(k); return fn(); };
+      window.callAIStream = async (_s, _p, opts, onDelta) => {
+        captured.push(opts);
+        const ans = 'Locked OFF [P1].\n\nCITES:\nP1: "Memory ordering prevents torn reads."';
+        onDelta(ans, ans);
+        return ans;
+      };
+      let releaseArchive = null;
+      _pbpAskState.archiveReady = null;
+      _pbpAskState.archiveMissing = false;
+      _pbpAskState.sessionId = "";
+      _pbpAskState.autoSessionId = "";
+      _pbpAskState.records = [];
+      _pbpAskState.rounds = [];
+      window.pbpAskArchiveMigrate = async () => {};
+      window.pbpAskArchiveRead = () => new Promise((resolve) => { releaseArchive = () => resolve([]); });
+      ta.value = "Snapshot before archive";
+      const sendP = _pbpAskSend();
+      await new Promise((r) => setTimeout(r, 15));
+      document.getElementById("ask-thinking").click(); // flip ON while archive read awaits
+      assertEq(_pbpAskState.s.askThinkingEnabled, true, "toggle flipped ON mid-await");
+      if (releaseArchive) releaseArchive();
+      await sendP;
+      assertEq(captured.length, 1, "archive-awaited send completed");
+      assertEq(captured[0].reasoningEffort, "minimum", "send locked OFF snapshot before archive await");
+      assertEq(captured[0].maxTokens, 4096, "send locked OFF maxTokens before archive await");
+
+      // 4) Advisory 2/4: Two distinct images sharing identical URL AND identical label yield distinct inflight keys
+      window.pbpAskArchiveRead = async () => [];
+      const img1 = { el: null, src: "https://example.com/same.png", alt: "Same Chart", label: "Same Chart", resolved: { mimeType: "image/png", base64: "AAAA".repeat(40) + "1111" } };
+      const img2 = { el: null, src: "https://example.com/same.png", alt: "Same Chart", label: "Same Chart", resolved: { mimeType: "image/png", base64: "AAAA".repeat(40) + "2222" } };
+      inflightSeen.length = 0;
+      pbpAskAttachImage(img1);
+      ta.value = "Compare";
+      await _pbpAskSend();
+      pbpAskAttachImage(img2);
+      ta.value = "Compare";
+      await _pbpAskSend();
+      assertEq(inflightSeen.length, 2, "both image asks ran");
+      assert(inflightSeen[0] !== inflightSeen[1], "distinct image payloads with same URL/prefix got distinct inflight keys");
+    } finally {
+      if (oldArchiveMigrate === undefined) delete window.pbpAskArchiveMigrate;
+      else window.pbpAskArchiveMigrate = oldArchiveMigrate;
+      if (oldArchiveRead === undefined) delete window.pbpAskArchiveRead;
+      else window.pbpAskArchiveRead = oldArchiveRead;
+      if (_pbpAskIsOpen()) _pbpAskSetOpen(false);
+      if (_pbpReaderPanel) { _pbpReaderPanel.remove(); _pbpReaderPanel = null; }
+      document.getElementById("ask-section")?.remove();
+      window.pbpAskOpenPanel = oldAskOpenPanel;
+      _pbpAskState = oldAskState;
+      window.callAIStream = oldStream;
+      window.pbpPersonalLibraryAccount = oldAccount;
+      window.fetch = oldFetch;
+      chrome.permissions = oldPerms;
+      window.pbpAiGetSettings = oldGetSettings;
+      window.getOrCreateInflight = oldInflight;
       rail.remove();
       view.remove();
     }

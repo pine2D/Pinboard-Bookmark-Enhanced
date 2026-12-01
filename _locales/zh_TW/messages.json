@@ -56,7 +56,9 @@
   "tagRemoveAria": {
     "message": "移除標籤 $TAG$",
     "placeholders": {
-      "tag": { "content": "$1" }
+      "tag": {
+        "content": "$1"
+      }
     }
   },
   "copyAllTags": {
@@ -100,8 +102,12 @@
   "readLater": {
     "message": "稍後閱讀"
   },
-  "loopbackLnaDenied": {"message":"Chrome 已封鎖這個擴充功能存取區域網路。請在擴充功能的網站設定中允許存取區域網路。"},
-  "loopbackLnaCheck": {"message":"如果本機服務已啟動，請在 Chrome 142 以上版本開啟這個擴充功能的網站設定，確認已允許存取區域網路。"},
+  "loopbackLnaDenied": {
+    "message": "Chrome 已封鎖這個擴充功能存取區域網路。請在擴充功能的網站設定中允許存取區域網路。"
+  },
+  "loopbackLnaCheck": {
+    "message": "如果本機服務已啟動，請在 Chrome 142 以上版本開啟這個擴充功能的網站設定，確認已允許存取區域網路。"
+  },
   "networkError": {
     "message": "網路錯誤"
   },
@@ -198,13 +204,21 @@
   "saving": {
     "message": "儲存中…"
   },
-  "saveMergedExisting": {"message": "這個網址已存在於服務中，變更已合併至原有書籤。"},
-  "saveMergedKarakeepNote": {"message": "Karakeep 已將書籤移出封存，並更新儲存時間。"},
-  "saveMergedLinkdingOverwrite": {"message": "這個網址在 linkding 中已有書籤，已全部換成這次填寫的內容，包括標籤。"},
+  "saveMergedExisting": {
+    "message": "這個網址已存在於服務中，變更已合併至原有書籤。"
+  },
+  "saveMergedKarakeepNote": {
+    "message": "Karakeep 已將書籤移出封存，並更新儲存時間。"
+  },
+  "saveMergedLinkdingOverwrite": {
+    "message": "這個網址在 linkding 中已有書籤，已全部換成這次填寫的內容，包括標籤。"
+  },
   "bookmarkSaved": {
     "message": "書籤已儲存"
   },
-  "bookmarkUpdated": {"message": "書籤已更新"},
+  "bookmarkUpdated": {
+    "message": "書籤已更新"
+  },
   "tagDraftUnsaved": {
     "message": "標籤框裡的文字沒有加入標籤"
   },
@@ -235,9 +249,15 @@
   "confirmLogout": {
     "message": "要登出嗎？"
   },
-  "confirmLogoutDetail": {"message": "API Token 將被移除，尚未儲存的書籤草稿將會捨棄。"},
-  "confirmLogoutDetailKarakeep": {"message": "API Token 和存取閘道憑證將被移除，尚未儲存的書籤草稿將會捨棄。"},
-  "confirmLogoutDetailLinkding": {"message": "API Token 和存取閘道憑證將被移除，尚未儲存的書籤草稿將會捨棄。尚未送出的儲存不會再重試，即使重新連線也一樣。"},
+  "confirmLogoutDetail": {
+    "message": "API Token 將被移除，尚未儲存的書籤草稿將會捨棄。"
+  },
+  "confirmLogoutDetailKarakeep": {
+    "message": "API Token 和存取閘道憑證將被移除，尚未儲存的書籤草稿將會捨棄。"
+  },
+  "confirmLogoutDetailLinkding": {
+    "message": "API Token 和存取閘道憑證將被移除，尚未儲存的書籤草稿將會捨棄。尚未送出的儲存不會再重試，即使重新連線也一樣。"
+  },
   "hintCtrlEnter": {
     "message": "Ctrl+Enter"
   },
@@ -272,8 +292,12 @@
   "saveNeedsReview": {
     "message": "此頁已收藏，核對欄位後再按一次更新"
   },
-  "bookmarkDeletedElsewhere": {"message": "這個書籤已在別處刪除，這次的修改沒有儲存。如要重新收藏這一頁，請按「儲存」。"},
-  "bookmarkChangedElsewhere": {"message": "這個書籤在你開啟後已在別處修改，這次的修改沒有儲存。請核對最新內容後再儲存。"},
+  "bookmarkDeletedElsewhere": {
+    "message": "這個書籤已在別處刪除，這次的修改沒有儲存。如要重新收藏這一頁，請按「儲存」。"
+  },
+  "bookmarkChangedElsewhere": {
+    "message": "這個書籤在你開啟後已在別處修改，這次的修改沒有儲存。請核對最新內容後再儲存。"
+  },
   "bookmarkFieldReadsThere": {
     "message": "別處的$FIELD$現在是「$VALUE$」，再次儲存會改成你填寫的內容。",
     "description": "Follows bookmarkChangedElsewhere when an update stopped and the user had also edited this field. $FIELD$ is the field's label (Title, Notes, Description), $VALUE$ what the bookmark service holds in it now (cut with an ellipsis when long). Say what the field holds now, not that it changed: after a restored draft it may never have been changed there.",
@@ -585,7 +609,14 @@
       }
     }
   },
-  "batchPartial": { "message": "，$COUNT$ 個僅部分完成", "placeholders": {"count": {"content": "$1"}} },
+  "batchPartial": {
+    "message": "，$COUNT$ 個僅部分完成",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "batchTooLong": {
     "message": "，$COUNT$ 個因過長未儲存",
     "placeholders": {
@@ -676,7 +707,9 @@
   "batchCancelled": {
     "message": "已取消批次儲存，已儲存的 $SAVED$ 個書籤不受影響。",
     "placeholders": {
-      "saved": { "content": "$1" }
+      "saved": {
+        "content": "$1"
+      }
     }
   },
   "batchTaggedSuffix": {
@@ -895,7 +928,9 @@
   "secStorage": {
     "message": "儲存管理"
   },
-  "storageCatAiCache": {"message":"AI 與閱讀器快取（含譯文）"},
+  "storageCatAiCache": {
+    "message": "AI 與閱讀器快取（含譯文）"
+  },
   "storageIntro": {
     "message": "清理本機快取以騰出空間，這些快取之後會依需要自動重建。你的設定、憑證、待儲存的書籤和進行中的資料不受影響。"
   },
@@ -913,7 +948,11 @@
   },
   "storageReclaimable": {
     "message": "已選可釋放：$AMOUNT$",
-    "placeholders": { "amount": { "content": "$1" } }
+    "placeholders": {
+      "amount": {
+        "content": "$1"
+      }
+    }
   },
   "storageClear": {
     "message": "清理所選"
@@ -923,7 +962,11 @@
   },
   "storageCleared": {
     "message": "已釋放 $AMOUNT$。",
-    "placeholders": { "amount": { "content": "$1" } }
+    "placeholders": {
+      "amount": {
+        "content": "$1"
+      }
+    }
   },
   "storageClearFailed": {
     "message": "清理快取失敗，請重試。"
@@ -1090,10 +1133,18 @@
   "notesUnknownPage": {
     "message": "未知頁面"
   },
-  "notesCopied": {"message": "已複製標記與筆記。"},
-  "notesReaderPermission": {"message": "請允許存取這個網頁，以便在閱讀器中開啟。"},
-  "notesCopyFailed": {"message": "無法複製標記與筆記，可以改為下載 Markdown 檔。"},
-  "notesDownloadFailed": {"message": "無法下載 Markdown 檔，請再試一次。"},
+  "notesCopied": {
+    "message": "已複製標記與筆記。"
+  },
+  "notesReaderPermission": {
+    "message": "請允許存取這個網頁，以便在閱讀器中開啟。"
+  },
+  "notesCopyFailed": {
+    "message": "無法複製標記與筆記，可以改為下載 Markdown 檔。"
+  },
+  "notesDownloadFailed": {
+    "message": "無法下載 Markdown 檔，請再試一次。"
+  },
   "notesUnknownHint": {
     "message": "在閱讀器中重新開啟該頁並儲存一次標記，即可補全標題與連結。"
   },
@@ -1119,9 +1170,20 @@
   },
   "notesBatchDeleteConfirm": {
     "message": "刪除選取的 $COUNT$ 則螢光標記？",
-    "placeholders": { "count": { "content": "$1" } }
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   },
-  "notesBatchDeleteConfirmOne": { "message": "刪除選取的 $COUNT$ 則螢光標記？", "placeholders": { "count": { "content": "$1" } } },
+  "notesBatchDeleteConfirmOne": {
+    "message": "刪除選取的 $COUNT$ 則螢光標記？",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "notesChangeColor": {
     "message": "變更螢光標記顏色"
   },
@@ -1310,7 +1372,9 @@
   "backupIncludeSecretsHint": {
     "message": "Pinboard、Karakeep、linkding 的 API Token 和其他所有 Key 與憑證都會以明文儲存，拿到檔案的人都能使用。"
   },
-  "backupSecretsExportTitle": {"message": "要匯出包含憑證的備份嗎？"},
+  "backupSecretsExportTitle": {
+    "message": "要匯出包含憑證的備份嗎？"
+  },
   "backupSecretsExportConfirm": {
     "message": "此備份將以明文儲存你的 API Key 和 Token。不要經由你不信任的管道傳輸，還原完成後請立即刪除。"
   },
@@ -1323,7 +1387,9 @@
   "backupPreviewSecrets": {
     "message": "檔案中的憑證：$COUNT$ 項",
     "placeholders": {
-      "count": { "content": "$1" }
+      "count": {
+        "content": "$1"
+      }
     }
   },
   "backupPreviewSecretsWarning": {
@@ -1335,9 +1401,15 @@
   "backupPreviewMeta": {
     "message": "格式版本 $SCHEMA$；建立時間 $CREATED$；擴充功能版本 $VERSION$。",
     "placeholders": {
-      "schema": { "content": "$1" },
-      "created": { "content": "$2" },
-      "version": { "content": "$3" }
+      "schema": {
+        "content": "$1"
+      },
+      "created": {
+        "content": "$2"
+      },
+      "version": {
+        "content": "$3"
+      }
     }
   },
   "backupPreviewUnknown": {
@@ -1345,18 +1417,30 @@
   },
   "backupPreviewSettings": {
     "message": "設定欄位：$COUNT$",
-    "placeholders": { "count": { "content": "$1" } }
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   },
   "backupPreviewSettingsOverlay": {
     "message": "設定欄位：$COUNT$；自訂 CSS：$BYTES$ 位元組",
     "placeholders": {
-      "count": { "content": "$1" },
-      "bytes": { "content": "$2" }
+      "count": {
+        "content": "$1"
+      },
+      "bytes": {
+        "content": "$2"
+      }
     }
   },
   "backupPreviewThemes": {
     "message": "自訂主題：$COUNT$",
-    "placeholders": { "count": { "content": "$1" } }
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   },
   "backupLastExportLabel": {
     "message": "上次匯出"
@@ -1379,10 +1463,18 @@
   "restorePointSummary": {
     "message": "$REASON$。頁面：$PAGES$；標記：$HIGHLIGHTS$；生詞：$WORDS$",
     "placeholders": {
-      "reason": { "content": "$1" },
-      "pages": { "content": "$2" },
-      "highlights": { "content": "$3" },
-      "words": { "content": "$4" }
+      "reason": {
+        "content": "$1"
+      },
+      "pages": {
+        "content": "$2"
+      },
+      "highlights": {
+        "content": "$3"
+      },
+      "words": {
+        "content": "$4"
+      }
     }
   },
   "restorePointReasonImport": {
@@ -1400,7 +1492,9 @@
   "restorePointRestoreAria": {
     "message": "還原到 $WHEN$ 的狀態",
     "placeholders": {
-      "when": { "content": "$1" }
+      "when": {
+        "content": "$1"
+      }
     }
   },
   "restorePointGone": {
@@ -1409,8 +1503,12 @@
   "restorePointPreviewMissing": {
     "message": "只補回缺少的內容（標記 $HIGHLIGHTS$，生詞 $WORDS$），現有的內容不會變動。",
     "placeholders": {
-      "highlights": { "content": "$1" },
-      "words": { "content": "$2" }
+      "highlights": {
+        "content": "$1"
+      },
+      "words": {
+        "content": "$2"
+      }
     }
   },
   "restorePointPreviewAddsBack": {
@@ -1431,14 +1529,20 @@
   "restorePointPreviewHighlights": {
     "message": "頁面：$PAGES$；記錄：$ITEMS$",
     "placeholders": {
-      "pages": { "content": "$1" },
-      "items": { "content": "$2" }
+      "pages": {
+        "content": "$1"
+      },
+      "items": {
+        "content": "$2"
+      }
     }
   },
   "restorePointPreviewVocabulary": {
     "message": "生詞記錄：$COUNT$",
     "placeholders": {
-      "count": { "content": "$1" }
+      "count": {
+        "content": "$1"
+      }
     }
   },
   "restorePointsClear": {
@@ -1459,16 +1563,26 @@
   "backupPreviewHighlights": {
     "message": "頁面：$PAGES$；記錄：$ITEMS$；個人資料庫：$OWNER$",
     "placeholders": {
-      "pages": { "content": "$1" },
-      "items": { "content": "$2" },
-      "owner": { "content": "$3" }
+      "pages": {
+        "content": "$1"
+      },
+      "items": {
+        "content": "$2"
+      },
+      "owner": {
+        "content": "$3"
+      }
     }
   },
   "backupPreviewVocabulary": {
     "message": "生詞記錄：$COUNT$；個人資料庫：$OWNER$",
     "placeholders": {
-      "count": { "content": "$1" },
-      "owner": { "content": "$2" }
+      "count": {
+        "content": "$1"
+      },
+      "owner": {
+        "content": "$2"
+      }
     }
   },
   "backupPreviewLanguageLabel": {
@@ -1494,11 +1608,19 @@
   },
   "backupPreviewLocalWarning": {
     "message": "以下欄位超出 Chrome Sync 的容量限制，可能只儲存在本裝置：$FIELDS$。",
-    "placeholders": { "fields": { "content": "$1" } }
+    "placeholders": {
+      "fields": {
+        "content": "$1"
+      }
+    }
   },
   "backupPreviewDroppedFields": {
     "message": "備份中的下列設定無效，將略過不匯入，本裝置保留目前的值：$FIELDS$。",
-    "placeholders": { "fields": { "content": "$1" } }
+    "placeholders": {
+      "fields": {
+        "content": "$1"
+      }
+    }
   },
   "backupSectionAsk": {
     "message": "Ask 歷史"
@@ -1515,45 +1637,73 @@
   "backupPreviewAsk": {
     "message": "$SESSIONS$ 段對話，共 $ROUNDS$ 輪問答，資料庫：$OWNER$",
     "placeholders": {
-      "sessions": { "content": "$1" },
-      "rounds": { "content": "$2" },
-      "owner": { "content": "$3" }
+      "sessions": {
+        "content": "$1"
+      },
+      "rounds": {
+        "content": "$2"
+      },
+      "owner": {
+        "content": "$3"
+      }
     }
   },
   "backupPreviewDict": {
     "message": "$ENTRIES$ 筆詞條、$SUPPLEMENTS$ 筆補充，共 $TOTAL$ 筆記錄，資料庫：$OWNER$",
     "placeholders": {
-      "entries": { "content": "$1" },
-      "supplements": { "content": "$2" },
-      "total": { "content": "$3" },
-      "owner": { "content": "$4" }
+      "entries": {
+        "content": "$1"
+      },
+      "supplements": {
+        "content": "$2"
+      },
+      "total": {
+        "content": "$3"
+      },
+      "owner": {
+        "content": "$4"
+      }
     }
   },
   "backupResultAsk": {
     "message": "新增 $ADDED$ 輪問答，已有 $EXISTING$ 輪，另有 $DELETED$ 輪屬於已刪除的對話",
     "placeholders": {
-      "added": { "content": "$1" },
-      "existing": { "content": "$2" },
-      "deleted": { "content": "$3" }
+      "added": {
+        "content": "$1"
+      },
+      "existing": {
+        "content": "$2"
+      },
+      "deleted": {
+        "content": "$3"
+      }
     }
   },
   "backupResultDict": {
     "message": "新增 $ADDED$ 筆記錄，已有 $EXISTING$ 筆",
     "placeholders": {
-      "added": { "content": "$1" },
-      "existing": { "content": "$2" }
+      "added": {
+        "content": "$1"
+      },
+      "existing": {
+        "content": "$2"
+      }
     }
   },
   "backupExportLibraryMissing": {
     "message": "無法讀取個人資料庫，以下項目缺少該資料庫的資料：$SECTIONS$。",
     "placeholders": {
-      "sections": { "content": "$1" }
+      "sections": {
+        "content": "$1"
+      }
     }
   },
   "backupArchiveOwnerMismatch": {
     "message": "以下項目屬於其他資料庫，將略過：$SECTIONS$。",
     "placeholders": {
-      "sections": { "content": "$1" }
+      "sections": {
+        "content": "$1"
+      }
     }
   },
   "backupPreviewSemantics": {
@@ -1600,7 +1750,11 @@
   },
   "backupImportKeptCustomKeys": {
     "message": "備份中有 $N$ 個自訂服務商金鑰未寫入：本機現有金鑰仍可正常使用。",
-    "placeholders": { "n": { "content": "$1" } }
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      }
+    }
   },
   "backupStatusLocalOnly": {
     "message": "只儲存在本裝置"
@@ -1611,8 +1765,12 @@
   "backupImportProgress": {
     "message": "已匯入 $DONE$ / $TOTAL$ 筆生詞記錄。",
     "placeholders": {
-      "done": { "content": "$1" },
-      "total": { "content": "$2" }
+      "done": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
     }
   },
   "backupImportComplete": {
@@ -1629,7 +1787,11 @@
   },
   "backupExportFailed": {
     "message": "備份檔案未能產生，欄位 $FIELD$ 的內容無效。",
-    "placeholders": { "field": { "content": "$1" } }
+    "placeholders": {
+      "field": {
+        "content": "$1"
+      }
+    }
   },
   "backupExportFailedGeneric": {
     "message": "未能產生備份檔案，請重試。"
@@ -1648,7 +1810,11 @@
   },
   "importInvalidField": {
     "message": "不是有效的備份檔案：欄位 $FIELD$ 無法讀取",
-    "placeholders": { "field": { "content": "$1" } }
+    "placeholders": {
+      "field": {
+        "content": "$1"
+      }
+    }
   },
   "importApplyFailed": {
     "message": "匯入未能完成；部分設定可能已變更，請檢查後重試"
@@ -1734,14 +1900,20 @@
   "batchPermConfirm": {
     "message": "批次儲存需要存取以下 $COUNT$ 個網站：",
     "placeholders": {
-      "count": { "content": "$1" }
+      "count": {
+        "content": "$1"
+      }
     }
   },
   "batchPermProvider": {
     "message": "$PROVIDER$（AI 服務供應商）：$ORIGIN$",
     "placeholders": {
-      "provider": { "content": "$1" },
-      "origin": { "content": "$2" }
+      "provider": {
+        "content": "$1"
+      },
+      "origin": {
+        "content": "$2"
+      }
     }
   },
   "batchPermGrant": {
@@ -1860,8 +2032,12 @@
   "optAiAutoTags": {
     "message": "開啟彈出式視窗時自動產生 AI 標籤"
   },
-  "optAiUseTranscript": { "message": "影片頁優先以字幕作為 AI 內容來源" },
-  "optAiUseTranscriptHint": { "message": "在 YouTube 與 B 站影片頁，AI 標籤與摘要改讀字幕而非頁面文字。僅在你已授權讀取字幕後生效，不會自動跳出授權請求。" },
+  "optAiUseTranscript": {
+    "message": "影片頁優先以字幕作為 AI 內容來源"
+  },
+  "optAiUseTranscriptHint": {
+    "message": "在 YouTube 與 B 站影片頁，AI 標籤與摘要改讀字幕而非頁面文字。僅在你已授權讀取字幕後生效，不會自動跳出授權請求。"
+  },
   "labelAiTagLang": {
     "message": "AI 標籤語言"
   },
@@ -1987,7 +2163,9 @@
       }
     }
   },
-  "optThemeHint": { "message": "套用於彈出式視窗、設定頁、資料庫和閱讀器。Dracula 等自帶明暗的預設會覆寫此項；閱讀器可在「Aa」面板單獨設定。" },
+  "optThemeHint": {
+    "message": "套用於彈出式視窗、設定頁、資料庫和閱讀器。Dracula 等自帶明暗的預設會覆寫此項；閱讀器可在「Aa」面板單獨設定。"
+  },
   "secPopupElements": {
     "message": "彈出式視窗元素"
   },
@@ -2142,7 +2320,11 @@
   },
   "syncLocalOnlyStatus": {
     "message": "Chrome Sync 無法儲存以下項目，因此它們只會保留在此裝置：$FIELDS$。",
-    "placeholders": { "fields": { "content": "$1" } }
+    "placeholders": {
+      "fields": {
+        "content": "$1"
+      }
+    }
   },
   "syncCloudSettingsAvailable": {
     "message": "Chrome Sync 已有來自其他裝置的設定。開啟設定同步即可在此裝置使用。"
@@ -2369,7 +2551,9 @@
   "mdStripPreview": {
     "message": "在閱讀器中開啟"
   },
-  "mdStripPreviewVideo": { "message": "在閱讀器中查看字幕" },
+  "mdStripPreviewVideo": {
+    "message": "在閱讀器中查看字幕"
+  },
   "mdStripDownloadMd": {
     "message": "下載 .md"
   },
@@ -2402,14 +2586,22 @@
   },
   "mdEmbedPartial": {
     "message": "$COUNT$ 張圖片未能內嵌",
-    "placeholders": { "count": { "content": "$1" } }
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   },
   "mdImgEmbedNotHere": {
     "message": "內嵌僅對下載生效，本次匯出會保留圖片連結。"
   },
   "mdImgBrokenNote": {
     "message": "$COUNT$ 張圖片在閱讀器中載入失敗，匯出後可能仍無法顯示；下載並選擇「內嵌」可打包圖片。",
-    "placeholders": { "count": { "content": "$1" } }
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   },
   "mdExportRunning": {
     "message": "正在準備匯出…"
@@ -2534,7 +2726,14 @@
   "mdPreviewNoContent": {
     "message": "未能從該頁面擷取到內容。"
   },
-  "mdPreviewFrameHint": { "message": "正文可能位於來自 $HOST$ 的內嵌框架中。讀取該框架需要授予該網站的存取權限：Chrome 會跳出視窗請你確認，權限會一直保留到你撤銷。授權前不會讀取框架內的任何內容。", "placeholders": { "host": { "content": "$1" } } },
+  "mdPreviewFrameHint": {
+    "message": "正文可能位於來自 $HOST$ 的內嵌框架中。讀取該框架需要授予該網站的存取權限：Chrome 會跳出視窗請你確認，權限會一直保留到你撤銷。授權前不會讀取框架內的任何內容。",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
   "mdStatWords": {
     "message": "$COUNT$ 詞",
     "placeholders": {
@@ -2650,7 +2849,12 @@
   },
   "aiStatusPage": {
     "message": "查看 $PROVIDER$ 服務狀態",
-    "placeholders": {"provider": {"content": "$1", "example": "DeepSeek"}}
+    "placeholders": {
+      "provider": {
+        "content": "$1",
+        "example": "DeepSeek"
+      }
+    }
   },
   "syncMigrationFailed": {
     "message": "同步移轉失敗。請再試一次；如果問題持續發生，請檢查 Chrome Sync 的可用儲存空間。"
@@ -2692,7 +2896,9 @@
   "aiStage_extracting": {
     "message": "擷取頁面內容…"
   },
-  "aiStage_transcript": { "message": "讀取字幕…" },
+  "aiStage_transcript": {
+    "message": "讀取字幕…"
+  },
   "aiStage_calling": {
     "message": "呼叫 {provider}…"
   },
@@ -2948,15 +3154,25 @@
   },
   "tagGovMergeInto": {
     "message": "合併為 $TAG$",
-    "placeholders": { "tag": { "content": "$1" } }
+    "placeholders": {
+      "tag": {
+        "content": "$1"
+      }
+    }
   },
-  "tagGovKeepGroupAria": { "message": "要保留的標籤" },
+  "tagGovKeepGroupAria": {
+    "message": "要保留的標籤"
+  },
   "tagGovIgnore": {
     "message": "忽略"
   },
   "tagGovIgnoredCount": {
     "message": "已忽略 $N$ 組",
-    "placeholders": { "n": { "content": "$1" } }
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      }
+    }
   },
   "tagGovResetIgnored": {
     "message": "重設忽略清單"
@@ -2984,7 +3200,11 @@
   },
   "tagGovSelectedCount": {
     "message": "已選 $N$ 個",
-    "placeholders": { "n": { "content": "$1" } }
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      }
+    }
   },
   "tagGovDeleteSelected": {
     "message": "刪除所選"
@@ -3381,8 +3601,12 @@
   "trHotkeyAsk": {
     "message": "約 $COUNT$ tokens · $MODEL$，再按 t 開始翻譯",
     "placeholders": {
-      "count": { "content": "$1" },
-      "model": { "content": "$2" }
+      "count": {
+        "content": "$1"
+      },
+      "model": {
+        "content": "$2"
+      }
     }
   },
   "trHotkeyNoAsk": {
@@ -3394,8 +3618,12 @@
   "trActualUsage": {
     "message": "本次用量：輸入 $IN$ / 輸出 $OUT$ tokens",
     "placeholders": {
-      "in": { "content": "$1" },
-      "out": { "content": "$2" }
+      "in": {
+        "content": "$1"
+      },
+      "out": {
+        "content": "$2"
+      }
     }
   },
   "trExtracting": {
@@ -3565,8 +3793,17 @@
   "askClearNo": {
     "message": "取消"
   },
-  "askClearFailed": { "message": "無法清空已儲存的問答紀錄，請在關閉閱讀器前重試。" },
-  "askRestoredNoteOne": { "message": "已恢復 $COUNT$ 條歷史問答", "placeholders": { "count": { "content": "$1" } } },
+  "askClearFailed": {
+    "message": "無法清空已儲存的問答紀錄，請在關閉閱讀器前重試。"
+  },
+  "askRestoredNoteOne": {
+    "message": "已恢復 $COUNT$ 條歷史問答",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "askRestoredNote": {
     "message": "已恢復 $COUNT$ 條歷史問答",
     "placeholders": {
@@ -3746,7 +3983,14 @@
       }
     }
   },
-  "vocabBatchKnownDoneOne": { "message": "已將 $COUNT$ 個詞標為已掌握", "placeholders": { "count": { "content": "$1" } } },
+  "vocabBatchKnownDoneOne": {
+    "message": "已將 $COUNT$ 個詞標為已掌握",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "vocabBatchLearningDone": {
     "message": "已將 $COUNT$ 個詞恢復為學習中",
     "placeholders": {
@@ -3755,7 +3999,14 @@
       }
     }
   },
-  "vocabBatchLearningDoneOne": { "message": "已將 $COUNT$ 個詞恢復為學習中", "placeholders": { "count": { "content": "$1" } } },
+  "vocabBatchLearningDoneOne": {
+    "message": "已將 $COUNT$ 個詞恢復為學習中",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "vocabFailedTerms": {
     "message": "失敗：$TERMS$",
     "placeholders": {
@@ -3804,11 +4055,22 @@
   },
   "ecdictImporting": {
     "message": "正在匯入…已處理 $N$ 條",
-    "placeholders": {"n": {"content": "$1"}}
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      }
+    }
   },
   "ecdictReady": {
     "message": "已匯入 $N$ 條 · $DATE$",
-    "placeholders": {"n": {"content": "$1"}, "date": {"content": "$2"}}
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      },
+      "date": {
+        "content": "$2"
+      }
+    }
   },
   "ecdictParseFailed": {
     "message": "這個檔案匯入失敗。"
@@ -3843,334 +4105,385 @@
   "dictVocabSection": {
     "message": "生詞"
   },
-    "vocabSearchPlaceholder": {
-      "message": "搜尋單字、釋義、語境與群組"
-    },
-    "vocabGroupFilterAria": {
-      "message": "依群組篩選"
-    },
-    "vocabAllGroups": {
-      "message": "全部群組"
-    },
-    "vocabSortAria": {
-      "message": "生詞排序"
-    },
-    "vocabSortLatest": {
-      "message": "最近更新"
-    },
-    "vocabSortOldest": {
-      "message": "最早更新"
-    },
-    "vocabSortAz": {
-      "message": "A–Z"
-    },
-    "vocabSortZa": {
-      "message": "Z–A"
-    },
-    "librarySortTime": {
-      "message": "更新時間"
-    },
-    "librarySortAlpha": {
-      "message": "字母"
-    },
-    "librarySortFaceAria": {
-      "message": "$SHORT$，$FULL$",
-      "placeholders": {
-        "short": {
-          "content": "$1"
-        },
-        "full": {
-          "content": "$2"
-        }
+  "vocabSearchPlaceholder": {
+    "message": "搜尋單字、釋義、語境與群組"
+  },
+  "vocabGroupFilterAria": {
+    "message": "依群組篩選"
+  },
+  "vocabAllGroups": {
+    "message": "全部群組"
+  },
+  "vocabSortAria": {
+    "message": "生詞排序"
+  },
+  "vocabSortLatest": {
+    "message": "最近更新"
+  },
+  "vocabSortOldest": {
+    "message": "最早更新"
+  },
+  "vocabSortAz": {
+    "message": "A–Z"
+  },
+  "vocabSortZa": {
+    "message": "Z–A"
+  },
+  "librarySortTime": {
+    "message": "更新時間"
+  },
+  "librarySortAlpha": {
+    "message": "字母"
+  },
+  "librarySortFaceAria": {
+    "message": "$SHORT$，$FULL$",
+    "placeholders": {
+      "short": {
+        "content": "$1"
+      },
+      "full": {
+        "content": "$2"
       }
-    },
-    "vocabSelectionActions": {
-      "message": "選取操作"
-    },
-    "vocabSelectAll": {
-      "message": "全選"
-    },
-    "vocabInvertSelection": {
-      "message": "反選"
-    },
-    "vocabClearSelection": {
-      "message": "清除選取"
-    },
-    "vocabBatchActions": {
-      "message": "對所選生詞的操作"
-    },
-    "vocabGroupNamePlaceholder": {
-      "message": "群組名稱"
-    },
-    "vocabAddToGroup": {
-      "message": "加入群組"
-    },
-    "vocabRemoveFromGroup": {
-      "message": "從群組移除"
-    },
-    "vocabRemoveGroupNoMatch": {
-      "message": "所選生詞都不在這個群組中"
-    },
-    "vocabBatchDelete": {
-      "message": "刪除所選生詞"
-    },
-    "vocabNoResults": {
-      "message": "沒有符合目前篩選條件的生詞。"
-    },
-    "vocabListAria": {
-      "message": "已儲存的生詞"
-    },
-    "vocabLoadMore": {
-      "message": "再載入 $COUNT$ 筆",
-      "placeholders": {
-        "count": {
-          "content": "$1"
-        }
+    }
+  },
+  "vocabSelectionActions": {
+    "message": "選取操作"
+  },
+  "vocabSelectAll": {
+    "message": "全選"
+  },
+  "vocabInvertSelection": {
+    "message": "反選"
+  },
+  "vocabClearSelection": {
+    "message": "清除選取"
+  },
+  "vocabBatchActions": {
+    "message": "對所選生詞的操作"
+  },
+  "vocabGroupNamePlaceholder": {
+    "message": "群組名稱"
+  },
+  "vocabAddToGroup": {
+    "message": "加入群組"
+  },
+  "vocabRemoveFromGroup": {
+    "message": "從群組移除"
+  },
+  "vocabRemoveGroupNoMatch": {
+    "message": "所選生詞都不在這個群組中"
+  },
+  "vocabBatchDelete": {
+    "message": "刪除所選生詞"
+  },
+  "vocabNoResults": {
+    "message": "沒有符合目前篩選條件的生詞。"
+  },
+  "vocabListAria": {
+    "message": "已儲存的生詞"
+  },
+  "vocabLoadMore": {
+    "message": "再載入 $COUNT$ 筆",
+    "placeholders": {
+      "count": {
+        "content": "$1"
       }
-    },
-    "vocabLoadMoreOne": { "message": "再載入 $COUNT$ 筆", "placeholders": { "count": { "content": "$1" } } },
-    "vocabLoading": {
-      "message": "正在載入生詞……"
-    },
-    "vocabReadingSection": {
-      "message": "閱讀提示"
-    },
-    "vocabDriveSection": {
-      "message": "Google Drive"
-    },
-    "vocabDriveScope": {
-      "message": "同步生詞、標記、筆記、AI 詞條和已儲存的問答。"
-    },
-    "vocabDriveConnectionHint": { "message": "每部裝置需個別連線。Google Drive 不同步設定或憑證。" },
-    "vocabDriveDisclosure": {
-      "message": "資料以明文儲存在你 Google Drive 中的擴充功能專用資料夾，未經端對端加密，也包含來源網址、標題、時間和學習偏好。"
-    },
-    "vocabDriveLoading": {
-      "message": "正在讀取 Google Drive 同步狀態…"
-    },
-    "vocabDriveDisconnected": {
-      "message": "此裝置尚未連接 Google Drive。"
-    },
-    "vocabDriveUnavailable": {
-      "message": "此版本尚未啟用 OAuth，暫時無法使用 Google Drive 同步。"
-    },
-    "vocabDriveAuthorizing": {
-      "message": "正在等待 Google 授權。請在 Chrome 彈出的視窗中完成登入與授權。"
-    },
-    "vocabDriveAuthorizingSlow": {
-      "message": "如果沒有出現授權視窗，可能是網路連不上 Google。"
-    },
-    "vocabDriveWorking": {
-      "message": "正在與 Google Drive 同步…"
-    },
-    "vocabDriveSynced": {
-      "message": "已與 Google Drive 同步。"
-    },
-    "vocabDriveConnected": {
-      "message": "此裝置已連接 Google Drive。"
-    },
-    "vocabDriveAuthNeeded": {
-      "message": "此裝置已連接 Google Drive，但需要重新授權。"
-    },
-    "vocabDriveAccountLabel": {
-      "message": "Google 帳號"
-    },
-    "vocabDriveOwnerLabel": {
-      "message": "個人資料庫"
-    },
-    "vocabDriveNever": {
-      "message": "尚未同步"
-    },
-    "vocabDriveNoticesClear": {
-      "message": "關閉衝突提示"
-    },
-    "vocabDriveBlockedNotice": {
-      "message": "Google Drive 同步已暫停，不會自動重試。開啟設定查看原因。"
-    },
-    "vocabDriveConnect": {
-      "message": "連接 Google Drive"
-    },
-    "vocabDriveSyncNow": {
-      "message": "立即同步"
-    },
-    "vocabDriveManage": {
-      "message": "同步設定"
-    },
-    "vocabDriveDisconnect": {
-      "message": "中斷此裝置的連線"
-    },
-    "vocabDrivePermissionDenied": {
-      "message": "未授權存取 Google Drive。需要同步時，可再次連接。"
-    },
-    "vocabDriveStatusFailed": {
-      "message": "無法讀取 Google Drive 同步狀態。"
-    },
-    "vocabDriveErrorAuth": {
-      "message": "暫時無法取得 Google 授權。"
-    },
-    "vocabDriveErrorPinboardAuth": {
-      "message": "個人資料庫目前無法使用，請重新開啟此頁面後再試。"
-    },
-    "vocabDriveErrorPinboardAuthSync": {
-      "message": "個人資料庫目前無法使用，請重新開啟此頁面，再點選「立即同步」。"
-    },
-    "vocabDriveErrorPermission": {
-      "message": "缺少 Google Drive 權限。"
-    },
-    "vocabDriveErrorCorrupt": {
-      "message": "無法安全讀取 Google Drive 同步資料，此裝置上的資料未變更。"
-    },
-    "vocabDriveErrorLocalStore": {
-      "message": "無法讀取或儲存此裝置上的資料。"
-    },
-    "vocabDriveErrorNetwork": {
-      "message": "無法連線到 Google 服務，可能是網路中斷，或代理未涵蓋 googleapis.com。"
-    },
-    "vocabDriveErrorBusy": {
-      "message": "Google Drive 暫時繁忙。"
-    },
-    "vocabDriveErrorRemote": {
-      "message": "Google Drive 同步失敗。"
-    },
-    "vocabDriveErrorUnexpected": {
-      "message": "同步時發生未預期的錯誤。"
-    },
-    "vocabDriveErrorAccountChanged": {
-      "message": "同步期間 Google 帳號或個人資料庫已變更，請重試。"
-    },
-    "vocabDriveErrorEntryTooLarge": {
-      "message": "有一筆生詞或其上下文內容過大，無法同步。請縮短或刪除該筆內容，再按一下「立即同步」。"
-    },
-    "vocabDriveRetryAt": {
-      "message": "下次重試：$TIME$。",
-      "placeholders": {
-        "time": {
-          "content": "$1"
-        }
+    }
+  },
+  "vocabLoadMoreOne": {
+    "message": "再載入 $COUNT$ 筆",
+    "placeholders": {
+      "count": {
+        "content": "$1"
       }
-    },
-    "vocabDriveConnectRequired": {
-      "message": "請點選「連接 Google Drive」並完成授權。"
-    },
-    "vocabDriveSyncNowRequired": {
-      "message": "自動同步已暫停。請點選「立即同步」重試。"
-    },
-    "vocabLearningSection": {
-      "message": "匯出與整合"
-    },
-    "vocabOwnerNoAccount": {
-      "message": "個人資料庫目前無法使用，請重新開啟此頁面後再試。"
-    },
-    "vocabLoadFailed": {
-      "message": "無法載入個人資料庫的生詞。請重新開啟「生詞」後再試。"
-    },
-    "vocabExportFailed": {
-      "message": "無法匯出生詞，請重試。"
-    },
-    "vocabAccountChanged": {
-      "message": "操作完成前個人資料庫已切換，請重試。"
-    },
-    "vocabSettingsSaveFailed": {
-      "message": "無法儲存剛才修改的整合設定。請檢查設定後再試。"
-    },
-    "vocabSelectHint": {
-      "message": "Ctrl+點擊條目即可選取，Shift+點擊可選取連續多筆"
-    },
-    "vocabSelectHintMac": {
-      "message": "Cmd+點擊條目即可選取，Shift+點擊可選取連續多筆"
-    },
-    "vocabResultCount": {
-      "message": "$OWNER$：找到 $RESULTS$ 筆，共儲存 $TOTAL$ 筆",
-      "placeholders": {
-        "results": {
-          "content": "$1"
-        },
-        "total": {
-          "content": "$2"
-        },
-        "owner": {
-          "content": "$3"
-        }
+    }
+  },
+  "vocabLoading": {
+    "message": "正在載入生詞……"
+  },
+  "vocabReadingSection": {
+    "message": "閱讀提示"
+  },
+  "vocabDriveSection": {
+    "message": "Google Drive"
+  },
+  "vocabDriveScope": {
+    "message": "同步生詞、標記、筆記、AI 詞條和已儲存的問答。"
+  },
+  "vocabDriveConnectionHint": {
+    "message": "每部裝置需個別連線。Google Drive 不同步設定或憑證。"
+  },
+  "vocabDriveDisclosure": {
+    "message": "資料以明文儲存在你 Google Drive 中的擴充功能專用資料夾，未經端對端加密，也包含來源網址、標題、時間和學習偏好。"
+  },
+  "vocabDriveLoading": {
+    "message": "正在讀取 Google Drive 同步狀態…"
+  },
+  "vocabDriveDisconnected": {
+    "message": "此裝置尚未連接 Google Drive。"
+  },
+  "vocabDriveUnavailable": {
+    "message": "此版本尚未啟用 OAuth，暫時無法使用 Google Drive 同步。"
+  },
+  "vocabDriveAuthorizing": {
+    "message": "正在等待 Google 授權。請在 Chrome 彈出的視窗中完成登入與授權。"
+  },
+  "vocabDriveAuthorizingSlow": {
+    "message": "如果沒有出現授權視窗，可能是網路連不上 Google。"
+  },
+  "vocabDriveWorking": {
+    "message": "正在與 Google Drive 同步…"
+  },
+  "vocabDriveSynced": {
+    "message": "已與 Google Drive 同步。"
+  },
+  "vocabDriveConnected": {
+    "message": "此裝置已連接 Google Drive。"
+  },
+  "vocabDriveAuthNeeded": {
+    "message": "此裝置已連接 Google Drive，但需要重新授權。"
+  },
+  "vocabDriveAccountLabel": {
+    "message": "Google 帳號"
+  },
+  "vocabDriveOwnerLabel": {
+    "message": "個人資料庫"
+  },
+  "vocabDriveNever": {
+    "message": "尚未同步"
+  },
+  "vocabDriveNoticesClear": {
+    "message": "關閉衝突提示"
+  },
+  "vocabDriveBlockedNotice": {
+    "message": "Google Drive 同步已暫停，不會自動重試。開啟設定查看原因。"
+  },
+  "vocabDriveConnect": {
+    "message": "連接 Google Drive"
+  },
+  "vocabDriveSyncNow": {
+    "message": "立即同步"
+  },
+  "vocabDriveManage": {
+    "message": "同步設定"
+  },
+  "vocabDriveDisconnect": {
+    "message": "中斷此裝置的連線"
+  },
+  "vocabDrivePermissionDenied": {
+    "message": "未授權存取 Google Drive。需要同步時，可再次連接。"
+  },
+  "vocabDriveStatusFailed": {
+    "message": "無法讀取 Google Drive 同步狀態。"
+  },
+  "vocabDriveErrorAuth": {
+    "message": "暫時無法取得 Google 授權。"
+  },
+  "vocabDriveErrorPinboardAuth": {
+    "message": "個人資料庫目前無法使用，請重新開啟此頁面後再試。"
+  },
+  "vocabDriveErrorPinboardAuthSync": {
+    "message": "個人資料庫目前無法使用，請重新開啟此頁面，再點選「立即同步」。"
+  },
+  "vocabDriveErrorPermission": {
+    "message": "缺少 Google Drive 權限。"
+  },
+  "vocabDriveErrorCorrupt": {
+    "message": "無法安全讀取 Google Drive 同步資料，此裝置上的資料未變更。"
+  },
+  "vocabDriveErrorLocalStore": {
+    "message": "無法讀取或儲存此裝置上的資料。"
+  },
+  "vocabDriveErrorNetwork": {
+    "message": "無法連線到 Google 服務，可能是網路中斷，或代理未涵蓋 googleapis.com。"
+  },
+  "vocabDriveErrorBusy": {
+    "message": "Google Drive 暫時繁忙。"
+  },
+  "vocabDriveErrorRemote": {
+    "message": "Google Drive 同步失敗。"
+  },
+  "vocabDriveErrorUnexpected": {
+    "message": "同步時發生未預期的錯誤。"
+  },
+  "vocabDriveErrorAccountChanged": {
+    "message": "同步期間 Google 帳號或個人資料庫已變更，請重試。"
+  },
+  "vocabDriveErrorEntryTooLarge": {
+    "message": "有一筆生詞或其上下文內容過大，無法同步。請縮短或刪除該筆內容，再按一下「立即同步」。"
+  },
+  "vocabDriveRetryAt": {
+    "message": "下次重試：$TIME$。",
+    "placeholders": {
+      "time": {
+        "content": "$1"
       }
-    },
-    "vocabResultFound": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-    "vocabResultFoundOne": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-    "vocabResultSaved": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-    "vocabResultSavedOne": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-    "notesResultCount": {
-      "message": "顯示 $RESULTS$ 筆，共 $TOTAL$ 筆標記",
-      "placeholders": {
-        "results": {
-          "content": "$1"
-        },
-        "total": {
-          "content": "$2"
-        }
+    }
+  },
+  "vocabDriveConnectRequired": {
+    "message": "請點選「連接 Google Drive」並完成授權。"
+  },
+  "vocabDriveSyncNowRequired": {
+    "message": "自動同步已暫停。請點選「立即同步」重試。"
+  },
+  "vocabLearningSection": {
+    "message": "匯出與整合"
+  },
+  "vocabOwnerNoAccount": {
+    "message": "個人資料庫目前無法使用，請重新開啟此頁面後再試。"
+  },
+  "vocabLoadFailed": {
+    "message": "無法載入個人資料庫的生詞。請重新開啟「生詞」後再試。"
+  },
+  "vocabExportFailed": {
+    "message": "無法匯出生詞，請重試。"
+  },
+  "vocabAccountChanged": {
+    "message": "操作完成前個人資料庫已切換，請重試。"
+  },
+  "vocabSettingsSaveFailed": {
+    "message": "無法儲存剛才修改的整合設定。請檢查設定後再試。"
+  },
+  "vocabSelectHint": {
+    "message": "Ctrl+點擊條目即可選取，Shift+點擊可選取連續多筆"
+  },
+  "vocabSelectHintMac": {
+    "message": "Cmd+點擊條目即可選取，Shift+點擊可選取連續多筆"
+  },
+  "vocabResultCount": {
+    "message": "$OWNER$：找到 $RESULTS$ 筆，共儲存 $TOTAL$ 筆",
+    "placeholders": {
+      "results": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      },
+      "owner": {
+        "content": "$3"
       }
-    },
-    "notesResultShown": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-    "notesResultShownOne": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-    "vocabSelectedCount": {
-      "message": "已選取 $COUNT$ 筆",
-      "placeholders": {
-        "count": {
-          "content": "$1"
-        }
+    }
+  },
+  "vocabResultFound": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
       }
-    },
-    "vocabBatchDeleteConfirm": {
-      "message": "要刪除所選的 $COUNT$ 筆生詞嗎？",
-      "placeholders": {
-        "count": {
-          "content": "$1"
-        }
+    }
+  },
+  "vocabResultFoundOne": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
       }
-    },
-    "vocabBatchFailed": {
-      "message": "操作失敗，未變更任何生詞。"
-    },
-    "vocabSelectionChanged": {
-      "message": "清單已變更，請檢查目前結果後再試一次。"
-    },
-    "vocabRefreshFailed": {
-      "message": "變更已儲存，但清單無法重新整理。請重新開啟「生詞」。"
-    },
-    "vocabBatchDeleted": {
-      "message": "已刪除 $COUNT$ 筆生詞。",
-      "placeholders": {
-        "count": {
-          "content": "$1"
-        }
+    }
+  },
+  "vocabResultSaved": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
       }
-    },
-    "vocabBatchGrouped": {
-      "message": "已加入群組「$GROUP$」，共 $COUNT$ 筆。",
-      "placeholders": {
-        "count": {
-          "content": "$1"
-        },
-        "group": {
-          "content": "$2"
-        }
+    }
+  },
+  "vocabResultSavedOne": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
       }
-    },
-    "vocabBatchUngrouped": {
-      "message": "已從群組「$GROUP$」移除，共 $COUNT$ 筆。",
-      "placeholders": {
-        "count": {
-          "content": "$1"
-        },
-        "group": {
-          "content": "$2"
-        }
+    }
+  },
+  "notesResultCount": {
+    "message": "顯示 $RESULTS$ 筆，共 $TOTAL$ 筆標記",
+    "placeholders": {
+      "results": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
       }
-    },
-    "vocabGroupRequired": {
-      "message": "請輸入群組名稱。"
-    },
-    "dictPackHint": {
-      "message": "CC-CEDICT 查簡體或繁體中文詞，返回英文釋義。"
-    },
+    }
+  },
+  "notesResultShown": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "notesResultShownOne": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "vocabSelectedCount": {
+    "message": "已選取 $COUNT$ 筆",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "vocabBatchDeleteConfirm": {
+    "message": "要刪除所選的 $COUNT$ 筆生詞嗎？",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "vocabBatchFailed": {
+    "message": "操作失敗，未變更任何生詞。"
+  },
+  "vocabSelectionChanged": {
+    "message": "清單已變更，請檢查目前結果後再試一次。"
+  },
+  "vocabRefreshFailed": {
+    "message": "變更已儲存，但清單無法重新整理。請重新開啟「生詞」。"
+  },
+  "vocabBatchDeleted": {
+    "message": "已刪除 $COUNT$ 筆生詞。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "vocabBatchGrouped": {
+    "message": "已加入群組「$GROUP$」，共 $COUNT$ 筆。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "group": {
+        "content": "$2"
+      }
+    }
+  },
+  "vocabBatchUngrouped": {
+    "message": "已從群組「$GROUP$」移除，共 $COUNT$ 筆。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "group": {
+        "content": "$2"
+      }
+    }
+  },
+  "vocabGroupRequired": {
+    "message": "請輸入群組名稱。"
+  },
+  "dictPackHint": {
+    "message": "CC-CEDICT 查簡體或繁體中文詞，返回英文釋義。"
+  },
   "dictExportTsv": {
     "message": "全部匯出（.tsv）"
   },
@@ -4305,8 +4618,12 @@
       }
     }
   },
-  "packSummaryDisabled": {"message": "已停用"},
-  "dictPackDisabled": {"message": "已停用，詞典仍保留在此裝置，啟用後即可繼續使用。"},
+  "packSummaryDisabled": {
+    "message": "已停用"
+  },
+  "dictPackDisabled": {
+    "message": "已停用，詞典仍保留在此裝置，啟用後即可繼續使用。"
+  },
   "packSummaryEmpty": {
     "message": "尚未匯入"
   },
@@ -4321,7 +4638,9 @@
   "dictPackDeleteConfirm": {
     "message": "刪除已匯入的詞典包？"
   },
-  "dictPackDeleteDetail": {"message": "移除此裝置中已匯入的詞典資料。已儲存的生詞會保留，詞典可重新匯入。"},
+  "dictPackDeleteDetail": {
+    "message": "移除此裝置中已匯入的詞典資料。已儲存的生詞會保留，詞典可重新匯入。"
+  },
   "dictEudicSend": {
     "message": "將所有支援的生詞傳送到歐路詞典"
   },
@@ -4460,16 +4779,30 @@
   "mdManageDestinations": {
     "message": "管理目標 →"
   },
-  "mdSendApiDown": { "message": "無法連接到匯出伺服器。全文已複製到剪貼簿，貼上即可完成。" },
-  "mdSendApiBadToken": { "message": "Token 遭拒絕，請在設定中檢查。全文已複製到剪貼簿。" },
-  "mdSendNotionNotShared": { "message": "Notion 拒絕了父頁面。請在該頁面的 ··· 選單「新增連接」中加入你的連接後重試。全文已複製到剪貼簿。" },
-  "mdSendApiFailed": { "message": "匯出請求失敗。全文已複製到剪貼簿，貼上即可完成。" },
+  "mdSendApiDown": {
+    "message": "無法連接到匯出伺服器。全文已複製到剪貼簿，貼上即可完成。"
+  },
+  "mdSendApiBadToken": {
+    "message": "Token 遭拒絕，請在設定中檢查。全文已複製到剪貼簿。"
+  },
+  "mdSendNotionNotShared": {
+    "message": "Notion 拒絕了父頁面。請在該頁面的 ··· 選單「新增連接」中加入你的連接後重試。全文已複製到剪貼簿。"
+  },
+  "mdSendApiFailed": {
+    "message": "匯出請求失敗。全文已複製到剪貼簿，貼上即可完成。"
+  },
   "mdSendTest": {
     "message": "測試連接"
   },
-  "mdSendTestOk": { "message": "已連接" },
-  "mdSendTestDown": { "message": "無法連接到該服務，或服務傳回了錯誤。" },
-  "mdSendTestBadToken": { "message": "Token 遭拒絕。請重新複製完整的 Token 後貼上。" },
+  "mdSendTestOk": {
+    "message": "已連接"
+  },
+  "mdSendTestDown": {
+    "message": "無法連接到該服務，或服務傳回了錯誤。"
+  },
+  "mdSendTestBadToken": {
+    "message": "Token 遭拒絕。請重新複製完整的 Token 後貼上。"
+  },
   "mdSendTestNoToken": {
     "message": "請先輸入 Token。"
   },
@@ -4518,267 +4851,1071 @@
   "mdTargetNotionParentWarn": {
     "message": "無法從這個欄位解析出頁面 ID。請從瀏覽器網址列複製頁面完整連結後貼上。"
   },
-  "hlColorYellow": { "message": "黃色" },
-  "hlColorGreen": { "message": "綠色" },
-  "hlColorBlue": { "message": "藍色" },
-  "hlColorRed": { "message": "紅色" },
-  "hlColorPurple": { "message": "紫色" },
-  "hlTrBadgeAria": { "message": "譯文標示（$LANG$）", "placeholders": { "lang": { "content": "$1" } } },
-  "hlInOriginal": { "message": "原文" },
-  "hlNoteBtn": { "message": "標記並新增筆記" },
-  "hlSaveFailed": { "message": "標記未能儲存" },
-  "hlNotePlaceholder": { "message": "新增筆記…" },
-  "hlSave": { "message": "儲存" },
-  "hlDelete": { "message": "刪除標記" },
+  "hlColorYellow": {
+    "message": "黃色"
+  },
+  "hlColorGreen": {
+    "message": "綠色"
+  },
+  "hlColorBlue": {
+    "message": "藍色"
+  },
+  "hlColorRed": {
+    "message": "紅色"
+  },
+  "hlColorPurple": {
+    "message": "紫色"
+  },
+  "hlTrBadgeAria": {
+    "message": "譯文標示（$LANG$）",
+    "placeholders": {
+      "lang": {
+        "content": "$1"
+      }
+    }
+  },
+  "hlInOriginal": {
+    "message": "原文"
+  },
+  "hlNoteBtn": {
+    "message": "標記並新增筆記"
+  },
+  "hlSaveFailed": {
+    "message": "標記未能儲存"
+  },
+  "hlNotePlaceholder": {
+    "message": "新增筆記…"
+  },
+  "hlSave": {
+    "message": "儲存"
+  },
+  "hlDelete": {
+    "message": "刪除標記"
+  },
   "hlDeleteConfirm": {
     "message": "刪除此標記及其筆記？"
   },
   "hlGoneElsewhere": {
     "message": "這則標記已在別處刪除，變更未儲存。"
   },
-  "hlDegraded": { "message": "位置已失準：周圍文字有變動，此標記現已標示整段。" },
-  "hlOrphanNote": { "message": "$COUNT$ 條標記未能在目前頁面內容中定位（筆記仍保留）", "placeholders": { "count": { "content": "$1" } } },
-  "hlOrphanUnlocatable": { "message": "此標記已無法在目前頁面內容中定位。" },
-  "mdImgFixNote": {"message": "$COUNT$ 張圖片載入失敗", "placeholders": {"count": {"content": "$1"}}},
-  "mdImgFixBtn": {"message": "嘗試修復本頁圖片"},
-  "mdImgFixFailed": {"message": "圖片載入失敗"},
-  "mdImgFixUnfixable": {"message": "圖片仍無法載入"},
-  "mdImgFixExpired": {"message": "圖片連結已過期"},
-  "mdImgRefreshSource": {"message": "重新整理原網頁並重新載入"},
-  "mdImgRefreshing": {"message": "正在重新整理原網頁…"},
-  "mdImgFixPartial": {"message": "已修復 $OK$/$TOTAL$ 張圖片", "placeholders": {"ok": {"content": "$1"}, "total": {"content": "$2"}}},
-  "hlSectionTitle": { "message": "標記" },
-  "kbdHelpTitle": { "message": "鍵盤快捷鍵" },
-  "kbdHelpRailBtn": { "message": "鍵盤快捷鍵" },
-  "kbdHelpTranslate": { "message": "開始或繼續翻譯全文" },
-  "kbdHelpDictionary": { "message": "在詞典中查詢目前選取的內容" },
-  "kbdHelpExplain": { "message": "解釋目前選取的內容" },
-  "kbdHelpToggleView": { "message": "依序切換原文、雙語及僅顯示譯文" },
-  "kbdHelpHighlight": { "message": "標記目前選取的內容（h 沿用上次顏色，1-5 指定顏色）" },
-  "kbdHelpHighlightNote": { "message": "標記目前選取的內容並開啟筆記卡片" },
-  "kbdHelpAsk": { "message": "開啟問答面板" },
-  "kbdHelpSearch": { "message": "在正文中搜尋" },
-  "kbdHelpShowHelp": { "message": "顯示此快捷鍵說明" },
-  "kbdHelpClose": { "message": "關閉目前的浮層" },
-  "hlFilterGroupAria": { "message": "按標記顏色篩選" },
-  "hlCopyMd": { "message": "複製為 Markdown" },
-  "hlCopied": { "message": "標記已複製" },
-  "hlFilterEmpty": { "message": "所選顏色下沒有標記" },
-  "hlStartHint": { "message": "選取文字即可標記" },
-  "explainSaveNote": { "message": "存為筆記" },
-  "explainSavedNote": { "message": "已存為筆記" },
-  "hlCardExplain": { "message": "解釋" },
-  "hlCardTranslate": { "message": "翻譯" },
-  "hlCardAsk": { "message": "提問" },
-  "fnPopLabel": { "message": "腳註" },
-  "fnPopJump": { "message": "跳到腳註" },
-  "srchPlaceholder": { "message": "頁面搜尋…" },
-  "srchInputAria": { "message": "在文件中搜尋" },
-  "srchPrevAria": { "message": "上一個相符項目" },
-  "srchNextAria": { "message": "下一個相符項目" },
-  "srchCloseAria": { "message": "關閉搜尋" },
-  "srchRegexAria": { "message": "正規表示式搜尋" },
-  "kbdHelpZen": { "message": "切換專注模式" },
-  "zenEnterBtn": { "message": "進入專注模式" },
-  "zenExitAria": { "message": "退出專注模式" },
-  "typoPanelAria": { "message": "排版設定" },
-  "typoFontLabel": { "message": "字級" },
-  "typoFontSmaller": { "message": "調小" },
-  "typoFontLarger": { "message": "調大" },
-  "typoLeadingLabel": { "message": "行距" },
-  "typoLeadingCompact": { "message": "緊湊" },
-  "typoLeadingNormal": { "message": "標準" },
-  "typoLeadingRelaxed": { "message": "寬鬆" },
-  "typoWidthLabel": { "message": "行寬" },
-  "typoWidthNarrow": { "message": "窄" },
-  "typoWidthMedium": { "message": "中" },
-  "typoWidthWide": { "message": "寬" },
-  "typoSchemeLabel": { "message": "外觀" },
-  "typoSchemeAuto": { "message": "自動" },
-  "typoSchemeLight": { "message": "淺色" },
-  "typoSchemeDark": { "message": "深色" },
-  "skimEnable": { "message": "在閱讀器生成 AI 要點摘要" },
-  "skimEnableHint": { "message": "在閱讀器頂部自動生成 3-5 條要點。每次生成都會消耗 AI token，結果按文章快取。" },
-  "skimTitle": { "message": "要點" },
-  "skimRegen": { "message": "重新生成" },
-  "skimCollapseAria": { "message": "摺疊或展開要點區塊" },
-  "skimStaleNote": { "message": "內容已變化，這些要點可能已過時" },
-  "skimStop": { "message": "停止" },
-  "skimGenerating": { "message": "正在生成要點…" },
-  "skimFailed": { "message": "要點生成失敗" },
-  "libraryTitle": { "message": "資料庫" },
-  "libraryOpen": { "message": "開啟資料庫" },
-  "libraryDetailTitle": { "message": "詞條詳情" },
-  "libraryNotesDetailEmpty": { "message": "從清單中選一則標記，查看完整內容。" },
-  "libraryPageCount": { "message": "此網頁共 $COUNT$ 筆", "placeholders": { "count": { "content": "$1" } } },
-  "libraryNotesCoverLead": { "message": "$TOTAL$ 筆標記，來自 $PAGES$ 個網頁；最近一次儲存在 $DATE$。", "placeholders": { "total": { "content": "$1" }, "pages": { "content": "$2" }, "date": { "content": "$3" } } },
-  "libraryNotesCoverLeadNoDate": { "message": "$TOTAL$ 筆標記，來自 $PAGES$ 個網頁。", "placeholders": { "total": { "content": "$1" }, "pages": { "content": "$2" } } },
-  "libraryCountHighlights": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryCountHighlightsOne": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryCountPages": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryCountPagesOne": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryThisPage": { "message": "此網頁" },
-  "libraryOpenOriginal": { "message": "開啟原文" },
-  "libraryPageFacts": { "message": "$COUNT$ 筆標記，其中 $NOTED$ 筆有筆記", "placeholders": { "count": { "content": "$1" }, "noted": { "content": "$2" } } },
-  "libraryCountNoted": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryCountNotedOne": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryPageSpan": { "message": "最早 $FIRST$ · 最近 $LAST$", "placeholders": { "first": { "content": "$1" }, "last": { "content": "$2" } } },
-  "libraryPageSavedAt": { "message": "儲存於 $TIME$", "placeholders": { "time": { "content": "$1" } } },
-  "libraryNotesScopeHint": { "message": "標記與筆記儲存在此裝置上。要在其他裝置上使用，可在兩台裝置的「資料」設定中都連接 Google Drive，之後會自動同步；也可以匯出備份，再到那台裝置匯入。" },
-  "libraryNotesScopeOpenBackup": { "message": "開啟資料設定" },
-  "libraryExportMenu": { "message": "匯出" },
-  "libraryExportSettings": { "message": "Anki 與歐路詞典設定" },
-  "libraryDriveSynced": { "message": "已與 Google Drive 同步：$TIME$", "placeholders": {"time": {"content": "$1"}} },
-  "libraryDriveConnected": { "message": "已連接 Google Drive，尚未同步" },
-  "libraryDriveProblem": { "message": "Google Drive 同步發生問題，請開啟資料設定查看" },
-  "libraryRelookup": { "message": "重新查詞典" },
-  "libraryVocabEmptyShort": { "message": "還沒有生詞" },
-  "libraryKeysTitle": { "message": "鍵盤快速鍵" },
-  "libraryKeysMoveWord": { "message": "上一個或下一個詞" },
-  "libraryKeysMoveHighlight": { "message": "上一則或下一則螢光標記" },
-  "libraryKeysEnds": { "message": "跳到清單開頭或結尾" },
-  "libraryKeysAdd": { "message": "加入或移出選取" },
-  "libraryKeysRange": { "message": "選取連續範圍" },
-  "libraryKeysKnown": { "message": "在已掌握和學習中之間切換" },
-  "libraryKeysDelete": { "message": "刪除（會先確認）" },
-  "libraryKeysClear": { "message": "清除選取" },
-  "libraryKeysSearch": { "message": "跳到搜尋框" },
-  "libraryKeyHome": { "message": "Home" },
-  "libraryKeyEnd": { "message": "End" },
-  "libraryKeyCtrl": { "message": "Ctrl" },
-  "libraryKeyCmd": { "message": "Cmd" },
-  "libraryKeyShift": { "message": "Shift" },
-  "libraryKeyClick": { "message": "點擊" },
-  "libraryKeyDelete": { "message": "Delete" },
-  "libraryKeyEsc": { "message": "Esc" },
-  "libraryBack": { "message": "返回列表" },
-  "libraryStatsWords": { "message": "$COUNT$ 個詞", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsWordsOne": { "message": "$COUNT$ 個詞", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsLearning": { "message": "學習中 $COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsKnown": { "message": "已掌握 $COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsGroups": { "message": "$COUNT$ 個群組", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsGroupsOne": { "message": "$COUNT$ 個群組", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsRecent": { "message": "近 7 天新增 $D7$ · 近 30 天新增 $D30$", "placeholders": { "d7": { "content": "$1" }, "d30": { "content": "$2" } } },
-  "libraryStatsHighlights": { "message": "$COUNT$ 筆標記", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsHighlightsOne": { "message": "$COUNT$ 筆標記", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsPages": { "message": "$COUNT$ 個網頁", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsPagesOne": { "message": "$COUNT$ 個網頁", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsHighlightsFiltered": { "message": "$SHOWN$ / $TOTAL$ 筆標記", "placeholders": { "shown": { "content": "$1" }, "total": { "content": "$2" } } },
-  "libraryStatsHighlightsFilteredOne": { "message": "$SHOWN$ / $TOTAL$ 筆標記", "placeholders": { "shown": { "content": "$1" }, "total": { "content": "$2" } } },
-  "libraryColorFilterAria": { "message": "$COLOR$，$COUNT$ 筆", "placeholders": { "color": { "content": "$1" }, "count": { "content": "$2" } } },
-  "libraryColorFilterAriaOne": { "message": "$COLOR$，$COUNT$ 筆", "placeholders": { "color": { "content": "$1" }, "count": { "content": "$2" } } },
-  "libraryFilterAll": { "message": "全部" },
-  "libraryStatsRecent7": { "message": "近 7 天新增 $D7$", "placeholders": { "d7": { "content": "$1" } } },
-  "libraryStatsWordsFiltered": { "message": "$SHOWN$ / $TOTAL$ 個詞", "placeholders": { "shown": { "content": "$1" }, "total": { "content": "$2" } } },
-  "libraryStatsWordsFilteredOne": { "message": "$SHOWN$ / $TOTAL$ 個詞", "placeholders": { "shown": { "content": "$1" }, "total": { "content": "$2" } } },
-  "libraryLookupAria": { "message": "詞典查詢" },
-  "libraryLookupPlaceholder": { "message": "查詢任何詞語" },
-  "libraryLookupGo": { "message": "查詞" },
-  "libraryLookupOpen": { "message": "查詢單字" },
-  "libraryLookupSaved": { "message": "已在生詞本 · 查看" },
-  "mdVideoTitle": { "message": "影片與字幕" },
-  "mdVideoLoad": { "message": "載入影片與字幕" },
-  "mdVideoEnable": { "message": "啟用字幕並載入影片" },
-  "mdVideoDescription": { "message": "影片簡介" },
-  "mdVideoLoading": { "message": "正在載入字幕…" },
-  "mdVideoTrackAria": { "message": "字幕語言" },
-  "mdVideoNoTracks": { "message": "此影片沒有可用字幕" },
-  "mdVideoBiliLogin": { "message": "找不到字幕。B 站僅在登入後回傳字幕，請先登入 bilibili.com 再重試。" },
-  "mdVideoFailed": { "message": "無法透過擴充功能取得此影片的字幕。YouTube 對部分影片限制了字幕存取。" },
-  "mdVideoBlocked": { "message": "YouTube 攔截了這次請求（它要求確認你不是機器人），與該影片有沒有字幕無關。可以點選「在 YouTube 開啟」。" },
-  "mdVideoOpenTabHint": { "message": "提示：在 YouTube 分頁中開啟該影片並保持開啟，然後回來重試，字幕會經由該分頁讀取。" },
-  "mdVideoBodyBlocked": { "message": "已找到字幕軌，但 YouTube 未回傳字幕內容。保持該影片的 YouTube 分頁開啟後重試，或切換另一條字幕軌。" },
-  "mdVideoPermMissing": { "message": "未授予字幕存取權限，未載入字幕" },
-  "mdVideoCopyMd": { "message": "複製字幕為 Markdown" },
-  "mdVideoAiPunct": { "message": "AI 標點" },
-  "mdVideoAiPunctDone": { "message": "已標點" },
-  "mdVideoAiPunctFail": { "message": "AI 標點失敗，已保留本地結果" },
-  "mdVideoCopied": { "message": "已複製字幕" },
-  "mdVideoAsr": { "message": "自動產生" },
-  "mdVideoViewReading": { "message": "閱讀稿" },
-  "mdVideoViewTimeline": { "message": "時間軸" },
-  "mdVideoFollow": { "message": "字幕跟隨播放進度" },
-  "mdVideoSeekTo": { "message": "跳至 $TIME$", "placeholders": { "time": { "content": "$1" } } },
-  "mdVideoCopyFailed": { "message": "複製失敗" },
-  "mdVideoOpenExternal": { "message": "在 YouTube 開啟" },
-  "mdVideoRetry": { "message": "重新偵測字幕" },
-  "mdVideoPermDeclined": { "message": "影片已載入，字幕未啟用" },
-  "mdVideoAiPunctPartial": { "message": "$FAIL$/$TOTAL$ 批未通過檢查，已保留原文；再點一次可只重試失敗的批次", "placeholders": { "fail": { "content": "$1" }, "total": { "content": "$2" } } },
-  "mdVideoAiPunctRateLimited": { "message": "$FAIL$/$TOTAL$ 批遇到流量限制或回應逾時，已保留原文；再點一次可只重試這些批次", "placeholders": { "fail": { "content": "$1" }, "total": { "content": "$2" } } },
-  "mdVideoAiCancelled": { "message": "已取消，完成 $DONE$/$TOTAL$ 批（進度已快取，再點一次可繼續）", "placeholders": { "done": { "content": "$1" }, "total": { "content": "$2" } } },
-  "mdVideoPunctSource": { "message": "原字幕已有標點" },
-  "mdVideoPunctHeuristic": { "message": "已自動加上基本標點" },
-  "mdVideoAiUnconfigured": { "message": "未設定 AI 服務商" },
-  "mdVideoGrantScope": { "message": "播放器無需此權限，授權僅用於讀取字幕" },
-  "mdVideoFollowReadingOff": { "message": "跟隨播放需要時間軸檢視" },
-  "mdVideoOpenExternalBili": { "message": "在 bilibili 開啟" },
-  "mdVideoAwaitingTranscript": { "message": "正在取得字幕，字幕稿稍後會顯示在這裡…" },
-  "mdVideoAiPunctProgress": { "message": "AI 標點 $CUR$/$TOTAL$…", "placeholders": { "cur": { "content": "$1" }, "total": { "content": "$2" } } },
-  "mdVideoSwitchingTo": { "message": "正在切換到 $TRACK$…", "placeholders": { "track": { "content": "$1" } } },
-  "mdVideoSeeking": { "message": "正在跳轉到 $TIME$，播放器將重新載入", "placeholders": { "time": { "content": "$1" } } },
-  "mdVideoViaPanel": { "message": "字幕來源：官方 API" },
-  "mdVideoViaCapture": { "message": "字幕來源：播放器擷取" },
-  "mdVideoViaDom": { "message": "字幕來源：頁面的字幕稿面板（品質較低，請檢查是否有漏句）" },
-  "mdVideoTryPanel": { "message": "正在嘗試官方 API…" },
-  "mdVideoTryCapture": { "message": "正在嘗試播放器擷取…" },
-  "mdVideoTryDom": { "message": "正在讀取頁面的字幕稿面板…" },
-  "mdVideoTranscriptHeading": { "message": "字幕稿" },
-  "mdVideoPromoted": { "message": "字幕稿已就緒，已取代原本的正文" },
-  "mdVideoAiCancel": { "message": "取消 AI 標點" },
-  "mdVideoAiPunctEst": { "message": "約 $TOKENS$ tokens", "placeholders": { "tokens": { "content": "$1" } } },
-  "mdVideoAiPunctConfirm": { "message": "AI 標點會替換正文：已有翻譯將被清空，問答引用將失效。繼續？" },
-  "mdStatVideoLen": { "message": "片長 $TIME$", "placeholders": { "time": { "content": "$1" } } },
-  "mdVideoCopyMore": { "message": "更多複製格式" },
-  "mdVideoCopyTimed": { "message": "複製含時間戳記的 Markdown" },
-  "mdVideoDownloadSrt": { "message": "下載 SRT 字幕" },
-  "mdVideoSrtSaved": { "message": "已儲存 SRT 檔案" },
-  "askScopeNear": { "message": "目前位置附近" },
-  "askScopeNearHint": { "message": "只傳送目前字幕前後各兩段，更省 token" },
-  "hlTimelineHint": { "message": "要標記請切換到閱讀稿檢視" },
-  "hlSeekHere": { "message": "跳轉到此處播放" },
-  "mdVideoLoop": { "message": "循環目前句" },
-  "mdVideoAutoPause": { "message": "每句結束後自動暫停（方便跟讀）" },
-  "mdVideoRate": { "message": "播放速度" },
-  "mdVideoFollowPaused": { "message": "已暫停跟隨" },
-  "mdVideoBackToCurrent": { "message": "回到目前句 $TIME$", "placeholders": { "time": { "content": "$1" } } },
-  "mdVideoEstimate": { "message": "估計播放位置（B 站不回傳進度：點選任一行後依時間推算；一旦操作播放器即停止，再點一行重新對齊）" },
-  "mdVideoEstimateIdle": { "message": "推算已開啟：點選任一行後開始" },
-  "mdVideoEstimateStopped": { "message": "偵測到播放器操作，推算已停止；點選任一行重新對齊" },
-  "mdVideoBiliFailed": { "message": "無法取得此影片資訊：B 站的 API 未回應，或此影片無法使用。" },
-  "mdVideoBiliBodyFailed": { "message": "已找到字幕軌，但字幕內容下載失敗。請重試，或切換另一條字幕軌。" },
-  "mdVideoRelaySilent": { "message": "播放器未回傳進度（YouTube 播放器 API 未載入）：跟隨播放進度、鍵盤快捷鍵、循環目前句、每句結束後暫停與播放速度暫時無法使用" },
-  "mdVideoUnplayable": { "message": "YouTube 回報此影片目前無法播放（$STATUS$），與字幕無關。可點選「在 YouTube 開啟」查看原因。", "placeholders": { "status": { "content": "$1" } } },
-  "mdVideoBridgeEnable": { "message": "啟用播放跟隨" },
-  "mdVideoBridgeEnableHint": { "message": "授權擴充功能從 player.bilibili.com 讀取播放位置（僅在本閱讀器頁內，只讀取播放位置與播放狀態），字幕稿即可像在 YouTube 上一樣跟隨播放進度、循環目前句與每句結束後暫停。" },
-  "mdVideoGrantScopeBili": { "message": "授權範圍：B 站字幕 API 與播放器頁面（讀取字幕與播放進度）" },
-  "mdVideoBridgeSilent": { "message": "播放器未回傳進度：可改用「估計播放位置」，或重新開啟閱讀器再試" },
-  "mdVideoTimelineAria": { "message": "字幕時間軸" },
-  "kbdHelpVideoPlay": { "message": "播放 / 暫停" },
-  "kbdHelpVideoSeek": { "message": "後退 / 前進 3 秒" },
-  "kbdHelpVideoCue": { "message": "上一句 / 下一句" },
-  "kbdHelpVideoLoop": { "message": "循環目前句" },
-  "kbdHelpVideoAutoPause": { "message": "每句結束後自動暫停" },
-  "kbdHelpVideoFollow": { "message": "跟隨播放進度" },
-  "kbdHelpVideoCurrent": { "message": "回到目前句" },
-  "kbdHelpVideoView": { "message": "閱讀稿 / 時間軸" },
-  "secVideoPreview": { "message": "影片頁" },
-  "optVideoLangPref": { "message": "偏好字幕語言" },
-  "optVideoLangPrefHint": { "message": "依優先順序填寫語言代碼，以逗號分隔，例如 en, zh 表示英文優先、其次中文；也可以填 zh-Hant 這類完整標籤。順序絕對優先；同一語言內先精確比對完整標籤，再退回主語言代碼。留空則跟隨介面語言。" },
-  "optVideoLangCodesLink": { "message": "語言代碼列表" },
-  "optVideoPauseOnLookup": { "message": "查詞時暫停播放" },
-  "optVideoDarkScheme": { "message": "影片頁預設使用深色" },
-  "mdVideoResumePrompt": { "message": "上次看到 $TIME$", "placeholders": { "time": { "content": "$1" } } },
-  "mdVideoResumeGo": { "message": "繼續" },
-  "mdVideoResumeRestart": { "message": "從頭開始" },
-  "mdVideoDensityPara": { "message": "依段落顯示" },
-  "mdVideoAuxTrack": { "message": "對照字幕" },
-  "mdVideoAuxNone": { "message": "無對照字幕" },
-  "mdVideoStateOn": { "message": "已開啟" },
-  "mdVideoStateOff": { "message": "已關閉" },
-  "skimWaitingCaptions": { "message": "字幕載入完成後就會生成要點；也可按「重新生成」立即生成" },
-  "batchResumed": { "message": "中斷後已恢復（第 $ATTEMPT$ 次，最多 $MAX$ 次）", "placeholders": { "attempt": { "content": "$1" }, "max": { "content": "$2" } } },
-  "batchCancelFailed": { "message": "無法送出取消要求，請再試一次。" },
-  "connectionOverviewTitle": { "message": "連線狀態" },
+  "hlDegraded": {
+    "message": "位置已失準：周圍文字有變動，此標記現已標示整段。"
+  },
+  "hlOrphanNote": {
+    "message": "$COUNT$ 條標記未能在目前頁面內容中定位（筆記仍保留）",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "hlOrphanUnlocatable": {
+    "message": "此標記已無法在目前頁面內容中定位。"
+  },
+  "mdImgFixNote": {
+    "message": "$COUNT$ 張圖片載入失敗",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdImgFixBtn": {
+    "message": "嘗試修復本頁圖片"
+  },
+  "mdImgFixFailed": {
+    "message": "圖片載入失敗"
+  },
+  "mdImgFixUnfixable": {
+    "message": "圖片仍無法載入"
+  },
+  "mdImgFixExpired": {
+    "message": "圖片連結已過期"
+  },
+  "mdImgRefreshSource": {
+    "message": "重新整理原網頁並重新載入"
+  },
+  "mdImgRefreshing": {
+    "message": "正在重新整理原網頁…"
+  },
+  "mdImgFixPartial": {
+    "message": "已修復 $OK$/$TOTAL$ 張圖片",
+    "placeholders": {
+      "ok": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "hlSectionTitle": {
+    "message": "標記"
+  },
+  "kbdHelpTitle": {
+    "message": "鍵盤快捷鍵"
+  },
+  "kbdHelpRailBtn": {
+    "message": "鍵盤快捷鍵"
+  },
+  "kbdHelpTranslate": {
+    "message": "開始或繼續翻譯全文"
+  },
+  "kbdHelpDictionary": {
+    "message": "在詞典中查詢目前選取的內容"
+  },
+  "kbdHelpExplain": {
+    "message": "解釋目前選取的內容"
+  },
+  "kbdHelpToggleView": {
+    "message": "依序切換原文、雙語及僅顯示譯文"
+  },
+  "kbdHelpHighlight": {
+    "message": "標記目前選取的內容（h 沿用上次顏色，1-5 指定顏色）"
+  },
+  "kbdHelpHighlightNote": {
+    "message": "標記目前選取的內容並開啟筆記卡片"
+  },
+  "kbdHelpAsk": {
+    "message": "開啟問答面板"
+  },
+  "kbdHelpSearch": {
+    "message": "在正文中搜尋"
+  },
+  "kbdHelpShowHelp": {
+    "message": "顯示此快捷鍵說明"
+  },
+  "kbdHelpClose": {
+    "message": "關閉目前的浮層"
+  },
+  "hlFilterGroupAria": {
+    "message": "按標記顏色篩選"
+  },
+  "hlCopyMd": {
+    "message": "複製為 Markdown"
+  },
+  "hlCopied": {
+    "message": "標記已複製"
+  },
+  "hlFilterEmpty": {
+    "message": "所選顏色下沒有標記"
+  },
+  "hlStartHint": {
+    "message": "選取文字即可標記"
+  },
+  "explainSaveNote": {
+    "message": "存為筆記"
+  },
+  "explainSavedNote": {
+    "message": "已存為筆記"
+  },
+  "hlCardExplain": {
+    "message": "解釋"
+  },
+  "hlCardTranslate": {
+    "message": "翻譯"
+  },
+  "hlCardAsk": {
+    "message": "提問"
+  },
+  "fnPopLabel": {
+    "message": "腳註"
+  },
+  "fnPopJump": {
+    "message": "跳到腳註"
+  },
+  "srchPlaceholder": {
+    "message": "頁面搜尋…"
+  },
+  "srchInputAria": {
+    "message": "在文件中搜尋"
+  },
+  "srchPrevAria": {
+    "message": "上一個相符項目"
+  },
+  "srchNextAria": {
+    "message": "下一個相符項目"
+  },
+  "srchCloseAria": {
+    "message": "關閉搜尋"
+  },
+  "srchRegexAria": {
+    "message": "正規表示式搜尋"
+  },
+  "kbdHelpZen": {
+    "message": "切換專注模式"
+  },
+  "zenEnterBtn": {
+    "message": "進入專注模式"
+  },
+  "zenExitAria": {
+    "message": "退出專注模式"
+  },
+  "typoPanelAria": {
+    "message": "排版設定"
+  },
+  "typoFontLabel": {
+    "message": "字級"
+  },
+  "typoFontSmaller": {
+    "message": "調小"
+  },
+  "typoFontLarger": {
+    "message": "調大"
+  },
+  "typoLeadingLabel": {
+    "message": "行距"
+  },
+  "typoLeadingCompact": {
+    "message": "緊湊"
+  },
+  "typoLeadingNormal": {
+    "message": "標準"
+  },
+  "typoLeadingRelaxed": {
+    "message": "寬鬆"
+  },
+  "typoWidthLabel": {
+    "message": "行寬"
+  },
+  "typoWidthNarrow": {
+    "message": "窄"
+  },
+  "typoWidthMedium": {
+    "message": "中"
+  },
+  "typoWidthWide": {
+    "message": "寬"
+  },
+  "typoSchemeLabel": {
+    "message": "外觀"
+  },
+  "typoSchemeAuto": {
+    "message": "自動"
+  },
+  "typoSchemeLight": {
+    "message": "淺色"
+  },
+  "typoSchemeDark": {
+    "message": "深色"
+  },
+  "skimEnable": {
+    "message": "在閱讀器生成 AI 要點摘要"
+  },
+  "skimEnableHint": {
+    "message": "在閱讀器頂部自動生成 3-5 條要點。每次生成都會消耗 AI token，結果按文章快取。"
+  },
+  "skimTitle": {
+    "message": "要點"
+  },
+  "skimRegen": {
+    "message": "重新生成"
+  },
+  "skimCollapseAria": {
+    "message": "摺疊或展開要點區塊"
+  },
+  "skimStaleNote": {
+    "message": "內容已變化，這些要點可能已過時"
+  },
+  "skimStop": {
+    "message": "停止"
+  },
+  "skimGenerating": {
+    "message": "正在生成要點…"
+  },
+  "skimFailed": {
+    "message": "要點生成失敗"
+  },
+  "libraryTitle": {
+    "message": "資料庫"
+  },
+  "libraryOpen": {
+    "message": "開啟資料庫"
+  },
+  "libraryDetailTitle": {
+    "message": "詞條詳情"
+  },
+  "libraryNotesDetailEmpty": {
+    "message": "從清單中選一則標記，查看完整內容。"
+  },
+  "libraryPageCount": {
+    "message": "此網頁共 $COUNT$ 筆",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryNotesCoverLead": {
+    "message": "$TOTAL$ 筆標記，來自 $PAGES$ 個網頁；最近一次儲存在 $DATE$。",
+    "placeholders": {
+      "total": {
+        "content": "$1"
+      },
+      "pages": {
+        "content": "$2"
+      },
+      "date": {
+        "content": "$3"
+      }
+    }
+  },
+  "libraryNotesCoverLeadNoDate": {
+    "message": "$TOTAL$ 筆標記，來自 $PAGES$ 個網頁。",
+    "placeholders": {
+      "total": {
+        "content": "$1"
+      },
+      "pages": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryCountHighlights": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryCountHighlightsOne": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryCountPages": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryCountPagesOne": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryThisPage": {
+    "message": "此網頁"
+  },
+  "libraryOpenOriginal": {
+    "message": "開啟原文"
+  },
+  "libraryPageFacts": {
+    "message": "$COUNT$ 筆標記，其中 $NOTED$ 筆有筆記",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "noted": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryCountNoted": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryCountNotedOne": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryPageSpan": {
+    "message": "最早 $FIRST$ · 最近 $LAST$",
+    "placeholders": {
+      "first": {
+        "content": "$1"
+      },
+      "last": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryPageSavedAt": {
+    "message": "儲存於 $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryNotesScopeHint": {
+    "message": "標記與筆記儲存在此裝置上。要在其他裝置上使用，可在兩台裝置的「資料」設定中都連接 Google Drive，之後會自動同步；也可以匯出備份，再到那台裝置匯入。"
+  },
+  "libraryNotesScopeOpenBackup": {
+    "message": "開啟資料設定"
+  },
+  "libraryExportMenu": {
+    "message": "匯出"
+  },
+  "libraryExportSettings": {
+    "message": "Anki 與歐路詞典設定"
+  },
+  "libraryDriveSynced": {
+    "message": "已與 Google Drive 同步：$TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryDriveConnected": {
+    "message": "已連接 Google Drive，尚未同步"
+  },
+  "libraryDriveProblem": {
+    "message": "Google Drive 同步發生問題，請開啟資料設定查看"
+  },
+  "libraryRelookup": {
+    "message": "重新查詞典"
+  },
+  "libraryVocabEmptyShort": {
+    "message": "還沒有生詞"
+  },
+  "libraryKeysTitle": {
+    "message": "鍵盤快速鍵"
+  },
+  "libraryKeysMoveWord": {
+    "message": "上一個或下一個詞"
+  },
+  "libraryKeysMoveHighlight": {
+    "message": "上一則或下一則螢光標記"
+  },
+  "libraryKeysEnds": {
+    "message": "跳到清單開頭或結尾"
+  },
+  "libraryKeysAdd": {
+    "message": "加入或移出選取"
+  },
+  "libraryKeysRange": {
+    "message": "選取連續範圍"
+  },
+  "libraryKeysKnown": {
+    "message": "在已掌握和學習中之間切換"
+  },
+  "libraryKeysDelete": {
+    "message": "刪除（會先確認）"
+  },
+  "libraryKeysClear": {
+    "message": "清除選取"
+  },
+  "libraryKeysSearch": {
+    "message": "跳到搜尋框"
+  },
+  "libraryKeyHome": {
+    "message": "Home"
+  },
+  "libraryKeyEnd": {
+    "message": "End"
+  },
+  "libraryKeyCtrl": {
+    "message": "Ctrl"
+  },
+  "libraryKeyCmd": {
+    "message": "Cmd"
+  },
+  "libraryKeyShift": {
+    "message": "Shift"
+  },
+  "libraryKeyClick": {
+    "message": "點擊"
+  },
+  "libraryKeyDelete": {
+    "message": "Delete"
+  },
+  "libraryKeyEsc": {
+    "message": "Esc"
+  },
+  "libraryBack": {
+    "message": "返回列表"
+  },
+  "libraryStatsWords": {
+    "message": "$COUNT$ 個詞",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsWordsOne": {
+    "message": "$COUNT$ 個詞",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsLearning": {
+    "message": "學習中 $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsKnown": {
+    "message": "已掌握 $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsGroups": {
+    "message": "$COUNT$ 個群組",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsGroupsOne": {
+    "message": "$COUNT$ 個群組",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsRecent": {
+    "message": "近 7 天新增 $D7$ · 近 30 天新增 $D30$",
+    "placeholders": {
+      "d7": {
+        "content": "$1"
+      },
+      "d30": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryStatsHighlights": {
+    "message": "$COUNT$ 筆標記",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsHighlightsOne": {
+    "message": "$COUNT$ 筆標記",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsPages": {
+    "message": "$COUNT$ 個網頁",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsPagesOne": {
+    "message": "$COUNT$ 個網頁",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsHighlightsFiltered": {
+    "message": "$SHOWN$ / $TOTAL$ 筆標記",
+    "placeholders": {
+      "shown": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryStatsHighlightsFilteredOne": {
+    "message": "$SHOWN$ / $TOTAL$ 筆標記",
+    "placeholders": {
+      "shown": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryColorFilterAria": {
+    "message": "$COLOR$，$COUNT$ 筆",
+    "placeholders": {
+      "color": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryColorFilterAriaOne": {
+    "message": "$COLOR$，$COUNT$ 筆",
+    "placeholders": {
+      "color": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryFilterAll": {
+    "message": "全部"
+  },
+  "libraryStatsRecent7": {
+    "message": "近 7 天新增 $D7$",
+    "placeholders": {
+      "d7": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsWordsFiltered": {
+    "message": "$SHOWN$ / $TOTAL$ 個詞",
+    "placeholders": {
+      "shown": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryStatsWordsFilteredOne": {
+    "message": "$SHOWN$ / $TOTAL$ 個詞",
+    "placeholders": {
+      "shown": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryLookupAria": {
+    "message": "詞典查詢"
+  },
+  "libraryLookupPlaceholder": {
+    "message": "查詢任何詞語"
+  },
+  "libraryLookupGo": {
+    "message": "查詞"
+  },
+  "libraryLookupOpen": {
+    "message": "查詢單字"
+  },
+  "libraryLookupSaved": {
+    "message": "已在生詞本 · 查看"
+  },
+  "mdVideoTitle": {
+    "message": "影片與字幕"
+  },
+  "mdVideoLoad": {
+    "message": "載入影片與字幕"
+  },
+  "mdVideoEnable": {
+    "message": "啟用字幕並載入影片"
+  },
+  "mdVideoDescription": {
+    "message": "影片簡介"
+  },
+  "mdVideoLoading": {
+    "message": "正在載入字幕…"
+  },
+  "mdVideoTrackAria": {
+    "message": "字幕語言"
+  },
+  "mdVideoNoTracks": {
+    "message": "此影片沒有可用字幕"
+  },
+  "mdVideoBiliLogin": {
+    "message": "找不到字幕。B 站僅在登入後回傳字幕，請先登入 bilibili.com 再重試。"
+  },
+  "mdVideoFailed": {
+    "message": "無法透過擴充功能取得此影片的字幕。YouTube 對部分影片限制了字幕存取。"
+  },
+  "mdVideoBlocked": {
+    "message": "YouTube 攔截了這次請求（它要求確認你不是機器人），與該影片有沒有字幕無關。可以點選「在 YouTube 開啟」。"
+  },
+  "mdVideoOpenTabHint": {
+    "message": "提示：在 YouTube 分頁中開啟該影片並保持開啟，然後回來重試，字幕會經由該分頁讀取。"
+  },
+  "mdVideoBodyBlocked": {
+    "message": "已找到字幕軌，但 YouTube 未回傳字幕內容。保持該影片的 YouTube 分頁開啟後重試，或切換另一條字幕軌。"
+  },
+  "mdVideoPermMissing": {
+    "message": "未授予字幕存取權限，未載入字幕"
+  },
+  "mdVideoCopyMd": {
+    "message": "複製字幕為 Markdown"
+  },
+  "mdVideoAiPunct": {
+    "message": "AI 標點"
+  },
+  "mdVideoAiPunctDone": {
+    "message": "已標點"
+  },
+  "mdVideoAiPunctFail": {
+    "message": "AI 標點失敗，已保留本地結果"
+  },
+  "mdVideoCopied": {
+    "message": "已複製字幕"
+  },
+  "mdVideoAsr": {
+    "message": "自動產生"
+  },
+  "mdVideoViewReading": {
+    "message": "閱讀稿"
+  },
+  "mdVideoViewTimeline": {
+    "message": "時間軸"
+  },
+  "mdVideoFollow": {
+    "message": "字幕跟隨播放進度"
+  },
+  "mdVideoSeekTo": {
+    "message": "跳至 $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoCopyFailed": {
+    "message": "複製失敗"
+  },
+  "mdVideoOpenExternal": {
+    "message": "在 YouTube 開啟"
+  },
+  "mdVideoRetry": {
+    "message": "重新偵測字幕"
+  },
+  "mdVideoPermDeclined": {
+    "message": "影片已載入，字幕未啟用"
+  },
+  "mdVideoAiPunctPartial": {
+    "message": "$FAIL$/$TOTAL$ 批未通過檢查，已保留原文；再點一次可只重試失敗的批次",
+    "placeholders": {
+      "fail": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "mdVideoAiPunctRateLimited": {
+    "message": "$FAIL$/$TOTAL$ 批遇到流量限制或回應逾時，已保留原文；再點一次可只重試這些批次",
+    "placeholders": {
+      "fail": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "mdVideoAiCancelled": {
+    "message": "已取消，完成 $DONE$/$TOTAL$ 批（進度已快取，再點一次可繼續）",
+    "placeholders": {
+      "done": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "mdVideoPunctSource": {
+    "message": "原字幕已有標點"
+  },
+  "mdVideoPunctHeuristic": {
+    "message": "已自動加上基本標點"
+  },
+  "mdVideoAiUnconfigured": {
+    "message": "未設定 AI 服務商"
+  },
+  "mdVideoGrantScope": {
+    "message": "播放器無需此權限，授權僅用於讀取字幕"
+  },
+  "mdVideoFollowReadingOff": {
+    "message": "跟隨播放需要時間軸檢視"
+  },
+  "mdVideoOpenExternalBili": {
+    "message": "在 bilibili 開啟"
+  },
+  "mdVideoAwaitingTranscript": {
+    "message": "正在取得字幕，字幕稿稍後會顯示在這裡…"
+  },
+  "mdVideoAiPunctProgress": {
+    "message": "AI 標點 $CUR$/$TOTAL$…",
+    "placeholders": {
+      "cur": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "mdVideoSwitchingTo": {
+    "message": "正在切換到 $TRACK$…",
+    "placeholders": {
+      "track": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoSeeking": {
+    "message": "正在跳轉到 $TIME$，播放器將重新載入",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoViaPanel": {
+    "message": "字幕來源：官方 API"
+  },
+  "mdVideoViaCapture": {
+    "message": "字幕來源：播放器擷取"
+  },
+  "mdVideoViaDom": {
+    "message": "字幕來源：頁面的字幕稿面板（品質較低，請檢查是否有漏句）"
+  },
+  "mdVideoTryPanel": {
+    "message": "正在嘗試官方 API…"
+  },
+  "mdVideoTryCapture": {
+    "message": "正在嘗試播放器擷取…"
+  },
+  "mdVideoTryDom": {
+    "message": "正在讀取頁面的字幕稿面板…"
+  },
+  "mdVideoTranscriptHeading": {
+    "message": "字幕稿"
+  },
+  "mdVideoPromoted": {
+    "message": "字幕稿已就緒，已取代原本的正文"
+  },
+  "mdVideoAiCancel": {
+    "message": "取消 AI 標點"
+  },
+  "mdVideoAiPunctEst": {
+    "message": "約 $TOKENS$ tokens",
+    "placeholders": {
+      "tokens": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoAiPunctConfirm": {
+    "message": "AI 標點會替換正文：已有翻譯將被清空，問答引用將失效。繼續？"
+  },
+  "mdStatVideoLen": {
+    "message": "片長 $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoCopyMore": {
+    "message": "更多複製格式"
+  },
+  "mdVideoCopyTimed": {
+    "message": "複製含時間戳記的 Markdown"
+  },
+  "mdVideoDownloadSrt": {
+    "message": "下載 SRT 字幕"
+  },
+  "mdVideoSrtSaved": {
+    "message": "已儲存 SRT 檔案"
+  },
+  "askScopeNear": {
+    "message": "目前位置附近"
+  },
+  "askScopeNearHint": {
+    "message": "只傳送目前字幕前後各兩段，更省 token"
+  },
+  "hlTimelineHint": {
+    "message": "要標記請切換到閱讀稿檢視"
+  },
+  "hlSeekHere": {
+    "message": "跳轉到此處播放"
+  },
+  "mdVideoLoop": {
+    "message": "循環目前句"
+  },
+  "mdVideoAutoPause": {
+    "message": "每句結束後自動暫停（方便跟讀）"
+  },
+  "mdVideoRate": {
+    "message": "播放速度"
+  },
+  "mdVideoFollowPaused": {
+    "message": "已暫停跟隨"
+  },
+  "mdVideoBackToCurrent": {
+    "message": "回到目前句 $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoEstimate": {
+    "message": "估計播放位置（B 站不回傳進度：點選任一行後依時間推算；一旦操作播放器即停止，再點一行重新對齊）"
+  },
+  "mdVideoEstimateIdle": {
+    "message": "推算已開啟：點選任一行後開始"
+  },
+  "mdVideoEstimateStopped": {
+    "message": "偵測到播放器操作，推算已停止；點選任一行重新對齊"
+  },
+  "mdVideoBiliFailed": {
+    "message": "無法取得此影片資訊：B 站的 API 未回應，或此影片無法使用。"
+  },
+  "mdVideoBiliBodyFailed": {
+    "message": "已找到字幕軌，但字幕內容下載失敗。請重試，或切換另一條字幕軌。"
+  },
+  "mdVideoRelaySilent": {
+    "message": "播放器未回傳進度（YouTube 播放器 API 未載入）：跟隨播放進度、鍵盤快捷鍵、循環目前句、每句結束後暫停與播放速度暫時無法使用"
+  },
+  "mdVideoUnplayable": {
+    "message": "YouTube 回報此影片目前無法播放（$STATUS$），與字幕無關。可點選「在 YouTube 開啟」查看原因。",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoBridgeEnable": {
+    "message": "啟用播放跟隨"
+  },
+  "mdVideoBridgeEnableHint": {
+    "message": "授權擴充功能從 player.bilibili.com 讀取播放位置（僅在本閱讀器頁內，只讀取播放位置與播放狀態），字幕稿即可像在 YouTube 上一樣跟隨播放進度、循環目前句與每句結束後暫停。"
+  },
+  "mdVideoGrantScopeBili": {
+    "message": "授權範圍：B 站字幕 API 與播放器頁面（讀取字幕與播放進度）"
+  },
+  "mdVideoBridgeSilent": {
+    "message": "播放器未回傳進度：可改用「估計播放位置」，或重新開啟閱讀器再試"
+  },
+  "mdVideoTimelineAria": {
+    "message": "字幕時間軸"
+  },
+  "kbdHelpVideoPlay": {
+    "message": "播放 / 暫停"
+  },
+  "kbdHelpVideoSeek": {
+    "message": "後退 / 前進 3 秒"
+  },
+  "kbdHelpVideoCue": {
+    "message": "上一句 / 下一句"
+  },
+  "kbdHelpVideoLoop": {
+    "message": "循環目前句"
+  },
+  "kbdHelpVideoAutoPause": {
+    "message": "每句結束後自動暫停"
+  },
+  "kbdHelpVideoFollow": {
+    "message": "跟隨播放進度"
+  },
+  "kbdHelpVideoCurrent": {
+    "message": "回到目前句"
+  },
+  "kbdHelpVideoView": {
+    "message": "閱讀稿 / 時間軸"
+  },
+  "secVideoPreview": {
+    "message": "影片頁"
+  },
+  "optVideoLangPref": {
+    "message": "偏好字幕語言"
+  },
+  "optVideoLangPrefHint": {
+    "message": "依優先順序填寫語言代碼，以逗號分隔，例如 en, zh 表示英文優先、其次中文；也可以填 zh-Hant 這類完整標籤。順序絕對優先；同一語言內先精確比對完整標籤，再退回主語言代碼。留空則跟隨介面語言。"
+  },
+  "optVideoLangCodesLink": {
+    "message": "語言代碼列表"
+  },
+  "optVideoPauseOnLookup": {
+    "message": "查詞時暫停播放"
+  },
+  "optVideoDarkScheme": {
+    "message": "影片頁預設使用深色"
+  },
+  "mdVideoResumePrompt": {
+    "message": "上次看到 $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoResumeGo": {
+    "message": "繼續"
+  },
+  "mdVideoResumeRestart": {
+    "message": "從頭開始"
+  },
+  "mdVideoDensityPara": {
+    "message": "依段落顯示"
+  },
+  "mdVideoAuxTrack": {
+    "message": "對照字幕"
+  },
+  "mdVideoAuxNone": {
+    "message": "無對照字幕"
+  },
+  "mdVideoStateOn": {
+    "message": "已開啟"
+  },
+  "mdVideoStateOff": {
+    "message": "已關閉"
+  },
+  "skimWaitingCaptions": {
+    "message": "字幕載入完成後就會生成要點；也可按「重新生成」立即生成"
+  },
+  "batchResumed": {
+    "message": "中斷後已恢復（第 $ATTEMPT$ 次，最多 $MAX$ 次）",
+    "placeholders": {
+      "attempt": {
+        "content": "$1"
+      },
+      "max": {
+        "content": "$2"
+      }
+    }
+  },
+  "batchCancelFailed": {
+    "message": "無法送出取消要求，請再試一次。"
+  },
+  "connectionOverviewTitle": {
+    "message": "連線狀態"
+  },
   "connectionSummaryIssues": {
     "message": "$N$ 項需要處理",
     "placeholders": {
@@ -4787,56 +5924,211 @@
       }
     }
   },
-  "connectionOverviewHint": { "message": "狀態來自目前設定、已授予權限與最近一次手動測試。開啟設定不會連線至這些服務，也不會要求權限。" },
-  "connectionNeverTested": { "message": "尚未測試" },
-  "connectionConnected": { "message": "已連線" },
+  "connectionOverviewHint": {
+    "message": "狀態來自目前設定、已授予權限與最近一次手動測試。開啟設定不會連線至這些服務，也不會要求權限。"
+  },
+  "connectionNeverTested": {
+    "message": "尚未測試"
+  },
+  "connectionConnected": {
+    "message": "已連線"
+  },
   "connectionPreviousStillActive": {
     "message": "最近一次連線失敗，仍在使用先前的連線"
   },
-  "connectionNotConnected": { "message": "未連線" },
-  "connectionNotConfigured": { "message": "未設定" },
-  "connectionPermissionMissing": { "message": "尚未授權" },
-  "connectionLastSuccess": { "message": "最近測試成功 · $TIME$", "placeholders": { "time": { "content": "$1" } } },
-  "connectionLastFailure": { "message": "最近測試失敗 · $TIME$", "placeholders": { "time": { "content": "$1" } } },
-  "settingsSearchLabel": { "message": "搜尋設定" },
-  "settingsSearchPlaceholder": { "message": "搜尋設定" },
-  "settingsSearchNoResults": { "message": "找不到符合的設定，請嘗試搜尋功能或控制項名稱。" },
-  "diagnosticsTitle": { "message": "診斷資訊" },
-  "diagnosticsHint": { "message": "複製擴充功能版本、瀏覽器與語言、AI 服務商、各服務是否已設定、功能開關、權限、儲存空間與快取用量、佇列與批次任務計數、連線測試結果和錯誤代碼；不包含憑證、帳號名稱、頁面網址、正文或自訂端點。" },
-  "diagnosticsCopy": { "message": "複製診斷資訊" },
-  "diagnosticsCopied": { "message": "已複製診斷資訊" },
-  "diagnosticsCopyFailed": { "message": "無法複製診斷資訊，請檢查剪貼簿權限後再試一次。" },
-  "libraryVocabSignedOutTitle": { "message": "登入後使用生詞本" },
-  "libraryVocabSignedOutHint": { "message": "無論使用哪個書籤服務，生詞、螢光標記、筆記和 Ask 歷史都在同一個資料庫裡。" },
-  "libraryVocabOpenSettings": { "message": "開啟帳號設定" },
-  "libraryLookupSignedOutHint": { "message": "可在「詞典」欄查詢單字；登入後即可儲存到生詞本。" },
-  "mdPreviewClose": { "message": "關閉閱讀器" },
-  "librarySectionDict": { "message": "詞典" },
-  "libraryLookupOther": { "message": "查其他詞語" },
-  "libraryDictIdle": { "message": "查詢這個詞的詞典釋義" },
-  "libraryDictIdleFree": { "message": "輸入任何詞語，查詢它的詞典釋義" },
-  "librarySectionContext": { "message": "語境" },
-  "librarySectionMyNote": { "message": "我的筆記" },
-  "libraryNotePlaceholderShort": { "message": "新增筆記" },
-  "libraryNoteShowAll": { "message": "展開全文" },
-  "libraryNoteShowLess": { "message": "收合" },
-  "vocabBatchMarkKnown": { "message": "標記為已掌握" },
-  "vocabBatchMarkLearning": { "message": "恢復為學習中" },
-  "libraryDeleteVocabDetail": { "message": "語境和筆記會一併刪除，無法復原。" },
-  "libraryDeleteNotesDetail": { "message": "刪除後無法復原。" },
-  "libraryDeleteVocabBatchDetail": { "message": "語境和筆記會一併刪除。刪除前會先留一個還原點，之後可以在「設定 > 資料」把這些生詞還原回來。" },
-  "libraryDeleteNotesBatchDetail": { "message": "刪除前會先留一個還原點，之後可以在「設定 > 資料」把這些標記還原回來。" },
-  "libraryDeleteDriveDetail": { "message": "其他裝置在下次 Google Drive 同步時也會刪除。" },
-  "libraryEditGroups": { "message": "編輯群組" },
-  "libraryNotePlaceholder": { "message": "寫點什麼：聯想、易混淆的詞、用法提醒。離開輸入框時會自動儲存" },
-  "libraryVocabCoverTitle": { "message": "生詞本" },
-  "libraryVocabCoverLead": { "message": "$TOTAL$ 個詞，學習中 $LEARNING$ 個、已掌握 $KNOWN$ 個，來自 $LANGS$ 種語言；最近一次收錄在 $DATE$。", "placeholders": { "total": { "content": "$1" }, "learning": { "content": "$2" }, "known": { "content": "$3" }, "langs": { "content": "$4" }, "date": { "content": "$5" } } },
-  "libraryVocabCoverLeadNoDate": { "message": "$TOTAL$ 個詞，學習中 $LEARNING$ 個、已掌握 $KNOWN$ 個，來自 $LANGS$ 種語言。", "placeholders": { "total": { "content": "$1" }, "learning": { "content": "$2" }, "known": { "content": "$3" }, "langs": { "content": "$4" } } },
-  "libraryCountWords": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryCountWordsOne": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryCountLanguages": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryCountLanguagesOne": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryVocabCoverHint": { "message": "選一個詞，查看它的語境、你的筆記和詞典釋義；也可以直接查任何詞語。" },
+  "connectionNotConnected": {
+    "message": "未連線"
+  },
+  "connectionNotConfigured": {
+    "message": "未設定"
+  },
+  "connectionPermissionMissing": {
+    "message": "尚未授權"
+  },
+  "connectionLastSuccess": {
+    "message": "最近測試成功 · $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "connectionLastFailure": {
+    "message": "最近測試失敗 · $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "settingsSearchLabel": {
+    "message": "搜尋設定"
+  },
+  "settingsSearchPlaceholder": {
+    "message": "搜尋設定"
+  },
+  "settingsSearchNoResults": {
+    "message": "找不到符合的設定，請嘗試搜尋功能或控制項名稱。"
+  },
+  "diagnosticsTitle": {
+    "message": "診斷資訊"
+  },
+  "diagnosticsHint": {
+    "message": "複製擴充功能版本、瀏覽器與語言、AI 服務商、各服務是否已設定、功能開關、權限、儲存空間與快取用量、佇列與批次任務計數、連線測試結果和錯誤代碼；不包含憑證、帳號名稱、頁面網址、正文或自訂端點。"
+  },
+  "diagnosticsCopy": {
+    "message": "複製診斷資訊"
+  },
+  "diagnosticsCopied": {
+    "message": "已複製診斷資訊"
+  },
+  "diagnosticsCopyFailed": {
+    "message": "無法複製診斷資訊，請檢查剪貼簿權限後再試一次。"
+  },
+  "libraryVocabSignedOutTitle": {
+    "message": "登入後使用生詞本"
+  },
+  "libraryVocabSignedOutHint": {
+    "message": "無論使用哪個書籤服務，生詞、螢光標記、筆記和 Ask 歷史都在同一個資料庫裡。"
+  },
+  "libraryVocabOpenSettings": {
+    "message": "開啟帳號設定"
+  },
+  "libraryLookupSignedOutHint": {
+    "message": "可在「詞典」欄查詢單字；登入後即可儲存到生詞本。"
+  },
+  "mdPreviewClose": {
+    "message": "關閉閱讀器"
+  },
+  "librarySectionDict": {
+    "message": "詞典"
+  },
+  "libraryLookupOther": {
+    "message": "查其他詞語"
+  },
+  "libraryDictIdle": {
+    "message": "查詢這個詞的詞典釋義"
+  },
+  "libraryDictIdleFree": {
+    "message": "輸入任何詞語，查詢它的詞典釋義"
+  },
+  "librarySectionContext": {
+    "message": "語境"
+  },
+  "librarySectionMyNote": {
+    "message": "我的筆記"
+  },
+  "libraryNotePlaceholderShort": {
+    "message": "新增筆記"
+  },
+  "libraryNoteShowAll": {
+    "message": "展開全文"
+  },
+  "libraryNoteShowLess": {
+    "message": "收合"
+  },
+  "vocabBatchMarkKnown": {
+    "message": "標記為已掌握"
+  },
+  "vocabBatchMarkLearning": {
+    "message": "恢復為學習中"
+  },
+  "libraryDeleteVocabDetail": {
+    "message": "語境和筆記會一併刪除，無法復原。"
+  },
+  "libraryDeleteNotesDetail": {
+    "message": "刪除後無法復原。"
+  },
+  "libraryDeleteVocabBatchDetail": {
+    "message": "語境和筆記會一併刪除。刪除前會先留一個還原點，之後可以在「設定 > 資料」把這些生詞還原回來。"
+  },
+  "libraryDeleteNotesBatchDetail": {
+    "message": "刪除前會先留一個還原點，之後可以在「設定 > 資料」把這些標記還原回來。"
+  },
+  "libraryDeleteDriveDetail": {
+    "message": "其他裝置在下次 Google Drive 同步時也會刪除。"
+  },
+  "libraryEditGroups": {
+    "message": "編輯群組"
+  },
+  "libraryNotePlaceholder": {
+    "message": "寫點什麼：聯想、易混淆的詞、用法提醒。離開輸入框時會自動儲存"
+  },
+  "libraryVocabCoverTitle": {
+    "message": "生詞本"
+  },
+  "libraryVocabCoverLead": {
+    "message": "$TOTAL$ 個詞，學習中 $LEARNING$ 個、已掌握 $KNOWN$ 個，來自 $LANGS$ 種語言；最近一次收錄在 $DATE$。",
+    "placeholders": {
+      "total": {
+        "content": "$1"
+      },
+      "learning": {
+        "content": "$2"
+      },
+      "known": {
+        "content": "$3"
+      },
+      "langs": {
+        "content": "$4"
+      },
+      "date": {
+        "content": "$5"
+      }
+    }
+  },
+  "libraryVocabCoverLeadNoDate": {
+    "message": "$TOTAL$ 個詞，學習中 $LEARNING$ 個、已掌握 $KNOWN$ 個，來自 $LANGS$ 種語言。",
+    "placeholders": {
+      "total": {
+        "content": "$1"
+      },
+      "learning": {
+        "content": "$2"
+      },
+      "known": {
+        "content": "$3"
+      },
+      "langs": {
+        "content": "$4"
+      }
+    }
+  },
+  "libraryCountWords": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryCountWordsOne": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryCountLanguages": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryCountLanguagesOne": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryVocabCoverHint": {
+    "message": "選一個詞，查看它的語境、你的筆記和詞典釋義；也可以直接查任何詞語。"
+  },
   "popupDraftRestored": {
     "message": "已還原尚未儲存的草稿。"
   },
@@ -4855,100 +6147,214 @@
   "popupDraftRecentDeleted": {
     "message": "這個書籤已被刪除，儲存後會依你的草稿重新加入。"
   },
-  "optRetrySave": { "message": "重試儲存" },
-  "trRateLimitWaiting": {"message": "觸發限流，$SECONDS$ 秒後重試…", "placeholders": {"seconds": {"content": "$1"}}},
-  "trStopped": {"message": "已停止，保留 $DONE$ / $TOTAL$ 段譯文。", "placeholders": {"done": {"content": "$1"}, "total": {"content": "$2"}}},
-  "notesEdit": {"message": "編輯筆記"},
-  "notesEditSaved": {"message": "筆記已儲存。"},
-  "notesEditFailed": {"message": "筆記儲存失敗，草稿已保留，請重試。"},
-  "libraryClearFilters": {"message": "清除搜尋與篩選"},
-  "readerSourceTools": {"message": "原始碼與擷取工具"},
-  "aiConfigure": {"message": "設定 AI"},
-    "driveChromeSyncSection": {
-      "message": "Chrome Sync"
-    },
-    "driveVocabularyStatus": {
-      "message": "生詞：$STATUS$",
-      "placeholders": {
-        "status": {
-          "content": "$1"
-        }
+  "optRetrySave": {
+    "message": "重試儲存"
+  },
+  "trRateLimitWaiting": {
+    "message": "觸發限流，$SECONDS$ 秒後重試…",
+    "placeholders": {
+      "seconds": {
+        "content": "$1"
       }
-    },
-    "driveNotesStatus": {
-      "message": "標記與筆記：$STATUS$",
-      "placeholders": {
-        "status": {
-          "content": "$1"
-        }
+    }
+  },
+  "trStopped": {
+    "message": "已停止，保留 $DONE$ / $TOTAL$ 段譯文。",
+    "placeholders": {
+      "done": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
       }
-    },
-    "driveLastSuccess": {
-      "message": "最近成功同步"
-    },
-    "drivePendingChanges": {
-      "message": "此裝置還有尚未上傳的變更。"
-    },
-    "driveNotices": {
-      "message": "同步衝突 $COUNT$ 處：被修改的項目已保留，刪除未生效；如仍要刪除，請再刪一次。",
-      "placeholders": {
-        "count": {
-          "content": "$1"
-        }
+    }
+  },
+  "notesEdit": {
+    "message": "編輯筆記"
+  },
+  "notesEditSaved": {
+    "message": "筆記已儲存。"
+  },
+  "notesEditFailed": {
+    "message": "筆記儲存失敗，草稿已保留，請重試。"
+  },
+  "libraryClearFilters": {
+    "message": "清除搜尋與篩選"
+  },
+  "readerSourceTools": {
+    "message": "原始碼與擷取工具"
+  },
+  "aiConfigure": {
+    "message": "設定 AI"
+  },
+  "driveChromeSyncSection": {
+    "message": "Chrome Sync"
+  },
+  "driveVocabularyStatus": {
+    "message": "生詞：$STATUS$",
+    "placeholders": {
+      "status": {
+        "content": "$1"
       }
-    },
-    "driveNoticeTerms": {
-      "message": "涉及生詞：$TERMS$",
-      "placeholders": {
-        "terms": {
-          "content": "$1"
-        }
+    }
+  },
+  "driveNotesStatus": {
+    "message": "標記與筆記：$STATUS$",
+    "placeholders": {
+      "status": {
+        "content": "$1"
       }
-    },
-    "driveNotesErrorEntryTooLarge": {
-      "message": "有一筆標記或筆記過大，無法同步。請縮短或刪除該筆內容，然後按「立即同步」。"
-    },
-  "saveWaitRateLimit": { "message": "仍在儲存：Pinboard 每 3 秒只接受一次請求。" },
-  "saveWaitFragmentProbe": { "message": "正在檢查這個頁面是否已經儲存過…" },
-  "batchConfirmMsg": { "message": "要儲存目前視窗的 $COUNT$ 個分頁嗎？", "placeholders": {"count": {"content": "$1"}} },
-  "batchConfirmDetail": { "message": "已收藏的頁面會略過。" },
-  "batchConfirmDetailAi": { "message": "已收藏的頁面會略過，不會呼叫 AI。其餘每個分頁呼叫一次 AI，費用計入你的 API Key。" },
-  "batchConfirmDetailMerge": { "message": "已收藏的頁面會合併：加上新標籤，可能改為稍後閱讀或私人，標題與備註不變。" },
-  "batchConfirmDetailAiMerge": { "message": "已收藏的頁面會合併：加上新標籤，可能改為稍後閱讀或私人，標題與備註不變。每個分頁都會呼叫一次 AI，費用計入你的 API Key。" },
-  "aiErrorUnreachable": { "message": "無法連線到 $PROVIDER$（$HOST$）。請檢查端點網址、網路或 Proxy。", "placeholders": {"provider": {"content": "$1"}, "host": {"content": "$2"}} },
-  "loginNeedsPaid": { "message": "需要付費的 Pinboard 帳號。" },
-  "popupDraftDiscard": { "message": "捨棄草稿" },
-  "readerBookmarkSection": {"message": "儲存"},
-  "readerBookmarkSave": {"message": "儲存書籤"},
-  "readerBookmarkSaved": {"message": "已儲存"},
-  "readerBookmarkLater": {"message": "稍後閱讀"},
-  "readerBookmarkMarkRead": {"message": "標為已讀"},
-  "readerBookmarkEdit": {"message": "編輯書籤"},
-  "readerBookmarkChecking": {"message": "正在檢查書籤…"},
-  "readerBookmarkSaving": {"message": "正在儲存…"},
-  "readerBookmarkUpdated": {"message": "書籤已更新"},
-  "readerBookmarkQueued": {"message": "已加入離線佇列，尚未儲存至書籤服務"},
-  "readerBookmarkLookupFailed": {"message": "無法檢查書籤，請重試後再編輯。"},
-  "readerBookmarkFailed": {"message": "儲存失敗，請重試。"},
-  "readerBookmarkAccountChanged": {"message": "帳號已切換，請重新開啟閱讀器後儲存。"},
-  "readerBookmarkApply": {"message": "儲存變更"},
-  "readerBookmarkDeletedElsewhere": {"message": "這個書籤已在別處刪除，這次的修改沒有儲存。如要重新收藏這一頁，再儲存一次即可。"},
-  "readerBookmarkTitle": {"message": "標題"},
-  "readerBookmarkTitleRequired": {"message": "標題不能為空。"},
-  "readerBookmarkTags": {"message": "標籤（以空格分隔）"},
-  "readerBookmarkTagsQuoted": {"message": "標籤（以空格分隔；現有的含空格標籤會顯示在英文雙引號內）"},
-  "readerBookmarkTagsQuoteError": {"message": "檢查標籤的英文雙引號是否成對，再試一次。"},
-  "readerBookmarkDescription": {"message": "描述"},
-  "readerBookmarkNotes": {"message": "備註"},
-  "readerBookmarkPrivate": {"message": "私人"},
-  "readerBookmarkCancel": {"message": "取消"},
+    }
+  },
+  "driveLastSuccess": {
+    "message": "最近成功同步"
+  },
+  "drivePendingChanges": {
+    "message": "此裝置還有尚未上傳的變更。"
+  },
+  "driveNotices": {
+    "message": "同步衝突 $COUNT$ 處：被修改的項目已保留，刪除未生效；如仍要刪除，請再刪一次。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "driveNoticeTerms": {
+    "message": "涉及生詞：$TERMS$",
+    "placeholders": {
+      "terms": {
+        "content": "$1"
+      }
+    }
+  },
+  "driveNotesErrorEntryTooLarge": {
+    "message": "有一筆標記或筆記過大，無法同步。請縮短或刪除該筆內容，然後按「立即同步」。"
+  },
+  "saveWaitRateLimit": {
+    "message": "仍在儲存：Pinboard 每 3 秒只接受一次請求。"
+  },
+  "saveWaitFragmentProbe": {
+    "message": "正在檢查這個頁面是否已經儲存過…"
+  },
+  "batchConfirmMsg": {
+    "message": "要儲存目前視窗的 $COUNT$ 個分頁嗎？",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "batchConfirmDetail": {
+    "message": "已收藏的頁面會略過。"
+  },
+  "batchConfirmDetailAi": {
+    "message": "已收藏的頁面會略過，不會呼叫 AI。其餘每個分頁呼叫一次 AI，費用計入你的 API Key。"
+  },
+  "batchConfirmDetailMerge": {
+    "message": "已收藏的頁面會合併：加上新標籤，可能改為稍後閱讀或私人，標題與備註不變。"
+  },
+  "batchConfirmDetailAiMerge": {
+    "message": "已收藏的頁面會合併：加上新標籤，可能改為稍後閱讀或私人，標題與備註不變。每個分頁都會呼叫一次 AI，費用計入你的 API Key。"
+  },
+  "aiErrorUnreachable": {
+    "message": "無法連線到 $PROVIDER$（$HOST$）。請檢查端點網址、網路或 Proxy。",
+    "placeholders": {
+      "provider": {
+        "content": "$1"
+      },
+      "host": {
+        "content": "$2"
+      }
+    }
+  },
+  "loginNeedsPaid": {
+    "message": "需要付費的 Pinboard 帳號。"
+  },
+  "popupDraftDiscard": {
+    "message": "捨棄草稿"
+  },
+  "readerBookmarkSection": {
+    "message": "儲存"
+  },
+  "readerBookmarkSave": {
+    "message": "儲存書籤"
+  },
+  "readerBookmarkSaved": {
+    "message": "已儲存"
+  },
+  "readerBookmarkLater": {
+    "message": "稍後閱讀"
+  },
+  "readerBookmarkMarkRead": {
+    "message": "標為已讀"
+  },
+  "readerBookmarkEdit": {
+    "message": "編輯書籤"
+  },
+  "readerBookmarkChecking": {
+    "message": "正在檢查書籤…"
+  },
+  "readerBookmarkSaving": {
+    "message": "正在儲存…"
+  },
+  "readerBookmarkUpdated": {
+    "message": "書籤已更新"
+  },
+  "readerBookmarkQueued": {
+    "message": "已加入離線佇列，尚未儲存至書籤服務"
+  },
+  "readerBookmarkLookupFailed": {
+    "message": "無法檢查書籤，請重試後再編輯。"
+  },
+  "readerBookmarkFailed": {
+    "message": "儲存失敗，請重試。"
+  },
+  "readerBookmarkAccountChanged": {
+    "message": "帳號已切換，請重新開啟閱讀器後儲存。"
+  },
+  "readerBookmarkApply": {
+    "message": "儲存變更"
+  },
+  "readerBookmarkDeletedElsewhere": {
+    "message": "這個書籤已在別處刪除，這次的修改沒有儲存。如要重新收藏這一頁，再儲存一次即可。"
+  },
+  "readerBookmarkTitle": {
+    "message": "標題"
+  },
+  "readerBookmarkTitleRequired": {
+    "message": "標題不能為空。"
+  },
+  "readerBookmarkTags": {
+    "message": "標籤（以空格分隔）"
+  },
+  "readerBookmarkTagsQuoted": {
+    "message": "標籤（以空格分隔；現有的含空格標籤會顯示在英文雙引號內）"
+  },
+  "readerBookmarkTagsQuoteError": {
+    "message": "檢查標籤的英文雙引號是否成對，再試一次。"
+  },
+  "readerBookmarkDescription": {
+    "message": "描述"
+  },
+  "readerBookmarkNotes": {
+    "message": "備註"
+  },
+  "readerBookmarkPrivate": {
+    "message": "私人"
+  },
+  "readerBookmarkCancel": {
+    "message": "取消"
+  },
   "readerBookmarkDelete": {
     "message": "刪除書籤"
   },
   "readerBookmarkDeleteConfirm": {
     "message": "刪除這筆書籤？"
   },
-  "readerBookmarkDeleteDetail": {"message": "標記和閱讀筆記會保留。"},
+  "readerBookmarkDeleteDetail": {
+    "message": "標記和閱讀筆記會保留。"
+  },
   "readerBookmarkDeleting": {
     "message": "正在刪除書籤…"
   },
@@ -4967,276 +6373,931 @@
       }
     }
   },
-  "readerBookmarkExport": {"message": "匯出"},
-  "kbdHelpSave": {"message": "儲存 / 標為已讀"},
-  "kbdHelpReadLater": {"message": "稍後閱讀"},
-  "kbdHelpEditBookmark": {"message": "編輯書籤"},
-  "askExportConversation": {"message": "匯出問答"},
-  "askExportHeading": {"message": "問答"},
-  "askExportSources": {"message": "來源"},
-  "askExportMatched": {"message": "引文與傳送給模型的原文相符，不代表答案已驗證。"},
-  "askExportUnverified": {"message": "引文尚未與傳送給模型的原文核對。"},
-  "askExportSourceChanged": {"message": "產生此回答後，原文已變更。"},
-  "askExportModel": {"message": "模型"},
-  "askExportGenerated": {"message": "產生時間"},
-  "mdExportArticle": {"message": "正文"},
-  "mdExportAskOnly": {"message": "僅問答"},
-  "mdExportIncludeAsk": {"message": "附上問答（$COUNT$）", "placeholders": {"count": {"content": "$1"}}},
-  "mdExportScope": {"message": "匯出內容"},
-  "mdExportSummaryArticle": {"message": "正文"},
-  "mdExportSummaryHighlights": {"message": "正文 + 劃重點與筆記"},
-  "mdExportSummaryAsk": {"message": "問答（$COUNT$）", "placeholders": {"count": {"content": "$1"}}},
-  "mdExportSummaryWithAsk": {"message": "$SCOPE$ + 問答（$COUNT$）", "placeholders": {"scope": {"content": "$1"}, "count": {"content": "$2"}}},
-  "mdExportAskEmpty": {"message": "沒有可匯出的完整問答。"},
-  "mdExportContextChanged": {"message": "帳號、文章或問答紀錄已變更，請重新開始匯出。"},
-  "themeGroupAdaptiveHint": {"message": "自適應預設會依照上方「擴充功能外觀」的明暗設定切換。"},
-  "dictDefinitionLangLabel": { "message": "AI 詞條釋義語言" },
-  "dictDefinitionLangHint": {"message": "AI 詞條預設以母語解釋，未填寫母語時使用介面語言。一般詞典釋義和引文保留原本語言。"},
-  "dictDefinitionLangUi": {"message": "跟隨母語"},
-  "vocabLanguageFilterAria": { "message": "依語言篩選" },
-  "vocabAllLanguages": { "message": "所有語言" },
-  "vocabUnknownLanguage": { "message": "未辨識語言" },
-  "vocabFiltersAria": { "message": "依語言與分組篩選" },
-  "vocabLemmaLabel": { "message": "原形" },
-  "vocabLemmaPlaceholder": { "message": "不建立關聯時留空" },
-  "vocabLemmaHint": { "message": "關聯同一語言中已儲存的詞形。各詞保留自己的筆記與學習狀態。" },
-  "vocabWordFamily": { "message": "相關詞形" },
-  "vocabLookupBaseForm": { "message": "查詢原形" },
-  "vocabSaveDefinitionLabel": { "message": "要儲存的釋義" },
-  "vocabSavedOutsideFilters": { "message": "已儲存。此詞不在目前的篩選結果中。" },
-  "vocabShowSavedWord": { "message": "在清單中顯示" },
-  "dictAnkiFormatLabel": { "message": "Anki 筆記格式" },
-  "dictAnkiFormatLegacy": { "message": "原版（六欄位）" },
-  "dictAnkiFormatMultilingual": { "message": "多語言（完整資訊）" },
-  "dictAnkiFormatHint": { "message": "多語言格式使用獨立的筆記類型，已有的詞可能多出一張卡片。再次傳送會略過已有筆記，不會更新內容。" },
-  "dictExportCompleteTsv": { "message": "匯出完整 TSV" },
-  "dictExportLegacyTsv": { "message": "匯出六欄位 TSV" },
-  "vocabCompleteExportHint": { "message": "完整 TSV 包含語言、原形、筆記與各段語境對應的來源。還原本擴充功能的資料請使用 JSON 備份。" },
-  "dictAnkiModelMismatchNamed": {"message": "Anki 中「$MODEL$」筆記類型的欄位不符。請還原原始欄位，或重新命名此類型以便建立新的筆記類型，再試一次。", "placeholders": {"model": {"content": "$1"}}},
-  "multiPackSection": {"message": "多語言離線詞典"},
-  "multiPackHint": {"message": "匯入 Yomitan v3 詞典（ZIP），只儲存在本機，不匯入樣式、圖片和音訊。"},
-  "multiPackBrowse": {"message": "尋找詞典檔案"},
-  "multiPackChoose": {"message": "選擇 ZIP 檔案"},
-  "multiPackEmpty": {"message": "尚未安裝多語言詞典。"},
-  "multiPackCount": {"message": "已安裝詞典：$COUNT$", "placeholders": {"count": {"content": "$1"}}},
-  "multiPackSourceLanguage": {"message": "詞語語言"},
-  "multiPackTargetLanguage": {"message": "釋義語言"},
-  "multiPackLanguageHint": {"message": "使用語言代碼，例如 de、en 或 zh-Hant。匯入前請確認兩種語言。"},
-  "multiPackSourceUrl": {"message": "來源網址（選填）"},
-  "multiPackLicense": {"message": "授權聲明（選填）"},
-  "multiPackLicenseHint": {"message": "使用或分享詞典內容前，請先確認來源的授權條款。"},
-  "multiPackInspecting": {"message": "正在讀取詞典資訊…"},
-  "multiPackPreview": {"message": "確認詞典"},
-  "multiPackInstall": {"message": "匯入詞典"},
-  "multiPackReplacing": {"message": "要用此檔案取代已安裝的詞典嗎？"},
-  "multiPackReplacingDetail": {"message": "匯入完成前，目前版本仍可使用。"},
-  "multiPackEnable": {"message": "啟用"},
-  "multiPackDisable": {"message": "停用"},
-  "multiPackAllowAi": {"message": "允許 AI 使用"},
-  "multiPackBlockAi": {"message": "停止 AI 使用"},
-  "multiPackSummary": {"message": "$SOURCE$ / $TARGET$ · $COUNT$ 筆 · $REVISION$", "placeholders": {"source": {"content": "$1"}, "target": {"content": "$2"}, "count": {"content": "$3"}, "revision": {"content": "$4"}}},
-  "multiPackNotDeclared": {"message": "未聲明"},
-  "multiPackCancelled": {"message": "已取消匯入，已安裝詞典維持不變。"},
-  "multiPackFailed": {"message": "無法匯入此詞典，已安裝詞典維持不變。請檢查檔案後重試。"},
-  "multiPackInvalid": {"message": "此檔案不是支援的 Yomitan v3 詞典。請選擇包含索引和詞語釋義的 ZIP 檔案。"},
-  "multiPackLanguageRequired": {"message": "請為詞語和釋義填入有效的語言代碼。"},
-  "multiPackTooLarge": {"message": "此詞典超出匯入限制。請使用較小的詞典或依語言分開的詞典包。"},
-  "multiPackTooMany": {"message": "最多可安裝 16 部詞典。請先刪除一部，再新增詞典。"},
-  "multiPackReadFailed": {"message": "無法讀取已安裝詞典。請重新載入此頁後重試。"},
-  "multiPackActionFailed": {"message": "無法變更詞典，請重試。"},
-  "dictPackResultsLimited": {"message": "部分符合的結果未顯示，請嘗試更明確的詞語。"},
-  "dictOnlineLanguageUnavailable": {"message": "此語言暫不支援線上查詞。"},
-  "dictTagReading": {"message": "讀音"},
-  "dictAssistRecommend": {"message": "用 AI 比對詞義"},
-  "dictAssistUseMeaning": {"message": "選取此詞典詞義"},
-  "dictAssistNeedContext": {"message": "若要比對詞義，請在句子中查詞，或開啟附有來源句子的已存生詞。"},
-  "dictAssistChooseMeaning": {"message": "請選取要解釋的詞典詞義。"},
-  "dictAssistNoSources": {"message": "目前沒有允許 AI 使用的詞典詞義。可在生詞設定中允許詞典來源供 AI 使用。"},
-  "dictAssistSourceChanged": {"message": "詞語或詞典來源已變更，請使用目前的詞義重試。"},
-  "dictAssistSourceNotAllowed": {"message": "此詞典來源尚未允許 AI 使用，請在生詞設定中檢查授權。"},
-  "dictAssistNoMatch": {"message": "這些詞典詞義中，沒有明確符合目前句子的釋義。"},
-  "dictAssistRecommended": {"message": "建議的詞典詞義"},
-  "dictAssistContext": {"message": "使用的句子"},
-  "dictAssistBusy": {"message": "正在查看詞典詞義…"},
-  "dictAssistCopy": {"message": "複製 AI 解釋"},
-  "dictAssistCopied": {"message": "已複製解釋"},
-  "dictAssistCopyFailed": {"message": "無法複製解釋，請選取文字後手動複製。"},
-  "dictAssistFailed": {"message": "AI 未能完成這次請求。請重試。"},
-  "dictAssistAllowedSources": {"message": "僅使用已獲准供 AI 使用的詞典來源。"},
-  "dictAssistAnalyze": {"message": "用 AI 分析"},
-  "dictAssistAnalysisNeedsMatch": {"message": "無法在這句中找到所選表達。請查詢原句中的詞形。"},
-  "dictAssistAnalysisEmpty": {"message": "未找到有原句依據的原形或片語建議。"},
-  "dictAssistLemmaSuggestion": {"message": "可能的原形"},
-  "dictAssistPhraseSuggestion": {"message": "可能的片語"},
-  "dictAssistEvidence": {"message": "原句片段"},
-  "dictAssistLookupSuggestion": {"message": "查詢此項"},
-  "dictAssistAnalysisBusy": {"message": "正在分析表達…"},
-  "dictAssistAnalysisFailed": {"message": "未能分析這段表達。請重試。"},
-  "dictQueryFrom": {"message": "原選內容：「$TERM$」", "placeholders": {"term": {"content": "$1"}}},
-  "dictQueryBack": {"message": "返回原選內容"},
-  "dictAssistResultReady": {"message": "AI 結果已就緒"},
-  "dictAssistErrorReady": {"message": "AI 請求出現問題"},
-  "dictAssistViewResult": {"message": "查看"},
-  "dictEntryGenerate": {"message": "產生 AI 詞條"},
-  "dictEntryGenerating": {"message": "正在產生詞條…"},
-  "dictEntryUnavailable": {"message": "無法產生詞條，請重試。"},
-  "dictEntryNoEntry": {"message": "AI 無法確定這個詞的可靠含義。"},
-  "dictEntrySource": {"message": "AI 詞條"},
-  "dictEntryDetails": {"message": "早期詞條附帶的詞源與相關詞"},
-  "dictEntryExamples": {"message": "例句"},
-  "dictEntryEtymology": {"message": "詞源"},
-  "dictEntryRelated": {"message": "相關詞"},
-  "dictFieldLabel": {"message": "$LABEL$：", "placeholders": {"label": {"content": "$1"}}},
-  "dictEntryShowAi": {"message": "查看 AI 詞條"},
-  "dictEntryNotCached": {"message": "無法儲存詞條。請保留查詞視窗，重試儲存。"},
-  "dictAiAutoGenerateLabel": {"message": "自動產生 AI 詞條"},
-  "dictDefaultViewLabel": {"message": "查詞預設顯示"},
-  "dictDefaultViewHint": {"message": "詞典結果一律排在最前。只有「缺少時自動產生」會自動消耗 token。"},
-  "dictDefaultDictionary": {"message": "已儲存的 AI 詞條收成一行"},
-  "dictDefaultAiSaved": {"message": "展開已儲存的 AI 詞條"},
-  "dictDefaultAiGenerate": {"message": "展開 AI 詞條，缺少時自動產生"},
-  "dictLearnerNativeLanguageLabel": {"message": "母語（選填）"},
-  "dictLearnerNativeLanguagePlaceholder": {"message": "例如：西班牙語"},
-  "dictLearnerProfileHint": {"message": "AI 詞條依此決定解釋語言和難度。修改這些設定不會消耗 token。"},
-  "dictLearnerLevelLabel": {"message": "學習程度（選填）"},
-  "dictLearnerLevelUnspecified": {"message": "未指定"},
-  "dictLearnerLevelBeginner": {"message": "初級"},
-  "dictLearnerLevelIntermediate": {"message": "中級"},
-  "dictLearnerLevelAdvanced": {"message": "高級"},
-  "dictSupplementCollocations": {"message": "搭配與固定表達"},
-  "dictSupplementConfusables": {"message": "易混淆詞辨析"},
-  "dictSupplementPatterns": {"message": "搭配與句型"},
-  "dictLearningUsagePoints": {"message": "用法要點"},
-  "dictLearningEtymology": {"message": "詞源"},
-  "dictExamplesTitle": {"message": "原文用例"},
-  "dictExamplesHint": {"message": "來自 Wikisource 的原句，不翻譯，不呼叫 AI。"},
-  "dictExamplesFind": {"message": "尋找原文用例"},
-  "dictExamplesNone": {"message": "本次檢索未找到可核實的原文。"},
-  "dictNegRetry": {"message": "上次未找到 · 再試"},
-  "dictSlotGenerate": {"message": "產生"},
-  "dictExamplesUnsupported": {"message": "這個語言尚不支援原文檢索。"},
-  "dictExamplesFailed": {"message": "無法檢索 Wikisource，請重試。"},
-  "dictExamplesGrantNeeded": {"message": "需要允許存取 Wikisource 才能檢索原文。"},
-  "dictExamplesTruncated": {"message": "節錄"},
-  "dictSupplementLegacyCategory": {"message": "舊類別"},
-  "dictUsagePointsEmpty": {"message": "這次沒有產生可用的用法要點。本次已呼叫 AI。"},
-  "dictPatternsNone": {"message": "AI 沒有提供可用的搭配與句型。"},
-  "dictConfusablesNone": {"message": "AI 沒有提供可用的易混淆詞辨析。"},
-  "dictSupplementRegister": {"message": "語氣與地區用法"},
-  "dictSupplementGrammar": {"message": "文法說明"},
-  "dictSupplementScenarios": {"message": "情境例句"},
-  "dictSupplementCulture": {"message": "文化與網路用法"},
-  "dictSupplementLiterature": {"message": "文學作品用例"},
-  "dictSupplementGenerating": {"message": "正在產生補充用法…"},
-  "dictSupplementSaved": {"message": "已儲存到此裝置"},
-  "dictSupplementSaveFailed": {"message": "無法儲存補充內容。請保留查詞視窗，重試儲存。"},
-  "dictEntrySyncing": {"message": "正在檢查已同步的 AI 詞條…"},
-  "dictEntrySyncFailed": {"message": "無法檢查已同步詞條。請先重試同步，避免重複產生而消耗 token。"},
-  "dictSupplementNoSources": {"message": "檢索未找到可核實的原文。"},
-  "dictSupplementSources": {"message": "資料來源"},
-  "dictSupplementUnavailable": {"message": "無法產生補充用法，請重試。"},
-  "dictSupplementNativeLanguage": {"message": "母語：$LANGUAGE$", "placeholders": {"language": {"content": "$1"}}},
-  "dictSupplementLevel": {"message": "學習程度：$LEVEL$", "placeholders": {"level": {"content": "$1"}}},
-  "dictSupplementProfileEdit": {"message": "調整"},
-  "dictSupplementProfileSet": {"message": "設定學習偏好"},
-  "dictEntryRetrySave": {"message": "重試儲存"},
-  "driveDictionaryStatus": {"message": "AI 詞條：$STATUS$", "placeholders": {"status": {"content": "$1"}}},
-  "driveDictionaryErrorEntryTooLarge": {"message": "AI 詞條過大，無法同步。此裝置的內容已保留，請按「立即同步」重試。"},
-  "dictSupplementUnsupported": {"message": "AI 找不到依據，沒有提供內容。這次請求仍消耗了 token。"},
-  "askNewConversation": {"message": "新對話"},
-  "askHistory": {"message": "歷史對話"},
-  "askTemporary": {"message": "不儲存此臨時對話"},
-  "askSavedLocal": {"message": "已儲存至此裝置"},
-  "askSyncPending": {"message": "已儲存，等待同步"},
-  "askSynced": {"message": "已同步"},
-  "askSaveFailed": {"message": "儲存失敗，關閉前請重試。"},
-  "askSaveRetry": {"message": "重試儲存"},
-  "askHistoryLoading": {"message": "正在讀取歷史…"},
-  "askHistoryLoadFailed": {"message": "無法讀取歷史，請重試。"},
-  "askConfigureToContinue": {"message": "設定或開啟閱讀器 AI 後可繼續提問。"},
-  "askVersions": {"message": "查看先前回答"},
-  "askDeleteConversation": {"message": "刪除對話"},
-  "askDeleteConversationConfirm": {"message": "刪除此對話及所有回答？刪除操作會同步至已連線的裝置。"},
-  "askDeleteConversationTitle": {"message": "要刪除此對話嗎？"},
-  "askDeleteConversationDetail": {"message": "此對話的所有回答都會刪除。刪除操作會同步至已連線的裝置。"},
-  "askHistoryTab": {"message": "問答"},
-  "askHistorySearch": {"message": "搜尋文章、問題和回答"},
-  "askHistoryEmpty": {"message": "已完成的回答會自動儲存在這裡，臨時對話不會儲存。"},
-  "askHistoryNoResults": {"message": "沒有符合搜尋條件的對話。"},
-  "askHistoryConversations": { "message": "$COUNT$ 個對話", "placeholders": { "count": { "content": "$1" } } },
-  "askHistoryConversationsOne": { "message": "$COUNT$ 個對話", "placeholders": { "count": { "content": "$1" } } },
-  "askHistoryArticles": { "message": "$COUNT$ 篇文章", "placeholders": { "count": { "content": "$1" } } },
-  "askHistoryArticlesOne": { "message": "$COUNT$ 篇文章", "placeholders": { "count": { "content": "$1" } } },
-  "askHistoryClearSearch": { "message": "清除搜尋" },
-  "askHistorySelect": {"message": "選擇對話，查看回答和原文證據，或回到閱讀器繼續提問。"},
-  "askHistoryRefresh": {"message": "重新整理歷史"},
-  "askHistoryActionFailed": {"message": "操作失敗，請重試。"},
-  "askHistoryPermissionNeeded": {"message": "允許存取這篇文章後才能在閱讀器中繼續；已儲存的對話仍會保留。"},
-  "askHistoryOpenFailed": {"message": "無法在閱讀器中開啟文章，請重試；對話仍已儲存。"},
-  "askContinueConversation": {"message": "繼續提問"},
-  "askOpenSource": {"message": "查看原文"},
-  "driveAskStatus": {"message": "問答記錄：$STATUS$", "placeholders": {"status": {"content": "$1"}}},
-  "driveAskErrorEntryTooLarge": {"message": "有一則回答超出同步大小限制，仍儲存在此裝置。"},
-  "askHistoryUnavailable": {"message": "此對話已刪除或在此裝置上無法使用。可以開始新對話繼續提問。"},
-  "askHistoryKeysMove": {"message": "上一個或下一個對話"},
-  "dictMeaningDefaultHelp": {"message": "將儲存這項解釋，也可以改選其他。"},
-  "dictMeaningManualHelp": {"message": "將儲存你選取的解釋。"},
-  "dictMeaningSavedHelp": {"message": "選取一項解釋即可取代已儲存的解釋。"},
-  "dictMeaningChooseHelp": {"message": "請選取要儲存的解釋。"},
-  "dictMeaningChange": {"message": "更換"},
-  "dictFullEntry": {"message": "完整詞條"},
-  "dictFullEntryOnlyHint": {"message": "這個詞條沒有分項解釋。要儲存解釋，請選取其他詞典。"},
-  "multiPackReimportHint": {"message": "重新匯入這個詞包可更新釋義，已存生詞和啟用狀態不變。"},
-  "dictEntryFormation": {"message": "構詞"},
-  "dictEntryHistory": {"message": "歷史來源"},
-  "dictEntryNoHistory": {"message": "找不到可靠的詞源資料，只顯示構詞和相關詞。"},
-  "dictEntryRelationFamily": {"message": "同詞族"},
-  "dictEntryRelationCognate": {"message": "同源詞"},
-  "dictEntryRelationSynonym": {"message": "近義詞"},
-  "dictEntryRelationTopic": {"message": "同主題詞"},
-  "dictSupplementLanguage": {"message": "解釋語言：$LANGUAGE$", "placeholders": {"language": {"content": "$1"}}},
-  "dictSupplementEtymology": {"message": "詞源與相關詞"},
-  "dictEtymologyHint": {"message": "構詞、詞源和相關詞。詞源只依據查得的資料。"},
-  "dictEtymologyGenerating": {"message": "正在產生詞源與相關詞…"},
-  "dictSupplementPartial": {"message": "已保留 $ACCEPTED$ 項，另有 $OMITTED$ 項未通過核對，已略去。", "placeholders": {"accepted": {"content": "$1"}, "omitted": {"content": "$2"}}},
-  "dictSupplementOriginal": {"message": "AI 編寫例句"},
-  "dictSupplementMeaning": {"message": "這裡指：$MEANING$", "placeholders": {"meaning": {"content": "$1"}}},
-  "dictSupplementUpdate": {"message": "更新此補充"},
-  "dictSupplementUpdateHint": {"message": "會消耗 token，舊結果會保留。"},
-  "dictSupplementPrevious": {"message": "先前的結果"},
-  "dictSupplementLegacy": {"message": "舊結果，未經新版核對。"},
-  "dictSupplementWrongLanguage": {"message": "回傳的解釋語言不符合設定。尚未儲存；可重新產生。"},
-  "dictSupplementInvalid": {"message": "結果不完整或引文無法核對，未儲存。請重試。"},
-  "dictSupplementSourceVerified": {"message": "已核對原文"},
-  "dictEntryUpdate": {"message": "更新此詞條"},
-  "dictEntryUpdateHint": {"message": "會消耗 token，舊詞條會保留。"},
-  "dictPaidActionHint": {"message": "會呼叫 AI 並消耗 token。"},
-  "dictResize": {"message": "調整視窗大小"},
-  "dictResizeWidth": {"message": "寬度"},
-  "dictResizeHeight": {"message": "高度"},
-  "dictResizeReset": {"message": "恢復預設大小"},
-  "dictResizeHint": {"message": "拖曳邊緣調整大小。將焦點移至標題列的尺寸按鈕後，可用方向鍵微調，按住 Shift 加快。"},
-  "dictResizeSmaller": {"message": "縮小"},
-  "dictResizeLarger": {"message": "放大"},
-  "readerPanelLabel": {"message": "閱讀輔助"},
-  "readerAskTab": {"message": "提問"},
-  "readerDictTab": {"message": "查詞"},
-  "dictOpenInPanel": {"message": "在側欄開啟"},
-  "dictReturnToBubble": {"message": "返回浮動視窗"},
-  "dictPanelEmpty": {"message": "選取內文中的詞語，或在上方輸入單字查詢。"},
-  "dictLookupInPanel": {"message": "在側欄查詞"},
-  "dictSupplementRetrieving": {"message": "正在檢索資料…"},
-  "dictSupplementChecking": {"message": "正在檢查產生的內容…"},
-  "dictSupplementSaving": {"message": "正在儲存補充…"},
-  "dictGenerationTruncated": {"message": "回答沒有寫完，未儲存。請重試，或在設定中換一個閱讀器 AI 模型。"},
-  "dictGenerationRefused": {"message": "模型拒絕了這次請求或封鎖了輸出。這次結果未儲存。"},
-  "dictGenerationEmpty": {"message": "模型沒有回傳內容。請重試，或在設定中換一個閱讀器 AI 模型。"},
-  "dictGenerationModelUnavailable": {"message": "供應商無法使用這個模型。請在設定中檢查閱讀器 AI 模型名稱。"},
-  "dictGenerationBilling": {"message": "供應商拒絕了請求（HTTP 402）。請檢查該供應商的餘額或方案。"},
-  "dictGenerationServiceUnavailable": {"message": "供應商的服務暫時無法使用，請稍後再試。"},
-  "dictProgressThinking": {"message": "模型正在思考…"},
-  "dictProgressStreaming": {"message": "正在接收回答…"},
-  "dictProgressElapsed": {"message": "已等待 $SECONDS$ 秒", "placeholders": {"seconds": {"content": "$1"}}},
+  "readerBookmarkExport": {
+    "message": "匯出"
+  },
+  "kbdHelpSave": {
+    "message": "儲存 / 標為已讀"
+  },
+  "kbdHelpReadLater": {
+    "message": "稍後閱讀"
+  },
+  "kbdHelpEditBookmark": {
+    "message": "編輯書籤"
+  },
+  "askExportConversation": {
+    "message": "匯出問答"
+  },
+  "askExportHeading": {
+    "message": "問答"
+  },
+  "askExportSources": {
+    "message": "來源"
+  },
+  "askExportMatched": {
+    "message": "引文與傳送給模型的原文相符，不代表答案已驗證。"
+  },
+  "askExportUnverified": {
+    "message": "引文尚未與傳送給模型的原文核對。"
+  },
+  "askExportSourceChanged": {
+    "message": "產生此回答後，原文已變更。"
+  },
+  "askExportModel": {
+    "message": "模型"
+  },
+  "askExportGenerated": {
+    "message": "產生時間"
+  },
+  "mdExportArticle": {
+    "message": "正文"
+  },
+  "mdExportAskOnly": {
+    "message": "僅問答"
+  },
+  "mdExportIncludeAsk": {
+    "message": "附上問答（$COUNT$）",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdExportScope": {
+    "message": "匯出內容"
+  },
+  "mdExportSummaryArticle": {
+    "message": "正文"
+  },
+  "mdExportSummaryHighlights": {
+    "message": "正文 + 劃重點與筆記"
+  },
+  "mdExportSummaryAsk": {
+    "message": "問答（$COUNT$）",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdExportSummaryWithAsk": {
+    "message": "$SCOPE$ + 問答（$COUNT$）",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      }
+    }
+  },
+  "mdExportAskEmpty": {
+    "message": "沒有可匯出的完整問答。"
+  },
+  "mdExportContextChanged": {
+    "message": "帳號、文章或問答紀錄已變更，請重新開始匯出。"
+  },
+  "themeGroupAdaptiveHint": {
+    "message": "自適應預設會依照上方「擴充功能外觀」的明暗設定切換。"
+  },
+  "dictDefinitionLangLabel": {
+    "message": "AI 詞條釋義語言"
+  },
+  "dictDefinitionLangHint": {
+    "message": "AI 詞條預設以母語解釋，未填寫母語時使用介面語言。一般詞典釋義和引文保留原本語言。"
+  },
+  "dictDefinitionLangUi": {
+    "message": "跟隨母語"
+  },
+  "vocabLanguageFilterAria": {
+    "message": "依語言篩選"
+  },
+  "vocabAllLanguages": {
+    "message": "所有語言"
+  },
+  "vocabUnknownLanguage": {
+    "message": "未辨識語言"
+  },
+  "vocabFiltersAria": {
+    "message": "依語言與分組篩選"
+  },
+  "vocabLemmaLabel": {
+    "message": "原形"
+  },
+  "vocabLemmaPlaceholder": {
+    "message": "不建立關聯時留空"
+  },
+  "vocabLemmaHint": {
+    "message": "關聯同一語言中已儲存的詞形。各詞保留自己的筆記與學習狀態。"
+  },
+  "vocabWordFamily": {
+    "message": "相關詞形"
+  },
+  "vocabLookupBaseForm": {
+    "message": "查詢原形"
+  },
+  "vocabSaveDefinitionLabel": {
+    "message": "要儲存的釋義"
+  },
+  "vocabSavedOutsideFilters": {
+    "message": "已儲存。此詞不在目前的篩選結果中。"
+  },
+  "vocabShowSavedWord": {
+    "message": "在清單中顯示"
+  },
+  "dictAnkiFormatLabel": {
+    "message": "Anki 筆記格式"
+  },
+  "dictAnkiFormatLegacy": {
+    "message": "原版（六欄位）"
+  },
+  "dictAnkiFormatMultilingual": {
+    "message": "多語言（完整資訊）"
+  },
+  "dictAnkiFormatHint": {
+    "message": "多語言格式使用獨立的筆記類型，已有的詞可能多出一張卡片。再次傳送會略過已有筆記，不會更新內容。"
+  },
+  "dictExportCompleteTsv": {
+    "message": "匯出完整 TSV"
+  },
+  "dictExportLegacyTsv": {
+    "message": "匯出六欄位 TSV"
+  },
+  "vocabCompleteExportHint": {
+    "message": "完整 TSV 包含語言、原形、筆記與各段語境對應的來源。還原本擴充功能的資料請使用 JSON 備份。"
+  },
+  "dictAnkiModelMismatchNamed": {
+    "message": "Anki 中「$MODEL$」筆記類型的欄位不符。請還原原始欄位，或重新命名此類型以便建立新的筆記類型，再試一次。",
+    "placeholders": {
+      "model": {
+        "content": "$1"
+      }
+    }
+  },
+  "multiPackSection": {
+    "message": "多語言離線詞典"
+  },
+  "multiPackHint": {
+    "message": "匯入 Yomitan v3 詞典（ZIP），只儲存在本機，不匯入樣式、圖片和音訊。"
+  },
+  "multiPackBrowse": {
+    "message": "尋找詞典檔案"
+  },
+  "multiPackChoose": {
+    "message": "選擇 ZIP 檔案"
+  },
+  "multiPackEmpty": {
+    "message": "尚未安裝多語言詞典。"
+  },
+  "multiPackCount": {
+    "message": "已安裝詞典：$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "multiPackSourceLanguage": {
+    "message": "詞語語言"
+  },
+  "multiPackTargetLanguage": {
+    "message": "釋義語言"
+  },
+  "multiPackLanguageHint": {
+    "message": "使用語言代碼，例如 de、en 或 zh-Hant。匯入前請確認兩種語言。"
+  },
+  "multiPackSourceUrl": {
+    "message": "來源網址（選填）"
+  },
+  "multiPackLicense": {
+    "message": "授權聲明（選填）"
+  },
+  "multiPackLicenseHint": {
+    "message": "使用或分享詞典內容前，請先確認來源的授權條款。"
+  },
+  "multiPackInspecting": {
+    "message": "正在讀取詞典資訊…"
+  },
+  "multiPackPreview": {
+    "message": "確認詞典"
+  },
+  "multiPackInstall": {
+    "message": "匯入詞典"
+  },
+  "multiPackReplacing": {
+    "message": "要用此檔案取代已安裝的詞典嗎？"
+  },
+  "multiPackReplacingDetail": {
+    "message": "匯入完成前，目前版本仍可使用。"
+  },
+  "multiPackEnable": {
+    "message": "啟用"
+  },
+  "multiPackDisable": {
+    "message": "停用"
+  },
+  "multiPackAllowAi": {
+    "message": "允許 AI 使用"
+  },
+  "multiPackBlockAi": {
+    "message": "停止 AI 使用"
+  },
+  "multiPackSummary": {
+    "message": "$SOURCE$ / $TARGET$ · $COUNT$ 筆 · $REVISION$",
+    "placeholders": {
+      "source": {
+        "content": "$1"
+      },
+      "target": {
+        "content": "$2"
+      },
+      "count": {
+        "content": "$3"
+      },
+      "revision": {
+        "content": "$4"
+      }
+    }
+  },
+  "multiPackNotDeclared": {
+    "message": "未聲明"
+  },
+  "multiPackCancelled": {
+    "message": "已取消匯入，已安裝詞典維持不變。"
+  },
+  "multiPackFailed": {
+    "message": "無法匯入此詞典，已安裝詞典維持不變。請檢查檔案後重試。"
+  },
+  "multiPackInvalid": {
+    "message": "此檔案不是支援的 Yomitan v3 詞典。請選擇包含索引和詞語釋義的 ZIP 檔案。"
+  },
+  "multiPackLanguageRequired": {
+    "message": "請為詞語和釋義填入有效的語言代碼。"
+  },
+  "multiPackTooLarge": {
+    "message": "此詞典超出匯入限制。請使用較小的詞典或依語言分開的詞典包。"
+  },
+  "multiPackTooMany": {
+    "message": "最多可安裝 16 部詞典。請先刪除一部，再新增詞典。"
+  },
+  "multiPackReadFailed": {
+    "message": "無法讀取已安裝詞典。請重新載入此頁後重試。"
+  },
+  "multiPackActionFailed": {
+    "message": "無法變更詞典，請重試。"
+  },
+  "dictPackResultsLimited": {
+    "message": "部分符合的結果未顯示，請嘗試更明確的詞語。"
+  },
+  "dictOnlineLanguageUnavailable": {
+    "message": "此語言暫不支援線上查詞。"
+  },
+  "dictTagReading": {
+    "message": "讀音"
+  },
+  "dictAssistRecommend": {
+    "message": "用 AI 比對詞義"
+  },
+  "dictAssistUseMeaning": {
+    "message": "選取此詞典詞義"
+  },
+  "dictAssistNeedContext": {
+    "message": "若要比對詞義，請在句子中查詞，或開啟附有來源句子的已存生詞。"
+  },
+  "dictAssistChooseMeaning": {
+    "message": "請選取要解釋的詞典詞義。"
+  },
+  "dictAssistNoSources": {
+    "message": "目前沒有允許 AI 使用的詞典詞義。可在生詞設定中允許詞典來源供 AI 使用。"
+  },
+  "dictAssistSourceChanged": {
+    "message": "詞語或詞典來源已變更，請使用目前的詞義重試。"
+  },
+  "dictAssistSourceNotAllowed": {
+    "message": "此詞典來源尚未允許 AI 使用，請在生詞設定中檢查授權。"
+  },
+  "dictAssistNoMatch": {
+    "message": "這些詞典詞義中，沒有明確符合目前句子的釋義。"
+  },
+  "dictAssistRecommended": {
+    "message": "建議的詞典詞義"
+  },
+  "dictAssistContext": {
+    "message": "使用的句子"
+  },
+  "dictAssistBusy": {
+    "message": "正在查看詞典詞義…"
+  },
+  "dictAssistCopy": {
+    "message": "複製 AI 解釋"
+  },
+  "dictAssistCopied": {
+    "message": "已複製解釋"
+  },
+  "dictAssistCopyFailed": {
+    "message": "無法複製解釋，請選取文字後手動複製。"
+  },
+  "dictAssistFailed": {
+    "message": "AI 未能完成這次請求。請重試。"
+  },
+  "dictAssistAllowedSources": {
+    "message": "僅使用已獲准供 AI 使用的詞典來源。"
+  },
+  "dictAssistAnalyze": {
+    "message": "用 AI 分析"
+  },
+  "dictAssistAnalysisNeedsMatch": {
+    "message": "無法在這句中找到所選表達。請查詢原句中的詞形。"
+  },
+  "dictAssistAnalysisEmpty": {
+    "message": "未找到有原句依據的原形或片語建議。"
+  },
+  "dictAssistLemmaSuggestion": {
+    "message": "可能的原形"
+  },
+  "dictAssistPhraseSuggestion": {
+    "message": "可能的片語"
+  },
+  "dictAssistEvidence": {
+    "message": "原句片段"
+  },
+  "dictAssistLookupSuggestion": {
+    "message": "查詢此項"
+  },
+  "dictAssistAnalysisBusy": {
+    "message": "正在分析表達…"
+  },
+  "dictAssistAnalysisFailed": {
+    "message": "未能分析這段表達。請重試。"
+  },
+  "dictQueryFrom": {
+    "message": "原選內容：「$TERM$」",
+    "placeholders": {
+      "term": {
+        "content": "$1"
+      }
+    }
+  },
+  "dictQueryBack": {
+    "message": "返回原選內容"
+  },
+  "dictAssistResultReady": {
+    "message": "AI 結果已就緒"
+  },
+  "dictAssistErrorReady": {
+    "message": "AI 請求出現問題"
+  },
+  "dictAssistViewResult": {
+    "message": "查看"
+  },
+  "dictEntryGenerate": {
+    "message": "產生 AI 詞條"
+  },
+  "dictEntryGenerating": {
+    "message": "正在產生詞條…"
+  },
+  "dictEntryUnavailable": {
+    "message": "無法產生詞條，請重試。"
+  },
+  "dictEntryNoEntry": {
+    "message": "AI 無法確定這個詞的可靠含義。"
+  },
+  "dictEntrySource": {
+    "message": "AI 詞條"
+  },
+  "dictEntryDetails": {
+    "message": "早期詞條附帶的詞源與相關詞"
+  },
+  "dictEntryExamples": {
+    "message": "例句"
+  },
+  "dictEntryEtymology": {
+    "message": "詞源"
+  },
+  "dictEntryRelated": {
+    "message": "相關詞"
+  },
+  "dictFieldLabel": {
+    "message": "$LABEL$：",
+    "placeholders": {
+      "label": {
+        "content": "$1"
+      }
+    }
+  },
+  "dictEntryShowAi": {
+    "message": "查看 AI 詞條"
+  },
+  "dictEntryNotCached": {
+    "message": "無法儲存詞條。請保留查詞視窗，重試儲存。"
+  },
+  "dictAiAutoGenerateLabel": {
+    "message": "自動產生 AI 詞條"
+  },
+  "dictDefaultViewLabel": {
+    "message": "查詞預設顯示"
+  },
+  "dictDefaultViewHint": {
+    "message": "詞典結果一律排在最前。只有「缺少時自動產生」會自動消耗 token。"
+  },
+  "dictDefaultDictionary": {
+    "message": "已儲存的 AI 詞條收成一行"
+  },
+  "dictDefaultAiSaved": {
+    "message": "展開已儲存的 AI 詞條"
+  },
+  "dictDefaultAiGenerate": {
+    "message": "展開 AI 詞條，缺少時自動產生"
+  },
+  "dictLearnerNativeLanguageLabel": {
+    "message": "母語（選填）"
+  },
+  "dictLearnerNativeLanguagePlaceholder": {
+    "message": "例如：西班牙語"
+  },
+  "dictLearnerProfileHint": {
+    "message": "AI 詞條依此決定解釋語言和難度。修改這些設定不會消耗 token。"
+  },
+  "dictLearnerLevelLabel": {
+    "message": "學習程度（選填）"
+  },
+  "dictLearnerLevelUnspecified": {
+    "message": "未指定"
+  },
+  "dictLearnerLevelBeginner": {
+    "message": "初級"
+  },
+  "dictLearnerLevelIntermediate": {
+    "message": "中級"
+  },
+  "dictLearnerLevelAdvanced": {
+    "message": "高級"
+  },
+  "dictSupplementCollocations": {
+    "message": "搭配與固定表達"
+  },
+  "dictSupplementConfusables": {
+    "message": "易混淆詞辨析"
+  },
+  "dictSupplementPatterns": {
+    "message": "搭配與句型"
+  },
+  "dictLearningUsagePoints": {
+    "message": "用法要點"
+  },
+  "dictLearningEtymology": {
+    "message": "詞源"
+  },
+  "dictExamplesTitle": {
+    "message": "原文用例"
+  },
+  "dictExamplesHint": {
+    "message": "來自 Wikisource 的原句，不翻譯，不呼叫 AI。"
+  },
+  "dictExamplesFind": {
+    "message": "尋找原文用例"
+  },
+  "dictExamplesNone": {
+    "message": "本次檢索未找到可核實的原文。"
+  },
+  "dictNegRetry": {
+    "message": "上次未找到 · 再試"
+  },
+  "dictSlotGenerate": {
+    "message": "產生"
+  },
+  "dictExamplesUnsupported": {
+    "message": "這個語言尚不支援原文檢索。"
+  },
+  "dictExamplesFailed": {
+    "message": "無法檢索 Wikisource，請重試。"
+  },
+  "dictExamplesGrantNeeded": {
+    "message": "需要允許存取 Wikisource 才能檢索原文。"
+  },
+  "dictExamplesTruncated": {
+    "message": "節錄"
+  },
+  "dictSupplementLegacyCategory": {
+    "message": "舊類別"
+  },
+  "dictUsagePointsEmpty": {
+    "message": "這次沒有產生可用的用法要點。本次已呼叫 AI。"
+  },
+  "dictPatternsNone": {
+    "message": "AI 沒有提供可用的搭配與句型。"
+  },
+  "dictConfusablesNone": {
+    "message": "AI 沒有提供可用的易混淆詞辨析。"
+  },
+  "dictSupplementRegister": {
+    "message": "語氣與地區用法"
+  },
+  "dictSupplementGrammar": {
+    "message": "文法說明"
+  },
+  "dictSupplementScenarios": {
+    "message": "情境例句"
+  },
+  "dictSupplementCulture": {
+    "message": "文化與網路用法"
+  },
+  "dictSupplementLiterature": {
+    "message": "文學作品用例"
+  },
+  "dictSupplementGenerating": {
+    "message": "正在產生補充用法…"
+  },
+  "dictSupplementSaved": {
+    "message": "已儲存到此裝置"
+  },
+  "dictSupplementSaveFailed": {
+    "message": "無法儲存補充內容。請保留查詞視窗，重試儲存。"
+  },
+  "dictEntrySyncing": {
+    "message": "正在檢查已同步的 AI 詞條…"
+  },
+  "dictEntrySyncFailed": {
+    "message": "無法檢查已同步詞條。請先重試同步，避免重複產生而消耗 token。"
+  },
+  "dictSupplementNoSources": {
+    "message": "檢索未找到可核實的原文。"
+  },
+  "dictSupplementSources": {
+    "message": "資料來源"
+  },
+  "dictSupplementUnavailable": {
+    "message": "無法產生補充用法，請重試。"
+  },
+  "dictSupplementNativeLanguage": {
+    "message": "母語：$LANGUAGE$",
+    "placeholders": {
+      "language": {
+        "content": "$1"
+      }
+    }
+  },
+  "dictSupplementLevel": {
+    "message": "學習程度：$LEVEL$",
+    "placeholders": {
+      "level": {
+        "content": "$1"
+      }
+    }
+  },
+  "dictSupplementProfileEdit": {
+    "message": "調整"
+  },
+  "dictSupplementProfileSet": {
+    "message": "設定學習偏好"
+  },
+  "dictEntryRetrySave": {
+    "message": "重試儲存"
+  },
+  "driveDictionaryStatus": {
+    "message": "AI 詞條：$STATUS$",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "driveDictionaryErrorEntryTooLarge": {
+    "message": "AI 詞條過大，無法同步。此裝置的內容已保留，請按「立即同步」重試。"
+  },
+  "dictSupplementUnsupported": {
+    "message": "AI 找不到依據，沒有提供內容。這次請求仍消耗了 token。"
+  },
+  "askNewConversation": {
+    "message": "新對話"
+  },
+  "askHistory": {
+    "message": "歷史對話"
+  },
+  "askTemporary": {
+    "message": "不儲存此臨時對話"
+  },
+  "askSavedLocal": {
+    "message": "已儲存至此裝置"
+  },
+  "askSyncPending": {
+    "message": "已儲存，等待同步"
+  },
+  "askSynced": {
+    "message": "已同步"
+  },
+  "askSaveFailed": {
+    "message": "儲存失敗，關閉前請重試。"
+  },
+  "askSaveRetry": {
+    "message": "重試儲存"
+  },
+  "askHistoryLoading": {
+    "message": "正在讀取歷史…"
+  },
+  "askHistoryLoadFailed": {
+    "message": "無法讀取歷史，請重試。"
+  },
+  "askConfigureToContinue": {
+    "message": "設定或開啟閱讀器 AI 後可繼續提問。"
+  },
+  "askVersions": {
+    "message": "查看先前回答"
+  },
+  "askDeleteConversation": {
+    "message": "刪除對話"
+  },
+  "askDeleteConversationConfirm": {
+    "message": "刪除此對話及所有回答？刪除操作會同步至已連線的裝置。"
+  },
+  "askDeleteConversationTitle": {
+    "message": "要刪除此對話嗎？"
+  },
+  "askDeleteConversationDetail": {
+    "message": "此對話的所有回答都會刪除。刪除操作會同步至已連線的裝置。"
+  },
+  "askHistoryTab": {
+    "message": "問答"
+  },
+  "askHistorySearch": {
+    "message": "搜尋文章、問題和回答"
+  },
+  "askHistoryEmpty": {
+    "message": "已完成的回答會自動儲存在這裡，臨時對話不會儲存。"
+  },
+  "askHistoryNoResults": {
+    "message": "沒有符合搜尋條件的對話。"
+  },
+  "askHistoryConversations": {
+    "message": "$COUNT$ 個對話",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "askHistoryConversationsOne": {
+    "message": "$COUNT$ 個對話",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "askHistoryArticles": {
+    "message": "$COUNT$ 篇文章",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "askHistoryArticlesOne": {
+    "message": "$COUNT$ 篇文章",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "askHistoryClearSearch": {
+    "message": "清除搜尋"
+  },
+  "askHistorySelect": {
+    "message": "選擇對話，查看回答和原文證據，或回到閱讀器繼續提問。"
+  },
+  "askHistoryRefresh": {
+    "message": "重新整理歷史"
+  },
+  "askHistoryActionFailed": {
+    "message": "操作失敗，請重試。"
+  },
+  "askHistoryPermissionNeeded": {
+    "message": "允許存取這篇文章後才能在閱讀器中繼續；已儲存的對話仍會保留。"
+  },
+  "askHistoryOpenFailed": {
+    "message": "無法在閱讀器中開啟文章，請重試；對話仍已儲存。"
+  },
+  "askContinueConversation": {
+    "message": "繼續提問"
+  },
+  "askOpenSource": {
+    "message": "查看原文"
+  },
+  "driveAskStatus": {
+    "message": "問答記錄：$STATUS$",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "driveAskErrorEntryTooLarge": {
+    "message": "有一則回答超出同步大小限制，仍儲存在此裝置。"
+  },
+  "askHistoryUnavailable": {
+    "message": "此對話已刪除或在此裝置上無法使用。可以開始新對話繼續提問。"
+  },
+  "askHistoryKeysMove": {
+    "message": "上一個或下一個對話"
+  },
+  "dictMeaningDefaultHelp": {
+    "message": "將儲存這項解釋，也可以改選其他。"
+  },
+  "dictMeaningManualHelp": {
+    "message": "將儲存你選取的解釋。"
+  },
+  "dictMeaningSavedHelp": {
+    "message": "選取一項解釋即可取代已儲存的解釋。"
+  },
+  "dictMeaningChooseHelp": {
+    "message": "請選取要儲存的解釋。"
+  },
+  "dictMeaningChange": {
+    "message": "更換"
+  },
+  "dictFullEntry": {
+    "message": "完整詞條"
+  },
+  "dictFullEntryOnlyHint": {
+    "message": "這個詞條沒有分項解釋。要儲存解釋，請選取其他詞典。"
+  },
+  "multiPackReimportHint": {
+    "message": "重新匯入這個詞包可更新釋義，已存生詞和啟用狀態不變。"
+  },
+  "dictEntryFormation": {
+    "message": "構詞"
+  },
+  "dictEntryHistory": {
+    "message": "歷史來源"
+  },
+  "dictEntryNoHistory": {
+    "message": "找不到可靠的詞源資料，只顯示構詞和相關詞。"
+  },
+  "dictEntryRelationFamily": {
+    "message": "同詞族"
+  },
+  "dictEntryRelationCognate": {
+    "message": "同源詞"
+  },
+  "dictEntryRelationSynonym": {
+    "message": "近義詞"
+  },
+  "dictEntryRelationTopic": {
+    "message": "同主題詞"
+  },
+  "dictSupplementLanguage": {
+    "message": "解釋語言：$LANGUAGE$",
+    "placeholders": {
+      "language": {
+        "content": "$1"
+      }
+    }
+  },
+  "dictSupplementEtymology": {
+    "message": "詞源與相關詞"
+  },
+  "dictEtymologyHint": {
+    "message": "構詞、詞源和相關詞。詞源只依據查得的資料。"
+  },
+  "dictEtymologyGenerating": {
+    "message": "正在產生詞源與相關詞…"
+  },
+  "dictSupplementPartial": {
+    "message": "已保留 $ACCEPTED$ 項，另有 $OMITTED$ 項未通過核對，已略去。",
+    "placeholders": {
+      "accepted": {
+        "content": "$1"
+      },
+      "omitted": {
+        "content": "$2"
+      }
+    }
+  },
+  "dictSupplementOriginal": {
+    "message": "AI 編寫例句"
+  },
+  "dictSupplementMeaning": {
+    "message": "這裡指：$MEANING$",
+    "placeholders": {
+      "meaning": {
+        "content": "$1"
+      }
+    }
+  },
+  "dictSupplementUpdate": {
+    "message": "更新此補充"
+  },
+  "dictSupplementUpdateHint": {
+    "message": "會消耗 token，舊結果會保留。"
+  },
+  "dictSupplementPrevious": {
+    "message": "先前的結果"
+  },
+  "dictSupplementLegacy": {
+    "message": "舊結果，未經新版核對。"
+  },
+  "dictSupplementWrongLanguage": {
+    "message": "回傳的解釋語言不符合設定。尚未儲存；可重新產生。"
+  },
+  "dictSupplementInvalid": {
+    "message": "結果不完整或引文無法核對，未儲存。請重試。"
+  },
+  "dictSupplementSourceVerified": {
+    "message": "已核對原文"
+  },
+  "dictEntryUpdate": {
+    "message": "更新此詞條"
+  },
+  "dictEntryUpdateHint": {
+    "message": "會消耗 token，舊詞條會保留。"
+  },
+  "dictPaidActionHint": {
+    "message": "會呼叫 AI 並消耗 token。"
+  },
+  "dictResize": {
+    "message": "調整視窗大小"
+  },
+  "dictResizeWidth": {
+    "message": "寬度"
+  },
+  "dictResizeHeight": {
+    "message": "高度"
+  },
+  "dictResizeReset": {
+    "message": "恢復預設大小"
+  },
+  "dictResizeHint": {
+    "message": "拖曳邊緣調整大小。將焦點移至標題列的尺寸按鈕後，可用方向鍵微調，按住 Shift 加快。"
+  },
+  "dictResizeSmaller": {
+    "message": "縮小"
+  },
+  "dictResizeLarger": {
+    "message": "放大"
+  },
+  "readerPanelLabel": {
+    "message": "閱讀輔助"
+  },
+  "readerAskTab": {
+    "message": "提問"
+  },
+  "readerDictTab": {
+    "message": "查詞"
+  },
+  "dictOpenInPanel": {
+    "message": "在側欄開啟"
+  },
+  "dictReturnToBubble": {
+    "message": "返回浮動視窗"
+  },
+  "dictPanelEmpty": {
+    "message": "選取內文中的詞語，或在上方輸入單字查詢。"
+  },
+  "dictLookupInPanel": {
+    "message": "在側欄查詞"
+  },
+  "dictSupplementRetrieving": {
+    "message": "正在檢索資料…"
+  },
+  "dictSupplementChecking": {
+    "message": "正在檢查產生的內容…"
+  },
+  "dictSupplementSaving": {
+    "message": "正在儲存補充…"
+  },
+  "dictGenerationTruncated": {
+    "message": "回答沒有寫完，未儲存。請重試，或在設定中換一個閱讀器 AI 模型。"
+  },
+  "dictGenerationRefused": {
+    "message": "模型拒絕了這次請求或封鎖了輸出。這次結果未儲存。"
+  },
+  "dictGenerationEmpty": {
+    "message": "模型沒有回傳內容。請重試，或在設定中換一個閱讀器 AI 模型。"
+  },
+  "dictGenerationModelUnavailable": {
+    "message": "供應商無法使用這個模型。請在設定中檢查閱讀器 AI 模型名稱。"
+  },
+  "dictGenerationBilling": {
+    "message": "供應商拒絕了請求（HTTP 402）。請檢查該供應商的餘額或方案。"
+  },
+  "dictGenerationServiceUnavailable": {
+    "message": "供應商的服務暫時無法使用，請稍後再試。"
+  },
+  "dictProgressThinking": {
+    "message": "模型正在思考…"
+  },
+  "dictProgressStreaming": {
+    "message": "正在接收回答…"
+  },
+  "dictProgressElapsed": {
+    "message": "已等待 $SECONDS$ 秒",
+    "placeholders": {
+      "seconds": {
+        "content": "$1"
+      }
+    }
+  },
   "bookmarkServiceTitle": {
     "message": "書籤服務"
   },
@@ -5416,28 +7477,121 @@
   "bookmarkPartialSave": {
     "message": "書籤可能已儲存，但部分變更未完成。請開啟編輯，確認後重新儲存。"
   },
-  "bookmarkPartialSavePopup": {"message": "書籤可能已儲存，但部分變更未完成。再按一次「更新」，就會補上未完成的部分。"},
-  "bookmarkPartialSavePopupTags": {"message": "書籤已儲存，但標籤沒有全部更新。再按一次「更新」，就會補上標籤。"},
-  "bookmarkPartialSavePopupReadLater": {"message": "書籤已儲存，但稍後閱讀狀態沒有改過來。再按一次「更新」，就會補上這一步。"},
-  "bookmarkPartialSavePopupBookmark": {"message": "標題和備註沒有更新，書籤維持原樣。再按一次「更新」，就會寫入這些修改。"},
+  "bookmarkPartialSavePopup": {
+    "message": "書籤可能已儲存，但部分變更未完成。再按一次「更新」，就會補上未完成的部分。"
+  },
+  "bookmarkPartialSavePopupTags": {
+    "message": "書籤已儲存，但標籤沒有全部更新。再按一次「更新」，就會補上標籤。"
+  },
+  "bookmarkPartialSavePopupReadLater": {
+    "message": "書籤已儲存，但稍後閱讀狀態沒有改過來。再按一次「更新」，就會補上這一步。"
+  },
+  "bookmarkPartialSavePopupBookmark": {
+    "message": "標題和備註沒有更新，書籤維持原樣。再按一次「更新」，就會寫入這些修改。"
+  },
   "bookmarkErrGatewayRedirect": {
     "message": "伺服器將請求重新導向。請檢查位址和連接埠是否指向 Karakeep 或 linkding 本身；沒錯的話，可能是登入閘道在重新導向，請在「存取閘道」中填入 Service Token，或在閘道中允許 API 路徑通過。"
   },
-  "bgTabSetPinboardOnly": {"message": "分頁集只能儲存到 Pinboard。要使用它，請先在設定中把書籤服務切換為 Pinboard。"},
-  "bookmarkDisconnect": {"message": "中斷連線"},
-  "bookmarkDisconnectConfirm": {"message": "中斷與此服務的連線？"},
-  "bookmarkDisconnectDetail": {"message": "API Token 和存取閘道憑證將從此瀏覽器移除。需要時按一下「連線」即可重新連線。"},
-  "bookmarkDisconnectDetailLinkding": {"message": "API Token 和存取閘道憑證將從此瀏覽器移除。尚未送出的儲存不會再重試，即使重新連線也一樣。"},
-  "bookmarkDisconnected": {"message": "已中斷連線"},
-  "bookmarkDisconnectFailed": {"message": "無法中斷連線：變更未能儲存，請再試一次。"},
-  "bookmarkServicePending": {"message": "連線 $SERVICE$ 之前，書籤仍會儲存到 $ACTIVE$。", "placeholders": {"active": {"content": "$1"}, "service": {"content": "$2"}}},
-  "bookmarkServicePendingPinboard": {"message": "Pinboard Token 通過「測試連接」之前，書籤仍會儲存到 $ACTIVE$。", "placeholders": {"active": {"content": "$1"}}},
-  "bookmarkServiceChosenNotConnected": {"message": "設定中選的是 $SERVICE$，但本裝置尚未連線，書籤仍會儲存到 $ACTIVE$。", "placeholders": {"service": {"content": "$1"}, "active": {"content": "$2"}}},
-  "bookmarkServiceConnectChosen": {"message": "連線 $SERVICE$", "placeholders": {"service": {"content": "$1"}}},
-  "bookmarkServiceConnectedNotActive": {"message": "本裝置已連線 $SERVICE$，但書籤仍會儲存到 $ACTIVE$。", "placeholders": {"service": {"content": "$1"}, "active": {"content": "$2"}}},
-  "bookmarkServiceUseViewed": {"message": "改用 $SERVICE$", "placeholders": {"service": {"content": "$1"}}},
-  "backupBookmarkServiceNotConnected": {"message": "備份選的是 $SERVICE$，本裝置沒有連線。連線 $SERVICE$ 之前，書籤仍會儲存到 $ACTIVE$。", "placeholders": {"service": {"content": "$1"}, "active": {"content": "$2"}}},
-  "backupBookmarkServiceNeedsCredentials": {"message": "備份選的是 $SERVICE$，本裝置沒有連線。只有還原的憑證能連線時才會切換，否則書籤仍會儲存到 $ACTIVE$。", "placeholders": {"service": {"content": "$1"}, "active": {"content": "$2"}}},
+  "bgTabSetPinboardOnly": {
+    "message": "分頁集只能儲存到 Pinboard。要使用它，請先在設定中把書籤服務切換為 Pinboard。"
+  },
+  "bookmarkDisconnect": {
+    "message": "中斷連線"
+  },
+  "bookmarkDisconnectConfirm": {
+    "message": "中斷與此服務的連線？"
+  },
+  "bookmarkDisconnectDetail": {
+    "message": "API Token 和存取閘道憑證將從此瀏覽器移除。需要時按一下「連線」即可重新連線。"
+  },
+  "bookmarkDisconnectDetailLinkding": {
+    "message": "API Token 和存取閘道憑證將從此瀏覽器移除。尚未送出的儲存不會再重試，即使重新連線也一樣。"
+  },
+  "bookmarkDisconnected": {
+    "message": "已中斷連線"
+  },
+  "bookmarkDisconnectFailed": {
+    "message": "無法中斷連線：變更未能儲存，請再試一次。"
+  },
+  "bookmarkServicePending": {
+    "message": "連線 $SERVICE$ 之前，書籤仍會儲存到 $ACTIVE$。",
+    "placeholders": {
+      "active": {
+        "content": "$1"
+      },
+      "service": {
+        "content": "$2"
+      }
+    }
+  },
+  "bookmarkServicePendingPinboard": {
+    "message": "Pinboard Token 通過「測試連接」之前，書籤仍會儲存到 $ACTIVE$。",
+    "placeholders": {
+      "active": {
+        "content": "$1"
+      }
+    }
+  },
+  "bookmarkServiceChosenNotConnected": {
+    "message": "設定中選的是 $SERVICE$，但本裝置尚未連線，書籤仍會儲存到 $ACTIVE$。",
+    "placeholders": {
+      "service": {
+        "content": "$1"
+      },
+      "active": {
+        "content": "$2"
+      }
+    }
+  },
+  "bookmarkServiceConnectChosen": {
+    "message": "連線 $SERVICE$",
+    "placeholders": {
+      "service": {
+        "content": "$1"
+      }
+    }
+  },
+  "bookmarkServiceConnectedNotActive": {
+    "message": "本裝置已連線 $SERVICE$，但書籤仍會儲存到 $ACTIVE$。",
+    "placeholders": {
+      "service": {
+        "content": "$1"
+      },
+      "active": {
+        "content": "$2"
+      }
+    }
+  },
+  "bookmarkServiceUseViewed": {
+    "message": "改用 $SERVICE$",
+    "placeholders": {
+      "service": {
+        "content": "$1"
+      }
+    }
+  },
+  "backupBookmarkServiceNotConnected": {
+    "message": "備份選的是 $SERVICE$，本裝置沒有連線。連線 $SERVICE$ 之前，書籤仍會儲存到 $ACTIVE$。",
+    "placeholders": {
+      "service": {
+        "content": "$1"
+      },
+      "active": {
+        "content": "$2"
+      }
+    }
+  },
+  "backupBookmarkServiceNeedsCredentials": {
+    "message": "備份選的是 $SERVICE$，本裝置沒有連線。只有還原的憑證能連線時才會切換，否則書籤仍會儲存到 $ACTIVE$。",
+    "placeholders": {
+      "service": {
+        "content": "$1"
+      },
+      "active": {
+        "content": "$2"
+      }
+    }
+  },
   "bookmarkErrGatewayChallenge": {
     "message": "請求遭人機驗證攔截。請在 Cloudflare 等安全性規則中允許 API 路徑通過。"
   },
@@ -5478,7 +7632,9 @@
   "bookmarkErrNetwork": {
     "message": "無法連線到書籤伺服器。請檢查網路與伺服器網址。伺服器使用自我簽署或已過期的 HTTPS 憑證時，也會出現這個狀況。"
   },
-  "bookmarkErrDuplicateUnknown": {"message": "無法確認這個網址是否已存在，這次沒有儲存。請稍後再按「儲存」。"},
+  "bookmarkErrDuplicateUnknown": {
+    "message": "無法確認這個網址是否已存在，這次沒有儲存。請稍後再按「儲存」。"
+  },
   "bookmarkErrTimeout": {
     "message": "書籤伺服器未及時回應，請稍後再試。"
   },
@@ -5488,8 +7644,12 @@
   "bookmarkErrRateLimit": {
     "message": "書籤伺服器收到的請求過多，請稍後再試。"
   },
-  "bookmarkErrUrlInvalid": { "message": "linkding 不接受這個網址：網址最多 2048 個字元，主機名稱需有 .com 這類網域字尾（localhost 與 IP 位址除外）。" },
-  "bookmarkErrReadLaterList": { "message": "Karakeep 裡有多個由本擴充功能建立的「稍後閱讀」清單，書籤已儲存，但稍後閱讀狀態沒有設定。請刪掉多餘的清單，只留一個，再試一次。" },
+  "bookmarkErrUrlInvalid": {
+    "message": "linkding 不接受這個網址：網址最多 2048 個字元，主機名稱需有 .com 這類網域字尾（localhost 與 IP 位址除外）。"
+  },
+  "bookmarkErrReadLaterList": {
+    "message": "Karakeep 裡有多個由本擴充功能建立的「稍後閱讀」清單，書籤已儲存，但稍後閱讀狀態沒有設定。請刪掉多餘的清單，只留一個，再試一次。"
+  },
   "bookmarkErrRemote": {
     "message": "書籤伺服器拒絕了這次請求（HTTP $STATUS$），請檢查書籤內容與伺服器設定。",
     "placeholders": {
@@ -5559,89 +7719,337 @@
   "readerHistoryOpenFailed": {
     "message": "無法重新開啟這篇預覽，請改從原網頁開啟。"
   },
-  "aiContentSourceDeepseek": {"message":"DeepSeek Fetch"},
-  "aiContentSourceDeepseekHint": {"message":"把頁面 URL 傳送給 DeepSeek Fetch，由它擷取頁面並傳回清理過的 Markdown。使用你的 DeepSeek API Key，按成功次數計費。"},
-  "deepseekFetchKeyMissingHint": {"message":"DeepSeek Fetch 需要填寫 DeepSeek API Key。填好之前，AI 功能會改用本地擷取。"},
-  "deepseekFetchAccessMissingHint": {"message":"DeepSeek Fetch 還無法存取 api.deepseek.com，按下按鈕授權後即可使用。"},
-  "deepseekFetchSetupBtn": {"message":"設定 DeepSeek"},
-  "deepseekFetchGrantBtn": {"message":"授權存取"},
-  "deepseekFetchKeyMissing": {"message":"尚未填寫 DeepSeek API Key，請至設定 > AI 服務商 > DeepSeek 中新增。"},
-  "deepseekFetchAuthFailed": {"message":"DeepSeek API Key 無效或已過期，請至設定 > AI 服務商 > DeepSeek 中更新。"},
-  "jinaMarkdownTitleDeepseek": {"message":"將頁面轉換為 Markdown（DeepSeek Fetch）"},
-  "batchPermExtractor": {"message":"$ENGINE$（頁面擷取）：$ORIGIN$","placeholders":{"engine":{"content":"$1"},"origin":{"content":"$2"}}},
-  "batchPermProviderAndExtractor": {"message":"$PROVIDER$（AI 服務供應商）+ $ENGINE$（頁面擷取）：$ORIGIN$","placeholders":{"provider":{"content":"$1"},"engine":{"content":"$2"},"origin":{"content":"$3"}}},
-  "mdEngineExtractingNoteDeepseek": {"message":"首次擷取會連線至 DeepSeek（api.deepseek.com）取得內容。耗時通常數秒，取決於該頁面是否已被快取、你的網路速度與頁面大小。"},
-  "mdEngineDeepseekNeedsHttp": {"message":"DeepSeek Fetch 只能擷取 http(s) 頁面，無法讀取此頁。"},
-  "mdEngineDeepseekNoLogin": {"message":"DeepSeek Fetch 從自己的伺服器擷取頁面，看不到需要登入才能看的內容。"},
-  "mdEngineDeepseekInvalidUrl": {"message":"DeepSeek Fetch 僅支援不超過 8,192 個字元且不含帳號密碼的標準 http(s) 網址。"},
-  "visionActionExplain": {"message":"解釋圖片"},
-  "visionActionTranslate": {"message":"翻譯圖中文字"},
-  "visionDialogLabel": {"message":"解釋圖片"},
-  "visionAskWithImage": {"message":"附帶此圖提問"},
-  "visionImageFallbackLabel": {"message":"圖片"},
-  "visionAskPrefix": {"message":"圖片：$LABEL$","placeholders":{"label":{"content":"$1"}}},
-  "visionAskRemoveImage": {"message":"移除附圖"},
-  "visionAskDefaultQuestion": {"message":"結合內文，這張圖片展示了什麼？"},
-  "visionImageLoadFailed": {"message":"無法讀取這張圖片以供 AI 解析。"},
-  "visionImageTooLarge": {"message":"圖片壓縮後仍超過 4 MB，無法傳送。"},
-  "visionModelUnsupported": {"message":"目前 AI 模型不支援看圖，請切換到支援圖片的模型後再試。"},
-  "mdOcrImportBtn": {"message":"匯入 PDF 或圖片（OCR）"},
-  "mdOcrCachedLocalDocs": {"message":"本機快取的 OCR 文件"},
-  "mdOcrPageCount": {"message":"$COUNT$ 頁","placeholders":{"count":{"content":"$1"}}},
-  "mdOcrCachedUnavailable": {"message":"在本機快取中找不到這份文件。"},
-  "mdOcrPanelTitleLocal": {"message":"使用 DeepSeek OCR 匯入 PDF 或圖片"},
-  "mdOcrPanelTitleOnline": {"message":"使用 DeepSeek OCR 轉換文件"},
-  "mdOcrDropHint": {"message":"將 PDF 或圖片拖放到此處，或選擇本機檔案"},
-  "mdOcrImportMeta": {"message":"支援 PDF、PNG、JPEG、WebP · 上限 100 MB、PDF 最多 1,000 頁"},
-  "mdOcrPaidNotice": {"message":"使用你的 DeepSeek API 金鑰，上傳後依辨識頁數計費。"},
-  "mdOcrRichLayout": {"message":"保留表格、公式與複雜版面"},
-  "mdOcrRunBtn": {"message":"用 DeepSeek OCR 轉換"},
-  "mdOcrChooseFile": {"message":"選擇本機檔案…"},
-  "mdOcrChooseAnother": {"message":"換一個檔案…"},
-  "mdOcrFetchingFile": {"message":"正在下載文件…"},
-  "mdOcrRunning": {"message":"正在辨識文字…"},
-  "mdOcrLocalDocBadge": {"message":"本機 OCR"},
-  "mdOcrEvictedLead": {"message":"這份本機 OCR 文件在此裝置上的快取已清除，請重新選擇原檔案匯入。"},
-  "mdOcrTruncatedPage": {"message":"［註：第 $PAGE$ 頁超出單頁 OCR 輸出上限，內容已截斷。］","placeholders":{"page":{"content":"$1"}}},
-  "mdOcrErrUnsupported": {"message":"不支援此檔案格式，請選擇 PDF、PNG、JPEG 或 WebP 檔案。"},
-  "mdOcrErrEmptyFile": {"message":"此檔案為空白。"},
-  "mdOcrErrTooLarge": {"message":"檔案超過 DeepSeek OCR 的 100 MB 上限。"},
-  "mdOcrErrTooManyPages": {"message":"此 PDF 超過 DeepSeek OCR 的 1,000 頁上限。"},
-  "mdOcrErrBadRequest": {"message":"DeepSeek OCR 拒絕了此檔案：$DETAIL$","placeholders":{"detail":{"content":"$1"}}},
-  "mdOcrErrFailed": {"message":"OCR 轉換失敗，請稍後再試。"},
-  "storageCatOcr": {"message":"OCR 文件快取"},
-  "secReaderVoice": {"message":"語音輸入"},
-  "readerVoiceInputLabel": {"message":"在頁面問答與重點筆記中顯示語音輸入按鈕（DeepSeek ASR）"},
-  "readerVoiceInputHint": {"message":"點擊麥克風後錄製最長 2 分鐘音訊，使用你的 DeepSeek API 金鑰傳送至 DeepSeek ASR 轉寫，並將文字插入輸入框供你在送出或儲存前編輯。依音訊分鐘計費。"},
-  "deepseekVoiceKeyMissingHint": {"message":"語音輸入需要設定 DeepSeek API 金鑰。新增金鑰後方可使用 DeepSeek ASR 轉寫錄音。"},
-  "deepseekVoiceAccessMissingHint": {"message":"語音輸入尚未獲准存取 api.deepseek.com。請在下方授權後再進行錄音轉寫。"},
-  "dictTtsVoiceLabel": {"message":"單字發音語音"},
-  "dictTtsVoiceHint": {"message":"Stella 與 Tide 使用你的 DeepSeek API 金鑰呼叫 DeepSeek TTS（支援中文、粵語、英語、日語、韓語、馬來語、阿拉伯語、印尼語、泰語、越南語，依字元計費），並在本機快取音訊；其他語言自動使用瀏覽器語音。"},
-  "dictTtsVoiceBrowser": {"message":"瀏覽器語音"},
-  "dictTtsVoiceStella": {"message":"DeepSeek Stella（女聲）"},
-  "dictTtsVoiceTide": {"message":"DeepSeek Tide（男聲）"},
-  "deepseekTtsKeyMissingHint": {"message":"DeepSeek TTS 需要設定 DeepSeek API 金鑰。新增前發音將自動改用瀏覽器語音。"},
-  "deepseekTtsAccessMissingHint": {"message":"DeepSeek TTS 尚未獲准存取 api.deepseek.com。請在下方授權，否則將繼續使用瀏覽器語音。"},
-  "storageCatTts": {"message":"單字發音音訊快取"},
-  "mdAsrMicStart": {"message":"語音輸入"},
-  "mdAsrMicStop": {"message":"停止語音輸入"},
-  "mdAsrRecording": {"message":"錄音中 $TIME$","placeholders":{"time":{"content":"$1"}}},
-  "mdAsrMaxSoon": {"message":"$SECONDS$ 秒後自動結束（上限 2 分鐘）","placeholders":{"seconds":{"content":"$1"}}},
-  "mdAsrTranscribing": {"message":"轉寫中…"},
-  "mdAsrErrMicDenied": {"message":"麥克風權限遭拒。請在瀏覽器網站設定中允許存取麥克風後再試。"},
-  "mdAsrErrMicUnavailable": {"message":"找不到可用的麥克風。"},
-  "mdAsrErrEmpty": {"message":"錄音中未偵測到語音內容。"},
-  "mdAsrErrTooLarge": {"message":"錄音超過 DeepSeek ASR 的 8 MB 上限。"},
-  "mdAsrErrFailed": {"message":"語音轉寫失敗，請稍後再試。"},
-  "hintDeepseekKey": {"message":"除一般 AI 功能外，還用於網頁擷取（DeepSeek Fetch）、PDF 與圖片 OCR 匯入、閱讀頁語音輸入、單字發音，以及使用 deepseek-flash 時點擊閱讀頁圖片解釋。"},
-  "hintDeepseekModel": {"message":"支援 deepseek-flash、deepseek-chat 與 deepseek-reasoner；使用 deepseek-flash 時，在閱讀頁點擊圖片可呼叫 AI 解釋圖片。"},
-  "deepseekToolsCredentialsSection": {"message":"DeepSeek 工具憑證（OCR、網頁擷取、語音與發音）"},
-  "deepseekToolsKeyReady": {"message":"已儲存 API 金鑰"},
-  "hintDeepseekToolsKey": {"message":"保留目前 AI 服務供應商不變，單獨儲存用於 DeepSeek Fetch、PDF 與圖片 OCR、閱讀頁語音輸入及單字發音的 DeepSeek API 金鑰。"},
-  "deepseekToolsConnectionName": {"message":"DeepSeek 工具"},
-  "previewAiModelDeepseekVisionNote": {"message":"deepseek-flash 也支援在閱讀頁點擊圖片呼叫 AI 解釋圖片。"},
-  "mdOcrKeyMissingLead": {"message":"請先在設定中填寫 DeepSeek API 金鑰，再使用 PDF 與圖片 OCR。"},
-  "mdOcrEvictedOnlineLead": {"message":"這份 OCR 文件在此裝置上的快取已清除，可重新辨識，或選擇本機檔案匯入。"},
-  "deepseekExtraGuide": {"message":"填寫 DeepSeek API 金鑰可啟用網頁擷取（DeepSeek Fetch）、PDF 與圖片 OCR 匯入、閱讀頁語音輸入及單字發音，無需切換目前的 AI 服務供應商。若選用 DeepSeek 搭配 deepseek-flash，還支援在閱讀頁點擊圖片呼叫 AI 解釋。"},
-  "deepseekExtraGuideBtn": {"message":"填寫 DeepSeek 金鑰"}
+  "aiContentSourceDeepseek": {
+    "message": "DeepSeek Fetch"
+  },
+  "aiContentSourceDeepseekHint": {
+    "message": "把頁面 URL 傳送給 DeepSeek Fetch，由它擷取頁面並傳回清理過的 Markdown。使用你的 DeepSeek API Key，按成功次數計費。"
+  },
+  "deepseekFetchKeyMissingHint": {
+    "message": "DeepSeek Fetch 需要填寫 DeepSeek API Key。填好之前，AI 功能會改用本地擷取。"
+  },
+  "deepseekFetchAccessMissingHint": {
+    "message": "DeepSeek Fetch 還無法存取 api.deepseek.com，按下按鈕授權後即可使用。"
+  },
+  "deepseekFetchSetupBtn": {
+    "message": "設定 DeepSeek"
+  },
+  "deepseekFetchGrantBtn": {
+    "message": "授權存取"
+  },
+  "deepseekFetchKeyMissing": {
+    "message": "尚未填寫 DeepSeek API Key，請至設定 > AI 服務商 > DeepSeek 中新增。"
+  },
+  "deepseekFetchAuthFailed": {
+    "message": "DeepSeek API Key 無效或已過期，請至設定 > AI 服務商 > DeepSeek 中更新。"
+  },
+  "jinaMarkdownTitleDeepseek": {
+    "message": "將頁面轉換為 Markdown（DeepSeek Fetch）"
+  },
+  "batchPermExtractor": {
+    "message": "$ENGINE$（頁面擷取）：$ORIGIN$",
+    "placeholders": {
+      "engine": {
+        "content": "$1"
+      },
+      "origin": {
+        "content": "$2"
+      }
+    }
+  },
+  "batchPermProviderAndExtractor": {
+    "message": "$PROVIDER$（AI 服務供應商）+ $ENGINE$（頁面擷取）：$ORIGIN$",
+    "placeholders": {
+      "provider": {
+        "content": "$1"
+      },
+      "engine": {
+        "content": "$2"
+      },
+      "origin": {
+        "content": "$3"
+      }
+    }
+  },
+  "mdEngineExtractingNoteDeepseek": {
+    "message": "首次擷取會連線至 DeepSeek（api.deepseek.com）取得內容。耗時通常數秒，取決於該頁面是否已被快取、你的網路速度與頁面大小。"
+  },
+  "mdEngineDeepseekNeedsHttp": {
+    "message": "DeepSeek Fetch 只能擷取 http(s) 頁面，無法讀取此頁。"
+  },
+  "mdEngineDeepseekNoLogin": {
+    "message": "DeepSeek Fetch 從自己的伺服器擷取頁面，看不到需要登入才能看的內容。"
+  },
+  "mdEngineDeepseekInvalidUrl": {
+    "message": "DeepSeek Fetch 僅支援不超過 8,192 個字元且不含帳號密碼的標準 http(s) 網址。"
+  },
+  "visionActionExplain": {
+    "message": "解釋圖片"
+  },
+  "visionActionTranslate": {
+    "message": "翻譯圖中文字"
+  },
+  "visionDialogLabel": {
+    "message": "解釋圖片"
+  },
+  "visionAskWithImage": {
+    "message": "附帶此圖提問"
+  },
+  "visionImageFallbackLabel": {
+    "message": "圖片"
+  },
+  "visionAskPrefix": {
+    "message": "圖片：$LABEL$",
+    "placeholders": {
+      "label": {
+        "content": "$1"
+      }
+    }
+  },
+  "visionAskRemoveImage": {
+    "message": "移除附圖"
+  },
+  "visionAskDefaultQuestion": {
+    "message": "結合內文，這張圖片展示了什麼？"
+  },
+  "visionImageLoadFailed": {
+    "message": "無法讀取這張圖片以供 AI 解析。"
+  },
+  "visionImageTooLarge": {
+    "message": "圖片壓縮後仍超過 4 MB，無法傳送。"
+  },
+  "visionModelUnsupported": {
+    "message": "目前 AI 模型不支援看圖，請切換到支援圖片的模型後再試。"
+  },
+  "mdOcrImportBtn": {
+    "message": "匯入 PDF 或圖片（OCR）"
+  },
+  "mdOcrCachedLocalDocs": {
+    "message": "本機快取的 OCR 文件"
+  },
+  "mdOcrPageCount": {
+    "message": "$COUNT$ 頁",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdOcrCachedUnavailable": {
+    "message": "在本機快取中找不到這份文件。"
+  },
+  "mdOcrPanelTitleLocal": {
+    "message": "使用 DeepSeek OCR 匯入 PDF 或圖片"
+  },
+  "mdOcrPanelTitleOnline": {
+    "message": "使用 DeepSeek OCR 轉換文件"
+  },
+  "mdOcrDropHint": {
+    "message": "將 PDF 或圖片拖放到此處，或選擇本機檔案"
+  },
+  "mdOcrImportMeta": {
+    "message": "支援 PDF、PNG、JPEG、WebP · 上限 100 MB、PDF 最多 1,000 頁"
+  },
+  "mdOcrPaidNotice": {
+    "message": "使用你的 DeepSeek API 金鑰，上傳後依辨識頁數計費。"
+  },
+  "mdOcrRichLayout": {
+    "message": "保留表格、公式與複雜版面"
+  },
+  "mdOcrRunBtn": {
+    "message": "用 DeepSeek OCR 轉換"
+  },
+  "mdOcrChooseFile": {
+    "message": "選擇本機檔案…"
+  },
+  "mdOcrChooseAnother": {
+    "message": "換一個檔案…"
+  },
+  "mdOcrFetchingFile": {
+    "message": "正在下載文件…"
+  },
+  "mdOcrRunning": {
+    "message": "正在辨識文字…"
+  },
+  "mdOcrLocalDocBadge": {
+    "message": "本機 OCR"
+  },
+  "mdOcrEvictedLead": {
+    "message": "這份本機 OCR 文件在此裝置上的快取已清除，請重新選擇原檔案匯入。"
+  },
+  "mdOcrTruncatedPage": {
+    "message": "［註：第 $PAGE$ 頁超出單頁 OCR 輸出上限，內容已截斷。］",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdOcrErrUnsupported": {
+    "message": "不支援此檔案格式，請選擇 PDF、PNG、JPEG 或 WebP 檔案。"
+  },
+  "mdOcrErrEmptyFile": {
+    "message": "此檔案為空白。"
+  },
+  "mdOcrErrTooLarge": {
+    "message": "檔案超過 DeepSeek OCR 的 100 MB 上限。"
+  },
+  "mdOcrErrTooManyPages": {
+    "message": "此 PDF 超過 DeepSeek OCR 的 1,000 頁上限。"
+  },
+  "mdOcrErrBadRequest": {
+    "message": "DeepSeek OCR 拒絕了此檔案：$DETAIL$",
+    "placeholders": {
+      "detail": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdOcrErrFailed": {
+    "message": "OCR 轉換失敗，請稍後再試。"
+  },
+  "storageCatOcr": {
+    "message": "OCR 文件快取"
+  },
+  "secReaderVoice": {
+    "message": "語音輸入"
+  },
+  "readerVoiceInputLabel": {
+    "message": "在頁面問答與重點筆記中顯示語音輸入按鈕（DeepSeek ASR）"
+  },
+  "readerVoiceInputHint": {
+    "message": "點擊麥克風後錄製最長 2 分鐘音訊，使用你的 DeepSeek API 金鑰傳送至 DeepSeek ASR 轉寫，並將文字插入輸入框供你在送出或儲存前編輯。依音訊分鐘計費。"
+  },
+  "deepseekVoiceKeyMissingHint": {
+    "message": "語音輸入需要設定 DeepSeek API 金鑰。新增金鑰後方可使用 DeepSeek ASR 轉寫錄音。"
+  },
+  "deepseekVoiceAccessMissingHint": {
+    "message": "語音輸入尚未獲准存取 api.deepseek.com。請在下方授權後再進行錄音轉寫。"
+  },
+  "dictTtsVoiceLabel": {
+    "message": "單字發音語音"
+  },
+  "dictTtsVoiceHint": {
+    "message": "Stella 與 Tide 使用你的 DeepSeek API 金鑰呼叫 DeepSeek TTS（支援中文、粵語、英語、日語、韓語、馬來語、阿拉伯語、印尼語、泰語、越南語，依字元計費），並在本機快取音訊；其他語言自動使用瀏覽器語音。"
+  },
+  "dictTtsVoiceBrowser": {
+    "message": "瀏覽器語音"
+  },
+  "dictTtsVoiceStella": {
+    "message": "DeepSeek Stella（女聲）"
+  },
+  "dictTtsVoiceTide": {
+    "message": "DeepSeek Tide（男聲）"
+  },
+  "deepseekTtsKeyMissingHint": {
+    "message": "DeepSeek TTS 需要設定 DeepSeek API 金鑰。新增前發音將自動改用瀏覽器語音。"
+  },
+  "deepseekTtsAccessMissingHint": {
+    "message": "DeepSeek TTS 尚未獲准存取 api.deepseek.com。請在下方授權，否則將繼續使用瀏覽器語音。"
+  },
+  "storageCatTts": {
+    "message": "單字發音音訊快取"
+  },
+  "mdAsrMicStart": {
+    "message": "語音輸入"
+  },
+  "mdAsrMicStop": {
+    "message": "停止語音輸入"
+  },
+  "mdAsrRecording": {
+    "message": "錄音中 $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdAsrMaxSoon": {
+    "message": "$SECONDS$ 秒後自動結束（上限 2 分鐘）",
+    "placeholders": {
+      "seconds": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdAsrTranscribing": {
+    "message": "轉寫中…"
+  },
+  "mdAsrErrMicDenied": {
+    "message": "麥克風權限遭拒。請在瀏覽器網站設定中允許存取麥克風後再試。"
+  },
+  "mdAsrErrMicUnavailable": {
+    "message": "找不到可用的麥克風。"
+  },
+  "mdAsrErrEmpty": {
+    "message": "錄音中未偵測到語音內容。"
+  },
+  "mdAsrErrTooLarge": {
+    "message": "錄音超過 DeepSeek ASR 的 8 MB 上限。"
+  },
+  "mdAsrErrFailed": {
+    "message": "語音轉寫失敗，請稍後再試。"
+  },
+  "hintDeepseekKey": {
+    "message": "除一般 AI 功能外，還用於網頁擷取（DeepSeek Fetch）、PDF 與圖片 OCR 匯入、閱讀頁語音輸入、單字發音，以及使用 deepseek-flash 時點擊閱讀頁圖片解釋。"
+  },
+  "hintDeepseekModel": {
+    "message": "支援 deepseek-flash、deepseek-chat 與 deepseek-reasoner；使用 deepseek-flash 時，在閱讀頁點擊圖片可呼叫 AI 解釋圖片。"
+  },
+  "deepseekToolsCredentialsSection": {
+    "message": "DeepSeek 工具憑證（OCR、網頁擷取、語音與發音）"
+  },
+  "deepseekToolsKeyReady": {
+    "message": "已儲存 API 金鑰"
+  },
+  "hintDeepseekToolsKey": {
+    "message": "保留目前 AI 服務供應商不變，單獨儲存用於 DeepSeek Fetch、PDF 與圖片 OCR、閱讀頁語音輸入及單字發音的 DeepSeek API 金鑰。"
+  },
+  "deepseekToolsConnectionName": {
+    "message": "DeepSeek 工具"
+  },
+  "previewAiModelDeepseekVisionNote": {
+    "message": "deepseek-flash 也支援在閱讀頁點擊圖片呼叫 AI 解釋圖片。"
+  },
+  "mdOcrKeyMissingLead": {
+    "message": "請先在設定中填寫 DeepSeek API 金鑰，再使用 PDF 與圖片 OCR。"
+  },
+  "mdOcrEvictedOnlineLead": {
+    "message": "這份 OCR 文件在此裝置上的快取已清除，可重新辨識，或選擇本機檔案匯入。"
+  },
+  "deepseekExtraGuide": {
+    "message": "填寫 DeepSeek API 金鑰可啟用網頁擷取（DeepSeek Fetch）、PDF 與圖片 OCR 匯入、閱讀頁語音輸入及單字發音，無需切換目前的 AI 服務供應商。若選用 DeepSeek 搭配 deepseek-flash，還支援在閱讀頁點擊圖片呼叫 AI 解釋。"
+  },
+  "deepseekExtraGuideBtn": {
+    "message": "填寫 DeepSeek 金鑰"
+  },
+  "askDeepThinking": {
+    "message": "深度思考"
+  },
+  "askDeepThinkingHint": {
+    "message": "讓模型在回答前深入推理（耗時較長，會消耗更多 token）"
+  },
+  "askWaitingAnswer": {
+    "message": "正在等待回答…"
+  },
+  "askThinking": {
+    "message": "思考中…"
+  },
+  "askThinkingElapsed": {
+    "message": "思考中… $SECONDS$ 秒",
+    "placeholders": {
+      "seconds": {
+        "content": "$1"
+      }
+    }
+  },
+  "askAnswerTruncated": {
+    "message": "輸出已達上限，回答可能未完整。"
+  },
+  "askThinkingSaveFailed": {
+    "message": "無法儲存深度思考設定。"
+  },
+  "askThinkingSavedLocalOnly": {
+    "message": "無法同步，已僅儲存在本機。"
+  }
 }

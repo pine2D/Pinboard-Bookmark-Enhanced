@@ -1065,6 +1065,7 @@ export const SETTINGS_SCHEMA = deepFreeze([
     },
   },
   { key: "mdExportIncludeAsk", section: "tail", defaultValue: false },
+  { key: "askThinkingEnabled", section: "tail", defaultValue: false },
   {
     key: "mdExportExtendedMeta",
     section: "tail",

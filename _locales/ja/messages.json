@@ -56,7 +56,9 @@
   "tagRemoveAria": {
     "message": "タグ $TAG$ を削除",
     "placeholders": {
-      "tag": { "content": "$1" }
+      "tag": {
+        "content": "$1"
+      }
     }
   },
   "copyAllTags": {
@@ -100,8 +102,12 @@
   "readLater": {
     "message": "あとで読む"
   },
-  "loopbackLnaDenied": {"message":"Chrome がこの拡張機能のローカル ネットワークへのアクセスをブロックしています。拡張機能のサイト設定でアクセスを許可してください。"},
-  "loopbackLnaCheck": {"message":"Chrome 142 以降でローカルサービスが起動している場合は、この拡張機能のサイト設定でローカル ネットワークへのアクセスが許可されているか確認してください。"},
+  "loopbackLnaDenied": {
+    "message": "Chrome がこの拡張機能のローカル ネットワークへのアクセスをブロックしています。拡張機能のサイト設定でアクセスを許可してください。"
+  },
+  "loopbackLnaCheck": {
+    "message": "Chrome 142 以降でローカルサービスが起動している場合は、この拡張機能のサイト設定でローカル ネットワークへのアクセスが許可されているか確認してください。"
+  },
   "networkError": {
     "message": "ネットワークエラー"
   },
@@ -198,13 +204,21 @@
   "saving": {
     "message": "保存中…"
   },
-  "saveMergedExisting": {"message": "このURLはすでに保存されていたため、既存のブックマークに変更を統合しました。"},
-  "saveMergedKarakeepNote": {"message": "Karakeepでアーカイブが解除され、保存日時が更新されました。"},
-  "saveMergedLinkdingOverwrite": {"message": "このURLはlinkdingにすでに保存されていました。そのブックマークを、タグも含めてここで入力した内容に置き換えました。"},
+  "saveMergedExisting": {
+    "message": "このURLはすでに保存されていたため、既存のブックマークに変更を統合しました。"
+  },
+  "saveMergedKarakeepNote": {
+    "message": "Karakeepでアーカイブが解除され、保存日時が更新されました。"
+  },
+  "saveMergedLinkdingOverwrite": {
+    "message": "このURLはlinkdingにすでに保存されていました。そのブックマークを、タグも含めてここで入力した内容に置き換えました。"
+  },
   "bookmarkSaved": {
     "message": "ブックマークを保存しました。"
   },
-  "bookmarkUpdated": {"message": "ブックマークを更新しました。"},
+  "bookmarkUpdated": {
+    "message": "ブックマークを更新しました。"
+  },
   "tagDraftUnsaved": {
     "message": "タグ入力欄に残っているテキストは、タグとして追加されていません。"
   },
@@ -235,9 +249,15 @@
   "confirmLogout": {
     "message": "ログアウトしますか？"
   },
-  "confirmLogoutDetail": {"message": "API トークンが削除されます。未保存のブックマークの下書きは破棄されます。"},
-  "confirmLogoutDetailKarakeep": {"message": "API トークンとアクセスゲートウェイの認証情報が削除されます。未保存のブックマークの下書きは破棄されます。"},
-  "confirmLogoutDetailLinkding": {"message": "API トークンとアクセスゲートウェイの認証情報が削除され、未保存のブックマークの下書きは破棄されます。待機中の保存は、再接続しても再試行されません。"},
+  "confirmLogoutDetail": {
+    "message": "API トークンが削除されます。未保存のブックマークの下書きは破棄されます。"
+  },
+  "confirmLogoutDetailKarakeep": {
+    "message": "API トークンとアクセスゲートウェイの認証情報が削除されます。未保存のブックマークの下書きは破棄されます。"
+  },
+  "confirmLogoutDetailLinkding": {
+    "message": "API トークンとアクセスゲートウェイの認証情報が削除され、未保存のブックマークの下書きは破棄されます。待機中の保存は、再接続しても再試行されません。"
+  },
   "hintCtrlEnter": {
     "message": "Ctrl+Enter"
   },
@@ -272,8 +292,12 @@
   "saveNeedsReview": {
     "message": "すでにブックマーク済みです。内容を確認して、もう一度「更新」を押してください。"
   },
-  "bookmarkDeletedElsewhere": {"message": "このブックマークは別の場所で削除されたため、変更は保存されていません。もう一度ブックマークするには「保存」を押してください。"},
-  "bookmarkChangedElsewhere": {"message": "開いた後にこのブックマークが別の場所で変更されたため、変更は保存されていません。最新の内容を確認してから、もう一度保存してください。"},
+  "bookmarkDeletedElsewhere": {
+    "message": "このブックマークは別の場所で削除されたため、変更は保存されていません。もう一度ブックマークするには「保存」を押してください。"
+  },
+  "bookmarkChangedElsewhere": {
+    "message": "開いた後にこのブックマークが別の場所で変更されたため、変更は保存されていません。最新の内容を確認してから、もう一度保存してください。"
+  },
   "bookmarkFieldReadsThere": {
     "message": "別の場所の$FIELD$は現在「$VALUE$」です。もう一度保存すると、入力した内容に置き換わります。",
     "description": "Follows bookmarkChangedElsewhere when an update stopped and the user had also edited this field. $FIELD$ is the field's label (Title, Notes, Description), $VALUE$ what the bookmark service holds in it now (cut with an ellipsis when long). Say what the field holds now, not that it changed: after a restored draft it may never have been changed there.",
@@ -585,7 +609,14 @@
       }
     }
   },
-  "batchPartial": { "message": "、$COUNT$ 件は一部のみ保存", "placeholders": {"count": {"content": "$1"}} },
+  "batchPartial": {
+    "message": "、$COUNT$ 件は一部のみ保存",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "batchTooLong": {
     "message": "、$COUNT$ 件は長すぎて保存できませんでした",
     "placeholders": {
@@ -676,7 +707,9 @@
   "batchCancelled": {
     "message": "一括保存をキャンセルしました。保存済みのブックマーク（$SAVED$ 件）はそのまま残ります。",
     "placeholders": {
-      "saved": { "content": "$1" }
+      "saved": {
+        "content": "$1"
+      }
     }
   },
   "batchTaggedSuffix": {
@@ -895,7 +928,9 @@
   "secStorage": {
     "message": "ストレージ管理"
   },
-  "storageCatAiCache": {"message":"AI とリーダーのキャッシュ（翻訳を含む）"},
+  "storageCatAiCache": {
+    "message": "AI とリーダーのキャッシュ（翻訳を含む）"
+  },
   "storageIntro": {
     "message": "ローカルキャッシュを整理して空き容量を確保します。これらのキャッシュは削除後に自動的に再構築されます。設定・認証情報・保存待ちのブックマーク・処理中のデータには一切触れません。"
   },
@@ -913,7 +948,11 @@
   },
   "storageReclaimable": {
     "message": "選択分の解放量: $AMOUNT$",
-    "placeholders": { "amount": { "content": "$1" } }
+    "placeholders": {
+      "amount": {
+        "content": "$1"
+      }
+    }
   },
   "storageClear": {
     "message": "選択項目を削除"
@@ -923,7 +962,11 @@
   },
   "storageCleared": {
     "message": "$AMOUNT$ を解放しました。",
-    "placeholders": { "amount": { "content": "$1" } }
+    "placeholders": {
+      "amount": {
+        "content": "$1"
+      }
+    }
   },
   "storageClearFailed": {
     "message": "キャッシュを削除できませんでした。もう一度お試しください。"
@@ -1090,10 +1133,18 @@
   "notesUnknownPage": {
     "message": "不明なページ"
   },
-  "notesCopied": {"message": "ハイライトとメモをコピーしました。"},
-  "notesReaderPermission": {"message": "リーダーで開くには、このページへのアクセスを許可してください。"},
-  "notesCopyFailed": {"message": "ハイライトとメモをコピーできませんでした。Markdown ファイルをダウンロードしてください。"},
-  "notesDownloadFailed": {"message": "Markdown ファイルをダウンロードできませんでした。もう一度お試しください。"},
+  "notesCopied": {
+    "message": "ハイライトとメモをコピーしました。"
+  },
+  "notesReaderPermission": {
+    "message": "リーダーで開くには、このページへのアクセスを許可してください。"
+  },
+  "notesCopyFailed": {
+    "message": "ハイライトとメモをコピーできませんでした。Markdown ファイルをダウンロードしてください。"
+  },
+  "notesDownloadFailed": {
+    "message": "Markdown ファイルをダウンロードできませんでした。もう一度お試しください。"
+  },
   "notesUnknownHint": {
     "message": "このページをリーダーでもう一度開いてハイライトを保存すると、タイトルとリンクが補完されます。"
   },
@@ -1119,9 +1170,20 @@
   },
   "notesBatchDeleteConfirm": {
     "message": "選択した $COUNT$ 件のハイライトを削除しますか?",
-    "placeholders": { "count": { "content": "$1" } }
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   },
-  "notesBatchDeleteConfirmOne": { "message": "選択した $COUNT$ 件のハイライトを削除しますか?", "placeholders": { "count": { "content": "$1" } } },
+  "notesBatchDeleteConfirmOne": {
+    "message": "選択した $COUNT$ 件のハイライトを削除しますか?",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "notesChangeColor": {
     "message": "ハイライトの色を変更"
   },
@@ -1310,7 +1372,9 @@
   "backupIncludeSecretsHint": {
     "message": "Pinboard、Karakeep、linkding の API トークンをはじめ、すべてのキーと認証情報が平文で保存されます。ファイルを手に入れた人は誰でも使えます。"
   },
-  "backupSecretsExportTitle": {"message": "認証情報を含むバックアップをエクスポートしますか？"},
+  "backupSecretsExportTitle": {
+    "message": "認証情報を含むバックアップをエクスポートしますか？"
+  },
   "backupSecretsExportConfirm": {
     "message": "このバックアップには API キーとトークンが平文で保存されます。信頼できない経路で送信せず、復元が終わったらすぐに削除してください。"
   },
@@ -1323,7 +1387,9 @@
   "backupPreviewSecrets": {
     "message": "ファイル内の認証情報：$COUNT$ 件",
     "placeholders": {
-      "count": { "content": "$1" }
+      "count": {
+        "content": "$1"
+      }
     }
   },
   "backupPreviewSecretsWarning": {
@@ -1335,9 +1401,15 @@
   "backupPreviewMeta": {
     "message": "形式バージョン $SCHEMA$、作成日時 $CREATED$、拡張機能のバージョン $VERSION$。",
     "placeholders": {
-      "schema": { "content": "$1" },
-      "created": { "content": "$2" },
-      "version": { "content": "$3" }
+      "schema": {
+        "content": "$1"
+      },
+      "created": {
+        "content": "$2"
+      },
+      "version": {
+        "content": "$3"
+      }
     }
   },
   "backupPreviewUnknown": {
@@ -1345,18 +1417,30 @@
   },
   "backupPreviewSettings": {
     "message": "設定フィールド：$COUNT$",
-    "placeholders": { "count": { "content": "$1" } }
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   },
   "backupPreviewSettingsOverlay": {
     "message": "設定フィールド：$COUNT$、カスタム CSS：$BYTES$ バイト",
     "placeholders": {
-      "count": { "content": "$1" },
-      "bytes": { "content": "$2" }
+      "count": {
+        "content": "$1"
+      },
+      "bytes": {
+        "content": "$2"
+      }
     }
   },
   "backupPreviewThemes": {
     "message": "カスタムテーマ：$COUNT$",
-    "placeholders": { "count": { "content": "$1" } }
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   },
   "backupLastExportLabel": {
     "message": "前回のエクスポート"
@@ -1379,10 +1463,18 @@
   "restorePointSummary": {
     "message": "$REASON$。ページ：$PAGES$、ハイライト：$HIGHLIGHTS$、単語：$WORDS$",
     "placeholders": {
-      "reason": { "content": "$1" },
-      "pages": { "content": "$2" },
-      "highlights": { "content": "$3" },
-      "words": { "content": "$4" }
+      "reason": {
+        "content": "$1"
+      },
+      "pages": {
+        "content": "$2"
+      },
+      "highlights": {
+        "content": "$3"
+      },
+      "words": {
+        "content": "$4"
+      }
     }
   },
   "restorePointReasonImport": {
@@ -1400,7 +1492,9 @@
   "restorePointRestoreAria": {
     "message": "$WHEN$ の状態に戻す",
     "placeholders": {
-      "when": { "content": "$1" }
+      "when": {
+        "content": "$1"
+      }
     }
   },
   "restorePointGone": {
@@ -1409,8 +1503,12 @@
   "restorePointPreviewMissing": {
     "message": "足りないものだけを戻します（ハイライト：$HIGHLIGHTS$、単語：$WORDS$）。今あるものは変わりません。",
     "placeholders": {
-      "highlights": { "content": "$1" },
-      "words": { "content": "$2" }
+      "highlights": {
+        "content": "$1"
+      },
+      "words": {
+        "content": "$2"
+      }
     }
   },
   "restorePointPreviewAddsBack": {
@@ -1431,14 +1529,20 @@
   "restorePointPreviewHighlights": {
     "message": "ページ：$PAGES$、項目：$ITEMS$",
     "placeholders": {
-      "pages": { "content": "$1" },
-      "items": { "content": "$2" }
+      "pages": {
+        "content": "$1"
+      },
+      "items": {
+        "content": "$2"
+      }
     }
   },
   "restorePointPreviewVocabulary": {
     "message": "単語レコード：$COUNT$",
     "placeholders": {
-      "count": { "content": "$1" }
+      "count": {
+        "content": "$1"
+      }
     }
   },
   "restorePointsClear": {
@@ -1459,16 +1563,26 @@
   "backupPreviewHighlights": {
     "message": "ページ：$PAGES$、項目：$ITEMS$、個人ライブラリ：$OWNER$",
     "placeholders": {
-      "pages": { "content": "$1" },
-      "items": { "content": "$2" },
-      "owner": { "content": "$3" }
+      "pages": {
+        "content": "$1"
+      },
+      "items": {
+        "content": "$2"
+      },
+      "owner": {
+        "content": "$3"
+      }
     }
   },
   "backupPreviewVocabulary": {
     "message": "単語レコード：$COUNT$、個人ライブラリ：$OWNER$",
     "placeholders": {
-      "count": { "content": "$1" },
-      "owner": { "content": "$2" }
+      "count": {
+        "content": "$1"
+      },
+      "owner": {
+        "content": "$2"
+      }
     }
   },
   "backupPreviewLanguageLabel": {
@@ -1494,11 +1608,19 @@
   },
   "backupPreviewLocalWarning": {
     "message": "次の項目は Chrome Sync には大きすぎるため、このデバイスだけに保存される場合があります：$FIELDS$。",
-    "placeholders": { "fields": { "content": "$1" } }
+    "placeholders": {
+      "fields": {
+        "content": "$1"
+      }
+    }
   },
   "backupPreviewDroppedFields": {
     "message": "このバックアップの次の設定は無効なため、インポートされません。このデバイスの現在の値はそのまま残ります：$FIELDS$。",
-    "placeholders": { "fields": { "content": "$1" } }
+    "placeholders": {
+      "fields": {
+        "content": "$1"
+      }
+    }
   },
   "backupSectionAsk": {
     "message": "Askの履歴"
@@ -1515,45 +1637,73 @@
   "backupPreviewAsk": {
     "message": "会話 $SESSIONS$ 件、質問と回答 $ROUNDS$ 組、ライブラリ：$OWNER$",
     "placeholders": {
-      "sessions": { "content": "$1" },
-      "rounds": { "content": "$2" },
-      "owner": { "content": "$3" }
+      "sessions": {
+        "content": "$1"
+      },
+      "rounds": {
+        "content": "$2"
+      },
+      "owner": {
+        "content": "$3"
+      }
     }
   },
   "backupPreviewDict": {
     "message": "見出し語 $ENTRIES$ 件、補足 $SUPPLEMENTS$ 件、合計 $TOTAL$ 件、ライブラリ：$OWNER$",
     "placeholders": {
-      "entries": { "content": "$1" },
-      "supplements": { "content": "$2" },
-      "total": { "content": "$3" },
-      "owner": { "content": "$4" }
+      "entries": {
+        "content": "$1"
+      },
+      "supplements": {
+        "content": "$2"
+      },
+      "total": {
+        "content": "$3"
+      },
+      "owner": {
+        "content": "$4"
+      }
     }
   },
   "backupResultAsk": {
     "message": "追加 $ADDED$ 組、登録済み $EXISTING$ 組、削除済みの会話に含まれるもの $DELETED$ 組",
     "placeholders": {
-      "added": { "content": "$1" },
-      "existing": { "content": "$2" },
-      "deleted": { "content": "$3" }
+      "added": {
+        "content": "$1"
+      },
+      "existing": {
+        "content": "$2"
+      },
+      "deleted": {
+        "content": "$3"
+      }
     }
   },
   "backupResultDict": {
     "message": "追加 $ADDED$ 件、登録済み $EXISTING$ 件",
     "placeholders": {
-      "added": { "content": "$1" },
-      "existing": { "content": "$2" }
+      "added": {
+        "content": "$1"
+      },
+      "existing": {
+        "content": "$2"
+      }
     }
   },
   "backupExportLibraryMissing": {
     "message": "個人ライブラリを読み込めなかったため、次の項目にはライブラリのデータが含まれていません：$SECTIONS$。",
     "placeholders": {
-      "sections": { "content": "$1" }
+      "sections": {
+        "content": "$1"
+      }
     }
   },
   "backupArchiveOwnerMismatch": {
     "message": "次の項目は別のライブラリに属するため、読み込みをスキップします：$SECTIONS$。",
     "placeholders": {
-      "sections": { "content": "$1" }
+      "sections": {
+        "content": "$1"
+      }
     }
   },
   "backupPreviewSemantics": {
@@ -1600,7 +1750,11 @@
   },
   "backupImportKeptCustomKeys": {
     "message": "バックアップ内のカスタムプロバイダーのキー $N$ 件は、この端末の既存キーがそのまま使えるため反映しませんでした。",
-    "placeholders": { "n": { "content": "$1" } }
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      }
+    }
   },
   "backupStatusLocalOnly": {
     "message": "このデバイスだけに保存"
@@ -1611,8 +1765,12 @@
   "backupImportProgress": {
     "message": "単語レコード $TOTAL$ 件中 $DONE$ 件をインポートしました。",
     "placeholders": {
-      "done": { "content": "$1" },
-      "total": { "content": "$2" }
+      "done": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
     }
   },
   "backupImportComplete": {
@@ -1629,7 +1787,11 @@
   },
   "backupExportFailed": {
     "message": "フィールド $FIELD$ の内容が無効なため、バックアップファイルを作成できませんでした。",
-    "placeholders": { "field": { "content": "$1" } }
+    "placeholders": {
+      "field": {
+        "content": "$1"
+      }
+    }
   },
   "backupExportFailedGeneric": {
     "message": "バックアップファイルを作成できませんでした。もう一度お試しください。"
@@ -1648,7 +1810,11 @@
   },
   "importInvalidField": {
     "message": "有効なバックアップファイルではありません：フィールド $FIELD$ を読み取れません",
-    "placeholders": { "field": { "content": "$1" } }
+    "placeholders": {
+      "field": {
+        "content": "$1"
+      }
+    }
   },
   "importApplyFailed": {
     "message": "インポートを完了できませんでした。一部の設定はすでに変更されている可能性があります。内容を確認してから再試行してください。"
@@ -1734,14 +1900,20 @@
   "batchPermConfirm": {
     "message": "一括保存には次の $COUNT$ 件のサイトへのアクセスが必要です：",
     "placeholders": {
-      "count": { "content": "$1" }
+      "count": {
+        "content": "$1"
+      }
     }
   },
   "batchPermProvider": {
     "message": "$PROVIDER$（AI プロバイダー）：$ORIGIN$",
     "placeholders": {
-      "provider": { "content": "$1" },
-      "origin": { "content": "$2" }
+      "provider": {
+        "content": "$1"
+      },
+      "origin": {
+        "content": "$2"
+      }
     }
   },
   "batchPermGrant": {
@@ -1860,8 +2032,12 @@
   "optAiAutoTags": {
     "message": "ポップアップを開いたときに AI タグを自動生成"
   },
-  "optAiUseTranscript": { "message": "動画ページでは字幕を AI の内容ソースにする" },
-  "optAiUseTranscriptHint": { "message": "YouTube と bilibili の動画ページでは、AI タグと要約がページ本文ではなく字幕を読みます。字幕の読み取りを許可済みの場合のみ有効で、自動で許可を求めることはありません。" },
+  "optAiUseTranscript": {
+    "message": "動画ページでは字幕を AI の内容ソースにする"
+  },
+  "optAiUseTranscriptHint": {
+    "message": "YouTube と bilibili の動画ページでは、AI タグと要約がページ本文ではなく字幕を読みます。字幕の読み取りを許可済みの場合のみ有効で、自動で許可を求めることはありません。"
+  },
   "labelAiTagLang": {
     "message": "AI タグの言語"
   },
@@ -1987,7 +2163,9 @@
       }
     }
   },
-  "optThemeHint": { "message": "ポップアップ、設定ページ、ライブラリ、リーダーに適用されます。Dracula など固有のライト／ダークを持つプリセットでは、そちらが優先されます。リーダーは「Aa」パネルでも設定できます。" },
+  "optThemeHint": {
+    "message": "ポップアップ、設定ページ、ライブラリ、リーダーに適用されます。Dracula など固有のライト／ダークを持つプリセットでは、そちらが優先されます。リーダーは「Aa」パネルでも設定できます。"
+  },
   "secPopupElements": {
     "message": "ポップアップの要素"
   },
@@ -2142,7 +2320,11 @@
   },
   "syncLocalOnlyStatus": {
     "message": "次の項目は Chrome Sync に保存できず、このデバイスだけに保存されています：$FIELDS$。",
-    "placeholders": { "fields": { "content": "$1" } }
+    "placeholders": {
+      "fields": {
+        "content": "$1"
+      }
+    }
   },
   "syncCloudSettingsAvailable": {
     "message": "他のデバイスの設定が Chrome Sync に保存されています。このデバイスで使うには、設定の同期をオンにしてください。"
@@ -2369,7 +2551,9 @@
   "mdStripPreview": {
     "message": "リーダーで開く"
   },
-  "mdStripPreviewVideo": { "message": "字幕をリーダーで開く" },
+  "mdStripPreviewVideo": {
+    "message": "字幕をリーダーで開く"
+  },
   "mdStripDownloadMd": {
     "message": ".md をダウンロード"
   },
@@ -2402,14 +2586,22 @@
   },
   "mdEmbedPartial": {
     "message": "$COUNT$ 枚の画像を埋め込めませんでした",
-    "placeholders": { "count": { "content": "$1" } }
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   },
   "mdImgEmbedNotHere": {
     "message": "埋め込みはダウンロードでのみ有効です。この出力では画像リンクをそのまま保持します。"
   },
   "mdImgBrokenNote": {
     "message": "$COUNT$ 枚の画像がリーダーで読み込めませんでした。エクスポート後も表示されない可能性があります。ダウンロードで「埋め込み」を選ぶと画像を同梱できます。",
-    "placeholders": { "count": { "content": "$1" } }
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   },
   "mdExportRunning": {
     "message": "エクスポートを準備しています…"
@@ -2534,7 +2726,14 @@
   "mdPreviewNoContent": {
     "message": "このページからコンテンツを抽出できませんでした。"
   },
-  "mdPreviewFrameHint": { "message": "本文は $HOST$ の埋め込みフレーム内にある可能性があります。そのフレームを読み取るにはこのサイトへのアクセス許可が必要です。Chrome が確認を求め、許可は取り消すまで保持されます。許可するまでフレーム内の内容は読み取りません。", "placeholders": { "host": { "content": "$1" } } },
+  "mdPreviewFrameHint": {
+    "message": "本文は $HOST$ の埋め込みフレーム内にある可能性があります。そのフレームを読み取るにはこのサイトへのアクセス許可が必要です。Chrome が確認を求め、許可は取り消すまで保持されます。許可するまでフレーム内の内容は読み取りません。",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
   "mdStatWords": {
     "message": "$COUNT$ 語",
     "placeholders": {
@@ -2650,7 +2849,12 @@
   },
   "aiStatusPage": {
     "message": "$PROVIDER$ の稼働状況を見る",
-    "placeholders": {"provider": {"content": "$1", "example": "DeepSeek"}}
+    "placeholders": {
+      "provider": {
+        "content": "$1",
+        "example": "DeepSeek"
+      }
+    }
   },
   "syncMigrationFailed": {
     "message": "同期データの移行に失敗しました。もう一度試してください。解決しない場合は、Chrome Sync の空き容量を確認してください。"
@@ -2692,7 +2896,9 @@
   "aiStage_extracting": {
     "message": "ページ内容を取得中…"
   },
-  "aiStage_transcript": { "message": "字幕を読み込み中…" },
+  "aiStage_transcript": {
+    "message": "字幕を読み込み中…"
+  },
   "aiStage_calling": {
     "message": "{provider} を呼び出し中…"
   },
@@ -2948,15 +3154,25 @@
   },
   "tagGovMergeInto": {
     "message": "$TAG$ に統合",
-    "placeholders": { "tag": { "content": "$1" } }
+    "placeholders": {
+      "tag": {
+        "content": "$1"
+      }
+    }
   },
-  "tagGovKeepGroupAria": { "message": "残すタグ" },
+  "tagGovKeepGroupAria": {
+    "message": "残すタグ"
+  },
   "tagGovIgnore": {
     "message": "無視"
   },
   "tagGovIgnoredCount": {
     "message": "無視中: $N$ 件",
-    "placeholders": { "n": { "content": "$1" } }
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      }
+    }
   },
   "tagGovResetIgnored": {
     "message": "無視をリセット"
@@ -2984,7 +3200,11 @@
   },
   "tagGovSelectedCount": {
     "message": "$N$ 件を選択中",
-    "placeholders": { "n": { "content": "$1" } }
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      }
+    }
   },
   "tagGovDeleteSelected": {
     "message": "選択したものを削除"
@@ -3381,8 +3601,12 @@
   "trHotkeyAsk": {
     "message": "約 $COUNT$ tokens · $MODEL$。もう一度 t を押すと翻訳を始めます",
     "placeholders": {
-      "count": { "content": "$1" },
-      "model": { "content": "$2" }
+      "count": {
+        "content": "$1"
+      },
+      "model": {
+        "content": "$2"
+      }
     }
   },
   "trHotkeyNoAsk": {
@@ -3394,8 +3618,12 @@
   "trActualUsage": {
     "message": "今回の使用量：入力 $IN$ / 出力 $OUT$ トークン",
     "placeholders": {
-      "in": { "content": "$1" },
-      "out": { "content": "$2" }
+      "in": {
+        "content": "$1"
+      },
+      "out": {
+        "content": "$2"
+      }
     }
   },
   "trExtracting": {
@@ -3565,8 +3793,17 @@
   "askClearNo": {
     "message": "キャンセル"
   },
-  "askClearFailed": { "message": "保存済みの会話履歴を消去できませんでした。このリーダーを閉じる前に、もう一度お試しください。" },
-  "askRestoredNoteOne": { "message": "過去の質問 $COUNT$ 件を復元しました", "placeholders": { "count": { "content": "$1" } } },
+  "askClearFailed": {
+    "message": "保存済みの会話履歴を消去できませんでした。このリーダーを閉じる前に、もう一度お試しください。"
+  },
+  "askRestoredNoteOne": {
+    "message": "過去の質問 $COUNT$ 件を復元しました",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "askRestoredNote": {
     "message": "過去の質問 $COUNT$ 件を復元しました",
     "placeholders": {
@@ -3746,7 +3983,14 @@
       }
     }
   },
-  "vocabBatchKnownDoneOne": { "message": "$COUNT$ 語を習得済みにしました", "placeholders": { "count": { "content": "$1" } } },
+  "vocabBatchKnownDoneOne": {
+    "message": "$COUNT$ 語を習得済みにしました",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "vocabBatchLearningDone": {
     "message": "$COUNT$ 語を学習中に戻しました",
     "placeholders": {
@@ -3755,7 +3999,14 @@
       }
     }
   },
-  "vocabBatchLearningDoneOne": { "message": "$COUNT$ 語を学習中に戻しました", "placeholders": { "count": { "content": "$1" } } },
+  "vocabBatchLearningDoneOne": {
+    "message": "$COUNT$ 語を学習中に戻しました",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "vocabFailedTerms": {
     "message": "失敗：$TERMS$",
     "placeholders": {
@@ -3804,11 +4055,22 @@
   },
   "ecdictImporting": {
     "message": "読み込み中… 現在 $N$ 件",
-    "placeholders": {"n": {"content": "$1"}}
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      }
+    }
   },
   "ecdictReady": {
     "message": "$N$ 件をインポート済み · $DATE$",
-    "placeholders": {"n": {"content": "$1"}, "date": {"content": "$2"}}
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      },
+      "date": {
+        "content": "$2"
+      }
+    }
   },
   "ecdictParseFailed": {
     "message": "このファイルは読み込めませんでした。"
@@ -3843,334 +4105,385 @@
   "dictVocabSection": {
     "message": "単語帳"
   },
-    "vocabSearchPlaceholder": {
-      "message": "単語、意味、文脈、グループを検索"
-    },
-    "vocabGroupFilterAria": {
-      "message": "グループで絞り込む"
-    },
-    "vocabAllGroups": {
-      "message": "すべてのグループ"
-    },
-    "vocabSortAria": {
-      "message": "単語帳を並べ替え"
-    },
-    "vocabSortLatest": {
-      "message": "更新が新しい順"
-    },
-    "vocabSortOldest": {
-      "message": "更新が古い順"
-    },
-    "vocabSortAz": {
-      "message": "A–Z"
-    },
-    "vocabSortZa": {
-      "message": "Z–A"
-    },
-    "librarySortTime": {
-      "message": "更新日"
-    },
-    "librarySortAlpha": {
-      "message": "辞書順"
-    },
-    "librarySortFaceAria": {
-      "message": "$SHORT$、$FULL$",
-      "placeholders": {
-        "short": {
-          "content": "$1"
-        },
-        "full": {
-          "content": "$2"
-        }
+  "vocabSearchPlaceholder": {
+    "message": "単語、意味、文脈、グループを検索"
+  },
+  "vocabGroupFilterAria": {
+    "message": "グループで絞り込む"
+  },
+  "vocabAllGroups": {
+    "message": "すべてのグループ"
+  },
+  "vocabSortAria": {
+    "message": "単語帳を並べ替え"
+  },
+  "vocabSortLatest": {
+    "message": "更新が新しい順"
+  },
+  "vocabSortOldest": {
+    "message": "更新が古い順"
+  },
+  "vocabSortAz": {
+    "message": "A–Z"
+  },
+  "vocabSortZa": {
+    "message": "Z–A"
+  },
+  "librarySortTime": {
+    "message": "更新日"
+  },
+  "librarySortAlpha": {
+    "message": "辞書順"
+  },
+  "librarySortFaceAria": {
+    "message": "$SHORT$、$FULL$",
+    "placeholders": {
+      "short": {
+        "content": "$1"
+      },
+      "full": {
+        "content": "$2"
       }
-    },
-    "vocabSelectionActions": {
-      "message": "選択操作"
-    },
-    "vocabSelectAll": {
-      "message": "すべて選択"
-    },
-    "vocabInvertSelection": {
-      "message": "選択を反転"
-    },
-    "vocabClearSelection": {
-      "message": "選択を解除"
-    },
-    "vocabBatchActions": {
-      "message": "選択した単語の操作"
-    },
-    "vocabGroupNamePlaceholder": {
-      "message": "グループ名"
-    },
-    "vocabAddToGroup": {
-      "message": "グループに追加"
-    },
-    "vocabRemoveFromGroup": {
-      "message": "グループから外す"
-    },
-    "vocabRemoveGroupNoMatch": {
-      "message": "選択した単語はこのグループに含まれていません"
-    },
-    "vocabBatchDelete": {
-      "message": "選択した単語を削除"
-    },
-    "vocabNoResults": {
-      "message": "現在の条件に一致する単語はありません。"
-    },
-    "vocabListAria": {
-      "message": "保存した単語"
-    },
-    "vocabLoadMore": {
-      "message": "次の $COUNT$ 件を読み込む",
-      "placeholders": {
-        "count": {
-          "content": "$1"
-        }
+    }
+  },
+  "vocabSelectionActions": {
+    "message": "選択操作"
+  },
+  "vocabSelectAll": {
+    "message": "すべて選択"
+  },
+  "vocabInvertSelection": {
+    "message": "選択を反転"
+  },
+  "vocabClearSelection": {
+    "message": "選択を解除"
+  },
+  "vocabBatchActions": {
+    "message": "選択した単語の操作"
+  },
+  "vocabGroupNamePlaceholder": {
+    "message": "グループ名"
+  },
+  "vocabAddToGroup": {
+    "message": "グループに追加"
+  },
+  "vocabRemoveFromGroup": {
+    "message": "グループから外す"
+  },
+  "vocabRemoveGroupNoMatch": {
+    "message": "選択した単語はこのグループに含まれていません"
+  },
+  "vocabBatchDelete": {
+    "message": "選択した単語を削除"
+  },
+  "vocabNoResults": {
+    "message": "現在の条件に一致する単語はありません。"
+  },
+  "vocabListAria": {
+    "message": "保存した単語"
+  },
+  "vocabLoadMore": {
+    "message": "次の $COUNT$ 件を読み込む",
+    "placeholders": {
+      "count": {
+        "content": "$1"
       }
-    },
-    "vocabLoadMoreOne": { "message": "次の $COUNT$ 件を読み込む", "placeholders": { "count": { "content": "$1" } } },
-    "vocabLoading": {
-      "message": "保存した単語を読み込んでいます…"
-    },
-    "vocabReadingSection": {
-      "message": "読書中のヒント"
-    },
-    "vocabDriveSection": {
-      "message": "Google Drive"
-    },
-    "vocabDriveScope": {
-      "message": "単語帳、ハイライト、ノート、AI 辞書項目、保存済みの Ask 会話を同期します。"
-    },
-    "vocabDriveConnectionHint": { "message": "端末ごとに接続が必要です。設定や認証情報は Google Drive で同期されません。" },
-    "vocabDriveDisclosure": {
-      "message": "データは Google Drive の拡張機能専用フォルダーに平文で保存され、エンドツーエンド暗号化はされません。出典 URL、タイトル、日時、学習設定も含まれます。"
-    },
-    "vocabDriveLoading": {
-      "message": "Google Drive の同期状態を読み込んでいます…"
-    },
-    "vocabDriveDisconnected": {
-      "message": "このデバイスは Google Drive に接続されていません。"
-    },
-    "vocabDriveUnavailable": {
-      "message": "このビルドでは OAuth がまだ有効になっていないため、Google Drive同期は利用できません。"
-    },
-    "vocabDriveAuthorizing": {
-      "message": "Google の認可を待っています。Chrome が開いたウィンドウでログインし、アクセスを許可してください。"
-    },
-    "vocabDriveAuthorizingSlow": {
-      "message": "認可ウィンドウが表示されない場合は、ネットワークから Google に接続できていない可能性があります。"
-    },
-    "vocabDriveWorking": {
-      "message": "Google Drive と同期しています…"
-    },
-    "vocabDriveSynced": {
-      "message": "Google Drive と同期しました。"
-    },
-    "vocabDriveConnected": {
-      "message": "このデバイスは Google Drive に接続されています。"
-    },
-    "vocabDriveAuthNeeded": {
-      "message": "このデバイスは Google Drive に接続されていますが、再度の認可が必要です。"
-    },
-    "vocabDriveAccountLabel": {
-      "message": "Google アカウント"
-    },
-    "vocabDriveOwnerLabel": {
-      "message": "個人ライブラリ"
-    },
-    "vocabDriveNever": {
-      "message": "まだ同期されていません"
-    },
-    "vocabDriveNoticesClear": {
-      "message": "競合通知を閉じる"
-    },
-    "vocabDriveBlockedNotice": {
-      "message": "Google Drive同期は一時停止中で、自動では再試行されません。設定を開いて原因を確認してください。"
-    },
-    "vocabDriveConnect": {
-      "message": "Google Drive に接続"
-    },
-    "vocabDriveSyncNow": {
-      "message": "今すぐ同期"
-    },
-    "vocabDriveManage": {
-      "message": "同期設定"
-    },
-    "vocabDriveDisconnect": {
-      "message": "このデバイスの接続を解除"
-    },
-    "vocabDrivePermissionDenied": {
-      "message": "Google Drive へのアクセスは許可されませんでした。同期するときに、もう一度接続してください。"
-    },
-    "vocabDriveStatusFailed": {
-      "message": "Google Drive の同期状態を読み込めませんでした。"
-    },
-    "vocabDriveErrorAuth": {
-      "message": "Google の認可を一時的に取得できません。"
-    },
-    "vocabDriveErrorPinboardAuth": {
-      "message": "個人ライブラリを利用できません。このページを開き直して、もう一度お試しください。"
-    },
-    "vocabDriveErrorPinboardAuthSync": {
-      "message": "個人ライブラリを利用できません。このページを開き直して「今すぐ同期」を押してください。"
-    },
-    "vocabDriveErrorPermission": {
-      "message": "Google Drive の権限がありません。"
-    },
-    "vocabDriveErrorCorrupt": {
-      "message": "Google Driveの同期データを安全に読み取れませんでした。ローカルデータは変更していません。"
-    },
-    "vocabDriveErrorLocalStore": {
-      "message": "このデバイスのデータを読み取りまたは保存できませんでした。"
-    },
-    "vocabDriveErrorNetwork": {
-      "message": "Google のサービスに接続できません。ネットワークが切断されているか、プロキシが googleapis.com を対象にしていない可能性があります。"
-    },
-    "vocabDriveErrorBusy": {
-      "message": "Google Drive が一時的に混み合っています。"
-    },
-    "vocabDriveErrorRemote": {
-      "message": "Google Drive との同期に失敗しました。"
-    },
-    "vocabDriveErrorUnexpected": {
-      "message": "同期中に予期しないエラーが発生しました。"
-    },
-    "vocabDriveErrorAccountChanged": {
-      "message": "同期中に Google アカウントまたは 個人ライブラリが変わりました。もう一度お試しください。"
-    },
-    "vocabDriveErrorEntryTooLarge": {
-      "message": "保存した単語またはその文脈が大きすぎるため同期できません。内容を短くするか削除してから、「今すぐ同期」をクリックしてください。"
-    },
-    "vocabDriveRetryAt": {
-      "message": "次回の再試行：$TIME$。",
-      "placeholders": {
-        "time": {
-          "content": "$1"
-        }
+    }
+  },
+  "vocabLoadMoreOne": {
+    "message": "次の $COUNT$ 件を読み込む",
+    "placeholders": {
+      "count": {
+        "content": "$1"
       }
-    },
-    "vocabDriveConnectRequired": {
-      "message": "「Google Drive に接続」をクリックし、アクセスを許可してください。"
-    },
-    "vocabDriveSyncNowRequired": {
-      "message": "自動同期は一時停止中です。「今すぐ同期」をクリックして再試行してください。"
-    },
-    "vocabLearningSection": {
-      "message": "エクスポートと連携"
-    },
-    "vocabOwnerNoAccount": {
-      "message": "個人ライブラリを利用できません。このページを開き直して、もう一度お試しください。"
-    },
-    "vocabLoadFailed": {
-      "message": "個人ライブラリの単語を読み込めませんでした。「単語帳」を開き直して、もう一度お試しください。"
-    },
-    "vocabExportFailed": {
-      "message": "単語を書き出せませんでした。もう一度お試しください。"
-    },
-    "vocabAccountChanged": {
-      "message": "処理が完了する前に 個人ライブラリが切り替わりました。もう一度お試しください。"
-    },
-    "vocabSettingsSaveFailed": {
-      "message": "変更した連携設定を保存できませんでした。設定を確認して、もう一度お試しください。"
-    },
-    "vocabSelectHint": {
-      "message": "Ctrl キーを押しながらクリックで選択、Shift キーを押しながらクリックで範囲選択します"
-    },
-    "vocabSelectHintMac": {
-      "message": "Command キーを押しながらクリックで選択、Shift キーを押しながらクリックで範囲選択します"
-    },
-    "vocabResultCount": {
-      "message": "$OWNER$：$RESULTS$ 件一致・$TOTAL$ 件保存済み",
-      "placeholders": {
-        "results": {
-          "content": "$1"
-        },
-        "total": {
-          "content": "$2"
-        },
-        "owner": {
-          "content": "$3"
-        }
+    }
+  },
+  "vocabLoading": {
+    "message": "保存した単語を読み込んでいます…"
+  },
+  "vocabReadingSection": {
+    "message": "読書中のヒント"
+  },
+  "vocabDriveSection": {
+    "message": "Google Drive"
+  },
+  "vocabDriveScope": {
+    "message": "単語帳、ハイライト、ノート、AI 辞書項目、保存済みの Ask 会話を同期します。"
+  },
+  "vocabDriveConnectionHint": {
+    "message": "端末ごとに接続が必要です。設定や認証情報は Google Drive で同期されません。"
+  },
+  "vocabDriveDisclosure": {
+    "message": "データは Google Drive の拡張機能専用フォルダーに平文で保存され、エンドツーエンド暗号化はされません。出典 URL、タイトル、日時、学習設定も含まれます。"
+  },
+  "vocabDriveLoading": {
+    "message": "Google Drive の同期状態を読み込んでいます…"
+  },
+  "vocabDriveDisconnected": {
+    "message": "このデバイスは Google Drive に接続されていません。"
+  },
+  "vocabDriveUnavailable": {
+    "message": "このビルドでは OAuth がまだ有効になっていないため、Google Drive同期は利用できません。"
+  },
+  "vocabDriveAuthorizing": {
+    "message": "Google の認可を待っています。Chrome が開いたウィンドウでログインし、アクセスを許可してください。"
+  },
+  "vocabDriveAuthorizingSlow": {
+    "message": "認可ウィンドウが表示されない場合は、ネットワークから Google に接続できていない可能性があります。"
+  },
+  "vocabDriveWorking": {
+    "message": "Google Drive と同期しています…"
+  },
+  "vocabDriveSynced": {
+    "message": "Google Drive と同期しました。"
+  },
+  "vocabDriveConnected": {
+    "message": "このデバイスは Google Drive に接続されています。"
+  },
+  "vocabDriveAuthNeeded": {
+    "message": "このデバイスは Google Drive に接続されていますが、再度の認可が必要です。"
+  },
+  "vocabDriveAccountLabel": {
+    "message": "Google アカウント"
+  },
+  "vocabDriveOwnerLabel": {
+    "message": "個人ライブラリ"
+  },
+  "vocabDriveNever": {
+    "message": "まだ同期されていません"
+  },
+  "vocabDriveNoticesClear": {
+    "message": "競合通知を閉じる"
+  },
+  "vocabDriveBlockedNotice": {
+    "message": "Google Drive同期は一時停止中で、自動では再試行されません。設定を開いて原因を確認してください。"
+  },
+  "vocabDriveConnect": {
+    "message": "Google Drive に接続"
+  },
+  "vocabDriveSyncNow": {
+    "message": "今すぐ同期"
+  },
+  "vocabDriveManage": {
+    "message": "同期設定"
+  },
+  "vocabDriveDisconnect": {
+    "message": "このデバイスの接続を解除"
+  },
+  "vocabDrivePermissionDenied": {
+    "message": "Google Drive へのアクセスは許可されませんでした。同期するときに、もう一度接続してください。"
+  },
+  "vocabDriveStatusFailed": {
+    "message": "Google Drive の同期状態を読み込めませんでした。"
+  },
+  "vocabDriveErrorAuth": {
+    "message": "Google の認可を一時的に取得できません。"
+  },
+  "vocabDriveErrorPinboardAuth": {
+    "message": "個人ライブラリを利用できません。このページを開き直して、もう一度お試しください。"
+  },
+  "vocabDriveErrorPinboardAuthSync": {
+    "message": "個人ライブラリを利用できません。このページを開き直して「今すぐ同期」を押してください。"
+  },
+  "vocabDriveErrorPermission": {
+    "message": "Google Drive の権限がありません。"
+  },
+  "vocabDriveErrorCorrupt": {
+    "message": "Google Driveの同期データを安全に読み取れませんでした。ローカルデータは変更していません。"
+  },
+  "vocabDriveErrorLocalStore": {
+    "message": "このデバイスのデータを読み取りまたは保存できませんでした。"
+  },
+  "vocabDriveErrorNetwork": {
+    "message": "Google のサービスに接続できません。ネットワークが切断されているか、プロキシが googleapis.com を対象にしていない可能性があります。"
+  },
+  "vocabDriveErrorBusy": {
+    "message": "Google Drive が一時的に混み合っています。"
+  },
+  "vocabDriveErrorRemote": {
+    "message": "Google Drive との同期に失敗しました。"
+  },
+  "vocabDriveErrorUnexpected": {
+    "message": "同期中に予期しないエラーが発生しました。"
+  },
+  "vocabDriveErrorAccountChanged": {
+    "message": "同期中に Google アカウントまたは 個人ライブラリが変わりました。もう一度お試しください。"
+  },
+  "vocabDriveErrorEntryTooLarge": {
+    "message": "保存した単語またはその文脈が大きすぎるため同期できません。内容を短くするか削除してから、「今すぐ同期」をクリックしてください。"
+  },
+  "vocabDriveRetryAt": {
+    "message": "次回の再試行：$TIME$。",
+    "placeholders": {
+      "time": {
+        "content": "$1"
       }
-    },
-    "vocabResultFound": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-    "vocabResultFoundOne": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-    "vocabResultSaved": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-    "vocabResultSavedOne": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-    "notesResultCount": {
-      "message": "$RESULTS$ 件表示・全 $TOTAL$ 件のハイライト",
-      "placeholders": {
-        "results": {
-          "content": "$1"
-        },
-        "total": {
-          "content": "$2"
-        }
+    }
+  },
+  "vocabDriveConnectRequired": {
+    "message": "「Google Drive に接続」をクリックし、アクセスを許可してください。"
+  },
+  "vocabDriveSyncNowRequired": {
+    "message": "自動同期は一時停止中です。「今すぐ同期」をクリックして再試行してください。"
+  },
+  "vocabLearningSection": {
+    "message": "エクスポートと連携"
+  },
+  "vocabOwnerNoAccount": {
+    "message": "個人ライブラリを利用できません。このページを開き直して、もう一度お試しください。"
+  },
+  "vocabLoadFailed": {
+    "message": "個人ライブラリの単語を読み込めませんでした。「単語帳」を開き直して、もう一度お試しください。"
+  },
+  "vocabExportFailed": {
+    "message": "単語を書き出せませんでした。もう一度お試しください。"
+  },
+  "vocabAccountChanged": {
+    "message": "処理が完了する前に 個人ライブラリが切り替わりました。もう一度お試しください。"
+  },
+  "vocabSettingsSaveFailed": {
+    "message": "変更した連携設定を保存できませんでした。設定を確認して、もう一度お試しください。"
+  },
+  "vocabSelectHint": {
+    "message": "Ctrl キーを押しながらクリックで選択、Shift キーを押しながらクリックで範囲選択します"
+  },
+  "vocabSelectHintMac": {
+    "message": "Command キーを押しながらクリックで選択、Shift キーを押しながらクリックで範囲選択します"
+  },
+  "vocabResultCount": {
+    "message": "$OWNER$：$RESULTS$ 件一致・$TOTAL$ 件保存済み",
+    "placeholders": {
+      "results": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      },
+      "owner": {
+        "content": "$3"
       }
-    },
-    "notesResultShown": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-    "notesResultShownOne": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-    "vocabSelectedCount": {
-      "message": "選択済み：$COUNT$ 件",
-      "placeholders": {
-        "count": {
-          "content": "$1"
-        }
+    }
+  },
+  "vocabResultFound": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
       }
-    },
-    "vocabBatchDeleteConfirm": {
-      "message": "選択した単語を削除しますか？件数：$COUNT$",
-      "placeholders": {
-        "count": {
-          "content": "$1"
-        }
+    }
+  },
+  "vocabResultFoundOne": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
       }
-    },
-    "vocabBatchFailed": {
-      "message": "操作に失敗しました。単語は変更されていません。"
-    },
-    "vocabSelectionChanged": {
-      "message": "一覧が変わりました。現在の結果を確認して、もう一度お試しください。"
-    },
-    "vocabRefreshFailed": {
-      "message": "変更は保存されましたが、一覧を更新できませんでした。「単語帳」を開き直してください。"
-    },
-    "vocabBatchDeleted": {
-      "message": "選択した単語を削除しました。件数：$COUNT$",
-      "placeholders": {
-        "count": {
-          "content": "$1"
-        }
+    }
+  },
+  "vocabResultSaved": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
       }
-    },
-    "vocabBatchGrouped": {
-      "message": "選択した単語をグループに追加しました。グループ：$GROUP$・件数：$COUNT$",
-      "placeholders": {
-        "count": {
-          "content": "$1"
-        },
-        "group": {
-          "content": "$2"
-        }
+    }
+  },
+  "vocabResultSavedOne": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
       }
-    },
-    "vocabBatchUngrouped": {
-      "message": "選択した単語をグループから外しました。グループ：$GROUP$・件数：$COUNT$",
-      "placeholders": {
-        "count": {
-          "content": "$1"
-        },
-        "group": {
-          "content": "$2"
-        }
+    }
+  },
+  "notesResultCount": {
+    "message": "$RESULTS$ 件表示・全 $TOTAL$ 件のハイライト",
+    "placeholders": {
+      "results": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
       }
-    },
-    "vocabGroupRequired": {
-      "message": "グループ名を入力してください。"
-    },
-    "dictPackHint": {
-      "message": "CC-CEDICT は簡体字・繁体字の中国語を引き、英語の意味を返します。"
-    },
+    }
+  },
+  "notesResultShown": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "notesResultShownOne": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "vocabSelectedCount": {
+    "message": "選択済み：$COUNT$ 件",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "vocabBatchDeleteConfirm": {
+    "message": "選択した単語を削除しますか？件数：$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "vocabBatchFailed": {
+    "message": "操作に失敗しました。単語は変更されていません。"
+  },
+  "vocabSelectionChanged": {
+    "message": "一覧が変わりました。現在の結果を確認して、もう一度お試しください。"
+  },
+  "vocabRefreshFailed": {
+    "message": "変更は保存されましたが、一覧を更新できませんでした。「単語帳」を開き直してください。"
+  },
+  "vocabBatchDeleted": {
+    "message": "選択した単語を削除しました。件数：$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "vocabBatchGrouped": {
+    "message": "選択した単語をグループに追加しました。グループ：$GROUP$・件数：$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "group": {
+        "content": "$2"
+      }
+    }
+  },
+  "vocabBatchUngrouped": {
+    "message": "選択した単語をグループから外しました。グループ：$GROUP$・件数：$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "group": {
+        "content": "$2"
+      }
+    }
+  },
+  "vocabGroupRequired": {
+    "message": "グループ名を入力してください。"
+  },
+  "dictPackHint": {
+    "message": "CC-CEDICT は簡体字・繁体字の中国語を引き、英語の意味を返します。"
+  },
   "dictExportTsv": {
     "message": "すべて書き出す（.tsv）"
   },
@@ -4305,8 +4618,12 @@
       }
     }
   },
-  "packSummaryDisabled": {"message": "無効"},
-  "dictPackDisabled": {"message": "無効になっています。辞書はこのデバイスに保存されたままです。有効にすると再び使えます。"},
+  "packSummaryDisabled": {
+    "message": "無効"
+  },
+  "dictPackDisabled": {
+    "message": "無効になっています。辞書はこのデバイスに保存されたままです。有効にすると再び使えます。"
+  },
   "packSummaryEmpty": {
     "message": "未インポート"
   },
@@ -4321,7 +4638,9 @@
   "dictPackDeleteConfirm": {
     "message": "インポート済みの辞書パックを削除しますか？"
   },
-  "dictPackDeleteDetail": {"message": "このデバイスからインポート済みの辞書データを削除します。保存した単語は残ります。辞書は再度インポートできます。"},
+  "dictPackDeleteDetail": {
+    "message": "このデバイスからインポート済みの辞書データを削除します。保存した単語は残ります。辞書は再度インポートできます。"
+  },
   "dictEudicSend": {
     "message": "対応するすべての単語を Eudic に送信"
   },
@@ -4460,16 +4779,30 @@
   "mdManageDestinations": {
     "message": "送信先を管理 →"
   },
-  "mdSendApiDown": { "message": "エクスポートサーバーに接続できませんでした。全文をクリップボードにコピーしました。貼り付けて完了してください。" },
-  "mdSendApiBadToken": { "message": "トークンが拒否されました。設定で確認してください。全文をクリップボードにコピーしました。" },
-  "mdSendNotionNotShared": { "message": "Notion が親ページを拒否しました。ページの ··· メニューの「接続を追加」で接続を追加してから再試行してください。全文はクリップボードにコピー済みです。" },
-  "mdSendApiFailed": { "message": "エクスポートリクエストに失敗しました。全文をクリップボードにコピーしました。貼り付けて完了してください。" },
+  "mdSendApiDown": {
+    "message": "エクスポートサーバーに接続できませんでした。全文をクリップボードにコピーしました。貼り付けて完了してください。"
+  },
+  "mdSendApiBadToken": {
+    "message": "トークンが拒否されました。設定で確認してください。全文をクリップボードにコピーしました。"
+  },
+  "mdSendNotionNotShared": {
+    "message": "Notion が親ページを拒否しました。ページの ··· メニューの「接続を追加」で接続を追加してから再試行してください。全文はクリップボードにコピー済みです。"
+  },
+  "mdSendApiFailed": {
+    "message": "エクスポートリクエストに失敗しました。全文をクリップボードにコピーしました。貼り付けて完了してください。"
+  },
   "mdSendTest": {
     "message": "接続テスト"
   },
-  "mdSendTestOk": { "message": "接続成功" },
-  "mdSendTestDown": { "message": "サービスに接続できないか、サービスがエラーを返しました。" },
-  "mdSendTestBadToken": { "message": "トークンが拒否されました。トークン全体をもう一度コピーして貼り付けてください。" },
+  "mdSendTestOk": {
+    "message": "接続成功"
+  },
+  "mdSendTestDown": {
+    "message": "サービスに接続できないか、サービスがエラーを返しました。"
+  },
+  "mdSendTestBadToken": {
+    "message": "トークンが拒否されました。トークン全体をもう一度コピーして貼り付けてください。"
+  },
   "mdSendTestNoToken": {
     "message": "先にトークンを入力してください。"
   },
@@ -4518,267 +4851,1071 @@
   "mdTargetNotionParentWarn": {
     "message": "この欄からページ ID を読み取れません。アドレスバーからページの完全な URL を貼り付けてください。"
   },
-  "hlColorYellow": { "message": "黄" },
-  "hlColorGreen": { "message": "緑" },
-  "hlColorBlue": { "message": "青" },
-  "hlColorRed": { "message": "赤" },
-  "hlColorPurple": { "message": "紫" },
-  "hlTrBadgeAria": { "message": "翻訳のハイライト（$LANG$）", "placeholders": { "lang": { "content": "$1" } } },
-  "hlInOriginal": { "message": "原文" },
-  "hlNoteBtn": { "message": "ハイライトしてメモを追加" },
-  "hlSaveFailed": { "message": "ハイライトを保存できませんでした" },
-  "hlNotePlaceholder": { "message": "メモを追加…" },
-  "hlSave": { "message": "保存" },
-  "hlDelete": { "message": "ハイライトを削除" },
+  "hlColorYellow": {
+    "message": "黄"
+  },
+  "hlColorGreen": {
+    "message": "緑"
+  },
+  "hlColorBlue": {
+    "message": "青"
+  },
+  "hlColorRed": {
+    "message": "赤"
+  },
+  "hlColorPurple": {
+    "message": "紫"
+  },
+  "hlTrBadgeAria": {
+    "message": "翻訳のハイライト（$LANG$）",
+    "placeholders": {
+      "lang": {
+        "content": "$1"
+      }
+    }
+  },
+  "hlInOriginal": {
+    "message": "原文"
+  },
+  "hlNoteBtn": {
+    "message": "ハイライトしてメモを追加"
+  },
+  "hlSaveFailed": {
+    "message": "ハイライトを保存できませんでした"
+  },
+  "hlNotePlaceholder": {
+    "message": "メモを追加…"
+  },
+  "hlSave": {
+    "message": "保存"
+  },
+  "hlDelete": {
+    "message": "ハイライトを削除"
+  },
   "hlDeleteConfirm": {
     "message": "このハイライトとメモを削除しますか？"
   },
   "hlGoneElsewhere": {
     "message": "このハイライトは別の場所で削除されたため、変更は保存されませんでした。"
   },
-  "hlDegraded": { "message": "位置が失われました。周囲のテキストが変更されたため、このハイライトは段落全体に適用されています。" },
-  "hlOrphanNote": { "message": "$COUNT$ 件のハイライトが現在のページ内容で見つかりませんでした。メモは保持されます。", "placeholders": { "count": { "content": "$1" } } },
-  "hlOrphanUnlocatable": { "message": "このハイライトは現在のページ内容で見つかりません。" },
-  "mdImgFixNote": {"message": "$COUNT$ 件の画像を読み込めませんでした", "placeholders": {"count": {"content": "$1"}}},
-  "mdImgFixBtn": {"message": "このページの画像を修復"},
-  "mdImgFixFailed": {"message": "画像を読み込めませんでした"},
-  "mdImgFixUnfixable": {"message": "画像は取得できませんでした"},
-  "mdImgFixExpired": {"message": "画像のリンクの有効期限が切れています"},
-  "mdImgRefreshSource": {"message": "元のページを再読み込みして取り込み直す"},
-  "mdImgRefreshing": {"message": "元のページを再読み込みしています…"},
-  "mdImgFixPartial": {"message": "$TOTAL$ 枚中 $OK$ 枚の画像を修復しました", "placeholders": {"ok": {"content": "$1"}, "total": {"content": "$2"}}},
-  "hlSectionTitle": { "message": "ハイライト" },
-  "kbdHelpTitle": { "message": "キーボードショートカット" },
-  "kbdHelpRailBtn": { "message": "キーボードショートカット" },
-  "kbdHelpTranslate": { "message": "記事の翻訳を開始または続行する" },
-  "kbdHelpDictionary": { "message": "選択範囲を辞書で調べる" },
-  "kbdHelpExplain": { "message": "選択範囲を解説する" },
-  "kbdHelpToggleView": { "message": "原文、対訳、訳文のみの順に表示を切り替える" },
-  "kbdHelpHighlight": { "message": "選択範囲をハイライトする（h = 前回使用した色、1-5 = 色を指定）" },
-  "kbdHelpHighlightNote": { "message": "選択範囲をハイライトしてメモカードを開く" },
-  "kbdHelpAsk": { "message": "「ページに質問」パネルを開く" },
-  "kbdHelpSearch": { "message": "記事内を検索する" },
-  "kbdHelpShowHelp": { "message": "このショートカット一覧を表示する" },
-  "kbdHelpClose": { "message": "開いているポップオーバーを閉じる" },
-  "hlFilterGroupAria": { "message": "ハイライトの色で絞り込み" },
-  "hlCopyMd": { "message": "Markdownとしてコピー" },
-  "hlCopied": { "message": "ハイライトをコピーしました" },
-  "hlFilterEmpty": { "message": "選択した色に一致するハイライトがありません" },
-  "hlStartHint": { "message": "文字を選択してハイライト" },
-  "explainSaveNote": { "message": "メモとして保存" },
-  "explainSavedNote": { "message": "メモとして保存しました" },
-  "hlCardExplain": { "message": "解説" },
-  "hlCardTranslate": { "message": "翻訳" },
-  "hlCardAsk": { "message": "質問" },
-  "fnPopLabel": { "message": "脚注" },
-  "fnPopJump": { "message": "脚注へ移動" },
-  "srchPlaceholder": { "message": "ページ内検索…" },
-  "srchInputAria": { "message": "この文書内を検索" },
-  "srchPrevAria": { "message": "前の一致" },
-  "srchNextAria": { "message": "次の一致" },
-  "srchCloseAria": { "message": "検索を閉じる" },
-  "srchRegexAria": { "message": "正規表現で検索" },
-  "kbdHelpZen": { "message": "禅モードを切り替える" },
-  "zenEnterBtn": { "message": "禅モードに入る" },
-  "zenExitAria": { "message": "禅モードを終了" },
-  "typoPanelAria": { "message": "テキスト設定" },
-  "typoFontLabel": { "message": "文字サイズ" },
-  "typoFontSmaller": { "message": "縮小" },
-  "typoFontLarger": { "message": "拡大" },
-  "typoLeadingLabel": { "message": "行間" },
-  "typoLeadingCompact": { "message": "狭い" },
-  "typoLeadingNormal": { "message": "標準" },
-  "typoLeadingRelaxed": { "message": "広い" },
-  "typoWidthLabel": { "message": "行幅" },
-  "typoWidthNarrow": { "message": "狭い" },
-  "typoWidthMedium": { "message": "普通" },
-  "typoWidthWide": { "message": "広い" },
-  "typoSchemeLabel": { "message": "外観" },
-  "typoSchemeAuto": { "message": "自動" },
-  "typoSchemeLight": { "message": "ライト" },
-  "typoSchemeDark": { "message": "ダーク" },
-  "skimEnable": { "message": "リーダーで AI 要点まとめを生成する" },
-  "skimEnableHint": { "message": "リーダーの上部に 3〜5 個の要点を表示します。生成のたびに AI トークンを消費し、結果は記事ごとにキャッシュされます。" },
-  "skimTitle": { "message": "要点まとめ" },
-  "skimRegen": { "message": "再生成" },
-  "skimCollapseAria": { "message": "要点まとめの折りたたみを切り替え" },
-  "skimStaleNote": { "message": "内容が変更されました。この要点は古い可能性があります" },
-  "skimStop": { "message": "停止" },
-  "skimGenerating": { "message": "要点まとめを生成中…" },
-  "skimFailed": { "message": "要点まとめを生成できませんでした" },
-  "libraryTitle": { "message": "ライブラリ" },
-  "libraryOpen": { "message": "ライブラリを開く" },
-  "libraryDetailTitle": { "message": "単語の詳細" },
-  "libraryNotesDetailEmpty": { "message": "一覧からハイライトを選ぶと、全文が表示されます。" },
-  "libraryPageCount": { "message": "このページ $COUNT$ 件", "placeholders": { "count": { "content": "$1" } } },
-  "libraryNotesCoverLead": { "message": "$PAGES$ ページのハイライト $TOTAL$ 件。最後の保存は $DATE$ です。", "placeholders": { "total": { "content": "$1" }, "pages": { "content": "$2" }, "date": { "content": "$3" } } },
-  "libraryNotesCoverLeadNoDate": { "message": "$PAGES$ ページのハイライト $TOTAL$ 件。", "placeholders": { "total": { "content": "$1" }, "pages": { "content": "$2" } } },
-  "libraryCountHighlights": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryCountHighlightsOne": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryCountPages": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryCountPagesOne": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryThisPage": { "message": "このページ" },
-  "libraryOpenOriginal": { "message": "元のページを開く" },
-  "libraryPageFacts": { "message": "ハイライト $COUNT$ 件（メモ付き $NOTED$ 件）", "placeholders": { "count": { "content": "$1" }, "noted": { "content": "$2" } } },
-  "libraryCountNoted": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryCountNotedOne": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryPageSpan": { "message": "最初 $FIRST$ · 最新 $LAST$", "placeholders": { "first": { "content": "$1" }, "last": { "content": "$2" } } },
-  "libraryPageSavedAt": { "message": "$TIME$ に保存", "placeholders": { "time": { "content": "$1" } } },
-  "libraryNotesScopeHint": { "message": "ハイライトとメモはこのデバイスに保存されます。別のデバイスで使うには、両方のデバイスの「データ」設定で Google Drive に接続してください。以降は自動で同期されます。バックアップをエクスポートして、そのデバイスでインポートすることもできます。" },
-  "libraryNotesScopeOpenBackup": { "message": "データ設定を開く" },
-  "libraryExportMenu": { "message": "エクスポート" },
-  "libraryExportSettings": { "message": "Anki と Eudic の設定" },
-  "libraryDriveSynced": { "message": "Google Drive と同期済み：$TIME$", "placeholders": {"time": {"content": "$1"}} },
-  "libraryDriveConnected": { "message": "Google Drive に接続済み、まだ同期していません" },
-  "libraryDriveProblem": { "message": "Google Drive の同期に問題があります。データ設定を開いて確認してください" },
-  "libraryRelookup": { "message": "辞書で調べ直す" },
-  "libraryVocabEmptyShort": { "message": "まだ単語はありません。" },
-  "libraryKeysTitle": { "message": "キーボードショートカット" },
-  "libraryKeysMoveWord": { "message": "前または次の単語" },
-  "libraryKeysMoveHighlight": { "message": "前または次のハイライト" },
-  "libraryKeysEnds": { "message": "リストの先頭または末尾" },
-  "libraryKeysAdd": { "message": "選択に追加または選択から除外" },
-  "libraryKeysRange": { "message": "範囲選択" },
-  "libraryKeysKnown": { "message": "習得済みと学習中を切り替え" },
-  "libraryKeysDelete": { "message": "削除（確認あり）" },
-  "libraryKeysClear": { "message": "選択を解除" },
-  "libraryKeysSearch": { "message": "検索ボックスへ移動" },
-  "libraryKeyHome": { "message": "Home" },
-  "libraryKeyEnd": { "message": "End" },
-  "libraryKeyCtrl": { "message": "Ctrl" },
-  "libraryKeyCmd": { "message": "Command" },
-  "libraryKeyShift": { "message": "Shift" },
-  "libraryKeyClick": { "message": "クリック" },
-  "libraryKeyDelete": { "message": "Delete" },
-  "libraryKeyEsc": { "message": "Esc" },
-  "libraryBack": { "message": "一覧に戻る" },
-  "libraryStatsWords": { "message": "$COUNT$ 語", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsWordsOne": { "message": "$COUNT$ 語", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsLearning": { "message": "学習中 $COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsKnown": { "message": "習得済み $COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsGroups": { "message": "$COUNT$ グループ", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsGroupsOne": { "message": "$COUNT$ グループ", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsRecent": { "message": "7日間で $D7$ 件追加 · 30日間で $D30$ 件", "placeholders": { "d7": { "content": "$1" }, "d30": { "content": "$2" } } },
-  "libraryStatsHighlights": { "message": "$COUNT$ 件のハイライト", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsHighlightsOne": { "message": "$COUNT$ 件のハイライト", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsPages": { "message": "$COUNT$ ページ", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsPagesOne": { "message": "$COUNT$ ページ", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsHighlightsFiltered": { "message": "$SHOWN$ / $TOTAL$ 件のハイライト", "placeholders": { "shown": { "content": "$1" }, "total": { "content": "$2" } } },
-  "libraryStatsHighlightsFilteredOne": { "message": "$SHOWN$ / $TOTAL$ 件のハイライト", "placeholders": { "shown": { "content": "$1" }, "total": { "content": "$2" } } },
-  "libraryColorFilterAria": { "message": "$COLOR$、$COUNT$ 件", "placeholders": { "color": { "content": "$1" }, "count": { "content": "$2" } } },
-  "libraryColorFilterAriaOne": { "message": "$COLOR$、$COUNT$ 件", "placeholders": { "color": { "content": "$1" }, "count": { "content": "$2" } } },
-  "libraryFilterAll": { "message": "すべて" },
-  "libraryStatsRecent7": { "message": "7日間で $D7$ 件追加", "placeholders": { "d7": { "content": "$1" } } },
-  "libraryStatsWordsFiltered": { "message": "$SHOWN$ / $TOTAL$ 語", "placeholders": { "shown": { "content": "$1" }, "total": { "content": "$2" } } },
-  "libraryStatsWordsFilteredOne": { "message": "$SHOWN$ / $TOTAL$ 語", "placeholders": { "shown": { "content": "$1" }, "total": { "content": "$2" } } },
-  "libraryLookupAria": { "message": "辞書検索" },
-  "libraryLookupPlaceholder": { "message": "任意の単語を調べる" },
-  "libraryLookupGo": { "message": "調べる" },
-  "libraryLookupOpen": { "message": "単語を調べる" },
-  "libraryLookupSaved": { "message": "単語帳に登録済み · 表示" },
-  "mdVideoTitle": { "message": "動画と字幕" },
-  "mdVideoLoad": { "message": "動画と字幕を読み込む" },
-  "mdVideoEnable": { "message": "字幕を有効にして動画を読み込む" },
-  "mdVideoDescription": { "message": "動画の概要" },
-  "mdVideoLoading": { "message": "字幕を読み込んでいます…" },
-  "mdVideoTrackAria": { "message": "字幕の言語" },
-  "mdVideoNoTracks": { "message": "この動画には利用できる字幕がありません" },
-  "mdVideoBiliLogin": { "message": "字幕が見つかりません。bilibili はログイン時のみ字幕を返します。bilibili.com にログインしてから再試行してください。" },
-  "mdVideoFailed": { "message": "この拡張機能ではこの動画の字幕を取得できません。YouTube は一部の動画で字幕アクセスを制限しています。" },
-  "mdVideoBlocked": { "message": "YouTube がこのリクエストをブロックしました（ボットでないことの確認を求めています）。動画に字幕があるかどうかとは無関係です。「YouTube で開く」をお試しください。" },
-  "mdVideoOpenTabHint": { "message": "ヒント：この動画を YouTube のタブで開いたままにして再試行すると、そのタブ経由で字幕を読み取れます。" },
-  "mdVideoBodyBlocked": { "message": "字幕トラックは見つかりましたが、YouTube が字幕テキストを返しませんでした。この動画の YouTube タブを開いたまま再試行するか、別のトラックを選んでください。" },
-  "mdVideoPermMissing": { "message": "字幕へのアクセスが許可されなかったため、字幕を読み込みませんでした" },
-  "mdVideoCopyMd": { "message": "文字起こしを Markdown としてコピー" },
-  "mdVideoAiPunct": { "message": "AI 句読点" },
-  "mdVideoAiPunctDone": { "message": "句読点済み" },
-  "mdVideoAiPunctFail": { "message": "AI 句読点の付与に失敗しました。ローカルの結果を保持します" },
-  "mdVideoCopied": { "message": "文字起こしをコピーしました" },
-  "mdVideoAsr": { "message": "自動生成" },
-  "mdVideoViewReading": { "message": "読み物ビュー" },
-  "mdVideoViewTimeline": { "message": "タイムライン" },
-  "mdVideoFollow": { "message": "字幕を再生位置に追従させる" },
-  "mdVideoSeekTo": { "message": "$TIME$ へ移動", "placeholders": { "time": { "content": "$1" } } },
-  "mdVideoCopyFailed": { "message": "コピーに失敗しました" },
-  "mdVideoOpenExternal": { "message": "YouTube で開く" },
-  "mdVideoRetry": { "message": "字幕を再チェック" },
-  "mdVideoPermDeclined": { "message": "動画は読み込み済み、字幕は有効になっていません" },
-  "mdVideoAiPunctPartial": { "message": "$TOTAL$ 件中 $FAIL$ 件のバッチが検証を通過せず、元のテキストを保持しました。もう一度クリックすると失敗分のみ再試行します。", "placeholders": { "fail": { "content": "$1" }, "total": { "content": "$2" } } },
-  "mdVideoAiPunctRateLimited": { "message": "$TOTAL$ 件中 $FAIL$ 件のバッチがレート制限またはタイムアウトになり、元のテキストを保持しました。もう一度クリックすると該当分のみ再試行します。", "placeholders": { "fail": { "content": "$1" }, "total": { "content": "$2" } } },
-  "mdVideoAiCancelled": { "message": "$TOTAL$ 件中 $DONE$ 件で中止しました。進捗は保存済みです。クリックすると続きから再開します。", "placeholders": { "done": { "content": "$1" }, "total": { "content": "$2" } } },
-  "mdVideoPunctSource": { "message": "句読点あり" },
-  "mdVideoPunctHeuristic": { "message": "簡易自動句読点" },
-  "mdVideoAiUnconfigured": { "message": "AI プロバイダー未設定" },
-  "mdVideoGrantScope": { "message": "プレーヤーに権限は不要です。許可は字幕の読み取りにのみ使われます" },
-  "mdVideoFollowReadingOff": { "message": "再生追従にはタイムライン表示が必要です" },
-  "mdVideoOpenExternalBili": { "message": "bilibili で開く" },
-  "mdVideoAwaitingTranscript": { "message": "字幕を取得しています。まもなく文字起こしがここに表示されます…" },
-  "mdVideoAiPunctProgress": { "message": "AI 句読点 $CUR$/$TOTAL$…", "placeholders": { "cur": { "content": "$1" }, "total": { "content": "$2" } } },
-  "mdVideoSwitchingTo": { "message": "$TRACK$ に切り替え中…", "placeholders": { "track": { "content": "$1" } } },
-  "mdVideoSeeking": { "message": "$TIME$ へ移動します。プレーヤーが再読み込みされます", "placeholders": { "time": { "content": "$1" } } },
-  "mdVideoViaPanel": { "message": "字幕ソース：公式エンドポイント" },
-  "mdVideoViaCapture": { "message": "字幕ソース：プレーヤーキャプチャ" },
-  "mdVideoViaDom": { "message": "字幕ソース：ページの文字起こしパネル（品質は低め。行の抜けがないか確認してください）" },
-  "mdVideoTryPanel": { "message": "公式エンドポイントを試しています…" },
-  "mdVideoTryCapture": { "message": "プレーヤーキャプチャを試しています…" },
-  "mdVideoTryDom": { "message": "ページの文字起こしパネルを読み取っています…" },
-  "mdVideoTranscriptHeading": { "message": "文字起こし" },
-  "mdVideoPromoted": { "message": "文字起こしが完了し、本文を置き換えました" },
-  "mdVideoAiCancel": { "message": "AI 句読点をキャンセル" },
-  "mdVideoAiPunctEst": { "message": "約 $TOKENS$ トークン", "placeholders": { "tokens": { "content": "$1" } } },
-  "mdVideoAiPunctConfirm": { "message": "AI 句読点は本文を置き換えます。既存の翻訳は消去され、質問の引用は無効になります。続行しますか？" },
-  "mdStatVideoLen": { "message": "動画 $TIME$", "placeholders": { "time": { "content": "$1" } } },
-  "mdVideoCopyMore": { "message": "その他のコピー形式" },
-  "mdVideoCopyTimed": { "message": "タイムスタンプ付き Markdown をコピー" },
-  "mdVideoDownloadSrt": { "message": "SRT 字幕をダウンロード" },
-  "mdVideoSrtSaved": { "message": "SRT ファイルを保存しました" },
-  "askScopeNear": { "message": "現在位置の周辺" },
-  "askScopeNearHint": { "message": "現在の再生位置の段落と、その前後 2 段落ずつだけを送信します（トークン節約）" },
-  "hlTimelineHint": { "message": "ハイライトするには読み物ビューに切り替えてください" },
-  "hlSeekHere": { "message": "ここから再生" },
-  "mdVideoLoop": { "message": "この字幕を繰り返す" },
-  "mdVideoAutoPause": { "message": "字幕ごとに自動一時停止（シャドーイング用）" },
-  "mdVideoRate": { "message": "再生速度" },
-  "mdVideoFollowPaused": { "message": "追従を一時停止しました" },
-  "mdVideoBackToCurrent": { "message": "現在の字幕へ戻る $TIME$", "placeholders": { "time": { "content": "$1" } } },
-  "mdVideoEstimate": { "message": "推定再生位置（bilibili は再生位置を返しません。クリックした行から時間で推定し、プレーヤーを操作すると停止します。行をクリックすると再調整）" },
-  "mdVideoEstimateIdle": { "message": "推定オン：行をクリックすると開始します" },
-  "mdVideoEstimateStopped": { "message": "プレーヤー操作を検出したため推定を停止しました。行をクリックすると再調整します" },
-  "mdVideoBiliFailed": { "message": "動画情報を取得できません。bilibili の API が応答しないか、動画が利用できません。" },
-  "mdVideoBiliBodyFailed": { "message": "字幕トラックは見つかりましたが、字幕本文のダウンロードに失敗しました。再試行するか、別のトラックを選んでください。" },
-  "mdVideoRelaySilent": { "message": "プレーヤーが再生位置を返していません（YouTube プレーヤー API が読み込まれていません）。再生追従・キーボードショートカット・字幕の繰り返し・自動一時停止・再生速度は現在使えません" },
-  "mdVideoUnplayable": { "message": "YouTube はこの動画を現在再生できないと報告しています（$STATUS$）。字幕の問題ではありません。YouTube で開いて理由を確認してください。", "placeholders": { "status": { "content": "$1" } } },
-  "mdVideoBridgeEnable": { "message": "再生追従を有効化" },
-  "mdVideoBridgeEnableHint": { "message": "拡張機能が player.bilibili.com から再生位置を読み取れるようにします（このリーダー内のみ、再生位置と再生状態だけ）。YouTube と同じように、文字起こしを再生に追従させ、字幕を繰り返し、各字幕の終わりで一時停止できるようになります。" },
-  "mdVideoGrantScopeBili": { "message": "許可の範囲：bilibili の字幕 API とプレーヤーページ（字幕と再生位置の読み取り）" },
-  "mdVideoBridgeSilent": { "message": "プレーヤーが再生位置を返していません。「推定再生位置」を使うか、リーダーを開き直して再試行してください" },
-  "mdVideoTimelineAria": { "message": "字幕タイムライン" },
-  "kbdHelpVideoPlay": { "message": "再生 / 一時停止" },
-  "kbdHelpVideoSeek": { "message": "3 秒戻る / 進む" },
-  "kbdHelpVideoCue": { "message": "前の字幕 / 次の字幕" },
-  "kbdHelpVideoLoop": { "message": "この字幕を繰り返す" },
-  "kbdHelpVideoAutoPause": { "message": "字幕ごとに自動一時停止" },
-  "kbdHelpVideoFollow": { "message": "再生に追従" },
-  "kbdHelpVideoCurrent": { "message": "現在の字幕へ戻る" },
-  "kbdHelpVideoView": { "message": "読み物 / タイムライン" },
-  "secVideoPreview": { "message": "動画ページ" },
-  "optVideoLangPref": { "message": "優先する字幕言語" },
-  "optVideoLangPrefHint": { "message": "言語コードを優先順にカンマ区切りで入力します（例：en, zh は英語を優先し、次に中国語）。zh-Hant のような完全なタグも使えます。並び順が常に優先され、同じ言語内では完全なタグを先に照合し、見つからなければ基本コードに戻ります。空欄ならインターフェース言語に従います。" },
-  "optVideoLangCodesLink": { "message": "言語コード一覧" },
-  "optVideoPauseOnLookup": { "message": "単語を調べる間は再生を一時停止" },
-  "optVideoDarkScheme": { "message": "動画ページをダークモードで開く" },
-  "mdVideoResumePrompt": { "message": "前回は $TIME$ まで視聴しました", "placeholders": { "time": { "content": "$1" } } },
-  "mdVideoResumeGo": { "message": "続きから" },
-  "mdVideoResumeRestart": { "message": "最初から" },
-  "mdVideoDensityPara": { "message": "段落ごとに表示" },
-  "mdVideoAuxTrack": { "message": "副字幕" },
-  "mdVideoAuxNone": { "message": "副字幕なし" },
-  "mdVideoStateOn": { "message": "オン" },
-  "mdVideoStateOff": { "message": "オフ" },
-  "skimWaitingCaptions": { "message": "字幕が揃うと要点を自動生成します。「再生成」で今すぐ生成できます" },
-  "batchResumed": { "message": "中断から再開（$MAX$ 回中 $ATTEMPT$ 回目）", "placeholders": { "attempt": { "content": "$1" }, "max": { "content": "$2" } } },
-  "batchCancelFailed": { "message": "キャンセルを要求できませんでした。もう一度お試しください。" },
-  "connectionOverviewTitle": { "message": "接続状況" },
+  "hlDegraded": {
+    "message": "位置が失われました。周囲のテキストが変更されたため、このハイライトは段落全体に適用されています。"
+  },
+  "hlOrphanNote": {
+    "message": "$COUNT$ 件のハイライトが現在のページ内容で見つかりませんでした。メモは保持されます。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "hlOrphanUnlocatable": {
+    "message": "このハイライトは現在のページ内容で見つかりません。"
+  },
+  "mdImgFixNote": {
+    "message": "$COUNT$ 件の画像を読み込めませんでした",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdImgFixBtn": {
+    "message": "このページの画像を修復"
+  },
+  "mdImgFixFailed": {
+    "message": "画像を読み込めませんでした"
+  },
+  "mdImgFixUnfixable": {
+    "message": "画像は取得できませんでした"
+  },
+  "mdImgFixExpired": {
+    "message": "画像のリンクの有効期限が切れています"
+  },
+  "mdImgRefreshSource": {
+    "message": "元のページを再読み込みして取り込み直す"
+  },
+  "mdImgRefreshing": {
+    "message": "元のページを再読み込みしています…"
+  },
+  "mdImgFixPartial": {
+    "message": "$TOTAL$ 枚中 $OK$ 枚の画像を修復しました",
+    "placeholders": {
+      "ok": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "hlSectionTitle": {
+    "message": "ハイライト"
+  },
+  "kbdHelpTitle": {
+    "message": "キーボードショートカット"
+  },
+  "kbdHelpRailBtn": {
+    "message": "キーボードショートカット"
+  },
+  "kbdHelpTranslate": {
+    "message": "記事の翻訳を開始または続行する"
+  },
+  "kbdHelpDictionary": {
+    "message": "選択範囲を辞書で調べる"
+  },
+  "kbdHelpExplain": {
+    "message": "選択範囲を解説する"
+  },
+  "kbdHelpToggleView": {
+    "message": "原文、対訳、訳文のみの順に表示を切り替える"
+  },
+  "kbdHelpHighlight": {
+    "message": "選択範囲をハイライトする（h = 前回使用した色、1-5 = 色を指定）"
+  },
+  "kbdHelpHighlightNote": {
+    "message": "選択範囲をハイライトしてメモカードを開く"
+  },
+  "kbdHelpAsk": {
+    "message": "「ページに質問」パネルを開く"
+  },
+  "kbdHelpSearch": {
+    "message": "記事内を検索する"
+  },
+  "kbdHelpShowHelp": {
+    "message": "このショートカット一覧を表示する"
+  },
+  "kbdHelpClose": {
+    "message": "開いているポップオーバーを閉じる"
+  },
+  "hlFilterGroupAria": {
+    "message": "ハイライトの色で絞り込み"
+  },
+  "hlCopyMd": {
+    "message": "Markdownとしてコピー"
+  },
+  "hlCopied": {
+    "message": "ハイライトをコピーしました"
+  },
+  "hlFilterEmpty": {
+    "message": "選択した色に一致するハイライトがありません"
+  },
+  "hlStartHint": {
+    "message": "文字を選択してハイライト"
+  },
+  "explainSaveNote": {
+    "message": "メモとして保存"
+  },
+  "explainSavedNote": {
+    "message": "メモとして保存しました"
+  },
+  "hlCardExplain": {
+    "message": "解説"
+  },
+  "hlCardTranslate": {
+    "message": "翻訳"
+  },
+  "hlCardAsk": {
+    "message": "質問"
+  },
+  "fnPopLabel": {
+    "message": "脚注"
+  },
+  "fnPopJump": {
+    "message": "脚注へ移動"
+  },
+  "srchPlaceholder": {
+    "message": "ページ内検索…"
+  },
+  "srchInputAria": {
+    "message": "この文書内を検索"
+  },
+  "srchPrevAria": {
+    "message": "前の一致"
+  },
+  "srchNextAria": {
+    "message": "次の一致"
+  },
+  "srchCloseAria": {
+    "message": "検索を閉じる"
+  },
+  "srchRegexAria": {
+    "message": "正規表現で検索"
+  },
+  "kbdHelpZen": {
+    "message": "禅モードを切り替える"
+  },
+  "zenEnterBtn": {
+    "message": "禅モードに入る"
+  },
+  "zenExitAria": {
+    "message": "禅モードを終了"
+  },
+  "typoPanelAria": {
+    "message": "テキスト設定"
+  },
+  "typoFontLabel": {
+    "message": "文字サイズ"
+  },
+  "typoFontSmaller": {
+    "message": "縮小"
+  },
+  "typoFontLarger": {
+    "message": "拡大"
+  },
+  "typoLeadingLabel": {
+    "message": "行間"
+  },
+  "typoLeadingCompact": {
+    "message": "狭い"
+  },
+  "typoLeadingNormal": {
+    "message": "標準"
+  },
+  "typoLeadingRelaxed": {
+    "message": "広い"
+  },
+  "typoWidthLabel": {
+    "message": "行幅"
+  },
+  "typoWidthNarrow": {
+    "message": "狭い"
+  },
+  "typoWidthMedium": {
+    "message": "普通"
+  },
+  "typoWidthWide": {
+    "message": "広い"
+  },
+  "typoSchemeLabel": {
+    "message": "外観"
+  },
+  "typoSchemeAuto": {
+    "message": "自動"
+  },
+  "typoSchemeLight": {
+    "message": "ライト"
+  },
+  "typoSchemeDark": {
+    "message": "ダーク"
+  },
+  "skimEnable": {
+    "message": "リーダーで AI 要点まとめを生成する"
+  },
+  "skimEnableHint": {
+    "message": "リーダーの上部に 3〜5 個の要点を表示します。生成のたびに AI トークンを消費し、結果は記事ごとにキャッシュされます。"
+  },
+  "skimTitle": {
+    "message": "要点まとめ"
+  },
+  "skimRegen": {
+    "message": "再生成"
+  },
+  "skimCollapseAria": {
+    "message": "要点まとめの折りたたみを切り替え"
+  },
+  "skimStaleNote": {
+    "message": "内容が変更されました。この要点は古い可能性があります"
+  },
+  "skimStop": {
+    "message": "停止"
+  },
+  "skimGenerating": {
+    "message": "要点まとめを生成中…"
+  },
+  "skimFailed": {
+    "message": "要点まとめを生成できませんでした"
+  },
+  "libraryTitle": {
+    "message": "ライブラリ"
+  },
+  "libraryOpen": {
+    "message": "ライブラリを開く"
+  },
+  "libraryDetailTitle": {
+    "message": "単語の詳細"
+  },
+  "libraryNotesDetailEmpty": {
+    "message": "一覧からハイライトを選ぶと、全文が表示されます。"
+  },
+  "libraryPageCount": {
+    "message": "このページ $COUNT$ 件",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryNotesCoverLead": {
+    "message": "$PAGES$ ページのハイライト $TOTAL$ 件。最後の保存は $DATE$ です。",
+    "placeholders": {
+      "total": {
+        "content": "$1"
+      },
+      "pages": {
+        "content": "$2"
+      },
+      "date": {
+        "content": "$3"
+      }
+    }
+  },
+  "libraryNotesCoverLeadNoDate": {
+    "message": "$PAGES$ ページのハイライト $TOTAL$ 件。",
+    "placeholders": {
+      "total": {
+        "content": "$1"
+      },
+      "pages": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryCountHighlights": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryCountHighlightsOne": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryCountPages": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryCountPagesOne": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryThisPage": {
+    "message": "このページ"
+  },
+  "libraryOpenOriginal": {
+    "message": "元のページを開く"
+  },
+  "libraryPageFacts": {
+    "message": "ハイライト $COUNT$ 件（メモ付き $NOTED$ 件）",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "noted": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryCountNoted": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryCountNotedOne": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryPageSpan": {
+    "message": "最初 $FIRST$ · 最新 $LAST$",
+    "placeholders": {
+      "first": {
+        "content": "$1"
+      },
+      "last": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryPageSavedAt": {
+    "message": "$TIME$ に保存",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryNotesScopeHint": {
+    "message": "ハイライトとメモはこのデバイスに保存されます。別のデバイスで使うには、両方のデバイスの「データ」設定で Google Drive に接続してください。以降は自動で同期されます。バックアップをエクスポートして、そのデバイスでインポートすることもできます。"
+  },
+  "libraryNotesScopeOpenBackup": {
+    "message": "データ設定を開く"
+  },
+  "libraryExportMenu": {
+    "message": "エクスポート"
+  },
+  "libraryExportSettings": {
+    "message": "Anki と Eudic の設定"
+  },
+  "libraryDriveSynced": {
+    "message": "Google Drive と同期済み：$TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryDriveConnected": {
+    "message": "Google Drive に接続済み、まだ同期していません"
+  },
+  "libraryDriveProblem": {
+    "message": "Google Drive の同期に問題があります。データ設定を開いて確認してください"
+  },
+  "libraryRelookup": {
+    "message": "辞書で調べ直す"
+  },
+  "libraryVocabEmptyShort": {
+    "message": "まだ単語はありません。"
+  },
+  "libraryKeysTitle": {
+    "message": "キーボードショートカット"
+  },
+  "libraryKeysMoveWord": {
+    "message": "前または次の単語"
+  },
+  "libraryKeysMoveHighlight": {
+    "message": "前または次のハイライト"
+  },
+  "libraryKeysEnds": {
+    "message": "リストの先頭または末尾"
+  },
+  "libraryKeysAdd": {
+    "message": "選択に追加または選択から除外"
+  },
+  "libraryKeysRange": {
+    "message": "範囲選択"
+  },
+  "libraryKeysKnown": {
+    "message": "習得済みと学習中を切り替え"
+  },
+  "libraryKeysDelete": {
+    "message": "削除（確認あり）"
+  },
+  "libraryKeysClear": {
+    "message": "選択を解除"
+  },
+  "libraryKeysSearch": {
+    "message": "検索ボックスへ移動"
+  },
+  "libraryKeyHome": {
+    "message": "Home"
+  },
+  "libraryKeyEnd": {
+    "message": "End"
+  },
+  "libraryKeyCtrl": {
+    "message": "Ctrl"
+  },
+  "libraryKeyCmd": {
+    "message": "Command"
+  },
+  "libraryKeyShift": {
+    "message": "Shift"
+  },
+  "libraryKeyClick": {
+    "message": "クリック"
+  },
+  "libraryKeyDelete": {
+    "message": "Delete"
+  },
+  "libraryKeyEsc": {
+    "message": "Esc"
+  },
+  "libraryBack": {
+    "message": "一覧に戻る"
+  },
+  "libraryStatsWords": {
+    "message": "$COUNT$ 語",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsWordsOne": {
+    "message": "$COUNT$ 語",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsLearning": {
+    "message": "学習中 $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsKnown": {
+    "message": "習得済み $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsGroups": {
+    "message": "$COUNT$ グループ",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsGroupsOne": {
+    "message": "$COUNT$ グループ",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsRecent": {
+    "message": "7日間で $D7$ 件追加 · 30日間で $D30$ 件",
+    "placeholders": {
+      "d7": {
+        "content": "$1"
+      },
+      "d30": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryStatsHighlights": {
+    "message": "$COUNT$ 件のハイライト",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsHighlightsOne": {
+    "message": "$COUNT$ 件のハイライト",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsPages": {
+    "message": "$COUNT$ ページ",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsPagesOne": {
+    "message": "$COUNT$ ページ",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsHighlightsFiltered": {
+    "message": "$SHOWN$ / $TOTAL$ 件のハイライト",
+    "placeholders": {
+      "shown": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryStatsHighlightsFilteredOne": {
+    "message": "$SHOWN$ / $TOTAL$ 件のハイライト",
+    "placeholders": {
+      "shown": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryColorFilterAria": {
+    "message": "$COLOR$、$COUNT$ 件",
+    "placeholders": {
+      "color": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryColorFilterAriaOne": {
+    "message": "$COLOR$、$COUNT$ 件",
+    "placeholders": {
+      "color": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryFilterAll": {
+    "message": "すべて"
+  },
+  "libraryStatsRecent7": {
+    "message": "7日間で $D7$ 件追加",
+    "placeholders": {
+      "d7": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsWordsFiltered": {
+    "message": "$SHOWN$ / $TOTAL$ 語",
+    "placeholders": {
+      "shown": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryStatsWordsFilteredOne": {
+    "message": "$SHOWN$ / $TOTAL$ 語",
+    "placeholders": {
+      "shown": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryLookupAria": {
+    "message": "辞書検索"
+  },
+  "libraryLookupPlaceholder": {
+    "message": "任意の単語を調べる"
+  },
+  "libraryLookupGo": {
+    "message": "調べる"
+  },
+  "libraryLookupOpen": {
+    "message": "単語を調べる"
+  },
+  "libraryLookupSaved": {
+    "message": "単語帳に登録済み · 表示"
+  },
+  "mdVideoTitle": {
+    "message": "動画と字幕"
+  },
+  "mdVideoLoad": {
+    "message": "動画と字幕を読み込む"
+  },
+  "mdVideoEnable": {
+    "message": "字幕を有効にして動画を読み込む"
+  },
+  "mdVideoDescription": {
+    "message": "動画の概要"
+  },
+  "mdVideoLoading": {
+    "message": "字幕を読み込んでいます…"
+  },
+  "mdVideoTrackAria": {
+    "message": "字幕の言語"
+  },
+  "mdVideoNoTracks": {
+    "message": "この動画には利用できる字幕がありません"
+  },
+  "mdVideoBiliLogin": {
+    "message": "字幕が見つかりません。bilibili はログイン時のみ字幕を返します。bilibili.com にログインしてから再試行してください。"
+  },
+  "mdVideoFailed": {
+    "message": "この拡張機能ではこの動画の字幕を取得できません。YouTube は一部の動画で字幕アクセスを制限しています。"
+  },
+  "mdVideoBlocked": {
+    "message": "YouTube がこのリクエストをブロックしました（ボットでないことの確認を求めています）。動画に字幕があるかどうかとは無関係です。「YouTube で開く」をお試しください。"
+  },
+  "mdVideoOpenTabHint": {
+    "message": "ヒント：この動画を YouTube のタブで開いたままにして再試行すると、そのタブ経由で字幕を読み取れます。"
+  },
+  "mdVideoBodyBlocked": {
+    "message": "字幕トラックは見つかりましたが、YouTube が字幕テキストを返しませんでした。この動画の YouTube タブを開いたまま再試行するか、別のトラックを選んでください。"
+  },
+  "mdVideoPermMissing": {
+    "message": "字幕へのアクセスが許可されなかったため、字幕を読み込みませんでした"
+  },
+  "mdVideoCopyMd": {
+    "message": "文字起こしを Markdown としてコピー"
+  },
+  "mdVideoAiPunct": {
+    "message": "AI 句読点"
+  },
+  "mdVideoAiPunctDone": {
+    "message": "句読点済み"
+  },
+  "mdVideoAiPunctFail": {
+    "message": "AI 句読点の付与に失敗しました。ローカルの結果を保持します"
+  },
+  "mdVideoCopied": {
+    "message": "文字起こしをコピーしました"
+  },
+  "mdVideoAsr": {
+    "message": "自動生成"
+  },
+  "mdVideoViewReading": {
+    "message": "読み物ビュー"
+  },
+  "mdVideoViewTimeline": {
+    "message": "タイムライン"
+  },
+  "mdVideoFollow": {
+    "message": "字幕を再生位置に追従させる"
+  },
+  "mdVideoSeekTo": {
+    "message": "$TIME$ へ移動",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoCopyFailed": {
+    "message": "コピーに失敗しました"
+  },
+  "mdVideoOpenExternal": {
+    "message": "YouTube で開く"
+  },
+  "mdVideoRetry": {
+    "message": "字幕を再チェック"
+  },
+  "mdVideoPermDeclined": {
+    "message": "動画は読み込み済み、字幕は有効になっていません"
+  },
+  "mdVideoAiPunctPartial": {
+    "message": "$TOTAL$ 件中 $FAIL$ 件のバッチが検証を通過せず、元のテキストを保持しました。もう一度クリックすると失敗分のみ再試行します。",
+    "placeholders": {
+      "fail": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "mdVideoAiPunctRateLimited": {
+    "message": "$TOTAL$ 件中 $FAIL$ 件のバッチがレート制限またはタイムアウトになり、元のテキストを保持しました。もう一度クリックすると該当分のみ再試行します。",
+    "placeholders": {
+      "fail": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "mdVideoAiCancelled": {
+    "message": "$TOTAL$ 件中 $DONE$ 件で中止しました。進捗は保存済みです。クリックすると続きから再開します。",
+    "placeholders": {
+      "done": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "mdVideoPunctSource": {
+    "message": "句読点あり"
+  },
+  "mdVideoPunctHeuristic": {
+    "message": "簡易自動句読点"
+  },
+  "mdVideoAiUnconfigured": {
+    "message": "AI プロバイダー未設定"
+  },
+  "mdVideoGrantScope": {
+    "message": "プレーヤーに権限は不要です。許可は字幕の読み取りにのみ使われます"
+  },
+  "mdVideoFollowReadingOff": {
+    "message": "再生追従にはタイムライン表示が必要です"
+  },
+  "mdVideoOpenExternalBili": {
+    "message": "bilibili で開く"
+  },
+  "mdVideoAwaitingTranscript": {
+    "message": "字幕を取得しています。まもなく文字起こしがここに表示されます…"
+  },
+  "mdVideoAiPunctProgress": {
+    "message": "AI 句読点 $CUR$/$TOTAL$…",
+    "placeholders": {
+      "cur": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "mdVideoSwitchingTo": {
+    "message": "$TRACK$ に切り替え中…",
+    "placeholders": {
+      "track": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoSeeking": {
+    "message": "$TIME$ へ移動します。プレーヤーが再読み込みされます",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoViaPanel": {
+    "message": "字幕ソース：公式エンドポイント"
+  },
+  "mdVideoViaCapture": {
+    "message": "字幕ソース：プレーヤーキャプチャ"
+  },
+  "mdVideoViaDom": {
+    "message": "字幕ソース：ページの文字起こしパネル（品質は低め。行の抜けがないか確認してください）"
+  },
+  "mdVideoTryPanel": {
+    "message": "公式エンドポイントを試しています…"
+  },
+  "mdVideoTryCapture": {
+    "message": "プレーヤーキャプチャを試しています…"
+  },
+  "mdVideoTryDom": {
+    "message": "ページの文字起こしパネルを読み取っています…"
+  },
+  "mdVideoTranscriptHeading": {
+    "message": "文字起こし"
+  },
+  "mdVideoPromoted": {
+    "message": "文字起こしが完了し、本文を置き換えました"
+  },
+  "mdVideoAiCancel": {
+    "message": "AI 句読点をキャンセル"
+  },
+  "mdVideoAiPunctEst": {
+    "message": "約 $TOKENS$ トークン",
+    "placeholders": {
+      "tokens": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoAiPunctConfirm": {
+    "message": "AI 句読点は本文を置き換えます。既存の翻訳は消去され、質問の引用は無効になります。続行しますか？"
+  },
+  "mdStatVideoLen": {
+    "message": "動画 $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoCopyMore": {
+    "message": "その他のコピー形式"
+  },
+  "mdVideoCopyTimed": {
+    "message": "タイムスタンプ付き Markdown をコピー"
+  },
+  "mdVideoDownloadSrt": {
+    "message": "SRT 字幕をダウンロード"
+  },
+  "mdVideoSrtSaved": {
+    "message": "SRT ファイルを保存しました"
+  },
+  "askScopeNear": {
+    "message": "現在位置の周辺"
+  },
+  "askScopeNearHint": {
+    "message": "現在の再生位置の段落と、その前後 2 段落ずつだけを送信します（トークン節約）"
+  },
+  "hlTimelineHint": {
+    "message": "ハイライトするには読み物ビューに切り替えてください"
+  },
+  "hlSeekHere": {
+    "message": "ここから再生"
+  },
+  "mdVideoLoop": {
+    "message": "この字幕を繰り返す"
+  },
+  "mdVideoAutoPause": {
+    "message": "字幕ごとに自動一時停止（シャドーイング用）"
+  },
+  "mdVideoRate": {
+    "message": "再生速度"
+  },
+  "mdVideoFollowPaused": {
+    "message": "追従を一時停止しました"
+  },
+  "mdVideoBackToCurrent": {
+    "message": "現在の字幕へ戻る $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoEstimate": {
+    "message": "推定再生位置（bilibili は再生位置を返しません。クリックした行から時間で推定し、プレーヤーを操作すると停止します。行をクリックすると再調整）"
+  },
+  "mdVideoEstimateIdle": {
+    "message": "推定オン：行をクリックすると開始します"
+  },
+  "mdVideoEstimateStopped": {
+    "message": "プレーヤー操作を検出したため推定を停止しました。行をクリックすると再調整します"
+  },
+  "mdVideoBiliFailed": {
+    "message": "動画情報を取得できません。bilibili の API が応答しないか、動画が利用できません。"
+  },
+  "mdVideoBiliBodyFailed": {
+    "message": "字幕トラックは見つかりましたが、字幕本文のダウンロードに失敗しました。再試行するか、別のトラックを選んでください。"
+  },
+  "mdVideoRelaySilent": {
+    "message": "プレーヤーが再生位置を返していません（YouTube プレーヤー API が読み込まれていません）。再生追従・キーボードショートカット・字幕の繰り返し・自動一時停止・再生速度は現在使えません"
+  },
+  "mdVideoUnplayable": {
+    "message": "YouTube はこの動画を現在再生できないと報告しています（$STATUS$）。字幕の問題ではありません。YouTube で開いて理由を確認してください。",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoBridgeEnable": {
+    "message": "再生追従を有効化"
+  },
+  "mdVideoBridgeEnableHint": {
+    "message": "拡張機能が player.bilibili.com から再生位置を読み取れるようにします（このリーダー内のみ、再生位置と再生状態だけ）。YouTube と同じように、文字起こしを再生に追従させ、字幕を繰り返し、各字幕の終わりで一時停止できるようになります。"
+  },
+  "mdVideoGrantScopeBili": {
+    "message": "許可の範囲：bilibili の字幕 API とプレーヤーページ（字幕と再生位置の読み取り）"
+  },
+  "mdVideoBridgeSilent": {
+    "message": "プレーヤーが再生位置を返していません。「推定再生位置」を使うか、リーダーを開き直して再試行してください"
+  },
+  "mdVideoTimelineAria": {
+    "message": "字幕タイムライン"
+  },
+  "kbdHelpVideoPlay": {
+    "message": "再生 / 一時停止"
+  },
+  "kbdHelpVideoSeek": {
+    "message": "3 秒戻る / 進む"
+  },
+  "kbdHelpVideoCue": {
+    "message": "前の字幕 / 次の字幕"
+  },
+  "kbdHelpVideoLoop": {
+    "message": "この字幕を繰り返す"
+  },
+  "kbdHelpVideoAutoPause": {
+    "message": "字幕ごとに自動一時停止"
+  },
+  "kbdHelpVideoFollow": {
+    "message": "再生に追従"
+  },
+  "kbdHelpVideoCurrent": {
+    "message": "現在の字幕へ戻る"
+  },
+  "kbdHelpVideoView": {
+    "message": "読み物 / タイムライン"
+  },
+  "secVideoPreview": {
+    "message": "動画ページ"
+  },
+  "optVideoLangPref": {
+    "message": "優先する字幕言語"
+  },
+  "optVideoLangPrefHint": {
+    "message": "言語コードを優先順にカンマ区切りで入力します（例：en, zh は英語を優先し、次に中国語）。zh-Hant のような完全なタグも使えます。並び順が常に優先され、同じ言語内では完全なタグを先に照合し、見つからなければ基本コードに戻ります。空欄ならインターフェース言語に従います。"
+  },
+  "optVideoLangCodesLink": {
+    "message": "言語コード一覧"
+  },
+  "optVideoPauseOnLookup": {
+    "message": "単語を調べる間は再生を一時停止"
+  },
+  "optVideoDarkScheme": {
+    "message": "動画ページをダークモードで開く"
+  },
+  "mdVideoResumePrompt": {
+    "message": "前回は $TIME$ まで視聴しました",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoResumeGo": {
+    "message": "続きから"
+  },
+  "mdVideoResumeRestart": {
+    "message": "最初から"
+  },
+  "mdVideoDensityPara": {
+    "message": "段落ごとに表示"
+  },
+  "mdVideoAuxTrack": {
+    "message": "副字幕"
+  },
+  "mdVideoAuxNone": {
+    "message": "副字幕なし"
+  },
+  "mdVideoStateOn": {
+    "message": "オン"
+  },
+  "mdVideoStateOff": {
+    "message": "オフ"
+  },
+  "skimWaitingCaptions": {
+    "message": "字幕が揃うと要点を自動生成します。「再生成」で今すぐ生成できます"
+  },
+  "batchResumed": {
+    "message": "中断から再開（$MAX$ 回中 $ATTEMPT$ 回目）",
+    "placeholders": {
+      "attempt": {
+        "content": "$1"
+      },
+      "max": {
+        "content": "$2"
+      }
+    }
+  },
+  "batchCancelFailed": {
+    "message": "キャンセルを要求できませんでした。もう一度お試しください。"
+  },
+  "connectionOverviewTitle": {
+    "message": "接続状況"
+  },
   "connectionSummaryIssues": {
     "message": "要対応：$N$ 件",
     "placeholders": {
@@ -4787,56 +5924,211 @@
       }
     }
   },
-  "connectionOverviewHint": { "message": "現在の設定、許可済みの権限、直近の手動テストをもとに表示します。設定を開くだけではサービスへの接続や権限の要求は行いません。" },
-  "connectionNeverTested": { "message": "未テスト" },
-  "connectionConnected": { "message": "接続済み" },
+  "connectionOverviewHint": {
+    "message": "現在の設定、許可済みの権限、直近の手動テストをもとに表示します。設定を開くだけではサービスへの接続や権限の要求は行いません。"
+  },
+  "connectionNeverTested": {
+    "message": "未テスト"
+  },
+  "connectionConnected": {
+    "message": "接続済み"
+  },
   "connectionPreviousStillActive": {
     "message": "前回の接続に失敗しました。以前の接続を使用中です"
   },
-  "connectionNotConnected": { "message": "未接続" },
-  "connectionNotConfigured": { "message": "未設定" },
-  "connectionPermissionMissing": { "message": "権限未許可" },
-  "connectionLastSuccess": { "message": "前回のテストは成功 · $TIME$", "placeholders": { "time": { "content": "$1" } } },
-  "connectionLastFailure": { "message": "前回のテストは失敗 · $TIME$", "placeholders": { "time": { "content": "$1" } } },
-  "settingsSearchLabel": { "message": "設定を検索" },
-  "settingsSearchPlaceholder": { "message": "設定を検索" },
-  "settingsSearchNoResults": { "message": "一致する設定がありません。機能名や操作項目名で検索してください。" },
-  "diagnosticsTitle": { "message": "サポート用診断情報" },
-  "diagnosticsHint": { "message": "拡張機能のバージョン、ブラウザーと言語、AI プロバイダー、各サービスの設定状況、機能のオン/オフ、権限、ストレージとキャッシュの使用量、キューと一括保存の件数、接続テストの結果、エラー コードをコピーします。認証情報、アカウント名、ページ URL、本文、カスタム接続先は含みません。" },
-  "diagnosticsCopy": { "message": "診断情報をコピー" },
-  "diagnosticsCopied": { "message": "診断情報をコピーしました" },
-  "diagnosticsCopyFailed": { "message": "診断情報をコピーできませんでした。クリップボードへのアクセスを確認して、もう一度お試しください。" },
-  "libraryVocabSignedOutTitle": { "message": "単語帳を使うにはログインしてください" },
-  "libraryVocabSignedOutHint": { "message": "どのブックマークサービスを使っても、単語帳、ハイライト、メモ、Askの履歴は同じライブラリに残ります。" },
-  "libraryVocabOpenSettings": { "message": "アカウント設定を開く" },
-  "libraryLookupSignedOutHint": { "message": "「辞書」欄で単語を調べられます。単語帳に保存するにはログインしてください。" },
-  "mdPreviewClose": { "message": "リーダーを閉じる" },
-  "librarySectionDict": { "message": "辞書" },
-  "libraryLookupOther": { "message": "ほかの単語を調べる" },
-  "libraryDictIdle": { "message": "この単語を辞書で調べる" },
-  "libraryDictIdleFree": { "message": "任意の単語を入力すると、辞書で意味を調べられます" },
-  "librarySectionContext": { "message": "文脈" },
-  "librarySectionMyNote": { "message": "自分のメモ" },
-  "libraryNotePlaceholderShort": { "message": "メモを追加" },
-  "libraryNoteShowAll": { "message": "メモをすべて表示" },
-  "libraryNoteShowLess": { "message": "折りたたむ" },
-  "vocabBatchMarkKnown": { "message": "習得済みにする" },
-  "vocabBatchMarkLearning": { "message": "学習中に戻す" },
-  "libraryDeleteVocabDetail": { "message": "文脈とメモも一緒に削除されます。元に戻せません。" },
-  "libraryDeleteNotesDetail": { "message": "元に戻せません。" },
-  "libraryDeleteVocabBatchDetail": { "message": "文脈とメモも一緒に削除されます。削除の前に復元ポイントを保存するので、「設定 > データ」からこれらの単語を復元できます。" },
-  "libraryDeleteNotesBatchDetail": { "message": "削除の前に復元ポイントを保存するので、「設定 > データ」からこれらのハイライトを復元できます。" },
-  "libraryDeleteDriveDetail": { "message": "ほかのデバイスでも、次回の Google Drive 同期で削除されます。" },
-  "libraryEditGroups": { "message": "グループを編集" },
-  "libraryNotePlaceholder": { "message": "連想、紛らわしい語、使い方のメモなどを書けます。入力欄から離れると自動で保存されます" },
-  "libraryVocabCoverTitle": { "message": "単語帳" },
-  "libraryVocabCoverLead": { "message": "$TOTAL$ 語（学習中 $LEARNING$ 語、習得済み $KNOWN$ 語）、$LANGS$ 言語。最後に追加したのは $DATE$ です。", "placeholders": { "total": { "content": "$1" }, "learning": { "content": "$2" }, "known": { "content": "$3" }, "langs": { "content": "$4" }, "date": { "content": "$5" } } },
-  "libraryVocabCoverLeadNoDate": { "message": "$TOTAL$ 語（学習中 $LEARNING$ 語、習得済み $KNOWN$ 語）、$LANGS$ 言語。", "placeholders": { "total": { "content": "$1" }, "learning": { "content": "$2" }, "known": { "content": "$3" }, "langs": { "content": "$4" } } },
-  "libraryCountWords": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryCountWordsOne": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryCountLanguages": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryCountLanguagesOne": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryVocabCoverHint": { "message": "単語を選ぶと、文脈、自分のメモ、辞書の意味が表示されます。任意の単語を直接調べることもできます。" },
+  "connectionNotConnected": {
+    "message": "未接続"
+  },
+  "connectionNotConfigured": {
+    "message": "未設定"
+  },
+  "connectionPermissionMissing": {
+    "message": "権限未許可"
+  },
+  "connectionLastSuccess": {
+    "message": "前回のテストは成功 · $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "connectionLastFailure": {
+    "message": "前回のテストは失敗 · $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "settingsSearchLabel": {
+    "message": "設定を検索"
+  },
+  "settingsSearchPlaceholder": {
+    "message": "設定を検索"
+  },
+  "settingsSearchNoResults": {
+    "message": "一致する設定がありません。機能名や操作項目名で検索してください。"
+  },
+  "diagnosticsTitle": {
+    "message": "サポート用診断情報"
+  },
+  "diagnosticsHint": {
+    "message": "拡張機能のバージョン、ブラウザーと言語、AI プロバイダー、各サービスの設定状況、機能のオン/オフ、権限、ストレージとキャッシュの使用量、キューと一括保存の件数、接続テストの結果、エラー コードをコピーします。認証情報、アカウント名、ページ URL、本文、カスタム接続先は含みません。"
+  },
+  "diagnosticsCopy": {
+    "message": "診断情報をコピー"
+  },
+  "diagnosticsCopied": {
+    "message": "診断情報をコピーしました"
+  },
+  "diagnosticsCopyFailed": {
+    "message": "診断情報をコピーできませんでした。クリップボードへのアクセスを確認して、もう一度お試しください。"
+  },
+  "libraryVocabSignedOutTitle": {
+    "message": "単語帳を使うにはログインしてください"
+  },
+  "libraryVocabSignedOutHint": {
+    "message": "どのブックマークサービスを使っても、単語帳、ハイライト、メモ、Askの履歴は同じライブラリに残ります。"
+  },
+  "libraryVocabOpenSettings": {
+    "message": "アカウント設定を開く"
+  },
+  "libraryLookupSignedOutHint": {
+    "message": "「辞書」欄で単語を調べられます。単語帳に保存するにはログインしてください。"
+  },
+  "mdPreviewClose": {
+    "message": "リーダーを閉じる"
+  },
+  "librarySectionDict": {
+    "message": "辞書"
+  },
+  "libraryLookupOther": {
+    "message": "ほかの単語を調べる"
+  },
+  "libraryDictIdle": {
+    "message": "この単語を辞書で調べる"
+  },
+  "libraryDictIdleFree": {
+    "message": "任意の単語を入力すると、辞書で意味を調べられます"
+  },
+  "librarySectionContext": {
+    "message": "文脈"
+  },
+  "librarySectionMyNote": {
+    "message": "自分のメモ"
+  },
+  "libraryNotePlaceholderShort": {
+    "message": "メモを追加"
+  },
+  "libraryNoteShowAll": {
+    "message": "メモをすべて表示"
+  },
+  "libraryNoteShowLess": {
+    "message": "折りたたむ"
+  },
+  "vocabBatchMarkKnown": {
+    "message": "習得済みにする"
+  },
+  "vocabBatchMarkLearning": {
+    "message": "学習中に戻す"
+  },
+  "libraryDeleteVocabDetail": {
+    "message": "文脈とメモも一緒に削除されます。元に戻せません。"
+  },
+  "libraryDeleteNotesDetail": {
+    "message": "元に戻せません。"
+  },
+  "libraryDeleteVocabBatchDetail": {
+    "message": "文脈とメモも一緒に削除されます。削除の前に復元ポイントを保存するので、「設定 > データ」からこれらの単語を復元できます。"
+  },
+  "libraryDeleteNotesBatchDetail": {
+    "message": "削除の前に復元ポイントを保存するので、「設定 > データ」からこれらのハイライトを復元できます。"
+  },
+  "libraryDeleteDriveDetail": {
+    "message": "ほかのデバイスでも、次回の Google Drive 同期で削除されます。"
+  },
+  "libraryEditGroups": {
+    "message": "グループを編集"
+  },
+  "libraryNotePlaceholder": {
+    "message": "連想、紛らわしい語、使い方のメモなどを書けます。入力欄から離れると自動で保存されます"
+  },
+  "libraryVocabCoverTitle": {
+    "message": "単語帳"
+  },
+  "libraryVocabCoverLead": {
+    "message": "$TOTAL$ 語（学習中 $LEARNING$ 語、習得済み $KNOWN$ 語）、$LANGS$ 言語。最後に追加したのは $DATE$ です。",
+    "placeholders": {
+      "total": {
+        "content": "$1"
+      },
+      "learning": {
+        "content": "$2"
+      },
+      "known": {
+        "content": "$3"
+      },
+      "langs": {
+        "content": "$4"
+      },
+      "date": {
+        "content": "$5"
+      }
+    }
+  },
+  "libraryVocabCoverLeadNoDate": {
+    "message": "$TOTAL$ 語（学習中 $LEARNING$ 語、習得済み $KNOWN$ 語）、$LANGS$ 言語。",
+    "placeholders": {
+      "total": {
+        "content": "$1"
+      },
+      "learning": {
+        "content": "$2"
+      },
+      "known": {
+        "content": "$3"
+      },
+      "langs": {
+        "content": "$4"
+      }
+    }
+  },
+  "libraryCountWords": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryCountWordsOne": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryCountLanguages": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryCountLanguagesOne": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryVocabCoverHint": {
+    "message": "単語を選ぶと、文脈、自分のメモ、辞書の意味が表示されます。任意の単語を直接調べることもできます。"
+  },
   "popupDraftRestored": {
     "message": "未保存の下書きを復元しました。"
   },
@@ -4855,100 +6147,214 @@
   "popupDraftRecentDeleted": {
     "message": "このブックマークは削除されています。保存すると下書きの内容で追加し直します。"
   },
-  "optRetrySave": { "message": "保存を再試行" },
-  "trRateLimitWaiting": {"message": "レート制限中。$SECONDS$ 秒後に再試行…", "placeholders": {"seconds": {"content": "$1"}}},
-  "trStopped": {"message": "停止しました。$DONE$ / $TOTAL$ 段落を保持。", "placeholders": {"done": {"content": "$1"}, "total": {"content": "$2"}}},
-  "notesEdit": {"message": "メモを編集"},
-  "notesEditSaved": {"message": "メモを保存しました。"},
-  "notesEditFailed": {"message": "メモを保存できませんでした。下書きは保持されています。再試行してください。"},
-  "libraryClearFilters": {"message": "検索と絞り込みを解除"},
-  "readerSourceTools": {"message": "ソースと抽出ツール"},
-  "aiConfigure": {"message": "AI を設定"},
-    "driveChromeSyncSection": {
-      "message": "Chrome Sync"
-    },
-    "driveVocabularyStatus": {
-      "message": "単語：$STATUS$",
-      "placeholders": {
-        "status": {
-          "content": "$1"
-        }
+  "optRetrySave": {
+    "message": "保存を再試行"
+  },
+  "trRateLimitWaiting": {
+    "message": "レート制限中。$SECONDS$ 秒後に再試行…",
+    "placeholders": {
+      "seconds": {
+        "content": "$1"
       }
-    },
-    "driveNotesStatus": {
-      "message": "ハイライトとメモ：$STATUS$",
-      "placeholders": {
-        "status": {
-          "content": "$1"
-        }
+    }
+  },
+  "trStopped": {
+    "message": "停止しました。$DONE$ / $TOTAL$ 段落を保持。",
+    "placeholders": {
+      "done": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
       }
-    },
-    "driveLastSuccess": {
-      "message": "最終同期"
-    },
-    "drivePendingChanges": {
-      "message": "このデバイスには、まだアップロードされていない変更があります。"
-    },
-    "driveNotices": {
-      "message": "同期の競合：$COUNT$ 件。編集された項目は保持され、削除は反映されていません。削除する場合は、もう一度削除してください。",
-      "placeholders": {
-        "count": {
-          "content": "$1"
-        }
+    }
+  },
+  "notesEdit": {
+    "message": "メモを編集"
+  },
+  "notesEditSaved": {
+    "message": "メモを保存しました。"
+  },
+  "notesEditFailed": {
+    "message": "メモを保存できませんでした。下書きは保持されています。再試行してください。"
+  },
+  "libraryClearFilters": {
+    "message": "検索と絞り込みを解除"
+  },
+  "readerSourceTools": {
+    "message": "ソースと抽出ツール"
+  },
+  "aiConfigure": {
+    "message": "AI を設定"
+  },
+  "driveChromeSyncSection": {
+    "message": "Chrome Sync"
+  },
+  "driveVocabularyStatus": {
+    "message": "単語：$STATUS$",
+    "placeholders": {
+      "status": {
+        "content": "$1"
       }
-    },
-    "driveNoticeTerms": {
-      "message": "対象の単語：$TERMS$",
-      "placeholders": {
-        "terms": {
-          "content": "$1"
-        }
+    }
+  },
+  "driveNotesStatus": {
+    "message": "ハイライトとメモ：$STATUS$",
+    "placeholders": {
+      "status": {
+        "content": "$1"
       }
-    },
-    "driveNotesErrorEntryTooLarge": {
-      "message": "ハイライトまたはメモが大きすぎるため同期できません。短くするか削除してから「今すぐ同期」をクリックしてください。"
-    },
-  "saveWaitRateLimit": { "message": "保存しています。Pinboard が受け付けるリクエストは 3 秒に 1 回です。" },
-  "saveWaitFragmentProbe": { "message": "このページが保存済みか確認しています…" },
-  "batchConfirmMsg": { "message": "このウィンドウの $COUNT$ 個のタブを保存しますか？", "placeholders": {"count": {"content": "$1"}} },
-  "batchConfirmDetail": { "message": "保存済みのページはスキップします。" },
-  "batchConfirmDetailAi": { "message": "保存済みのページはスキップし、AI も呼び出しません。それ以外のタブごとに AI を 1 回呼び出し、料金は API キーに請求されます。" },
-  "batchConfirmDetailMerge": { "message": "保存済みのページには統合します。新しいタグを追加し、「あとで読む」や「非公開」をオンにすることがあります。タイトルとメモはそのままです。" },
-  "batchConfirmDetailAiMerge": { "message": "保存済みのページには統合します。新しいタグを追加し、「あとで読む」や「非公開」をオンにすることがあります。タイトルとメモはそのままです。タブごとに AI を 1 回呼び出し、料金は API キーに請求されます。" },
-  "aiErrorUnreachable": { "message": "$PROVIDER$（$HOST$）に接続できません。Base URL、ネットワーク、プロキシを確認してください。", "placeholders": {"provider": {"content": "$1"}, "host": {"content": "$2"}} },
-  "loginNeedsPaid": { "message": "有料の Pinboard アカウントが必要です。" },
-  "popupDraftDiscard": { "message": "下書きを破棄" },
-  "readerBookmarkSection": {"message": "保存"},
-  "readerBookmarkSave": {"message": "ブックマークを保存"},
-  "readerBookmarkSaved": {"message": "保存済み"},
-  "readerBookmarkLater": {"message": "あとで読む"},
-  "readerBookmarkMarkRead": {"message": "既読にする"},
-  "readerBookmarkEdit": {"message": "ブックマークを編集"},
-  "readerBookmarkChecking": {"message": "ブックマークを確認中…"},
-  "readerBookmarkSaving": {"message": "保存中…"},
-  "readerBookmarkUpdated": {"message": "ブックマークを更新しました"},
-  "readerBookmarkQueued": {"message": "オフラインキューに追加済み・まだ保存されていません"},
-  "readerBookmarkLookupFailed": {"message": "ブックマークを確認できませんでした。再試行してから編集してください。"},
-  "readerBookmarkFailed": {"message": "保存できませんでした。もう一度お試しください。"},
-  "readerBookmarkAccountChanged": {"message": "アカウントが変わりました。保存するにはリーダーを開き直してください。"},
-  "readerBookmarkApply": {"message": "変更を保存"},
-  "readerBookmarkDeletedElsewhere": {"message": "このブックマークは別の場所で削除されたため、変更は保存されていません。ページを再びブックマークするには、もう一度保存してください。"},
-  "readerBookmarkTitle": {"message": "タイトル"},
-  "readerBookmarkTitleRequired": {"message": "タイトルは必須です。"},
-  "readerBookmarkTags": {"message": "タグ（スペース区切り）"},
-  "readerBookmarkTagsQuoted": {"message": "タグ（スペース区切り。スペースを含む既存のタグは半角の二重引用符で囲んで表示）"},
-  "readerBookmarkTagsQuoteError": {"message": "タグの半角二重引用符を確認して、もう一度保存してください。"},
-  "readerBookmarkDescription": {"message": "説明"},
-  "readerBookmarkNotes": {"message": "メモ"},
-  "readerBookmarkPrivate": {"message": "非公開"},
-  "readerBookmarkCancel": {"message": "キャンセル"},
+    }
+  },
+  "driveLastSuccess": {
+    "message": "最終同期"
+  },
+  "drivePendingChanges": {
+    "message": "このデバイスには、まだアップロードされていない変更があります。"
+  },
+  "driveNotices": {
+    "message": "同期の競合：$COUNT$ 件。編集された項目は保持され、削除は反映されていません。削除する場合は、もう一度削除してください。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "driveNoticeTerms": {
+    "message": "対象の単語：$TERMS$",
+    "placeholders": {
+      "terms": {
+        "content": "$1"
+      }
+    }
+  },
+  "driveNotesErrorEntryTooLarge": {
+    "message": "ハイライトまたはメモが大きすぎるため同期できません。短くするか削除してから「今すぐ同期」をクリックしてください。"
+  },
+  "saveWaitRateLimit": {
+    "message": "保存しています。Pinboard が受け付けるリクエストは 3 秒に 1 回です。"
+  },
+  "saveWaitFragmentProbe": {
+    "message": "このページが保存済みか確認しています…"
+  },
+  "batchConfirmMsg": {
+    "message": "このウィンドウの $COUNT$ 個のタブを保存しますか？",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "batchConfirmDetail": {
+    "message": "保存済みのページはスキップします。"
+  },
+  "batchConfirmDetailAi": {
+    "message": "保存済みのページはスキップし、AI も呼び出しません。それ以外のタブごとに AI を 1 回呼び出し、料金は API キーに請求されます。"
+  },
+  "batchConfirmDetailMerge": {
+    "message": "保存済みのページには統合します。新しいタグを追加し、「あとで読む」や「非公開」をオンにすることがあります。タイトルとメモはそのままです。"
+  },
+  "batchConfirmDetailAiMerge": {
+    "message": "保存済みのページには統合します。新しいタグを追加し、「あとで読む」や「非公開」をオンにすることがあります。タイトルとメモはそのままです。タブごとに AI を 1 回呼び出し、料金は API キーに請求されます。"
+  },
+  "aiErrorUnreachable": {
+    "message": "$PROVIDER$（$HOST$）に接続できません。Base URL、ネットワーク、プロキシを確認してください。",
+    "placeholders": {
+      "provider": {
+        "content": "$1"
+      },
+      "host": {
+        "content": "$2"
+      }
+    }
+  },
+  "loginNeedsPaid": {
+    "message": "有料の Pinboard アカウントが必要です。"
+  },
+  "popupDraftDiscard": {
+    "message": "下書きを破棄"
+  },
+  "readerBookmarkSection": {
+    "message": "保存"
+  },
+  "readerBookmarkSave": {
+    "message": "ブックマークを保存"
+  },
+  "readerBookmarkSaved": {
+    "message": "保存済み"
+  },
+  "readerBookmarkLater": {
+    "message": "あとで読む"
+  },
+  "readerBookmarkMarkRead": {
+    "message": "既読にする"
+  },
+  "readerBookmarkEdit": {
+    "message": "ブックマークを編集"
+  },
+  "readerBookmarkChecking": {
+    "message": "ブックマークを確認中…"
+  },
+  "readerBookmarkSaving": {
+    "message": "保存中…"
+  },
+  "readerBookmarkUpdated": {
+    "message": "ブックマークを更新しました"
+  },
+  "readerBookmarkQueued": {
+    "message": "オフラインキューに追加済み・まだ保存されていません"
+  },
+  "readerBookmarkLookupFailed": {
+    "message": "ブックマークを確認できませんでした。再試行してから編集してください。"
+  },
+  "readerBookmarkFailed": {
+    "message": "保存できませんでした。もう一度お試しください。"
+  },
+  "readerBookmarkAccountChanged": {
+    "message": "アカウントが変わりました。保存するにはリーダーを開き直してください。"
+  },
+  "readerBookmarkApply": {
+    "message": "変更を保存"
+  },
+  "readerBookmarkDeletedElsewhere": {
+    "message": "このブックマークは別の場所で削除されたため、変更は保存されていません。ページを再びブックマークするには、もう一度保存してください。"
+  },
+  "readerBookmarkTitle": {
+    "message": "タイトル"
+  },
+  "readerBookmarkTitleRequired": {
+    "message": "タイトルは必須です。"
+  },
+  "readerBookmarkTags": {
+    "message": "タグ（スペース区切り）"
+  },
+  "readerBookmarkTagsQuoted": {
+    "message": "タグ（スペース区切り。スペースを含む既存のタグは半角の二重引用符で囲んで表示）"
+  },
+  "readerBookmarkTagsQuoteError": {
+    "message": "タグの半角二重引用符を確認して、もう一度保存してください。"
+  },
+  "readerBookmarkDescription": {
+    "message": "説明"
+  },
+  "readerBookmarkNotes": {
+    "message": "メモ"
+  },
+  "readerBookmarkPrivate": {
+    "message": "非公開"
+  },
+  "readerBookmarkCancel": {
+    "message": "キャンセル"
+  },
   "readerBookmarkDelete": {
     "message": "ブックマークを削除"
   },
   "readerBookmarkDeleteConfirm": {
     "message": "このブックマークを削除しますか？"
   },
-  "readerBookmarkDeleteDetail": {"message": "リーダーのハイライトとメモは残ります。"},
+  "readerBookmarkDeleteDetail": {
+    "message": "リーダーのハイライトとメモは残ります。"
+  },
   "readerBookmarkDeleting": {
     "message": "ブックマークを削除中…"
   },
@@ -4967,276 +6373,931 @@
       }
     }
   },
-  "readerBookmarkExport": {"message": "エクスポート"},
-  "kbdHelpSave": {"message": "保存 / 既読にする"},
-  "kbdHelpReadLater": {"message": "あとで読む"},
-  "kbdHelpEditBookmark": {"message": "ブックマークを編集"},
-  "askExportConversation": {"message": "会話をエクスポート"},
-  "askExportHeading": {"message": "質問と回答"},
-  "askExportSources": {"message": "出典"},
-  "askExportMatched": {"message": "引用文はモデルに送信した原文と一致しています。回答の正しさを検証したものではありません。"},
-  "askExportUnverified": {"message": "引用文はモデルに送信した原文との照合ができていません。"},
-  "askExportSourceChanged": {"message": "この回答の生成後に原文が変更されました。"},
-  "askExportModel": {"message": "モデル"},
-  "askExportGenerated": {"message": "生成日時"},
-  "mdExportArticle": {"message": "本文"},
-  "mdExportAskOnly": {"message": "質問と回答のみ"},
-  "mdExportIncludeAsk": {"message": "質問と回答を含める（$COUNT$）", "placeholders": {"count": {"content": "$1"}}},
-  "mdExportScope": {"message": "エクスポート内容"},
-  "mdExportSummaryArticle": {"message": "本文"},
-  "mdExportSummaryHighlights": {"message": "本文 + ハイライトとメモ"},
-  "mdExportSummaryAsk": {"message": "質問と回答（$COUNT$）", "placeholders": {"count": {"content": "$1"}}},
-  "mdExportSummaryWithAsk": {"message": "$SCOPE$ + 質問と回答（$COUNT$）", "placeholders": {"scope": {"content": "$1"}, "count": {"content": "$2"}}},
-  "mdExportAskEmpty": {"message": "エクスポートできる完了済みの質問と回答がありません。"},
-  "mdExportContextChanged": {"message": "アカウント、記事、または会話履歴が変わりました。エクスポートをやり直してください。"},
-  "themeGroupAdaptiveHint": {"message": "アダプティブプリセットは、上の「拡張機能の外観」で選んだライト／ダーク設定に従います。"},
-  "dictDefinitionLangLabel": { "message": "AI辞書の説明言語" },
-  "dictDefinitionLangHint": {"message": "AI 辞書項目は既定で母語で解説します。母語が未設定なら画面の言語を使います。通常の辞書の定義や引用は元の言語のままです。"},
-  "dictDefinitionLangUi": {"message": "母語に合わせる"},
-  "vocabLanguageFilterAria": { "message": "言語で絞り込む" },
-  "vocabAllLanguages": { "message": "すべての言語" },
-  "vocabUnknownLanguage": { "message": "言語不明" },
-  "vocabFiltersAria": { "message": "言語とグループで絞り込む" },
-  "vocabLemmaLabel": { "message": "基本形" },
-  "vocabLemmaPlaceholder": { "message": "関連付けない場合は空欄" },
-  "vocabLemmaHint": { "message": "同じ言語の保存済み語形を関連付けます。メモと学習状態は単語ごとに保持されます。" },
-  "vocabWordFamily": { "message": "関連する語形" },
-  "vocabLookupBaseForm": { "message": "基本形を調べる" },
-  "vocabSaveDefinitionLabel": { "message": "保存する語義" },
-  "vocabSavedOutsideFilters": { "message": "保存しました。この単語は現在の絞り込み条件に一致しません。" },
-  "vocabShowSavedWord": { "message": "一覧に表示" },
-  "dictAnkiFormatLabel": { "message": "Ankiのノート形式" },
-  "dictAnkiFormatLegacy": { "message": "従来形式（6フィールド）" },
-  "dictAnkiFormatMultilingual": { "message": "多言語形式（詳細情報付き）" },
-  "dictAnkiFormatHint": { "message": "多言語形式は別のノートタイプを使うため、既存の単語にカードがもう 1 枚増えることがあります。再送信すると既存のノートはスキップされ、内容は更新されません。" },
-  "dictExportCompleteTsv": { "message": "完全なTSVをエクスポート" },
-  "dictExportLegacyTsv": { "message": "6フィールドのTSVをエクスポート" },
-  "vocabCompleteExportHint": { "message": "完全なTSVには言語、基本形、メモ、各文脈とその出典が含まれます。この拡張機能にデータを復元するにはJSONバックアップを使ってください。" },
-  "dictAnkiModelMismatchNamed": {"message": "Ankiのノートタイプ「$MODEL$」のフィールドが一致しません。元のフィールドに戻すか、名前を変更して新しいノートタイプを作成できるようにしてから、再試行してください。", "placeholders": {"model": {"content": "$1"}}},
-  "multiPackSection": {"message": "多言語オフライン辞書"},
-  "multiPackHint": {"message": "Yomitan v3 の辞書（ZIP）をインポートします。このデバイスにだけ保存され、スタイル、画像、音声はインポートされません。"},
-  "multiPackBrowse": {"message": "辞書ファイルを探す"},
-  "multiPackChoose": {"message": "ZIP ファイルを選択"},
-  "multiPackEmpty": {"message": "多言語辞書はまだインストールされていません。"},
-  "multiPackCount": {"message": "インストール済みの辞書：$COUNT$", "placeholders": {"count": {"content": "$1"}}},
-  "multiPackSourceLanguage": {"message": "単語の言語"},
-  "multiPackTargetLanguage": {"message": "語義の言語"},
-  "multiPackLanguageHint": {"message": "de、en、zh-Hant などの言語コードを指定してください。インポート前に両方の言語を確認してください。"},
-  "multiPackSourceUrl": {"message": "配布元 URL（任意）"},
-  "multiPackLicense": {"message": "ライセンス情報（任意）"},
-  "multiPackLicenseHint": {"message": "辞書の内容を利用・共有する前に、配布元の利用条件を確認してください。"},
-  "multiPackInspecting": {"message": "辞書の情報を読み込んでいます…"},
-  "multiPackPreview": {"message": "辞書を確認"},
-  "multiPackInstall": {"message": "辞書をインポート"},
-  "multiPackReplacing": {"message": "このファイルでインストール済みの辞書を置き換えますか？"},
-  "multiPackReplacingDetail": {"message": "インポートが完了するまで、現在の版を引き続き利用できます。"},
-  "multiPackEnable": {"message": "有効にする"},
-  "multiPackDisable": {"message": "無効にする"},
-  "multiPackAllowAi": {"message": "AI での利用を許可"},
-  "multiPackBlockAi": {"message": "AI での利用を停止"},
-  "multiPackSummary": {"message": "$SOURCE$ / $TARGET$ · 項目数：$COUNT$ · $REVISION$", "placeholders": {"source": {"content": "$1"}, "target": {"content": "$2"}, "count": {"content": "$3"}, "revision": {"content": "$4"}}},
-  "multiPackNotDeclared": {"message": "記載なし"},
-  "multiPackCancelled": {"message": "インポートをキャンセルしました。インストール済みの辞書は変更されていません。"},
-  "multiPackFailed": {"message": "この辞書をインポートできませんでした。インストール済みの辞書は変更されていません。ファイルを確認して再試行してください。"},
-  "multiPackInvalid": {"message": "対応している Yomitan v3 辞書ではありません。索引と語義を含む ZIP ファイルを選んでください。"},
-  "multiPackLanguageRequired": {"message": "単語と語義の両方に有効な言語コードを指定してください。"},
-  "multiPackTooLarge": {"message": "この辞書はインポートの制限を超えています。より小さい辞書か、言語別のパッケージを使ってください。"},
-  "multiPackTooMany": {"message": "インストールできる辞書は最大 16 個です。追加する前に 1 個削除してください。"},
-  "multiPackReadFailed": {"message": "インストール済みの辞書を読み取れませんでした。ページを再読み込みして再試行してください。"},
-  "multiPackActionFailed": {"message": "辞書を変更できませんでした。再試行してください。"},
-  "dictPackResultsLimited": {"message": "一部の一致する項目は表示されていません。より具体的な単語で検索してください。"},
-  "dictOnlineLanguageUnavailable": {"message": "この言語ではオンライン検索を利用できません。"},
-  "dictTagReading": {"message": "読み"},
-  "dictAssistRecommend": {"message": "AI で語義を探す"},
-  "dictAssistUseMeaning": {"message": "この辞書の語義を選ぶ"},
-  "dictAssistNeedContext": {"message": "文に合う語義を探すには、文中の単語を調べるか、出典の文を含む保存済みの単語を開いてください。"},
-  "dictAssistChooseMeaning": {"message": "解説する辞書の語義を選んでください。"},
-  "dictAssistNoSources": {"message": "AI で利用できる辞書の語義がありません。単語帳の設定で辞書の AI 利用を許可できます。"},
-  "dictAssistSourceChanged": {"message": "単語または辞書の出典が変わりました。現在の語義でもう一度お試しください。"},
-  "dictAssistSourceNotAllowed": {"message": "この辞書の出典は AI 利用が許可されていません。単語帳の設定で利用許可を確認してください。"},
-  "dictAssistNoMatch": {"message": "この文に明確に当てはまる辞書の語義はありません。"},
-  "dictAssistRecommended": {"message": "候補の辞書語義"},
-  "dictAssistContext": {"message": "使用した文"},
-  "dictAssistBusy": {"message": "辞書の語義を確認中…"},
-  "dictAssistCopy": {"message": "AI の解説をコピー"},
-  "dictAssistCopied": {"message": "解説をコピーしました"},
-  "dictAssistCopyFailed": {"message": "解説をコピーできませんでした。テキストを選択して手動でコピーしてください。"},
-  "dictAssistFailed": {"message": "AIがこのリクエストを処理できませんでした。もう一度お試しください。"},
-  "dictAssistAllowedSources": {"message": "AI 利用を許可した辞書の出典のみが対象です。"},
-  "dictAssistAnalyze": {"message": "AI で分析"},
-  "dictAssistAnalysisNeedsMatch": {"message": "選択した表現がこの文に見つかりません。文中にある語形を調べてください。"},
-  "dictAssistAnalysisEmpty": {"message": "この文に基づく基本形やフレーズの候補は見つかりませんでした。"},
-  "dictAssistLemmaSuggestion": {"message": "基本形の候補"},
-  "dictAssistPhraseSuggestion": {"message": "フレーズの候補"},
-  "dictAssistEvidence": {"message": "元の文から"},
-  "dictAssistLookupSuggestion": {"message": "候補を調べる"},
-  "dictAssistAnalysisBusy": {"message": "表現を分析中…"},
-  "dictAssistAnalysisFailed": {"message": "この表現を分析できませんでした。もう一度お試しください。"},
-  "dictQueryFrom": {"message": "元の選択「$TERM$」", "placeholders": {"term": {"content": "$1"}}},
-  "dictQueryBack": {"message": "元の選択に戻る"},
-  "dictAssistResultReady": {"message": "AI の結果を表示できます"},
-  "dictAssistErrorReady": {"message": "AI の処理で問題が発生しました"},
-  "dictAssistViewResult": {"message": "表示"},
-  "dictEntryGenerate": {"message": "AIで辞書項目を生成"},
-  "dictEntryGenerating": {"message": "辞書項目を生成中…"},
-  "dictEntryUnavailable": {"message": "辞書項目を生成できませんでした。もう一度お試しください。"},
-  "dictEntryNoEntry": {"message": "AIはこの単語の意味を確実に特定できませんでした。"},
-  "dictEntrySource": {"message": "AI辞書"},
-  "dictEntryDetails": {"message": "旧版AI辞書の語源と関連語"},
-  "dictEntryExamples": {"message": "例文"},
-  "dictEntryEtymology": {"message": "語源"},
-  "dictEntryRelated": {"message": "関連語"},
-  "dictFieldLabel": {"message": "$LABEL$:", "placeholders": {"label": {"content": "$1"}}},
-  "dictEntryShowAi": {"message": "AI辞書を見る"},
-  "dictEntryNotCached": {"message": "項目を保存できませんでした。この検索を開いたまま、保存を再試行してください。"},
-  "dictAiAutoGenerateLabel": {"message": "AI辞書項目を自動生成"},
-  "dictDefaultViewLabel": {"message": "辞書検索の初期表示"},
-  "dictDefaultViewHint": {"message": "辞書の結果は常に先頭に表示されます。自動でトークンを消費するのは「なければ生成」だけです。"},
-  "dictDefaultDictionary": {"message": "保存済みのAI辞書を1行に折りたたむ"},
-  "dictDefaultAiSaved": {"message": "保存済みのAI辞書を開いて表示"},
-  "dictDefaultAiGenerate": {"message": "AI辞書を開いて表示（なければ生成）"},
-  "dictLearnerNativeLanguageLabel": {"message": "母語（任意）"},
-  "dictLearnerNativeLanguagePlaceholder": {"message": "例：スペイン語"},
-  "dictLearnerProfileHint": {"message": "AI 辞書項目は、これをもとに解説の言語と難しさを決めます。変更してもトークンは消費しません。"},
-  "dictLearnerLevelLabel": {"message": "学習レベル（任意）"},
-  "dictLearnerLevelUnspecified": {"message": "指定なし"},
-  "dictLearnerLevelBeginner": {"message": "初級"},
-  "dictLearnerLevelIntermediate": {"message": "中級"},
-  "dictLearnerLevelAdvanced": {"message": "上級"},
-  "dictSupplementCollocations": {"message": "連語・定型表現"},
-  "dictSupplementConfusables": {"message": "混同しやすい語"},
-  "dictSupplementPatterns": {"message": "連語と文型"},
-  "dictLearningUsagePoints": {"message": "用法のポイント"},
-  "dictLearningEtymology": {"message": "語源"},
-  "dictExamplesTitle": {"message": "原文の用例"},
-  "dictExamplesHint": {"message": "Wikisource の原文です。翻訳せず、AI も使いません。"},
-  "dictExamplesFind": {"message": "原文の用例を探す"},
-  "dictExamplesNone": {"message": "今回の検索では、確認できる原文が見つかりませんでした。"},
-  "dictNegRetry": {"message": "前回は見つからず · 再試行"},
-  "dictSlotGenerate": {"message": "生成"},
-  "dictExamplesUnsupported": {"message": "この言語の原文検索にはまだ対応していません。"},
-  "dictExamplesFailed": {"message": "Wikisource を検索できませんでした。もう一度お試しください。"},
-  "dictExamplesGrantNeeded": {"message": "原文を検索するには、Wikisource へのアクセスを許可してください。"},
-  "dictExamplesTruncated": {"message": "抜粋"},
-  "dictSupplementLegacyCategory": {"message": "旧カテゴリ"},
-  "dictUsagePointsEmpty": {"message": "今回は使える用法のポイントを生成できませんでした。AI へのリクエストは実行されています。"},
-  "dictPatternsNone": {"message": "AI から使える連語と文型は得られませんでした。"},
-  "dictConfusablesNone": {"message": "AI から使える混同しやすい語の解説は得られませんでした。"},
-  "dictSupplementRegister": {"message": "文体・地域による用法"},
-  "dictSupplementGrammar": {"message": "文法の説明"},
-  "dictSupplementScenarios": {"message": "場面別の例文"},
-  "dictSupplementCulture": {"message": "文化・ネットでの用法"},
-  "dictSupplementLiterature": {"message": "文学作品の用例"},
-  "dictSupplementGenerating": {"message": "用法を生成中…"},
-  "dictSupplementSaved": {"message": "この端末に保存しました"},
-  "dictSupplementSaveFailed": {"message": "追加内容を保存できませんでした。この検索を開いたまま、保存を再試行してください。"},
-  "dictEntrySyncing": {"message": "同期済みの AI 項目を確認中…"},
-  "dictEntrySyncFailed": {"message": "同期済みの項目を確認できません。二重にトークンを使わないよう、生成前に同期を再試行してください。"},
-  "dictSupplementNoSources": {"message": "確認できる原文は見つかりませんでした。"},
-  "dictSupplementSources": {"message": "出典"},
-  "dictSupplementUnavailable": {"message": "用法を生成できませんでした。もう一度お試しください。"},
-  "dictSupplementNativeLanguage": {"message": "母語：$LANGUAGE$", "placeholders": {"language": {"content": "$1"}}},
-  "dictSupplementLevel": {"message": "学習レベル：$LEVEL$", "placeholders": {"level": {"content": "$1"}}},
-  "dictSupplementProfileEdit": {"message": "変更"},
-  "dictSupplementProfileSet": {"message": "学習設定を開く"},
-  "dictEntryRetrySave": {"message": "保存を再試行"},
-  "driveDictionaryStatus": {"message": "AI 項目：$STATUS$", "placeholders": {"status": {"content": "$1"}}},
-  "driveDictionaryErrorEntryTooLarge": {"message": "AI 項目が大きすぎるため同期できません。端末のコピーは保持されています。「今すぐ同期」で再試行してください。"},
-  "dictSupplementUnsupported": {"message": "AI は根拠を示せず、内容を返しませんでした。このリクエストでもトークンは消費されています。"},
-  "askNewConversation": {"message": "新しい会話"},
-  "askHistory": {"message": "会話履歴"},
-  "askTemporary": {"message": "この一時的な会話を保存しない"},
-  "askSavedLocal": {"message": "このデバイスに保存済み"},
-  "askSyncPending": {"message": "保存済み・同期待ち"},
-  "askSynced": {"message": "同期済み"},
-  "askSaveFailed": {"message": "保存できませんでした。閉じる前に再試行してください。"},
-  "askSaveRetry": {"message": "保存を再試行"},
-  "askHistoryLoading": {"message": "履歴を読み込み中…"},
-  "askHistoryLoadFailed": {"message": "履歴を読み込めませんでした。再試行してください。"},
-  "askConfigureToContinue": {"message": "質問を続けるには、リーダーの AI を有効にして設定してください。"},
-  "askVersions": {"message": "以前の回答"},
-  "askDeleteConversation": {"message": "会話を削除"},
-  "askDeleteConversationConfirm": {"message": "この会話とすべての回答を削除しますか？接続済みのデバイスにも削除が同期されます。"},
-  "askDeleteConversationTitle": {"message": "この会話を削除しますか？"},
-  "askDeleteConversationDetail": {"message": "この会話のすべての回答を削除します。接続済みのデバイスにも削除が同期されます。"},
-  "askHistoryTab": {"message": "質問と回答"},
-  "askHistorySearch": {"message": "記事・質問・回答を検索"},
-  "askHistoryEmpty": {"message": "完了した回答はここに自動保存されます。一時的な会話は保存されません。"},
-  "askHistoryNoResults": {"message": "検索条件に一致する会話はありません。"},
-  "askHistoryConversations": { "message": "会話 $COUNT$ 件", "placeholders": { "count": { "content": "$1" } } },
-  "askHistoryConversationsOne": { "message": "会話 $COUNT$ 件", "placeholders": { "count": { "content": "$1" } } },
-  "askHistoryArticles": { "message": "記事 $COUNT$ 件", "placeholders": { "count": { "content": "$1" } } },
-  "askHistoryArticlesOne": { "message": "記事 $COUNT$ 件", "placeholders": { "count": { "content": "$1" } } },
-  "askHistoryClearSearch": { "message": "検索をクリア" },
-  "askHistorySelect": {"message": "会話を選ぶと、回答や引用元を確認したり、リーダーで質問を続けたりできます。"},
-  "askHistoryRefresh": {"message": "履歴を更新"},
-  "askHistoryActionFailed": {"message": "操作に失敗しました。再試行してください。"},
-  "askHistoryPermissionNeeded": {"message": "リーダーで続けるには、この記事へのアクセスを許可してください。保存済みの会話は保持されます。"},
-  "askHistoryOpenFailed": {"message": "記事をリーダーで開けませんでした。会話は保存されています。再試行してください。"},
-  "askContinueConversation": {"message": "リーダーで続ける"},
-  "askOpenSource": {"message": "引用元を開く"},
-  "driveAskStatus": {"message": "会話履歴：$STATUS$", "placeholders": {"status": {"content": "$1"}}},
-  "driveAskErrorEntryTooLarge": {"message": "同期できるサイズを超えた回答があります。このデバイスには保存されています。"},
-  "askHistoryUnavailable": {"message": "この会話は削除されたか、このデバイスでは利用できません。新しい会話を開始して続けてください。"},
-  "askHistoryKeysMove": {"message": "前または次の会話"},
-  "dictMeaningDefaultHelp": {"message": "この意味を保存します。別の意味を選ぶこともできます。"},
-  "dictMeaningManualHelp": {"message": "選択した意味を保存します。"},
-  "dictMeaningSavedHelp": {"message": "意味を選ぶと、保存済みの意味を置き換えます。"},
-  "dictMeaningChooseHelp": {"message": "保存する意味を選んでください。"},
-  "dictMeaningChange": {"message": "変更"},
-  "dictFullEntry": {"message": "項目の全文"},
-  "dictFullEntryOnlyHint": {"message": "この項目には個別の意味がありません。意味を保存するには、別の辞書を選んでください。"},
-  "multiPackReimportHint": {"message": "この辞書をもう一度インポートすると語義を更新できます。保存済みの単語と有効・無効の設定は変わりません。"},
-  "dictEntryFormation": {"message": "語の成り立ち"},
-  "dictEntryHistory": {"message": "歴史的な由来"},
-  "dictEntryNoHistory": {"message": "信頼できる語源の資料が見つからないため、語の構成と関連語だけを表示しています。"},
-  "dictEntryRelationFamily": {"message": "同じ語族"},
-  "dictEntryRelationCognate": {"message": "同じ起源"},
-  "dictEntryRelationSynonym": {"message": "類義語"},
-  "dictEntryRelationTopic": {"message": "同じ分野の語"},
-  "dictSupplementLanguage": {"message": "解説の言語：$LANGUAGE$", "placeholders": {"language": {"content": "$1"}}},
-  "dictSupplementEtymology": {"message": "語源と関連語"},
-  "dictEtymologyHint": {"message": "語の構成、語源、関連語。語源は見つかった資料だけに基づきます。"},
-  "dictEtymologyGenerating": {"message": "語源と関連語を生成中…"},
-  "dictSupplementPartial": {"message": "保持した項目：$ACCEPTED$ 件。検証に通らなかった $OMITTED$ 件は省きました。", "placeholders": {"accepted": {"content": "$1"}, "omitted": {"content": "$2"}}},
-  "dictSupplementOriginal": {"message": "AI 作成の例文"},
-  "dictSupplementMeaning": {"message": "ここでの意味：$MEANING$", "placeholders": {"meaning": {"content": "$1"}}},
-  "dictSupplementUpdate": {"message": "この補足を更新"},
-  "dictSupplementUpdateHint": {"message": "トークンを消費します。以前の結果は残ります。"},
-  "dictSupplementPrevious": {"message": "以前の結果"},
-  "dictSupplementLegacy": {"message": "以前の結果です。新しい方法では確認されていません。"},
-  "dictSupplementWrongLanguage": {"message": "指定した言語で解説されていません。保存していないため、再生成できます。"},
-  "dictSupplementInvalid": {"message": "結果が不完全か、引用を確認できなかったため、保存していません。もう一度お試しください。"},
-  "dictSupplementSourceVerified": {"message": "原文と照合済み"},
-  "dictEntryUpdate": {"message": "この辞書項目を更新"},
-  "dictEntryUpdateHint": {"message": "トークンを消費します。以前の辞書項目は残ります。"},
-  "dictPaidActionHint": {"message": "AI を呼び出し、トークンを消費します。"},
-  "dictResize": {"message": "ウィンドウのサイズを変更"},
-  "dictResizeWidth": {"message": "幅"},
-  "dictResizeHeight": {"message": "高さ"},
-  "dictResizeReset": {"message": "既定のサイズに戻す"},
-  "dictResizeHint": {"message": "端をドラッグするとサイズを変更できます。タイトルバーのサイズボタンにフォーカスを移し、矢印キーで微調整できます。Shift を押すと大きく調整できます。"},
-  "dictResizeSmaller": {"message": "小さくする"},
-  "dictResizeLarger": {"message": "大きくする"},
-  "readerPanelLabel": {"message": "読書サポート"},
-  "readerAskTab": {"message": "質問"},
-  "readerDictTab": {"message": "辞書"},
-  "dictOpenInPanel": {"message": "サイドパネルで開く"},
-  "dictReturnToBubble": {"message": "ポップアップに戻す"},
-  "dictPanelEmpty": {"message": "本文中の語句を選択するか、上の欄に入力して調べられます。"},
-  "dictLookupInPanel": {"message": "サイドパネルで調べる"},
-  "dictSupplementRetrieving": {"message": "資料を検索中…"},
-  "dictSupplementChecking": {"message": "生成した内容を確認中…"},
-  "dictSupplementSaving": {"message": "補足を保存中…"},
-  "dictGenerationTruncated": {"message": "回答が途中で切れたため、保存していません。再試行するか、設定でリーダーの AI モデルを変更してください。"},
-  "dictGenerationRefused": {"message": "モデルがリクエストを拒否したか、出力をブロックしました。結果は保存されていません。"},
-  "dictGenerationEmpty": {"message": "モデルから何も返されませんでした。再試行するか、設定でリーダーの AI モデルを変更してください。"},
-  "dictGenerationModelUnavailable": {"message": "プロバイダーはこのモデルを使えません。設定でリーダーの AI モデル名を確認してください。"},
-  "dictGenerationBilling": {"message": "プロバイダーがリクエストを拒否しました（HTTP 402）。プロバイダーの残高やプランを確認してください。"},
-  "dictGenerationServiceUnavailable": {"message": "プロバイダーのサービスが一時的に利用できません。しばらくしてからもう一度お試しください。"},
-  "dictProgressThinking": {"message": "モデルが考えています…"},
-  "dictProgressStreaming": {"message": "回答を受信中…"},
-  "dictProgressElapsed": {"message": "$SECONDS$ 秒経過", "placeholders": {"seconds": {"content": "$1"}}},
+  "readerBookmarkExport": {
+    "message": "エクスポート"
+  },
+  "kbdHelpSave": {
+    "message": "保存 / 既読にする"
+  },
+  "kbdHelpReadLater": {
+    "message": "あとで読む"
+  },
+  "kbdHelpEditBookmark": {
+    "message": "ブックマークを編集"
+  },
+  "askExportConversation": {
+    "message": "会話をエクスポート"
+  },
+  "askExportHeading": {
+    "message": "質問と回答"
+  },
+  "askExportSources": {
+    "message": "出典"
+  },
+  "askExportMatched": {
+    "message": "引用文はモデルに送信した原文と一致しています。回答の正しさを検証したものではありません。"
+  },
+  "askExportUnverified": {
+    "message": "引用文はモデルに送信した原文との照合ができていません。"
+  },
+  "askExportSourceChanged": {
+    "message": "この回答の生成後に原文が変更されました。"
+  },
+  "askExportModel": {
+    "message": "モデル"
+  },
+  "askExportGenerated": {
+    "message": "生成日時"
+  },
+  "mdExportArticle": {
+    "message": "本文"
+  },
+  "mdExportAskOnly": {
+    "message": "質問と回答のみ"
+  },
+  "mdExportIncludeAsk": {
+    "message": "質問と回答を含める（$COUNT$）",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdExportScope": {
+    "message": "エクスポート内容"
+  },
+  "mdExportSummaryArticle": {
+    "message": "本文"
+  },
+  "mdExportSummaryHighlights": {
+    "message": "本文 + ハイライトとメモ"
+  },
+  "mdExportSummaryAsk": {
+    "message": "質問と回答（$COUNT$）",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdExportSummaryWithAsk": {
+    "message": "$SCOPE$ + 質問と回答（$COUNT$）",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      }
+    }
+  },
+  "mdExportAskEmpty": {
+    "message": "エクスポートできる完了済みの質問と回答がありません。"
+  },
+  "mdExportContextChanged": {
+    "message": "アカウント、記事、または会話履歴が変わりました。エクスポートをやり直してください。"
+  },
+  "themeGroupAdaptiveHint": {
+    "message": "アダプティブプリセットは、上の「拡張機能の外観」で選んだライト／ダーク設定に従います。"
+  },
+  "dictDefinitionLangLabel": {
+    "message": "AI辞書の説明言語"
+  },
+  "dictDefinitionLangHint": {
+    "message": "AI 辞書項目は既定で母語で解説します。母語が未設定なら画面の言語を使います。通常の辞書の定義や引用は元の言語のままです。"
+  },
+  "dictDefinitionLangUi": {
+    "message": "母語に合わせる"
+  },
+  "vocabLanguageFilterAria": {
+    "message": "言語で絞り込む"
+  },
+  "vocabAllLanguages": {
+    "message": "すべての言語"
+  },
+  "vocabUnknownLanguage": {
+    "message": "言語不明"
+  },
+  "vocabFiltersAria": {
+    "message": "言語とグループで絞り込む"
+  },
+  "vocabLemmaLabel": {
+    "message": "基本形"
+  },
+  "vocabLemmaPlaceholder": {
+    "message": "関連付けない場合は空欄"
+  },
+  "vocabLemmaHint": {
+    "message": "同じ言語の保存済み語形を関連付けます。メモと学習状態は単語ごとに保持されます。"
+  },
+  "vocabWordFamily": {
+    "message": "関連する語形"
+  },
+  "vocabLookupBaseForm": {
+    "message": "基本形を調べる"
+  },
+  "vocabSaveDefinitionLabel": {
+    "message": "保存する語義"
+  },
+  "vocabSavedOutsideFilters": {
+    "message": "保存しました。この単語は現在の絞り込み条件に一致しません。"
+  },
+  "vocabShowSavedWord": {
+    "message": "一覧に表示"
+  },
+  "dictAnkiFormatLabel": {
+    "message": "Ankiのノート形式"
+  },
+  "dictAnkiFormatLegacy": {
+    "message": "従来形式（6フィールド）"
+  },
+  "dictAnkiFormatMultilingual": {
+    "message": "多言語形式（詳細情報付き）"
+  },
+  "dictAnkiFormatHint": {
+    "message": "多言語形式は別のノートタイプを使うため、既存の単語にカードがもう 1 枚増えることがあります。再送信すると既存のノートはスキップされ、内容は更新されません。"
+  },
+  "dictExportCompleteTsv": {
+    "message": "完全なTSVをエクスポート"
+  },
+  "dictExportLegacyTsv": {
+    "message": "6フィールドのTSVをエクスポート"
+  },
+  "vocabCompleteExportHint": {
+    "message": "完全なTSVには言語、基本形、メモ、各文脈とその出典が含まれます。この拡張機能にデータを復元するにはJSONバックアップを使ってください。"
+  },
+  "dictAnkiModelMismatchNamed": {
+    "message": "Ankiのノートタイプ「$MODEL$」のフィールドが一致しません。元のフィールドに戻すか、名前を変更して新しいノートタイプを作成できるようにしてから、再試行してください。",
+    "placeholders": {
+      "model": {
+        "content": "$1"
+      }
+    }
+  },
+  "multiPackSection": {
+    "message": "多言語オフライン辞書"
+  },
+  "multiPackHint": {
+    "message": "Yomitan v3 の辞書（ZIP）をインポートします。このデバイスにだけ保存され、スタイル、画像、音声はインポートされません。"
+  },
+  "multiPackBrowse": {
+    "message": "辞書ファイルを探す"
+  },
+  "multiPackChoose": {
+    "message": "ZIP ファイルを選択"
+  },
+  "multiPackEmpty": {
+    "message": "多言語辞書はまだインストールされていません。"
+  },
+  "multiPackCount": {
+    "message": "インストール済みの辞書：$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "multiPackSourceLanguage": {
+    "message": "単語の言語"
+  },
+  "multiPackTargetLanguage": {
+    "message": "語義の言語"
+  },
+  "multiPackLanguageHint": {
+    "message": "de、en、zh-Hant などの言語コードを指定してください。インポート前に両方の言語を確認してください。"
+  },
+  "multiPackSourceUrl": {
+    "message": "配布元 URL（任意）"
+  },
+  "multiPackLicense": {
+    "message": "ライセンス情報（任意）"
+  },
+  "multiPackLicenseHint": {
+    "message": "辞書の内容を利用・共有する前に、配布元の利用条件を確認してください。"
+  },
+  "multiPackInspecting": {
+    "message": "辞書の情報を読み込んでいます…"
+  },
+  "multiPackPreview": {
+    "message": "辞書を確認"
+  },
+  "multiPackInstall": {
+    "message": "辞書をインポート"
+  },
+  "multiPackReplacing": {
+    "message": "このファイルでインストール済みの辞書を置き換えますか？"
+  },
+  "multiPackReplacingDetail": {
+    "message": "インポートが完了するまで、現在の版を引き続き利用できます。"
+  },
+  "multiPackEnable": {
+    "message": "有効にする"
+  },
+  "multiPackDisable": {
+    "message": "無効にする"
+  },
+  "multiPackAllowAi": {
+    "message": "AI での利用を許可"
+  },
+  "multiPackBlockAi": {
+    "message": "AI での利用を停止"
+  },
+  "multiPackSummary": {
+    "message": "$SOURCE$ / $TARGET$ · 項目数：$COUNT$ · $REVISION$",
+    "placeholders": {
+      "source": {
+        "content": "$1"
+      },
+      "target": {
+        "content": "$2"
+      },
+      "count": {
+        "content": "$3"
+      },
+      "revision": {
+        "content": "$4"
+      }
+    }
+  },
+  "multiPackNotDeclared": {
+    "message": "記載なし"
+  },
+  "multiPackCancelled": {
+    "message": "インポートをキャンセルしました。インストール済みの辞書は変更されていません。"
+  },
+  "multiPackFailed": {
+    "message": "この辞書をインポートできませんでした。インストール済みの辞書は変更されていません。ファイルを確認して再試行してください。"
+  },
+  "multiPackInvalid": {
+    "message": "対応している Yomitan v3 辞書ではありません。索引と語義を含む ZIP ファイルを選んでください。"
+  },
+  "multiPackLanguageRequired": {
+    "message": "単語と語義の両方に有効な言語コードを指定してください。"
+  },
+  "multiPackTooLarge": {
+    "message": "この辞書はインポートの制限を超えています。より小さい辞書か、言語別のパッケージを使ってください。"
+  },
+  "multiPackTooMany": {
+    "message": "インストールできる辞書は最大 16 個です。追加する前に 1 個削除してください。"
+  },
+  "multiPackReadFailed": {
+    "message": "インストール済みの辞書を読み取れませんでした。ページを再読み込みして再試行してください。"
+  },
+  "multiPackActionFailed": {
+    "message": "辞書を変更できませんでした。再試行してください。"
+  },
+  "dictPackResultsLimited": {
+    "message": "一部の一致する項目は表示されていません。より具体的な単語で検索してください。"
+  },
+  "dictOnlineLanguageUnavailable": {
+    "message": "この言語ではオンライン検索を利用できません。"
+  },
+  "dictTagReading": {
+    "message": "読み"
+  },
+  "dictAssistRecommend": {
+    "message": "AI で語義を探す"
+  },
+  "dictAssistUseMeaning": {
+    "message": "この辞書の語義を選ぶ"
+  },
+  "dictAssistNeedContext": {
+    "message": "文に合う語義を探すには、文中の単語を調べるか、出典の文を含む保存済みの単語を開いてください。"
+  },
+  "dictAssistChooseMeaning": {
+    "message": "解説する辞書の語義を選んでください。"
+  },
+  "dictAssistNoSources": {
+    "message": "AI で利用できる辞書の語義がありません。単語帳の設定で辞書の AI 利用を許可できます。"
+  },
+  "dictAssistSourceChanged": {
+    "message": "単語または辞書の出典が変わりました。現在の語義でもう一度お試しください。"
+  },
+  "dictAssistSourceNotAllowed": {
+    "message": "この辞書の出典は AI 利用が許可されていません。単語帳の設定で利用許可を確認してください。"
+  },
+  "dictAssistNoMatch": {
+    "message": "この文に明確に当てはまる辞書の語義はありません。"
+  },
+  "dictAssistRecommended": {
+    "message": "候補の辞書語義"
+  },
+  "dictAssistContext": {
+    "message": "使用した文"
+  },
+  "dictAssistBusy": {
+    "message": "辞書の語義を確認中…"
+  },
+  "dictAssistCopy": {
+    "message": "AI の解説をコピー"
+  },
+  "dictAssistCopied": {
+    "message": "解説をコピーしました"
+  },
+  "dictAssistCopyFailed": {
+    "message": "解説をコピーできませんでした。テキストを選択して手動でコピーしてください。"
+  },
+  "dictAssistFailed": {
+    "message": "AIがこのリクエストを処理できませんでした。もう一度お試しください。"
+  },
+  "dictAssistAllowedSources": {
+    "message": "AI 利用を許可した辞書の出典のみが対象です。"
+  },
+  "dictAssistAnalyze": {
+    "message": "AI で分析"
+  },
+  "dictAssistAnalysisNeedsMatch": {
+    "message": "選択した表現がこの文に見つかりません。文中にある語形を調べてください。"
+  },
+  "dictAssistAnalysisEmpty": {
+    "message": "この文に基づく基本形やフレーズの候補は見つかりませんでした。"
+  },
+  "dictAssistLemmaSuggestion": {
+    "message": "基本形の候補"
+  },
+  "dictAssistPhraseSuggestion": {
+    "message": "フレーズの候補"
+  },
+  "dictAssistEvidence": {
+    "message": "元の文から"
+  },
+  "dictAssistLookupSuggestion": {
+    "message": "候補を調べる"
+  },
+  "dictAssistAnalysisBusy": {
+    "message": "表現を分析中…"
+  },
+  "dictAssistAnalysisFailed": {
+    "message": "この表現を分析できませんでした。もう一度お試しください。"
+  },
+  "dictQueryFrom": {
+    "message": "元の選択「$TERM$」",
+    "placeholders": {
+      "term": {
+        "content": "$1"
+      }
+    }
+  },
+  "dictQueryBack": {
+    "message": "元の選択に戻る"
+  },
+  "dictAssistResultReady": {
+    "message": "AI の結果を表示できます"
+  },
+  "dictAssistErrorReady": {
+    "message": "AI の処理で問題が発生しました"
+  },
+  "dictAssistViewResult": {
+    "message": "表示"
+  },
+  "dictEntryGenerate": {
+    "message": "AIで辞書項目を生成"
+  },
+  "dictEntryGenerating": {
+    "message": "辞書項目を生成中…"
+  },
+  "dictEntryUnavailable": {
+    "message": "辞書項目を生成できませんでした。もう一度お試しください。"
+  },
+  "dictEntryNoEntry": {
+    "message": "AIはこの単語の意味を確実に特定できませんでした。"
+  },
+  "dictEntrySource": {
+    "message": "AI辞書"
+  },
+  "dictEntryDetails": {
+    "message": "旧版AI辞書の語源と関連語"
+  },
+  "dictEntryExamples": {
+    "message": "例文"
+  },
+  "dictEntryEtymology": {
+    "message": "語源"
+  },
+  "dictEntryRelated": {
+    "message": "関連語"
+  },
+  "dictFieldLabel": {
+    "message": "$LABEL$:",
+    "placeholders": {
+      "label": {
+        "content": "$1"
+      }
+    }
+  },
+  "dictEntryShowAi": {
+    "message": "AI辞書を見る"
+  },
+  "dictEntryNotCached": {
+    "message": "項目を保存できませんでした。この検索を開いたまま、保存を再試行してください。"
+  },
+  "dictAiAutoGenerateLabel": {
+    "message": "AI辞書項目を自動生成"
+  },
+  "dictDefaultViewLabel": {
+    "message": "辞書検索の初期表示"
+  },
+  "dictDefaultViewHint": {
+    "message": "辞書の結果は常に先頭に表示されます。自動でトークンを消費するのは「なければ生成」だけです。"
+  },
+  "dictDefaultDictionary": {
+    "message": "保存済みのAI辞書を1行に折りたたむ"
+  },
+  "dictDefaultAiSaved": {
+    "message": "保存済みのAI辞書を開いて表示"
+  },
+  "dictDefaultAiGenerate": {
+    "message": "AI辞書を開いて表示（なければ生成）"
+  },
+  "dictLearnerNativeLanguageLabel": {
+    "message": "母語（任意）"
+  },
+  "dictLearnerNativeLanguagePlaceholder": {
+    "message": "例：スペイン語"
+  },
+  "dictLearnerProfileHint": {
+    "message": "AI 辞書項目は、これをもとに解説の言語と難しさを決めます。変更してもトークンは消費しません。"
+  },
+  "dictLearnerLevelLabel": {
+    "message": "学習レベル（任意）"
+  },
+  "dictLearnerLevelUnspecified": {
+    "message": "指定なし"
+  },
+  "dictLearnerLevelBeginner": {
+    "message": "初級"
+  },
+  "dictLearnerLevelIntermediate": {
+    "message": "中級"
+  },
+  "dictLearnerLevelAdvanced": {
+    "message": "上級"
+  },
+  "dictSupplementCollocations": {
+    "message": "連語・定型表現"
+  },
+  "dictSupplementConfusables": {
+    "message": "混同しやすい語"
+  },
+  "dictSupplementPatterns": {
+    "message": "連語と文型"
+  },
+  "dictLearningUsagePoints": {
+    "message": "用法のポイント"
+  },
+  "dictLearningEtymology": {
+    "message": "語源"
+  },
+  "dictExamplesTitle": {
+    "message": "原文の用例"
+  },
+  "dictExamplesHint": {
+    "message": "Wikisource の原文です。翻訳せず、AI も使いません。"
+  },
+  "dictExamplesFind": {
+    "message": "原文の用例を探す"
+  },
+  "dictExamplesNone": {
+    "message": "今回の検索では、確認できる原文が見つかりませんでした。"
+  },
+  "dictNegRetry": {
+    "message": "前回は見つからず · 再試行"
+  },
+  "dictSlotGenerate": {
+    "message": "生成"
+  },
+  "dictExamplesUnsupported": {
+    "message": "この言語の原文検索にはまだ対応していません。"
+  },
+  "dictExamplesFailed": {
+    "message": "Wikisource を検索できませんでした。もう一度お試しください。"
+  },
+  "dictExamplesGrantNeeded": {
+    "message": "原文を検索するには、Wikisource へのアクセスを許可してください。"
+  },
+  "dictExamplesTruncated": {
+    "message": "抜粋"
+  },
+  "dictSupplementLegacyCategory": {
+    "message": "旧カテゴリ"
+  },
+  "dictUsagePointsEmpty": {
+    "message": "今回は使える用法のポイントを生成できませんでした。AI へのリクエストは実行されています。"
+  },
+  "dictPatternsNone": {
+    "message": "AI から使える連語と文型は得られませんでした。"
+  },
+  "dictConfusablesNone": {
+    "message": "AI から使える混同しやすい語の解説は得られませんでした。"
+  },
+  "dictSupplementRegister": {
+    "message": "文体・地域による用法"
+  },
+  "dictSupplementGrammar": {
+    "message": "文法の説明"
+  },
+  "dictSupplementScenarios": {
+    "message": "場面別の例文"
+  },
+  "dictSupplementCulture": {
+    "message": "文化・ネットでの用法"
+  },
+  "dictSupplementLiterature": {
+    "message": "文学作品の用例"
+  },
+  "dictSupplementGenerating": {
+    "message": "用法を生成中…"
+  },
+  "dictSupplementSaved": {
+    "message": "この端末に保存しました"
+  },
+  "dictSupplementSaveFailed": {
+    "message": "追加内容を保存できませんでした。この検索を開いたまま、保存を再試行してください。"
+  },
+  "dictEntrySyncing": {
+    "message": "同期済みの AI 項目を確認中…"
+  },
+  "dictEntrySyncFailed": {
+    "message": "同期済みの項目を確認できません。二重にトークンを使わないよう、生成前に同期を再試行してください。"
+  },
+  "dictSupplementNoSources": {
+    "message": "確認できる原文は見つかりませんでした。"
+  },
+  "dictSupplementSources": {
+    "message": "出典"
+  },
+  "dictSupplementUnavailable": {
+    "message": "用法を生成できませんでした。もう一度お試しください。"
+  },
+  "dictSupplementNativeLanguage": {
+    "message": "母語：$LANGUAGE$",
+    "placeholders": {
+      "language": {
+        "content": "$1"
+      }
+    }
+  },
+  "dictSupplementLevel": {
+    "message": "学習レベル：$LEVEL$",
+    "placeholders": {
+      "level": {
+        "content": "$1"
+      }
+    }
+  },
+  "dictSupplementProfileEdit": {
+    "message": "変更"
+  },
+  "dictSupplementProfileSet": {
+    "message": "学習設定を開く"
+  },
+  "dictEntryRetrySave": {
+    "message": "保存を再試行"
+  },
+  "driveDictionaryStatus": {
+    "message": "AI 項目：$STATUS$",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "driveDictionaryErrorEntryTooLarge": {
+    "message": "AI 項目が大きすぎるため同期できません。端末のコピーは保持されています。「今すぐ同期」で再試行してください。"
+  },
+  "dictSupplementUnsupported": {
+    "message": "AI は根拠を示せず、内容を返しませんでした。このリクエストでもトークンは消費されています。"
+  },
+  "askNewConversation": {
+    "message": "新しい会話"
+  },
+  "askHistory": {
+    "message": "会話履歴"
+  },
+  "askTemporary": {
+    "message": "この一時的な会話を保存しない"
+  },
+  "askSavedLocal": {
+    "message": "このデバイスに保存済み"
+  },
+  "askSyncPending": {
+    "message": "保存済み・同期待ち"
+  },
+  "askSynced": {
+    "message": "同期済み"
+  },
+  "askSaveFailed": {
+    "message": "保存できませんでした。閉じる前に再試行してください。"
+  },
+  "askSaveRetry": {
+    "message": "保存を再試行"
+  },
+  "askHistoryLoading": {
+    "message": "履歴を読み込み中…"
+  },
+  "askHistoryLoadFailed": {
+    "message": "履歴を読み込めませんでした。再試行してください。"
+  },
+  "askConfigureToContinue": {
+    "message": "質問を続けるには、リーダーの AI を有効にして設定してください。"
+  },
+  "askVersions": {
+    "message": "以前の回答"
+  },
+  "askDeleteConversation": {
+    "message": "会話を削除"
+  },
+  "askDeleteConversationConfirm": {
+    "message": "この会話とすべての回答を削除しますか？接続済みのデバイスにも削除が同期されます。"
+  },
+  "askDeleteConversationTitle": {
+    "message": "この会話を削除しますか？"
+  },
+  "askDeleteConversationDetail": {
+    "message": "この会話のすべての回答を削除します。接続済みのデバイスにも削除が同期されます。"
+  },
+  "askHistoryTab": {
+    "message": "質問と回答"
+  },
+  "askHistorySearch": {
+    "message": "記事・質問・回答を検索"
+  },
+  "askHistoryEmpty": {
+    "message": "完了した回答はここに自動保存されます。一時的な会話は保存されません。"
+  },
+  "askHistoryNoResults": {
+    "message": "検索条件に一致する会話はありません。"
+  },
+  "askHistoryConversations": {
+    "message": "会話 $COUNT$ 件",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "askHistoryConversationsOne": {
+    "message": "会話 $COUNT$ 件",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "askHistoryArticles": {
+    "message": "記事 $COUNT$ 件",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "askHistoryArticlesOne": {
+    "message": "記事 $COUNT$ 件",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "askHistoryClearSearch": {
+    "message": "検索をクリア"
+  },
+  "askHistorySelect": {
+    "message": "会話を選ぶと、回答や引用元を確認したり、リーダーで質問を続けたりできます。"
+  },
+  "askHistoryRefresh": {
+    "message": "履歴を更新"
+  },
+  "askHistoryActionFailed": {
+    "message": "操作に失敗しました。再試行してください。"
+  },
+  "askHistoryPermissionNeeded": {
+    "message": "リーダーで続けるには、この記事へのアクセスを許可してください。保存済みの会話は保持されます。"
+  },
+  "askHistoryOpenFailed": {
+    "message": "記事をリーダーで開けませんでした。会話は保存されています。再試行してください。"
+  },
+  "askContinueConversation": {
+    "message": "リーダーで続ける"
+  },
+  "askOpenSource": {
+    "message": "引用元を開く"
+  },
+  "driveAskStatus": {
+    "message": "会話履歴：$STATUS$",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "driveAskErrorEntryTooLarge": {
+    "message": "同期できるサイズを超えた回答があります。このデバイスには保存されています。"
+  },
+  "askHistoryUnavailable": {
+    "message": "この会話は削除されたか、このデバイスでは利用できません。新しい会話を開始して続けてください。"
+  },
+  "askHistoryKeysMove": {
+    "message": "前または次の会話"
+  },
+  "dictMeaningDefaultHelp": {
+    "message": "この意味を保存します。別の意味を選ぶこともできます。"
+  },
+  "dictMeaningManualHelp": {
+    "message": "選択した意味を保存します。"
+  },
+  "dictMeaningSavedHelp": {
+    "message": "意味を選ぶと、保存済みの意味を置き換えます。"
+  },
+  "dictMeaningChooseHelp": {
+    "message": "保存する意味を選んでください。"
+  },
+  "dictMeaningChange": {
+    "message": "変更"
+  },
+  "dictFullEntry": {
+    "message": "項目の全文"
+  },
+  "dictFullEntryOnlyHint": {
+    "message": "この項目には個別の意味がありません。意味を保存するには、別の辞書を選んでください。"
+  },
+  "multiPackReimportHint": {
+    "message": "この辞書をもう一度インポートすると語義を更新できます。保存済みの単語と有効・無効の設定は変わりません。"
+  },
+  "dictEntryFormation": {
+    "message": "語の成り立ち"
+  },
+  "dictEntryHistory": {
+    "message": "歴史的な由来"
+  },
+  "dictEntryNoHistory": {
+    "message": "信頼できる語源の資料が見つからないため、語の構成と関連語だけを表示しています。"
+  },
+  "dictEntryRelationFamily": {
+    "message": "同じ語族"
+  },
+  "dictEntryRelationCognate": {
+    "message": "同じ起源"
+  },
+  "dictEntryRelationSynonym": {
+    "message": "類義語"
+  },
+  "dictEntryRelationTopic": {
+    "message": "同じ分野の語"
+  },
+  "dictSupplementLanguage": {
+    "message": "解説の言語：$LANGUAGE$",
+    "placeholders": {
+      "language": {
+        "content": "$1"
+      }
+    }
+  },
+  "dictSupplementEtymology": {
+    "message": "語源と関連語"
+  },
+  "dictEtymologyHint": {
+    "message": "語の構成、語源、関連語。語源は見つかった資料だけに基づきます。"
+  },
+  "dictEtymologyGenerating": {
+    "message": "語源と関連語を生成中…"
+  },
+  "dictSupplementPartial": {
+    "message": "保持した項目：$ACCEPTED$ 件。検証に通らなかった $OMITTED$ 件は省きました。",
+    "placeholders": {
+      "accepted": {
+        "content": "$1"
+      },
+      "omitted": {
+        "content": "$2"
+      }
+    }
+  },
+  "dictSupplementOriginal": {
+    "message": "AI 作成の例文"
+  },
+  "dictSupplementMeaning": {
+    "message": "ここでの意味：$MEANING$",
+    "placeholders": {
+      "meaning": {
+        "content": "$1"
+      }
+    }
+  },
+  "dictSupplementUpdate": {
+    "message": "この補足を更新"
+  },
+  "dictSupplementUpdateHint": {
+    "message": "トークンを消費します。以前の結果は残ります。"
+  },
+  "dictSupplementPrevious": {
+    "message": "以前の結果"
+  },
+  "dictSupplementLegacy": {
+    "message": "以前の結果です。新しい方法では確認されていません。"
+  },
+  "dictSupplementWrongLanguage": {
+    "message": "指定した言語で解説されていません。保存していないため、再生成できます。"
+  },
+  "dictSupplementInvalid": {
+    "message": "結果が不完全か、引用を確認できなかったため、保存していません。もう一度お試しください。"
+  },
+  "dictSupplementSourceVerified": {
+    "message": "原文と照合済み"
+  },
+  "dictEntryUpdate": {
+    "message": "この辞書項目を更新"
+  },
+  "dictEntryUpdateHint": {
+    "message": "トークンを消費します。以前の辞書項目は残ります。"
+  },
+  "dictPaidActionHint": {
+    "message": "AI を呼び出し、トークンを消費します。"
+  },
+  "dictResize": {
+    "message": "ウィンドウのサイズを変更"
+  },
+  "dictResizeWidth": {
+    "message": "幅"
+  },
+  "dictResizeHeight": {
+    "message": "高さ"
+  },
+  "dictResizeReset": {
+    "message": "既定のサイズに戻す"
+  },
+  "dictResizeHint": {
+    "message": "端をドラッグするとサイズを変更できます。タイトルバーのサイズボタンにフォーカスを移し、矢印キーで微調整できます。Shift を押すと大きく調整できます。"
+  },
+  "dictResizeSmaller": {
+    "message": "小さくする"
+  },
+  "dictResizeLarger": {
+    "message": "大きくする"
+  },
+  "readerPanelLabel": {
+    "message": "読書サポート"
+  },
+  "readerAskTab": {
+    "message": "質問"
+  },
+  "readerDictTab": {
+    "message": "辞書"
+  },
+  "dictOpenInPanel": {
+    "message": "サイドパネルで開く"
+  },
+  "dictReturnToBubble": {
+    "message": "ポップアップに戻す"
+  },
+  "dictPanelEmpty": {
+    "message": "本文中の語句を選択するか、上の欄に入力して調べられます。"
+  },
+  "dictLookupInPanel": {
+    "message": "サイドパネルで調べる"
+  },
+  "dictSupplementRetrieving": {
+    "message": "資料を検索中…"
+  },
+  "dictSupplementChecking": {
+    "message": "生成した内容を確認中…"
+  },
+  "dictSupplementSaving": {
+    "message": "補足を保存中…"
+  },
+  "dictGenerationTruncated": {
+    "message": "回答が途中で切れたため、保存していません。再試行するか、設定でリーダーの AI モデルを変更してください。"
+  },
+  "dictGenerationRefused": {
+    "message": "モデルがリクエストを拒否したか、出力をブロックしました。結果は保存されていません。"
+  },
+  "dictGenerationEmpty": {
+    "message": "モデルから何も返されませんでした。再試行するか、設定でリーダーの AI モデルを変更してください。"
+  },
+  "dictGenerationModelUnavailable": {
+    "message": "プロバイダーはこのモデルを使えません。設定でリーダーの AI モデル名を確認してください。"
+  },
+  "dictGenerationBilling": {
+    "message": "プロバイダーがリクエストを拒否しました（HTTP 402）。プロバイダーの残高やプランを確認してください。"
+  },
+  "dictGenerationServiceUnavailable": {
+    "message": "プロバイダーのサービスが一時的に利用できません。しばらくしてからもう一度お試しください。"
+  },
+  "dictProgressThinking": {
+    "message": "モデルが考えています…"
+  },
+  "dictProgressStreaming": {
+    "message": "回答を受信中…"
+  },
+  "dictProgressElapsed": {
+    "message": "$SECONDS$ 秒経過",
+    "placeholders": {
+      "seconds": {
+        "content": "$1"
+      }
+    }
+  },
   "bookmarkServiceTitle": {
     "message": "ブックマークサービス"
   },
@@ -5416,28 +7477,121 @@
   "bookmarkPartialSave": {
     "message": "ブックマークは保存されている可能性がありますが、一部の変更に失敗しました。編集画面で確認し、もう一度保存してください。"
   },
-  "bookmarkPartialSavePopup": {"message": "ブックマークは保存されている可能性がありますが、一部の変更が完了していません。もう一度「更新」を押すと、残りを反映します。"},
-  "bookmarkPartialSavePopupTags": {"message": "ブックマークは保存されましたが、タグの更新が完了していません。もう一度「更新」を押すと、タグを反映します。"},
-  "bookmarkPartialSavePopupReadLater": {"message": "ブックマークは保存されましたが、「あとで読む」の状態は変更されていません。もう一度「更新」を押すと反映します。"},
-  "bookmarkPartialSavePopupBookmark": {"message": "タイトルとメモは更新されず、ブックマークは変更されていません。もう一度「更新」を押すと、変更を反映します。"},
+  "bookmarkPartialSavePopup": {
+    "message": "ブックマークは保存されている可能性がありますが、一部の変更が完了していません。もう一度「更新」を押すと、残りを反映します。"
+  },
+  "bookmarkPartialSavePopupTags": {
+    "message": "ブックマークは保存されましたが、タグの更新が完了していません。もう一度「更新」を押すと、タグを反映します。"
+  },
+  "bookmarkPartialSavePopupReadLater": {
+    "message": "ブックマークは保存されましたが、「あとで読む」の状態は変更されていません。もう一度「更新」を押すと反映します。"
+  },
+  "bookmarkPartialSavePopupBookmark": {
+    "message": "タイトルとメモは更新されず、ブックマークは変更されていません。もう一度「更新」を押すと、変更を反映します。"
+  },
   "bookmarkErrGatewayRedirect": {
     "message": "サーバーがリクエストをリダイレクトしました。アドレスとポートが Karakeep または linkding 自体を指しているか確認してください。正しい場合は、ログイン用のゲートウェイがリダイレクトしている可能性があります。「アクセスゲートウェイ」にサービストークンを入力するか、ゲートウェイでAPIのパスを許可してください。"
   },
-  "bgTabSetPinboardOnly": {"message": "タブセットは Pinboard でのみ使えます。使うには、設定でブックマークサービスを Pinboard に切り替えてください。"},
-  "bookmarkDisconnect": {"message": "接続を解除"},
-  "bookmarkDisconnectConfirm": {"message": "このサービスとの接続を解除しますか？"},
-  "bookmarkDisconnectDetail": {"message": "API トークンとアクセスゲートウェイの認証情報をこのブラウザーから削除します。「接続」を押すと、いつでも再接続できます。"},
-  "bookmarkDisconnectDetailLinkding": {"message": "API トークンとアクセスゲートウェイの認証情報をこのブラウザーから削除します。待機中の保存は、再接続しても再試行されません。"},
-  "bookmarkDisconnected": {"message": "接続を解除しました"},
-  "bookmarkDisconnectFailed": {"message": "接続を解除できませんでした。変更が保存されませんでした。もう一度お試しください。"},
-  "bookmarkServicePending": {"message": "$SERVICE$ に接続するまで、ブックマークは引き続き $ACTIVE$ に保存されます。", "placeholders": {"active": {"content": "$1"}, "service": {"content": "$2"}}},
-  "bookmarkServicePendingPinboard": {"message": "Pinboard のトークンが接続テストに通るまで、ブックマークは引き続き $ACTIVE$ に保存されます。", "placeholders": {"active": {"content": "$1"}}},
-  "bookmarkServiceChosenNotConnected": {"message": "設定では $SERVICE$ が選ばれていますが、このデバイスはまだ接続していません。ブックマークは引き続き $ACTIVE$ に保存されます。", "placeholders": {"service": {"content": "$1"}, "active": {"content": "$2"}}},
-  "bookmarkServiceConnectChosen": {"message": "$SERVICE$ に接続", "placeholders": {"service": {"content": "$1"}}},
-  "bookmarkServiceConnectedNotActive": {"message": "このデバイスは $SERVICE$ に接続済みですが、ブックマークは引き続き $ACTIVE$ に保存されます。", "placeholders": {"service": {"content": "$1"}, "active": {"content": "$2"}}},
-  "bookmarkServiceUseViewed": {"message": "$SERVICE$ に切り替える", "placeholders": {"service": {"content": "$1"}}},
-  "backupBookmarkServiceNotConnected": {"message": "バックアップでは $SERVICE$ が選ばれていますが、このデバイスでは接続していません。$SERVICE$ に接続するまで、ブックマークは引き続き $ACTIVE$ に保存されます。", "placeholders": {"service": {"content": "$1"}, "active": {"content": "$2"}}},
-  "backupBookmarkServiceNeedsCredentials": {"message": "バックアップでは $SERVICE$ が選ばれていますが、このデバイスでは接続していません。復元した認証情報で接続できた場合にだけ切り替わり、それ以外はブックマークは引き続き $ACTIVE$ に保存されます。", "placeholders": {"service": {"content": "$1"}, "active": {"content": "$2"}}},
+  "bgTabSetPinboardOnly": {
+    "message": "タブセットは Pinboard でのみ使えます。使うには、設定でブックマークサービスを Pinboard に切り替えてください。"
+  },
+  "bookmarkDisconnect": {
+    "message": "接続を解除"
+  },
+  "bookmarkDisconnectConfirm": {
+    "message": "このサービスとの接続を解除しますか？"
+  },
+  "bookmarkDisconnectDetail": {
+    "message": "API トークンとアクセスゲートウェイの認証情報をこのブラウザーから削除します。「接続」を押すと、いつでも再接続できます。"
+  },
+  "bookmarkDisconnectDetailLinkding": {
+    "message": "API トークンとアクセスゲートウェイの認証情報をこのブラウザーから削除します。待機中の保存は、再接続しても再試行されません。"
+  },
+  "bookmarkDisconnected": {
+    "message": "接続を解除しました"
+  },
+  "bookmarkDisconnectFailed": {
+    "message": "接続を解除できませんでした。変更が保存されませんでした。もう一度お試しください。"
+  },
+  "bookmarkServicePending": {
+    "message": "$SERVICE$ に接続するまで、ブックマークは引き続き $ACTIVE$ に保存されます。",
+    "placeholders": {
+      "active": {
+        "content": "$1"
+      },
+      "service": {
+        "content": "$2"
+      }
+    }
+  },
+  "bookmarkServicePendingPinboard": {
+    "message": "Pinboard のトークンが接続テストに通るまで、ブックマークは引き続き $ACTIVE$ に保存されます。",
+    "placeholders": {
+      "active": {
+        "content": "$1"
+      }
+    }
+  },
+  "bookmarkServiceChosenNotConnected": {
+    "message": "設定では $SERVICE$ が選ばれていますが、このデバイスはまだ接続していません。ブックマークは引き続き $ACTIVE$ に保存されます。",
+    "placeholders": {
+      "service": {
+        "content": "$1"
+      },
+      "active": {
+        "content": "$2"
+      }
+    }
+  },
+  "bookmarkServiceConnectChosen": {
+    "message": "$SERVICE$ に接続",
+    "placeholders": {
+      "service": {
+        "content": "$1"
+      }
+    }
+  },
+  "bookmarkServiceConnectedNotActive": {
+    "message": "このデバイスは $SERVICE$ に接続済みですが、ブックマークは引き続き $ACTIVE$ に保存されます。",
+    "placeholders": {
+      "service": {
+        "content": "$1"
+      },
+      "active": {
+        "content": "$2"
+      }
+    }
+  },
+  "bookmarkServiceUseViewed": {
+    "message": "$SERVICE$ に切り替える",
+    "placeholders": {
+      "service": {
+        "content": "$1"
+      }
+    }
+  },
+  "backupBookmarkServiceNotConnected": {
+    "message": "バックアップでは $SERVICE$ が選ばれていますが、このデバイスでは接続していません。$SERVICE$ に接続するまで、ブックマークは引き続き $ACTIVE$ に保存されます。",
+    "placeholders": {
+      "service": {
+        "content": "$1"
+      },
+      "active": {
+        "content": "$2"
+      }
+    }
+  },
+  "backupBookmarkServiceNeedsCredentials": {
+    "message": "バックアップでは $SERVICE$ が選ばれていますが、このデバイスでは接続していません。復元した認証情報で接続できた場合にだけ切り替わり、それ以外はブックマークは引き続き $ACTIVE$ に保存されます。",
+    "placeholders": {
+      "service": {
+        "content": "$1"
+      },
+      "active": {
+        "content": "$2"
+      }
+    }
+  },
   "bookmarkErrGatewayChallenge": {
     "message": "ボット判定でリクエストがブロックされました。Cloudflareなどのセキュリティルールで、APIのパスを許可してください。"
   },
@@ -5478,7 +7632,9 @@
   "bookmarkErrNetwork": {
     "message": "ブックマークサーバーに接続できません。ネットワークとサーバーのURLを確認してください。サーバーのHTTPS証明書が自己署名または期限切れの場合も、この状態になります。"
   },
-  "bookmarkErrDuplicateUnknown": {"message": "このURLがすでに保存されているか確認できなかったため、保存していません。少し待ってから、もう一度「保存」を押してください。"},
+  "bookmarkErrDuplicateUnknown": {
+    "message": "このURLがすでに保存されているか確認できなかったため、保存していません。少し待ってから、もう一度「保存」を押してください。"
+  },
   "bookmarkErrTimeout": {
     "message": "ブックマークサーバーから時間内に応答がありませんでした。しばらくしてからもう一度お試しください。"
   },
@@ -5488,8 +7644,12 @@
   "bookmarkErrRateLimit": {
     "message": "ブックマークサーバーへのリクエストが多すぎます。しばらくしてからもう一度お試しください。"
   },
-  "bookmarkErrUrlInvalid": { "message": "linkding はこのアドレスを受け付けません。アドレスは 2048 文字以内で、localhost や IP アドレス以外のホストには .com などのドメインが必要です。" },
-  "bookmarkErrReadLaterList": { "message": "Karakeep にこの拡張機能が作成した「後で読む」リストが複数あるため、ブックマークは保存されましたが、後で読むの状態は設定されていません。余分なリストを削除して 1 つだけ残し、もう一度お試しください。" },
+  "bookmarkErrUrlInvalid": {
+    "message": "linkding はこのアドレスを受け付けません。アドレスは 2048 文字以内で、localhost や IP アドレス以外のホストには .com などのドメインが必要です。"
+  },
+  "bookmarkErrReadLaterList": {
+    "message": "Karakeep にこの拡張機能が作成した「後で読む」リストが複数あるため、ブックマークは保存されましたが、後で読むの状態は設定されていません。余分なリストを削除して 1 つだけ残し、もう一度お試しください。"
+  },
   "bookmarkErrRemote": {
     "message": "ブックマークサーバーがリクエストを拒否しました（HTTP $STATUS$）。ブックマークの内容とサーバーの設定を確認してください。",
     "placeholders": {
@@ -5559,89 +7719,337 @@
   "readerHistoryOpenFailed": {
     "message": "このプレビューを開き直せませんでした。元のページを直接開いてください。"
   },
-  "aiContentSourceDeepseek": {"message":"DeepSeek Fetch"},
-  "aiContentSourceDeepseekHint": {"message":"ページの URL を DeepSeek Fetch に送信し、ページを取得して整形済みの Markdown を返します。DeepSeek API キーを使用し、成功したリクエストごとに課金されます。"},
-  "deepseekFetchKeyMissingHint": {"message":"DeepSeek Fetch には DeepSeek API キーが必要です。入力するまではローカル抽出が使われます。"},
-  "deepseekFetchAccessMissingHint": {"message":"DeepSeek Fetch はまだ api.deepseek.com にアクセスできません。下のボタンから許可してください。"},
-  "deepseekFetchSetupBtn": {"message":"DeepSeek を設定"},
-  "deepseekFetchGrantBtn": {"message":"アクセスを許可"},
-  "deepseekFetchKeyMissing": {"message":"DeepSeek API キーが未設定です。設定 > AI プロバイダー > DeepSeek で入力してください。"},
-  "deepseekFetchAuthFailed": {"message":"DeepSeek API キーが無効か期限切れです。設定 > AI プロバイダー > DeepSeek で更新してください。"},
-  "jinaMarkdownTitleDeepseek": {"message":"ページを Markdown に変換（DeepSeek Fetch）"},
-  "batchPermExtractor": {"message":"$ENGINE$（ページ抽出）：$ORIGIN$","placeholders":{"engine":{"content":"$1"},"origin":{"content":"$2"}}},
-  "batchPermProviderAndExtractor": {"message":"$PROVIDER$（AI プロバイダー）+ $ENGINE$（ページ抽出）：$ORIGIN$","placeholders":{"provider":{"content":"$1"},"engine":{"content":"$2"},"origin":{"content":"$3"}}},
-  "mdEngineExtractingNoteDeepseek": {"message":"初回の抽出は DeepSeek（api.deepseek.com）から取得します。待ち時間は、ページがキャッシュ済みかどうか、通信速度、ページの大きさによって変わります（通常は数秒）。"},
-  "mdEngineDeepseekNeedsHttp": {"message":"DeepSeek Fetch が取得できるのは http(s) のページだけのため、このページは読み取れません。"},
-  "mdEngineDeepseekNoLogin": {"message":"DeepSeek Fetch は自前のサーバーからページを取得するため、ログインしないと見られない内容は読み取れません。"},
-  "mdEngineDeepseekInvalidUrl": {"message":"DeepSeek Fetch は認証情報を含まない 8,192 文字以内の標準的な http(s) URL のみ対応しています。"},
-  "visionActionExplain": {"message":"画像を解説"},
-  "visionActionTranslate": {"message":"画像内の文字を翻訳"},
-  "visionDialogLabel": {"message":"画像を解説"},
-  "visionAskWithImage": {"message":"この画像を添えて質問する"},
-  "visionImageFallbackLabel": {"message":"画像"},
-  "visionAskPrefix": {"message":"画像：$LABEL$","placeholders":{"label":{"content":"$1"}}},
-  "visionAskRemoveImage": {"message":"添付した画像を外す"},
-  "visionAskDefaultQuestion": {"message":"本文の文脈において、この画像は何を示していますか？"},
-  "visionImageLoadFailed": {"message":"AI で読み取るための画像を読み込めませんでした。"},
-  "visionImageTooLarge": {"message":"縮小後も画像が 4 MB を超えているため送信できません。"},
-  "visionModelUnsupported": {"message":"現在の AI モデルは画像に対応していません。画像対応モデルに切り替えてから再試行してください。"},
-  "mdOcrImportBtn": {"message":"PDF・画像を読み込む（OCR）"},
-  "mdOcrCachedLocalDocs": {"message":"端末に保存した OCR 文書"},
-  "mdOcrPageCount": {"message":"$COUNT$ ページ","placeholders":{"count":{"content":"$1"}}},
-  "mdOcrCachedUnavailable": {"message":"この文書は端末のキャッシュに見つかりません。"},
-  "mdOcrPanelTitleLocal": {"message":"DeepSeek OCR で PDF・画像を読み込む"},
-  "mdOcrPanelTitleOnline": {"message":"DeepSeek OCR で文書を変換"},
-  "mdOcrDropHint": {"message":"PDF や画像をここにドロップするか、ファイルを選択"},
-  "mdOcrImportMeta": {"message":"PDF・PNG・JPEG・WebP · 最大 100 MB、PDF は 1,000 ページまで"},
-  "mdOcrPaidNotice": {"message":"設定済みの DeepSeek API キーを使い、送信後は認識ページ数に応じて課金されます。"},
-  "mdOcrRichLayout": {"message":"表・数式・複雑なレイアウトを保持する"},
-  "mdOcrRunBtn": {"message":"DeepSeek OCR で変換"},
-  "mdOcrChooseFile": {"message":"ローカルファイルを選択…"},
-  "mdOcrChooseAnother": {"message":"別のファイルを選択…"},
-  "mdOcrFetchingFile": {"message":"文書を取得中…"},
-  "mdOcrRunning": {"message":"文字を認識中…"},
-  "mdOcrLocalDocBadge": {"message":"ローカル OCR"},
-  "mdOcrEvictedLead": {"message":"このローカル OCR 文書はこの端末のキャッシュに残っていません。元のファイルをもう一度選択してください。"},
-  "mdOcrTruncatedPage": {"message":"［注：$PAGE$ ページ目は 1 ページあたりの OCR 出力上限を超えたため途中で切れました。］","placeholders":{"page":{"content":"$1"}}},
-  "mdOcrErrUnsupported": {"message":"対応していないファイル形式です。PDF、PNG、JPEG、WebP のいずれかを選択してください。"},
-  "mdOcrErrEmptyFile": {"message":"このファイルは空です。"},
-  "mdOcrErrTooLarge": {"message":"ファイルサイズが DeepSeek OCR の上限（100 MB）を超えています。"},
-  "mdOcrErrTooManyPages": {"message":"この PDF は DeepSeek OCR の上限（1,000 ページ）を超えています。"},
-  "mdOcrErrBadRequest": {"message":"DeepSeek OCR でこのファイルを処理できませんでした：$DETAIL$","placeholders":{"detail":{"content":"$1"}}},
-  "mdOcrErrFailed": {"message":"OCR 変換に失敗しました。しばらくしてからもう一度お試しください。"},
-  "storageCatOcr": {"message":"OCR 文書キャッシュ"},
-  "secReaderVoice": {"message":"音声入力"},
-  "readerVoiceInputLabel": {"message":"ページ質問とハイライトのメモに音声入力ボタンを表示する（DeepSeek ASR）"},
-  "readerVoiceInputHint": {"message":"マイクボタンを押すと最大 2 分間録音し、設定済みの DeepSeek API キーで DeepSeek ASR に送信して文字起こし結果をテキスト欄に挿入します。送信や保存の前に編集できます。音声の分数に応じて課金されます。"},
-  "deepseekVoiceKeyMissingHint": {"message":"音声入力には DeepSeek API キーが必要です。DeepSeek ASR で文字起こしするにはキーを追加してください。"},
-  "deepseekVoiceAccessMissingHint": {"message":"音声入力がまだ api.deepseek.com にアクセスできません。下からアクセスを許可してください。"},
-  "dictTtsVoiceLabel": {"message":"発音の音声"},
-  "dictTtsVoiceHint": {"message":"Stella と Tide は DeepSeek API キーを使って DeepSeek TTS で読み上げ（中国語、広東語、英語、日本語、韓国語、マレー語、アラビア語、インドネシア語、タイ語、ベトナム語に対応・文字数課金）、音声をこの端末にキャッシュします。その他の言語は自動的にブラウザーの音声を使用します。"},
-  "dictTtsVoiceBrowser": {"message":"ブラウザーの音声"},
-  "dictTtsVoiceStella": {"message":"DeepSeek Stella（女性）"},
-  "dictTtsVoiceTide": {"message":"DeepSeek Tide（男性）"},
-  "deepseekTtsKeyMissingHint": {"message":"DeepSeek TTS には DeepSeek API キーが必要です。キーを追加するまで発音はブラウザーの音声を使用します。"},
-  "deepseekTtsAccessMissingHint": {"message":"DeepSeek TTS がまだ api.deepseek.com にアクセスできません。許可しない場合はブラウザーの音声を引き続き使用します。"},
-  "storageCatTts": {"message":"発音オーディオのキャッシュ"},
-  "mdAsrMicStart": {"message":"音声入力"},
-  "mdAsrMicStop": {"message":"音声入力を停止"},
-  "mdAsrRecording": {"message":"録音中 $TIME$","placeholders":{"time":{"content":"$1"}}},
-  "mdAsrMaxSoon": {"message":"あと $SECONDS$ 秒で終了します（上限 2 分）","placeholders":{"seconds":{"content":"$1"}}},
-  "mdAsrTranscribing": {"message":"文字起こし中…"},
-  "mdAsrErrMicDenied": {"message":"マイクへのアクセスが拒否されました。ブラウザーのサイト設定でマイクを許可してからやり直してください。"},
-  "mdAsrErrMicUnavailable": {"message":"使用可能なマイクが見つかりません。"},
-  "mdAsrErrEmpty": {"message":"録音から音声を検出できませんでした。"},
-  "mdAsrErrTooLarge": {"message":"録音が DeepSeek ASR の上限（8 MB）を超えています。"},
-  "mdAsrErrFailed": {"message":"音声の文字起こしに失敗しました。しばらくしてからもう一度お試しください。"},
-  "hintDeepseekKey": {"message":"通常の AI 機能に加え、DeepSeek Fetch ページ抽出、PDF・画像 OCR、リーダーの音声入力、辞書の発音読み上げ、deepseek-flash 利用時のリーダー内画像クリック解説にも使われます。"},
-  "hintDeepseekModel": {"message":"deepseek-flash、deepseek-chat、deepseek-reasoner に対応。deepseek-flash では、リーダー内の画像をクリックして AI 画像解説を利用できます。"},
-  "deepseekToolsCredentialsSection": {"message":"DeepSeek ツール認証情報（OCR・ページ抽出・音声入力・発音）"},
-  "deepseekToolsKeyReady": {"message":"API キー保存済み"},
-  "hintDeepseekToolsKey": {"message":"現在の AI プロバイダーを変更せずに、DeepSeek Fetch、PDF・画像 OCR、リーダーの音声入力、辞書の発音読み上げ用の DeepSeek API キーを保存します。"},
-  "deepseekToolsConnectionName": {"message":"DeepSeek ツール"},
-  "previewAiModelDeepseekVisionNote": {"message":"deepseek-flash では、リーダー内の画像をクリックして AI 画像解説も利用できます。"},
-  "mdOcrKeyMissingLead": {"message":"PDF・画像 OCR を使うには、設定で DeepSeek API キーを追加してください。"},
-  "mdOcrEvictedOnlineLead": {"message":"この OCR 文書はこの端末のキャッシュに残っていません。もう一度 OCR を実行するか、ローカルファイルを選択してください。"},
-  "deepseekExtraGuide": {"message":"DeepSeek API キーを保存すると、現在の AI プロバイダーを変えずに DeepSeek Fetch ページ抽出、PDF・画像 OCR、リーダーの音声入力、辞書の発音読み上げを使えます。プロバイダーに DeepSeek（deepseek-flash）を選ぶと、リーダー内の画像クリック解説も利用できます。"},
-  "deepseekExtraGuideBtn": {"message":"DeepSeek キーを入力"}
+  "aiContentSourceDeepseek": {
+    "message": "DeepSeek Fetch"
+  },
+  "aiContentSourceDeepseekHint": {
+    "message": "ページの URL を DeepSeek Fetch に送信し、ページを取得して整形済みの Markdown を返します。DeepSeek API キーを使用し、成功したリクエストごとに課金されます。"
+  },
+  "deepseekFetchKeyMissingHint": {
+    "message": "DeepSeek Fetch には DeepSeek API キーが必要です。入力するまではローカル抽出が使われます。"
+  },
+  "deepseekFetchAccessMissingHint": {
+    "message": "DeepSeek Fetch はまだ api.deepseek.com にアクセスできません。下のボタンから許可してください。"
+  },
+  "deepseekFetchSetupBtn": {
+    "message": "DeepSeek を設定"
+  },
+  "deepseekFetchGrantBtn": {
+    "message": "アクセスを許可"
+  },
+  "deepseekFetchKeyMissing": {
+    "message": "DeepSeek API キーが未設定です。設定 > AI プロバイダー > DeepSeek で入力してください。"
+  },
+  "deepseekFetchAuthFailed": {
+    "message": "DeepSeek API キーが無効か期限切れです。設定 > AI プロバイダー > DeepSeek で更新してください。"
+  },
+  "jinaMarkdownTitleDeepseek": {
+    "message": "ページを Markdown に変換（DeepSeek Fetch）"
+  },
+  "batchPermExtractor": {
+    "message": "$ENGINE$（ページ抽出）：$ORIGIN$",
+    "placeholders": {
+      "engine": {
+        "content": "$1"
+      },
+      "origin": {
+        "content": "$2"
+      }
+    }
+  },
+  "batchPermProviderAndExtractor": {
+    "message": "$PROVIDER$（AI プロバイダー）+ $ENGINE$（ページ抽出）：$ORIGIN$",
+    "placeholders": {
+      "provider": {
+        "content": "$1"
+      },
+      "engine": {
+        "content": "$2"
+      },
+      "origin": {
+        "content": "$3"
+      }
+    }
+  },
+  "mdEngineExtractingNoteDeepseek": {
+    "message": "初回の抽出は DeepSeek（api.deepseek.com）から取得します。待ち時間は、ページがキャッシュ済みかどうか、通信速度、ページの大きさによって変わります（通常は数秒）。"
+  },
+  "mdEngineDeepseekNeedsHttp": {
+    "message": "DeepSeek Fetch が取得できるのは http(s) のページだけのため、このページは読み取れません。"
+  },
+  "mdEngineDeepseekNoLogin": {
+    "message": "DeepSeek Fetch は自前のサーバーからページを取得するため、ログインしないと見られない内容は読み取れません。"
+  },
+  "mdEngineDeepseekInvalidUrl": {
+    "message": "DeepSeek Fetch は認証情報を含まない 8,192 文字以内の標準的な http(s) URL のみ対応しています。"
+  },
+  "visionActionExplain": {
+    "message": "画像を解説"
+  },
+  "visionActionTranslate": {
+    "message": "画像内の文字を翻訳"
+  },
+  "visionDialogLabel": {
+    "message": "画像を解説"
+  },
+  "visionAskWithImage": {
+    "message": "この画像を添えて質問する"
+  },
+  "visionImageFallbackLabel": {
+    "message": "画像"
+  },
+  "visionAskPrefix": {
+    "message": "画像：$LABEL$",
+    "placeholders": {
+      "label": {
+        "content": "$1"
+      }
+    }
+  },
+  "visionAskRemoveImage": {
+    "message": "添付した画像を外す"
+  },
+  "visionAskDefaultQuestion": {
+    "message": "本文の文脈において、この画像は何を示していますか？"
+  },
+  "visionImageLoadFailed": {
+    "message": "AI で読み取るための画像を読み込めませんでした。"
+  },
+  "visionImageTooLarge": {
+    "message": "縮小後も画像が 4 MB を超えているため送信できません。"
+  },
+  "visionModelUnsupported": {
+    "message": "現在の AI モデルは画像に対応していません。画像対応モデルに切り替えてから再試行してください。"
+  },
+  "mdOcrImportBtn": {
+    "message": "PDF・画像を読み込む（OCR）"
+  },
+  "mdOcrCachedLocalDocs": {
+    "message": "端末に保存した OCR 文書"
+  },
+  "mdOcrPageCount": {
+    "message": "$COUNT$ ページ",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdOcrCachedUnavailable": {
+    "message": "この文書は端末のキャッシュに見つかりません。"
+  },
+  "mdOcrPanelTitleLocal": {
+    "message": "DeepSeek OCR で PDF・画像を読み込む"
+  },
+  "mdOcrPanelTitleOnline": {
+    "message": "DeepSeek OCR で文書を変換"
+  },
+  "mdOcrDropHint": {
+    "message": "PDF や画像をここにドロップするか、ファイルを選択"
+  },
+  "mdOcrImportMeta": {
+    "message": "PDF・PNG・JPEG・WebP · 最大 100 MB、PDF は 1,000 ページまで"
+  },
+  "mdOcrPaidNotice": {
+    "message": "設定済みの DeepSeek API キーを使い、送信後は認識ページ数に応じて課金されます。"
+  },
+  "mdOcrRichLayout": {
+    "message": "表・数式・複雑なレイアウトを保持する"
+  },
+  "mdOcrRunBtn": {
+    "message": "DeepSeek OCR で変換"
+  },
+  "mdOcrChooseFile": {
+    "message": "ローカルファイルを選択…"
+  },
+  "mdOcrChooseAnother": {
+    "message": "別のファイルを選択…"
+  },
+  "mdOcrFetchingFile": {
+    "message": "文書を取得中…"
+  },
+  "mdOcrRunning": {
+    "message": "文字を認識中…"
+  },
+  "mdOcrLocalDocBadge": {
+    "message": "ローカル OCR"
+  },
+  "mdOcrEvictedLead": {
+    "message": "このローカル OCR 文書はこの端末のキャッシュに残っていません。元のファイルをもう一度選択してください。"
+  },
+  "mdOcrTruncatedPage": {
+    "message": "［注：$PAGE$ ページ目は 1 ページあたりの OCR 出力上限を超えたため途中で切れました。］",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdOcrErrUnsupported": {
+    "message": "対応していないファイル形式です。PDF、PNG、JPEG、WebP のいずれかを選択してください。"
+  },
+  "mdOcrErrEmptyFile": {
+    "message": "このファイルは空です。"
+  },
+  "mdOcrErrTooLarge": {
+    "message": "ファイルサイズが DeepSeek OCR の上限（100 MB）を超えています。"
+  },
+  "mdOcrErrTooManyPages": {
+    "message": "この PDF は DeepSeek OCR の上限（1,000 ページ）を超えています。"
+  },
+  "mdOcrErrBadRequest": {
+    "message": "DeepSeek OCR でこのファイルを処理できませんでした：$DETAIL$",
+    "placeholders": {
+      "detail": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdOcrErrFailed": {
+    "message": "OCR 変換に失敗しました。しばらくしてからもう一度お試しください。"
+  },
+  "storageCatOcr": {
+    "message": "OCR 文書キャッシュ"
+  },
+  "secReaderVoice": {
+    "message": "音声入力"
+  },
+  "readerVoiceInputLabel": {
+    "message": "ページ質問とハイライトのメモに音声入力ボタンを表示する（DeepSeek ASR）"
+  },
+  "readerVoiceInputHint": {
+    "message": "マイクボタンを押すと最大 2 分間録音し、設定済みの DeepSeek API キーで DeepSeek ASR に送信して文字起こし結果をテキスト欄に挿入します。送信や保存の前に編集できます。音声の分数に応じて課金されます。"
+  },
+  "deepseekVoiceKeyMissingHint": {
+    "message": "音声入力には DeepSeek API キーが必要です。DeepSeek ASR で文字起こしするにはキーを追加してください。"
+  },
+  "deepseekVoiceAccessMissingHint": {
+    "message": "音声入力がまだ api.deepseek.com にアクセスできません。下からアクセスを許可してください。"
+  },
+  "dictTtsVoiceLabel": {
+    "message": "発音の音声"
+  },
+  "dictTtsVoiceHint": {
+    "message": "Stella と Tide は DeepSeek API キーを使って DeepSeek TTS で読み上げ（中国語、広東語、英語、日本語、韓国語、マレー語、アラビア語、インドネシア語、タイ語、ベトナム語に対応・文字数課金）、音声をこの端末にキャッシュします。その他の言語は自動的にブラウザーの音声を使用します。"
+  },
+  "dictTtsVoiceBrowser": {
+    "message": "ブラウザーの音声"
+  },
+  "dictTtsVoiceStella": {
+    "message": "DeepSeek Stella（女性）"
+  },
+  "dictTtsVoiceTide": {
+    "message": "DeepSeek Tide（男性）"
+  },
+  "deepseekTtsKeyMissingHint": {
+    "message": "DeepSeek TTS には DeepSeek API キーが必要です。キーを追加するまで発音はブラウザーの音声を使用します。"
+  },
+  "deepseekTtsAccessMissingHint": {
+    "message": "DeepSeek TTS がまだ api.deepseek.com にアクセスできません。許可しない場合はブラウザーの音声を引き続き使用します。"
+  },
+  "storageCatTts": {
+    "message": "発音オーディオのキャッシュ"
+  },
+  "mdAsrMicStart": {
+    "message": "音声入力"
+  },
+  "mdAsrMicStop": {
+    "message": "音声入力を停止"
+  },
+  "mdAsrRecording": {
+    "message": "録音中 $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdAsrMaxSoon": {
+    "message": "あと $SECONDS$ 秒で終了します（上限 2 分）",
+    "placeholders": {
+      "seconds": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdAsrTranscribing": {
+    "message": "文字起こし中…"
+  },
+  "mdAsrErrMicDenied": {
+    "message": "マイクへのアクセスが拒否されました。ブラウザーのサイト設定でマイクを許可してからやり直してください。"
+  },
+  "mdAsrErrMicUnavailable": {
+    "message": "使用可能なマイクが見つかりません。"
+  },
+  "mdAsrErrEmpty": {
+    "message": "録音から音声を検出できませんでした。"
+  },
+  "mdAsrErrTooLarge": {
+    "message": "録音が DeepSeek ASR の上限（8 MB）を超えています。"
+  },
+  "mdAsrErrFailed": {
+    "message": "音声の文字起こしに失敗しました。しばらくしてからもう一度お試しください。"
+  },
+  "hintDeepseekKey": {
+    "message": "通常の AI 機能に加え、DeepSeek Fetch ページ抽出、PDF・画像 OCR、リーダーの音声入力、辞書の発音読み上げ、deepseek-flash 利用時のリーダー内画像クリック解説にも使われます。"
+  },
+  "hintDeepseekModel": {
+    "message": "deepseek-flash、deepseek-chat、deepseek-reasoner に対応。deepseek-flash では、リーダー内の画像をクリックして AI 画像解説を利用できます。"
+  },
+  "deepseekToolsCredentialsSection": {
+    "message": "DeepSeek ツール認証情報（OCR・ページ抽出・音声入力・発音）"
+  },
+  "deepseekToolsKeyReady": {
+    "message": "API キー保存済み"
+  },
+  "hintDeepseekToolsKey": {
+    "message": "現在の AI プロバイダーを変更せずに、DeepSeek Fetch、PDF・画像 OCR、リーダーの音声入力、辞書の発音読み上げ用の DeepSeek API キーを保存します。"
+  },
+  "deepseekToolsConnectionName": {
+    "message": "DeepSeek ツール"
+  },
+  "previewAiModelDeepseekVisionNote": {
+    "message": "deepseek-flash では、リーダー内の画像をクリックして AI 画像解説も利用できます。"
+  },
+  "mdOcrKeyMissingLead": {
+    "message": "PDF・画像 OCR を使うには、設定で DeepSeek API キーを追加してください。"
+  },
+  "mdOcrEvictedOnlineLead": {
+    "message": "この OCR 文書はこの端末のキャッシュに残っていません。もう一度 OCR を実行するか、ローカルファイルを選択してください。"
+  },
+  "deepseekExtraGuide": {
+    "message": "DeepSeek API キーを保存すると、現在の AI プロバイダーを変えずに DeepSeek Fetch ページ抽出、PDF・画像 OCR、リーダーの音声入力、辞書の発音読み上げを使えます。プロバイダーに DeepSeek（deepseek-flash）を選ぶと、リーダー内の画像クリック解説も利用できます。"
+  },
+  "deepseekExtraGuideBtn": {
+    "message": "DeepSeek キーを入力"
+  },
+  "askDeepThinking": {
+    "message": "深く考える"
+  },
+  "askDeepThinkingHint": {
+    "message": "回答前にモデルが深く推論できるようにします（応答が遅くなり、トークン消費が増えます）"
+  },
+  "askWaitingAnswer": {
+    "message": "回答を待っています…"
+  },
+  "askThinking": {
+    "message": "思考中…"
+  },
+  "askThinkingElapsed": {
+    "message": "思考中… $SECONDS$秒",
+    "placeholders": {
+      "seconds": {
+        "content": "$1"
+      }
+    }
+  },
+  "askAnswerTruncated": {
+    "message": "出力の上限に達したため、回答が途中で切れている可能性があります。"
+  },
+  "askThinkingSaveFailed": {
+    "message": "「深く考える」設定を保存できませんでした。"
+  },
+  "askThinkingSavedLocalOnly": {
+    "message": "同期できなかったため、この端末のみに保存しました。"
+  }
 }

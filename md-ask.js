@@ -140,16 +140,106 @@ async function _pbpAskHasLocalHistory(detail) {
   }
 }
 
+let _pbpAskThinkingDesired = null;
+let _pbpAskThinkingFlushing = false;
+let _pbpAskThinkingInFlight = null;
+let _pbpAskThinkingBaseline = null;
+let _pbpAskThinkingSeq = 0;
+
+function _pbpAskSyncThinkingToggle() {
+  const btn = document.getElementById("ask-thinking");
+  const st = _pbpAskState;
+  if (!btn || !st) return;
+  const on = st.s?.askThinkingEnabled === true;
+  btn.setAttribute("aria-pressed", on ? "true" : "false");
+  btn.disabled = !pbpAiAvailable(st.s);
+}
+
+async function _pbpAskFlushThinking() {
+  if (_pbpAskThinkingFlushing) return;
+  _pbpAskThinkingFlushing = true;
+  let lastRes = null;
+  let settledSeq = _pbpAskThinkingSeq;
+  try {
+    while (_pbpAskThinkingDesired !== null) {
+      const target = _pbpAskThinkingDesired;
+      settledSeq = _pbpAskThinkingSeq;
+      _pbpAskThinkingDesired = null;
+      _pbpAskThinkingInFlight = target;
+      if (typeof persistSettings !== "function") {
+        lastRes = { ok: true, fellBackToLocal: false };
+        _pbpAskThinkingBaseline = target;
+        continue;
+      }
+      try {
+        lastRes = await persistSettings({ askThinkingEnabled: target });
+        if (lastRes && lastRes.ok) _pbpAskThinkingBaseline = target;
+      } catch (e) {
+        console.warn("[pbp-ask] thinking toggle persist failed:", e?.name);
+        lastRes = { ok: false, fellBackToLocal: false };
+      }
+    }
+  } finally {
+    _pbpAskThinkingFlushing = false;
+    _pbpAskThinkingInFlight = null;
+  }
+  const st = _pbpAskState;
+  if (!st || _pbpAskThinkingDesired !== null || _pbpAskThinkingSeq !== settledSeq) return;
+  const fallbackVal = typeof _pbpAskThinkingBaseline === "boolean" ? _pbpAskThinkingBaseline : false;
+  _pbpAskThinkingBaseline = null;
+  if (!lastRes || !lastRes.ok) {
+    let reverted = fallbackVal;
+    try {
+      if (typeof pbpAiInvalidateSettingsCache === "function") pbpAiInvalidateSettingsCache();
+      const fresh = await pbpAiGetSettings();
+      reverted = fresh?.askThinkingEnabled === true;
+    } catch (_) {
+      /* swallow-ok: fallback revert to last confirmed toggle value when settings re-read fails */
+    }
+    if (_pbpAskState !== st || _pbpAskThinkingFlushing || _pbpAskThinkingDesired !== null || _pbpAskThinkingSeq !== settledSeq) {
+      return;
+    }
+    st.s = { ...st.s, askThinkingEnabled: reverted };
+    _pbpAskSyncThinkingToggle();
+    if (typeof _pbpHlToast === "function") _pbpHlToast(t("askThinkingSaveFailed"));
+    return;
+  }
+  if (lastRes.fellBackToLocal && typeof _pbpHlToast === "function") {
+    _pbpHlToast(t("askThinkingSavedLocalOnly"));
+  }
+}
+
+function _pbpAskToggleThinking() {
+  const st = _pbpAskState;
+  if (!st || !pbpAiAvailable(st.s)) return;
+  if (!_pbpAskThinkingFlushing && _pbpAskThinkingDesired === null) {
+    _pbpAskThinkingBaseline = st.s?.askThinkingEnabled === true;
+  }
+  const desired = !(st.s?.askThinkingEnabled === true);
+  _pbpAskThinkingSeq++;
+  _pbpAskThinkingDesired = desired;
+  st.s = { ...st.s, askThinkingEnabled: desired };
+  _pbpAskSyncThinkingToggle();
+  _pbpAskFlushThinking().catch(() => { /* swallow-ok: _pbpAskFlushThinking handles persistence errors and rollback */ });
+}
+
 // Settings changes affect new requests, while saved history stays readable.
 function pbpAskRefreshSettings(settings) {
   const st = _pbpAskState;
   if (!st) return;
-  st.s = settings;
+  if (_pbpAskThinkingFlushing || _pbpAskThinkingDesired !== null) {
+    const activeChoice = _pbpAskThinkingDesired !== null ? _pbpAskThinkingDesired : _pbpAskThinkingInFlight;
+    st.s = typeof activeChoice === "boolean" ? { ...settings, askThinkingEnabled: activeChoice } : settings;
+  } else {
+    _pbpAskThinkingSeq++;
+    st.s = settings;
+  }
   if (!pbpAiAvailable(settings) && st.ctrl) st.ctrl.abort();
   if (st.attachedImage && (typeof pbpAiSupportsVision !== "function"
       || !pbpAiSupportsVision(settings, typeof pbpAiResolveModelOverride === "function" ? pbpAiResolveModelOverride(settings) : undefined))) {
     _pbpAskSetAttachedImage(null);
   }
+  _pbpAskSyncThinkingToggle();
   _pbpAskArchiveStatus();
   _pbpAskSyncRegenerate();
   _pbpAskUpdateMeta();
@@ -539,7 +629,10 @@ function _pbpAskBuildPanel() {
     '    <button type="button" id="ask-img-clear" class="ask-ic ask-img-clear" data-i18n-title="visionAskRemoveImage" data-i18n-aria="visionAskRemoveImage">' + PBP_ASK_CLOSE_SVG + '</button>',
     '  </div>',
     '  <textarea id="ask-input" rows="2" dir="auto" maxlength="4000" data-i18n-placeholder="askPlaceholder" data-i18n-aria="askTitle" aria-describedby="ask-input-hint"></textarea>',
-    '  <button type="button" id="ask-scope-near" class="action-btn" aria-pressed="false" hidden data-i18n="askScopeNear" data-i18n-title="askScopeNearHint" data-i18n-aria="askScopeNear"></button>',
+    '  <div id="ask-toggles" class="row">',
+    '    <button type="button" id="ask-thinking" class="action-btn" aria-pressed="false" data-i18n="askDeepThinking" data-i18n-title="askDeepThinkingHint" data-i18n-aria="askDeepThinking"></button>',
+    '    <button type="button" id="ask-scope-near" class="action-btn" aria-pressed="false" hidden data-i18n="askScopeNear" data-i18n-title="askScopeNearHint" data-i18n-aria="askScopeNear"></button>',
+    '  </div>',
     '  <div id="ask-voice-status" class="ask-voice-status" role="status" aria-live="polite" hidden></div>',
     '  <div class="ask-actions">',
     '    <div id="ask-meta" aria-live="polite"></div>',
@@ -582,6 +675,11 @@ function _pbpAskBuildPanel() {
   // adds AFTER that same event) has already run by the time a user can open
   // the panel.
   _pbpAskHistRestore().catch(() => { /* swallow-ok: _pbpAskHistRestore logs storage read failures internally and resets restore state */ });
+
+  // Deep thinking toggle (two-state, persisted as ordinary synced setting
+  // askThinkingEnabled via single-key persistSettings).
+  panel.querySelector("#ask-thinking").addEventListener("click", _pbpAskToggleThinking);
+  _pbpAskSyncThinkingToggle();
 
   // Scope toggle (research T1.5): session-only state, no storage; the
   // context is rebuilt on the next meta/send pass.
@@ -952,6 +1050,8 @@ function _pbpAskArchiveStatus() {
     if (inputDisabled && typeof window.pbpSpeechCancelTarget === "function") window.pbpSpeechCancelTarget("ask");
     mic.disabled = inputDisabled;
   }
+  const thinkingBtn = document.getElementById("ask-thinking");
+  if (thinkingBtn) thinkingBtn.disabled = unavailable;
   if (send && !st.running) send.disabled = inputDisabled;
 }
 async function _pbpAskRefreshArchivedView(st) {
@@ -1710,6 +1810,7 @@ async function _pbpAskRun(question, aEl, opts) {
   // read it back.
   const runAccount = st.account;
   const runSettings = st.s;
+  const runThinking = typeof opts.thinkingEnabled === "boolean" ? opts.thinkingEnabled : (runSettings?.askThinkingEnabled === true);
   const runSession = st.sessionId;
   const runArchiveRev = st.archiveRev || 0;
   if (opts.newRound) _pbpAskRestoreFailedRegens(aEl);
@@ -1727,6 +1828,47 @@ async function _pbpAskRun(question, aEl, opts) {
   let acc = "";
   let langJudged = false;
   let runCtx = null;
+  let runPhase = "waiting";
+  let thinkStartedAt = 0;
+  let thinkTimer = null;
+  let answerTruncated = false;
+  const stopPhaseTimer = () => {
+    if (thinkTimer) { clearInterval(thinkTimer); thinkTimer = null; }
+  };
+  runCtrl.signal.addEventListener("abort", stopPhaseTimer, { once: true });
+  const renderPhase = (next) => {
+    if (!aEl || runPhase === "streaming" || acc) return;
+    runPhase = next;
+    aEl.dataset.askPhase = next;
+    _pbpAskKeepPinned(() => {
+      let statusEl = aEl.querySelector(":scope > [data-ask-phase]");
+      if (!statusEl) {
+        statusEl = document.createElement("p");
+        statusEl.className = "ask-stopped";
+        statusEl.setAttribute("role", "status");
+        if (aEl.hasAttribute("lang")) statusEl.lang = document.documentElement.lang || "en";
+        aEl.replaceChildren(statusEl);
+      }
+      statusEl.dataset.askPhase = next;
+      if (next === "thinking") {
+        if (!thinkStartedAt) thinkStartedAt = Date.now();
+        const updateElapsed = () => {
+          if (runPhase !== "thinking" || !statusEl.isConnected || runCtrl.signal.aborted) {
+            stopPhaseTimer();
+            return;
+          }
+          const secs = Math.max(0, Math.floor((Date.now() - thinkStartedAt) / 1000));
+          statusEl.textContent = secs > 0 ? t("askThinkingElapsed", String(secs)) : t("askThinking");
+        };
+        updateElapsed();
+        stopPhaseTimer();
+        thinkTimer = setInterval(updateElapsed, 1000);
+      } else {
+        statusEl.textContent = t("askWaitingAnswer");
+      }
+    });
+  };
+  renderPhase("waiting");
   const paint = () => {
     raf = 0;
     if (!langJudged && acc.replace(/\s+/g, "").length >= PBP_ASK_LANG_SAMPLE) {
@@ -1769,14 +1911,32 @@ async function _pbpAskRun(question, aEl, opts) {
       title: st.title, forum: st.forum,
       ...(imgPayload ? { hasImage: true } : {})
     });
-    const imgKey = imgPayload ? "_img:" + pbpAiHash(att.src || imgPayload.base64.slice(0, 128)) : "";
-    const full = await getOrCreateInflight("ask_" + _pbpTrOwnerScope(runAccount) + "_" + st.url + "_" + (runSession || "") + "_" + question + imgKey, () =>
+    const imgKey = imgPayload
+      ? "_img:" + pbpAiHash(imgPayload.mimeType + ":" + imgPayload.base64.length + ":" + imgPayload.base64)
+      : "";
+    const targetKey = typeof pbpAiCacheModelKey === "function" ? pbpAiCacheModelKey(runSettings) : String(runSettings?.aiProvider || "");
+    const inflightKey = "ask_" + _pbpTrOwnerScope(runAccount) + "_" + st.url + "_" + (runSession || "")
+      + "_" + targetKey + (runThinking ? "_think:on" : "_think:off") + "_" + question + imgKey;
+    const full = await getOrCreateInflight(inflightKey, () =>
       callAIStream(runSettings, built.prompt, {
-        maxTokens: 4096,
+        maxTokens: runThinking ? 16384 : 4096,
         model: pbpAiResolveModelOverride(runSettings),
         system: built.system,
         signal: st.ctrl.signal,
+        reasoningEffort: runThinking ? "high" : "minimum",
+        ...(runThinking ? { omitTemperature: true, allowTokenCapFallback: true, deadlineMs: 180000 } : {}),
         ...(imgPayload ? { images: [imgPayload] } : {}),
+        onProgress: (ev) => {
+          if (runCtrl.signal.aborted || _pbpAskArticleRev !== runRev) return;
+          if (ev?.phase === "thinking" && runPhase === "waiting") {
+            renderPhase("thinking");
+          } else if (ev?.phase === "streaming") {
+            runPhase = "streaming";
+            stopPhaseTimer();
+            delete aEl.dataset.askPhase;
+          }
+        },
+        onTruncated: () => { answerTruncated = true; },
         beforeRequest: async () => {
           const fresh = await pbpAiGetSettings();
           const live = await pbpPersonalLibraryAccount();
@@ -1789,6 +1949,11 @@ async function _pbpAskRun(question, aEl, opts) {
       }, (d, accText) => {
         // rAF throttle: deltas land as plain textContent at most once per
         // frame; markdown renders exactly once, at finalize.
+        if (runPhase !== "streaming") {
+          runPhase = "streaming";
+          stopPhaseTimer();
+          delete aEl.dataset.askPhase;
+        }
         acc = accText;
         if (!raf) raf = requestAnimationFrame(paint);
       })
@@ -1820,13 +1985,28 @@ async function _pbpAskRun(question, aEl, opts) {
       throw switchedErr;
     }
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    stopPhaseTimer();
+    delete aEl.dataset.askPhase;
     aEl.classList.remove("streaming");
     aEl.removeAttribute("aria-busy");
     delete aEl.dataset.askStopped; // a re-run over a stopped round completed normally
     // Same follow, once more: finalize swaps the plain text for rendered
     // markdown and appends the cite chips plus the copy/regenerate row, so the
     // bubble grows again after the last streamed frame.
-    const parsed = _pbpAskKeepPinned(() => _pbpAskFinalize(aEl, full, runCtx.sent, runCtx.sources));
+    const parsed = _pbpAskKeepPinned(() => {
+      const p = _pbpAskFinalize(aEl, full, runCtx.sent, runCtx.sources);
+      if (answerTruncated) {
+        const truncNote = document.createElement("p");
+        truncNote.className = "ask-stopped";
+        truncNote.dataset.askTruncated = "1";
+        truncNote.textContent = t("askAnswerTruncated");
+        if (aEl.hasAttribute("lang")) truncNote.lang = document.documentElement.lang || "en";
+        const foot = aEl.querySelector(".ask-versions, .ask-copy-btn, .ask-regenerate");
+        if (foot) aEl.insertBefore(truncNote, foot);
+        else aEl.appendChild(truncNote);
+      }
+      return p;
+    });
     const rawRecord = {
       q: question,
       a: full,
@@ -1897,6 +2077,8 @@ async function _pbpAskRun(question, aEl, opts) {
     pbpAiBumpCounter("ask");
   } catch (e) {
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    stopPhaseTimer();
+    delete aEl.dataset.askPhase;
     aEl.classList.remove("streaming");
     aEl.removeAttribute("aria-busy");
     // Replacement, not user Stop: the partial answer is about an article that
@@ -1936,9 +2118,16 @@ async function _pbpAskRun(question, aEl, opts) {
       note.textContent = t("askStopped");
       aEl.appendChild(note);
     } else {
-      _pbpAskErrorUi(aEl, e || new Error(t("aiErrRequestFailed")), question, opts);
+      const retryOpts = { ...opts };
+      delete retryOpts.thinkingEnabled;
+      const displayErr = (answerTruncated && !acc.trim() && e && /empty response/i.test(e.message || ""))
+        ? new Error(t("askAnswerTruncated"))
+        : (e || new Error(t("aiErrRequestFailed")));
+      _pbpAskErrorUi(aEl, displayErr, question, retryOpts);
     }
   } finally {
+    stopPhaseTimer();
+    if (aEl) delete aEl.dataset.askPhase;
     if (st.ctrl !== runCtrl) return;
     st.running = false;
     st.ctrl = null;
@@ -1963,6 +2152,7 @@ async function _pbpAskSend() {
   const ta = document.getElementById("ask-input");
   const rawQ = ta ? ta.value.trim() : "";
   const sendRev = _pbpAskArticleRev;
+  const sendThinking = st.s?.askThinkingEnabled === true;
   const initialAttached = st.attachedImage || null;
   const visionSupported = typeof pbpAiSupportsVision === "function"
     && pbpAiSupportsVision(st.s, pbpAiResolveModelOverride(st.s));
@@ -1995,7 +2185,7 @@ async function _pbpAskSend() {
   if (!aEl) return;
   if (ta) ta.value = "";
   if (att && st.attachedImage === att) _pbpAskSetAttachedImage(null);
-  await _pbpAskRun(question, aEl, { newRound: true, visionAttachment: att, rawQuestion: boundedUserQ });
+  await _pbpAskRun(question, aEl, { newRound: true, visionAttachment: att, rawQuestion: boundedUserQ, thinkingEnabled: sendThinking });
 }
 
 // ============================================================

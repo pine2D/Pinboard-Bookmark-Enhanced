@@ -16,6 +16,8 @@ interface PbpCodedError extends Error {
   status?: number;
   reason?: string;
   paramHint?: string;
+  paramRefusalKind?: string | null;
+  maxTokensHint?: { cap: number; exceeded: boolean } | null;
 }
 
 declare var __pbpTestSyncSetLarge: ((key: string, value: any) => Promise<any>) | undefined;

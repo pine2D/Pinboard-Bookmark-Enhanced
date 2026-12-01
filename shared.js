@@ -954,6 +954,7 @@ const SETTINGS_DEFAULTS = {
   mdExportIncludeToc: false,
   mdExportIncludeHighlights: true,
   mdExportIncludeAsk: false,
+  askThinkingEnabled: false,
   mdExportExtendedMeta: true,
   obsidianEnabled: false,
   obsidianVault: "",

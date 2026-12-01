@@ -21,12 +21,14 @@ const espree = require(join(DEFAULT_ROOT, ".qa-scan/node_modules/espree"));
 
 const q = (s) => JSON.stringify(s);
 
+function formatCompactValue(value) {
+  if (Array.isArray(value)) return `[${value.map(formatCompactValue).join(", ")}]`;
+  if (value && typeof value === "object") return formatCompactObject(value);
+  return q(value);
+}
+
 function formatCompactObject(obj) {
-  const parts = Object.entries(obj).map(([k, v]) => (
-    v && typeof v === "object" && !Array.isArray(v)
-      ? `${k}: ${formatCompactObject(v)}`
-      : `${k}: ${q(v)}`
-  ));
+  const parts = Object.entries(obj).map(([k, v]) => `${k}: ${formatCompactValue(v)}`);
   return `{ ${parts.join(", ")} }`;
 }
 
@@ -47,7 +49,10 @@ function renderAiOpenAiCompat() {
     // Keep defaultModel before nested objects so scripts/update-vendor.sh regex matches.
     props.push(`defaultModel: ${q(p.defaultModel)}`);
     if (p.thinkingOff) props.push(`thinkingOff: ${formatCompactObject(p.thinkingOff)}`);
-    if (p.thinkingFallback) props.push(`thinkingFallback: ${formatCompactObject(p.thinkingFallback)}`);
+    if (p.thinkingFallbacks) props.push(`thinkingFallbacks: ${formatCompactValue(p.thinkingFallbacks)}`);
+    else if (p.thinkingFallback) props.push(`thinkingFallback: ${formatCompactObject(p.thinkingFallback)}`);
+    if (p.thinkingOn) props.push(`thinkingOn: ${formatCompactObject(p.thinkingOn)}`);
+    if (p.thinkingOnFallbacks) props.push(`thinkingOnFallbacks: ${formatCompactValue(p.thinkingOnFallbacks)}`);
     if (p.tokenField) props.push(`tokenField: ${q(p.tokenField)}`);
     if (p.regionField) {
       props.push(`regionField: ${q(p.regionField)}`);
@@ -84,6 +89,10 @@ function renderAiBespoke() {
       `base: ${q(p.base)}`,
     ];
     if (p.baseField) props.push(`baseField: ${q(p.baseField)}`);
+    if (p.thinkingOff) props.push(`thinkingOff: ${formatCompactObject(p.thinkingOff)}`);
+    if (p.thinkingFallbacks) props.push(`thinkingFallbacks: ${formatCompactValue(p.thinkingFallbacks)}`);
+    if (p.thinkingOn) props.push(`thinkingOn: ${formatCompactObject(p.thinkingOn)}`);
+    if (p.thinkingOnFallbacks) props.push(`thinkingOnFallbacks: ${formatCompactValue(p.thinkingOnFallbacks)}`);
     lines.push(`  ${p.id}: { ${props.join(", ")} },`);
   }
   lines.push("};");

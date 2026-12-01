@@ -56,7 +56,9 @@
   "tagRemoveAria": {
     "message": "移除标签 $TAG$",
     "placeholders": {
-      "tag": { "content": "$1" }
+      "tag": {
+        "content": "$1"
+      }
     }
   },
   "copyAllTags": {
@@ -100,8 +102,12 @@
   "readLater": {
     "message": "稍后阅读"
   },
-  "loopbackLnaDenied": {"message":"Chrome 已阻止此扩展访问本地网络。请在此扩展的网站设置中允许访问本地网络。"},
-  "loopbackLnaCheck": {"message":"如果本机服务已启动，请在 Chrome 142 或更高版本中打开此扩展的网站设置，确认已允许访问本地网络。"},
+  "loopbackLnaDenied": {
+    "message": "Chrome 已阻止此扩展访问本地网络。请在此扩展的网站设置中允许访问本地网络。"
+  },
+  "loopbackLnaCheck": {
+    "message": "如果本机服务已启动，请在 Chrome 142 或更高版本中打开此扩展的网站设置，确认已允许访问本地网络。"
+  },
   "networkError": {
     "message": "网络错误"
   },
@@ -198,13 +204,21 @@
   "saving": {
     "message": "保存中…"
   },
-  "saveMergedExisting": {"message": "这个网址已在服务里存在，已合并到原书签。"},
-  "saveMergedKarakeepNote": {"message": "Karakeep 已把它移出归档，并更新了保存时间。"},
-  "saveMergedLinkdingOverwrite": {"message": "这个网址在 linkding 里已有书签，已全部换成这次填写的内容，包括标签。"},
+  "saveMergedExisting": {
+    "message": "这个网址已在服务里存在，已合并到原书签。"
+  },
+  "saveMergedKarakeepNote": {
+    "message": "Karakeep 已把它移出归档，并更新了保存时间。"
+  },
+  "saveMergedLinkdingOverwrite": {
+    "message": "这个网址在 linkding 里已有书签，已全部换成这次填写的内容，包括标签。"
+  },
   "bookmarkSaved": {
     "message": "书签已保存"
   },
-  "bookmarkUpdated": {"message": "书签已更新"},
+  "bookmarkUpdated": {
+    "message": "书签已更新"
+  },
   "tagDraftUnsaved": {
     "message": "标签框里的文字没有加入标签"
   },
@@ -235,9 +249,15 @@
   "confirmLogout": {
     "message": "退出登录？"
   },
-  "confirmLogoutDetail": {"message": "API Token 将被移除，未保存的书签草稿将被丢弃。"},
-  "confirmLogoutDetailKarakeep": {"message": "API Token 和访问网关凭据将被移除，未保存的书签草稿将被丢弃。"},
-  "confirmLogoutDetailLinkding": {"message": "API Token 和访问网关凭据将被移除，未保存的书签草稿将被丢弃。待发送的保存不会再重试，重新连接也一样。"},
+  "confirmLogoutDetail": {
+    "message": "API Token 将被移除，未保存的书签草稿将被丢弃。"
+  },
+  "confirmLogoutDetailKarakeep": {
+    "message": "API Token 和访问网关凭据将被移除，未保存的书签草稿将被丢弃。"
+  },
+  "confirmLogoutDetailLinkding": {
+    "message": "API Token 和访问网关凭据将被移除，未保存的书签草稿将被丢弃。待发送的保存不会再重试，重新连接也一样。"
+  },
   "hintCtrlEnter": {
     "message": "Ctrl+Enter"
   },
@@ -272,8 +292,12 @@
   "saveNeedsReview": {
     "message": "此页已收藏，核对字段后再按一次更新"
   },
-  "bookmarkDeletedElsewhere": {"message": "这个书签已在别处删除，这次的修改没有保存。要重新收藏这一页，点「保存」。"},
-  "bookmarkChangedElsewhere": {"message": "这个书签在你打开后已在别处修改，这次的修改没有保存。核对最新内容后再保存。"},
+  "bookmarkDeletedElsewhere": {
+    "message": "这个书签已在别处删除，这次的修改没有保存。要重新收藏这一页，点「保存」。"
+  },
+  "bookmarkChangedElsewhere": {
+    "message": "这个书签在你打开后已在别处修改，这次的修改没有保存。核对最新内容后再保存。"
+  },
   "bookmarkFieldReadsThere": {
     "message": "别处的$FIELD$现在是「$VALUE$」，再次保存会改成你填写的内容。",
     "description": "Follows bookmarkChangedElsewhere when an update stopped and the user had also edited this field. $FIELD$ is the field's label (Title, Notes, Description), $VALUE$ what the bookmark service holds in it now (cut with an ellipsis when long). Say what the field holds now, not that it changed: after a restored draft it may never have been changed there.",
@@ -585,7 +609,14 @@
       }
     }
   },
-  "batchPartial": { "message": "，部分完成 $COUNT$ 个", "placeholders": {"count": {"content": "$1"}} },
+  "batchPartial": {
+    "message": "，部分完成 $COUNT$ 个",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "batchTooLong": {
     "message": "，$COUNT$ 个因过长未保存",
     "placeholders": {
@@ -676,7 +707,9 @@
   "batchCancelled": {
     "message": "已取消批量保存，已保存的 $SAVED$ 个书签不受影响。",
     "placeholders": {
-      "saved": { "content": "$1" }
+      "saved": {
+        "content": "$1"
+      }
     }
   },
   "batchTaggedSuffix": {
@@ -895,7 +928,9 @@
   "secStorage": {
     "message": "存储管理"
   },
-  "storageCatAiCache": {"message":"AI 与阅读器缓存（含译文）"},
+  "storageCatAiCache": {
+    "message": "AI 与阅读器缓存（含译文）"
+  },
   "storageIntro": {
     "message": "清理本地缓存以腾出空间，这些缓存之后会按需自动重建。你的设置、凭据、待保存的书签和进行中的数据不受影响。"
   },
@@ -913,7 +948,11 @@
   },
   "storageReclaimable": {
     "message": "已选可释放：$AMOUNT$",
-    "placeholders": { "amount": { "content": "$1" } }
+    "placeholders": {
+      "amount": {
+        "content": "$1"
+      }
+    }
   },
   "storageClear": {
     "message": "清理所选"
@@ -923,7 +962,11 @@
   },
   "storageCleared": {
     "message": "已释放 $AMOUNT$。",
-    "placeholders": { "amount": { "content": "$1" } }
+    "placeholders": {
+      "amount": {
+        "content": "$1"
+      }
+    }
   },
   "storageClearFailed": {
     "message": "清理缓存失败，请重试。"
@@ -1090,10 +1133,18 @@
   "notesUnknownPage": {
     "message": "未知页面"
   },
-  "notesCopied": {"message": "已复制高亮和笔记。"},
-  "notesReaderPermission": {"message": "请允许访问此网页，以便在阅读器中打开。"},
-  "notesCopyFailed": {"message": "未能复制高亮和笔记，可以改为下载 Markdown 文件。"},
-  "notesDownloadFailed": {"message": "未能下载 Markdown 文件，请重试。"},
+  "notesCopied": {
+    "message": "已复制高亮和笔记。"
+  },
+  "notesReaderPermission": {
+    "message": "请允许访问此网页，以便在阅读器中打开。"
+  },
+  "notesCopyFailed": {
+    "message": "未能复制高亮和笔记，可以改为下载 Markdown 文件。"
+  },
+  "notesDownloadFailed": {
+    "message": "未能下载 Markdown 文件，请重试。"
+  },
   "notesUnknownHint": {
     "message": "在阅读器中重新打开该页并保存一次高亮，即可补全标题与链接。"
   },
@@ -1119,9 +1170,20 @@
   },
   "notesBatchDeleteConfirm": {
     "message": "删除选中的 $COUNT$ 条高亮？",
-    "placeholders": { "count": { "content": "$1" } }
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   },
-  "notesBatchDeleteConfirmOne": { "message": "删除选中的 $COUNT$ 条高亮？", "placeholders": { "count": { "content": "$1" } } },
+  "notesBatchDeleteConfirmOne": {
+    "message": "删除选中的 $COUNT$ 条高亮？",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "notesChangeColor": {
     "message": "更改高亮颜色"
   },
@@ -1310,7 +1372,9 @@
   "backupIncludeSecretsHint": {
     "message": "Pinboard、Karakeep、linkding 的 Token 和其他所有 Key 与凭据都会以明文保存，拿到文件的人都能使用。"
   },
-  "backupSecretsExportTitle": {"message": "导出含凭据的备份？"},
+  "backupSecretsExportTitle": {
+    "message": "导出含凭据的备份？"
+  },
   "backupSecretsExportConfirm": {
     "message": "此备份将以明文保存你的 API Key 和 Token。不要经由你不信任的渠道传输，恢复完成后请立即删除。"
   },
@@ -1323,7 +1387,9 @@
   "backupPreviewSecrets": {
     "message": "文件中的凭据：$COUNT$ 项",
     "placeholders": {
-      "count": { "content": "$1" }
+      "count": {
+        "content": "$1"
+      }
     }
   },
   "backupPreviewSecretsWarning": {
@@ -1335,9 +1401,15 @@
   "backupPreviewMeta": {
     "message": "格式版本 $SCHEMA$；创建时间 $CREATED$；扩展版本 $VERSION$。",
     "placeholders": {
-      "schema": { "content": "$1" },
-      "created": { "content": "$2" },
-      "version": { "content": "$3" }
+      "schema": {
+        "content": "$1"
+      },
+      "created": {
+        "content": "$2"
+      },
+      "version": {
+        "content": "$3"
+      }
     }
   },
   "backupPreviewUnknown": {
@@ -1345,18 +1417,30 @@
   },
   "backupPreviewSettings": {
     "message": "设置字段：$COUNT$",
-    "placeholders": { "count": { "content": "$1" } }
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   },
   "backupPreviewSettingsOverlay": {
     "message": "设置字段：$COUNT$；自定义 CSS：$BYTES$ 字节",
     "placeholders": {
-      "count": { "content": "$1" },
-      "bytes": { "content": "$2" }
+      "count": {
+        "content": "$1"
+      },
+      "bytes": {
+        "content": "$2"
+      }
     }
   },
   "backupPreviewThemes": {
     "message": "自定义主题：$COUNT$",
-    "placeholders": { "count": { "content": "$1" } }
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   },
   "backupLastExportLabel": {
     "message": "上次导出"
@@ -1379,10 +1463,18 @@
   "restorePointSummary": {
     "message": "$REASON$。页面：$PAGES$；高亮：$HIGHLIGHTS$；生词：$WORDS$",
     "placeholders": {
-      "reason": { "content": "$1" },
-      "pages": { "content": "$2" },
-      "highlights": { "content": "$3" },
-      "words": { "content": "$4" }
+      "reason": {
+        "content": "$1"
+      },
+      "pages": {
+        "content": "$2"
+      },
+      "highlights": {
+        "content": "$3"
+      },
+      "words": {
+        "content": "$4"
+      }
     }
   },
   "restorePointReasonImport": {
@@ -1400,7 +1492,9 @@
   "restorePointRestoreAria": {
     "message": "恢复到 $WHEN$ 的状态",
     "placeholders": {
-      "when": { "content": "$1" }
+      "when": {
+        "content": "$1"
+      }
     }
   },
   "restorePointGone": {
@@ -1409,8 +1503,12 @@
   "restorePointPreviewMissing": {
     "message": "只补回缺少的内容（高亮 $HIGHLIGHTS$，生词 $WORDS$），现有的内容不会改动。",
     "placeholders": {
-      "highlights": { "content": "$1" },
-      "words": { "content": "$2" }
+      "highlights": {
+        "content": "$1"
+      },
+      "words": {
+        "content": "$2"
+      }
     }
   },
   "restorePointPreviewAddsBack": {
@@ -1431,14 +1529,20 @@
   "restorePointPreviewHighlights": {
     "message": "页面：$PAGES$；记录：$ITEMS$",
     "placeholders": {
-      "pages": { "content": "$1" },
-      "items": { "content": "$2" }
+      "pages": {
+        "content": "$1"
+      },
+      "items": {
+        "content": "$2"
+      }
     }
   },
   "restorePointPreviewVocabulary": {
     "message": "生词记录：$COUNT$",
     "placeholders": {
-      "count": { "content": "$1" }
+      "count": {
+        "content": "$1"
+      }
     }
   },
   "restorePointsClear": {
@@ -1459,16 +1563,26 @@
   "backupPreviewHighlights": {
     "message": "页面：$PAGES$；记录：$ITEMS$；个人资料库：$OWNER$",
     "placeholders": {
-      "pages": { "content": "$1" },
-      "items": { "content": "$2" },
-      "owner": { "content": "$3" }
+      "pages": {
+        "content": "$1"
+      },
+      "items": {
+        "content": "$2"
+      },
+      "owner": {
+        "content": "$3"
+      }
     }
   },
   "backupPreviewVocabulary": {
     "message": "生词记录：$COUNT$；个人资料库：$OWNER$",
     "placeholders": {
-      "count": { "content": "$1" },
-      "owner": { "content": "$2" }
+      "count": {
+        "content": "$1"
+      },
+      "owner": {
+        "content": "$2"
+      }
     }
   },
   "backupPreviewLanguageLabel": {
@@ -1494,11 +1608,19 @@
   },
   "backupPreviewLocalWarning": {
     "message": "以下字段超出 Chrome Sync 的容量限制，可能只保存在本设备：$FIELDS$。",
-    "placeholders": { "fields": { "content": "$1" } }
+    "placeholders": {
+      "fields": {
+        "content": "$1"
+      }
+    }
   },
   "backupPreviewDroppedFields": {
     "message": "备份中的以下设置无效，将被跳过，本设备保留现有值：$FIELDS$。",
-    "placeholders": { "fields": { "content": "$1" } }
+    "placeholders": {
+      "fields": {
+        "content": "$1"
+      }
+    }
   },
   "backupSectionAsk": {
     "message": "Ask 历史"
@@ -1515,45 +1637,73 @@
   "backupPreviewAsk": {
     "message": "$SESSIONS$ 个会话，$ROUNDS$ 轮问答，资料库：$OWNER$",
     "placeholders": {
-      "sessions": { "content": "$1" },
-      "rounds": { "content": "$2" },
-      "owner": { "content": "$3" }
+      "sessions": {
+        "content": "$1"
+      },
+      "rounds": {
+        "content": "$2"
+      },
+      "owner": {
+        "content": "$3"
+      }
     }
   },
   "backupPreviewDict": {
     "message": "$ENTRIES$ 条词条，$SUPPLEMENTS$ 条补充，共 $TOTAL$ 条记录，资料库：$OWNER$",
     "placeholders": {
-      "entries": { "content": "$1" },
-      "supplements": { "content": "$2" },
-      "total": { "content": "$3" },
-      "owner": { "content": "$4" }
+      "entries": {
+        "content": "$1"
+      },
+      "supplements": {
+        "content": "$2"
+      },
+      "total": {
+        "content": "$3"
+      },
+      "owner": {
+        "content": "$4"
+      }
     }
   },
   "backupResultAsk": {
     "message": "新增 $ADDED$ 轮问答，已有 $EXISTING$ 轮，另有 $DELETED$ 轮属于已删除的会话",
     "placeholders": {
-      "added": { "content": "$1" },
-      "existing": { "content": "$2" },
-      "deleted": { "content": "$3" }
+      "added": {
+        "content": "$1"
+      },
+      "existing": {
+        "content": "$2"
+      },
+      "deleted": {
+        "content": "$3"
+      }
     }
   },
   "backupResultDict": {
     "message": "新增 $ADDED$ 条记录，已有 $EXISTING$ 条",
     "placeholders": {
-      "added": { "content": "$1" },
-      "existing": { "content": "$2" }
+      "added": {
+        "content": "$1"
+      },
+      "existing": {
+        "content": "$2"
+      }
     }
   },
   "backupExportLibraryMissing": {
     "message": "无法读取个人资料库，以下项目缺少该资料库的数据：$SECTIONS$。",
     "placeholders": {
-      "sections": { "content": "$1" }
+      "sections": {
+        "content": "$1"
+      }
     }
   },
   "backupArchiveOwnerMismatch": {
     "message": "以下项目属于其他资料库，将跳过：$SECTIONS$。",
     "placeholders": {
-      "sections": { "content": "$1" }
+      "sections": {
+        "content": "$1"
+      }
     }
   },
   "backupPreviewSemantics": {
@@ -1600,7 +1750,11 @@
   },
   "backupImportKeptCustomKeys": {
     "message": "备份中有 $N$ 个自定义服务商密钥未写入：本机现有密钥仍可正常使用。",
-    "placeholders": { "n": { "content": "$1" } }
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      }
+    }
   },
   "backupStatusLocalOnly": {
     "message": "仅保存到本设备"
@@ -1611,8 +1765,12 @@
   "backupImportProgress": {
     "message": "已导入 $DONE$ / $TOTAL$ 条生词记录。",
     "placeholders": {
-      "done": { "content": "$1" },
-      "total": { "content": "$2" }
+      "done": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
     }
   },
   "backupImportComplete": {
@@ -1629,7 +1787,11 @@
   },
   "backupExportFailed": {
     "message": "备份文件未能生成，字段 $FIELD$ 的内容无效。",
-    "placeholders": { "field": { "content": "$1" } }
+    "placeholders": {
+      "field": {
+        "content": "$1"
+      }
+    }
   },
   "backupExportFailedGeneric": {
     "message": "未能生成备份文件，请重试。"
@@ -1648,7 +1810,11 @@
   },
   "importInvalidField": {
     "message": "不是有效的备份文件：字段 $FIELD$ 无法读取",
-    "placeholders": { "field": { "content": "$1" } }
+    "placeholders": {
+      "field": {
+        "content": "$1"
+      }
+    }
   },
   "importApplyFailed": {
     "message": "导入未能完成；部分设置可能已经更改，请检查后重试"
@@ -1734,14 +1900,20 @@
   "batchPermConfirm": {
     "message": "批量保存需要访问以下 $COUNT$ 个站点：",
     "placeholders": {
-      "count": { "content": "$1" }
+      "count": {
+        "content": "$1"
+      }
     }
   },
   "batchPermProvider": {
     "message": "$PROVIDER$（AI 服务商）：$ORIGIN$",
     "placeholders": {
-      "provider": { "content": "$1" },
-      "origin": { "content": "$2" }
+      "provider": {
+        "content": "$1"
+      },
+      "origin": {
+        "content": "$2"
+      }
     }
   },
   "batchPermGrant": {
@@ -1860,8 +2032,12 @@
   "optAiAutoTags": {
     "message": "打开弹窗时自动生成 AI 标签"
   },
-  "optAiUseTranscript": { "message": "视频页优先用字幕作为 AI 内容来源" },
-  "optAiUseTranscriptHint": { "message": "在 YouTube 和 B 站视频页，AI 标签与摘要改读字幕而不是页面文本。仅在你已授权读取字幕后生效，不会自动弹出授权请求。" },
+  "optAiUseTranscript": {
+    "message": "视频页优先用字幕作为 AI 内容来源"
+  },
+  "optAiUseTranscriptHint": {
+    "message": "在 YouTube 和 B 站视频页，AI 标签与摘要改读字幕而不是页面文本。仅在你已授权读取字幕后生效，不会自动弹出授权请求。"
+  },
   "labelAiTagLang": {
     "message": "AI 标签语言"
   },
@@ -1987,7 +2163,9 @@
       }
     }
   },
-  "optThemeHint": { "message": "作用于弹窗、设置页、资料库和阅读器。Dracula 等自带明暗的预设会覆盖它；阅读器可在「Aa」面板单独设置。" },
+  "optThemeHint": {
+    "message": "作用于弹窗、设置页、资料库和阅读器。Dracula 等自带明暗的预设会覆盖它；阅读器可在「Aa」面板单独设置。"
+  },
   "secPopupElements": {
     "message": "弹窗元素"
   },
@@ -2142,7 +2320,11 @@
   },
   "syncLocalOnlyStatus": {
     "message": "Chrome Sync 无法保存以下项目，因此它们仅保存在此设备：$FIELDS$。",
-    "placeholders": { "fields": { "content": "$1" } }
+    "placeholders": {
+      "fields": {
+        "content": "$1"
+      }
+    }
   },
   "syncCloudSettingsAvailable": {
     "message": "Chrome Sync 中已有来自其他设备的设置。开启设置同步即可在此设备上使用。"
@@ -2369,7 +2551,9 @@
   "mdStripPreview": {
     "message": "在阅读器中打开"
   },
-  "mdStripPreviewVideo": { "message": "在阅读器中查看字幕" },
+  "mdStripPreviewVideo": {
+    "message": "在阅读器中查看字幕"
+  },
   "mdStripDownloadMd": {
     "message": "下载 .md"
   },
@@ -2402,14 +2586,22 @@
   },
   "mdEmbedPartial": {
     "message": "$COUNT$ 张图片未能内嵌",
-    "placeholders": { "count": { "content": "$1" } }
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   },
   "mdImgEmbedNotHere": {
     "message": "内嵌仅对下载生效，本次导出保留图片链接。"
   },
   "mdImgBrokenNote": {
     "message": "$COUNT$ 张图片在阅读器中加载失败，导出后可能仍无法显示；下载并选择「内嵌」可打包图片。",
-    "placeholders": { "count": { "content": "$1" } }
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   },
   "mdExportRunning": {
     "message": "正在准备导出…"
@@ -2534,7 +2726,14 @@
   "mdPreviewNoContent": {
     "message": "未能从该页面提取到内容。"
   },
-  "mdPreviewFrameHint": { "message": "正文可能在来自 $HOST$ 的内嵌框架里。读取该框架需要授予该站点的访问权限：Chrome 会弹窗请你确认，权限会一直保留到你撤销。授权前不会读取框架里的任何内容。", "placeholders": { "host": { "content": "$1" } } },
+  "mdPreviewFrameHint": {
+    "message": "正文可能在来自 $HOST$ 的内嵌框架里。读取该框架需要授予该站点的访问权限：Chrome 会弹窗请你确认，权限会一直保留到你撤销。授权前不会读取框架里的任何内容。",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
   "mdStatWords": {
     "message": "$COUNT$ 词",
     "placeholders": {
@@ -2650,7 +2849,12 @@
   },
   "aiStatusPage": {
     "message": "查看 $PROVIDER$ 服务状态",
-    "placeholders": {"provider": {"content": "$1", "example": "DeepSeek"}}
+    "placeholders": {
+      "provider": {
+        "content": "$1",
+        "example": "DeepSeek"
+      }
+    }
   },
   "syncMigrationFailed": {
     "message": "同步迁移失败。请重试；如果问题仍然存在，请检查 Chrome Sync 的可用存储空间。"
@@ -2692,7 +2896,9 @@
   "aiStage_extracting": {
     "message": "抓取页面内容…"
   },
-  "aiStage_transcript": { "message": "读取字幕…" },
+  "aiStage_transcript": {
+    "message": "读取字幕…"
+  },
   "aiStage_calling": {
     "message": "调用 {provider}…"
   },
@@ -2948,15 +3154,25 @@
   },
   "tagGovMergeInto": {
     "message": "合并为 $TAG$",
-    "placeholders": { "tag": { "content": "$1" } }
+    "placeholders": {
+      "tag": {
+        "content": "$1"
+      }
+    }
   },
-  "tagGovKeepGroupAria": { "message": "要保留的标签" },
+  "tagGovKeepGroupAria": {
+    "message": "要保留的标签"
+  },
   "tagGovIgnore": {
     "message": "忽略"
   },
   "tagGovIgnoredCount": {
     "message": "已忽略 $N$ 组",
-    "placeholders": { "n": { "content": "$1" } }
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      }
+    }
   },
   "tagGovResetIgnored": {
     "message": "重置忽略列表"
@@ -2984,7 +3200,11 @@
   },
   "tagGovSelectedCount": {
     "message": "已选 $N$ 个",
-    "placeholders": { "n": { "content": "$1" } }
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      }
+    }
   },
   "tagGovDeleteSelected": {
     "message": "删除所选"
@@ -3381,8 +3601,12 @@
   "trHotkeyAsk": {
     "message": "约 $COUNT$ tokens · $MODEL$，再按 t 开始翻译",
     "placeholders": {
-      "count": { "content": "$1" },
-      "model": { "content": "$2" }
+      "count": {
+        "content": "$1"
+      },
+      "model": {
+        "content": "$2"
+      }
     }
   },
   "trHotkeyNoAsk": {
@@ -3394,8 +3618,12 @@
   "trActualUsage": {
     "message": "本次用量：入 $IN$ / 出 $OUT$ tokens",
     "placeholders": {
-      "in": { "content": "$1" },
-      "out": { "content": "$2" }
+      "in": {
+        "content": "$1"
+      },
+      "out": {
+        "content": "$2"
+      }
     }
   },
   "trExtracting": {
@@ -3565,8 +3793,17 @@
   "askClearNo": {
     "message": "取消"
   },
-  "askClearFailed": { "message": "保存的问答记录未能清空，请在关闭阅读器前重试。" },
-  "askRestoredNoteOne": { "message": "已恢复 $COUNT$ 条历史问答", "placeholders": { "count": { "content": "$1" } } },
+  "askClearFailed": {
+    "message": "保存的问答记录未能清空，请在关闭阅读器前重试。"
+  },
+  "askRestoredNoteOne": {
+    "message": "已恢复 $COUNT$ 条历史问答",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "askRestoredNote": {
     "message": "已恢复 $COUNT$ 条历史问答",
     "placeholders": {
@@ -3746,7 +3983,14 @@
       }
     }
   },
-  "vocabBatchKnownDoneOne": { "message": "已将 $COUNT$ 个词标为已掌握", "placeholders": { "count": { "content": "$1" } } },
+  "vocabBatchKnownDoneOne": {
+    "message": "已将 $COUNT$ 个词标为已掌握",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "vocabBatchLearningDone": {
     "message": "已将 $COUNT$ 个词恢复为学习中",
     "placeholders": {
@@ -3755,7 +3999,14 @@
       }
     }
   },
-  "vocabBatchLearningDoneOne": { "message": "已将 $COUNT$ 个词恢复为学习中", "placeholders": { "count": { "content": "$1" } } },
+  "vocabBatchLearningDoneOne": {
+    "message": "已将 $COUNT$ 个词恢复为学习中",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "vocabFailedTerms": {
     "message": "失败：$TERMS$",
     "placeholders": {
@@ -3804,11 +4055,22 @@
   },
   "ecdictImporting": {
     "message": "正在导入…已处理 $N$ 条",
-    "placeholders": {"n": {"content": "$1"}}
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      }
+    }
   },
   "ecdictReady": {
     "message": "已导入 $N$ 条 · $DATE$",
-    "placeholders": {"n": {"content": "$1"}, "date": {"content": "$2"}}
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      },
+      "date": {
+        "content": "$2"
+      }
+    }
   },
   "ecdictParseFailed": {
     "message": "这个文件导入失败。"
@@ -3843,334 +4105,385 @@
   "dictVocabSection": {
     "message": "生词"
   },
-    "vocabSearchPlaceholder": {
-      "message": "搜索单词、释义、语境和分组"
-    },
-    "vocabGroupFilterAria": {
-      "message": "按分组筛选"
-    },
-    "vocabAllGroups": {
-      "message": "全部分组"
-    },
-    "vocabSortAria": {
-      "message": "生词排序"
-    },
-    "vocabSortLatest": {
-      "message": "最近更新"
-    },
-    "vocabSortOldest": {
-      "message": "最早更新"
-    },
-    "vocabSortAz": {
-      "message": "A–Z"
-    },
-    "vocabSortZa": {
-      "message": "Z–A"
-    },
-    "librarySortTime": {
-      "message": "更新时间"
-    },
-    "librarySortAlpha": {
-      "message": "字母"
-    },
-    "librarySortFaceAria": {
-      "message": "$SHORT$，$FULL$",
-      "placeholders": {
-        "short": {
-          "content": "$1"
-        },
-        "full": {
-          "content": "$2"
-        }
+  "vocabSearchPlaceholder": {
+    "message": "搜索单词、释义、语境和分组"
+  },
+  "vocabGroupFilterAria": {
+    "message": "按分组筛选"
+  },
+  "vocabAllGroups": {
+    "message": "全部分组"
+  },
+  "vocabSortAria": {
+    "message": "生词排序"
+  },
+  "vocabSortLatest": {
+    "message": "最近更新"
+  },
+  "vocabSortOldest": {
+    "message": "最早更新"
+  },
+  "vocabSortAz": {
+    "message": "A–Z"
+  },
+  "vocabSortZa": {
+    "message": "Z–A"
+  },
+  "librarySortTime": {
+    "message": "更新时间"
+  },
+  "librarySortAlpha": {
+    "message": "字母"
+  },
+  "librarySortFaceAria": {
+    "message": "$SHORT$，$FULL$",
+    "placeholders": {
+      "short": {
+        "content": "$1"
+      },
+      "full": {
+        "content": "$2"
       }
-    },
-    "vocabSelectionActions": {
-      "message": "选择操作"
-    },
-    "vocabSelectAll": {
-      "message": "全选"
-    },
-    "vocabInvertSelection": {
-      "message": "反选"
-    },
-    "vocabClearSelection": {
-      "message": "清除选择"
-    },
-    "vocabBatchActions": {
-      "message": "对选中生词的操作"
-    },
-    "vocabGroupNamePlaceholder": {
-      "message": "分组名称"
-    },
-    "vocabAddToGroup": {
-      "message": "添加到分组"
-    },
-    "vocabRemoveFromGroup": {
-      "message": "从分组移除"
-    },
-    "vocabRemoveGroupNoMatch": {
-      "message": "所选生词都不在这个分组里"
-    },
-    "vocabBatchDelete": {
-      "message": "删除选中的生词"
-    },
-    "vocabNoResults": {
-      "message": "没有符合当前筛选条件的生词。"
-    },
-    "vocabListAria": {
-      "message": "已保存的生词"
-    },
-    "vocabLoadMore": {
-      "message": "再加载 $COUNT$ 条",
-      "placeholders": {
-        "count": {
-          "content": "$1"
-        }
+    }
+  },
+  "vocabSelectionActions": {
+    "message": "选择操作"
+  },
+  "vocabSelectAll": {
+    "message": "全选"
+  },
+  "vocabInvertSelection": {
+    "message": "反选"
+  },
+  "vocabClearSelection": {
+    "message": "清除选择"
+  },
+  "vocabBatchActions": {
+    "message": "对选中生词的操作"
+  },
+  "vocabGroupNamePlaceholder": {
+    "message": "分组名称"
+  },
+  "vocabAddToGroup": {
+    "message": "添加到分组"
+  },
+  "vocabRemoveFromGroup": {
+    "message": "从分组移除"
+  },
+  "vocabRemoveGroupNoMatch": {
+    "message": "所选生词都不在这个分组里"
+  },
+  "vocabBatchDelete": {
+    "message": "删除选中的生词"
+  },
+  "vocabNoResults": {
+    "message": "没有符合当前筛选条件的生词。"
+  },
+  "vocabListAria": {
+    "message": "已保存的生词"
+  },
+  "vocabLoadMore": {
+    "message": "再加载 $COUNT$ 条",
+    "placeholders": {
+      "count": {
+        "content": "$1"
       }
-    },
-    "vocabLoadMoreOne": { "message": "再加载 $COUNT$ 条", "placeholders": { "count": { "content": "$1" } } },
-    "vocabLoading": {
-      "message": "正在加载生词…"
-    },
-    "vocabReadingSection": {
-      "message": "阅读提示"
-    },
-    "vocabDriveSection": {
-      "message": "Google Drive"
-    },
-    "vocabDriveScope": {
-      "message": "同步生词、高亮、笔记、AI 词条和已保存的问答。"
-    },
-    "vocabDriveConnectionHint": { "message": "每台设备需单独连接。Google Drive 不同步设置或凭据。" },
-    "vocabDriveDisclosure": {
-      "message": "数据以明文保存在你 Google Drive 中的扩展专用文件夹里，未经端到端加密，还包括来源网址、标题、时间和学习偏好。"
-    },
-    "vocabDriveLoading": {
-      "message": "正在读取 Google Drive 同步状态…"
-    },
-    "vocabDriveDisconnected": {
-      "message": "此设备尚未连接 Google Drive。"
-    },
-    "vocabDriveUnavailable": {
-      "message": "此构建尚未启用 OAuth，暂不能使用 Google Drive 同步。"
-    },
-    "vocabDriveAuthorizing": {
-      "message": "正在等待 Google 授权。请在 Chrome 弹出的窗口中完成登录与授权。"
-    },
-    "vocabDriveAuthorizingSlow": {
-      "message": "如果没有出现授权窗口，可能是网络连不上 Google。"
-    },
-    "vocabDriveWorking": {
-      "message": "正在与 Google Drive 同步…"
-    },
-    "vocabDriveSynced": {
-      "message": "已与 Google Drive 同步。"
-    },
-    "vocabDriveConnected": {
-      "message": "此设备已连接 Google Drive。"
-    },
-    "vocabDriveAuthNeeded": {
-      "message": "此设备已连接 Google Drive，但需要重新授权。"
-    },
-    "vocabDriveAccountLabel": {
-      "message": "Google 账号"
-    },
-    "vocabDriveOwnerLabel": {
-      "message": "个人资料库"
-    },
-    "vocabDriveNever": {
-      "message": "尚未同步"
-    },
-    "vocabDriveNoticesClear": {
-      "message": "关闭冲突提示"
-    },
-    "vocabDriveBlockedNotice": {
-      "message": "Google Drive 同步已暂停，不会自动重试。打开设置查看原因。"
-    },
-    "vocabDriveConnect": {
-      "message": "连接 Google Drive"
-    },
-    "vocabDriveSyncNow": {
-      "message": "立即同步"
-    },
-    "vocabDriveManage": {
-      "message": "同步设置"
-    },
-    "vocabDriveDisconnect": {
-      "message": "断开此设备"
-    },
-    "vocabDrivePermissionDenied": {
-      "message": "未授权访问 Google Drive。需要同步时，可再次连接。"
-    },
-    "vocabDriveStatusFailed": {
-      "message": "无法读取 Google Drive 同步状态。"
-    },
-    "vocabDriveErrorAuth": {
-      "message": "暂时无法取得 Google 授权。"
-    },
-    "vocabDriveErrorPinboardAuth": {
-      "message": "个人资料库暂不可用，请重新打开此页面后重试。"
-    },
-    "vocabDriveErrorPinboardAuthSync": {
-      "message": "个人资料库暂不可用，请重新打开此页面，然后点击「立即同步」。"
-    },
-    "vocabDriveErrorPermission": {
-      "message": "缺少 Google Drive 权限。"
-    },
-    "vocabDriveErrorCorrupt": {
-      "message": "无法安全读取 Google Drive 同步数据，此设备上的数据未改变。"
-    },
-    "vocabDriveErrorLocalStore": {
-      "message": "无法读取或保存此设备上的数据。"
-    },
-    "vocabDriveErrorNetwork": {
-      "message": "无法连接 Google 服务，可能是网络中断或代理未覆盖 googleapis.com。"
-    },
-    "vocabDriveErrorBusy": {
-      "message": "Google Drive 暂时繁忙。"
-    },
-    "vocabDriveErrorRemote": {
-      "message": "Google Drive 同步失败。"
-    },
-    "vocabDriveErrorUnexpected": {
-      "message": "同步时发生意外错误。"
-    },
-    "vocabDriveErrorAccountChanged": {
-      "message": "同步期间 Google 账号或个人资料库发生了变化，请重试。"
-    },
-    "vocabDriveErrorEntryTooLarge": {
-      "message": "有一条生词或其上下文内容过大，无法同步。请缩短或删除该条内容，然后点击「立即同步」。"
-    },
-    "vocabDriveRetryAt": {
-      "message": "下次重试：$TIME$。",
-      "placeholders": {
-        "time": {
-          "content": "$1"
-        }
+    }
+  },
+  "vocabLoadMoreOne": {
+    "message": "再加载 $COUNT$ 条",
+    "placeholders": {
+      "count": {
+        "content": "$1"
       }
-    },
-    "vocabDriveConnectRequired": {
-      "message": "请点击「连接 Google Drive」并完成 Google 授权。"
-    },
-    "vocabDriveSyncNowRequired": {
-      "message": "自动同步已暂停。请点击「立即同步」重试。"
-    },
-    "vocabLearningSection": {
-      "message": "导出与集成"
-    },
-    "vocabOwnerNoAccount": {
-      "message": "个人资料库暂不可用，请重新打开此页面后重试。"
-    },
-    "vocabLoadFailed": {
-      "message": "无法加载个人资料库的生词。请重新打开「生词」后再试。"
-    },
-    "vocabExportFailed": {
-      "message": "无法导出生词，请重试。"
-    },
-    "vocabAccountChanged": {
-      "message": "操作完成前个人资料库已切换，请重试。"
-    },
-    "vocabSettingsSaveFailed": {
-      "message": "无法保存刚才修改的集成设置。请检查设置后再试。"
-    },
-    "vocabSelectHint": {
-      "message": "Ctrl+点击条目即可选中，Shift+点击可选中连续多条"
-    },
-    "vocabSelectHintMac": {
-      "message": "Cmd+点击条目即可选中，Shift+点击可选中连续多条"
-    },
-    "vocabResultCount": {
-      "message": "$OWNER$：找到 $RESULTS$ 条，共保存 $TOTAL$ 条",
-      "placeholders": {
-        "results": {
-          "content": "$1"
-        },
-        "total": {
-          "content": "$2"
-        },
-        "owner": {
-          "content": "$3"
-        }
+    }
+  },
+  "vocabLoading": {
+    "message": "正在加载生词…"
+  },
+  "vocabReadingSection": {
+    "message": "阅读提示"
+  },
+  "vocabDriveSection": {
+    "message": "Google Drive"
+  },
+  "vocabDriveScope": {
+    "message": "同步生词、高亮、笔记、AI 词条和已保存的问答。"
+  },
+  "vocabDriveConnectionHint": {
+    "message": "每台设备需单独连接。Google Drive 不同步设置或凭据。"
+  },
+  "vocabDriveDisclosure": {
+    "message": "数据以明文保存在你 Google Drive 中的扩展专用文件夹里，未经端到端加密，还包括来源网址、标题、时间和学习偏好。"
+  },
+  "vocabDriveLoading": {
+    "message": "正在读取 Google Drive 同步状态…"
+  },
+  "vocabDriveDisconnected": {
+    "message": "此设备尚未连接 Google Drive。"
+  },
+  "vocabDriveUnavailable": {
+    "message": "此构建尚未启用 OAuth，暂不能使用 Google Drive 同步。"
+  },
+  "vocabDriveAuthorizing": {
+    "message": "正在等待 Google 授权。请在 Chrome 弹出的窗口中完成登录与授权。"
+  },
+  "vocabDriveAuthorizingSlow": {
+    "message": "如果没有出现授权窗口，可能是网络连不上 Google。"
+  },
+  "vocabDriveWorking": {
+    "message": "正在与 Google Drive 同步…"
+  },
+  "vocabDriveSynced": {
+    "message": "已与 Google Drive 同步。"
+  },
+  "vocabDriveConnected": {
+    "message": "此设备已连接 Google Drive。"
+  },
+  "vocabDriveAuthNeeded": {
+    "message": "此设备已连接 Google Drive，但需要重新授权。"
+  },
+  "vocabDriveAccountLabel": {
+    "message": "Google 账号"
+  },
+  "vocabDriveOwnerLabel": {
+    "message": "个人资料库"
+  },
+  "vocabDriveNever": {
+    "message": "尚未同步"
+  },
+  "vocabDriveNoticesClear": {
+    "message": "关闭冲突提示"
+  },
+  "vocabDriveBlockedNotice": {
+    "message": "Google Drive 同步已暂停，不会自动重试。打开设置查看原因。"
+  },
+  "vocabDriveConnect": {
+    "message": "连接 Google Drive"
+  },
+  "vocabDriveSyncNow": {
+    "message": "立即同步"
+  },
+  "vocabDriveManage": {
+    "message": "同步设置"
+  },
+  "vocabDriveDisconnect": {
+    "message": "断开此设备"
+  },
+  "vocabDrivePermissionDenied": {
+    "message": "未授权访问 Google Drive。需要同步时，可再次连接。"
+  },
+  "vocabDriveStatusFailed": {
+    "message": "无法读取 Google Drive 同步状态。"
+  },
+  "vocabDriveErrorAuth": {
+    "message": "暂时无法取得 Google 授权。"
+  },
+  "vocabDriveErrorPinboardAuth": {
+    "message": "个人资料库暂不可用，请重新打开此页面后重试。"
+  },
+  "vocabDriveErrorPinboardAuthSync": {
+    "message": "个人资料库暂不可用，请重新打开此页面，然后点击「立即同步」。"
+  },
+  "vocabDriveErrorPermission": {
+    "message": "缺少 Google Drive 权限。"
+  },
+  "vocabDriveErrorCorrupt": {
+    "message": "无法安全读取 Google Drive 同步数据，此设备上的数据未改变。"
+  },
+  "vocabDriveErrorLocalStore": {
+    "message": "无法读取或保存此设备上的数据。"
+  },
+  "vocabDriveErrorNetwork": {
+    "message": "无法连接 Google 服务，可能是网络中断或代理未覆盖 googleapis.com。"
+  },
+  "vocabDriveErrorBusy": {
+    "message": "Google Drive 暂时繁忙。"
+  },
+  "vocabDriveErrorRemote": {
+    "message": "Google Drive 同步失败。"
+  },
+  "vocabDriveErrorUnexpected": {
+    "message": "同步时发生意外错误。"
+  },
+  "vocabDriveErrorAccountChanged": {
+    "message": "同步期间 Google 账号或个人资料库发生了变化，请重试。"
+  },
+  "vocabDriveErrorEntryTooLarge": {
+    "message": "有一条生词或其上下文内容过大，无法同步。请缩短或删除该条内容，然后点击「立即同步」。"
+  },
+  "vocabDriveRetryAt": {
+    "message": "下次重试：$TIME$。",
+    "placeholders": {
+      "time": {
+        "content": "$1"
       }
-    },
-    "vocabResultFound": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-    "vocabResultFoundOne": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-    "vocabResultSaved": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-    "vocabResultSavedOne": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-    "notesResultCount": {
-      "message": "显示 $RESULTS$ 条，共 $TOTAL$ 条高亮",
-      "placeholders": {
-        "results": {
-          "content": "$1"
-        },
-        "total": {
-          "content": "$2"
-        }
+    }
+  },
+  "vocabDriveConnectRequired": {
+    "message": "请点击「连接 Google Drive」并完成 Google 授权。"
+  },
+  "vocabDriveSyncNowRequired": {
+    "message": "自动同步已暂停。请点击「立即同步」重试。"
+  },
+  "vocabLearningSection": {
+    "message": "导出与集成"
+  },
+  "vocabOwnerNoAccount": {
+    "message": "个人资料库暂不可用，请重新打开此页面后重试。"
+  },
+  "vocabLoadFailed": {
+    "message": "无法加载个人资料库的生词。请重新打开「生词」后再试。"
+  },
+  "vocabExportFailed": {
+    "message": "无法导出生词，请重试。"
+  },
+  "vocabAccountChanged": {
+    "message": "操作完成前个人资料库已切换，请重试。"
+  },
+  "vocabSettingsSaveFailed": {
+    "message": "无法保存刚才修改的集成设置。请检查设置后再试。"
+  },
+  "vocabSelectHint": {
+    "message": "Ctrl+点击条目即可选中，Shift+点击可选中连续多条"
+  },
+  "vocabSelectHintMac": {
+    "message": "Cmd+点击条目即可选中，Shift+点击可选中连续多条"
+  },
+  "vocabResultCount": {
+    "message": "$OWNER$：找到 $RESULTS$ 条，共保存 $TOTAL$ 条",
+    "placeholders": {
+      "results": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      },
+      "owner": {
+        "content": "$3"
       }
-    },
-    "notesResultShown": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-    "notesResultShownOne": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-    "vocabSelectedCount": {
-      "message": "已选 $COUNT$ 条",
-      "placeholders": {
-        "count": {
-          "content": "$1"
-        }
+    }
+  },
+  "vocabResultFound": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
       }
-    },
-    "vocabBatchDeleteConfirm": {
-      "message": "删除选中的 $COUNT$ 条生词？",
-      "placeholders": {
-        "count": {
-          "content": "$1"
-        }
+    }
+  },
+  "vocabResultFoundOne": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
       }
-    },
-    "vocabBatchFailed": {
-      "message": "操作失败，未更改任何生词。"
-    },
-    "vocabSelectionChanged": {
-      "message": "列表已发生变化，请检查当前结果后重试。"
-    },
-    "vocabRefreshFailed": {
-      "message": "更改已保存，但列表刷新失败。请重新打开「生词」。"
-    },
-    "vocabBatchDeleted": {
-      "message": "已删除 $COUNT$ 条生词。",
-      "placeholders": {
-        "count": {
-          "content": "$1"
-        }
+    }
+  },
+  "vocabResultSaved": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
       }
-    },
-    "vocabBatchGrouped": {
-      "message": "已添加到分组「$GROUP$」，共 $COUNT$ 条。",
-      "placeholders": {
-        "count": {
-          "content": "$1"
-        },
-        "group": {
-          "content": "$2"
-        }
+    }
+  },
+  "vocabResultSavedOne": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
       }
-    },
-    "vocabBatchUngrouped": {
-      "message": "已从分组「$GROUP$」移除，共 $COUNT$ 条。",
-      "placeholders": {
-        "count": {
-          "content": "$1"
-        },
-        "group": {
-          "content": "$2"
-        }
+    }
+  },
+  "notesResultCount": {
+    "message": "显示 $RESULTS$ 条，共 $TOTAL$ 条高亮",
+    "placeholders": {
+      "results": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
       }
-    },
-    "vocabGroupRequired": {
-      "message": "请输入分组名称。"
-    },
-    "dictPackHint": {
-      "message": "CC-CEDICT 查简体或繁体中文词，返回英文释义。"
-    },
+    }
+  },
+  "notesResultShown": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "notesResultShownOne": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "vocabSelectedCount": {
+    "message": "已选 $COUNT$ 条",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "vocabBatchDeleteConfirm": {
+    "message": "删除选中的 $COUNT$ 条生词？",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "vocabBatchFailed": {
+    "message": "操作失败，未更改任何生词。"
+  },
+  "vocabSelectionChanged": {
+    "message": "列表已发生变化，请检查当前结果后重试。"
+  },
+  "vocabRefreshFailed": {
+    "message": "更改已保存，但列表刷新失败。请重新打开「生词」。"
+  },
+  "vocabBatchDeleted": {
+    "message": "已删除 $COUNT$ 条生词。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "vocabBatchGrouped": {
+    "message": "已添加到分组「$GROUP$」，共 $COUNT$ 条。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "group": {
+        "content": "$2"
+      }
+    }
+  },
+  "vocabBatchUngrouped": {
+    "message": "已从分组「$GROUP$」移除，共 $COUNT$ 条。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "group": {
+        "content": "$2"
+      }
+    }
+  },
+  "vocabGroupRequired": {
+    "message": "请输入分组名称。"
+  },
+  "dictPackHint": {
+    "message": "CC-CEDICT 查简体或繁体中文词，返回英文释义。"
+  },
   "dictExportTsv": {
     "message": "导出全部（.tsv）"
   },
@@ -4305,8 +4618,12 @@
       }
     }
   },
-  "packSummaryDisabled": {"message": "已停用"},
-  "dictPackDisabled": {"message": "已停用，词典仍保留在本机，启用后可继续使用。"},
+  "packSummaryDisabled": {
+    "message": "已停用"
+  },
+  "dictPackDisabled": {
+    "message": "已停用，词典仍保留在本机，启用后可继续使用。"
+  },
   "packSummaryEmpty": {
     "message": "未导入"
   },
@@ -4321,7 +4638,9 @@
   "dictPackDeleteConfirm": {
     "message": "删除已导入的词典包？"
   },
-  "dictPackDeleteDetail": {"message": "移除此设备中已导入的词典数据。已保存的生词不变，词典可重新导入。"},
+  "dictPackDeleteDetail": {
+    "message": "移除此设备中已导入的词典数据。已保存的生词不变，词典可重新导入。"
+  },
   "dictEudicSend": {
     "message": "将所有支持的生词发送到欧路词典"
   },
@@ -4460,16 +4779,36 @@
   "mdManageDestinations": {
     "message": "管理目标 →"
   },
-  "mdSendApiDown": { "message": "无法连接到导出服务器。全文已复制到剪贴板，粘贴即可完成。" },
-  "mdSendApiBadToken": { "message": "Token 被拒绝，请在设置中检查。全文已复制到剪贴板。" },
-  "mdSendNotionNotShared": { "message": "Notion 拒绝了父页面。请打开该页面的 ··· 菜单，选择「添加连接」并加入你的连接，然后重试。全文已复制到剪贴板。" },
-  "mdSendApiFailed": { "message": "导出请求失败。全文已复制到剪贴板，粘贴即可完成。" },
-  "mdSendTest": { "message": "测试连接" },
-  "mdSendTestOk": { "message": "连接成功" },
-  "mdSendTestDown": { "message": "无法连接到该服务，或服务返回了错误。" },
-  "mdSendTestBadToken": { "message": "Token 被拒绝。请重新复制完整 Token 后粘贴。" },
-  "mdSendTestNoToken": { "message": "请先输入 Token。" },
-  "mdSendTestPerm": { "message": "未授予访问权限。" },
+  "mdSendApiDown": {
+    "message": "无法连接到导出服务器。全文已复制到剪贴板，粘贴即可完成。"
+  },
+  "mdSendApiBadToken": {
+    "message": "Token 被拒绝，请在设置中检查。全文已复制到剪贴板。"
+  },
+  "mdSendNotionNotShared": {
+    "message": "Notion 拒绝了父页面。请打开该页面的 ··· 菜单，选择「添加连接」并加入你的连接，然后重试。全文已复制到剪贴板。"
+  },
+  "mdSendApiFailed": {
+    "message": "导出请求失败。全文已复制到剪贴板，粘贴即可完成。"
+  },
+  "mdSendTest": {
+    "message": "测试连接"
+  },
+  "mdSendTestOk": {
+    "message": "连接成功"
+  },
+  "mdSendTestDown": {
+    "message": "无法连接到该服务，或服务返回了错误。"
+  },
+  "mdSendTestBadToken": {
+    "message": "Token 被拒绝。请重新复制完整 Token 后粘贴。"
+  },
+  "mdSendTestNoToken": {
+    "message": "请先输入 Token。"
+  },
+  "mdSendTestPerm": {
+    "message": "未授予访问权限。"
+  },
   "mdTargetGithubToken": {
     "message": "GitHub Token（classic 类型，gist 权限）"
   },
@@ -4512,267 +4851,1071 @@
   "mdTargetNotionParentWarn": {
     "message": "输入框里没有找到页面 ID。请从浏览器地址栏复制页面完整链接后粘贴。"
   },
-  "hlColorYellow": { "message": "黄色" },
-  "hlColorGreen": { "message": "绿色" },
-  "hlColorBlue": { "message": "蓝色" },
-  "hlColorRed": { "message": "红色" },
-  "hlColorPurple": { "message": "紫色" },
-  "hlTrBadgeAria": { "message": "译文高亮（$LANG$）", "placeholders": { "lang": { "content": "$1" } } },
-  "hlInOriginal": { "message": "原文" },
-  "hlNoteBtn": { "message": "高亮并添加笔记" },
-  "hlSaveFailed": { "message": "高亮未能保存" },
-  "hlNotePlaceholder": { "message": "添加笔记…" },
-  "hlSave": { "message": "保存" },
-  "hlDelete": { "message": "删除高亮" },
+  "hlColorYellow": {
+    "message": "黄色"
+  },
+  "hlColorGreen": {
+    "message": "绿色"
+  },
+  "hlColorBlue": {
+    "message": "蓝色"
+  },
+  "hlColorRed": {
+    "message": "红色"
+  },
+  "hlColorPurple": {
+    "message": "紫色"
+  },
+  "hlTrBadgeAria": {
+    "message": "译文高亮（$LANG$）",
+    "placeholders": {
+      "lang": {
+        "content": "$1"
+      }
+    }
+  },
+  "hlInOriginal": {
+    "message": "原文"
+  },
+  "hlNoteBtn": {
+    "message": "高亮并添加笔记"
+  },
+  "hlSaveFailed": {
+    "message": "高亮未能保存"
+  },
+  "hlNotePlaceholder": {
+    "message": "添加笔记…"
+  },
+  "hlSave": {
+    "message": "保存"
+  },
+  "hlDelete": {
+    "message": "删除高亮"
+  },
   "hlDeleteConfirm": {
     "message": "删除这条高亮及其笔记？"
   },
   "hlGoneElsewhere": {
     "message": "这条高亮已在别处删除，改动未保存。"
   },
-  "hlDegraded": { "message": "位置已失准：周围文本发生了变化，该高亮现已覆盖整段。" },
-  "hlOrphanNote": { "message": "$COUNT$ 条高亮未能在当前页面内容中定位（笔记仍保留）", "placeholders": { "count": { "content": "$1" } } },
-  "hlOrphanUnlocatable": { "message": "该高亮已无法在当前页面内容中定位。" },
-  "mdImgFixNote": {"message": "$COUNT$ 张图片加载失败", "placeholders": {"count": {"content": "$1"}}},
-  "mdImgFixBtn": {"message": "尝试修复本页图片"},
-  "mdImgFixFailed": {"message": "图片加载失败"},
-  "mdImgFixUnfixable": {"message": "图片仍无法加载"},
-  "mdImgFixExpired": {"message": "图片链接已过期"},
-  "mdImgRefreshSource": {"message": "刷新原网页并重新载入"},
-  "mdImgRefreshing": {"message": "正在刷新原网页…"},
-  "mdImgFixPartial": {"message": "已修复 $OK$/$TOTAL$ 张图片", "placeholders": {"ok": {"content": "$1"}, "total": {"content": "$2"}}},
-  "hlSectionTitle": { "message": "高亮" },
-  "kbdHelpTitle": { "message": "键盘快捷键" },
-  "kbdHelpRailBtn": { "message": "键盘快捷键" },
-  "kbdHelpTranslate": { "message": "开始或继续翻译全文" },
-  "kbdHelpDictionary": { "message": "在词典中查询当前选中内容" },
-  "kbdHelpExplain": { "message": "解释当前选中内容" },
-  "kbdHelpToggleView": { "message": "依次切换原文、双语和仅译文视图" },
-  "kbdHelpHighlight": { "message": "高亮当前选中内容（h 使用上次颜色，1-5 指定颜色）" },
-  "kbdHelpHighlightNote": { "message": "高亮当前选中内容并打开笔记卡片" },
-  "kbdHelpAsk": { "message": "打开问答面板" },
-  "kbdHelpSearch": { "message": "在正文中搜索" },
-  "kbdHelpShowHelp": { "message": "显示本快捷键说明" },
-  "kbdHelpClose": { "message": "关闭当前浮层" },
-  "hlFilterGroupAria": { "message": "按高亮颜色筛选" },
-  "hlCopyMd": { "message": "复制为 Markdown" },
-  "hlCopied": { "message": "高亮已复制" },
-  "hlFilterEmpty": { "message": "所选颜色下没有高亮" },
-  "hlStartHint": { "message": "选中文字即可高亮" },
-  "explainSaveNote": { "message": "存为笔记" },
-  "explainSavedNote": { "message": "已存为笔记" },
-  "hlCardExplain": { "message": "解释" },
-  "hlCardTranslate": { "message": "翻译" },
-  "hlCardAsk": { "message": "提问" },
-  "fnPopLabel": { "message": "脚注" },
-  "fnPopJump": { "message": "跳到脚注" },
-  "srchPlaceholder": { "message": "页内搜索…" },
-  "srchInputAria": { "message": "在文档中搜索" },
-  "srchPrevAria": { "message": "上一个匹配项" },
-  "srchNextAria": { "message": "下一个匹配项" },
-  "srchCloseAria": { "message": "关闭搜索" },
-  "srchRegexAria": { "message": "正则表达式搜索" },
-  "kbdHelpZen": { "message": "切换专注模式" },
-  "zenEnterBtn": { "message": "进入专注模式" },
-  "zenExitAria": { "message": "退出专注模式" },
-  "typoPanelAria": { "message": "排版设置" },
-  "typoFontLabel": { "message": "字号" },
-  "typoFontSmaller": { "message": "调小" },
-  "typoFontLarger": { "message": "调大" },
-  "typoLeadingLabel": { "message": "行距" },
-  "typoLeadingCompact": { "message": "紧凑" },
-  "typoLeadingNormal": { "message": "标准" },
-  "typoLeadingRelaxed": { "message": "宽松" },
-  "typoWidthLabel": { "message": "行宽" },
-  "typoWidthNarrow": { "message": "窄" },
-  "typoWidthMedium": { "message": "中" },
-  "typoWidthWide": { "message": "宽" },
-  "typoSchemeLabel": { "message": "外观" },
-  "typoSchemeAuto": { "message": "自动" },
-  "typoSchemeLight": { "message": "浅色" },
-  "typoSchemeDark": { "message": "深色" },
-  "skimEnable": { "message": "在阅读器生成 AI 要点摘要" },
-  "skimEnableHint": { "message": "在阅读器顶部自动生成 3-5 条要点。每次生成都会消耗 AI token，结果按文章缓存。" },
-  "skimTitle": { "message": "要点" },
-  "skimRegen": { "message": "重新生成" },
-  "skimCollapseAria": { "message": "折叠或展开要点区块" },
-  "skimStaleNote": { "message": "内容已变化，这些要点可能已过时" },
-  "skimStop": { "message": "停止" },
-  "skimGenerating": { "message": "正在生成要点…" },
-  "skimFailed": { "message": "要点生成失败" },
-  "libraryTitle": { "message": "资料库" },
-  "libraryOpen": { "message": "打开资料库" },
-  "libraryDetailTitle": { "message": "词条详情" },
-  "libraryNotesDetailEmpty": { "message": "从列表中选一条高亮，查看完整内容。" },
-  "libraryPageCount": { "message": "此网页共 $COUNT$ 条", "placeholders": { "count": { "content": "$1" } } },
-  "libraryNotesCoverLead": { "message": "$TOTAL$ 条高亮，来自 $PAGES$ 个网页；最近一次保存在 $DATE$。", "placeholders": { "total": { "content": "$1" }, "pages": { "content": "$2" }, "date": { "content": "$3" } } },
-  "libraryNotesCoverLeadNoDate": { "message": "$TOTAL$ 条高亮，来自 $PAGES$ 个网页。", "placeholders": { "total": { "content": "$1" }, "pages": { "content": "$2" } } },
-  "libraryCountHighlights": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryCountHighlightsOne": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryCountPages": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryCountPagesOne": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryThisPage": { "message": "此网页" },
-  "libraryOpenOriginal": { "message": "打开原文" },
-  "libraryPageFacts": { "message": "$COUNT$ 条高亮，其中 $NOTED$ 条有笔记", "placeholders": { "count": { "content": "$1" }, "noted": { "content": "$2" } } },
-  "libraryCountNoted": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryCountNotedOne": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryPageSpan": { "message": "最早 $FIRST$ · 最近 $LAST$", "placeholders": { "first": { "content": "$1" }, "last": { "content": "$2" } } },
-  "libraryPageSavedAt": { "message": "保存于 $TIME$", "placeholders": { "time": { "content": "$1" } } },
-  "libraryNotesScopeHint": { "message": "高亮和笔记保存在此设备上。要在其他设备上使用，可在两台设备的「数据」设置中都连接 Google Drive，之后会自动同步；也可以导出备份，再到那台设备导入。" },
-  "libraryNotesScopeOpenBackup": { "message": "打开数据设置" },
-  "libraryExportMenu": { "message": "导出" },
-  "libraryExportSettings": { "message": "Anki 与欧路词典设置" },
-  "libraryDriveSynced": { "message": "已与 Google Drive 同步：$TIME$", "placeholders": {"time": {"content": "$1"}} },
-  "libraryDriveConnected": { "message": "已连接 Google Drive，尚未同步" },
-  "libraryDriveProblem": { "message": "Google Drive 同步出了问题，打开数据设置查看" },
-  "libraryRelookup": { "message": "重新查词典" },
-  "libraryVocabEmptyShort": { "message": "还没有生词" },
-  "libraryKeysTitle": { "message": "键盘快捷键" },
-  "libraryKeysMoveWord": { "message": "上一个或下一个词" },
-  "libraryKeysMoveHighlight": { "message": "上一条或下一条高亮" },
-  "libraryKeysEnds": { "message": "跳到列表开头或末尾" },
-  "libraryKeysAdd": { "message": "加入或移出选择" },
-  "libraryKeysRange": { "message": "连续选择" },
-  "libraryKeysKnown": { "message": "在已掌握和学习中之间切换" },
-  "libraryKeysDelete": { "message": "删除（会先确认）" },
-  "libraryKeysClear": { "message": "清除选择" },
-  "libraryKeysSearch": { "message": "跳到搜索框" },
-  "libraryKeyHome": { "message": "Home" },
-  "libraryKeyEnd": { "message": "End" },
-  "libraryKeyCtrl": { "message": "Ctrl" },
-  "libraryKeyCmd": { "message": "Cmd" },
-  "libraryKeyShift": { "message": "Shift" },
-  "libraryKeyClick": { "message": "点击" },
-  "libraryKeyDelete": { "message": "Delete" },
-  "libraryKeyEsc": { "message": "Esc" },
-  "libraryBack": { "message": "返回列表" },
-  "libraryStatsWords": { "message": "$COUNT$ 个词", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsWordsOne": { "message": "$COUNT$ 个词", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsLearning": { "message": "学习中 $COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsKnown": { "message": "已掌握 $COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsGroups": { "message": "$COUNT$ 个分组", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsGroupsOne": { "message": "$COUNT$ 个分组", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsRecent": { "message": "近 7 天新增 $D7$ · 近 30 天新增 $D30$", "placeholders": { "d7": { "content": "$1" }, "d30": { "content": "$2" } } },
-  "libraryStatsHighlights": { "message": "$COUNT$ 条高亮", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsHighlightsOne": { "message": "$COUNT$ 条高亮", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsPages": { "message": "$COUNT$ 个网页", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsPagesOne": { "message": "$COUNT$ 个网页", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsHighlightsFiltered": { "message": "$SHOWN$ / $TOTAL$ 条高亮", "placeholders": { "shown": { "content": "$1" }, "total": { "content": "$2" } } },
-  "libraryStatsHighlightsFilteredOne": { "message": "$SHOWN$ / $TOTAL$ 条高亮", "placeholders": { "shown": { "content": "$1" }, "total": { "content": "$2" } } },
-  "libraryColorFilterAria": { "message": "$COLOR$，$COUNT$ 条", "placeholders": { "color": { "content": "$1" }, "count": { "content": "$2" } } },
-  "libraryColorFilterAriaOne": { "message": "$COLOR$，$COUNT$ 条", "placeholders": { "color": { "content": "$1" }, "count": { "content": "$2" } } },
-  "libraryFilterAll": { "message": "全部" },
-  "libraryStatsRecent7": { "message": "近 7 天新增 $D7$", "placeholders": { "d7": { "content": "$1" } } },
-  "libraryStatsWordsFiltered": { "message": "$SHOWN$ / $TOTAL$ 个词", "placeholders": { "shown": { "content": "$1" }, "total": { "content": "$2" } } },
-  "libraryStatsWordsFilteredOne": { "message": "$SHOWN$ / $TOTAL$ 个词", "placeholders": { "shown": { "content": "$1" }, "total": { "content": "$2" } } },
-  "libraryLookupAria": { "message": "词典查询" },
-  "libraryLookupPlaceholder": { "message": "查询任意词" },
-  "libraryLookupGo": { "message": "查词" },
-  "libraryLookupOpen": { "message": "查询任意词" },
-  "libraryLookupSaved": { "message": "已在生词本 · 查看" },
-  "mdVideoTitle": { "message": "视频与字幕" },
-  "mdVideoLoad": { "message": "加载视频与字幕" },
-  "mdVideoEnable": { "message": "启用字幕并加载视频" },
-  "mdVideoDescription": { "message": "视频简介" },
-  "mdVideoLoading": { "message": "正在加载字幕…" },
-  "mdVideoTrackAria": { "message": "字幕语言" },
-  "mdVideoNoTracks": { "message": "该视频没有可用字幕" },
-  "mdVideoBiliLogin": { "message": "未找到字幕。B 站仅在登录后返回字幕，请先登录 bilibili.com 再重试。" },
-  "mdVideoFailed": { "message": "无法通过扩展获取该视频的字幕。YouTube 对部分视频限制了字幕访问。" },
-  "mdVideoBlocked": { "message": "YouTube 拦截了这次请求（它要求确认你不是机器人），与该视频有没有字幕无关。可以点「在 YouTube 上打开」。" },
-  "mdVideoOpenTabHint": { "message": "提示：在 YouTube 标签页中打开该视频并保持开启，然后回来重试，字幕会经由该标签页读取。" },
-  "mdVideoBodyBlocked": { "message": "已找到字幕轨，但 YouTube 未返回字幕内容。保持该视频的 YouTube 标签页打开后重试，或切换另一条字幕轨。" },
-  "mdVideoPermMissing": { "message": "未授予字幕访问权限，未加载字幕" },
-  "mdVideoCopyMd": { "message": "复制字幕为 Markdown" },
-  "mdVideoAiPunct": { "message": "AI 标点" },
-  "mdVideoAiPunctDone": { "message": "已标点" },
-  "mdVideoAiPunctFail": { "message": "AI 标点失败，已保留本地结果" },
-  "mdVideoCopied": { "message": "已复制字幕" },
-  "mdVideoAsr": { "message": "自动生成" },
-  "mdVideoViewReading": { "message": "阅读稿" },
-  "mdVideoViewTimeline": { "message": "时间轴" },
-  "mdVideoFollow": { "message": "字幕跟随播放进度" },
-  "mdVideoSeekTo": { "message": "跳转到 $TIME$", "placeholders": { "time": { "content": "$1" } } },
-  "mdVideoCopyFailed": { "message": "复制失败" },
-  "mdVideoOpenExternal": { "message": "在 YouTube 上打开" },
-  "mdVideoRetry": { "message": "重新检测字幕" },
-  "mdVideoPermDeclined": { "message": "视频已加载，字幕未启用" },
-  "mdVideoAiPunctPartial": { "message": "$FAIL$/$TOTAL$ 批未通过校验，已保留原文；再点一次只重试失败批", "placeholders": { "fail": { "content": "$1" }, "total": { "content": "$2" } } },
-  "mdVideoAiPunctRateLimited": { "message": "$FAIL$/$TOTAL$ 批遇到限流或响应超时，已保留原文；再点一次只重试这些批", "placeholders": { "fail": { "content": "$1" }, "total": { "content": "$2" } } },
-  "mdVideoAiCancelled": { "message": "已取消，完成 $DONE$/$TOTAL$ 批；进度已缓存，再点一次可继续", "placeholders": { "done": { "content": "$1" }, "total": { "content": "$2" } } },
-  "mdVideoPunctSource": { "message": "原字幕已有标点" },
-  "mdVideoPunctHeuristic": { "message": "已自动添加基础标点" },
-  "mdVideoAiUnconfigured": { "message": "未配置 AI 服务商" },
-  "mdVideoGrantScope": { "message": "播放器无需此权限，授权仅用于读取字幕" },
-  "mdVideoFollowReadingOff": { "message": "跟随播放需要时间轴视图" },
-  "mdVideoOpenExternalBili": { "message": "在 B 站打开" },
-  "mdVideoAwaitingTranscript": { "message": "正在获取字幕，稍后会在这里显示字幕稿…" },
-  "mdVideoAiPunctProgress": { "message": "AI 标点 $CUR$/$TOTAL$…", "placeholders": { "cur": { "content": "$1" }, "total": { "content": "$2" } } },
-  "mdVideoSwitchingTo": { "message": "正在切换到 $TRACK$…", "placeholders": { "track": { "content": "$1" } } },
-  "mdVideoSeeking": { "message": "正在跳转到 $TIME$，播放器将重新加载", "placeholders": { "time": { "content": "$1" } } },
-  "mdVideoViaPanel": { "message": "字幕来源：官方接口" },
-  "mdVideoViaCapture": { "message": "字幕来源：播放器捕获" },
-  "mdVideoViaDom": { "message": "字幕来源：页面的字幕稿面板（质量较低，请检查是否有缺行）" },
-  "mdVideoTryPanel": { "message": "正在尝试官方接口…" },
-  "mdVideoTryCapture": { "message": "正在尝试播放器捕获…" },
-  "mdVideoTryDom": { "message": "正在读取页面的字幕稿面板…" },
-  "mdVideoTranscriptHeading": { "message": "字幕稿" },
-  "mdVideoPromoted": { "message": "字幕稿已就绪，已替换原正文" },
-  "mdVideoAiCancel": { "message": "取消 AI 标点" },
-  "mdVideoAiPunctEst": { "message": "约 $TOKENS$ tokens", "placeholders": { "tokens": { "content": "$1" } } },
-  "mdVideoAiPunctConfirm": { "message": "AI 标点会替换正文：已有翻译将被清空，问答引用将失效。继续？" },
-  "mdStatVideoLen": { "message": "片长 $TIME$", "placeholders": { "time": { "content": "$1" } } },
-  "mdVideoCopyMore": { "message": "更多复制格式" },
-  "mdVideoCopyTimed": { "message": "复制带时间戳的 Markdown" },
-  "mdVideoDownloadSrt": { "message": "下载 SRT 字幕" },
-  "mdVideoSrtSaved": { "message": "已导出 SRT 文件" },
-  "askScopeNear": { "message": "当前位置附近" },
-  "askScopeNearHint": { "message": "只发送当前字幕前后各两段，更省 token" },
-  "hlTimelineHint": { "message": "要高亮请切换到阅读稿视图" },
-  "hlSeekHere": { "message": "跳转到此处播放" },
-  "mdVideoLoop": { "message": "循环当前句" },
-  "mdVideoAutoPause": { "message": "每句结束后自动暂停（便于跟读）" },
-  "mdVideoRate": { "message": "播放速度" },
-  "mdVideoFollowPaused": { "message": "已暂停跟随" },
-  "mdVideoBackToCurrent": { "message": "回到当前句 $TIME$", "placeholders": { "time": { "content": "$1" } } },
-  "mdVideoEstimate": { "message": "估计播放位置（B 站不回传进度：点击任一行后按时间推算；一旦操作播放器即停止，再点一行重新对齐）" },
-  "mdVideoEstimateIdle": { "message": "推算已开启：点击任一行后开始" },
-  "mdVideoEstimateStopped": { "message": "检测到播放器操作，推算已停止；点击任一行重新对齐" },
-  "mdVideoBiliFailed": { "message": "无法获取该视频信息：B 站接口未响应，或该视频不可用。" },
-  "mdVideoBiliBodyFailed": { "message": "已找到字幕轨，但字幕内容下载失败。请重试，或切换另一条字幕轨。" },
-  "mdVideoRelaySilent": { "message": "播放器未回传进度（YouTube 播放器接口未加载）：跟随播放、快捷键、循环当前句、每句结束后暂停和播放速度暂不可用" },
-  "mdVideoUnplayable": { "message": "YouTube 报告该视频当前不可播放（$STATUS$），与字幕无关。可以点「在 YouTube 上打开」查看原因。", "placeholders": { "status": { "content": "$1" } } },
-  "mdVideoBridgeEnable": { "message": "启用播放跟随" },
-  "mdVideoBridgeEnableHint": { "message": "授权扩展从 player.bilibili.com 读取播放位置（仅在本阅读器页内，只读进度与播放状态），字幕稿即可像在 YouTube 上一样跟随播放、循环当前句、每句结束后暂停。" },
-  "mdVideoGrantScopeBili": { "message": "授权范围：B 站字幕接口与播放器页面（读取字幕与播放进度）" },
-  "mdVideoBridgeSilent": { "message": "播放器未回传进度：可改用「估计播放位置」，或重新打开阅读器再试" },
-  "mdVideoTimelineAria": { "message": "字幕时间轴" },
-  "kbdHelpVideoPlay": { "message": "播放/暂停" },
-  "kbdHelpVideoSeek": { "message": "后退/前进 3 秒" },
-  "kbdHelpVideoCue": { "message": "上一句/下一句" },
-  "kbdHelpVideoLoop": { "message": "循环当前句" },
-  "kbdHelpVideoAutoPause": { "message": "每句结束后自动暂停" },
-  "kbdHelpVideoFollow": { "message": "跟随播放进度" },
-  "kbdHelpVideoCurrent": { "message": "回到当前句" },
-  "kbdHelpVideoView": { "message": "阅读稿/时间轴" },
-  "secVideoPreview": { "message": "视频页" },
-  "optVideoLangPref": { "message": "首选字幕语言" },
-  "optVideoLangPrefHint": { "message": "按优先顺序填写语言代码，逗号分隔，如 en, zh 表示英语优先、其次中文；也可以填 zh-Hant 这类完整标签。顺序绝对优先；同一语言内先精确匹配完整标签，再退到主语言代码。留空则跟随界面语言。" },
-  "optVideoLangCodesLink": { "message": "语言代码列表" },
-  "optVideoPauseOnLookup": { "message": "查词时暂停播放" },
-  "optVideoDarkScheme": { "message": "视频页默认使用深色" },
-  "mdVideoResumePrompt": { "message": "上次看到 $TIME$", "placeholders": { "time": { "content": "$1" } } },
-  "mdVideoResumeGo": { "message": "继续" },
-  "mdVideoResumeRestart": { "message": "从头开始" },
-  "mdVideoDensityPara": { "message": "按段落显示" },
-  "mdVideoAuxTrack": { "message": "对照字幕" },
-  "mdVideoAuxNone": { "message": "无对照字幕" },
-  "mdVideoStateOn": { "message": "已开启" },
-  "mdVideoStateOff": { "message": "已关闭" },
-  "skimWaitingCaptions": { "message": "字幕加载完成后自动生成要点；也可点「重新生成」立即生成" },
-  "batchResumed": { "message": "中断后已恢复（第 $ATTEMPT$ 次，最多 $MAX$ 次）", "placeholders": { "attempt": { "content": "$1" }, "max": { "content": "$2" } } },
-  "batchCancelFailed": { "message": "未能发出取消请求，请重试。" },
-  "connectionOverviewTitle": { "message": "连接状态" },
+  "hlDegraded": {
+    "message": "位置已失准：周围文本发生了变化，该高亮现已覆盖整段。"
+  },
+  "hlOrphanNote": {
+    "message": "$COUNT$ 条高亮未能在当前页面内容中定位（笔记仍保留）",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "hlOrphanUnlocatable": {
+    "message": "该高亮已无法在当前页面内容中定位。"
+  },
+  "mdImgFixNote": {
+    "message": "$COUNT$ 张图片加载失败",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdImgFixBtn": {
+    "message": "尝试修复本页图片"
+  },
+  "mdImgFixFailed": {
+    "message": "图片加载失败"
+  },
+  "mdImgFixUnfixable": {
+    "message": "图片仍无法加载"
+  },
+  "mdImgFixExpired": {
+    "message": "图片链接已过期"
+  },
+  "mdImgRefreshSource": {
+    "message": "刷新原网页并重新载入"
+  },
+  "mdImgRefreshing": {
+    "message": "正在刷新原网页…"
+  },
+  "mdImgFixPartial": {
+    "message": "已修复 $OK$/$TOTAL$ 张图片",
+    "placeholders": {
+      "ok": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "hlSectionTitle": {
+    "message": "高亮"
+  },
+  "kbdHelpTitle": {
+    "message": "键盘快捷键"
+  },
+  "kbdHelpRailBtn": {
+    "message": "键盘快捷键"
+  },
+  "kbdHelpTranslate": {
+    "message": "开始或继续翻译全文"
+  },
+  "kbdHelpDictionary": {
+    "message": "在词典中查询当前选中内容"
+  },
+  "kbdHelpExplain": {
+    "message": "解释当前选中内容"
+  },
+  "kbdHelpToggleView": {
+    "message": "依次切换原文、双语和仅译文视图"
+  },
+  "kbdHelpHighlight": {
+    "message": "高亮当前选中内容（h 使用上次颜色，1-5 指定颜色）"
+  },
+  "kbdHelpHighlightNote": {
+    "message": "高亮当前选中内容并打开笔记卡片"
+  },
+  "kbdHelpAsk": {
+    "message": "打开问答面板"
+  },
+  "kbdHelpSearch": {
+    "message": "在正文中搜索"
+  },
+  "kbdHelpShowHelp": {
+    "message": "显示本快捷键说明"
+  },
+  "kbdHelpClose": {
+    "message": "关闭当前浮层"
+  },
+  "hlFilterGroupAria": {
+    "message": "按高亮颜色筛选"
+  },
+  "hlCopyMd": {
+    "message": "复制为 Markdown"
+  },
+  "hlCopied": {
+    "message": "高亮已复制"
+  },
+  "hlFilterEmpty": {
+    "message": "所选颜色下没有高亮"
+  },
+  "hlStartHint": {
+    "message": "选中文字即可高亮"
+  },
+  "explainSaveNote": {
+    "message": "存为笔记"
+  },
+  "explainSavedNote": {
+    "message": "已存为笔记"
+  },
+  "hlCardExplain": {
+    "message": "解释"
+  },
+  "hlCardTranslate": {
+    "message": "翻译"
+  },
+  "hlCardAsk": {
+    "message": "提问"
+  },
+  "fnPopLabel": {
+    "message": "脚注"
+  },
+  "fnPopJump": {
+    "message": "跳到脚注"
+  },
+  "srchPlaceholder": {
+    "message": "页内搜索…"
+  },
+  "srchInputAria": {
+    "message": "在文档中搜索"
+  },
+  "srchPrevAria": {
+    "message": "上一个匹配项"
+  },
+  "srchNextAria": {
+    "message": "下一个匹配项"
+  },
+  "srchCloseAria": {
+    "message": "关闭搜索"
+  },
+  "srchRegexAria": {
+    "message": "正则表达式搜索"
+  },
+  "kbdHelpZen": {
+    "message": "切换专注模式"
+  },
+  "zenEnterBtn": {
+    "message": "进入专注模式"
+  },
+  "zenExitAria": {
+    "message": "退出专注模式"
+  },
+  "typoPanelAria": {
+    "message": "排版设置"
+  },
+  "typoFontLabel": {
+    "message": "字号"
+  },
+  "typoFontSmaller": {
+    "message": "调小"
+  },
+  "typoFontLarger": {
+    "message": "调大"
+  },
+  "typoLeadingLabel": {
+    "message": "行距"
+  },
+  "typoLeadingCompact": {
+    "message": "紧凑"
+  },
+  "typoLeadingNormal": {
+    "message": "标准"
+  },
+  "typoLeadingRelaxed": {
+    "message": "宽松"
+  },
+  "typoWidthLabel": {
+    "message": "行宽"
+  },
+  "typoWidthNarrow": {
+    "message": "窄"
+  },
+  "typoWidthMedium": {
+    "message": "中"
+  },
+  "typoWidthWide": {
+    "message": "宽"
+  },
+  "typoSchemeLabel": {
+    "message": "外观"
+  },
+  "typoSchemeAuto": {
+    "message": "自动"
+  },
+  "typoSchemeLight": {
+    "message": "浅色"
+  },
+  "typoSchemeDark": {
+    "message": "深色"
+  },
+  "skimEnable": {
+    "message": "在阅读器生成 AI 要点摘要"
+  },
+  "skimEnableHint": {
+    "message": "在阅读器顶部自动生成 3-5 条要点。每次生成都会消耗 AI token，结果按文章缓存。"
+  },
+  "skimTitle": {
+    "message": "要点"
+  },
+  "skimRegen": {
+    "message": "重新生成"
+  },
+  "skimCollapseAria": {
+    "message": "折叠或展开要点区块"
+  },
+  "skimStaleNote": {
+    "message": "内容已变化，这些要点可能已过时"
+  },
+  "skimStop": {
+    "message": "停止"
+  },
+  "skimGenerating": {
+    "message": "正在生成要点…"
+  },
+  "skimFailed": {
+    "message": "要点生成失败"
+  },
+  "libraryTitle": {
+    "message": "资料库"
+  },
+  "libraryOpen": {
+    "message": "打开资料库"
+  },
+  "libraryDetailTitle": {
+    "message": "词条详情"
+  },
+  "libraryNotesDetailEmpty": {
+    "message": "从列表中选一条高亮，查看完整内容。"
+  },
+  "libraryPageCount": {
+    "message": "此网页共 $COUNT$ 条",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryNotesCoverLead": {
+    "message": "$TOTAL$ 条高亮，来自 $PAGES$ 个网页；最近一次保存在 $DATE$。",
+    "placeholders": {
+      "total": {
+        "content": "$1"
+      },
+      "pages": {
+        "content": "$2"
+      },
+      "date": {
+        "content": "$3"
+      }
+    }
+  },
+  "libraryNotesCoverLeadNoDate": {
+    "message": "$TOTAL$ 条高亮，来自 $PAGES$ 个网页。",
+    "placeholders": {
+      "total": {
+        "content": "$1"
+      },
+      "pages": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryCountHighlights": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryCountHighlightsOne": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryCountPages": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryCountPagesOne": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryThisPage": {
+    "message": "此网页"
+  },
+  "libraryOpenOriginal": {
+    "message": "打开原文"
+  },
+  "libraryPageFacts": {
+    "message": "$COUNT$ 条高亮，其中 $NOTED$ 条有笔记",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "noted": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryCountNoted": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryCountNotedOne": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryPageSpan": {
+    "message": "最早 $FIRST$ · 最近 $LAST$",
+    "placeholders": {
+      "first": {
+        "content": "$1"
+      },
+      "last": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryPageSavedAt": {
+    "message": "保存于 $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryNotesScopeHint": {
+    "message": "高亮和笔记保存在此设备上。要在其他设备上使用，可在两台设备的「数据」设置中都连接 Google Drive，之后会自动同步；也可以导出备份，再到那台设备导入。"
+  },
+  "libraryNotesScopeOpenBackup": {
+    "message": "打开数据设置"
+  },
+  "libraryExportMenu": {
+    "message": "导出"
+  },
+  "libraryExportSettings": {
+    "message": "Anki 与欧路词典设置"
+  },
+  "libraryDriveSynced": {
+    "message": "已与 Google Drive 同步：$TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryDriveConnected": {
+    "message": "已连接 Google Drive，尚未同步"
+  },
+  "libraryDriveProblem": {
+    "message": "Google Drive 同步出了问题，打开数据设置查看"
+  },
+  "libraryRelookup": {
+    "message": "重新查词典"
+  },
+  "libraryVocabEmptyShort": {
+    "message": "还没有生词"
+  },
+  "libraryKeysTitle": {
+    "message": "键盘快捷键"
+  },
+  "libraryKeysMoveWord": {
+    "message": "上一个或下一个词"
+  },
+  "libraryKeysMoveHighlight": {
+    "message": "上一条或下一条高亮"
+  },
+  "libraryKeysEnds": {
+    "message": "跳到列表开头或末尾"
+  },
+  "libraryKeysAdd": {
+    "message": "加入或移出选择"
+  },
+  "libraryKeysRange": {
+    "message": "连续选择"
+  },
+  "libraryKeysKnown": {
+    "message": "在已掌握和学习中之间切换"
+  },
+  "libraryKeysDelete": {
+    "message": "删除（会先确认）"
+  },
+  "libraryKeysClear": {
+    "message": "清除选择"
+  },
+  "libraryKeysSearch": {
+    "message": "跳到搜索框"
+  },
+  "libraryKeyHome": {
+    "message": "Home"
+  },
+  "libraryKeyEnd": {
+    "message": "End"
+  },
+  "libraryKeyCtrl": {
+    "message": "Ctrl"
+  },
+  "libraryKeyCmd": {
+    "message": "Cmd"
+  },
+  "libraryKeyShift": {
+    "message": "Shift"
+  },
+  "libraryKeyClick": {
+    "message": "点击"
+  },
+  "libraryKeyDelete": {
+    "message": "Delete"
+  },
+  "libraryKeyEsc": {
+    "message": "Esc"
+  },
+  "libraryBack": {
+    "message": "返回列表"
+  },
+  "libraryStatsWords": {
+    "message": "$COUNT$ 个词",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsWordsOne": {
+    "message": "$COUNT$ 个词",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsLearning": {
+    "message": "学习中 $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsKnown": {
+    "message": "已掌握 $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsGroups": {
+    "message": "$COUNT$ 个分组",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsGroupsOne": {
+    "message": "$COUNT$ 个分组",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsRecent": {
+    "message": "近 7 天新增 $D7$ · 近 30 天新增 $D30$",
+    "placeholders": {
+      "d7": {
+        "content": "$1"
+      },
+      "d30": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryStatsHighlights": {
+    "message": "$COUNT$ 条高亮",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsHighlightsOne": {
+    "message": "$COUNT$ 条高亮",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsPages": {
+    "message": "$COUNT$ 个网页",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsPagesOne": {
+    "message": "$COUNT$ 个网页",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsHighlightsFiltered": {
+    "message": "$SHOWN$ / $TOTAL$ 条高亮",
+    "placeholders": {
+      "shown": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryStatsHighlightsFilteredOne": {
+    "message": "$SHOWN$ / $TOTAL$ 条高亮",
+    "placeholders": {
+      "shown": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryColorFilterAria": {
+    "message": "$COLOR$，$COUNT$ 条",
+    "placeholders": {
+      "color": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryColorFilterAriaOne": {
+    "message": "$COLOR$，$COUNT$ 条",
+    "placeholders": {
+      "color": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryFilterAll": {
+    "message": "全部"
+  },
+  "libraryStatsRecent7": {
+    "message": "近 7 天新增 $D7$",
+    "placeholders": {
+      "d7": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsWordsFiltered": {
+    "message": "$SHOWN$ / $TOTAL$ 个词",
+    "placeholders": {
+      "shown": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryStatsWordsFilteredOne": {
+    "message": "$SHOWN$ / $TOTAL$ 个词",
+    "placeholders": {
+      "shown": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryLookupAria": {
+    "message": "词典查询"
+  },
+  "libraryLookupPlaceholder": {
+    "message": "查询任意词"
+  },
+  "libraryLookupGo": {
+    "message": "查词"
+  },
+  "libraryLookupOpen": {
+    "message": "查询任意词"
+  },
+  "libraryLookupSaved": {
+    "message": "已在生词本 · 查看"
+  },
+  "mdVideoTitle": {
+    "message": "视频与字幕"
+  },
+  "mdVideoLoad": {
+    "message": "加载视频与字幕"
+  },
+  "mdVideoEnable": {
+    "message": "启用字幕并加载视频"
+  },
+  "mdVideoDescription": {
+    "message": "视频简介"
+  },
+  "mdVideoLoading": {
+    "message": "正在加载字幕…"
+  },
+  "mdVideoTrackAria": {
+    "message": "字幕语言"
+  },
+  "mdVideoNoTracks": {
+    "message": "该视频没有可用字幕"
+  },
+  "mdVideoBiliLogin": {
+    "message": "未找到字幕。B 站仅在登录后返回字幕，请先登录 bilibili.com 再重试。"
+  },
+  "mdVideoFailed": {
+    "message": "无法通过扩展获取该视频的字幕。YouTube 对部分视频限制了字幕访问。"
+  },
+  "mdVideoBlocked": {
+    "message": "YouTube 拦截了这次请求（它要求确认你不是机器人），与该视频有没有字幕无关。可以点「在 YouTube 上打开」。"
+  },
+  "mdVideoOpenTabHint": {
+    "message": "提示：在 YouTube 标签页中打开该视频并保持开启，然后回来重试，字幕会经由该标签页读取。"
+  },
+  "mdVideoBodyBlocked": {
+    "message": "已找到字幕轨，但 YouTube 未返回字幕内容。保持该视频的 YouTube 标签页打开后重试，或切换另一条字幕轨。"
+  },
+  "mdVideoPermMissing": {
+    "message": "未授予字幕访问权限，未加载字幕"
+  },
+  "mdVideoCopyMd": {
+    "message": "复制字幕为 Markdown"
+  },
+  "mdVideoAiPunct": {
+    "message": "AI 标点"
+  },
+  "mdVideoAiPunctDone": {
+    "message": "已标点"
+  },
+  "mdVideoAiPunctFail": {
+    "message": "AI 标点失败，已保留本地结果"
+  },
+  "mdVideoCopied": {
+    "message": "已复制字幕"
+  },
+  "mdVideoAsr": {
+    "message": "自动生成"
+  },
+  "mdVideoViewReading": {
+    "message": "阅读稿"
+  },
+  "mdVideoViewTimeline": {
+    "message": "时间轴"
+  },
+  "mdVideoFollow": {
+    "message": "字幕跟随播放进度"
+  },
+  "mdVideoSeekTo": {
+    "message": "跳转到 $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoCopyFailed": {
+    "message": "复制失败"
+  },
+  "mdVideoOpenExternal": {
+    "message": "在 YouTube 上打开"
+  },
+  "mdVideoRetry": {
+    "message": "重新检测字幕"
+  },
+  "mdVideoPermDeclined": {
+    "message": "视频已加载，字幕未启用"
+  },
+  "mdVideoAiPunctPartial": {
+    "message": "$FAIL$/$TOTAL$ 批未通过校验，已保留原文；再点一次只重试失败批",
+    "placeholders": {
+      "fail": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "mdVideoAiPunctRateLimited": {
+    "message": "$FAIL$/$TOTAL$ 批遇到限流或响应超时，已保留原文；再点一次只重试这些批",
+    "placeholders": {
+      "fail": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "mdVideoAiCancelled": {
+    "message": "已取消，完成 $DONE$/$TOTAL$ 批；进度已缓存，再点一次可继续",
+    "placeholders": {
+      "done": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "mdVideoPunctSource": {
+    "message": "原字幕已有标点"
+  },
+  "mdVideoPunctHeuristic": {
+    "message": "已自动添加基础标点"
+  },
+  "mdVideoAiUnconfigured": {
+    "message": "未配置 AI 服务商"
+  },
+  "mdVideoGrantScope": {
+    "message": "播放器无需此权限，授权仅用于读取字幕"
+  },
+  "mdVideoFollowReadingOff": {
+    "message": "跟随播放需要时间轴视图"
+  },
+  "mdVideoOpenExternalBili": {
+    "message": "在 B 站打开"
+  },
+  "mdVideoAwaitingTranscript": {
+    "message": "正在获取字幕，稍后会在这里显示字幕稿…"
+  },
+  "mdVideoAiPunctProgress": {
+    "message": "AI 标点 $CUR$/$TOTAL$…",
+    "placeholders": {
+      "cur": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "mdVideoSwitchingTo": {
+    "message": "正在切换到 $TRACK$…",
+    "placeholders": {
+      "track": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoSeeking": {
+    "message": "正在跳转到 $TIME$，播放器将重新加载",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoViaPanel": {
+    "message": "字幕来源：官方接口"
+  },
+  "mdVideoViaCapture": {
+    "message": "字幕来源：播放器捕获"
+  },
+  "mdVideoViaDom": {
+    "message": "字幕来源：页面的字幕稿面板（质量较低，请检查是否有缺行）"
+  },
+  "mdVideoTryPanel": {
+    "message": "正在尝试官方接口…"
+  },
+  "mdVideoTryCapture": {
+    "message": "正在尝试播放器捕获…"
+  },
+  "mdVideoTryDom": {
+    "message": "正在读取页面的字幕稿面板…"
+  },
+  "mdVideoTranscriptHeading": {
+    "message": "字幕稿"
+  },
+  "mdVideoPromoted": {
+    "message": "字幕稿已就绪，已替换原正文"
+  },
+  "mdVideoAiCancel": {
+    "message": "取消 AI 标点"
+  },
+  "mdVideoAiPunctEst": {
+    "message": "约 $TOKENS$ tokens",
+    "placeholders": {
+      "tokens": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoAiPunctConfirm": {
+    "message": "AI 标点会替换正文：已有翻译将被清空，问答引用将失效。继续？"
+  },
+  "mdStatVideoLen": {
+    "message": "片长 $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoCopyMore": {
+    "message": "更多复制格式"
+  },
+  "mdVideoCopyTimed": {
+    "message": "复制带时间戳的 Markdown"
+  },
+  "mdVideoDownloadSrt": {
+    "message": "下载 SRT 字幕"
+  },
+  "mdVideoSrtSaved": {
+    "message": "已导出 SRT 文件"
+  },
+  "askScopeNear": {
+    "message": "当前位置附近"
+  },
+  "askScopeNearHint": {
+    "message": "只发送当前字幕前后各两段，更省 token"
+  },
+  "hlTimelineHint": {
+    "message": "要高亮请切换到阅读稿视图"
+  },
+  "hlSeekHere": {
+    "message": "跳转到此处播放"
+  },
+  "mdVideoLoop": {
+    "message": "循环当前句"
+  },
+  "mdVideoAutoPause": {
+    "message": "每句结束后自动暂停（便于跟读）"
+  },
+  "mdVideoRate": {
+    "message": "播放速度"
+  },
+  "mdVideoFollowPaused": {
+    "message": "已暂停跟随"
+  },
+  "mdVideoBackToCurrent": {
+    "message": "回到当前句 $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoEstimate": {
+    "message": "估计播放位置（B 站不回传进度：点击任一行后按时间推算；一旦操作播放器即停止，再点一行重新对齐）"
+  },
+  "mdVideoEstimateIdle": {
+    "message": "推算已开启：点击任一行后开始"
+  },
+  "mdVideoEstimateStopped": {
+    "message": "检测到播放器操作，推算已停止；点击任一行重新对齐"
+  },
+  "mdVideoBiliFailed": {
+    "message": "无法获取该视频信息：B 站接口未响应，或该视频不可用。"
+  },
+  "mdVideoBiliBodyFailed": {
+    "message": "已找到字幕轨，但字幕内容下载失败。请重试，或切换另一条字幕轨。"
+  },
+  "mdVideoRelaySilent": {
+    "message": "播放器未回传进度（YouTube 播放器接口未加载）：跟随播放、快捷键、循环当前句、每句结束后暂停和播放速度暂不可用"
+  },
+  "mdVideoUnplayable": {
+    "message": "YouTube 报告该视频当前不可播放（$STATUS$），与字幕无关。可以点「在 YouTube 上打开」查看原因。",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoBridgeEnable": {
+    "message": "启用播放跟随"
+  },
+  "mdVideoBridgeEnableHint": {
+    "message": "授权扩展从 player.bilibili.com 读取播放位置（仅在本阅读器页内，只读进度与播放状态），字幕稿即可像在 YouTube 上一样跟随播放、循环当前句、每句结束后暂停。"
+  },
+  "mdVideoGrantScopeBili": {
+    "message": "授权范围：B 站字幕接口与播放器页面（读取字幕与播放进度）"
+  },
+  "mdVideoBridgeSilent": {
+    "message": "播放器未回传进度：可改用「估计播放位置」，或重新打开阅读器再试"
+  },
+  "mdVideoTimelineAria": {
+    "message": "字幕时间轴"
+  },
+  "kbdHelpVideoPlay": {
+    "message": "播放/暂停"
+  },
+  "kbdHelpVideoSeek": {
+    "message": "后退/前进 3 秒"
+  },
+  "kbdHelpVideoCue": {
+    "message": "上一句/下一句"
+  },
+  "kbdHelpVideoLoop": {
+    "message": "循环当前句"
+  },
+  "kbdHelpVideoAutoPause": {
+    "message": "每句结束后自动暂停"
+  },
+  "kbdHelpVideoFollow": {
+    "message": "跟随播放进度"
+  },
+  "kbdHelpVideoCurrent": {
+    "message": "回到当前句"
+  },
+  "kbdHelpVideoView": {
+    "message": "阅读稿/时间轴"
+  },
+  "secVideoPreview": {
+    "message": "视频页"
+  },
+  "optVideoLangPref": {
+    "message": "首选字幕语言"
+  },
+  "optVideoLangPrefHint": {
+    "message": "按优先顺序填写语言代码，逗号分隔，如 en, zh 表示英语优先、其次中文；也可以填 zh-Hant 这类完整标签。顺序绝对优先；同一语言内先精确匹配完整标签，再退到主语言代码。留空则跟随界面语言。"
+  },
+  "optVideoLangCodesLink": {
+    "message": "语言代码列表"
+  },
+  "optVideoPauseOnLookup": {
+    "message": "查词时暂停播放"
+  },
+  "optVideoDarkScheme": {
+    "message": "视频页默认使用深色"
+  },
+  "mdVideoResumePrompt": {
+    "message": "上次看到 $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoResumeGo": {
+    "message": "继续"
+  },
+  "mdVideoResumeRestart": {
+    "message": "从头开始"
+  },
+  "mdVideoDensityPara": {
+    "message": "按段落显示"
+  },
+  "mdVideoAuxTrack": {
+    "message": "对照字幕"
+  },
+  "mdVideoAuxNone": {
+    "message": "无对照字幕"
+  },
+  "mdVideoStateOn": {
+    "message": "已开启"
+  },
+  "mdVideoStateOff": {
+    "message": "已关闭"
+  },
+  "skimWaitingCaptions": {
+    "message": "字幕加载完成后自动生成要点；也可点「重新生成」立即生成"
+  },
+  "batchResumed": {
+    "message": "中断后已恢复（第 $ATTEMPT$ 次，最多 $MAX$ 次）",
+    "placeholders": {
+      "attempt": {
+        "content": "$1"
+      },
+      "max": {
+        "content": "$2"
+      }
+    }
+  },
+  "batchCancelFailed": {
+    "message": "未能发出取消请求，请重试。"
+  },
+  "connectionOverviewTitle": {
+    "message": "连接状态"
+  },
   "connectionSummaryIssues": {
     "message": "$N$ 项需要处理",
     "placeholders": {
@@ -4781,56 +5924,211 @@
       }
     }
   },
-  "connectionOverviewHint": { "message": "状态来自当前配置、已授予权限和最近一次手动测试。打开设置不会连接这些服务，也不会申请权限。" },
-  "connectionNeverTested": { "message": "尚未测试" },
-  "connectionConnected": { "message": "已连接" },
+  "connectionOverviewHint": {
+    "message": "状态来自当前配置、已授予权限和最近一次手动测试。打开设置不会连接这些服务，也不会申请权限。"
+  },
+  "connectionNeverTested": {
+    "message": "尚未测试"
+  },
+  "connectionConnected": {
+    "message": "已连接"
+  },
   "connectionPreviousStillActive": {
     "message": "最近一次连接失败，仍在使用之前的连接"
   },
-  "connectionNotConnected": { "message": "未连接" },
-  "connectionNotConfigured": { "message": "未配置" },
-  "connectionPermissionMissing": { "message": "尚未授权" },
-  "connectionLastSuccess": { "message": "最近测试成功 · $TIME$", "placeholders": { "time": { "content": "$1" } } },
-  "connectionLastFailure": { "message": "最近测试失败 · $TIME$", "placeholders": { "time": { "content": "$1" } } },
-  "settingsSearchLabel": { "message": "搜索设置" },
-  "settingsSearchPlaceholder": { "message": "搜索设置" },
-  "settingsSearchNoResults": { "message": "没有匹配的设置，请尝试搜索功能或控件名称。" },
-  "diagnosticsTitle": { "message": "诊断信息" },
-  "diagnosticsHint": { "message": "复制扩展版本、浏览器与语言、AI 服务商、各服务是否已配置、功能开关、权限、存储与缓存用量、队列与批量任务计数、连接测试结果和错误代码；不包含凭据、账号名、页面地址、正文或自定义端点。" },
-  "diagnosticsCopy": { "message": "复制诊断信息" },
-  "diagnosticsCopied": { "message": "诊断信息已复制" },
-  "diagnosticsCopyFailed": { "message": "无法复制诊断信息，请检查剪贴板权限后重试。" },
-  "libraryVocabSignedOutTitle": { "message": "登录后使用生词本" },
-  "libraryVocabSignedOutHint": { "message": "无论使用哪个书签服务，生词、高亮、笔记和 Ask 历史都在同一个资料库里。" },
-  "libraryVocabOpenSettings": { "message": "打开账号设置" },
-  "libraryLookupSignedOutHint": { "message": "可在「词典」栏查询单词；登录后即可保存到生词本。" },
-  "mdPreviewClose": { "message": "关闭阅读器" },
-  "librarySectionDict": { "message": "词典" },
-  "libraryLookupOther": { "message": "查其他词" },
-  "libraryDictIdle": { "message": "查询这个词的词典释义" },
-  "libraryDictIdleFree": { "message": "输入任意词，查询它的词典释义" },
-  "librarySectionContext": { "message": "语境" },
-  "librarySectionMyNote": { "message": "我的笔记" },
-  "libraryNotePlaceholderShort": { "message": "添加笔记" },
-  "libraryNoteShowAll": { "message": "展开全文" },
-  "libraryNoteShowLess": { "message": "收起" },
-  "vocabBatchMarkKnown": { "message": "标记为已掌握" },
-  "vocabBatchMarkLearning": { "message": "恢复为学习中" },
-  "libraryDeleteVocabDetail": { "message": "语境和笔记会一起删除，无法撤销。" },
-  "libraryDeleteNotesDetail": { "message": "删除后无法撤销。" },
-  "libraryDeleteVocabBatchDetail": { "message": "语境和笔记会一起删除。删除前会先留一个还原点，之后可以在「设置 > 数据」把这些生词恢复回来。" },
-  "libraryDeleteNotesBatchDetail": { "message": "删除前会先留一个还原点，之后可以在「设置 > 数据」把这些高亮恢复回来。" },
-  "libraryDeleteDriveDetail": { "message": "其他设备在下次 Google Drive 同步时也会删除。" },
-  "libraryEditGroups": { "message": "编辑分组" },
-  "libraryNotePlaceholder": { "message": "写点什么：联想、易混词、用法提醒。离开输入框时自动保存" },
-  "libraryVocabCoverTitle": { "message": "生词本" },
-  "libraryVocabCoverLead": { "message": "$TOTAL$ 个词，学习中 $LEARNING$ 个、已掌握 $KNOWN$ 个，来自 $LANGS$ 种语言；最近一次收录在 $DATE$。", "placeholders": { "total": { "content": "$1" }, "learning": { "content": "$2" }, "known": { "content": "$3" }, "langs": { "content": "$4" }, "date": { "content": "$5" } } },
-  "libraryVocabCoverLeadNoDate": { "message": "$TOTAL$ 个词，学习中 $LEARNING$ 个、已掌握 $KNOWN$ 个，来自 $LANGS$ 种语言。", "placeholders": { "total": { "content": "$1" }, "learning": { "content": "$2" }, "known": { "content": "$3" }, "langs": { "content": "$4" } } },
-  "libraryCountWords": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryCountWordsOne": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryCountLanguages": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryCountLanguagesOne": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryVocabCoverHint": { "message": "选一个词，查看它的语境、你的笔记和词典释义；也可以直接查任意词。" },
+  "connectionNotConnected": {
+    "message": "未连接"
+  },
+  "connectionNotConfigured": {
+    "message": "未配置"
+  },
+  "connectionPermissionMissing": {
+    "message": "尚未授权"
+  },
+  "connectionLastSuccess": {
+    "message": "最近测试成功 · $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "connectionLastFailure": {
+    "message": "最近测试失败 · $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "settingsSearchLabel": {
+    "message": "搜索设置"
+  },
+  "settingsSearchPlaceholder": {
+    "message": "搜索设置"
+  },
+  "settingsSearchNoResults": {
+    "message": "没有匹配的设置，请尝试搜索功能或控件名称。"
+  },
+  "diagnosticsTitle": {
+    "message": "诊断信息"
+  },
+  "diagnosticsHint": {
+    "message": "复制扩展版本、浏览器与语言、AI 服务商、各服务是否已配置、功能开关、权限、存储与缓存用量、队列与批量任务计数、连接测试结果和错误代码；不包含凭据、账号名、页面地址、正文或自定义端点。"
+  },
+  "diagnosticsCopy": {
+    "message": "复制诊断信息"
+  },
+  "diagnosticsCopied": {
+    "message": "诊断信息已复制"
+  },
+  "diagnosticsCopyFailed": {
+    "message": "无法复制诊断信息，请检查剪贴板权限后重试。"
+  },
+  "libraryVocabSignedOutTitle": {
+    "message": "登录后使用生词本"
+  },
+  "libraryVocabSignedOutHint": {
+    "message": "无论使用哪个书签服务，生词、高亮、笔记和 Ask 历史都在同一个资料库里。"
+  },
+  "libraryVocabOpenSettings": {
+    "message": "打开账号设置"
+  },
+  "libraryLookupSignedOutHint": {
+    "message": "可在「词典」栏查询单词；登录后即可保存到生词本。"
+  },
+  "mdPreviewClose": {
+    "message": "关闭阅读器"
+  },
+  "librarySectionDict": {
+    "message": "词典"
+  },
+  "libraryLookupOther": {
+    "message": "查其他词"
+  },
+  "libraryDictIdle": {
+    "message": "查询这个词的词典释义"
+  },
+  "libraryDictIdleFree": {
+    "message": "输入任意词，查询它的词典释义"
+  },
+  "librarySectionContext": {
+    "message": "语境"
+  },
+  "librarySectionMyNote": {
+    "message": "我的笔记"
+  },
+  "libraryNotePlaceholderShort": {
+    "message": "添加笔记"
+  },
+  "libraryNoteShowAll": {
+    "message": "展开全文"
+  },
+  "libraryNoteShowLess": {
+    "message": "收起"
+  },
+  "vocabBatchMarkKnown": {
+    "message": "标记为已掌握"
+  },
+  "vocabBatchMarkLearning": {
+    "message": "恢复为学习中"
+  },
+  "libraryDeleteVocabDetail": {
+    "message": "语境和笔记会一起删除，无法撤销。"
+  },
+  "libraryDeleteNotesDetail": {
+    "message": "删除后无法撤销。"
+  },
+  "libraryDeleteVocabBatchDetail": {
+    "message": "语境和笔记会一起删除。删除前会先留一个还原点，之后可以在「设置 > 数据」把这些生词恢复回来。"
+  },
+  "libraryDeleteNotesBatchDetail": {
+    "message": "删除前会先留一个还原点，之后可以在「设置 > 数据」把这些高亮恢复回来。"
+  },
+  "libraryDeleteDriveDetail": {
+    "message": "其他设备在下次 Google Drive 同步时也会删除。"
+  },
+  "libraryEditGroups": {
+    "message": "编辑分组"
+  },
+  "libraryNotePlaceholder": {
+    "message": "写点什么：联想、易混词、用法提醒。离开输入框时自动保存"
+  },
+  "libraryVocabCoverTitle": {
+    "message": "生词本"
+  },
+  "libraryVocabCoverLead": {
+    "message": "$TOTAL$ 个词，学习中 $LEARNING$ 个、已掌握 $KNOWN$ 个，来自 $LANGS$ 种语言；最近一次收录在 $DATE$。",
+    "placeholders": {
+      "total": {
+        "content": "$1"
+      },
+      "learning": {
+        "content": "$2"
+      },
+      "known": {
+        "content": "$3"
+      },
+      "langs": {
+        "content": "$4"
+      },
+      "date": {
+        "content": "$5"
+      }
+    }
+  },
+  "libraryVocabCoverLeadNoDate": {
+    "message": "$TOTAL$ 个词，学习中 $LEARNING$ 个、已掌握 $KNOWN$ 个，来自 $LANGS$ 种语言。",
+    "placeholders": {
+      "total": {
+        "content": "$1"
+      },
+      "learning": {
+        "content": "$2"
+      },
+      "known": {
+        "content": "$3"
+      },
+      "langs": {
+        "content": "$4"
+      }
+    }
+  },
+  "libraryCountWords": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryCountWordsOne": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryCountLanguages": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryCountLanguagesOne": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryVocabCoverHint": {
+    "message": "选一个词，查看它的语境、你的笔记和词典释义；也可以直接查任意词。"
+  },
   "popupDraftRestored": {
     "message": "已恢复未保存的草稿。"
   },
@@ -4849,100 +6147,214 @@
   "popupDraftRecentDeleted": {
     "message": "这个书签已被删除，保存后会按你的草稿重新添加。"
   },
-  "optRetrySave": { "message": "重试保存" },
-  "trRateLimitWaiting": {"message": "触发限流，$SECONDS$ 秒后重试…", "placeholders": {"seconds": {"content": "$1"}}},
-  "trStopped": {"message": "已停止，保留 $DONE$ / $TOTAL$ 段译文。", "placeholders": {"done": {"content": "$1"}, "total": {"content": "$2"}}},
-  "notesEdit": {"message": "编辑笔记"},
-  "notesEditSaved": {"message": "笔记已保存。"},
-  "notesEditFailed": {"message": "笔记保存失败，草稿已保留，请重试。"},
-  "libraryClearFilters": {"message": "清除搜索和筛选"},
-  "readerSourceTools": {"message": "源码与抽取工具"},
-  "aiConfigure": {"message": "配置 AI"},
-    "driveChromeSyncSection": {
-      "message": "Chrome Sync"
-    },
-    "driveVocabularyStatus": {
-      "message": "生词：$STATUS$",
-      "placeholders": {
-        "status": {
-          "content": "$1"
-        }
+  "optRetrySave": {
+    "message": "重试保存"
+  },
+  "trRateLimitWaiting": {
+    "message": "触发限流，$SECONDS$ 秒后重试…",
+    "placeholders": {
+      "seconds": {
+        "content": "$1"
       }
-    },
-    "driveNotesStatus": {
-      "message": "高亮与笔记：$STATUS$",
-      "placeholders": {
-        "status": {
-          "content": "$1"
-        }
+    }
+  },
+  "trStopped": {
+    "message": "已停止，保留 $DONE$ / $TOTAL$ 段译文。",
+    "placeholders": {
+      "done": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
       }
-    },
-    "driveLastSuccess": {
-      "message": "最近成功同步"
-    },
-    "drivePendingChanges": {
-      "message": "此设备还有尚未上传的更改。"
-    },
-    "driveNotices": {
-      "message": "同步冲突 $COUNT$ 处：被修改的条目已保留，删除未生效；如仍需删除，请再删一次。",
-      "placeholders": {
-        "count": {
-          "content": "$1"
-        }
+    }
+  },
+  "notesEdit": {
+    "message": "编辑笔记"
+  },
+  "notesEditSaved": {
+    "message": "笔记已保存。"
+  },
+  "notesEditFailed": {
+    "message": "笔记保存失败，草稿已保留，请重试。"
+  },
+  "libraryClearFilters": {
+    "message": "清除搜索和筛选"
+  },
+  "readerSourceTools": {
+    "message": "源码与抽取工具"
+  },
+  "aiConfigure": {
+    "message": "配置 AI"
+  },
+  "driveChromeSyncSection": {
+    "message": "Chrome Sync"
+  },
+  "driveVocabularyStatus": {
+    "message": "生词：$STATUS$",
+    "placeholders": {
+      "status": {
+        "content": "$1"
       }
-    },
-    "driveNoticeTerms": {
-      "message": "涉及生词：$TERMS$",
-      "placeholders": {
-        "terms": {
-          "content": "$1"
-        }
+    }
+  },
+  "driveNotesStatus": {
+    "message": "高亮与笔记：$STATUS$",
+    "placeholders": {
+      "status": {
+        "content": "$1"
       }
-    },
-    "driveNotesErrorEntryTooLarge": {
-      "message": "有一条高亮或笔记过大，无法同步。请缩短或删除该条内容，然后点击「立即同步」。"
-    },
-  "saveWaitRateLimit": { "message": "仍在保存：Pinboard 每 3 秒只接受一次请求。" },
-  "saveWaitFragmentProbe": { "message": "正在检查这个页面是否已经保存过…" },
-  "batchConfirmMsg": { "message": "保存当前窗口的 $COUNT$ 个标签页？", "placeholders": {"count": {"content": "$1"}} },
-  "batchConfirmDetail": { "message": "已收藏的页面会跳过。" },
-  "batchConfirmDetailAi": { "message": "已收藏的页面会跳过，不调用 AI。其余每个标签页调用一次 AI，费用计入你的 API Key。" },
-  "batchConfirmDetailMerge": { "message": "已收藏的页面会合并：加上新标签，可能改为稍后阅读或私密，标题和备注不变。" },
-  "batchConfirmDetailAiMerge": { "message": "已收藏的页面会合并：加上新标签，可能改为稍后阅读或私密，标题和备注不变。每个标签页都会调用一次 AI，费用计入你的 API Key。" },
-  "aiErrorUnreachable": { "message": "连不上 $PROVIDER$（$HOST$）。请检查接口地址、网络或代理。", "placeholders": {"provider": {"content": "$1"}, "host": {"content": "$2"}} },
-  "loginNeedsPaid": { "message": "需要付费的 Pinboard 账号。" },
-  "popupDraftDiscard": { "message": "丢弃草稿" },
-  "readerBookmarkSection": {"message": "保存"},
-  "readerBookmarkSave": {"message": "保存书签"},
-  "readerBookmarkSaved": {"message": "已保存"},
-  "readerBookmarkLater": {"message": "稍后阅读"},
-  "readerBookmarkMarkRead": {"message": "标为已读"},
-  "readerBookmarkEdit": {"message": "编辑书签"},
-  "readerBookmarkChecking": {"message": "正在检查书签…"},
-  "readerBookmarkSaving": {"message": "正在保存…"},
-  "readerBookmarkUpdated": {"message": "书签已更新"},
-  "readerBookmarkQueued": {"message": "已加入离线队列，尚未保存到书签服务"},
-  "readerBookmarkLookupFailed": {"message": "无法检查书签，请重试后再编辑。"},
-  "readerBookmarkFailed": {"message": "保存失败，请重试。"},
-  "readerBookmarkAccountChanged": {"message": "账号已切换，请重新打开阅读器后保存。"},
-  "readerBookmarkApply": {"message": "保存修改"},
-  "readerBookmarkDeletedElsewhere": {"message": "这个书签已在别处删除，这次的修改没有保存。要重新收藏这一页，再保存一次即可。"},
-  "readerBookmarkTitle": {"message": "标题"},
-  "readerBookmarkTitleRequired": {"message": "标题不能为空。"},
-  "readerBookmarkTags": {"message": "标签（以空格分隔）"},
-  "readerBookmarkTagsQuoted": {"message": "标签（以空格分隔；已有的带空格标签显示在英文双引号内）"},
-  "readerBookmarkTagsQuoteError": {"message": "检查标签的英文双引号是否成对，然后重试。"},
-  "readerBookmarkDescription": {"message": "描述"},
-  "readerBookmarkNotes": {"message": "备注"},
-  "readerBookmarkPrivate": {"message": "私密"},
-  "readerBookmarkCancel": {"message": "取消"},
+    }
+  },
+  "driveLastSuccess": {
+    "message": "最近成功同步"
+  },
+  "drivePendingChanges": {
+    "message": "此设备还有尚未上传的更改。"
+  },
+  "driveNotices": {
+    "message": "同步冲突 $COUNT$ 处：被修改的条目已保留，删除未生效；如仍需删除，请再删一次。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "driveNoticeTerms": {
+    "message": "涉及生词：$TERMS$",
+    "placeholders": {
+      "terms": {
+        "content": "$1"
+      }
+    }
+  },
+  "driveNotesErrorEntryTooLarge": {
+    "message": "有一条高亮或笔记过大，无法同步。请缩短或删除该条内容，然后点击「立即同步」。"
+  },
+  "saveWaitRateLimit": {
+    "message": "仍在保存：Pinboard 每 3 秒只接受一次请求。"
+  },
+  "saveWaitFragmentProbe": {
+    "message": "正在检查这个页面是否已经保存过…"
+  },
+  "batchConfirmMsg": {
+    "message": "保存当前窗口的 $COUNT$ 个标签页？",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "batchConfirmDetail": {
+    "message": "已收藏的页面会跳过。"
+  },
+  "batchConfirmDetailAi": {
+    "message": "已收藏的页面会跳过，不调用 AI。其余每个标签页调用一次 AI，费用计入你的 API Key。"
+  },
+  "batchConfirmDetailMerge": {
+    "message": "已收藏的页面会合并：加上新标签，可能改为稍后阅读或私密，标题和备注不变。"
+  },
+  "batchConfirmDetailAiMerge": {
+    "message": "已收藏的页面会合并：加上新标签，可能改为稍后阅读或私密，标题和备注不变。每个标签页都会调用一次 AI，费用计入你的 API Key。"
+  },
+  "aiErrorUnreachable": {
+    "message": "连不上 $PROVIDER$（$HOST$）。请检查接口地址、网络或代理。",
+    "placeholders": {
+      "provider": {
+        "content": "$1"
+      },
+      "host": {
+        "content": "$2"
+      }
+    }
+  },
+  "loginNeedsPaid": {
+    "message": "需要付费的 Pinboard 账号。"
+  },
+  "popupDraftDiscard": {
+    "message": "丢弃草稿"
+  },
+  "readerBookmarkSection": {
+    "message": "保存"
+  },
+  "readerBookmarkSave": {
+    "message": "保存书签"
+  },
+  "readerBookmarkSaved": {
+    "message": "已保存"
+  },
+  "readerBookmarkLater": {
+    "message": "稍后阅读"
+  },
+  "readerBookmarkMarkRead": {
+    "message": "标为已读"
+  },
+  "readerBookmarkEdit": {
+    "message": "编辑书签"
+  },
+  "readerBookmarkChecking": {
+    "message": "正在检查书签…"
+  },
+  "readerBookmarkSaving": {
+    "message": "正在保存…"
+  },
+  "readerBookmarkUpdated": {
+    "message": "书签已更新"
+  },
+  "readerBookmarkQueued": {
+    "message": "已加入离线队列，尚未保存到书签服务"
+  },
+  "readerBookmarkLookupFailed": {
+    "message": "无法检查书签，请重试后再编辑。"
+  },
+  "readerBookmarkFailed": {
+    "message": "保存失败，请重试。"
+  },
+  "readerBookmarkAccountChanged": {
+    "message": "账号已切换，请重新打开阅读器后保存。"
+  },
+  "readerBookmarkApply": {
+    "message": "保存修改"
+  },
+  "readerBookmarkDeletedElsewhere": {
+    "message": "这个书签已在别处删除，这次的修改没有保存。要重新收藏这一页，再保存一次即可。"
+  },
+  "readerBookmarkTitle": {
+    "message": "标题"
+  },
+  "readerBookmarkTitleRequired": {
+    "message": "标题不能为空。"
+  },
+  "readerBookmarkTags": {
+    "message": "标签（以空格分隔）"
+  },
+  "readerBookmarkTagsQuoted": {
+    "message": "标签（以空格分隔；已有的带空格标签显示在英文双引号内）"
+  },
+  "readerBookmarkTagsQuoteError": {
+    "message": "检查标签的英文双引号是否成对，然后重试。"
+  },
+  "readerBookmarkDescription": {
+    "message": "描述"
+  },
+  "readerBookmarkNotes": {
+    "message": "备注"
+  },
+  "readerBookmarkPrivate": {
+    "message": "私密"
+  },
+  "readerBookmarkCancel": {
+    "message": "取消"
+  },
   "readerBookmarkDelete": {
     "message": "删除书签"
   },
   "readerBookmarkDeleteConfirm": {
     "message": "删除这条书签？"
   },
-  "readerBookmarkDeleteDetail": {"message": "高亮和阅读笔记会保留。"},
+  "readerBookmarkDeleteDetail": {
+    "message": "高亮和阅读笔记会保留。"
+  },
   "readerBookmarkDeleting": {
     "message": "正在删除书签…"
   },
@@ -4961,276 +6373,931 @@
       }
     }
   },
-  "readerBookmarkExport": {"message": "导出"},
-  "kbdHelpSave": {"message": "保存 / 标为已读"},
-  "kbdHelpReadLater": {"message": "稍后阅读"},
-  "kbdHelpEditBookmark": {"message": "编辑书签"},
-  "askExportConversation": {"message": "导出问答"},
-  "askExportHeading": {"message": "问答"},
-  "askExportSources": {"message": "来源"},
-  "askExportMatched": {"message": "引文与发送给模型的原文匹配，不代表答案已核实。"},
-  "askExportUnverified": {"message": "引文尚未与发送给模型的原文核实。"},
-  "askExportSourceChanged": {"message": "生成此回答后，原文已更改。"},
-  "askExportModel": {"message": "模型"},
-  "askExportGenerated": {"message": "生成时间"},
-  "mdExportArticle": {"message": "正文"},
-  "mdExportAskOnly": {"message": "仅问答"},
-  "mdExportIncludeAsk": {"message": "附问答（$COUNT$）", "placeholders": {"count": {"content": "$1"}}},
-  "mdExportScope": {"message": "导出内容"},
-  "mdExportSummaryArticle": {"message": "正文"},
-  "mdExportSummaryHighlights": {"message": "正文 + 高亮与笔记"},
-  "mdExportSummaryAsk": {"message": "问答（$COUNT$）", "placeholders": {"count": {"content": "$1"}}},
-  "mdExportSummaryWithAsk": {"message": "$SCOPE$ + 问答（$COUNT$）", "placeholders": {"scope": {"content": "$1"}, "count": {"content": "$2"}}},
-  "mdExportAskEmpty": {"message": "没有可导出的完整问答。"},
-  "mdExportContextChanged": {"message": "账号、文章或问答记录已发生变化，请重新开始导出。"},
-  "themeGroupAdaptiveHint": {"message": "自适应预设跟随上方「扩展外观」中的明暗设置。"},
-  "dictDefinitionLangLabel": { "message": "AI 词条释义语言" },
-  "dictDefinitionLangHint": {"message": "默认用母语解释，未填写母语时使用界面语言。普通词典释义和引文保留原语言。"},
-  "dictDefinitionLangUi": {"message": "跟随母语"},
-  "vocabLanguageFilterAria": { "message": "按语言筛选" },
-  "vocabAllLanguages": { "message": "全部语言" },
-  "vocabUnknownLanguage": { "message": "未识别语言" },
-  "vocabFiltersAria": { "message": "按语言和分组筛选" },
-  "vocabLemmaLabel": { "message": "原形" },
-  "vocabLemmaPlaceholder": { "message": "不关联时留空" },
-  "vocabLemmaHint": { "message": "关联同一语言中已保存的词形。每个词保留自己的笔记和学习状态。" },
-  "vocabWordFamily": { "message": "相关词形" },
-  "vocabLookupBaseForm": { "message": "查询原形" },
-  "vocabSaveDefinitionLabel": { "message": "要保存的释义" },
-  "vocabSavedOutsideFilters": { "message": "已保存。该词不在当前筛选结果中。" },
-  "vocabShowSavedWord": { "message": "在列表中显示" },
-  "dictAnkiFormatLabel": { "message": "Anki 笔记格式" },
-  "dictAnkiFormatLegacy": { "message": "原版（六字段）" },
-  "dictAnkiFormatMultilingual": { "message": "多语言（完整信息）" },
-  "dictAnkiFormatHint": { "message": "多语言格式使用单独的笔记类型，已有的词可能多出一张卡片。重复发送会跳过已有笔记，不会更新内容。" },
-  "dictExportCompleteTsv": { "message": "导出完整 TSV" },
-  "dictExportLegacyTsv": { "message": "导出六字段 TSV" },
-  "vocabCompleteExportHint": { "message": "完整 TSV 包含语言、原形、笔记和每段语境对应的来源。恢复本扩展数据请使用 JSON 备份。" },
-  "dictAnkiModelMismatchNamed": {"message": "Anki 中的「$MODEL$」笔记类型字段不匹配。请恢复其原始字段，或将它重命名以便创建新的笔记类型，然后重试。", "placeholders": {"model": {"content": "$1"}}},
-  "multiPackSection": {"message": "多语言离线词典"},
-  "multiPackHint": {"message": "导入 Yomitan v3 词典（ZIP），只保存在本机，不导入样式、图片和音频。"},
-  "multiPackBrowse": {"message": "查找词典文件"},
-  "multiPackChoose": {"message": "选择 ZIP 文件"},
-  "multiPackEmpty": {"message": "尚未安装多语言词典。"},
-  "multiPackCount": {"message": "已安装词典：$COUNT$", "placeholders": {"count": {"content": "$1"}}},
-  "multiPackSourceLanguage": {"message": "词语语言"},
-  "multiPackTargetLanguage": {"message": "释义语言"},
-  "multiPackLanguageHint": {"message": "使用语言代码，例如 de、en 或 zh-Hant。导入前请核对两种语言。"},
-  "multiPackSourceUrl": {"message": "来源网址（可选）"},
-  "multiPackLicense": {"message": "许可声明（可选）"},
-  "multiPackLicenseHint": {"message": "使用或分享词典内容前，请先核对来源的许可条款。"},
-  "multiPackInspecting": {"message": "正在读取词典信息…"},
-  "multiPackPreview": {"message": "核对词典"},
-  "multiPackInstall": {"message": "导入词典"},
-  "multiPackReplacing": {"message": "用此文件替换已安装的词典？"},
-  "multiPackReplacingDetail": {"message": "导入完成前，当前版本仍可使用。"},
-  "multiPackEnable": {"message": "启用"},
-  "multiPackDisable": {"message": "停用"},
-  "multiPackAllowAi": {"message": "允许 AI 使用"},
-  "multiPackBlockAi": {"message": "停止 AI 使用"},
-  "multiPackSummary": {"message": "$SOURCE$ / $TARGET$ · $COUNT$ 条 · $REVISION$", "placeholders": {"source": {"content": "$1"}, "target": {"content": "$2"}, "count": {"content": "$3"}, "revision": {"content": "$4"}}},
-  "multiPackNotDeclared": {"message": "未声明"},
-  "multiPackCancelled": {"message": "已取消导入，已安装词典保持不变。"},
-  "multiPackFailed": {"message": "无法导入此词典，已安装词典保持不变。请检查文件后重试。"},
-  "multiPackInvalid": {"message": "此文件不是受支持的 Yomitan v3 词典。请选择包含索引和词语释义的 ZIP 文件。"},
-  "multiPackLanguageRequired": {"message": "请为词语和释义填写有效的语言代码。"},
-  "multiPackTooLarge": {"message": "此词典超出导入限制。请使用较小的词典或按语言拆分的词包。"},
-  "multiPackTooMany": {"message": "最多可安装 16 部词典。请先删除一部，再添加新词典。"},
-  "multiPackReadFailed": {"message": "无法读取已安装词典。请重新加载此页后重试。"},
-  "multiPackActionFailed": {"message": "无法更改词典，请重试。"},
-  "dictPackResultsLimited": {"message": "部分匹配结果未显示，请尝试更具体的词语。"},
-  "dictOnlineLanguageUnavailable": {"message": "此语言暂不支持在线查词。"},
-  "dictTagReading": {"message": "读音"},
-  "dictAssistRecommend": {"message": "用 AI 匹配含义"},
-  "dictAssistUseMeaning": {"message": "选择此词典含义"},
-  "dictAssistNeedContext": {"message": "要匹配含义，请在句子中查词，或打开带有来源句子的已存生词。"},
-  "dictAssistChooseMeaning": {"message": "请选择要解释的词典含义。"},
-  "dictAssistNoSources": {"message": "暂无允许 AI 使用的词典含义。可在生词设置中允许词典来源供 AI 使用。"},
-  "dictAssistSourceChanged": {"message": "词语或词典来源已变化，请用当前含义重试。"},
-  "dictAssistSourceNotAllowed": {"message": "此词典来源尚未允许 AI 使用，请在生词设置中检查授权。"},
-  "dictAssistNoMatch": {"message": "这些词典含义中，没有明确符合当前句子的释义。"},
-  "dictAssistRecommended": {"message": "建议的词典含义"},
-  "dictAssistContext": {"message": "使用的句子"},
-  "dictAssistBusy": {"message": "正在查看词典含义…"},
-  "dictAssistCopy": {"message": "复制 AI 解释"},
-  "dictAssistCopied": {"message": "已复制解释"},
-  "dictAssistCopyFailed": {"message": "无法复制解释，请选中文字后手动复制。"},
-  "dictAssistFailed": {"message": "AI 未能完成此次请求。请重试。"},
-  "dictAssistAllowedSources": {"message": "仅使用已获准供 AI 使用的词典来源。"},
-  "dictAssistAnalyze": {"message": "用 AI 分析"},
-  "dictAssistAnalysisNeedsMatch": {"message": "无法在这句中找到所选表达。请查询原句中的词形。"},
-  "dictAssistAnalysisEmpty": {"message": "未找到有原句依据的原形或短语建议。"},
-  "dictAssistLemmaSuggestion": {"message": "可能的原形"},
-  "dictAssistPhraseSuggestion": {"message": "可能的短语"},
-  "dictAssistEvidence": {"message": "原句片段"},
-  "dictAssistLookupSuggestion": {"message": "查询此项"},
-  "dictAssistAnalysisBusy": {"message": "正在分析表达…"},
-  "dictAssistAnalysisFailed": {"message": "未能分析这段表达。请重试。"},
-  "dictQueryFrom": {"message": "原选内容：“$TERM$”", "placeholders": {"term": {"content": "$1"}}},
-  "dictQueryBack": {"message": "返回原选内容"},
-  "dictAssistResultReady": {"message": "AI 结果已就绪"},
-  "dictAssistErrorReady": {"message": "AI 请求出现问题"},
-  "dictAssistViewResult": {"message": "查看"},
-  "dictEntryGenerate": {"message": "生成 AI 词条"},
-  "dictEntryGenerating": {"message": "正在生成词条…"},
-  "dictEntryUnavailable": {"message": "未能生成词条，请重试。"},
-  "dictEntryNoEntry": {"message": "AI 未能确定这个词的可靠含义。"},
-  "dictEntrySource": {"message": "AI 词条"},
-  "dictEntryDetails": {"message": "早期词条附带的词源与相关词"},
-  "dictEntryExamples": {"message": "例句"},
-  "dictEntryEtymology": {"message": "词源"},
-  "dictEntryRelated": {"message": "相关词"},
-  "dictFieldLabel": {"message": "$LABEL$：", "placeholders": {"label": {"content": "$1"}}},
-  "dictEntryShowAi": {"message": "查看 AI 词条"},
-  "dictEntryNotCached": {"message": "词条未能保存。请保留此查词窗口，重试保存。"},
-  "dictAiAutoGenerateLabel": {"message": "自动生成 AI 词条"},
-  "dictDefaultViewLabel": {"message": "查词默认显示"},
-  "dictDefaultViewHint": {"message": "词典结果始终排在最前。只有“缺少时自动生成”会自动消耗 token。"},
-  "dictDefaultDictionary": {"message": "已保存的 AI 词条收成一行"},
-  "dictDefaultAiSaved": {"message": "展开已保存的 AI 词条"},
-  "dictDefaultAiGenerate": {"message": "展开 AI 词条，缺少时自动生成"},
-  "dictLearnerNativeLanguageLabel": {"message": "母语（可选）"},
-  "dictLearnerNativeLanguagePlaceholder": {"message": "例如：西班牙语"},
-  "dictLearnerProfileHint": {"message": "AI 词条据此决定解释语言和难度。修改这些设置不会消耗 token。"},
-  "dictLearnerLevelLabel": {"message": "学习水平（可选）"},
-  "dictLearnerLevelUnspecified": {"message": "未指定"},
-  "dictLearnerLevelBeginner": {"message": "初级"},
-  "dictLearnerLevelIntermediate": {"message": "中级"},
-  "dictLearnerLevelAdvanced": {"message": "高级"},
-  "dictSupplementCollocations": {"message": "搭配与固定表达"},
-  "dictSupplementConfusables": {"message": "易混词辨析"},
-  "dictSupplementPatterns": {"message": "搭配与句型"},
-  "dictLearningUsagePoints": {"message": "用法要点"},
-  "dictLearningEtymology": {"message": "词源"},
-  "dictExamplesTitle": {"message": "原文用例"},
-  "dictExamplesHint": {"message": "来自 Wikisource 的原句，不翻译，不调用 AI。"},
-  "dictExamplesFind": {"message": "查找原文用例"},
-  "dictExamplesNone": {"message": "本次检索未找到可核实原文。"},
-  "dictNegRetry": {"message": "上次未找到 · 再试"},
-  "dictSlotGenerate": {"message": "生成"},
-  "dictExamplesUnsupported": {"message": "该语言暂不支持原文检索。"},
-  "dictExamplesFailed": {"message": "检索 Wikisource 失败，请重试。"},
-  "dictExamplesGrantNeeded": {"message": "需要允许访问 Wikisource 才能检索原文。"},
-  "dictExamplesTruncated": {"message": "节选"},
-  "dictSupplementLegacyCategory": {"message": "旧类别"},
-  "dictUsagePointsEmpty": {"message": "这次没有生成可用的用法要点。本次已调用 AI。"},
-  "dictPatternsNone": {"message": "AI 没有给出可用的搭配与句型。"},
-  "dictConfusablesNone": {"message": "AI 没有给出可用的易混词辨析。"},
-  "dictSupplementRegister": {"message": "语气与地区用法"},
-  "dictSupplementGrammar": {"message": "语法说明"},
-  "dictSupplementScenarios": {"message": "场景例句"},
-  "dictSupplementCulture": {"message": "文化与网络用法"},
-  "dictSupplementLiterature": {"message": "文学作品用例"},
-  "dictSupplementGenerating": {"message": "正在生成补充用法…"},
-  "dictSupplementSaved": {"message": "已保存到本机"},
-  "dictSupplementSaveFailed": {"message": "补充内容未能保存。请保留此查词窗口，重试保存。"},
-  "dictEntrySyncing": {"message": "正在检查已同步的 AI 词条…"},
-  "dictEntrySyncFailed": {"message": "未能检查已同步词条。请先重试同步，避免重复生成消耗 token。"},
-  "dictSupplementNoSources": {"message": "检索未找到可核实原文。"},
-  "dictSupplementSources": {"message": "资料来源"},
-  "dictSupplementUnavailable": {"message": "补充用法生成失败，请重试。"},
-  "dictSupplementNativeLanguage": {"message": "母语：$LANGUAGE$", "placeholders": {"language": {"content": "$1"}}},
-  "dictSupplementLevel": {"message": "学习水平：$LEVEL$", "placeholders": {"level": {"content": "$1"}}},
-  "dictSupplementProfileEdit": {"message": "调整"},
-  "dictSupplementProfileSet": {"message": "设置学习偏好"},
-  "dictEntryRetrySave": {"message": "重试保存"},
-  "driveDictionaryStatus": {"message": "AI 词条：$STATUS$", "placeholders": {"status": {"content": "$1"}}},
-  "driveDictionaryErrorEntryTooLarge": {"message": "AI 词条过大，无法同步。本机内容已保留，请点击“立即同步”重试。"},
-  "dictSupplementUnsupported": {"message": "AI 找不到依据，没有给出内容。这次请求仍消耗了 token。"},
-  "askNewConversation": {"message": "新对话"},
-  "askHistory": {"message": "历史对话"},
-  "askTemporary": {"message": "不保存此临时对话"},
-  "askSavedLocal": {"message": "已保存到本机"},
-  "askSyncPending": {"message": "已保存，等待同步"},
-  "askSynced": {"message": "已同步"},
-  "askSaveFailed": {"message": "保存失败，关闭前请重试。"},
-  "askSaveRetry": {"message": "重试保存"},
-  "askHistoryLoading": {"message": "正在读取历史…"},
-  "askHistoryLoadFailed": {"message": "无法读取历史，请重试。"},
-  "askConfigureToContinue": {"message": "配置或开启阅读器 AI 后可继续提问。"},
-  "askVersions": {"message": "查看此前回答"},
-  "askDeleteConversation": {"message": "删除对话"},
-  "askDeleteConversationConfirm": {"message": "删除此对话及全部回答？删除将同步到已连接的设备。"},
-  "askDeleteConversationTitle": {"message": "删除此对话？"},
-  "askDeleteConversationDetail": {"message": "此对话的全部回答将被删除。删除将同步到已连接的设备。"},
-  "askHistoryTab": {"message": "问答"},
-  "askHistorySearch": {"message": "搜索文章、问题和回答"},
-  "askHistoryEmpty": {"message": "已完成的回答会自动保存在这里，临时对话不保存。"},
-  "askHistoryNoResults": {"message": "没有符合搜索条件的对话。"},
-  "askHistoryConversations": { "message": "$COUNT$ 个对话", "placeholders": { "count": { "content": "$1" } } },
-  "askHistoryConversationsOne": { "message": "$COUNT$ 个对话", "placeholders": { "count": { "content": "$1" } } },
-  "askHistoryArticles": { "message": "$COUNT$ 篇文章", "placeholders": { "count": { "content": "$1" } } },
-  "askHistoryArticlesOne": { "message": "$COUNT$ 篇文章", "placeholders": { "count": { "content": "$1" } } },
-  "askHistoryClearSearch": { "message": "清空搜索" },
-  "askHistorySelect": {"message": "选择对话，查看回答和原文证据，或回到阅读器继续提问。"},
-  "askHistoryRefresh": {"message": "刷新历史"},
-  "askHistoryActionFailed": {"message": "操作失败，请重试。"},
-  "askHistoryPermissionNeeded": {"message": "允许访问这篇文章后才能在阅读器中继续；已保存的对话仍然保留。"},
-  "askHistoryOpenFailed": {"message": "无法在阅读器中打开文章，请重试；对话仍已保存。"},
-  "askContinueConversation": {"message": "继续提问"},
-  "askOpenSource": {"message": "查看原文"},
-  "driveAskStatus": {"message": "问答记录：$STATUS$", "placeholders": {"status": {"content": "$1"}}},
-  "driveAskErrorEntryTooLarge": {"message": "有一条回答超出同步大小限制，仍保存在本机。"},
-  "askHistoryUnavailable": {"message": "此对话已删除或在本机不可用。可以开始新对话继续提问。"},
-  "askHistoryKeysMove": {"message": "上一个或下一个对话"},
-  "dictMeaningDefaultHelp": {"message": "将保存这条解释，也可以改选其他。"},
-  "dictMeaningManualHelp": {"message": "将保存你选中的解释。"},
-  "dictMeaningSavedHelp": {"message": "选择一条解释可替换已保存的解释。"},
-  "dictMeaningChooseHelp": {"message": "选择要保存的解释。"},
-  "dictMeaningChange": {"message": "更换"},
-  "dictFullEntry": {"message": "完整词条"},
-  "dictFullEntryOnlyHint": {"message": "此词条没有分条释义。要保存释义，请选择其他词典。"},
-  "multiPackReimportHint": {"message": "重新导入这本词典可更新释义结构，已存生词和启用状态不变。"},
-  "dictEntryFormation": {"message": "构词"},
-  "dictEntryHistory": {"message": "历史来源"},
-  "dictEntryNoHistory": {"message": "没找到可靠的词源资料，只显示构词和相关词。"},
-  "dictEntryRelationFamily": {"message": "词族"},
-  "dictEntryRelationCognate": {"message": "同源词"},
-  "dictEntryRelationSynonym": {"message": "近义词"},
-  "dictEntryRelationTopic": {"message": "同主题词"},
-  "dictSupplementLanguage": {"message": "解释语言：$LANGUAGE$", "placeholders": {"language": {"content": "$1"}}},
-  "dictSupplementEtymology": {"message": "词源与相关词"},
-  "dictEtymologyHint": {"message": "构词、词源和相关词。词源只依据检索到的资料。"},
-  "dictEtymologyGenerating": {"message": "正在生成词源与相关词…"},
-  "dictSupplementPartial": {"message": "已保留 $ACCEPTED$ 项，另有 $OMITTED$ 项未通过核验，已略去。", "placeholders": {"accepted": {"content": "$1"}, "omitted": {"content": "$2"}}},
-  "dictSupplementOriginal": {"message": "AI 编写例句"},
-  "dictSupplementMeaning": {"message": "这里指：$MEANING$", "placeholders": {"meaning": {"content": "$1"}}},
-  "dictSupplementUpdate": {"message": "更新此补充"},
-  "dictSupplementUpdateHint": {"message": "会消耗 token，旧结果会保留。"},
-  "dictSupplementPrevious": {"message": "以前的结果"},
-  "dictSupplementLegacy": {"message": "旧结果，没有经过新版核对。"},
-  "dictSupplementWrongLanguage": {"message": "返回的解释语言不符合设置。尚未保存；可重试生成。"},
-  "dictSupplementInvalid": {"message": "结果不完整或引文无法核对，未保存。请重试。"},
-  "dictSupplementSourceVerified": {"message": "原文已核对"},
-  "dictEntryUpdate": {"message": "更新此词条"},
-  "dictEntryUpdateHint": {"message": "会消耗 token，旧词条会保留。"},
-  "dictPaidActionHint": {"message": "会调用 AI，消耗 token。"},
-  "dictResize": {"message": "调整窗口大小"},
-  "dictResizeWidth": {"message": "宽度"},
-  "dictResizeHeight": {"message": "高度"},
-  "dictResizeReset": {"message": "恢复默认大小"},
-  "dictResizeHint": {"message": "拖动边缘调整大小。聚焦标题栏的尺寸按钮后可用方向键微调，按住 Shift 加快。"},
-  "dictResizeSmaller": {"message": "减小"},
-  "dictResizeLarger": {"message": "增大"},
-  "readerPanelLabel": {"message": "阅读辅助"},
-  "readerAskTab": {"message": "提问"},
-  "readerDictTab": {"message": "查词"},
-  "dictOpenInPanel": {"message": "在侧栏打开"},
-  "dictReturnToBubble": {"message": "返回气泡"},
-  "dictPanelEmpty": {"message": "选择正文中的词语，或在上方输入单词查词。"},
-  "dictLookupInPanel": {"message": "在侧栏查词"},
-  "dictSupplementRetrieving": {"message": "正在检索资料…"},
-  "dictSupplementChecking": {"message": "正在检查生成内容…"},
-  "dictSupplementSaving": {"message": "正在保存补充…"},
-  "dictGenerationTruncated": {"message": "回答没写完，未保存。请重试，或在设置中换一个阅读器 AI 模型。"},
-  "dictGenerationRefused": {"message": "模型拒绝了本次请求或拦截了输出。本次结果未保存。"},
-  "dictGenerationEmpty": {"message": "模型没有返回内容。请重试，或在设置中换一个阅读器 AI 模型。"},
-  "dictGenerationModelUnavailable": {"message": "服务商无法使用这个模型。请在设置中检查阅读器 AI 模型名称。"},
-  "dictGenerationBilling": {"message": "服务商拒绝了请求（HTTP 402）。请检查该服务商的余额或套餐。"},
-  "dictGenerationServiceUnavailable": {"message": "供应商的服务暂时不可用，请稍后再试。"},
-  "dictProgressThinking": {"message": "模型正在思考…"},
-  "dictProgressStreaming": {"message": "正在接收回答…"},
-  "dictProgressElapsed": {"message": "已等待 $SECONDS$ 秒", "placeholders": {"seconds": {"content": "$1"}}},
+  "readerBookmarkExport": {
+    "message": "导出"
+  },
+  "kbdHelpSave": {
+    "message": "保存 / 标为已读"
+  },
+  "kbdHelpReadLater": {
+    "message": "稍后阅读"
+  },
+  "kbdHelpEditBookmark": {
+    "message": "编辑书签"
+  },
+  "askExportConversation": {
+    "message": "导出问答"
+  },
+  "askExportHeading": {
+    "message": "问答"
+  },
+  "askExportSources": {
+    "message": "来源"
+  },
+  "askExportMatched": {
+    "message": "引文与发送给模型的原文匹配，不代表答案已核实。"
+  },
+  "askExportUnverified": {
+    "message": "引文尚未与发送给模型的原文核实。"
+  },
+  "askExportSourceChanged": {
+    "message": "生成此回答后，原文已更改。"
+  },
+  "askExportModel": {
+    "message": "模型"
+  },
+  "askExportGenerated": {
+    "message": "生成时间"
+  },
+  "mdExportArticle": {
+    "message": "正文"
+  },
+  "mdExportAskOnly": {
+    "message": "仅问答"
+  },
+  "mdExportIncludeAsk": {
+    "message": "附问答（$COUNT$）",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdExportScope": {
+    "message": "导出内容"
+  },
+  "mdExportSummaryArticle": {
+    "message": "正文"
+  },
+  "mdExportSummaryHighlights": {
+    "message": "正文 + 高亮与笔记"
+  },
+  "mdExportSummaryAsk": {
+    "message": "问答（$COUNT$）",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdExportSummaryWithAsk": {
+    "message": "$SCOPE$ + 问答（$COUNT$）",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      }
+    }
+  },
+  "mdExportAskEmpty": {
+    "message": "没有可导出的完整问答。"
+  },
+  "mdExportContextChanged": {
+    "message": "账号、文章或问答记录已发生变化，请重新开始导出。"
+  },
+  "themeGroupAdaptiveHint": {
+    "message": "自适应预设跟随上方「扩展外观」中的明暗设置。"
+  },
+  "dictDefinitionLangLabel": {
+    "message": "AI 词条释义语言"
+  },
+  "dictDefinitionLangHint": {
+    "message": "默认用母语解释，未填写母语时使用界面语言。普通词典释义和引文保留原语言。"
+  },
+  "dictDefinitionLangUi": {
+    "message": "跟随母语"
+  },
+  "vocabLanguageFilterAria": {
+    "message": "按语言筛选"
+  },
+  "vocabAllLanguages": {
+    "message": "全部语言"
+  },
+  "vocabUnknownLanguage": {
+    "message": "未识别语言"
+  },
+  "vocabFiltersAria": {
+    "message": "按语言和分组筛选"
+  },
+  "vocabLemmaLabel": {
+    "message": "原形"
+  },
+  "vocabLemmaPlaceholder": {
+    "message": "不关联时留空"
+  },
+  "vocabLemmaHint": {
+    "message": "关联同一语言中已保存的词形。每个词保留自己的笔记和学习状态。"
+  },
+  "vocabWordFamily": {
+    "message": "相关词形"
+  },
+  "vocabLookupBaseForm": {
+    "message": "查询原形"
+  },
+  "vocabSaveDefinitionLabel": {
+    "message": "要保存的释义"
+  },
+  "vocabSavedOutsideFilters": {
+    "message": "已保存。该词不在当前筛选结果中。"
+  },
+  "vocabShowSavedWord": {
+    "message": "在列表中显示"
+  },
+  "dictAnkiFormatLabel": {
+    "message": "Anki 笔记格式"
+  },
+  "dictAnkiFormatLegacy": {
+    "message": "原版（六字段）"
+  },
+  "dictAnkiFormatMultilingual": {
+    "message": "多语言（完整信息）"
+  },
+  "dictAnkiFormatHint": {
+    "message": "多语言格式使用单独的笔记类型，已有的词可能多出一张卡片。重复发送会跳过已有笔记，不会更新内容。"
+  },
+  "dictExportCompleteTsv": {
+    "message": "导出完整 TSV"
+  },
+  "dictExportLegacyTsv": {
+    "message": "导出六字段 TSV"
+  },
+  "vocabCompleteExportHint": {
+    "message": "完整 TSV 包含语言、原形、笔记和每段语境对应的来源。恢复本扩展数据请使用 JSON 备份。"
+  },
+  "dictAnkiModelMismatchNamed": {
+    "message": "Anki 中的「$MODEL$」笔记类型字段不匹配。请恢复其原始字段，或将它重命名以便创建新的笔记类型，然后重试。",
+    "placeholders": {
+      "model": {
+        "content": "$1"
+      }
+    }
+  },
+  "multiPackSection": {
+    "message": "多语言离线词典"
+  },
+  "multiPackHint": {
+    "message": "导入 Yomitan v3 词典（ZIP），只保存在本机，不导入样式、图片和音频。"
+  },
+  "multiPackBrowse": {
+    "message": "查找词典文件"
+  },
+  "multiPackChoose": {
+    "message": "选择 ZIP 文件"
+  },
+  "multiPackEmpty": {
+    "message": "尚未安装多语言词典。"
+  },
+  "multiPackCount": {
+    "message": "已安装词典：$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "multiPackSourceLanguage": {
+    "message": "词语语言"
+  },
+  "multiPackTargetLanguage": {
+    "message": "释义语言"
+  },
+  "multiPackLanguageHint": {
+    "message": "使用语言代码，例如 de、en 或 zh-Hant。导入前请核对两种语言。"
+  },
+  "multiPackSourceUrl": {
+    "message": "来源网址（可选）"
+  },
+  "multiPackLicense": {
+    "message": "许可声明（可选）"
+  },
+  "multiPackLicenseHint": {
+    "message": "使用或分享词典内容前，请先核对来源的许可条款。"
+  },
+  "multiPackInspecting": {
+    "message": "正在读取词典信息…"
+  },
+  "multiPackPreview": {
+    "message": "核对词典"
+  },
+  "multiPackInstall": {
+    "message": "导入词典"
+  },
+  "multiPackReplacing": {
+    "message": "用此文件替换已安装的词典？"
+  },
+  "multiPackReplacingDetail": {
+    "message": "导入完成前，当前版本仍可使用。"
+  },
+  "multiPackEnable": {
+    "message": "启用"
+  },
+  "multiPackDisable": {
+    "message": "停用"
+  },
+  "multiPackAllowAi": {
+    "message": "允许 AI 使用"
+  },
+  "multiPackBlockAi": {
+    "message": "停止 AI 使用"
+  },
+  "multiPackSummary": {
+    "message": "$SOURCE$ / $TARGET$ · $COUNT$ 条 · $REVISION$",
+    "placeholders": {
+      "source": {
+        "content": "$1"
+      },
+      "target": {
+        "content": "$2"
+      },
+      "count": {
+        "content": "$3"
+      },
+      "revision": {
+        "content": "$4"
+      }
+    }
+  },
+  "multiPackNotDeclared": {
+    "message": "未声明"
+  },
+  "multiPackCancelled": {
+    "message": "已取消导入，已安装词典保持不变。"
+  },
+  "multiPackFailed": {
+    "message": "无法导入此词典，已安装词典保持不变。请检查文件后重试。"
+  },
+  "multiPackInvalid": {
+    "message": "此文件不是受支持的 Yomitan v3 词典。请选择包含索引和词语释义的 ZIP 文件。"
+  },
+  "multiPackLanguageRequired": {
+    "message": "请为词语和释义填写有效的语言代码。"
+  },
+  "multiPackTooLarge": {
+    "message": "此词典超出导入限制。请使用较小的词典或按语言拆分的词包。"
+  },
+  "multiPackTooMany": {
+    "message": "最多可安装 16 部词典。请先删除一部，再添加新词典。"
+  },
+  "multiPackReadFailed": {
+    "message": "无法读取已安装词典。请重新加载此页后重试。"
+  },
+  "multiPackActionFailed": {
+    "message": "无法更改词典，请重试。"
+  },
+  "dictPackResultsLimited": {
+    "message": "部分匹配结果未显示，请尝试更具体的词语。"
+  },
+  "dictOnlineLanguageUnavailable": {
+    "message": "此语言暂不支持在线查词。"
+  },
+  "dictTagReading": {
+    "message": "读音"
+  },
+  "dictAssistRecommend": {
+    "message": "用 AI 匹配含义"
+  },
+  "dictAssistUseMeaning": {
+    "message": "选择此词典含义"
+  },
+  "dictAssistNeedContext": {
+    "message": "要匹配含义，请在句子中查词，或打开带有来源句子的已存生词。"
+  },
+  "dictAssistChooseMeaning": {
+    "message": "请选择要解释的词典含义。"
+  },
+  "dictAssistNoSources": {
+    "message": "暂无允许 AI 使用的词典含义。可在生词设置中允许词典来源供 AI 使用。"
+  },
+  "dictAssistSourceChanged": {
+    "message": "词语或词典来源已变化，请用当前含义重试。"
+  },
+  "dictAssistSourceNotAllowed": {
+    "message": "此词典来源尚未允许 AI 使用，请在生词设置中检查授权。"
+  },
+  "dictAssistNoMatch": {
+    "message": "这些词典含义中，没有明确符合当前句子的释义。"
+  },
+  "dictAssistRecommended": {
+    "message": "建议的词典含义"
+  },
+  "dictAssistContext": {
+    "message": "使用的句子"
+  },
+  "dictAssistBusy": {
+    "message": "正在查看词典含义…"
+  },
+  "dictAssistCopy": {
+    "message": "复制 AI 解释"
+  },
+  "dictAssistCopied": {
+    "message": "已复制解释"
+  },
+  "dictAssistCopyFailed": {
+    "message": "无法复制解释，请选中文字后手动复制。"
+  },
+  "dictAssistFailed": {
+    "message": "AI 未能完成此次请求。请重试。"
+  },
+  "dictAssistAllowedSources": {
+    "message": "仅使用已获准供 AI 使用的词典来源。"
+  },
+  "dictAssistAnalyze": {
+    "message": "用 AI 分析"
+  },
+  "dictAssistAnalysisNeedsMatch": {
+    "message": "无法在这句中找到所选表达。请查询原句中的词形。"
+  },
+  "dictAssistAnalysisEmpty": {
+    "message": "未找到有原句依据的原形或短语建议。"
+  },
+  "dictAssistLemmaSuggestion": {
+    "message": "可能的原形"
+  },
+  "dictAssistPhraseSuggestion": {
+    "message": "可能的短语"
+  },
+  "dictAssistEvidence": {
+    "message": "原句片段"
+  },
+  "dictAssistLookupSuggestion": {
+    "message": "查询此项"
+  },
+  "dictAssistAnalysisBusy": {
+    "message": "正在分析表达…"
+  },
+  "dictAssistAnalysisFailed": {
+    "message": "未能分析这段表达。请重试。"
+  },
+  "dictQueryFrom": {
+    "message": "原选内容：“$TERM$”",
+    "placeholders": {
+      "term": {
+        "content": "$1"
+      }
+    }
+  },
+  "dictQueryBack": {
+    "message": "返回原选内容"
+  },
+  "dictAssistResultReady": {
+    "message": "AI 结果已就绪"
+  },
+  "dictAssistErrorReady": {
+    "message": "AI 请求出现问题"
+  },
+  "dictAssistViewResult": {
+    "message": "查看"
+  },
+  "dictEntryGenerate": {
+    "message": "生成 AI 词条"
+  },
+  "dictEntryGenerating": {
+    "message": "正在生成词条…"
+  },
+  "dictEntryUnavailable": {
+    "message": "未能生成词条，请重试。"
+  },
+  "dictEntryNoEntry": {
+    "message": "AI 未能确定这个词的可靠含义。"
+  },
+  "dictEntrySource": {
+    "message": "AI 词条"
+  },
+  "dictEntryDetails": {
+    "message": "早期词条附带的词源与相关词"
+  },
+  "dictEntryExamples": {
+    "message": "例句"
+  },
+  "dictEntryEtymology": {
+    "message": "词源"
+  },
+  "dictEntryRelated": {
+    "message": "相关词"
+  },
+  "dictFieldLabel": {
+    "message": "$LABEL$：",
+    "placeholders": {
+      "label": {
+        "content": "$1"
+      }
+    }
+  },
+  "dictEntryShowAi": {
+    "message": "查看 AI 词条"
+  },
+  "dictEntryNotCached": {
+    "message": "词条未能保存。请保留此查词窗口，重试保存。"
+  },
+  "dictAiAutoGenerateLabel": {
+    "message": "自动生成 AI 词条"
+  },
+  "dictDefaultViewLabel": {
+    "message": "查词默认显示"
+  },
+  "dictDefaultViewHint": {
+    "message": "词典结果始终排在最前。只有“缺少时自动生成”会自动消耗 token。"
+  },
+  "dictDefaultDictionary": {
+    "message": "已保存的 AI 词条收成一行"
+  },
+  "dictDefaultAiSaved": {
+    "message": "展开已保存的 AI 词条"
+  },
+  "dictDefaultAiGenerate": {
+    "message": "展开 AI 词条，缺少时自动生成"
+  },
+  "dictLearnerNativeLanguageLabel": {
+    "message": "母语（可选）"
+  },
+  "dictLearnerNativeLanguagePlaceholder": {
+    "message": "例如：西班牙语"
+  },
+  "dictLearnerProfileHint": {
+    "message": "AI 词条据此决定解释语言和难度。修改这些设置不会消耗 token。"
+  },
+  "dictLearnerLevelLabel": {
+    "message": "学习水平（可选）"
+  },
+  "dictLearnerLevelUnspecified": {
+    "message": "未指定"
+  },
+  "dictLearnerLevelBeginner": {
+    "message": "初级"
+  },
+  "dictLearnerLevelIntermediate": {
+    "message": "中级"
+  },
+  "dictLearnerLevelAdvanced": {
+    "message": "高级"
+  },
+  "dictSupplementCollocations": {
+    "message": "搭配与固定表达"
+  },
+  "dictSupplementConfusables": {
+    "message": "易混词辨析"
+  },
+  "dictSupplementPatterns": {
+    "message": "搭配与句型"
+  },
+  "dictLearningUsagePoints": {
+    "message": "用法要点"
+  },
+  "dictLearningEtymology": {
+    "message": "词源"
+  },
+  "dictExamplesTitle": {
+    "message": "原文用例"
+  },
+  "dictExamplesHint": {
+    "message": "来自 Wikisource 的原句，不翻译，不调用 AI。"
+  },
+  "dictExamplesFind": {
+    "message": "查找原文用例"
+  },
+  "dictExamplesNone": {
+    "message": "本次检索未找到可核实原文。"
+  },
+  "dictNegRetry": {
+    "message": "上次未找到 · 再试"
+  },
+  "dictSlotGenerate": {
+    "message": "生成"
+  },
+  "dictExamplesUnsupported": {
+    "message": "该语言暂不支持原文检索。"
+  },
+  "dictExamplesFailed": {
+    "message": "检索 Wikisource 失败，请重试。"
+  },
+  "dictExamplesGrantNeeded": {
+    "message": "需要允许访问 Wikisource 才能检索原文。"
+  },
+  "dictExamplesTruncated": {
+    "message": "节选"
+  },
+  "dictSupplementLegacyCategory": {
+    "message": "旧类别"
+  },
+  "dictUsagePointsEmpty": {
+    "message": "这次没有生成可用的用法要点。本次已调用 AI。"
+  },
+  "dictPatternsNone": {
+    "message": "AI 没有给出可用的搭配与句型。"
+  },
+  "dictConfusablesNone": {
+    "message": "AI 没有给出可用的易混词辨析。"
+  },
+  "dictSupplementRegister": {
+    "message": "语气与地区用法"
+  },
+  "dictSupplementGrammar": {
+    "message": "语法说明"
+  },
+  "dictSupplementScenarios": {
+    "message": "场景例句"
+  },
+  "dictSupplementCulture": {
+    "message": "文化与网络用法"
+  },
+  "dictSupplementLiterature": {
+    "message": "文学作品用例"
+  },
+  "dictSupplementGenerating": {
+    "message": "正在生成补充用法…"
+  },
+  "dictSupplementSaved": {
+    "message": "已保存到本机"
+  },
+  "dictSupplementSaveFailed": {
+    "message": "补充内容未能保存。请保留此查词窗口，重试保存。"
+  },
+  "dictEntrySyncing": {
+    "message": "正在检查已同步的 AI 词条…"
+  },
+  "dictEntrySyncFailed": {
+    "message": "未能检查已同步词条。请先重试同步，避免重复生成消耗 token。"
+  },
+  "dictSupplementNoSources": {
+    "message": "检索未找到可核实原文。"
+  },
+  "dictSupplementSources": {
+    "message": "资料来源"
+  },
+  "dictSupplementUnavailable": {
+    "message": "补充用法生成失败，请重试。"
+  },
+  "dictSupplementNativeLanguage": {
+    "message": "母语：$LANGUAGE$",
+    "placeholders": {
+      "language": {
+        "content": "$1"
+      }
+    }
+  },
+  "dictSupplementLevel": {
+    "message": "学习水平：$LEVEL$",
+    "placeholders": {
+      "level": {
+        "content": "$1"
+      }
+    }
+  },
+  "dictSupplementProfileEdit": {
+    "message": "调整"
+  },
+  "dictSupplementProfileSet": {
+    "message": "设置学习偏好"
+  },
+  "dictEntryRetrySave": {
+    "message": "重试保存"
+  },
+  "driveDictionaryStatus": {
+    "message": "AI 词条：$STATUS$",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "driveDictionaryErrorEntryTooLarge": {
+    "message": "AI 词条过大，无法同步。本机内容已保留，请点击“立即同步”重试。"
+  },
+  "dictSupplementUnsupported": {
+    "message": "AI 找不到依据，没有给出内容。这次请求仍消耗了 token。"
+  },
+  "askNewConversation": {
+    "message": "新对话"
+  },
+  "askHistory": {
+    "message": "历史对话"
+  },
+  "askTemporary": {
+    "message": "不保存此临时对话"
+  },
+  "askSavedLocal": {
+    "message": "已保存到本机"
+  },
+  "askSyncPending": {
+    "message": "已保存，等待同步"
+  },
+  "askSynced": {
+    "message": "已同步"
+  },
+  "askSaveFailed": {
+    "message": "保存失败，关闭前请重试。"
+  },
+  "askSaveRetry": {
+    "message": "重试保存"
+  },
+  "askHistoryLoading": {
+    "message": "正在读取历史…"
+  },
+  "askHistoryLoadFailed": {
+    "message": "无法读取历史，请重试。"
+  },
+  "askConfigureToContinue": {
+    "message": "配置或开启阅读器 AI 后可继续提问。"
+  },
+  "askVersions": {
+    "message": "查看此前回答"
+  },
+  "askDeleteConversation": {
+    "message": "删除对话"
+  },
+  "askDeleteConversationConfirm": {
+    "message": "删除此对话及全部回答？删除将同步到已连接的设备。"
+  },
+  "askDeleteConversationTitle": {
+    "message": "删除此对话？"
+  },
+  "askDeleteConversationDetail": {
+    "message": "此对话的全部回答将被删除。删除将同步到已连接的设备。"
+  },
+  "askHistoryTab": {
+    "message": "问答"
+  },
+  "askHistorySearch": {
+    "message": "搜索文章、问题和回答"
+  },
+  "askHistoryEmpty": {
+    "message": "已完成的回答会自动保存在这里，临时对话不保存。"
+  },
+  "askHistoryNoResults": {
+    "message": "没有符合搜索条件的对话。"
+  },
+  "askHistoryConversations": {
+    "message": "$COUNT$ 个对话",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "askHistoryConversationsOne": {
+    "message": "$COUNT$ 个对话",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "askHistoryArticles": {
+    "message": "$COUNT$ 篇文章",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "askHistoryArticlesOne": {
+    "message": "$COUNT$ 篇文章",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "askHistoryClearSearch": {
+    "message": "清空搜索"
+  },
+  "askHistorySelect": {
+    "message": "选择对话，查看回答和原文证据，或回到阅读器继续提问。"
+  },
+  "askHistoryRefresh": {
+    "message": "刷新历史"
+  },
+  "askHistoryActionFailed": {
+    "message": "操作失败，请重试。"
+  },
+  "askHistoryPermissionNeeded": {
+    "message": "允许访问这篇文章后才能在阅读器中继续；已保存的对话仍然保留。"
+  },
+  "askHistoryOpenFailed": {
+    "message": "无法在阅读器中打开文章，请重试；对话仍已保存。"
+  },
+  "askContinueConversation": {
+    "message": "继续提问"
+  },
+  "askOpenSource": {
+    "message": "查看原文"
+  },
+  "driveAskStatus": {
+    "message": "问答记录：$STATUS$",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "driveAskErrorEntryTooLarge": {
+    "message": "有一条回答超出同步大小限制，仍保存在本机。"
+  },
+  "askHistoryUnavailable": {
+    "message": "此对话已删除或在本机不可用。可以开始新对话继续提问。"
+  },
+  "askHistoryKeysMove": {
+    "message": "上一个或下一个对话"
+  },
+  "dictMeaningDefaultHelp": {
+    "message": "将保存这条解释，也可以改选其他。"
+  },
+  "dictMeaningManualHelp": {
+    "message": "将保存你选中的解释。"
+  },
+  "dictMeaningSavedHelp": {
+    "message": "选择一条解释可替换已保存的解释。"
+  },
+  "dictMeaningChooseHelp": {
+    "message": "选择要保存的解释。"
+  },
+  "dictMeaningChange": {
+    "message": "更换"
+  },
+  "dictFullEntry": {
+    "message": "完整词条"
+  },
+  "dictFullEntryOnlyHint": {
+    "message": "此词条没有分条释义。要保存释义，请选择其他词典。"
+  },
+  "multiPackReimportHint": {
+    "message": "重新导入这本词典可更新释义结构，已存生词和启用状态不变。"
+  },
+  "dictEntryFormation": {
+    "message": "构词"
+  },
+  "dictEntryHistory": {
+    "message": "历史来源"
+  },
+  "dictEntryNoHistory": {
+    "message": "没找到可靠的词源资料，只显示构词和相关词。"
+  },
+  "dictEntryRelationFamily": {
+    "message": "词族"
+  },
+  "dictEntryRelationCognate": {
+    "message": "同源词"
+  },
+  "dictEntryRelationSynonym": {
+    "message": "近义词"
+  },
+  "dictEntryRelationTopic": {
+    "message": "同主题词"
+  },
+  "dictSupplementLanguage": {
+    "message": "解释语言：$LANGUAGE$",
+    "placeholders": {
+      "language": {
+        "content": "$1"
+      }
+    }
+  },
+  "dictSupplementEtymology": {
+    "message": "词源与相关词"
+  },
+  "dictEtymologyHint": {
+    "message": "构词、词源和相关词。词源只依据检索到的资料。"
+  },
+  "dictEtymologyGenerating": {
+    "message": "正在生成词源与相关词…"
+  },
+  "dictSupplementPartial": {
+    "message": "已保留 $ACCEPTED$ 项，另有 $OMITTED$ 项未通过核验，已略去。",
+    "placeholders": {
+      "accepted": {
+        "content": "$1"
+      },
+      "omitted": {
+        "content": "$2"
+      }
+    }
+  },
+  "dictSupplementOriginal": {
+    "message": "AI 编写例句"
+  },
+  "dictSupplementMeaning": {
+    "message": "这里指：$MEANING$",
+    "placeholders": {
+      "meaning": {
+        "content": "$1"
+      }
+    }
+  },
+  "dictSupplementUpdate": {
+    "message": "更新此补充"
+  },
+  "dictSupplementUpdateHint": {
+    "message": "会消耗 token，旧结果会保留。"
+  },
+  "dictSupplementPrevious": {
+    "message": "以前的结果"
+  },
+  "dictSupplementLegacy": {
+    "message": "旧结果，没有经过新版核对。"
+  },
+  "dictSupplementWrongLanguage": {
+    "message": "返回的解释语言不符合设置。尚未保存；可重试生成。"
+  },
+  "dictSupplementInvalid": {
+    "message": "结果不完整或引文无法核对，未保存。请重试。"
+  },
+  "dictSupplementSourceVerified": {
+    "message": "原文已核对"
+  },
+  "dictEntryUpdate": {
+    "message": "更新此词条"
+  },
+  "dictEntryUpdateHint": {
+    "message": "会消耗 token，旧词条会保留。"
+  },
+  "dictPaidActionHint": {
+    "message": "会调用 AI，消耗 token。"
+  },
+  "dictResize": {
+    "message": "调整窗口大小"
+  },
+  "dictResizeWidth": {
+    "message": "宽度"
+  },
+  "dictResizeHeight": {
+    "message": "高度"
+  },
+  "dictResizeReset": {
+    "message": "恢复默认大小"
+  },
+  "dictResizeHint": {
+    "message": "拖动边缘调整大小。聚焦标题栏的尺寸按钮后可用方向键微调，按住 Shift 加快。"
+  },
+  "dictResizeSmaller": {
+    "message": "减小"
+  },
+  "dictResizeLarger": {
+    "message": "增大"
+  },
+  "readerPanelLabel": {
+    "message": "阅读辅助"
+  },
+  "readerAskTab": {
+    "message": "提问"
+  },
+  "readerDictTab": {
+    "message": "查词"
+  },
+  "dictOpenInPanel": {
+    "message": "在侧栏打开"
+  },
+  "dictReturnToBubble": {
+    "message": "返回气泡"
+  },
+  "dictPanelEmpty": {
+    "message": "选择正文中的词语，或在上方输入单词查词。"
+  },
+  "dictLookupInPanel": {
+    "message": "在侧栏查词"
+  },
+  "dictSupplementRetrieving": {
+    "message": "正在检索资料…"
+  },
+  "dictSupplementChecking": {
+    "message": "正在检查生成内容…"
+  },
+  "dictSupplementSaving": {
+    "message": "正在保存补充…"
+  },
+  "dictGenerationTruncated": {
+    "message": "回答没写完，未保存。请重试，或在设置中换一个阅读器 AI 模型。"
+  },
+  "dictGenerationRefused": {
+    "message": "模型拒绝了本次请求或拦截了输出。本次结果未保存。"
+  },
+  "dictGenerationEmpty": {
+    "message": "模型没有返回内容。请重试，或在设置中换一个阅读器 AI 模型。"
+  },
+  "dictGenerationModelUnavailable": {
+    "message": "服务商无法使用这个模型。请在设置中检查阅读器 AI 模型名称。"
+  },
+  "dictGenerationBilling": {
+    "message": "服务商拒绝了请求（HTTP 402）。请检查该服务商的余额或套餐。"
+  },
+  "dictGenerationServiceUnavailable": {
+    "message": "供应商的服务暂时不可用，请稍后再试。"
+  },
+  "dictProgressThinking": {
+    "message": "模型正在思考…"
+  },
+  "dictProgressStreaming": {
+    "message": "正在接收回答…"
+  },
+  "dictProgressElapsed": {
+    "message": "已等待 $SECONDS$ 秒",
+    "placeholders": {
+      "seconds": {
+        "content": "$1"
+      }
+    }
+  },
   "bookmarkServiceTitle": {
     "message": "书签服务"
   },
@@ -5410,28 +7477,121 @@
   "bookmarkPartialSave": {
     "message": "书签可能已保存，但部分修改未完成。请打开编辑，核对后重新保存。"
   },
-  "bookmarkPartialSavePopup": {"message": "书签可能已保存，但部分修改未完成。再按一次「更新」，就会补上未完成的部分。"},
-  "bookmarkPartialSavePopupTags": {"message": "书签已保存，但标签没有全部更新。再按一次「更新」，就会补上标签。"},
-  "bookmarkPartialSavePopupReadLater": {"message": "书签已保存，但稍后阅读状态没有改过来。再按一次「更新」，就会补上这一步。"},
-  "bookmarkPartialSavePopupBookmark": {"message": "标题和备注没有更新，书签保持原样。再按一次「更新」，就会写入这些修改。"},
+  "bookmarkPartialSavePopup": {
+    "message": "书签可能已保存，但部分修改未完成。再按一次「更新」，就会补上未完成的部分。"
+  },
+  "bookmarkPartialSavePopupTags": {
+    "message": "书签已保存，但标签没有全部更新。再按一次「更新」，就会补上标签。"
+  },
+  "bookmarkPartialSavePopupReadLater": {
+    "message": "书签已保存，但稍后阅读状态没有改过来。再按一次「更新」，就会补上这一步。"
+  },
+  "bookmarkPartialSavePopupBookmark": {
+    "message": "标题和备注没有更新，书签保持原样。再按一次「更新」，就会写入这些修改。"
+  },
   "bookmarkErrGatewayRedirect": {
     "message": "服务器把请求转到了别处。请检查地址和端口是否指向 Karakeep 或 linkding 本身；没错时，可能是登录网关在重定向，请在「访问网关」中填写 Service Token，或在网关里为接口路径放行。"
   },
-  "bgTabSetPinboardOnly": {"message": "标签页集只能保存到 Pinboard。要使用它，请先在设置中把书签服务切换为 Pinboard。"},
-  "bookmarkDisconnect": {"message": "断开连接"},
-  "bookmarkDisconnectConfirm": {"message": "断开与此服务的连接？"},
-  "bookmarkDisconnectDetail": {"message": "API Token 和访问网关凭据将从此浏览器移除。需要时点击「连接」即可重新连接。"},
-  "bookmarkDisconnectDetailLinkding": {"message": "API Token 和访问网关凭据将从此浏览器移除。待发送的保存不会再重试，重新连接也一样。"},
-  "bookmarkDisconnected": {"message": "已断开连接"},
-  "bookmarkDisconnectFailed": {"message": "未能断开连接：更改没有保存下来，请重试。"},
-  "bookmarkServicePending": {"message": "连接 $SERVICE$ 之前，书签仍保存到 $ACTIVE$。", "placeholders": {"active": {"content": "$1"}, "service": {"content": "$2"}}},
-  "bookmarkServicePendingPinboard": {"message": "Pinboard Token 通过「测试连接」之前，书签仍保存到 $ACTIVE$。", "placeholders": {"active": {"content": "$1"}}},
-  "bookmarkServiceChosenNotConnected": {"message": "设置里选的是 $SERVICE$，但本设备还没有连接它，书签仍保存到 $ACTIVE$。", "placeholders": {"service": {"content": "$1"}, "active": {"content": "$2"}}},
-  "bookmarkServiceConnectChosen": {"message": "连接 $SERVICE$", "placeholders": {"service": {"content": "$1"}}},
-  "bookmarkServiceConnectedNotActive": {"message": "本设备已连接 $SERVICE$，但书签仍保存到 $ACTIVE$。", "placeholders": {"service": {"content": "$1"}, "active": {"content": "$2"}}},
-  "bookmarkServiceUseViewed": {"message": "改用 $SERVICE$", "placeholders": {"service": {"content": "$1"}}},
-  "backupBookmarkServiceNotConnected": {"message": "备份选的是 $SERVICE$，本设备没有连接它。连接 $SERVICE$ 之前，书签仍保存到 $ACTIVE$。", "placeholders": {"service": {"content": "$1"}, "active": {"content": "$2"}}},
-  "backupBookmarkServiceNeedsCredentials": {"message": "备份选的是 $SERVICE$，本设备没有连接它。只有恢复的凭据能连上它时才会切换，否则书签仍保存到 $ACTIVE$。", "placeholders": {"service": {"content": "$1"}, "active": {"content": "$2"}}},
+  "bgTabSetPinboardOnly": {
+    "message": "标签页集只能保存到 Pinboard。要使用它，请先在设置中把书签服务切换为 Pinboard。"
+  },
+  "bookmarkDisconnect": {
+    "message": "断开连接"
+  },
+  "bookmarkDisconnectConfirm": {
+    "message": "断开与此服务的连接？"
+  },
+  "bookmarkDisconnectDetail": {
+    "message": "API Token 和访问网关凭据将从此浏览器移除。需要时点击「连接」即可重新连接。"
+  },
+  "bookmarkDisconnectDetailLinkding": {
+    "message": "API Token 和访问网关凭据将从此浏览器移除。待发送的保存不会再重试，重新连接也一样。"
+  },
+  "bookmarkDisconnected": {
+    "message": "已断开连接"
+  },
+  "bookmarkDisconnectFailed": {
+    "message": "未能断开连接：更改没有保存下来，请重试。"
+  },
+  "bookmarkServicePending": {
+    "message": "连接 $SERVICE$ 之前，书签仍保存到 $ACTIVE$。",
+    "placeholders": {
+      "active": {
+        "content": "$1"
+      },
+      "service": {
+        "content": "$2"
+      }
+    }
+  },
+  "bookmarkServicePendingPinboard": {
+    "message": "Pinboard Token 通过「测试连接」之前，书签仍保存到 $ACTIVE$。",
+    "placeholders": {
+      "active": {
+        "content": "$1"
+      }
+    }
+  },
+  "bookmarkServiceChosenNotConnected": {
+    "message": "设置里选的是 $SERVICE$，但本设备还没有连接它，书签仍保存到 $ACTIVE$。",
+    "placeholders": {
+      "service": {
+        "content": "$1"
+      },
+      "active": {
+        "content": "$2"
+      }
+    }
+  },
+  "bookmarkServiceConnectChosen": {
+    "message": "连接 $SERVICE$",
+    "placeholders": {
+      "service": {
+        "content": "$1"
+      }
+    }
+  },
+  "bookmarkServiceConnectedNotActive": {
+    "message": "本设备已连接 $SERVICE$，但书签仍保存到 $ACTIVE$。",
+    "placeholders": {
+      "service": {
+        "content": "$1"
+      },
+      "active": {
+        "content": "$2"
+      }
+    }
+  },
+  "bookmarkServiceUseViewed": {
+    "message": "改用 $SERVICE$",
+    "placeholders": {
+      "service": {
+        "content": "$1"
+      }
+    }
+  },
+  "backupBookmarkServiceNotConnected": {
+    "message": "备份选的是 $SERVICE$，本设备没有连接它。连接 $SERVICE$ 之前，书签仍保存到 $ACTIVE$。",
+    "placeholders": {
+      "service": {
+        "content": "$1"
+      },
+      "active": {
+        "content": "$2"
+      }
+    }
+  },
+  "backupBookmarkServiceNeedsCredentials": {
+    "message": "备份选的是 $SERVICE$，本设备没有连接它。只有恢复的凭据能连上它时才会切换，否则书签仍保存到 $ACTIVE$。",
+    "placeholders": {
+      "service": {
+        "content": "$1"
+      },
+      "active": {
+        "content": "$2"
+      }
+    }
+  },
   "bookmarkErrGatewayChallenge": {
     "message": "请求被人机验证拦下。请在 Cloudflare 等安全规则里为接口路径放行。"
   },
@@ -5472,7 +7632,9 @@
   "bookmarkErrNetwork": {
     "message": "无法连接书签服务器。请检查网络和服务器地址。服务器使用自签名或已过期的 HTTPS 证书时也会这样。"
   },
-  "bookmarkErrDuplicateUnknown": {"message": "没能确认这个网址是否已存在，这次没有保存。请稍后再点「保存」。"},
+  "bookmarkErrDuplicateUnknown": {
+    "message": "没能确认这个网址是否已存在，这次没有保存。请稍后再点「保存」。"
+  },
   "bookmarkErrTimeout": {
     "message": "书签服务器没有及时响应，请稍后重试。"
   },
@@ -5482,8 +7644,12 @@
   "bookmarkErrRateLimit": {
     "message": "书签服务器收到的请求过多，请稍后重试。"
   },
-  "bookmarkErrUrlInvalid": { "message": "linkding 不接受这个网址：网址最多 2048 个字符，主机名要带 .com 这样的域名后缀（localhost 和 IP 地址除外）。" },
-  "bookmarkErrReadLaterList": { "message": "Karakeep 里有多个由本扩展创建的「稍后阅读」列表，书签已保存，但稍后阅读状态没有设置。请删掉多余的列表，只留一个，再试一次。" },
+  "bookmarkErrUrlInvalid": {
+    "message": "linkding 不接受这个网址：网址最多 2048 个字符，主机名要带 .com 这样的域名后缀（localhost 和 IP 地址除外）。"
+  },
+  "bookmarkErrReadLaterList": {
+    "message": "Karakeep 里有多个由本扩展创建的「稍后阅读」列表，书签已保存，但稍后阅读状态没有设置。请删掉多余的列表，只留一个，再试一次。"
+  },
   "bookmarkErrRemote": {
     "message": "书签服务器拒绝了这次请求（HTTP $STATUS$），请检查书签内容和服务器设置。",
     "placeholders": {
@@ -5553,89 +7719,337 @@
   "readerHistoryOpenFailed": {
     "message": "无法重新打开这篇预览，请改从原网页打开。"
   },
-  "aiContentSourceDeepseek": {"message":"DeepSeek Fetch"},
-  "aiContentSourceDeepseekHint": {"message":"把页面 URL 发送给 DeepSeek Fetch，由它抓取页面并返回清洗后的 Markdown。使用你的 DeepSeek API Key，按成功次数计费。"},
-  "deepseekFetchKeyMissingHint": {"message":"DeepSeek Fetch 需要填写 DeepSeek API Key。填好之前，AI 功能会改用本地提取。"},
-  "deepseekFetchAccessMissingHint": {"message":"DeepSeek Fetch 还无法访问 api.deepseek.com，点下方按钮授权后即可使用。"},
-  "deepseekFetchSetupBtn": {"message":"设置 DeepSeek"},
-  "deepseekFetchGrantBtn": {"message":"授权访问"},
-  "deepseekFetchKeyMissing": {"message":"尚未填写 DeepSeek API Key，请到设置 > AI 服务商 > DeepSeek 中添加。"},
-  "deepseekFetchAuthFailed": {"message":"DeepSeek API Key 无效或已过期，请到设置 > AI 服务商 > DeepSeek 中更新。"},
-  "jinaMarkdownTitleDeepseek": {"message":"将页面转换为 Markdown（DeepSeek Fetch）"},
-  "batchPermExtractor": {"message":"$ENGINE$（页面抓取）：$ORIGIN$","placeholders":{"engine":{"content":"$1"},"origin":{"content":"$2"}}},
-  "batchPermProviderAndExtractor": {"message":"$PROVIDER$（AI 服务商）+ $ENGINE$（页面抓取）：$ORIGIN$","placeholders":{"provider":{"content":"$1"},"engine":{"content":"$2"},"origin":{"content":"$3"}}},
-  "mdEngineExtractingNoteDeepseek": {"message":"首次抽取需联网请求 DeepSeek（api.deepseek.com）；耗时取决于该页是否已被缓存、你的网速与页面大小，通常数秒。"},
-  "mdEngineDeepseekNeedsHttp": {"message":"DeepSeek Fetch 只能抓取 http(s) 页面，无法读取此页。"},
-  "mdEngineDeepseekNoLogin": {"message":"DeepSeek Fetch 从自己的服务器抓取页面，看不到需要登录才能看的内容。"},
-  "mdEngineDeepseekInvalidUrl": {"message":"DeepSeek Fetch 仅支持不超过 8,192 个字符且不含账号密码的标准 http(s) 网址。"},
-  "visionActionExplain": {"message":"解释图片"},
-  "visionActionTranslate": {"message":"翻译图中文字"},
-  "visionDialogLabel": {"message":"解释图片"},
-  "visionAskWithImage": {"message":"附带此图提问"},
-  "visionImageFallbackLabel": {"message":"图片"},
-  "visionAskPrefix": {"message":"图片：$LABEL$","placeholders":{"label":{"content":"$1"}}},
-  "visionAskRemoveImage": {"message":"移除附图"},
-  "visionAskDefaultQuestion": {"message":"结合正文，这张图片展示了什么？"},
-  "visionImageLoadFailed": {"message":"无法读取这张图片以供 AI 解析。"},
-  "visionImageTooLarge": {"message":"图片压缩后仍超过 4 MB，无法发送。"},
-  "visionModelUnsupported": {"message":"当前 AI 模型不支持看图，请切换到支持图片的模型后再试。"},
-  "mdOcrImportBtn": {"message":"导入 PDF 或图片（OCR）"},
-  "mdOcrCachedLocalDocs": {"message":"本机缓存的 OCR 文档"},
-  "mdOcrPageCount": {"message":"$COUNT$ 页","placeholders":{"count":{"content":"$1"}}},
-  "mdOcrCachedUnavailable": {"message":"本机缓存中已找不到这份文档。"},
-  "mdOcrPanelTitleLocal": {"message":"使用 DeepSeek OCR 导入 PDF 或图片"},
-  "mdOcrPanelTitleOnline": {"message":"使用 DeepSeek OCR 转换文档"},
-  "mdOcrDropHint": {"message":"将 PDF 或图片拖放到此处，或选择本地文件"},
-  "mdOcrImportMeta": {"message":"支持 PDF、PNG、JPEG、WebP · 上限 100 MB、PDF 最多 1,000 页"},
-  "mdOcrPaidNotice": {"message":"使用你的 DeepSeek API 密钥，上传后按识别页数计费。"},
-  "mdOcrRichLayout": {"message":"保留表格、公式与复杂版面"},
-  "mdOcrRunBtn": {"message":"用 DeepSeek OCR 转换"},
-  "mdOcrChooseFile": {"message":"选择本地文件…"},
-  "mdOcrChooseAnother": {"message":"换一个文件…"},
-  "mdOcrFetchingFile": {"message":"正在下载文档…"},
-  "mdOcrRunning": {"message":"正在识别文字…"},
-  "mdOcrLocalDocBadge": {"message":"本地 OCR"},
-  "mdOcrEvictedLead": {"message":"这份本地 OCR 文档在本机的缓存已过期或被清理，请重新选择原文件导入。"},
-  "mdOcrTruncatedPage": {"message":"［注：第 $PAGE$ 页超出单页 OCR 输出上限，内容已截断。］","placeholders":{"page":{"content":"$1"}}},
-  "mdOcrErrUnsupported": {"message":"不支持该文件格式，请选择 PDF、PNG、JPEG 或 WebP 文件。"},
-  "mdOcrErrEmptyFile": {"message":"该文件为空。"},
-  "mdOcrErrTooLarge": {"message":"文件超过 DeepSeek OCR 的 100 MB 上限。"},
-  "mdOcrErrTooManyPages": {"message":"该 PDF 超过 DeepSeek OCR 的 1,000 页上限。"},
-  "mdOcrErrBadRequest": {"message":"DeepSeek OCR 拒绝了该文件：$DETAIL$","placeholders":{"detail":{"content":"$1"}}},
-  "mdOcrErrFailed": {"message":"OCR 转换失败，请稍后再试。"},
-  "storageCatOcr": {"message":"OCR 文档缓存"},
-  "secReaderVoice": {"message":"语音输入"},
-  "readerVoiceInputLabel": {"message":"在页面问答与高亮笔记中显示语音输入按钮（DeepSeek ASR）"},
-  "readerVoiceInputHint": {"message":"点击麦克风后录制最长 2 分钟音频，使用你的 DeepSeek API 密钥发送至 DeepSeek ASR 转写，并将文字插入输入框供你在发送或保存前自行编辑。按音频分钟计费。"},
-  "deepseekVoiceKeyMissingHint": {"message":"语音输入需要配置 DeepSeek API 密钥。添加密钥后方可使用 DeepSeek ASR 转写录音。"},
-  "deepseekVoiceAccessMissingHint": {"message":"语音输入尚未获准访问 api.deepseek.com。请在下方授权后再进行录音转写。"},
-  "dictTtsVoiceLabel": {"message":"单词发音音色"},
-  "dictTtsVoiceHint": {"message":"Stella 与 Tide 使用你的 DeepSeek API 密钥调用 DeepSeek TTS（支持中文、粤语、英语、日语、韩语、马来语、阿拉伯语、印尼语、泰语、越南语，按字符计费），并在本机缓存音频；其他语言自动使用浏览器自带语音。"},
-  "dictTtsVoiceBrowser": {"message":"浏览器自带语音"},
-  "dictTtsVoiceStella": {"message":"DeepSeek Stella（女声）"},
-  "dictTtsVoiceTide": {"message":"DeepSeek Tide（男声）"},
-  "deepseekTtsKeyMissingHint": {"message":"DeepSeek TTS 需要配置 DeepSeek API 密钥。添加前单词发音将自动回退为浏览器自带语音。"},
-  "deepseekTtsAccessMissingHint": {"message":"DeepSeek TTS 尚未获准访问 api.deepseek.com。请在下方授权，否则将继续使用浏览器自带语音。"},
-  "storageCatTts": {"message":"单词发音音频缓存"},
-  "mdAsrMicStart": {"message":"语音输入"},
-  "mdAsrMicStop": {"message":"停止语音输入"},
-  "mdAsrRecording": {"message":"正在录音 $TIME$","placeholders":{"time":{"content":"$1"}}},
-  "mdAsrMaxSoon": {"message":"$SECONDS$ 秒后自动结束（最长 2 分钟）","placeholders":{"seconds":{"content":"$1"}}},
-  "mdAsrTranscribing": {"message":"正在转写…"},
-  "mdAsrErrMicDenied": {"message":"麦克风权限被拒绝。请在浏览器网站设置中允许麦克风访问后再试。"},
-  "mdAsrErrMicUnavailable": {"message":"未检测到可用的麦克风。"},
-  "mdAsrErrEmpty": {"message":"未在录音中识别到语音内容。"},
-  "mdAsrErrTooLarge": {"message":"录音大小超过 DeepSeek ASR 的 8 MB 上限。"},
-  "mdAsrErrFailed": {"message":"语音转写失败，请稍后再试。"},
-  "hintDeepseekKey": {"message":"除常规 AI 功能外，还用于网页提取（DeepSeek Fetch）、PDF 与图片 OCR 导入、阅读页语音输入、单词发音，以及使用 deepseek-flash 时点击阅读页图片解释。"},
-  "hintDeepseekModel": {"message":"支持 deepseek-flash、deepseek-chat 和 deepseek-reasoner；使用 deepseek-flash 时，在阅读页点击图片可调用 AI 解释图片。"},
-  "deepseekToolsCredentialsSection": {"message":"DeepSeek 工具凭据（OCR、网页提取、语音与发音）"},
-  "deepseekToolsKeyReady": {"message":"已保存 API Key"},
-  "hintDeepseekToolsKey": {"message":"保留当前 AI 服务商不变，单独保存用于 DeepSeek Fetch、PDF 与图片 OCR、阅读页语音输入和单词发音的 DeepSeek API Key。"},
-  "deepseekToolsConnectionName": {"message":"DeepSeek 工具"},
-  "previewAiModelDeepseekVisionNote": {"message":"deepseek-flash 还支持在阅读页点击图片调用 AI 解释图片。"},
-  "mdOcrKeyMissingLead": {"message":"请先在设置中填写 DeepSeek API Key，再使用 PDF 与图片 OCR。"},
-  "mdOcrEvictedOnlineLead": {"message":"这份 OCR 文档在本机的缓存已过期或被清理，可重新识别，或选择本地文件导入。"},
-  "deepseekExtraGuide": {"message":"填写 DeepSeek API Key 可启用网页提取（DeepSeek Fetch）、PDF 与图片 OCR 导入、阅读页语音输入和单词发音，无需切换当前 AI 服务商。若将服务商选为 DeepSeek 并使用 deepseek-flash，还支持在阅读页点击图片调用 AI 解释。"},
-  "deepseekExtraGuideBtn": {"message":"填写 DeepSeek Key"}
+  "aiContentSourceDeepseek": {
+    "message": "DeepSeek Fetch"
+  },
+  "aiContentSourceDeepseekHint": {
+    "message": "把页面 URL 发送给 DeepSeek Fetch，由它抓取页面并返回清洗后的 Markdown。使用你的 DeepSeek API Key，按成功次数计费。"
+  },
+  "deepseekFetchKeyMissingHint": {
+    "message": "DeepSeek Fetch 需要填写 DeepSeek API Key。填好之前，AI 功能会改用本地提取。"
+  },
+  "deepseekFetchAccessMissingHint": {
+    "message": "DeepSeek Fetch 还无法访问 api.deepseek.com，点下方按钮授权后即可使用。"
+  },
+  "deepseekFetchSetupBtn": {
+    "message": "设置 DeepSeek"
+  },
+  "deepseekFetchGrantBtn": {
+    "message": "授权访问"
+  },
+  "deepseekFetchKeyMissing": {
+    "message": "尚未填写 DeepSeek API Key，请到设置 > AI 服务商 > DeepSeek 中添加。"
+  },
+  "deepseekFetchAuthFailed": {
+    "message": "DeepSeek API Key 无效或已过期，请到设置 > AI 服务商 > DeepSeek 中更新。"
+  },
+  "jinaMarkdownTitleDeepseek": {
+    "message": "将页面转换为 Markdown（DeepSeek Fetch）"
+  },
+  "batchPermExtractor": {
+    "message": "$ENGINE$（页面抓取）：$ORIGIN$",
+    "placeholders": {
+      "engine": {
+        "content": "$1"
+      },
+      "origin": {
+        "content": "$2"
+      }
+    }
+  },
+  "batchPermProviderAndExtractor": {
+    "message": "$PROVIDER$（AI 服务商）+ $ENGINE$（页面抓取）：$ORIGIN$",
+    "placeholders": {
+      "provider": {
+        "content": "$1"
+      },
+      "engine": {
+        "content": "$2"
+      },
+      "origin": {
+        "content": "$3"
+      }
+    }
+  },
+  "mdEngineExtractingNoteDeepseek": {
+    "message": "首次抽取需联网请求 DeepSeek（api.deepseek.com）；耗时取决于该页是否已被缓存、你的网速与页面大小，通常数秒。"
+  },
+  "mdEngineDeepseekNeedsHttp": {
+    "message": "DeepSeek Fetch 只能抓取 http(s) 页面，无法读取此页。"
+  },
+  "mdEngineDeepseekNoLogin": {
+    "message": "DeepSeek Fetch 从自己的服务器抓取页面，看不到需要登录才能看的内容。"
+  },
+  "mdEngineDeepseekInvalidUrl": {
+    "message": "DeepSeek Fetch 仅支持不超过 8,192 个字符且不含账号密码的标准 http(s) 网址。"
+  },
+  "visionActionExplain": {
+    "message": "解释图片"
+  },
+  "visionActionTranslate": {
+    "message": "翻译图中文字"
+  },
+  "visionDialogLabel": {
+    "message": "解释图片"
+  },
+  "visionAskWithImage": {
+    "message": "附带此图提问"
+  },
+  "visionImageFallbackLabel": {
+    "message": "图片"
+  },
+  "visionAskPrefix": {
+    "message": "图片：$LABEL$",
+    "placeholders": {
+      "label": {
+        "content": "$1"
+      }
+    }
+  },
+  "visionAskRemoveImage": {
+    "message": "移除附图"
+  },
+  "visionAskDefaultQuestion": {
+    "message": "结合正文，这张图片展示了什么？"
+  },
+  "visionImageLoadFailed": {
+    "message": "无法读取这张图片以供 AI 解析。"
+  },
+  "visionImageTooLarge": {
+    "message": "图片压缩后仍超过 4 MB，无法发送。"
+  },
+  "visionModelUnsupported": {
+    "message": "当前 AI 模型不支持看图，请切换到支持图片的模型后再试。"
+  },
+  "mdOcrImportBtn": {
+    "message": "导入 PDF 或图片（OCR）"
+  },
+  "mdOcrCachedLocalDocs": {
+    "message": "本机缓存的 OCR 文档"
+  },
+  "mdOcrPageCount": {
+    "message": "$COUNT$ 页",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdOcrCachedUnavailable": {
+    "message": "本机缓存中已找不到这份文档。"
+  },
+  "mdOcrPanelTitleLocal": {
+    "message": "使用 DeepSeek OCR 导入 PDF 或图片"
+  },
+  "mdOcrPanelTitleOnline": {
+    "message": "使用 DeepSeek OCR 转换文档"
+  },
+  "mdOcrDropHint": {
+    "message": "将 PDF 或图片拖放到此处，或选择本地文件"
+  },
+  "mdOcrImportMeta": {
+    "message": "支持 PDF、PNG、JPEG、WebP · 上限 100 MB、PDF 最多 1,000 页"
+  },
+  "mdOcrPaidNotice": {
+    "message": "使用你的 DeepSeek API 密钥，上传后按识别页数计费。"
+  },
+  "mdOcrRichLayout": {
+    "message": "保留表格、公式与复杂版面"
+  },
+  "mdOcrRunBtn": {
+    "message": "用 DeepSeek OCR 转换"
+  },
+  "mdOcrChooseFile": {
+    "message": "选择本地文件…"
+  },
+  "mdOcrChooseAnother": {
+    "message": "换一个文件…"
+  },
+  "mdOcrFetchingFile": {
+    "message": "正在下载文档…"
+  },
+  "mdOcrRunning": {
+    "message": "正在识别文字…"
+  },
+  "mdOcrLocalDocBadge": {
+    "message": "本地 OCR"
+  },
+  "mdOcrEvictedLead": {
+    "message": "这份本地 OCR 文档在本机的缓存已过期或被清理，请重新选择原文件导入。"
+  },
+  "mdOcrTruncatedPage": {
+    "message": "［注：第 $PAGE$ 页超出单页 OCR 输出上限，内容已截断。］",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdOcrErrUnsupported": {
+    "message": "不支持该文件格式，请选择 PDF、PNG、JPEG 或 WebP 文件。"
+  },
+  "mdOcrErrEmptyFile": {
+    "message": "该文件为空。"
+  },
+  "mdOcrErrTooLarge": {
+    "message": "文件超过 DeepSeek OCR 的 100 MB 上限。"
+  },
+  "mdOcrErrTooManyPages": {
+    "message": "该 PDF 超过 DeepSeek OCR 的 1,000 页上限。"
+  },
+  "mdOcrErrBadRequest": {
+    "message": "DeepSeek OCR 拒绝了该文件：$DETAIL$",
+    "placeholders": {
+      "detail": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdOcrErrFailed": {
+    "message": "OCR 转换失败，请稍后再试。"
+  },
+  "storageCatOcr": {
+    "message": "OCR 文档缓存"
+  },
+  "secReaderVoice": {
+    "message": "语音输入"
+  },
+  "readerVoiceInputLabel": {
+    "message": "在页面问答与高亮笔记中显示语音输入按钮（DeepSeek ASR）"
+  },
+  "readerVoiceInputHint": {
+    "message": "点击麦克风后录制最长 2 分钟音频，使用你的 DeepSeek API 密钥发送至 DeepSeek ASR 转写，并将文字插入输入框供你在发送或保存前自行编辑。按音频分钟计费。"
+  },
+  "deepseekVoiceKeyMissingHint": {
+    "message": "语音输入需要配置 DeepSeek API 密钥。添加密钥后方可使用 DeepSeek ASR 转写录音。"
+  },
+  "deepseekVoiceAccessMissingHint": {
+    "message": "语音输入尚未获准访问 api.deepseek.com。请在下方授权后再进行录音转写。"
+  },
+  "dictTtsVoiceLabel": {
+    "message": "单词发音音色"
+  },
+  "dictTtsVoiceHint": {
+    "message": "Stella 与 Tide 使用你的 DeepSeek API 密钥调用 DeepSeek TTS（支持中文、粤语、英语、日语、韩语、马来语、阿拉伯语、印尼语、泰语、越南语，按字符计费），并在本机缓存音频；其他语言自动使用浏览器自带语音。"
+  },
+  "dictTtsVoiceBrowser": {
+    "message": "浏览器自带语音"
+  },
+  "dictTtsVoiceStella": {
+    "message": "DeepSeek Stella（女声）"
+  },
+  "dictTtsVoiceTide": {
+    "message": "DeepSeek Tide（男声）"
+  },
+  "deepseekTtsKeyMissingHint": {
+    "message": "DeepSeek TTS 需要配置 DeepSeek API 密钥。添加前单词发音将自动回退为浏览器自带语音。"
+  },
+  "deepseekTtsAccessMissingHint": {
+    "message": "DeepSeek TTS 尚未获准访问 api.deepseek.com。请在下方授权，否则将继续使用浏览器自带语音。"
+  },
+  "storageCatTts": {
+    "message": "单词发音音频缓存"
+  },
+  "mdAsrMicStart": {
+    "message": "语音输入"
+  },
+  "mdAsrMicStop": {
+    "message": "停止语音输入"
+  },
+  "mdAsrRecording": {
+    "message": "正在录音 $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdAsrMaxSoon": {
+    "message": "$SECONDS$ 秒后自动结束（最长 2 分钟）",
+    "placeholders": {
+      "seconds": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdAsrTranscribing": {
+    "message": "正在转写…"
+  },
+  "mdAsrErrMicDenied": {
+    "message": "麦克风权限被拒绝。请在浏览器网站设置中允许麦克风访问后再试。"
+  },
+  "mdAsrErrMicUnavailable": {
+    "message": "未检测到可用的麦克风。"
+  },
+  "mdAsrErrEmpty": {
+    "message": "未在录音中识别到语音内容。"
+  },
+  "mdAsrErrTooLarge": {
+    "message": "录音大小超过 DeepSeek ASR 的 8 MB 上限。"
+  },
+  "mdAsrErrFailed": {
+    "message": "语音转写失败，请稍后再试。"
+  },
+  "hintDeepseekKey": {
+    "message": "除常规 AI 功能外，还用于网页提取（DeepSeek Fetch）、PDF 与图片 OCR 导入、阅读页语音输入、单词发音，以及使用 deepseek-flash 时点击阅读页图片解释。"
+  },
+  "hintDeepseekModel": {
+    "message": "支持 deepseek-flash、deepseek-chat 和 deepseek-reasoner；使用 deepseek-flash 时，在阅读页点击图片可调用 AI 解释图片。"
+  },
+  "deepseekToolsCredentialsSection": {
+    "message": "DeepSeek 工具凭据（OCR、网页提取、语音与发音）"
+  },
+  "deepseekToolsKeyReady": {
+    "message": "已保存 API Key"
+  },
+  "hintDeepseekToolsKey": {
+    "message": "保留当前 AI 服务商不变，单独保存用于 DeepSeek Fetch、PDF 与图片 OCR、阅读页语音输入和单词发音的 DeepSeek API Key。"
+  },
+  "deepseekToolsConnectionName": {
+    "message": "DeepSeek 工具"
+  },
+  "previewAiModelDeepseekVisionNote": {
+    "message": "deepseek-flash 还支持在阅读页点击图片调用 AI 解释图片。"
+  },
+  "mdOcrKeyMissingLead": {
+    "message": "请先在设置中填写 DeepSeek API Key，再使用 PDF 与图片 OCR。"
+  },
+  "mdOcrEvictedOnlineLead": {
+    "message": "这份 OCR 文档在本机的缓存已过期或被清理，可重新识别，或选择本地文件导入。"
+  },
+  "deepseekExtraGuide": {
+    "message": "填写 DeepSeek API Key 可启用网页提取（DeepSeek Fetch）、PDF 与图片 OCR 导入、阅读页语音输入和单词发音，无需切换当前 AI 服务商。若将服务商选为 DeepSeek 并使用 deepseek-flash，还支持在阅读页点击图片调用 AI 解释。"
+  },
+  "deepseekExtraGuideBtn": {
+    "message": "填写 DeepSeek Key"
+  },
+  "askDeepThinking": {
+    "message": "深度思考"
+  },
+  "askDeepThinkingHint": {
+    "message": "让模型在回答前深入推理（耗时更长，消耗更多 token）"
+  },
+  "askWaitingAnswer": {
+    "message": "正在等待回答…"
+  },
+  "askThinking": {
+    "message": "思考中…"
+  },
+  "askThinkingElapsed": {
+    "message": "思考中… $SECONDS$ 秒",
+    "placeholders": {
+      "seconds": {
+        "content": "$1"
+      }
+    }
+  },
+  "askAnswerTruncated": {
+    "message": "输出已达上限，回答可能未完整。"
+  },
+  "askThinkingSaveFailed": {
+    "message": "无法保存深度思考设置。"
+  },
+  "askThinkingSavedLocalOnly": {
+    "message": "无法同步，已仅保存在本机。"
+  }
 }

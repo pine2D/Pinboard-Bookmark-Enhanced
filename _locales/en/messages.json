@@ -56,7 +56,9 @@
   "tagRemoveAria": {
     "message": "Remove tag $TAG$",
     "placeholders": {
-      "tag": { "content": "$1" }
+      "tag": {
+        "content": "$1"
+      }
     }
   },
   "copyAllTags": {
@@ -100,8 +102,12 @@
   "readLater": {
     "message": "read later"
   },
-  "loopbackLnaDenied": {"message":"Chrome has blocked local network access for this extension. Allow local network access in the extension’s site settings."},
-  "loopbackLnaCheck": {"message":"If the local service is running, check that local network access is allowed in the extension’s site settings in Chrome 142 or later."},
+  "loopbackLnaDenied": {
+    "message": "Chrome has blocked local network access for this extension. Allow local network access in the extension’s site settings."
+  },
+  "loopbackLnaCheck": {
+    "message": "If the local service is running, check that local network access is allowed in the extension’s site settings in Chrome 142 or later."
+  },
   "networkError": {
     "message": "Network error"
   },
@@ -198,13 +204,21 @@
   "saving": {
     "message": "Saving…"
   },
-  "saveMergedExisting": {"message": "This URL already existed in the service. Changes were merged into the existing bookmark."},
-  "saveMergedKarakeepNote": {"message": "Karakeep moved it out of the archive and updated its save time."},
-  "saveMergedLinkdingOverwrite": {"message": "This URL was already in linkding. That bookmark now has everything you entered here, tags included."},
+  "saveMergedExisting": {
+    "message": "This URL already existed in the service. Changes were merged into the existing bookmark."
+  },
+  "saveMergedKarakeepNote": {
+    "message": "Karakeep moved it out of the archive and updated its save time."
+  },
+  "saveMergedLinkdingOverwrite": {
+    "message": "This URL was already in linkding. That bookmark now has everything you entered here, tags included."
+  },
   "bookmarkSaved": {
     "message": "Bookmark saved."
   },
-  "bookmarkUpdated": {"message": "Bookmark updated."},
+  "bookmarkUpdated": {
+    "message": "Bookmark updated."
+  },
   "tagDraftUnsaved": {
     "message": "Text left in the tag box was not added as a tag."
   },
@@ -235,9 +249,15 @@
   "confirmLogout": {
     "message": "Log out?"
   },
-  "confirmLogoutDetail": {"message": "Your API token will be removed. Unsaved bookmark drafts will be discarded."},
-  "confirmLogoutDetailKarakeep": {"message": "Your API token and any access gateway credential will be removed. Unsaved bookmark drafts will be discarded."},
-  "confirmLogoutDetailLinkding": {"message": "Your API token and any access gateway credential will be removed. Unsaved bookmark drafts will be discarded. Saves still waiting won't be retried, even if you reconnect."},
+  "confirmLogoutDetail": {
+    "message": "Your API token will be removed. Unsaved bookmark drafts will be discarded."
+  },
+  "confirmLogoutDetailKarakeep": {
+    "message": "Your API token and any access gateway credential will be removed. Unsaved bookmark drafts will be discarded."
+  },
+  "confirmLogoutDetailLinkding": {
+    "message": "Your API token and any access gateway credential will be removed. Unsaved bookmark drafts will be discarded. Saves still waiting won't be retried, even if you reconnect."
+  },
   "hintCtrlEnter": {
     "message": "Ctrl+Enter"
   },
@@ -275,8 +295,12 @@
   "saveNeedsReview": {
     "message": "Already bookmarked. Check the fields, then press Update again."
   },
-  "bookmarkDeletedElsewhere": {"message": "This bookmark was deleted elsewhere, so your changes were not saved. To bookmark the page again, press Save."},
-  "bookmarkChangedElsewhere": {"message": "This bookmark was changed elsewhere after you opened it, so your changes were not saved. Check the latest version, then save again."},
+  "bookmarkDeletedElsewhere": {
+    "message": "This bookmark was deleted elsewhere, so your changes were not saved. To bookmark the page again, press Save."
+  },
+  "bookmarkChangedElsewhere": {
+    "message": "This bookmark was changed elsewhere after you opened it, so your changes were not saved. Check the latest version, then save again."
+  },
   "bookmarkFieldReadsThere": {
     "message": "The $FIELD$ field there now reads \"$VALUE$\". Saving again replaces it with what you typed.",
     "description": "Follows bookmarkChangedElsewhere when an update stopped and the user had also edited this field. $FIELD$ is the field's label (Title, Notes, Description), $VALUE$ what the bookmark service holds in it now (cut with an ellipsis when long). Say what the field holds now, not that it changed: after a restored draft it may never have been changed there.",
@@ -590,7 +614,14 @@
       }
     }
   },
-  "batchPartial": { "message": ", $COUNT$ partly saved", "placeholders": {"count": {"content": "$1"}} },
+  "batchPartial": {
+    "message": ", $COUNT$ partly saved",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "batchTooLong": {
     "message": ", $COUNT$ too long to save",
     "placeholders": {
@@ -684,7 +715,9 @@
   "batchCancelled": {
     "message": "Batch Save cancelled. Bookmarks already saved ($SAVED$) are kept.",
     "placeholders": {
-      "saved": { "content": "$1" }
+      "saved": {
+        "content": "$1"
+      }
     }
   },
   "batchTaggedSuffix": {
@@ -903,7 +936,9 @@
   "secStorage": {
     "message": "Storage Management"
   },
-  "storageCatAiCache": {"message":"AI and reader cache (includes translations)"},
+  "storageCatAiCache": {
+    "message": "AI and reader cache (includes translations)"
+  },
   "storageIntro": {
     "message": "Reclaim local cache space. These caches rebuild automatically after clearing. Your settings, credentials, pending saves and in-progress data are never touched."
   },
@@ -921,7 +956,11 @@
   },
   "storageReclaimable": {
     "message": "Selected: $AMOUNT$ to free up",
-    "placeholders": { "amount": { "content": "$1" } }
+    "placeholders": {
+      "amount": {
+        "content": "$1"
+      }
+    }
   },
   "storageClear": {
     "message": "Clear selected"
@@ -931,7 +970,11 @@
   },
   "storageCleared": {
     "message": "Freed $AMOUNT$.",
-    "placeholders": { "amount": { "content": "$1" } }
+    "placeholders": {
+      "amount": {
+        "content": "$1"
+      }
+    }
   },
   "storageClearFailed": {
     "message": "Couldn't clear the cache. Try again."
@@ -1098,10 +1141,18 @@
   "notesUnknownPage": {
     "message": "Unknown page"
   },
-  "notesCopied": {"message": "Highlights and notes copied."},
-  "notesReaderPermission": {"message": "Allow access to this page to open it in the reader."},
-  "notesCopyFailed": {"message": "Couldn’t copy the highlights and notes. Try downloading the Markdown file."},
-  "notesDownloadFailed": {"message": "Couldn’t download the Markdown file. Try again."},
+  "notesCopied": {
+    "message": "Highlights and notes copied."
+  },
+  "notesReaderPermission": {
+    "message": "Allow access to this page to open it in the reader."
+  },
+  "notesCopyFailed": {
+    "message": "Couldn’t copy the highlights and notes. Try downloading the Markdown file."
+  },
+  "notesDownloadFailed": {
+    "message": "Couldn’t download the Markdown file. Try again."
+  },
   "notesUnknownHint": {
     "message": "Open this page in the reader again and save a highlight to fill in its title and link."
   },
@@ -1127,9 +1178,20 @@
   },
   "notesBatchDeleteConfirm": {
     "message": "Delete $COUNT$ selected highlights?",
-    "placeholders": { "count": { "content": "$1" } }
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   },
-  "notesBatchDeleteConfirmOne": { "message": "Delete the selected highlight?", "placeholders": { "count": { "content": "$1" } } },
+  "notesBatchDeleteConfirmOne": {
+    "message": "Delete the selected highlight?",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "notesChangeColor": {
     "message": "Change highlight color"
   },
@@ -1318,7 +1380,9 @@
   "backupIncludeSecretsHint": {
     "message": "Your Pinboard, Karakeep and linkding tokens and every other key and credential are saved in plain text. Anyone with the file can use them."
   },
-  "backupSecretsExportTitle": {"message": "Export a backup with credentials?"},
+  "backupSecretsExportTitle": {
+    "message": "Export a backup with credentials?"
+  },
   "backupSecretsExportConfirm": {
     "message": "This backup will hold your API keys and tokens in plain text. Don't send it over channels you don't trust, and delete it once you have restored."
   },
@@ -1331,7 +1395,9 @@
   "backupPreviewSecrets": {
     "message": "Credentials in this file: $COUNT$",
     "placeholders": {
-      "count": { "content": "$1" }
+      "count": {
+        "content": "$1"
+      }
     }
   },
   "backupPreviewSecretsWarning": {
@@ -1343,9 +1409,15 @@
   "backupPreviewMeta": {
     "message": "Format version $SCHEMA$; created $CREATED$; extension version $VERSION$.",
     "placeholders": {
-      "schema": { "content": "$1" },
-      "created": { "content": "$2" },
-      "version": { "content": "$3" }
+      "schema": {
+        "content": "$1"
+      },
+      "created": {
+        "content": "$2"
+      },
+      "version": {
+        "content": "$3"
+      }
     }
   },
   "backupPreviewUnknown": {
@@ -1353,18 +1425,30 @@
   },
   "backupPreviewSettings": {
     "message": "Settings fields: $COUNT$",
-    "placeholders": { "count": { "content": "$1" } }
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   },
   "backupPreviewSettingsOverlay": {
     "message": "Settings fields: $COUNT$; custom CSS: $BYTES$ bytes",
     "placeholders": {
-      "count": { "content": "$1" },
-      "bytes": { "content": "$2" }
+      "count": {
+        "content": "$1"
+      },
+      "bytes": {
+        "content": "$2"
+      }
     }
   },
   "backupPreviewThemes": {
     "message": "Custom themes: $COUNT$",
-    "placeholders": { "count": { "content": "$1" } }
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   },
   "backupLastExportLabel": {
     "message": "Last export"
@@ -1387,10 +1471,18 @@
   "restorePointSummary": {
     "message": "$REASON$. Pages: $PAGES$; highlights: $HIGHLIGHTS$; words: $WORDS$",
     "placeholders": {
-      "reason": { "content": "$1" },
-      "pages": { "content": "$2" },
-      "highlights": { "content": "$3" },
-      "words": { "content": "$4" }
+      "reason": {
+        "content": "$1"
+      },
+      "pages": {
+        "content": "$2"
+      },
+      "highlights": {
+        "content": "$3"
+      },
+      "words": {
+        "content": "$4"
+      }
     }
   },
   "restorePointReasonImport": {
@@ -1408,7 +1500,9 @@
   "restorePointRestoreAria": {
     "message": "Restore from $WHEN$",
     "placeholders": {
-      "when": { "content": "$1" }
+      "when": {
+        "content": "$1"
+      }
     }
   },
   "restorePointGone": {
@@ -1417,8 +1511,12 @@
   "restorePointPreviewMissing": {
     "message": "Adds back what is missing (highlights: $HIGHLIGHTS$, words: $WORDS$). Nothing you have now is changed.",
     "placeholders": {
-      "highlights": { "content": "$1" },
-      "words": { "content": "$2" }
+      "highlights": {
+        "content": "$1"
+      },
+      "words": {
+        "content": "$2"
+      }
     }
   },
   "restorePointPreviewAddsBack": {
@@ -1439,14 +1537,20 @@
   "restorePointPreviewHighlights": {
     "message": "Pages: $PAGES$; entries: $ITEMS$",
     "placeholders": {
-      "pages": { "content": "$1" },
-      "items": { "content": "$2" }
+      "pages": {
+        "content": "$1"
+      },
+      "items": {
+        "content": "$2"
+      }
     }
   },
   "restorePointPreviewVocabulary": {
     "message": "Vocabulary records: $COUNT$",
     "placeholders": {
-      "count": { "content": "$1" }
+      "count": {
+        "content": "$1"
+      }
     }
   },
   "restorePointsClear": {
@@ -1467,16 +1571,26 @@
   "backupPreviewHighlights": {
     "message": "Pages: $PAGES$; entries: $ITEMS$; personal library: $OWNER$",
     "placeholders": {
-      "pages": { "content": "$1" },
-      "items": { "content": "$2" },
-      "owner": { "content": "$3" }
+      "pages": {
+        "content": "$1"
+      },
+      "items": {
+        "content": "$2"
+      },
+      "owner": {
+        "content": "$3"
+      }
     }
   },
   "backupPreviewVocabulary": {
     "message": "Vocabulary records: $COUNT$; personal library: $OWNER$",
     "placeholders": {
-      "count": { "content": "$1" },
-      "owner": { "content": "$2" }
+      "count": {
+        "content": "$1"
+      },
+      "owner": {
+        "content": "$2"
+      }
     }
   },
   "backupPreviewLanguageLabel": {
@@ -1502,11 +1616,19 @@
   },
   "backupPreviewLocalWarning": {
     "message": "These fields are too large for Chrome Sync and may be saved on this device only: $FIELDS$.",
-    "placeholders": { "fields": { "content": "$1" } }
+    "placeholders": {
+      "fields": {
+        "content": "$1"
+      }
+    }
   },
   "backupPreviewDroppedFields": {
     "message": "These settings in the backup are invalid and will be skipped. This device keeps its current values: $FIELDS$.",
-    "placeholders": { "fields": { "content": "$1" } }
+    "placeholders": {
+      "fields": {
+        "content": "$1"
+      }
+    }
   },
   "backupSectionAsk": {
     "message": "Ask history"
@@ -1523,45 +1645,73 @@
   "backupPreviewAsk": {
     "message": "Conversations: $SESSIONS$ · Q&A rounds: $ROUNDS$ · Library: $OWNER$",
     "placeholders": {
-      "sessions": { "content": "$1" },
-      "rounds": { "content": "$2" },
-      "owner": { "content": "$3" }
+      "sessions": {
+        "content": "$1"
+      },
+      "rounds": {
+        "content": "$2"
+      },
+      "owner": {
+        "content": "$3"
+      }
     }
   },
   "backupPreviewDict": {
     "message": "Entries: $ENTRIES$ · Supplements: $SUPPLEMENTS$ · Total: $TOTAL$ · Library: $OWNER$",
     "placeholders": {
-      "entries": { "content": "$1" },
-      "supplements": { "content": "$2" },
-      "total": { "content": "$3" },
-      "owner": { "content": "$4" }
+      "entries": {
+        "content": "$1"
+      },
+      "supplements": {
+        "content": "$2"
+      },
+      "total": {
+        "content": "$3"
+      },
+      "owner": {
+        "content": "$4"
+      }
     }
   },
   "backupResultAsk": {
     "message": "Rounds added: $ADDED$ · Already present: $EXISTING$ · In deleted conversations: $DELETED$",
     "placeholders": {
-      "added": { "content": "$1" },
-      "existing": { "content": "$2" },
-      "deleted": { "content": "$3" }
+      "added": {
+        "content": "$1"
+      },
+      "existing": {
+        "content": "$2"
+      },
+      "deleted": {
+        "content": "$3"
+      }
     }
   },
   "backupResultDict": {
     "message": "Records added: $ADDED$ · Already present: $EXISTING$",
     "placeholders": {
-      "added": { "content": "$1" },
-      "existing": { "content": "$2" }
+      "added": {
+        "content": "$1"
+      },
+      "existing": {
+        "content": "$2"
+      }
     }
   },
   "backupExportLibraryMissing": {
     "message": "The personal library could not be read. Its data was left out of these sections: $SECTIONS$.",
     "placeholders": {
-      "sections": { "content": "$1" }
+      "sections": {
+        "content": "$1"
+      }
     }
   },
   "backupArchiveOwnerMismatch": {
     "message": "These sections belong to a different library and will be skipped: $SECTIONS$.",
     "placeholders": {
-      "sections": { "content": "$1" }
+      "sections": {
+        "content": "$1"
+      }
     }
   },
   "backupPreviewSemantics": {
@@ -1608,7 +1758,11 @@
   },
   "backupImportKeptCustomKeys": {
     "message": "$N$ custom provider key(s) in the backup were not applied because this device's existing key still works.",
-    "placeholders": { "n": { "content": "$1" } }
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      }
+    }
   },
   "backupStatusLocalOnly": {
     "message": "Saved on this device only"
@@ -1619,8 +1773,12 @@
   "backupImportProgress": {
     "message": "Imported $DONE$ of $TOTAL$ vocabulary records.",
     "placeholders": {
-      "done": { "content": "$1" },
-      "total": { "content": "$2" }
+      "done": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
     }
   },
   "backupImportComplete": {
@@ -1637,7 +1795,11 @@
   },
   "backupExportFailed": {
     "message": "Backup file could not be created: the field $FIELD$ is invalid.",
-    "placeholders": { "field": { "content": "$1" } }
+    "placeholders": {
+      "field": {
+        "content": "$1"
+      }
+    }
   },
   "backupExportFailedGeneric": {
     "message": "Couldn't create the backup file. Try again.",
@@ -1657,7 +1819,11 @@
   },
   "importInvalidField": {
     "message": "Not a valid backup file: the field $FIELD$ could not be read",
-    "placeholders": { "field": { "content": "$1" } }
+    "placeholders": {
+      "field": {
+        "content": "$1"
+      }
+    }
   },
   "importApplyFailed": {
     "message": "Import could not be completed; some settings may already have changed. Review them and try again."
@@ -1743,14 +1909,20 @@
   "batchPermConfirm": {
     "message": "Batch Save needs access to these $COUNT$ sites:",
     "placeholders": {
-      "count": { "content": "$1" }
+      "count": {
+        "content": "$1"
+      }
     }
   },
   "batchPermProvider": {
     "message": "$PROVIDER$ (AI provider): $ORIGIN$",
     "placeholders": {
-      "provider": { "content": "$1" },
-      "origin": { "content": "$2" }
+      "provider": {
+        "content": "$1"
+      },
+      "origin": {
+        "content": "$2"
+      }
     }
   },
   "batchPermGrant": {
@@ -1869,8 +2041,12 @@
   "optAiAutoTags": {
     "message": "Auto-generate AI tags on popup open"
   },
-  "optAiUseTranscript": { "message": "Use video subtitles as the AI content source" },
-  "optAiUseTranscriptHint": { "message": "On YouTube and bilibili video pages, AI tags and summaries read the subtitles instead of the page text. Active only after you have granted subtitle access; it never prompts on its own." },
+  "optAiUseTranscript": {
+    "message": "Use video subtitles as the AI content source"
+  },
+  "optAiUseTranscriptHint": {
+    "message": "On YouTube and bilibili video pages, AI tags and summaries read the subtitles instead of the page text. Active only after you have granted subtitle access; it never prompts on its own."
+  },
   "labelAiTagLang": {
     "message": "AI tag language"
   },
@@ -1996,7 +2172,9 @@
       }
     }
   },
-  "optThemeHint": { "message": "Applies to the popup, Settings, the library and the reader. Presets with their own light or dark scheme, such as Dracula, override it. The reader can also set it from its \"Aa\" panel." },
+  "optThemeHint": {
+    "message": "Applies to the popup, Settings, the library and the reader. Presets with their own light or dark scheme, such as Dracula, override it. The reader can also set it from its \"Aa\" panel."
+  },
   "secPopupElements": {
     "message": "Popup Elements"
   },
@@ -2151,7 +2329,11 @@
   },
   "syncLocalOnlyStatus": {
     "message": "Chrome Sync could not store these fields. They are available only on this device: $FIELDS$.",
-    "placeholders": { "fields": { "content": "$1" } }
+    "placeholders": {
+      "fields": {
+        "content": "$1"
+      }
+    }
   },
   "syncCloudSettingsAvailable": {
     "message": "Chrome Sync already holds settings from another device. Turn on settings sync to use them here."
@@ -2381,7 +2563,9 @@
   "mdStripPreview": {
     "message": "Open in reader"
   },
-  "mdStripPreviewVideo": { "message": "Open subtitles in reader" },
+  "mdStripPreviewVideo": {
+    "message": "Open subtitles in reader"
+  },
   "mdStripDownloadMd": {
     "message": "Download .md"
   },
@@ -2414,14 +2598,22 @@
   },
   "mdEmbedPartial": {
     "message": "$COUNT$ image(s) could not be embedded",
-    "placeholders": { "count": { "content": "$1" } }
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   },
   "mdImgEmbedNotHere": {
     "message": "Embed applies to downloads only; this export keeps image links."
   },
   "mdImgBrokenNote": {
     "message": "$COUNT$ image link(s) failed to load in the reader and may not display after export; Embed packs images into downloads.",
-    "placeholders": { "count": { "content": "$1" } }
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   },
   "mdExportRunning": {
     "message": "Preparing the export…"
@@ -2516,7 +2708,14 @@
   "mdPreviewNoContent": {
     "message": "No content was extracted from this page."
   },
-  "mdPreviewFrameHint": { "message": "The article may be inside an embedded frame from $HOST$. Reading that frame needs access to that site, which Chrome asks you to confirm and keeps until you revoke it; nothing inside the frame is read before you grant it.", "placeholders": { "host": { "content": "$1" } } },
+  "mdPreviewFrameHint": {
+    "message": "The article may be inside an embedded frame from $HOST$. Reading that frame needs access to that site, which Chrome asks you to confirm and keeps until you revoke it; nothing inside the frame is read before you grant it.",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
   "mdStatWords": {
     "message": "$COUNT$ words",
     "placeholders": {
@@ -2632,7 +2831,12 @@
   },
   "aiStatusPage": {
     "message": "Check $PROVIDER$ status",
-    "placeholders": {"provider": {"content": "$1", "example": "DeepSeek"}}
+    "placeholders": {
+      "provider": {
+        "content": "$1",
+        "example": "DeepSeek"
+      }
+    }
   },
   "syncMigrationFailed": {
     "message": "Sync migration failed. Try again; if it persists, check available Chrome Sync storage."
@@ -2674,7 +2878,9 @@
   "aiStage_extracting": {
     "message": "extracting page content…"
   },
-  "aiStage_transcript": { "message": "reading subtitles…" },
+  "aiStage_transcript": {
+    "message": "reading subtitles…"
+  },
   "aiStage_calling": {
     "message": "calling {provider}…"
   },
@@ -2960,15 +3166,25 @@
   },
   "tagGovMergeInto": {
     "message": "Merge into $TAG$",
-    "placeholders": { "tag": { "content": "$1" } }
+    "placeholders": {
+      "tag": {
+        "content": "$1"
+      }
+    }
   },
-  "tagGovKeepGroupAria": { "message": "Tag to keep" },
+  "tagGovKeepGroupAria": {
+    "message": "Tag to keep"
+  },
   "tagGovIgnore": {
     "message": "Ignore"
   },
   "tagGovIgnoredCount": {
     "message": "Ignored: $N$",
-    "placeholders": { "n": { "content": "$1" } }
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      }
+    }
   },
   "tagGovResetIgnored": {
     "message": "Reset ignored list"
@@ -2996,7 +3212,11 @@
   },
   "tagGovSelectedCount": {
     "message": "$N$ selected",
-    "placeholders": { "n": { "content": "$1" } }
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      }
+    }
   },
   "tagGovDeleteSelected": {
     "message": "Delete selected"
@@ -3394,8 +3614,12 @@
   "trHotkeyAsk": {
     "message": "About $COUNT$ tokens · $MODEL$. Press t again to translate.",
     "placeholders": {
-      "count": { "content": "$1" },
-      "model": { "content": "$2" }
+      "count": {
+        "content": "$1"
+      },
+      "model": {
+        "content": "$2"
+      }
     }
   },
   "trHotkeyNoAsk": {
@@ -3407,8 +3631,12 @@
   "trActualUsage": {
     "message": "Run usage: in $IN$ / out $OUT$ tokens",
     "placeholders": {
-      "in": { "content": "$1" },
-      "out": { "content": "$2" }
+      "in": {
+        "content": "$1"
+      },
+      "out": {
+        "content": "$2"
+      }
     }
   },
   "trExtracting": {
@@ -3579,8 +3807,17 @@
   "askClearNo": {
     "message": "Cancel"
   },
-  "askClearFailed": { "message": "Could not clear saved history. Retry before closing this reader." },
-  "askRestoredNoteOne": { "message": "Restored $COUNT$ earlier question", "placeholders": { "count": { "content": "$1" } } },
+  "askClearFailed": {
+    "message": "Could not clear saved history. Retry before closing this reader."
+  },
+  "askRestoredNoteOne": {
+    "message": "Restored $COUNT$ earlier question",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "askRestoredNote": {
     "message": "Restored $COUNT$ earlier questions",
     "placeholders": {
@@ -3760,7 +3997,14 @@
       }
     }
   },
-  "vocabBatchKnownDoneOne": { "message": "$COUNT$ word marked as known", "placeholders": { "count": { "content": "$1" } } },
+  "vocabBatchKnownDoneOne": {
+    "message": "$COUNT$ word marked as known",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "vocabBatchLearningDone": {
     "message": "$COUNT$ words back to learning",
     "placeholders": {
@@ -3769,7 +4013,14 @@
       }
     }
   },
-  "vocabBatchLearningDoneOne": { "message": "$COUNT$ word back to learning", "placeholders": { "count": { "content": "$1" } } },
+  "vocabBatchLearningDoneOne": {
+    "message": "$COUNT$ word back to learning",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "vocabFailedTerms": {
     "message": "Failed: $TERMS$",
     "placeholders": {
@@ -3818,11 +4069,22 @@
   },
   "ecdictImporting": {
     "message": "Importing… $N$ entries so far",
-    "placeholders": {"n": {"content": "$1"}}
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      }
+    }
   },
   "ecdictReady": {
     "message": "$N$ entries imported · $DATE$",
-    "placeholders": {"n": {"content": "$1"}, "date": {"content": "$2"}}
+    "placeholders": {
+      "n": {
+        "content": "$1"
+      },
+      "date": {
+        "content": "$2"
+      }
+    }
   },
   "ecdictParseFailed": {
     "message": "Could not import that file."
@@ -3857,334 +4119,385 @@
   "dictVocabSection": {
     "message": "Vocabulary"
   },
-    "vocabSearchPlaceholder": {
-      "message": "Search words, definitions, context, and groups"
-    },
-    "vocabGroupFilterAria": {
-      "message": "Filter by group"
-    },
-    "vocabAllGroups": {
-      "message": "All groups"
-    },
-    "vocabSortAria": {
-      "message": "Sort vocabulary"
-    },
-    "vocabSortLatest": {
-      "message": "Recently updated"
-    },
-    "vocabSortOldest": {
-      "message": "Least recently updated"
-    },
-    "vocabSortAz": {
-      "message": "A–Z"
-    },
-    "vocabSortZa": {
-      "message": "Z–A"
-    },
-    "librarySortTime": {
-      "message": "Updated"
-    },
-    "librarySortAlpha": {
-      "message": "Alphabetical"
-    },
-    "librarySortFaceAria": {
-      "message": "$SHORT$, $FULL$",
-      "placeholders": {
-        "short": {
-          "content": "$1"
-        },
-        "full": {
-          "content": "$2"
-        }
+  "vocabSearchPlaceholder": {
+    "message": "Search words, definitions, context, and groups"
+  },
+  "vocabGroupFilterAria": {
+    "message": "Filter by group"
+  },
+  "vocabAllGroups": {
+    "message": "All groups"
+  },
+  "vocabSortAria": {
+    "message": "Sort vocabulary"
+  },
+  "vocabSortLatest": {
+    "message": "Recently updated"
+  },
+  "vocabSortOldest": {
+    "message": "Least recently updated"
+  },
+  "vocabSortAz": {
+    "message": "A–Z"
+  },
+  "vocabSortZa": {
+    "message": "Z–A"
+  },
+  "librarySortTime": {
+    "message": "Updated"
+  },
+  "librarySortAlpha": {
+    "message": "Alphabetical"
+  },
+  "librarySortFaceAria": {
+    "message": "$SHORT$, $FULL$",
+    "placeholders": {
+      "short": {
+        "content": "$1"
+      },
+      "full": {
+        "content": "$2"
       }
-    },
-    "vocabSelectionActions": {
-      "message": "Selection actions"
-    },
-    "vocabSelectAll": {
-      "message": "Select all"
-    },
-    "vocabInvertSelection": {
-      "message": "Invert selection"
-    },
-    "vocabClearSelection": {
-      "message": "Clear selection"
-    },
-    "vocabBatchActions": {
-      "message": "Actions for selected words"
-    },
-    "vocabGroupNamePlaceholder": {
-      "message": "Group name"
-    },
-    "vocabAddToGroup": {
-      "message": "Add to group"
-    },
-    "vocabRemoveFromGroup": {
-      "message": "Remove from group"
-    },
-    "vocabRemoveGroupNoMatch": {
-      "message": "None of the selected words are in this group"
-    },
-    "vocabBatchDelete": {
-      "message": "Delete selected words"
-    },
-    "vocabNoResults": {
-      "message": "No words match the current filters."
-    },
-    "vocabListAria": {
-      "message": "Saved vocabulary"
-    },
-    "vocabLoadMore": {
-      "message": "Load the next $COUNT$",
-      "placeholders": {
-        "count": {
-          "content": "$1"
-        }
+    }
+  },
+  "vocabSelectionActions": {
+    "message": "Selection actions"
+  },
+  "vocabSelectAll": {
+    "message": "Select all"
+  },
+  "vocabInvertSelection": {
+    "message": "Invert selection"
+  },
+  "vocabClearSelection": {
+    "message": "Clear selection"
+  },
+  "vocabBatchActions": {
+    "message": "Actions for selected words"
+  },
+  "vocabGroupNamePlaceholder": {
+    "message": "Group name"
+  },
+  "vocabAddToGroup": {
+    "message": "Add to group"
+  },
+  "vocabRemoveFromGroup": {
+    "message": "Remove from group"
+  },
+  "vocabRemoveGroupNoMatch": {
+    "message": "None of the selected words are in this group"
+  },
+  "vocabBatchDelete": {
+    "message": "Delete selected words"
+  },
+  "vocabNoResults": {
+    "message": "No words match the current filters."
+  },
+  "vocabListAria": {
+    "message": "Saved vocabulary"
+  },
+  "vocabLoadMore": {
+    "message": "Load the next $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
       }
-    },
-    "vocabLoadMoreOne": { "message": "Load the last one", "placeholders": { "count": { "content": "$1" } } },
-    "vocabLoading": {
-      "message": "Loading saved words…"
-    },
-    "vocabReadingSection": {
-      "message": "Reading Hints"
-    },
-    "vocabDriveSection": {
-      "message": "Google Drive"
-    },
-    "vocabDriveScope": {
-      "message": "Syncs your vocabulary, highlights, notes, AI dictionary entries and saved Ask conversations."
-    },
-    "vocabDriveConnectionHint": { "message": "Connect each device separately. Google Drive does not sync settings or credentials." },
-    "vocabDriveDisclosure": {
-      "message": "Your data is stored as plain text, without end-to-end encryption, in a private folder in your Google Drive. It includes source URLs, titles, times and learning preferences."
-    },
-    "vocabDriveLoading": {
-      "message": "Loading Google Drive sync status…"
-    },
-    "vocabDriveDisconnected": {
-      "message": "Google Drive is not connected on this device."
-    },
-    "vocabDriveUnavailable": {
-      "message": "Google Drive sync is not available in this build because OAuth activation is still pending."
-    },
-    "vocabDriveAuthorizing": {
-      "message": "Waiting for Google authorization. Sign in and approve access in the window Chrome opened."
-    },
-    "vocabDriveAuthorizingSlow": {
-      "message": "If no authorization window appeared, your network may not be able to reach Google."
-    },
-    "vocabDriveWorking": {
-      "message": "Syncing with Google Drive…"
-    },
-    "vocabDriveSynced": {
-      "message": "Synced with Google Drive."
-    },
-    "vocabDriveConnected": {
-      "message": "Google Drive is connected on this device."
-    },
-    "vocabDriveAuthNeeded": {
-      "message": "Google Drive is connected on this device but needs to be authorized again."
-    },
-    "vocabDriveAccountLabel": {
-      "message": "Google account"
-    },
-    "vocabDriveOwnerLabel": {
-      "message": "Personal library"
-    },
-    "vocabDriveNever": {
-      "message": "Not synced yet"
-    },
-    "vocabDriveNoticesClear": {
-      "message": "Dismiss conflict notice"
-    },
-    "vocabDriveBlockedNotice": {
-      "message": "Google Drive sync is paused and will not retry on its own. Open Settings to see why."
-    },
-    "vocabDriveConnect": {
-      "message": "Connect Google Drive"
-    },
-    "vocabDriveSyncNow": {
-      "message": "Sync now"
-    },
-    "vocabDriveManage": {
-      "message": "Sync settings"
-    },
-    "vocabDriveDisconnect": {
-      "message": "Disconnect this device"
-    },
-    "vocabDrivePermissionDenied": {
-      "message": "Google Drive access was not granted. Connect again when you are ready."
-    },
-    "vocabDriveStatusFailed": {
-      "message": "Could not load Google Drive sync status."
-    },
-    "vocabDriveErrorAuth": {
-      "message": "Google authorization is temporarily unavailable."
-    },
-    "vocabDriveErrorPinboardAuth": {
-      "message": "The personal library is unavailable. Reopen this page and try again."
-    },
-    "vocabDriveErrorPinboardAuthSync": {
-      "message": "The personal library is unavailable. Reopen this page, then click “Sync now”."
-    },
-    "vocabDriveErrorPermission": {
-      "message": "Google Drive permission is missing."
-    },
-    "vocabDriveErrorCorrupt": {
-      "message": "Google Drive sync data could not be read safely. Local data was not changed."
-    },
-    "vocabDriveErrorLocalStore": {
-      "message": "Could not read or save data on this device."
-    },
-    "vocabDriveErrorNetwork": {
-      "message": "Google services could not be reached. The network may be down, or your proxy may not cover googleapis.com."
-    },
-    "vocabDriveErrorBusy": {
-      "message": "Google Drive is busy right now."
-    },
-    "vocabDriveErrorRemote": {
-      "message": "Google Drive sync failed."
-    },
-    "vocabDriveErrorUnexpected": {
-      "message": "An unexpected error occurred during sync."
-    },
-    "vocabDriveErrorAccountChanged": {
-      "message": "The Google account or personal library changed during sync. Try again."
-    },
-    "vocabDriveErrorEntryTooLarge": {
-      "message": "A saved word or its context is too large to sync. Shorten or remove it, then click Sync now."
-    },
-    "vocabDriveRetryAt": {
-      "message": "Next retry: $TIME$.",
-      "placeholders": {
-        "time": {
-          "content": "$1"
-        }
+    }
+  },
+  "vocabLoadMoreOne": {
+    "message": "Load the last one",
+    "placeholders": {
+      "count": {
+        "content": "$1"
       }
-    },
-    "vocabDriveConnectRequired": {
-      "message": "Click Connect Google Drive and authorize access."
-    },
-    "vocabDriveSyncNowRequired": {
-      "message": "Automatic sync is paused. Click Sync now to try again."
-    },
-    "vocabLearningSection": {
-      "message": "Export and Integrations"
-    },
-    "vocabOwnerNoAccount": {
-      "message": "The personal library is unavailable. Reopen this page and try again."
-    },
-    "vocabLoadFailed": {
-      "message": "Could not load saved words for the personal library. Reopen Vocabulary and try again."
-    },
-    "vocabExportFailed": {
-      "message": "Could not export saved words. Try again."
-    },
-    "vocabAccountChanged": {
-      "message": "The personal library changed before this finished. Try again."
-    },
-    "vocabSettingsSaveFailed": {
-      "message": "Could not save the latest integration settings. Review them and try again."
-    },
-    "vocabSelectHint": {
-      "message": "Ctrl-click an entry to select it, Shift-click to select a range"
-    },
-    "vocabSelectHintMac": {
-      "message": "Cmd-click an entry to select it, Shift-click to select a range"
-    },
-    "vocabResultCount": {
-      "message": "$OWNER$: $RESULTS$ found · $TOTAL$ saved",
-      "placeholders": {
-        "results": {
-          "content": "$1"
-        },
-        "total": {
-          "content": "$2"
-        },
-        "owner": {
-          "content": "$3"
-        }
+    }
+  },
+  "vocabLoading": {
+    "message": "Loading saved words…"
+  },
+  "vocabReadingSection": {
+    "message": "Reading Hints"
+  },
+  "vocabDriveSection": {
+    "message": "Google Drive"
+  },
+  "vocabDriveScope": {
+    "message": "Syncs your vocabulary, highlights, notes, AI dictionary entries and saved Ask conversations."
+  },
+  "vocabDriveConnectionHint": {
+    "message": "Connect each device separately. Google Drive does not sync settings or credentials."
+  },
+  "vocabDriveDisclosure": {
+    "message": "Your data is stored as plain text, without end-to-end encryption, in a private folder in your Google Drive. It includes source URLs, titles, times and learning preferences."
+  },
+  "vocabDriveLoading": {
+    "message": "Loading Google Drive sync status…"
+  },
+  "vocabDriveDisconnected": {
+    "message": "Google Drive is not connected on this device."
+  },
+  "vocabDriveUnavailable": {
+    "message": "Google Drive sync is not available in this build because OAuth activation is still pending."
+  },
+  "vocabDriveAuthorizing": {
+    "message": "Waiting for Google authorization. Sign in and approve access in the window Chrome opened."
+  },
+  "vocabDriveAuthorizingSlow": {
+    "message": "If no authorization window appeared, your network may not be able to reach Google."
+  },
+  "vocabDriveWorking": {
+    "message": "Syncing with Google Drive…"
+  },
+  "vocabDriveSynced": {
+    "message": "Synced with Google Drive."
+  },
+  "vocabDriveConnected": {
+    "message": "Google Drive is connected on this device."
+  },
+  "vocabDriveAuthNeeded": {
+    "message": "Google Drive is connected on this device but needs to be authorized again."
+  },
+  "vocabDriveAccountLabel": {
+    "message": "Google account"
+  },
+  "vocabDriveOwnerLabel": {
+    "message": "Personal library"
+  },
+  "vocabDriveNever": {
+    "message": "Not synced yet"
+  },
+  "vocabDriveNoticesClear": {
+    "message": "Dismiss conflict notice"
+  },
+  "vocabDriveBlockedNotice": {
+    "message": "Google Drive sync is paused and will not retry on its own. Open Settings to see why."
+  },
+  "vocabDriveConnect": {
+    "message": "Connect Google Drive"
+  },
+  "vocabDriveSyncNow": {
+    "message": "Sync now"
+  },
+  "vocabDriveManage": {
+    "message": "Sync settings"
+  },
+  "vocabDriveDisconnect": {
+    "message": "Disconnect this device"
+  },
+  "vocabDrivePermissionDenied": {
+    "message": "Google Drive access was not granted. Connect again when you are ready."
+  },
+  "vocabDriveStatusFailed": {
+    "message": "Could not load Google Drive sync status."
+  },
+  "vocabDriveErrorAuth": {
+    "message": "Google authorization is temporarily unavailable."
+  },
+  "vocabDriveErrorPinboardAuth": {
+    "message": "The personal library is unavailable. Reopen this page and try again."
+  },
+  "vocabDriveErrorPinboardAuthSync": {
+    "message": "The personal library is unavailable. Reopen this page, then click “Sync now”."
+  },
+  "vocabDriveErrorPermission": {
+    "message": "Google Drive permission is missing."
+  },
+  "vocabDriveErrorCorrupt": {
+    "message": "Google Drive sync data could not be read safely. Local data was not changed."
+  },
+  "vocabDriveErrorLocalStore": {
+    "message": "Could not read or save data on this device."
+  },
+  "vocabDriveErrorNetwork": {
+    "message": "Google services could not be reached. The network may be down, or your proxy may not cover googleapis.com."
+  },
+  "vocabDriveErrorBusy": {
+    "message": "Google Drive is busy right now."
+  },
+  "vocabDriveErrorRemote": {
+    "message": "Google Drive sync failed."
+  },
+  "vocabDriveErrorUnexpected": {
+    "message": "An unexpected error occurred during sync."
+  },
+  "vocabDriveErrorAccountChanged": {
+    "message": "The Google account or personal library changed during sync. Try again."
+  },
+  "vocabDriveErrorEntryTooLarge": {
+    "message": "A saved word or its context is too large to sync. Shorten or remove it, then click Sync now."
+  },
+  "vocabDriveRetryAt": {
+    "message": "Next retry: $TIME$.",
+    "placeholders": {
+      "time": {
+        "content": "$1"
       }
-    },
-    "vocabResultFound": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-    "vocabResultFoundOne": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-    "vocabResultSaved": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-    "vocabResultSavedOne": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-    "notesResultCount": {
-      "message": "$RESULTS$ shown · $TOTAL$",
-      "placeholders": {
-        "results": {
-          "content": "$1"
-        },
-        "total": {
-          "content": "$2"
-        }
+    }
+  },
+  "vocabDriveConnectRequired": {
+    "message": "Click Connect Google Drive and authorize access."
+  },
+  "vocabDriveSyncNowRequired": {
+    "message": "Automatic sync is paused. Click Sync now to try again."
+  },
+  "vocabLearningSection": {
+    "message": "Export and Integrations"
+  },
+  "vocabOwnerNoAccount": {
+    "message": "The personal library is unavailable. Reopen this page and try again."
+  },
+  "vocabLoadFailed": {
+    "message": "Could not load saved words for the personal library. Reopen Vocabulary and try again."
+  },
+  "vocabExportFailed": {
+    "message": "Could not export saved words. Try again."
+  },
+  "vocabAccountChanged": {
+    "message": "The personal library changed before this finished. Try again."
+  },
+  "vocabSettingsSaveFailed": {
+    "message": "Could not save the latest integration settings. Review them and try again."
+  },
+  "vocabSelectHint": {
+    "message": "Ctrl-click an entry to select it, Shift-click to select a range"
+  },
+  "vocabSelectHintMac": {
+    "message": "Cmd-click an entry to select it, Shift-click to select a range"
+  },
+  "vocabResultCount": {
+    "message": "$OWNER$: $RESULTS$ found · $TOTAL$ saved",
+    "placeholders": {
+      "results": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      },
+      "owner": {
+        "content": "$3"
       }
-    },
-    "notesResultShown": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-    "notesResultShownOne": { "message": "$COUNT$", "placeholders": { "count": { "content": "$1" } } },
-    "vocabSelectedCount": {
-      "message": "Selected: $COUNT$",
-      "placeholders": {
-        "count": {
-          "content": "$1"
-        }
+    }
+  },
+  "vocabResultFound": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
       }
-    },
-    "vocabBatchDeleteConfirm": {
-      "message": "Delete the selected words? Count: $COUNT$.",
-      "placeholders": {
-        "count": {
-          "content": "$1"
-        }
+    }
+  },
+  "vocabResultFoundOne": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
       }
-    },
-    "vocabBatchFailed": {
-      "message": "The action failed. No words were changed."
-    },
-    "vocabSelectionChanged": {
-      "message": "The list changed. Review the current results and try again."
-    },
-    "vocabRefreshFailed": {
-      "message": "The changes were saved, but the list could not refresh. Reopen Vocabulary."
-    },
-    "vocabBatchDeleted": {
-      "message": "Deleted selected words. Count: $COUNT$.",
-      "placeholders": {
-        "count": {
-          "content": "$1"
-        }
+    }
+  },
+  "vocabResultSaved": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
       }
-    },
-    "vocabBatchGrouped": {
-      "message": "Added selected words to a group. Group: $GROUP$ · Count: $COUNT$.",
-      "placeholders": {
-        "count": {
-          "content": "$1"
-        },
-        "group": {
-          "content": "$2"
-        }
+    }
+  },
+  "vocabResultSavedOne": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
       }
-    },
-    "vocabBatchUngrouped": {
-      "message": "Removed selected words from a group. Group: $GROUP$ · Count: $COUNT$.",
-      "placeholders": {
-        "count": {
-          "content": "$1"
-        },
-        "group": {
-          "content": "$2"
-        }
+    }
+  },
+  "notesResultCount": {
+    "message": "$RESULTS$ shown · $TOTAL$",
+    "placeholders": {
+      "results": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
       }
-    },
-    "vocabGroupRequired": {
-      "message": "Enter a group name."
-    },
-    "dictPackHint": {
-      "message": "CC-CEDICT looks up Simplified or Traditional Chinese terms and returns English definitions."
-    },
+    }
+  },
+  "notesResultShown": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "notesResultShownOne": {
+    "message": "$COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "vocabSelectedCount": {
+    "message": "Selected: $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "vocabBatchDeleteConfirm": {
+    "message": "Delete the selected words? Count: $COUNT$.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "vocabBatchFailed": {
+    "message": "The action failed. No words were changed."
+  },
+  "vocabSelectionChanged": {
+    "message": "The list changed. Review the current results and try again."
+  },
+  "vocabRefreshFailed": {
+    "message": "The changes were saved, but the list could not refresh. Reopen Vocabulary."
+  },
+  "vocabBatchDeleted": {
+    "message": "Deleted selected words. Count: $COUNT$.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "vocabBatchGrouped": {
+    "message": "Added selected words to a group. Group: $GROUP$ · Count: $COUNT$.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "group": {
+        "content": "$2"
+      }
+    }
+  },
+  "vocabBatchUngrouped": {
+    "message": "Removed selected words from a group. Group: $GROUP$ · Count: $COUNT$.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "group": {
+        "content": "$2"
+      }
+    }
+  },
+  "vocabGroupRequired": {
+    "message": "Enter a group name."
+  },
+  "dictPackHint": {
+    "message": "CC-CEDICT looks up Simplified or Traditional Chinese terms and returns English definitions."
+  },
   "dictExportTsv": {
     "message": "Export all (.tsv)"
   },
@@ -4320,8 +4633,12 @@
       }
     }
   },
-  "packSummaryDisabled": {"message": "Disabled"},
-  "dictPackDisabled": {"message": "Disabled. The dictionary stays on this device. Enable it to use it again."},
+  "packSummaryDisabled": {
+    "message": "Disabled"
+  },
+  "dictPackDisabled": {
+    "message": "Disabled. The dictionary stays on this device. Enable it to use it again."
+  },
   "packSummaryEmpty": {
     "message": "Not imported"
   },
@@ -4336,7 +4653,9 @@
   "dictPackDeleteConfirm": {
     "message": "Delete the imported dictionary pack?"
   },
-  "dictPackDeleteDetail": {"message": "The imported dictionary data will be removed from this device. Saved words will be kept. You can import the dictionary again."},
+  "dictPackDeleteDetail": {
+    "message": "The imported dictionary data will be removed from this device. Saved words will be kept. You can import the dictionary again."
+  },
   "dictEudicSend": {
     "message": "Send all supported words to Eudic"
   },
@@ -4475,16 +4794,36 @@
   "mdManageDestinations": {
     "message": "Manage destinations →"
   },
-  "mdSendApiDown": { "message": "Couldn't reach the export server. Full text copied to clipboard; paste to finish." },
-  "mdSendApiBadToken": { "message": "The token was rejected. Check it in Settings. Full text copied to clipboard." },
-  "mdSendNotionNotShared": { "message": "Notion rejected the parent page. Share that page with your connection (··· menu, Add connections), then retry. Full text copied to clipboard." },
-  "mdSendApiFailed": { "message": "The export request failed. Full text copied to clipboard; paste to finish." },
-  "mdSendTest": { "message": "Test connection" },
-  "mdSendTestOk": { "message": "Connected" },
-  "mdSendTestDown": { "message": "Couldn't reach the service, or it returned an error." },
-  "mdSendTestBadToken": { "message": "Token rejected. Copy the whole token again and paste it." },
-  "mdSendTestNoToken": { "message": "Enter a token first." },
-  "mdSendTestPerm": { "message": "Access permission was denied." },
+  "mdSendApiDown": {
+    "message": "Couldn't reach the export server. Full text copied to clipboard; paste to finish."
+  },
+  "mdSendApiBadToken": {
+    "message": "The token was rejected. Check it in Settings. Full text copied to clipboard."
+  },
+  "mdSendNotionNotShared": {
+    "message": "Notion rejected the parent page. Share that page with your connection (··· menu, Add connections), then retry. Full text copied to clipboard."
+  },
+  "mdSendApiFailed": {
+    "message": "The export request failed. Full text copied to clipboard; paste to finish."
+  },
+  "mdSendTest": {
+    "message": "Test connection"
+  },
+  "mdSendTestOk": {
+    "message": "Connected"
+  },
+  "mdSendTestDown": {
+    "message": "Couldn't reach the service, or it returned an error."
+  },
+  "mdSendTestBadToken": {
+    "message": "Token rejected. Copy the whole token again and paste it."
+  },
+  "mdSendTestNoToken": {
+    "message": "Enter a token first."
+  },
+  "mdSendTestPerm": {
+    "message": "Access permission was denied."
+  },
   "mdTargetGithubToken": {
     "message": "GitHub token (classic, gist scope)"
   },
@@ -4527,18 +4866,47 @@
   "mdTargetNotionParentWarn": {
     "message": "No page ID found in this field. Paste the page's full URL from your browser's address bar."
   },
-  "hlColorYellow": { "message": "Yellow" },
-  "hlColorGreen": { "message": "Green" },
-  "hlColorBlue": { "message": "Blue" },
-  "hlColorRed": { "message": "Red" },
-  "hlColorPurple": { "message": "Purple" },
-  "hlTrBadgeAria": { "message": "Translated highlight ($LANG$)", "placeholders": { "lang": { "content": "$1" } } },
-  "hlInOriginal": { "message": "in original" },
-  "hlNoteBtn": { "message": "Highlight and add a note" },
-  "hlSaveFailed": { "message": "Couldn't save the highlight" },
-  "hlNotePlaceholder": { "message": "Add a note…" },
-  "hlSave": { "message": "Save" },
-  "hlDelete": { "message": "Delete highlight" },
+  "hlColorYellow": {
+    "message": "Yellow"
+  },
+  "hlColorGreen": {
+    "message": "Green"
+  },
+  "hlColorBlue": {
+    "message": "Blue"
+  },
+  "hlColorRed": {
+    "message": "Red"
+  },
+  "hlColorPurple": {
+    "message": "Purple"
+  },
+  "hlTrBadgeAria": {
+    "message": "Translated highlight ($LANG$)",
+    "placeholders": {
+      "lang": {
+        "content": "$1"
+      }
+    }
+  },
+  "hlInOriginal": {
+    "message": "in original"
+  },
+  "hlNoteBtn": {
+    "message": "Highlight and add a note"
+  },
+  "hlSaveFailed": {
+    "message": "Couldn't save the highlight"
+  },
+  "hlNotePlaceholder": {
+    "message": "Add a note…"
+  },
+  "hlSave": {
+    "message": "Save"
+  },
+  "hlDelete": {
+    "message": "Delete highlight"
+  },
   "hlDeleteConfirm": {
     "message": "Delete this highlight and its note?"
   },
@@ -4546,249 +4914,1024 @@
     "message": "This highlight was deleted elsewhere, so the change wasn't saved.",
     "description": "Toast when editing a highlight (color, note, save-as-note) that another tab or the Library page has already deleted."
   },
-  "hlDegraded": { "message": "Position lost: the surrounding text changed, so this highlight now covers the whole paragraph." },
-  "hlOrphanNote": { "message": "$COUNT$ highlights could not be located in the current page content; their notes are kept.", "placeholders": { "count": { "content": "$1" } } },
-  "hlOrphanUnlocatable": { "message": "This highlight can't be located in the current page content." },
-  "mdImgFixNote": {"message": "$COUNT$ images failed to load", "placeholders": {"count": {"content": "$1"}}},
-  "mdImgFixBtn": {"message": "Try to fix this page's images"},
-  "mdImgFixFailed": {"message": "Image failed to load"},
-  "mdImgFixUnfixable": {"message": "Image still unavailable"},
-  "mdImgFixExpired": {"message": "This image's link has expired"},
-  "mdImgRefreshSource": {"message": "Refresh the original page and reload"},
-  "mdImgRefreshing": {"message": "Refreshing the original page…"},
-  "mdImgFixPartial": {"message": "Fixed $OK$ of $TOTAL$ images", "placeholders": {"ok": {"content": "$1"}, "total": {"content": "$2"}}},
-  "hlSectionTitle": { "message": "Highlights" },
-  "kbdHelpTitle": { "message": "Keyboard Shortcuts" },
-  "kbdHelpRailBtn": { "message": "Keyboard shortcuts" },
-  "kbdHelpTranslate": { "message": "Start or continue translating the article" },
-  "kbdHelpDictionary": { "message": "Look up the current selection in the dictionary" },
-  "kbdHelpExplain": { "message": "Explain the current selection" },
-  "kbdHelpToggleView": { "message": "Cycle through original, bilingual, and translated views" },
-  "kbdHelpHighlight": { "message": "Highlight the current selection (h = last color used, 1-5 = pick a color)" },
-  "kbdHelpHighlightNote": { "message": "Highlight the current selection and open its note card" },
-  "kbdHelpAsk": { "message": "Open the Ask-the-page panel" },
-  "kbdHelpSearch": { "message": "Search within the article" },
-  "kbdHelpShowHelp": { "message": "Show this shortcuts list" },
-  "kbdHelpClose": { "message": "Close the open popover" },
-  "hlFilterGroupAria": { "message": "Filter by highlight color" },
-  "hlCopyMd": { "message": "Copy as Markdown" },
-  "hlCopied": { "message": "Highlights copied" },
-  "hlFilterEmpty": { "message": "No highlights match the selected colors" },
-  "hlStartHint": { "message": "Select text to highlight" },
-  "explainSaveNote": { "message": "Save as note" },
-  "explainSavedNote": { "message": "Saved as note" },
-  "hlCardExplain": { "message": "Explain" },
-  "hlCardTranslate": { "message": "Translate" },
-  "hlCardAsk": { "message": "Ask" },
-  "fnPopLabel": { "message": "Footnote" },
-  "fnPopJump": { "message": "Jump to footnote" },
-  "srchPlaceholder": { "message": "Search in page…" },
-  "srchInputAria": { "message": "Search in this document" },
-  "srchPrevAria": { "message": "Previous match" },
-  "srchNextAria": { "message": "Next match" },
-  "srchCloseAria": { "message": "Close search" },
-  "srchRegexAria": { "message": "Regular expression search" },
-  "kbdHelpZen": { "message": "Toggle zen mode" },
-  "zenEnterBtn": { "message": "Enter zen mode" },
-  "zenExitAria": { "message": "Exit zen mode" },
-  "typoPanelAria": { "message": "Text settings" },
-  "typoFontLabel": { "message": "Font size" },
-  "typoFontSmaller": { "message": "Smaller" },
-  "typoFontLarger": { "message": "Larger" },
-  "typoLeadingLabel": { "message": "Line spacing" },
-  "typoLeadingCompact": { "message": "Compact" },
-  "typoLeadingNormal": { "message": "Standard" },
-  "typoLeadingRelaxed": { "message": "Relaxed" },
-  "typoWidthLabel": { "message": "Line width" },
-  "typoWidthNarrow": { "message": "Narrow" },
-  "typoWidthMedium": { "message": "Medium" },
-  "typoWidthWide": { "message": "Wide" },
-  "typoSchemeLabel": { "message": "Appearance" },
-  "typoSchemeAuto": { "message": "Auto" },
-  "typoSchemeLight": { "message": "Light" },
-  "typoSchemeDark": { "message": "Dark" },
-  "skimEnable": { "message": "Generate an AI key-points summary in the reader" },
-  "skimEnableHint": { "message": "Shows 3-5 key points at the top of the reader. Each generation uses AI tokens; results are cached per article." },
-  "skimTitle": { "message": "Key Points" },
-  "skimRegen": { "message": "Regenerate" },
-  "skimCollapseAria": { "message": "Toggle key points section" },
-  "skimStaleNote": { "message": "Content has changed; these key points may be out of date" },
-  "skimStop": { "message": "Stop" },
-  "skimGenerating": { "message": "Generating key points…" },
-  "skimFailed": { "message": "Couldn't generate key points" },
-  "libraryTitle": { "message": "Library" },
-  "libraryOpen": { "message": "Open library" },
-  "libraryDetailTitle": { "message": "Word details" },
-  "libraryNotesDetailEmpty": { "message": "Pick a highlight from the list to read it in full." },
-  "libraryPageCount": { "message": "$COUNT$ on this page", "placeholders": { "count": { "content": "$1" } } },
-  "libraryNotesCoverLead": { "message": "$TOTAL$ from $PAGES$. The latest was saved on $DATE$.", "placeholders": { "total": { "content": "$1" }, "pages": { "content": "$2" }, "date": { "content": "$3" } } },
-  "libraryNotesCoverLeadNoDate": { "message": "$TOTAL$ from $PAGES$.", "placeholders": { "total": { "content": "$1" }, "pages": { "content": "$2" } } },
-  "libraryCountHighlights": { "message": "$COUNT$ highlights", "placeholders": { "count": { "content": "$1" } } },
-  "libraryCountHighlightsOne": { "message": "$COUNT$ highlight", "placeholders": { "count": { "content": "$1" } } },
-  "libraryCountPages": { "message": "$COUNT$ pages", "placeholders": { "count": { "content": "$1" } } },
-  "libraryCountPagesOne": { "message": "$COUNT$ page", "placeholders": { "count": { "content": "$1" } } },
-  "libraryThisPage": { "message": "This page" },
-  "libraryOpenOriginal": { "message": "Open original" },
-  "libraryPageFacts": { "message": "$COUNT$, $NOTED$", "placeholders": { "count": { "content": "$1" }, "noted": { "content": "$2" } } },
-  "libraryCountNoted": { "message": "$COUNT$ with notes", "placeholders": { "count": { "content": "$1" } } },
-  "libraryCountNotedOne": { "message": "$COUNT$ with a note", "placeholders": { "count": { "content": "$1" } } },
-  "libraryPageSpan": { "message": "First $FIRST$ · Latest $LAST$", "placeholders": { "first": { "content": "$1" }, "last": { "content": "$2" } } },
-  "libraryPageSavedAt": { "message": "Saved at $TIME$", "placeholders": { "time": { "content": "$1" } } },
-  "libraryNotesScopeHint": { "message": "Highlights and notes are saved on this device. To use them on another device, connect Google Drive in the Data settings on both devices; they then sync automatically. You can also export a backup and import it there." },
-  "libraryNotesScopeOpenBackup": { "message": "Open Data settings" },
-  "libraryExportMenu": { "message": "Export" },
-  "libraryExportSettings": { "message": "Anki and Eudic settings" },
-  "libraryDriveSynced": { "message": "Synced with Google Drive: $TIME$", "placeholders": {"time": {"content": "$1"}} },
-  "libraryDriveConnected": { "message": "Connected to Google Drive, not synced yet" },
-  "libraryDriveProblem": { "message": "Google Drive sync has a problem. Open Data settings" },
-  "libraryRelookup": { "message": "Look up again" },
-  "libraryVocabEmptyShort": { "message": "No words yet." },
-  "libraryKeysTitle": { "message": "Keyboard shortcuts" },
-  "libraryKeysMoveWord": { "message": "Previous or next word" },
-  "libraryKeysMoveHighlight": { "message": "Previous or next highlight" },
-  "libraryKeysEnds": { "message": "First or last in the list" },
-  "libraryKeysAdd": { "message": "Add to or remove from the selection" },
-  "libraryKeysRange": { "message": "Select a range" },
-  "libraryKeysKnown": { "message": "Switch between known and learning" },
-  "libraryKeysDelete": { "message": "Delete, after you confirm" },
-  "libraryKeysClear": { "message": "Clear the selection" },
-  "libraryKeysSearch": { "message": "Go to the search box" },
-  "libraryKeyHome": { "message": "Home" },
-  "libraryKeyEnd": { "message": "End" },
-  "libraryKeyCtrl": { "message": "Ctrl" },
-  "libraryKeyCmd": { "message": "Cmd" },
-  "libraryKeyShift": { "message": "Shift" },
-  "libraryKeyClick": { "message": "click" },
-  "libraryKeyDelete": { "message": "Delete" },
-  "libraryKeyEsc": { "message": "Esc" },
-  "libraryBack": { "message": "Back to list" },
-  "libraryStatsWords": { "message": "$COUNT$ words", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsWordsOne": { "message": "$COUNT$ word", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsLearning": { "message": "Learning $COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsKnown": { "message": "Known $COUNT$", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsGroups": { "message": "$COUNT$ groups", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsGroupsOne": { "message": "$COUNT$ group", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsRecent": { "message": "$D7$ new in 7 days · $D30$ in 30 days", "placeholders": { "d7": { "content": "$1" }, "d30": { "content": "$2" } } },
-  "libraryStatsHighlights": { "message": "$COUNT$ highlights", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsHighlightsOne": { "message": "$COUNT$ highlight", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsPages": { "message": "$COUNT$ pages", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsPagesOne": { "message": "$COUNT$ page", "placeholders": { "count": { "content": "$1" } } },
-  "libraryStatsHighlightsFiltered": { "message": "$SHOWN$ / $TOTAL$ highlights", "placeholders": { "shown": { "content": "$1" }, "total": { "content": "$2" } } },
-  "libraryStatsHighlightsFilteredOne": { "message": "$SHOWN$ / $TOTAL$ highlight", "placeholders": { "shown": { "content": "$1" }, "total": { "content": "$2" } } },
-  "libraryColorFilterAria": { "message": "$COLOR$, $COUNT$ highlights", "placeholders": { "color": { "content": "$1" }, "count": { "content": "$2" } } },
-  "libraryColorFilterAriaOne": { "message": "$COLOR$, $COUNT$ highlight", "placeholders": { "color": { "content": "$1" }, "count": { "content": "$2" } } },
-  "libraryFilterAll": { "message": "All" },
-  "libraryStatsRecent7": { "message": "$D7$ new in 7 days", "placeholders": { "d7": { "content": "$1" } } },
-  "libraryStatsWordsFiltered": { "message": "$SHOWN$ / $TOTAL$ words", "placeholders": { "shown": { "content": "$1" }, "total": { "content": "$2" } } },
-  "libraryStatsWordsFilteredOne": { "message": "$SHOWN$ / $TOTAL$ word", "placeholders": { "shown": { "content": "$1" }, "total": { "content": "$2" } } },
-  "libraryLookupAria": { "message": "Dictionary lookup" },
-  "libraryLookupPlaceholder": { "message": "Look up any word" },
-  "libraryLookupGo": { "message": "Look up" },
-  "libraryLookupOpen": { "message": "Look up a word" },
-  "libraryLookupSaved": { "message": "In your vocabulary · view" },
-  "mdVideoTitle": { "message": "Video & subtitles" },
-  "mdVideoLoad": { "message": "Load video & subtitles" },
-  "mdVideoEnable": { "message": "Enable subtitles & load video" },
-  "mdVideoDescription": { "message": "Video description" },
-  "mdVideoLoading": { "message": "Loading subtitles…" },
-  "mdVideoTrackAria": { "message": "Subtitle language" },
-  "mdVideoNoTracks": { "message": "No subtitles are available for this video" },
-  "mdVideoBiliLogin": { "message": "No subtitles found. bilibili only returns subtitles to signed-in users. Sign in at bilibili.com, then try again." },
-  "mdVideoFailed": { "message": "Subtitles are not available for this video through the extension. YouTube restricts subtitle access for some videos." },
-  "mdVideoBlocked": { "message": "YouTube blocked this request (it asks to confirm you are not a bot). This is not about the video's subtitles. Try \"Open on YouTube\"." },
-  "mdVideoOpenTabHint": { "message": "Tip: open this video in a YouTube tab, keep that tab open, and retry. Subtitles are then read through that tab." },
-  "mdVideoBodyBlocked": { "message": "Subtitle tracks were found, but YouTube withheld their text. Keep this video's YouTube tab open and retry, or pick another track." },
-  "mdVideoPermMissing": { "message": "Subtitle access wasn't granted, so no subtitles were loaded" },
-  "mdVideoCopyMd": { "message": "Copy transcript as Markdown" },
-  "mdVideoAiPunct": { "message": "AI punctuation" },
-  "mdVideoAiPunctDone": { "message": "Punctuated" },
-  "mdVideoAiPunctFail": { "message": "AI punctuation failed; keeping the local result" },
-  "mdVideoCopied": { "message": "Transcript copied" },
-  "mdVideoAsr": { "message": "auto-generated" },
-  "mdVideoViewReading": { "message": "Reading view" },
-  "mdVideoViewTimeline": { "message": "Timeline" },
-  "mdVideoFollow": { "message": "Transcript follows playback position" },
-  "mdVideoSeekTo": { "message": "Jump to $TIME$", "placeholders": { "time": { "content": "$1" } } },
-  "mdVideoCopyFailed": { "message": "Copy failed" },
-  "mdVideoOpenExternal": { "message": "Open on YouTube" },
-  "mdVideoRetry": { "message": "Re-check subtitles" },
-  "mdVideoPermDeclined": { "message": "Video loaded; subtitles not enabled" },
-  "mdVideoAiPunctPartial": { "message": "$FAIL$ of $TOTAL$ batches failed the check; original text kept. Click again to retry only the failed ones.", "placeholders": { "fail": { "content": "$1" }, "total": { "content": "$2" } } },
-  "mdVideoAiPunctRateLimited": { "message": "$FAIL$ of $TOTAL$ batches were rate-limited or timed out; original text kept for them. Click again to retry only those.", "placeholders": { "fail": { "content": "$1" }, "total": { "content": "$2" } } },
-  "mdVideoAiCancelled": { "message": "Cancelled at $DONE$ of $TOTAL$ batches. Progress is cached; click to continue.", "placeholders": { "done": { "content": "$1" }, "total": { "content": "$2" } } },
-  "mdVideoPunctSource": { "message": "Already punctuated" },
-  "mdVideoPunctHeuristic": { "message": "Basic auto-punctuation" },
-  "mdVideoAiUnconfigured": { "message": "No AI provider configured" },
-  "mdVideoGrantScope": { "message": "The player needs no permission; the grant is used only to read subtitles" },
-  "mdVideoFollowReadingOff": { "message": "Follow playback needs the timeline view" },
-  "mdVideoOpenExternalBili": { "message": "Open on bilibili" },
-  "mdVideoAwaitingTranscript": { "message": "Fetching subtitles; the transcript will appear here shortly…" },
-  "mdVideoAiPunctProgress": { "message": "AI punctuation $CUR$/$TOTAL$…", "placeholders": { "cur": { "content": "$1" }, "total": { "content": "$2" } } },
-  "mdVideoSwitchingTo": { "message": "Switching to $TRACK$…", "placeholders": { "track": { "content": "$1" } } },
-  "mdVideoSeeking": { "message": "Jumping to $TIME$; the player will reload", "placeholders": { "time": { "content": "$1" } } },
-  "mdVideoViaPanel": { "message": "Subtitles via the official endpoint" },
-  "mdVideoViaCapture": { "message": "Subtitles via player capture" },
-  "mdVideoViaDom": { "message": "Subtitles via the page's transcript panel (lower quality; check for missing lines)" },
-  "mdVideoTryPanel": { "message": "Trying the official endpoint…" },
-  "mdVideoTryCapture": { "message": "Trying player capture…" },
-  "mdVideoTryDom": { "message": "Reading the page's transcript panel…" },
-  "mdVideoTranscriptHeading": { "message": "Transcript" },
-  "mdVideoPromoted": { "message": "Transcript ready; it has replaced the article" },
-  "mdVideoAiCancel": { "message": "Cancel AI punctuation" },
-  "mdVideoAiPunctEst": { "message": "≈ $TOKENS$ tokens", "placeholders": { "tokens": { "content": "$1" } } },
-  "mdVideoAiPunctConfirm": { "message": "AI punctuation replaces the article: existing translations are cleared and Ask citations go stale. Continue?" },
-  "mdStatVideoLen": { "message": "Video $TIME$", "placeholders": { "time": { "content": "$1" } } },
-  "mdVideoCopyMore": { "message": "More copy formats" },
-  "mdVideoCopyTimed": { "message": "Copy Markdown with timestamps" },
-  "mdVideoDownloadSrt": { "message": "Download SRT subtitles" },
-  "mdVideoSrtSaved": { "message": "SRT file saved" },
-  "askScopeNear": { "message": "Near the current moment" },
-  "askScopeNearHint": { "message": "Send only the paragraph at the current playback position and two on each side; uses fewer tokens" },
-  "hlTimelineHint": { "message": "Switch to the reading view to highlight" },
-  "hlSeekHere": { "message": "Play from here" },
-  "mdVideoLoop": { "message": "Repeat this cue" },
-  "mdVideoAutoPause": { "message": "Auto-pause after each cue (for shadowing)" },
-  "mdVideoRate": { "message": "Playback speed" },
-  "mdVideoFollowPaused": { "message": "Follow paused" },
-  "mdVideoBackToCurrent": { "message": "Back to the current cue $TIME$", "placeholders": { "time": { "content": "$1" } } },
-  "mdVideoEstimate": { "message": "Estimated position (bilibili reports no playback position: the clock starts from the row you click and stops as soon as you use the player; click a row to realign)" },
-  "mdVideoEstimateIdle": { "message": "Estimate on: click a row to start it" },
-  "mdVideoEstimateStopped": { "message": "Estimate stopped because you used the player; click a row to realign" },
-  "mdVideoBiliFailed": { "message": "Could not load this video's details: bilibili's API did not answer, or the video is unavailable." },
-  "mdVideoBiliBodyFailed": { "message": "A subtitle track was found, but its text failed to download. Retry, or pick another track." },
-  "mdVideoRelaySilent": { "message": "The player is not reporting its position (the YouTube player API did not load): playback follow, the keyboard shortcuts, repeat, auto-pause and playback speed are unavailable for now" },
-  "mdVideoUnplayable": { "message": "YouTube reports this video as not playable right now ($STATUS$); this is not about subtitles. Open it on YouTube to see why.", "placeholders": { "status": { "content": "$1" } } },
-  "mdVideoBridgeEnable": { "message": "Enable playback sync" },
-  "mdVideoBridgeEnableHint": { "message": "Let the extension read the playback position from player.bilibili.com (inside the reader only; position and play state, nothing else) so the transcript can follow playback, repeat a cue and pause after each cue, as it does on YouTube." },
-  "mdVideoGrantScopeBili": { "message": "The grant covers bilibili's subtitle API and its player page (subtitles and the playback position)" },
-  "mdVideoBridgeSilent": { "message": "The player is not reporting its position: use the estimated position instead, or reopen the reader to try again" },
-  "mdVideoTimelineAria": { "message": "Subtitle timeline" },
-  "kbdHelpVideoPlay": { "message": "Play / pause" },
-  "kbdHelpVideoSeek": { "message": "Back / forward 3 s" },
-  "kbdHelpVideoCue": { "message": "Previous / next cue" },
-  "kbdHelpVideoLoop": { "message": "Repeat this cue" },
-  "kbdHelpVideoAutoPause": { "message": "Auto-pause after each cue" },
-  "kbdHelpVideoFollow": { "message": "Follow playback" },
-  "kbdHelpVideoCurrent": { "message": "Back to the current cue" },
-  "kbdHelpVideoView": { "message": "Reading / timeline" },
-  "secVideoPreview": { "message": "Video Pages" },
-  "optVideoLangPref": { "message": "Preferred subtitle languages" },
-  "optVideoLangPrefHint": { "message": "Language codes in order of preference, comma separated, e.g. en, zh (English first, then Chinese); a full tag such as zh-Hant is accepted too. The list order always wins; within one language a full tag is matched exactly before falling back to its base code. Leave empty to follow the interface language." },
-  "optVideoLangCodesLink": { "message": "Language code list" },
-  "optVideoPauseOnLookup": { "message": "Pause the player while looking a word up" },
-  "optVideoDarkScheme": { "message": "Open video pages in dark mode" },
-  "mdVideoResumePrompt": { "message": "You stopped at $TIME$", "placeholders": { "time": { "content": "$1" } } },
-  "mdVideoResumeGo": { "message": "Continue" },
-  "mdVideoResumeRestart": { "message": "Start over" },
-  "mdVideoDensityPara": { "message": "Show by paragraph" },
-  "mdVideoAuxTrack": { "message": "Secondary subtitles" },
-  "mdVideoAuxNone": { "message": "No secondary subtitles" },
-  "mdVideoStateOn": { "message": "on" },
-  "mdVideoStateOff": { "message": "off" },
-  "skimWaitingCaptions": { "message": "Key points will be generated once the subtitles have loaded; use Regenerate to create them now" },
-  "batchResumed": { "message": "Resumed after interruption ($ATTEMPT$ of $MAX$)", "placeholders": { "attempt": { "content": "$1" }, "max": { "content": "$2" } } },
-  "batchCancelFailed": { "message": "Could not request cancellation. Try again." },
-  "connectionOverviewTitle": { "message": "Connection Status" },
+  "hlDegraded": {
+    "message": "Position lost: the surrounding text changed, so this highlight now covers the whole paragraph."
+  },
+  "hlOrphanNote": {
+    "message": "$COUNT$ highlights could not be located in the current page content; their notes are kept.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "hlOrphanUnlocatable": {
+    "message": "This highlight can't be located in the current page content."
+  },
+  "mdImgFixNote": {
+    "message": "$COUNT$ images failed to load",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdImgFixBtn": {
+    "message": "Try to fix this page's images"
+  },
+  "mdImgFixFailed": {
+    "message": "Image failed to load"
+  },
+  "mdImgFixUnfixable": {
+    "message": "Image still unavailable"
+  },
+  "mdImgFixExpired": {
+    "message": "This image's link has expired"
+  },
+  "mdImgRefreshSource": {
+    "message": "Refresh the original page and reload"
+  },
+  "mdImgRefreshing": {
+    "message": "Refreshing the original page…"
+  },
+  "mdImgFixPartial": {
+    "message": "Fixed $OK$ of $TOTAL$ images",
+    "placeholders": {
+      "ok": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "hlSectionTitle": {
+    "message": "Highlights"
+  },
+  "kbdHelpTitle": {
+    "message": "Keyboard Shortcuts"
+  },
+  "kbdHelpRailBtn": {
+    "message": "Keyboard shortcuts"
+  },
+  "kbdHelpTranslate": {
+    "message": "Start or continue translating the article"
+  },
+  "kbdHelpDictionary": {
+    "message": "Look up the current selection in the dictionary"
+  },
+  "kbdHelpExplain": {
+    "message": "Explain the current selection"
+  },
+  "kbdHelpToggleView": {
+    "message": "Cycle through original, bilingual, and translated views"
+  },
+  "kbdHelpHighlight": {
+    "message": "Highlight the current selection (h = last color used, 1-5 = pick a color)"
+  },
+  "kbdHelpHighlightNote": {
+    "message": "Highlight the current selection and open its note card"
+  },
+  "kbdHelpAsk": {
+    "message": "Open the Ask-the-page panel"
+  },
+  "kbdHelpSearch": {
+    "message": "Search within the article"
+  },
+  "kbdHelpShowHelp": {
+    "message": "Show this shortcuts list"
+  },
+  "kbdHelpClose": {
+    "message": "Close the open popover"
+  },
+  "hlFilterGroupAria": {
+    "message": "Filter by highlight color"
+  },
+  "hlCopyMd": {
+    "message": "Copy as Markdown"
+  },
+  "hlCopied": {
+    "message": "Highlights copied"
+  },
+  "hlFilterEmpty": {
+    "message": "No highlights match the selected colors"
+  },
+  "hlStartHint": {
+    "message": "Select text to highlight"
+  },
+  "explainSaveNote": {
+    "message": "Save as note"
+  },
+  "explainSavedNote": {
+    "message": "Saved as note"
+  },
+  "hlCardExplain": {
+    "message": "Explain"
+  },
+  "hlCardTranslate": {
+    "message": "Translate"
+  },
+  "hlCardAsk": {
+    "message": "Ask"
+  },
+  "fnPopLabel": {
+    "message": "Footnote"
+  },
+  "fnPopJump": {
+    "message": "Jump to footnote"
+  },
+  "srchPlaceholder": {
+    "message": "Search in page…"
+  },
+  "srchInputAria": {
+    "message": "Search in this document"
+  },
+  "srchPrevAria": {
+    "message": "Previous match"
+  },
+  "srchNextAria": {
+    "message": "Next match"
+  },
+  "srchCloseAria": {
+    "message": "Close search"
+  },
+  "srchRegexAria": {
+    "message": "Regular expression search"
+  },
+  "kbdHelpZen": {
+    "message": "Toggle zen mode"
+  },
+  "zenEnterBtn": {
+    "message": "Enter zen mode"
+  },
+  "zenExitAria": {
+    "message": "Exit zen mode"
+  },
+  "typoPanelAria": {
+    "message": "Text settings"
+  },
+  "typoFontLabel": {
+    "message": "Font size"
+  },
+  "typoFontSmaller": {
+    "message": "Smaller"
+  },
+  "typoFontLarger": {
+    "message": "Larger"
+  },
+  "typoLeadingLabel": {
+    "message": "Line spacing"
+  },
+  "typoLeadingCompact": {
+    "message": "Compact"
+  },
+  "typoLeadingNormal": {
+    "message": "Standard"
+  },
+  "typoLeadingRelaxed": {
+    "message": "Relaxed"
+  },
+  "typoWidthLabel": {
+    "message": "Line width"
+  },
+  "typoWidthNarrow": {
+    "message": "Narrow"
+  },
+  "typoWidthMedium": {
+    "message": "Medium"
+  },
+  "typoWidthWide": {
+    "message": "Wide"
+  },
+  "typoSchemeLabel": {
+    "message": "Appearance"
+  },
+  "typoSchemeAuto": {
+    "message": "Auto"
+  },
+  "typoSchemeLight": {
+    "message": "Light"
+  },
+  "typoSchemeDark": {
+    "message": "Dark"
+  },
+  "skimEnable": {
+    "message": "Generate an AI key-points summary in the reader"
+  },
+  "skimEnableHint": {
+    "message": "Shows 3-5 key points at the top of the reader. Each generation uses AI tokens; results are cached per article."
+  },
+  "skimTitle": {
+    "message": "Key Points"
+  },
+  "skimRegen": {
+    "message": "Regenerate"
+  },
+  "skimCollapseAria": {
+    "message": "Toggle key points section"
+  },
+  "skimStaleNote": {
+    "message": "Content has changed; these key points may be out of date"
+  },
+  "skimStop": {
+    "message": "Stop"
+  },
+  "skimGenerating": {
+    "message": "Generating key points…"
+  },
+  "skimFailed": {
+    "message": "Couldn't generate key points"
+  },
+  "libraryTitle": {
+    "message": "Library"
+  },
+  "libraryOpen": {
+    "message": "Open library"
+  },
+  "libraryDetailTitle": {
+    "message": "Word details"
+  },
+  "libraryNotesDetailEmpty": {
+    "message": "Pick a highlight from the list to read it in full."
+  },
+  "libraryPageCount": {
+    "message": "$COUNT$ on this page",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryNotesCoverLead": {
+    "message": "$TOTAL$ from $PAGES$. The latest was saved on $DATE$.",
+    "placeholders": {
+      "total": {
+        "content": "$1"
+      },
+      "pages": {
+        "content": "$2"
+      },
+      "date": {
+        "content": "$3"
+      }
+    }
+  },
+  "libraryNotesCoverLeadNoDate": {
+    "message": "$TOTAL$ from $PAGES$.",
+    "placeholders": {
+      "total": {
+        "content": "$1"
+      },
+      "pages": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryCountHighlights": {
+    "message": "$COUNT$ highlights",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryCountHighlightsOne": {
+    "message": "$COUNT$ highlight",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryCountPages": {
+    "message": "$COUNT$ pages",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryCountPagesOne": {
+    "message": "$COUNT$ page",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryThisPage": {
+    "message": "This page"
+  },
+  "libraryOpenOriginal": {
+    "message": "Open original"
+  },
+  "libraryPageFacts": {
+    "message": "$COUNT$, $NOTED$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "noted": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryCountNoted": {
+    "message": "$COUNT$ with notes",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryCountNotedOne": {
+    "message": "$COUNT$ with a note",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryPageSpan": {
+    "message": "First $FIRST$ · Latest $LAST$",
+    "placeholders": {
+      "first": {
+        "content": "$1"
+      },
+      "last": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryPageSavedAt": {
+    "message": "Saved at $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryNotesScopeHint": {
+    "message": "Highlights and notes are saved on this device. To use them on another device, connect Google Drive in the Data settings on both devices; they then sync automatically. You can also export a backup and import it there."
+  },
+  "libraryNotesScopeOpenBackup": {
+    "message": "Open Data settings"
+  },
+  "libraryExportMenu": {
+    "message": "Export"
+  },
+  "libraryExportSettings": {
+    "message": "Anki and Eudic settings"
+  },
+  "libraryDriveSynced": {
+    "message": "Synced with Google Drive: $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryDriveConnected": {
+    "message": "Connected to Google Drive, not synced yet"
+  },
+  "libraryDriveProblem": {
+    "message": "Google Drive sync has a problem. Open Data settings"
+  },
+  "libraryRelookup": {
+    "message": "Look up again"
+  },
+  "libraryVocabEmptyShort": {
+    "message": "No words yet."
+  },
+  "libraryKeysTitle": {
+    "message": "Keyboard shortcuts"
+  },
+  "libraryKeysMoveWord": {
+    "message": "Previous or next word"
+  },
+  "libraryKeysMoveHighlight": {
+    "message": "Previous or next highlight"
+  },
+  "libraryKeysEnds": {
+    "message": "First or last in the list"
+  },
+  "libraryKeysAdd": {
+    "message": "Add to or remove from the selection"
+  },
+  "libraryKeysRange": {
+    "message": "Select a range"
+  },
+  "libraryKeysKnown": {
+    "message": "Switch between known and learning"
+  },
+  "libraryKeysDelete": {
+    "message": "Delete, after you confirm"
+  },
+  "libraryKeysClear": {
+    "message": "Clear the selection"
+  },
+  "libraryKeysSearch": {
+    "message": "Go to the search box"
+  },
+  "libraryKeyHome": {
+    "message": "Home"
+  },
+  "libraryKeyEnd": {
+    "message": "End"
+  },
+  "libraryKeyCtrl": {
+    "message": "Ctrl"
+  },
+  "libraryKeyCmd": {
+    "message": "Cmd"
+  },
+  "libraryKeyShift": {
+    "message": "Shift"
+  },
+  "libraryKeyClick": {
+    "message": "click"
+  },
+  "libraryKeyDelete": {
+    "message": "Delete"
+  },
+  "libraryKeyEsc": {
+    "message": "Esc"
+  },
+  "libraryBack": {
+    "message": "Back to list"
+  },
+  "libraryStatsWords": {
+    "message": "$COUNT$ words",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsWordsOne": {
+    "message": "$COUNT$ word",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsLearning": {
+    "message": "Learning $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsKnown": {
+    "message": "Known $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsGroups": {
+    "message": "$COUNT$ groups",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsGroupsOne": {
+    "message": "$COUNT$ group",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsRecent": {
+    "message": "$D7$ new in 7 days · $D30$ in 30 days",
+    "placeholders": {
+      "d7": {
+        "content": "$1"
+      },
+      "d30": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryStatsHighlights": {
+    "message": "$COUNT$ highlights",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsHighlightsOne": {
+    "message": "$COUNT$ highlight",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsPages": {
+    "message": "$COUNT$ pages",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsPagesOne": {
+    "message": "$COUNT$ page",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsHighlightsFiltered": {
+    "message": "$SHOWN$ / $TOTAL$ highlights",
+    "placeholders": {
+      "shown": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryStatsHighlightsFilteredOne": {
+    "message": "$SHOWN$ / $TOTAL$ highlight",
+    "placeholders": {
+      "shown": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryColorFilterAria": {
+    "message": "$COLOR$, $COUNT$ highlights",
+    "placeholders": {
+      "color": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryColorFilterAriaOne": {
+    "message": "$COLOR$, $COUNT$ highlight",
+    "placeholders": {
+      "color": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryFilterAll": {
+    "message": "All"
+  },
+  "libraryStatsRecent7": {
+    "message": "$D7$ new in 7 days",
+    "placeholders": {
+      "d7": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryStatsWordsFiltered": {
+    "message": "$SHOWN$ / $TOTAL$ words",
+    "placeholders": {
+      "shown": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryStatsWordsFilteredOne": {
+    "message": "$SHOWN$ / $TOTAL$ word",
+    "placeholders": {
+      "shown": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "libraryLookupAria": {
+    "message": "Dictionary lookup"
+  },
+  "libraryLookupPlaceholder": {
+    "message": "Look up any word"
+  },
+  "libraryLookupGo": {
+    "message": "Look up"
+  },
+  "libraryLookupOpen": {
+    "message": "Look up a word"
+  },
+  "libraryLookupSaved": {
+    "message": "In your vocabulary · view"
+  },
+  "mdVideoTitle": {
+    "message": "Video & subtitles"
+  },
+  "mdVideoLoad": {
+    "message": "Load video & subtitles"
+  },
+  "mdVideoEnable": {
+    "message": "Enable subtitles & load video"
+  },
+  "mdVideoDescription": {
+    "message": "Video description"
+  },
+  "mdVideoLoading": {
+    "message": "Loading subtitles…"
+  },
+  "mdVideoTrackAria": {
+    "message": "Subtitle language"
+  },
+  "mdVideoNoTracks": {
+    "message": "No subtitles are available for this video"
+  },
+  "mdVideoBiliLogin": {
+    "message": "No subtitles found. bilibili only returns subtitles to signed-in users. Sign in at bilibili.com, then try again."
+  },
+  "mdVideoFailed": {
+    "message": "Subtitles are not available for this video through the extension. YouTube restricts subtitle access for some videos."
+  },
+  "mdVideoBlocked": {
+    "message": "YouTube blocked this request (it asks to confirm you are not a bot). This is not about the video's subtitles. Try \"Open on YouTube\"."
+  },
+  "mdVideoOpenTabHint": {
+    "message": "Tip: open this video in a YouTube tab, keep that tab open, and retry. Subtitles are then read through that tab."
+  },
+  "mdVideoBodyBlocked": {
+    "message": "Subtitle tracks were found, but YouTube withheld their text. Keep this video's YouTube tab open and retry, or pick another track."
+  },
+  "mdVideoPermMissing": {
+    "message": "Subtitle access wasn't granted, so no subtitles were loaded"
+  },
+  "mdVideoCopyMd": {
+    "message": "Copy transcript as Markdown"
+  },
+  "mdVideoAiPunct": {
+    "message": "AI punctuation"
+  },
+  "mdVideoAiPunctDone": {
+    "message": "Punctuated"
+  },
+  "mdVideoAiPunctFail": {
+    "message": "AI punctuation failed; keeping the local result"
+  },
+  "mdVideoCopied": {
+    "message": "Transcript copied"
+  },
+  "mdVideoAsr": {
+    "message": "auto-generated"
+  },
+  "mdVideoViewReading": {
+    "message": "Reading view"
+  },
+  "mdVideoViewTimeline": {
+    "message": "Timeline"
+  },
+  "mdVideoFollow": {
+    "message": "Transcript follows playback position"
+  },
+  "mdVideoSeekTo": {
+    "message": "Jump to $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoCopyFailed": {
+    "message": "Copy failed"
+  },
+  "mdVideoOpenExternal": {
+    "message": "Open on YouTube"
+  },
+  "mdVideoRetry": {
+    "message": "Re-check subtitles"
+  },
+  "mdVideoPermDeclined": {
+    "message": "Video loaded; subtitles not enabled"
+  },
+  "mdVideoAiPunctPartial": {
+    "message": "$FAIL$ of $TOTAL$ batches failed the check; original text kept. Click again to retry only the failed ones.",
+    "placeholders": {
+      "fail": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "mdVideoAiPunctRateLimited": {
+    "message": "$FAIL$ of $TOTAL$ batches were rate-limited or timed out; original text kept for them. Click again to retry only those.",
+    "placeholders": {
+      "fail": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "mdVideoAiCancelled": {
+    "message": "Cancelled at $DONE$ of $TOTAL$ batches. Progress is cached; click to continue.",
+    "placeholders": {
+      "done": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "mdVideoPunctSource": {
+    "message": "Already punctuated"
+  },
+  "mdVideoPunctHeuristic": {
+    "message": "Basic auto-punctuation"
+  },
+  "mdVideoAiUnconfigured": {
+    "message": "No AI provider configured"
+  },
+  "mdVideoGrantScope": {
+    "message": "The player needs no permission; the grant is used only to read subtitles"
+  },
+  "mdVideoFollowReadingOff": {
+    "message": "Follow playback needs the timeline view"
+  },
+  "mdVideoOpenExternalBili": {
+    "message": "Open on bilibili"
+  },
+  "mdVideoAwaitingTranscript": {
+    "message": "Fetching subtitles; the transcript will appear here shortly…"
+  },
+  "mdVideoAiPunctProgress": {
+    "message": "AI punctuation $CUR$/$TOTAL$…",
+    "placeholders": {
+      "cur": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "mdVideoSwitchingTo": {
+    "message": "Switching to $TRACK$…",
+    "placeholders": {
+      "track": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoSeeking": {
+    "message": "Jumping to $TIME$; the player will reload",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoViaPanel": {
+    "message": "Subtitles via the official endpoint"
+  },
+  "mdVideoViaCapture": {
+    "message": "Subtitles via player capture"
+  },
+  "mdVideoViaDom": {
+    "message": "Subtitles via the page's transcript panel (lower quality; check for missing lines)"
+  },
+  "mdVideoTryPanel": {
+    "message": "Trying the official endpoint…"
+  },
+  "mdVideoTryCapture": {
+    "message": "Trying player capture…"
+  },
+  "mdVideoTryDom": {
+    "message": "Reading the page's transcript panel…"
+  },
+  "mdVideoTranscriptHeading": {
+    "message": "Transcript"
+  },
+  "mdVideoPromoted": {
+    "message": "Transcript ready; it has replaced the article"
+  },
+  "mdVideoAiCancel": {
+    "message": "Cancel AI punctuation"
+  },
+  "mdVideoAiPunctEst": {
+    "message": "≈ $TOKENS$ tokens",
+    "placeholders": {
+      "tokens": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoAiPunctConfirm": {
+    "message": "AI punctuation replaces the article: existing translations are cleared and Ask citations go stale. Continue?"
+  },
+  "mdStatVideoLen": {
+    "message": "Video $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoCopyMore": {
+    "message": "More copy formats"
+  },
+  "mdVideoCopyTimed": {
+    "message": "Copy Markdown with timestamps"
+  },
+  "mdVideoDownloadSrt": {
+    "message": "Download SRT subtitles"
+  },
+  "mdVideoSrtSaved": {
+    "message": "SRT file saved"
+  },
+  "askScopeNear": {
+    "message": "Near the current moment"
+  },
+  "askScopeNearHint": {
+    "message": "Send only the paragraph at the current playback position and two on each side; uses fewer tokens"
+  },
+  "hlTimelineHint": {
+    "message": "Switch to the reading view to highlight"
+  },
+  "hlSeekHere": {
+    "message": "Play from here"
+  },
+  "mdVideoLoop": {
+    "message": "Repeat this cue"
+  },
+  "mdVideoAutoPause": {
+    "message": "Auto-pause after each cue (for shadowing)"
+  },
+  "mdVideoRate": {
+    "message": "Playback speed"
+  },
+  "mdVideoFollowPaused": {
+    "message": "Follow paused"
+  },
+  "mdVideoBackToCurrent": {
+    "message": "Back to the current cue $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoEstimate": {
+    "message": "Estimated position (bilibili reports no playback position: the clock starts from the row you click and stops as soon as you use the player; click a row to realign)"
+  },
+  "mdVideoEstimateIdle": {
+    "message": "Estimate on: click a row to start it"
+  },
+  "mdVideoEstimateStopped": {
+    "message": "Estimate stopped because you used the player; click a row to realign"
+  },
+  "mdVideoBiliFailed": {
+    "message": "Could not load this video's details: bilibili's API did not answer, or the video is unavailable."
+  },
+  "mdVideoBiliBodyFailed": {
+    "message": "A subtitle track was found, but its text failed to download. Retry, or pick another track."
+  },
+  "mdVideoRelaySilent": {
+    "message": "The player is not reporting its position (the YouTube player API did not load): playback follow, the keyboard shortcuts, repeat, auto-pause and playback speed are unavailable for now"
+  },
+  "mdVideoUnplayable": {
+    "message": "YouTube reports this video as not playable right now ($STATUS$); this is not about subtitles. Open it on YouTube to see why.",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoBridgeEnable": {
+    "message": "Enable playback sync"
+  },
+  "mdVideoBridgeEnableHint": {
+    "message": "Let the extension read the playback position from player.bilibili.com (inside the reader only; position and play state, nothing else) so the transcript can follow playback, repeat a cue and pause after each cue, as it does on YouTube."
+  },
+  "mdVideoGrantScopeBili": {
+    "message": "The grant covers bilibili's subtitle API and its player page (subtitles and the playback position)"
+  },
+  "mdVideoBridgeSilent": {
+    "message": "The player is not reporting its position: use the estimated position instead, or reopen the reader to try again"
+  },
+  "mdVideoTimelineAria": {
+    "message": "Subtitle timeline"
+  },
+  "kbdHelpVideoPlay": {
+    "message": "Play / pause"
+  },
+  "kbdHelpVideoSeek": {
+    "message": "Back / forward 3 s"
+  },
+  "kbdHelpVideoCue": {
+    "message": "Previous / next cue"
+  },
+  "kbdHelpVideoLoop": {
+    "message": "Repeat this cue"
+  },
+  "kbdHelpVideoAutoPause": {
+    "message": "Auto-pause after each cue"
+  },
+  "kbdHelpVideoFollow": {
+    "message": "Follow playback"
+  },
+  "kbdHelpVideoCurrent": {
+    "message": "Back to the current cue"
+  },
+  "kbdHelpVideoView": {
+    "message": "Reading / timeline"
+  },
+  "secVideoPreview": {
+    "message": "Video Pages"
+  },
+  "optVideoLangPref": {
+    "message": "Preferred subtitle languages"
+  },
+  "optVideoLangPrefHint": {
+    "message": "Language codes in order of preference, comma separated, e.g. en, zh (English first, then Chinese); a full tag such as zh-Hant is accepted too. The list order always wins; within one language a full tag is matched exactly before falling back to its base code. Leave empty to follow the interface language."
+  },
+  "optVideoLangCodesLink": {
+    "message": "Language code list"
+  },
+  "optVideoPauseOnLookup": {
+    "message": "Pause the player while looking a word up"
+  },
+  "optVideoDarkScheme": {
+    "message": "Open video pages in dark mode"
+  },
+  "mdVideoResumePrompt": {
+    "message": "You stopped at $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdVideoResumeGo": {
+    "message": "Continue"
+  },
+  "mdVideoResumeRestart": {
+    "message": "Start over"
+  },
+  "mdVideoDensityPara": {
+    "message": "Show by paragraph"
+  },
+  "mdVideoAuxTrack": {
+    "message": "Secondary subtitles"
+  },
+  "mdVideoAuxNone": {
+    "message": "No secondary subtitles"
+  },
+  "mdVideoStateOn": {
+    "message": "on"
+  },
+  "mdVideoStateOff": {
+    "message": "off"
+  },
+  "skimWaitingCaptions": {
+    "message": "Key points will be generated once the subtitles have loaded; use Regenerate to create them now"
+  },
+  "batchResumed": {
+    "message": "Resumed after interruption ($ATTEMPT$ of $MAX$)",
+    "placeholders": {
+      "attempt": {
+        "content": "$1"
+      },
+      "max": {
+        "content": "$2"
+      }
+    }
+  },
+  "batchCancelFailed": {
+    "message": "Could not request cancellation. Try again."
+  },
+  "connectionOverviewTitle": {
+    "message": "Connection Status"
+  },
   "connectionSummaryIssues": {
     "message": "Needs attention: $N$",
     "placeholders": {
@@ -4797,56 +5940,211 @@
       }
     }
   },
-  "connectionOverviewHint": { "message": "Status is based on configuration, granted permissions, and your latest manual tests. Opening Settings never contacts these services or requests permission." },
-  "connectionNeverTested": { "message": "Not tested yet" },
-  "connectionConnected": { "message": "Connected" },
+  "connectionOverviewHint": {
+    "message": "Status is based on configuration, granted permissions, and your latest manual tests. Opening Settings never contacts these services or requests permission."
+  },
+  "connectionNeverTested": {
+    "message": "Not tested yet"
+  },
+  "connectionConnected": {
+    "message": "Connected"
+  },
   "connectionPreviousStillActive": {
     "message": "Last Connect failed; the previous connection is still in use"
   },
-  "connectionNotConnected": { "message": "Not connected" },
-  "connectionNotConfigured": { "message": "Not configured" },
-  "connectionPermissionMissing": { "message": "Permission not granted" },
-  "connectionLastSuccess": { "message": "Last test passed · $TIME$", "placeholders": { "time": { "content": "$1" } } },
-  "connectionLastFailure": { "message": "Last test failed · $TIME$", "placeholders": { "time": { "content": "$1" } } },
-  "settingsSearchLabel": { "message": "Search settings" },
-  "settingsSearchPlaceholder": { "message": "Search settings" },
-  "settingsSearchNoResults": { "message": "No matching settings. Try a feature or control name." },
-  "diagnosticsTitle": { "message": "Support Diagnostics" },
-  "diagnosticsHint": { "message": "Copies the extension version, browser and language, AI provider, which services are set up, feature switches, permissions, storage and cache usage, queue and batch counts, connection test results, and error codes. Credentials, account names, page URLs, content, and custom endpoints are excluded." },
-  "diagnosticsCopy": { "message": "Copy diagnostics" },
-  "diagnosticsCopied": { "message": "Diagnostics copied" },
-  "diagnosticsCopyFailed": { "message": "Could not copy diagnostics. Check clipboard access and try again." },
-  "libraryVocabSignedOutTitle": { "message": "Sign in to use Vocabulary" },
-  "libraryVocabSignedOutHint": { "message": "Your vocabulary, highlights, notes and Ask history stay the same whichever bookmark service you use." },
-  "libraryVocabOpenSettings": { "message": "Open account settings" },
-  "libraryLookupSignedOutHint": { "message": "Look up any word in the Dictionary section. Sign in to save words to your vocabulary." },
-  "mdPreviewClose": { "message": "Close reader" },
-  "librarySectionDict": { "message": "Dictionary" },
-  "libraryLookupOther": { "message": "Look up another word" },
-  "libraryDictIdle": { "message": "Look up this word in the dictionary" },
-  "libraryDictIdleFree": { "message": "Type any word to look up its dictionary entry" },
-  "librarySectionContext": { "message": "Context" },
-  "librarySectionMyNote": { "message": "My note" },
-  "libraryNotePlaceholderShort": { "message": "Add a note" },
-  "libraryNoteShowAll": { "message": "Show full note" },
-  "libraryNoteShowLess": { "message": "Show less" },
-  "vocabBatchMarkKnown": { "message": "Mark known" },
-  "vocabBatchMarkLearning": { "message": "Back to learning" },
-  "libraryDeleteVocabDetail": { "message": "Contexts and notes go too. This can't be undone." },
-  "libraryDeleteNotesDetail": { "message": "This can't be undone." },
-  "libraryDeleteVocabBatchDetail": { "message": "Contexts and notes go too. Before deleting, a restore point is saved so you can bring these words back from Settings > Data." },
-  "libraryDeleteNotesBatchDetail": { "message": "Before deleting, a restore point is saved so you can bring these highlights back from Settings > Data." },
-  "libraryDeleteDriveDetail": { "message": "Your other devices delete them at their next Google Drive sync." },
-  "libraryEditGroups": { "message": "Edit groups" },
-  "libraryNotePlaceholder": { "message": "Write anything: associations, easily confused words, usage reminders. Saved when you leave the box" },
-  "libraryVocabCoverTitle": { "message": "Vocabulary" },
-  "libraryVocabCoverLead": { "message": "$TOTAL$, $LEARNING$ learning and $KNOWN$ known, in $LANGS$. Last added on $DATE$.", "placeholders": { "total": { "content": "$1" }, "learning": { "content": "$2" }, "known": { "content": "$3" }, "langs": { "content": "$4" }, "date": { "content": "$5" } } },
-  "libraryVocabCoverLeadNoDate": { "message": "$TOTAL$, $LEARNING$ learning and $KNOWN$ known, in $LANGS$.", "placeholders": { "total": { "content": "$1" }, "learning": { "content": "$2" }, "known": { "content": "$3" }, "langs": { "content": "$4" } } },
-  "libraryCountWords": { "message": "$COUNT$ words", "placeholders": { "count": { "content": "$1" } } },
-  "libraryCountWordsOne": { "message": "$COUNT$ word", "placeholders": { "count": { "content": "$1" } } },
-  "libraryCountLanguages": { "message": "$COUNT$ languages", "placeholders": { "count": { "content": "$1" } } },
-  "libraryCountLanguagesOne": { "message": "$COUNT$ language", "placeholders": { "count": { "content": "$1" } } },
-  "libraryVocabCoverHint": { "message": "Pick a word to see its context, your note and its dictionary entry, or look up any word directly." },
+  "connectionNotConnected": {
+    "message": "Not connected"
+  },
+  "connectionNotConfigured": {
+    "message": "Not configured"
+  },
+  "connectionPermissionMissing": {
+    "message": "Permission not granted"
+  },
+  "connectionLastSuccess": {
+    "message": "Last test passed · $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "connectionLastFailure": {
+    "message": "Last test failed · $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "settingsSearchLabel": {
+    "message": "Search settings"
+  },
+  "settingsSearchPlaceholder": {
+    "message": "Search settings"
+  },
+  "settingsSearchNoResults": {
+    "message": "No matching settings. Try a feature or control name."
+  },
+  "diagnosticsTitle": {
+    "message": "Support Diagnostics"
+  },
+  "diagnosticsHint": {
+    "message": "Copies the extension version, browser and language, AI provider, which services are set up, feature switches, permissions, storage and cache usage, queue and batch counts, connection test results, and error codes. Credentials, account names, page URLs, content, and custom endpoints are excluded."
+  },
+  "diagnosticsCopy": {
+    "message": "Copy diagnostics"
+  },
+  "diagnosticsCopied": {
+    "message": "Diagnostics copied"
+  },
+  "diagnosticsCopyFailed": {
+    "message": "Could not copy diagnostics. Check clipboard access and try again."
+  },
+  "libraryVocabSignedOutTitle": {
+    "message": "Sign in to use Vocabulary"
+  },
+  "libraryVocabSignedOutHint": {
+    "message": "Your vocabulary, highlights, notes and Ask history stay the same whichever bookmark service you use."
+  },
+  "libraryVocabOpenSettings": {
+    "message": "Open account settings"
+  },
+  "libraryLookupSignedOutHint": {
+    "message": "Look up any word in the Dictionary section. Sign in to save words to your vocabulary."
+  },
+  "mdPreviewClose": {
+    "message": "Close reader"
+  },
+  "librarySectionDict": {
+    "message": "Dictionary"
+  },
+  "libraryLookupOther": {
+    "message": "Look up another word"
+  },
+  "libraryDictIdle": {
+    "message": "Look up this word in the dictionary"
+  },
+  "libraryDictIdleFree": {
+    "message": "Type any word to look up its dictionary entry"
+  },
+  "librarySectionContext": {
+    "message": "Context"
+  },
+  "librarySectionMyNote": {
+    "message": "My note"
+  },
+  "libraryNotePlaceholderShort": {
+    "message": "Add a note"
+  },
+  "libraryNoteShowAll": {
+    "message": "Show full note"
+  },
+  "libraryNoteShowLess": {
+    "message": "Show less"
+  },
+  "vocabBatchMarkKnown": {
+    "message": "Mark known"
+  },
+  "vocabBatchMarkLearning": {
+    "message": "Back to learning"
+  },
+  "libraryDeleteVocabDetail": {
+    "message": "Contexts and notes go too. This can't be undone."
+  },
+  "libraryDeleteNotesDetail": {
+    "message": "This can't be undone."
+  },
+  "libraryDeleteVocabBatchDetail": {
+    "message": "Contexts and notes go too. Before deleting, a restore point is saved so you can bring these words back from Settings > Data."
+  },
+  "libraryDeleteNotesBatchDetail": {
+    "message": "Before deleting, a restore point is saved so you can bring these highlights back from Settings > Data."
+  },
+  "libraryDeleteDriveDetail": {
+    "message": "Your other devices delete them at their next Google Drive sync."
+  },
+  "libraryEditGroups": {
+    "message": "Edit groups"
+  },
+  "libraryNotePlaceholder": {
+    "message": "Write anything: associations, easily confused words, usage reminders. Saved when you leave the box"
+  },
+  "libraryVocabCoverTitle": {
+    "message": "Vocabulary"
+  },
+  "libraryVocabCoverLead": {
+    "message": "$TOTAL$, $LEARNING$ learning and $KNOWN$ known, in $LANGS$. Last added on $DATE$.",
+    "placeholders": {
+      "total": {
+        "content": "$1"
+      },
+      "learning": {
+        "content": "$2"
+      },
+      "known": {
+        "content": "$3"
+      },
+      "langs": {
+        "content": "$4"
+      },
+      "date": {
+        "content": "$5"
+      }
+    }
+  },
+  "libraryVocabCoverLeadNoDate": {
+    "message": "$TOTAL$, $LEARNING$ learning and $KNOWN$ known, in $LANGS$.",
+    "placeholders": {
+      "total": {
+        "content": "$1"
+      },
+      "learning": {
+        "content": "$2"
+      },
+      "known": {
+        "content": "$3"
+      },
+      "langs": {
+        "content": "$4"
+      }
+    }
+  },
+  "libraryCountWords": {
+    "message": "$COUNT$ words",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryCountWordsOne": {
+    "message": "$COUNT$ word",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryCountLanguages": {
+    "message": "$COUNT$ languages",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryCountLanguagesOne": {
+    "message": "$COUNT$ language",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "libraryVocabCoverHint": {
+    "message": "Pick a word to see its context, your note and its dictionary entry, or look up any word directly."
+  },
   "popupDraftRestored": {
     "message": "Unsaved draft restored."
   },
@@ -4866,100 +6164,214 @@
   "popupDraftRecentDeleted": {
     "message": "This bookmark was deleted. Save to add it back with your draft."
   },
-  "optRetrySave": { "message": "Retry saving" },
-  "trRateLimitWaiting": {"message": "Rate limited; retrying in $SECONDS$s…", "placeholders": {"seconds": {"content": "$1"}}},
-  "trStopped": {"message": "Stopped. $DONE$ / $TOTAL$ segments retained.", "placeholders": {"done": {"content": "$1"}, "total": {"content": "$2"}}},
-  "notesEdit": {"message": "Edit note"},
-  "notesEditSaved": {"message": "Note saved."},
-  "notesEditFailed": {"message": "Could not save the note. Your draft is kept; try again."},
-  "libraryClearFilters": {"message": "Clear search and filters"},
-  "readerSourceTools": {"message": "Source and extraction tools"},
-  "aiConfigure": {"message": "Configure AI"},
-    "driveChromeSyncSection": {
-      "message": "Chrome Sync"
-    },
-    "driveVocabularyStatus": {
-      "message": "Vocabulary: $STATUS$",
-      "placeholders": {
-        "status": {
-          "content": "$1"
-        }
+  "optRetrySave": {
+    "message": "Retry saving"
+  },
+  "trRateLimitWaiting": {
+    "message": "Rate limited; retrying in $SECONDS$s…",
+    "placeholders": {
+      "seconds": {
+        "content": "$1"
       }
-    },
-    "driveNotesStatus": {
-      "message": "Highlights and notes: $STATUS$",
-      "placeholders": {
-        "status": {
-          "content": "$1"
-        }
+    }
+  },
+  "trStopped": {
+    "message": "Stopped. $DONE$ / $TOTAL$ segments retained.",
+    "placeholders": {
+      "done": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
       }
-    },
-    "driveLastSuccess": {
-      "message": "Last synced"
-    },
-    "drivePendingChanges": {
-      "message": "This device has changes that haven't been uploaded yet."
-    },
-    "driveNotices": {
-      "message": "Sync conflicts: $COUNT$. Edited items were kept, so the deletion didn't take effect. To remove them anyway, delete them again.",
-      "placeholders": {
-        "count": {
-          "content": "$1"
-        }
+    }
+  },
+  "notesEdit": {
+    "message": "Edit note"
+  },
+  "notesEditSaved": {
+    "message": "Note saved."
+  },
+  "notesEditFailed": {
+    "message": "Could not save the note. Your draft is kept; try again."
+  },
+  "libraryClearFilters": {
+    "message": "Clear search and filters"
+  },
+  "readerSourceTools": {
+    "message": "Source and extraction tools"
+  },
+  "aiConfigure": {
+    "message": "Configure AI"
+  },
+  "driveChromeSyncSection": {
+    "message": "Chrome Sync"
+  },
+  "driveVocabularyStatus": {
+    "message": "Vocabulary: $STATUS$",
+    "placeholders": {
+      "status": {
+        "content": "$1"
       }
-    },
-    "driveNoticeTerms": {
-      "message": "Affected words: $TERMS$",
-      "placeholders": {
-        "terms": {
-          "content": "$1"
-        }
+    }
+  },
+  "driveNotesStatus": {
+    "message": "Highlights and notes: $STATUS$",
+    "placeholders": {
+      "status": {
+        "content": "$1"
       }
-    },
-    "driveNotesErrorEntryTooLarge": {
-      "message": "A highlight or note is too large to sync. Shorten or remove it, then click Sync now."
-    },
-  "saveWaitRateLimit": { "message": "Still saving: Pinboard accepts one request every 3 seconds." },
-  "saveWaitFragmentProbe": { "message": "Checking whether this page is already saved…" },
-  "batchConfirmMsg": { "message": "Save $COUNT$ tabs from this window?", "placeholders": {"count": {"content": "$1"}} },
-  "batchConfirmDetail": { "message": "Pages you’ve already saved are skipped." },
-  "batchConfirmDetailAi": { "message": "Pages you’ve already saved are skipped, with no AI call. AI runs once on each other tab and bills your API key." },
-  "batchConfirmDetailMerge": { "message": "Pages you’ve already saved are merged: new tags are added and Read Later or Private may be turned on; titles and notes stay as they are." },
-  "batchConfirmDetailAiMerge": { "message": "Pages you’ve already saved are merged: new tags are added and Read Later or Private may be turned on; titles and notes stay as they are. AI runs once on every tab and bills your API key." },
-  "aiErrorUnreachable": { "message": "Couldn’t reach $PROVIDER$ ($HOST$). Check the Base URL, your network, or your proxy.", "placeholders": {"provider": {"content": "$1"}, "host": {"content": "$2"}} },
-  "loginNeedsPaid": { "message": "Requires a paid Pinboard account." },
-  "popupDraftDiscard": { "message": "Discard draft" },
-  "readerBookmarkSection": {"message": "Save"},
-  "readerBookmarkSave": {"message": "Save bookmark"},
-  "readerBookmarkSaved": {"message": "Saved"},
-  "readerBookmarkLater": {"message": "Read later"},
-  "readerBookmarkMarkRead": {"message": "Mark as read"},
-  "readerBookmarkEdit": {"message": "Edit bookmark"},
-  "readerBookmarkChecking": {"message": "Checking bookmark…"},
-  "readerBookmarkSaving": {"message": "Saving…"},
-  "readerBookmarkUpdated": {"message": "Bookmark updated"},
-  "readerBookmarkQueued": {"message": "Queued offline; not saved yet"},
-  "readerBookmarkLookupFailed": {"message": "Could not check bookmark. Retry before editing."},
-  "readerBookmarkFailed": {"message": "Could not save. Please retry."},
-  "readerBookmarkAccountChanged": {"message": "Account changed. Reopen this reader to save."},
-  "readerBookmarkApply": {"message": "Save changes"},
-  "readerBookmarkDeletedElsewhere": {"message": "This bookmark was deleted elsewhere, so your changes were not saved. To bookmark the page again, save once more."},
-  "readerBookmarkTitle": {"message": "Title"},
-  "readerBookmarkTitleRequired": {"message": "Title is required."},
-  "readerBookmarkTags": {"message": "Tags (space-separated)"},
-  "readerBookmarkTagsQuoted": {"message": "Tags (space-separated; existing tags with spaces appear in double quotes)"},
-  "readerBookmarkTagsQuoteError": {"message": "Check the double quotes around tags, then try again."},
-  "readerBookmarkDescription": {"message": "Description"},
-  "readerBookmarkNotes": {"message": "Notes"},
-  "readerBookmarkPrivate": {"message": "Private"},
-  "readerBookmarkCancel": {"message": "Cancel"},
+    }
+  },
+  "driveLastSuccess": {
+    "message": "Last synced"
+  },
+  "drivePendingChanges": {
+    "message": "This device has changes that haven't been uploaded yet."
+  },
+  "driveNotices": {
+    "message": "Sync conflicts: $COUNT$. Edited items were kept, so the deletion didn't take effect. To remove them anyway, delete them again.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "driveNoticeTerms": {
+    "message": "Affected words: $TERMS$",
+    "placeholders": {
+      "terms": {
+        "content": "$1"
+      }
+    }
+  },
+  "driveNotesErrorEntryTooLarge": {
+    "message": "A highlight or note is too large to sync. Shorten or remove it, then click Sync now."
+  },
+  "saveWaitRateLimit": {
+    "message": "Still saving: Pinboard accepts one request every 3 seconds."
+  },
+  "saveWaitFragmentProbe": {
+    "message": "Checking whether this page is already saved…"
+  },
+  "batchConfirmMsg": {
+    "message": "Save $COUNT$ tabs from this window?",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "batchConfirmDetail": {
+    "message": "Pages you’ve already saved are skipped."
+  },
+  "batchConfirmDetailAi": {
+    "message": "Pages you’ve already saved are skipped, with no AI call. AI runs once on each other tab and bills your API key."
+  },
+  "batchConfirmDetailMerge": {
+    "message": "Pages you’ve already saved are merged: new tags are added and Read Later or Private may be turned on; titles and notes stay as they are."
+  },
+  "batchConfirmDetailAiMerge": {
+    "message": "Pages you’ve already saved are merged: new tags are added and Read Later or Private may be turned on; titles and notes stay as they are. AI runs once on every tab and bills your API key."
+  },
+  "aiErrorUnreachable": {
+    "message": "Couldn’t reach $PROVIDER$ ($HOST$). Check the Base URL, your network, or your proxy.",
+    "placeholders": {
+      "provider": {
+        "content": "$1"
+      },
+      "host": {
+        "content": "$2"
+      }
+    }
+  },
+  "loginNeedsPaid": {
+    "message": "Requires a paid Pinboard account."
+  },
+  "popupDraftDiscard": {
+    "message": "Discard draft"
+  },
+  "readerBookmarkSection": {
+    "message": "Save"
+  },
+  "readerBookmarkSave": {
+    "message": "Save bookmark"
+  },
+  "readerBookmarkSaved": {
+    "message": "Saved"
+  },
+  "readerBookmarkLater": {
+    "message": "Read later"
+  },
+  "readerBookmarkMarkRead": {
+    "message": "Mark as read"
+  },
+  "readerBookmarkEdit": {
+    "message": "Edit bookmark"
+  },
+  "readerBookmarkChecking": {
+    "message": "Checking bookmark…"
+  },
+  "readerBookmarkSaving": {
+    "message": "Saving…"
+  },
+  "readerBookmarkUpdated": {
+    "message": "Bookmark updated"
+  },
+  "readerBookmarkQueued": {
+    "message": "Queued offline; not saved yet"
+  },
+  "readerBookmarkLookupFailed": {
+    "message": "Could not check bookmark. Retry before editing."
+  },
+  "readerBookmarkFailed": {
+    "message": "Could not save. Please retry."
+  },
+  "readerBookmarkAccountChanged": {
+    "message": "Account changed. Reopen this reader to save."
+  },
+  "readerBookmarkApply": {
+    "message": "Save changes"
+  },
+  "readerBookmarkDeletedElsewhere": {
+    "message": "This bookmark was deleted elsewhere, so your changes were not saved. To bookmark the page again, save once more."
+  },
+  "readerBookmarkTitle": {
+    "message": "Title"
+  },
+  "readerBookmarkTitleRequired": {
+    "message": "Title is required."
+  },
+  "readerBookmarkTags": {
+    "message": "Tags (space-separated)"
+  },
+  "readerBookmarkTagsQuoted": {
+    "message": "Tags (space-separated; existing tags with spaces appear in double quotes)"
+  },
+  "readerBookmarkTagsQuoteError": {
+    "message": "Check the double quotes around tags, then try again."
+  },
+  "readerBookmarkDescription": {
+    "message": "Description"
+  },
+  "readerBookmarkNotes": {
+    "message": "Notes"
+  },
+  "readerBookmarkPrivate": {
+    "message": "Private"
+  },
+  "readerBookmarkCancel": {
+    "message": "Cancel"
+  },
   "readerBookmarkDelete": {
     "message": "Delete bookmark"
   },
   "readerBookmarkDeleteConfirm": {
     "message": "Delete this bookmark?"
   },
-  "readerBookmarkDeleteDetail": {"message": "Reader highlights and notes will be kept."},
+  "readerBookmarkDeleteDetail": {
+    "message": "Reader highlights and notes will be kept."
+  },
   "readerBookmarkDeleting": {
     "message": "Deleting bookmark…"
   },
@@ -4978,276 +6390,931 @@
       }
     }
   },
-  "readerBookmarkExport": {"message": "Export"},
-  "kbdHelpSave": {"message": "Save / mark as read"},
-  "kbdHelpReadLater": {"message": "Read later"},
-  "kbdHelpEditBookmark": {"message": "Edit bookmark"},
-  "askExportConversation": {"message": "Export conversation"},
-  "askExportHeading": {"message": "Questions and answers"},
-  "askExportSources": {"message": "Sources"},
-  "askExportMatched": {"message": "Excerpt matched in the source sent to the model; this does not verify the answer."},
-  "askExportUnverified": {"message": "Excerpt not verified against the source sent to the model."},
-  "askExportSourceChanged": {"message": "Source changed since this answer was generated."},
-  "askExportModel": {"message": "Model"},
-  "askExportGenerated": {"message": "Generated"},
-  "mdExportArticle": {"message": "Article"},
-  "mdExportAskOnly": {"message": "Q&A only"},
-  "mdExportIncludeAsk": {"message": "Include Q&A ($COUNT$)", "placeholders": {"count": {"content": "$1"}}},
-  "mdExportScope": {"message": "Export content"},
-  "mdExportSummaryArticle": {"message": "Article"},
-  "mdExportSummaryHighlights": {"message": "Article + highlights and notes"},
-  "mdExportSummaryAsk": {"message": "Q&A ($COUNT$)", "placeholders": {"count": {"content": "$1"}}},
-  "mdExportSummaryWithAsk": {"message": "$SCOPE$ + Q&A ($COUNT$)", "placeholders": {"scope": {"content": "$1"}, "count": {"content": "$2"}}},
-  "mdExportAskEmpty": {"message": "No completed questions and answers to export."},
-  "mdExportContextChanged": {"message": "The account, article, or conversation changed. Start the export again."},
-  "themeGroupAdaptiveHint": {"message": "Adaptive presets follow the light/dark setting under Extension Appearance above."},
-  "dictDefinitionLangLabel": { "message": "AI entry definition language" },
-  "dictDefinitionLangHint": {"message": "By default, AI entries use your native language, or the interface language if none is set. Dictionary definitions and quotations keep their own language."},
-  "dictDefinitionLangUi": {"message": "Follow native language"},
-  "vocabLanguageFilterAria": { "message": "Filter by language" },
-  "vocabAllLanguages": { "message": "All languages" },
-  "vocabUnknownLanguage": { "message": "Language not identified" },
-  "vocabFiltersAria": { "message": "Filter by language and group" },
-  "vocabLemmaLabel": { "message": "Base form" },
-  "vocabLemmaPlaceholder": { "message": "Leave blank if unlinked" },
-  "vocabLemmaHint": { "message": "Links saved forms in this language. Each word keeps its own notes and learning status." },
-  "vocabWordFamily": { "message": "Related forms" },
-  "vocabLookupBaseForm": { "message": "Look up base form" },
-  "vocabSaveDefinitionLabel": { "message": "Definition to save" },
-  "vocabSavedOutsideFilters": { "message": "Saved. This word is outside the current filters." },
-  "vocabShowSavedWord": { "message": "Show in list" },
-  "dictAnkiFormatLabel": { "message": "Anki note format" },
-  "dictAnkiFormatLegacy": { "message": "Original (six fields)" },
-  "dictAnkiFormatMultilingual": { "message": "Multilingual (full details)" },
-  "dictAnkiFormatHint": { "message": "Multilingual uses its own note type, so words you already have may get a second card. Sending again skips existing notes; it doesn't update them." },
-  "dictExportCompleteTsv": { "message": "Export complete TSV" },
-  "dictExportLegacyTsv": { "message": "Export six-field TSV" },
-  "vocabCompleteExportHint": { "message": "Complete TSV includes language, base form, notes and every context with its source. Use JSON backup to restore data in this extension." },
-  "dictAnkiModelMismatchNamed": {"message": "The \"$MODEL$\" note type in Anki has different fields. Restore its original fields, or rename it so a new one can be created, then try again.", "placeholders": {"model": {"content": "$1"}}},
-  "multiPackSection": {"message": "Multilingual Offline Dictionaries"},
-  "multiPackHint": {"message": "Import a Yomitan v3 dictionary (ZIP). It stays on this device. Styles, images and audio aren't imported."},
-  "multiPackBrowse": {"message": "Find dictionary files"},
-  "multiPackChoose": {"message": "Choose a ZIP file"},
-  "multiPackEmpty": {"message": "No multilingual dictionaries installed."},
-  "multiPackCount": {"message": "Installed dictionaries: $COUNT$", "placeholders": {"count": {"content": "$1"}}},
-  "multiPackSourceLanguage": {"message": "Word language"},
-  "multiPackTargetLanguage": {"message": "Definition language"},
-  "multiPackLanguageHint": {"message": "Use language codes, such as de, en or zh-Hant. Check both languages before importing."},
-  "multiPackSourceUrl": {"message": "Source URL (optional)"},
-  "multiPackLicense": {"message": "License statement (optional)"},
-  "multiPackLicenseHint": {"message": "Check the dictionary's terms before using or sharing its contents."},
-  "multiPackInspecting": {"message": "Reading dictionary details…"},
-  "multiPackPreview": {"message": "Review dictionary"},
-  "multiPackInstall": {"message": "Import dictionary"},
-  "multiPackReplacing": {"message": "Replace the installed dictionary with this file?"},
-  "multiPackReplacingDetail": {"message": "The current version remains available until the import finishes."},
-  "multiPackEnable": {"message": "Enable"},
-  "multiPackDisable": {"message": "Disable"},
-  "multiPackAllowAi": {"message": "Allow AI use"},
-  "multiPackBlockAi": {"message": "Stop AI use"},
-  "multiPackSummary": {"message": "$SOURCE$ / $TARGET$ · $COUNT$ entries · $REVISION$", "placeholders": {"source": {"content": "$1"}, "target": {"content": "$2"}, "count": {"content": "$3"}, "revision": {"content": "$4"}}},
-  "multiPackNotDeclared": {"message": "Not declared"},
-  "multiPackCancelled": {"message": "Import cancelled. Installed dictionaries are unchanged."},
-  "multiPackFailed": {"message": "Could not import this dictionary. Installed dictionaries are unchanged. Check the file and try again."},
-  "multiPackInvalid": {"message": "This file is not a supported Yomitan v3 dictionary. Choose a ZIP containing an index and word definitions."},
-  "multiPackLanguageRequired": {"message": "Choose valid language codes for both the words and definitions."},
-  "multiPackTooLarge": {"message": "This dictionary exceeds the import limits. Use a smaller dictionary or a language-specific package."},
-  "multiPackTooMany": {"message": "Up to 16 dictionaries can be installed. Delete one before adding another."},
-  "multiPackReadFailed": {"message": "Could not read installed dictionaries. Reload this page and try again."},
-  "multiPackActionFailed": {"message": "The dictionary could not be changed. Try again."},
-  "dictPackResultsLimited": {"message": "Some matches are not shown. Try a more specific word."},
-  "dictOnlineLanguageUnavailable": {"message": "Online lookup is not available for this language."},
-  "dictTagReading": {"message": "Reading"},
-  "dictAssistRecommend": {"message": "Find meaning with AI"},
-  "dictAssistUseMeaning": {"message": "Select this dictionary meaning"},
-  "dictAssistNeedContext": {"message": "To match a meaning, look up the word in a sentence or open a saved word with a source sentence."},
-  "dictAssistChooseMeaning": {"message": "Select a dictionary meaning to explain it."},
-  "dictAssistNoSources": {"message": "No dictionary meanings are allowed for AI. You can allow a dictionary source in Vocabulary settings."},
-  "dictAssistSourceChanged": {"message": "The word or dictionary source changed. Try again with the current meanings."},
-  "dictAssistSourceNotAllowed": {"message": "This dictionary source is not enabled for AI. Check its permission in Vocabulary settings."},
-  "dictAssistNoMatch": {"message": "None of these dictionary meanings clearly fits this sentence."},
-  "dictAssistRecommended": {"message": "Suggested dictionary meaning"},
-  "dictAssistContext": {"message": "Sentence used"},
-  "dictAssistBusy": {"message": "Reading the dictionary meanings…"},
-  "dictAssistCopy": {"message": "Copy AI explanation"},
-  "dictAssistCopied": {"message": "Explanation copied"},
-  "dictAssistCopyFailed": {"message": "Could not copy the explanation. Select its text and copy it manually."},
-  "dictAssistFailed": {"message": "AI could not complete this request. Try again."},
-  "dictAssistAllowedSources": {"message": "Only dictionary sources allowed for AI are included."},
-  "dictAssistAnalyze": {"message": "Analyze with AI"},
-  "dictAssistAnalysisNeedsMatch": {"message": "The selected expression could not be located in this sentence. Look up the form that appears there."},
-  "dictAssistAnalysisEmpty": {"message": "No supported base form or phrase was found in this sentence."},
-  "dictAssistLemmaSuggestion": {"message": "Possible base form"},
-  "dictAssistPhraseSuggestion": {"message": "Possible phrase"},
-  "dictAssistEvidence": {"message": "From the sentence"},
-  "dictAssistLookupSuggestion": {"message": "Look up suggestion"},
-  "dictAssistAnalysisBusy": {"message": "Analyzing the expression…"},
-  "dictAssistAnalysisFailed": {"message": "Could not analyze this expression. Try again."},
-  "dictQueryFrom": {"message": "From “$TERM$”", "placeholders": {"term": {"content": "$1"}}},
-  "dictQueryBack": {"message": "Back to original"},
-  "dictAssistResultReady": {"message": "AI result ready"},
-  "dictAssistErrorReady": {"message": "AI needs attention"},
-  "dictAssistViewResult": {"message": "View"},
-  "dictEntryGenerate": {"message": "Generate AI entry"},
-  "dictEntryGenerating": {"message": "Generating entry…"},
-  "dictEntryUnavailable": {"message": "Could not generate this entry. Try again."},
-  "dictEntryNoEntry": {"message": "AI could not identify a reliable meaning for this word."},
-  "dictEntrySource": {"message": "AI entry"},
-  "dictEntryDetails": {"message": "Word origin and related words from the earlier entry"},
-  "dictEntryExamples": {"message": "Examples"},
-  "dictEntryEtymology": {"message": "Word origin"},
-  "dictEntryRelated": {"message": "Related words"},
-  "dictFieldLabel": {"message": "$LABEL$:", "placeholders": {"label": {"content": "$1"}}},
-  "dictEntryShowAi": {"message": "View AI entry"},
-  "dictEntryNotCached": {"message": "This entry could not be saved. Keep this lookup open and retry saving."},
-  "dictAiAutoGenerateLabel": {"message": "Generate AI entries automatically"},
-  "dictDefaultViewLabel": {"message": "Default lookup view"},
-  "dictDefaultViewHint": {"message": "Dictionary results always come first. Only “generate when missing” uses tokens on its own."},
-  "dictDefaultDictionary": {"message": "Fold saved AI entries into one line"},
-  "dictDefaultAiSaved": {"message": "Show saved AI entries"},
-  "dictDefaultAiGenerate": {"message": "Show AI entries, generate when missing"},
-  "dictLearnerNativeLanguageLabel": {"message": "Native language (optional)"},
-  "dictLearnerNativeLanguagePlaceholder": {"message": "For example, Spanish"},
-  "dictLearnerProfileHint": {"message": "AI entries use these to choose the explanation language and difficulty. Changing them doesn't use tokens."},
-  "dictLearnerLevelLabel": {"message": "Learning level (optional)"},
-  "dictLearnerLevelUnspecified": {"message": "Not specified"},
-  "dictLearnerLevelBeginner": {"message": "Beginner"},
-  "dictLearnerLevelIntermediate": {"message": "Intermediate"},
-  "dictLearnerLevelAdvanced": {"message": "Advanced"},
-  "dictSupplementCollocations": {"message": "Collocations and expressions"},
-  "dictSupplementConfusables": {"message": "Confusing words"},
-  "dictSupplementPatterns": {"message": "Collocations and sentence patterns"},
-  "dictLearningUsagePoints": {"message": "Usage points"},
-  "dictLearningEtymology": {"message": "Word origin"},
-  "dictExamplesTitle": {"message": "Examples from texts"},
-  "dictExamplesHint": {"message": "Sentences from Wikisource, not translated. Doesn't use AI."},
-  "dictExamplesFind": {"message": "Find examples in texts"},
-  "dictExamplesNone": {"message": "This search found no verifiable source text."},
-  "dictNegRetry": {"message": "Not found last time · Try again"},
-  "dictSlotGenerate": {"message": "Generate"},
-  "dictExamplesUnsupported": {"message": "Source text search isn’t available for this language yet."},
-  "dictExamplesFailed": {"message": "Couldn’t search Wikisource. Try again."},
-  "dictExamplesGrantNeeded": {"message": "Allow access to Wikisource to search for examples."},
-  "dictExamplesTruncated": {"message": "excerpt"},
-  "dictSupplementLegacyCategory": {"message": "older category"},
-  "dictUsagePointsEmpty": {"message": "No usable usage points this time. An AI request was made."},
-  "dictPatternsNone": {"message": "AI found no usable collocations or sentence patterns."},
-  "dictConfusablesNone": {"message": "AI found no usable comparison of confusing words."},
-  "dictSupplementRegister": {"message": "Register and regional usage"},
-  "dictSupplementGrammar": {"message": "Grammar notes"},
-  "dictSupplementScenarios": {"message": "Examples for a situation"},
-  "dictSupplementCulture": {"message": "Culture and internet usage"},
-  "dictSupplementLiterature": {"message": "Examples from literature"},
-  "dictSupplementGenerating": {"message": "Generating supplementary usage…"},
-  "dictSupplementSaved": {"message": "Saved on this device"},
-  "dictSupplementSaveFailed": {"message": "Could not save this supplement. Keep this lookup open and retry saving."},
-  "dictEntrySyncing": {"message": "Checking synced AI entries…"},
-  "dictEntrySyncFailed": {"message": "Could not check synced entries. Retry sync before generating to avoid spending tokens again."},
-  "dictSupplementNoSources": {"message": "No verifiable source text was found."},
-  "dictSupplementSources": {"message": "Sources"},
-  "dictSupplementUnavailable": {"message": "Could not generate supplementary usage. Try again."},
-  "dictSupplementNativeLanguage": {"message": "Native language: $LANGUAGE$", "placeholders": {"language": {"content": "$1"}}},
-  "dictSupplementLevel": {"message": "Learning level: $LEVEL$", "placeholders": {"level": {"content": "$1"}}},
-  "dictSupplementProfileEdit": {"message": "Adjust"},
-  "dictSupplementProfileSet": {"message": "Set learning preferences"},
-  "dictEntryRetrySave": {"message": "Retry saving"},
-  "driveDictionaryStatus": {"message": "AI entries: $STATUS$", "placeholders": {"status": {"content": "$1"}}},
-  "driveDictionaryErrorEntryTooLarge": {"message": "An AI entry is too large to sync. The local copy is kept. Click Sync now to retry."},
-  "dictSupplementUnsupported": {"message": "AI couldn't back this up with sources. The request still used tokens."},
-  "askNewConversation": {"message": "New conversation"},
-  "askHistory": {"message": "Conversation history"},
-  "askTemporary": {"message": "Do not save this temporary conversation"},
-  "askSavedLocal": {"message": "Saved on this device"},
-  "askSyncPending": {"message": "Saved, waiting to sync"},
-  "askSynced": {"message": "Synced"},
-  "askSaveFailed": {"message": "Could not save. Retry before closing."},
-  "askSaveRetry": {"message": "Retry saving"},
-  "askHistoryLoading": {"message": "Loading history…"},
-  "askHistoryLoadFailed": {"message": "Could not load history. Try again."},
-  "askConfigureToContinue": {"message": "Enable and configure reader AI to continue asking questions."},
-  "askVersions": {"message": "Earlier answers"},
-  "askDeleteConversation": {"message": "Delete conversation"},
-  "askDeleteConversationConfirm": {"message": "Delete this conversation and all its answers? Deletion syncs to connected devices."},
-  "askDeleteConversationTitle": {"message": "Delete this conversation?"},
-  "askDeleteConversationDetail": {"message": "All answers in this conversation will be deleted. Deletion syncs to connected devices."},
-  "askHistoryTab": {"message": "Questions"},
-  "askHistorySearch": {"message": "Search articles, questions and answers"},
-  "askHistoryEmpty": {"message": "Completed answers appear here automatically. Temporary conversations are not saved."},
-  "askHistoryNoResults": {"message": "No conversations match your search."},
-  "askHistoryConversations": { "message": "$COUNT$ conversations", "placeholders": { "count": { "content": "$1" } } },
-  "askHistoryConversationsOne": { "message": "$COUNT$ conversation", "placeholders": { "count": { "content": "$1" } } },
-  "askHistoryArticles": { "message": "$COUNT$ articles", "placeholders": { "count": { "content": "$1" } } },
-  "askHistoryArticlesOne": { "message": "$COUNT$ article", "placeholders": { "count": { "content": "$1" } } },
-  "askHistoryClearSearch": { "message": "Clear search" },
-  "askHistorySelect": {"message": "Choose a conversation to read its answers and source excerpts, or continue in the reader."},
-  "askHistoryRefresh": {"message": "Refresh history"},
-  "askHistoryActionFailed": {"message": "The action failed. Try again."},
-  "askHistoryPermissionNeeded": {"message": "Allow access to this article to continue in the reader. Your saved conversation is unchanged."},
-  "askHistoryOpenFailed": {"message": "Could not open the article in the reader. Try again; your conversation is still saved."},
-  "askContinueConversation": {"message": "Continue in reader"},
-  "askOpenSource": {"message": "Open source"},
-  "driveAskStatus": {"message": "Ask history: $STATUS$", "placeholders": {"status": {"content": "$1"}}},
-  "driveAskErrorEntryTooLarge": {"message": "An answer exceeds the sync size limit. It remains saved on this device."},
-  "askHistoryUnavailable": {"message": "This conversation was deleted or is not available on this device. Start a new conversation to continue."},
-  "askHistoryKeysMove": {"message": "Previous or next conversation"},
-  "dictMeaningDefaultHelp": {"message": "This definition will be saved. You can pick another."},
-  "dictMeaningManualHelp": {"message": "Your chosen definition will be saved."},
-  "dictMeaningSavedHelp": {"message": "Pick a definition to replace the saved one."},
-  "dictMeaningChooseHelp": {"message": "Choose a definition to save."},
-  "dictMeaningChange": {"message": "Change"},
-  "dictFullEntry": {"message": "Full entry"},
-  "dictFullEntryOnlyHint": {"message": "This entry has no separate definitions. To save one, pick another dictionary."},
-  "multiPackReimportHint": {"message": "Import this dictionary again to refresh its definitions. Your saved words and its on/off setting won't change."},
-  "dictEntryFormation": {"message": "Word formation"},
-  "dictEntryHistory": {"message": "Historical origin"},
-  "dictEntryNoHistory": {"message": "No reliable source for this word's origin was found, so only its parts and related words are shown."},
-  "dictEntryRelationFamily": {"message": "Word family"},
-  "dictEntryRelationCognate": {"message": "Shared origin"},
-  "dictEntryRelationSynonym": {"message": "Similar meaning"},
-  "dictEntryRelationTopic": {"message": "Related topic"},
-  "dictSupplementLanguage": {"message": "Explanation language: $LANGUAGE$", "placeholders": {"language": {"content": "$1"}}},
-  "dictSupplementEtymology": {"message": "Word origin and related words"},
-  "dictEtymologyHint": {"message": "Word parts, origin and related words. The origin comes only from sources it finds."},
-  "dictEtymologyGenerating": {"message": "Generating word origins…"},
-  "dictSupplementPartial": {"message": "Retained: $ACCEPTED$. Left out after failing checks: $OMITTED$.", "placeholders": {"accepted": {"content": "$1"}, "omitted": {"content": "$2"}}},
-  "dictSupplementOriginal": {"message": "AI-written examples"},
-  "dictSupplementMeaning": {"message": "Here, it means: $MEANING$", "placeholders": {"meaning": {"content": "$1"}}},
-  "dictSupplementUpdate": {"message": "Update this supplement"},
-  "dictSupplementUpdateHint": {"message": "Uses tokens. The old result is kept."},
-  "dictSupplementPrevious": {"message": "Earlier results"},
-  "dictSupplementLegacy": {"message": "Older result. It wasn't checked the way new results are."},
-  "dictSupplementWrongLanguage": {"message": "The explanation is not in the requested language. It was not saved; you can generate it again."},
-  "dictSupplementInvalid": {"message": "The result was incomplete or a quote couldn't be checked, so it wasn't saved. Try again."},
-  "dictSupplementSourceVerified": {"message": "Checked against the source text"},
-  "dictEntryUpdate": {"message": "Update this entry"},
-  "dictEntryUpdateHint": {"message": "Uses tokens. The old entry is kept."},
-  "dictPaidActionHint": {"message": "Calls AI and uses tokens."},
-  "dictResize": {"message": "Resize window"},
-  "dictResizeWidth": {"message": "Width"},
-  "dictResizeHeight": {"message": "Height"},
-  "dictResizeReset": {"message": "Reset to default size"},
-  "dictResizeHint": {"message": "Drag an edge to resize. Focus the size button in the title bar and use arrow keys for small adjustments; hold Shift for larger steps."},
-  "dictResizeSmaller": {"message": "Decrease"},
-  "dictResizeLarger": {"message": "Increase"},
-  "readerPanelLabel": {"message": "Reading tools"},
-  "readerAskTab": {"message": "Ask"},
-  "readerDictTab": {"message": "Dictionary"},
-  "dictOpenInPanel": {"message": "Open in side panel"},
-  "dictReturnToBubble": {"message": "Return to popover"},
-  "dictPanelEmpty": {"message": "Select a word in the article, or enter one above to look it up."},
-  "dictLookupInPanel": {"message": "Look up in side panel"},
-  "dictSupplementRetrieving": {"message": "Retrieving sources…"},
-  "dictSupplementChecking": {"message": "Checking generated content…"},
-  "dictSupplementSaving": {"message": "Saving supplement…"},
-  "dictGenerationTruncated": {"message": "The answer was cut off and wasn't saved. Try again or pick another reader AI model in Settings."},
-  "dictGenerationRefused": {"message": "The model declined this request or blocked the output. This result was not saved."},
-  "dictGenerationEmpty": {"message": "The model returned nothing. Try again or pick another reader AI model in Settings."},
-  "dictGenerationModelUnavailable": {"message": "The provider can't use this model. Check the reader AI model name in Settings."},
-  "dictGenerationBilling": {"message": "The provider refused the request (HTTP 402). Check your balance or plan with the provider."},
-  "dictGenerationServiceUnavailable": {"message": "The provider's service is temporarily unavailable. Try again later."},
-  "dictProgressThinking": {"message": "The model is thinking…"},
-  "dictProgressStreaming": {"message": "Receiving the answer…"},
-  "dictProgressElapsed": {"message": "$SECONDS$s elapsed", "placeholders": {"seconds": {"content": "$1"}}},
+  "readerBookmarkExport": {
+    "message": "Export"
+  },
+  "kbdHelpSave": {
+    "message": "Save / mark as read"
+  },
+  "kbdHelpReadLater": {
+    "message": "Read later"
+  },
+  "kbdHelpEditBookmark": {
+    "message": "Edit bookmark"
+  },
+  "askExportConversation": {
+    "message": "Export conversation"
+  },
+  "askExportHeading": {
+    "message": "Questions and answers"
+  },
+  "askExportSources": {
+    "message": "Sources"
+  },
+  "askExportMatched": {
+    "message": "Excerpt matched in the source sent to the model; this does not verify the answer."
+  },
+  "askExportUnverified": {
+    "message": "Excerpt not verified against the source sent to the model."
+  },
+  "askExportSourceChanged": {
+    "message": "Source changed since this answer was generated."
+  },
+  "askExportModel": {
+    "message": "Model"
+  },
+  "askExportGenerated": {
+    "message": "Generated"
+  },
+  "mdExportArticle": {
+    "message": "Article"
+  },
+  "mdExportAskOnly": {
+    "message": "Q&A only"
+  },
+  "mdExportIncludeAsk": {
+    "message": "Include Q&A ($COUNT$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdExportScope": {
+    "message": "Export content"
+  },
+  "mdExportSummaryArticle": {
+    "message": "Article"
+  },
+  "mdExportSummaryHighlights": {
+    "message": "Article + highlights and notes"
+  },
+  "mdExportSummaryAsk": {
+    "message": "Q&A ($COUNT$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdExportSummaryWithAsk": {
+    "message": "$SCOPE$ + Q&A ($COUNT$)",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      }
+    }
+  },
+  "mdExportAskEmpty": {
+    "message": "No completed questions and answers to export."
+  },
+  "mdExportContextChanged": {
+    "message": "The account, article, or conversation changed. Start the export again."
+  },
+  "themeGroupAdaptiveHint": {
+    "message": "Adaptive presets follow the light/dark setting under Extension Appearance above."
+  },
+  "dictDefinitionLangLabel": {
+    "message": "AI entry definition language"
+  },
+  "dictDefinitionLangHint": {
+    "message": "By default, AI entries use your native language, or the interface language if none is set. Dictionary definitions and quotations keep their own language."
+  },
+  "dictDefinitionLangUi": {
+    "message": "Follow native language"
+  },
+  "vocabLanguageFilterAria": {
+    "message": "Filter by language"
+  },
+  "vocabAllLanguages": {
+    "message": "All languages"
+  },
+  "vocabUnknownLanguage": {
+    "message": "Language not identified"
+  },
+  "vocabFiltersAria": {
+    "message": "Filter by language and group"
+  },
+  "vocabLemmaLabel": {
+    "message": "Base form"
+  },
+  "vocabLemmaPlaceholder": {
+    "message": "Leave blank if unlinked"
+  },
+  "vocabLemmaHint": {
+    "message": "Links saved forms in this language. Each word keeps its own notes and learning status."
+  },
+  "vocabWordFamily": {
+    "message": "Related forms"
+  },
+  "vocabLookupBaseForm": {
+    "message": "Look up base form"
+  },
+  "vocabSaveDefinitionLabel": {
+    "message": "Definition to save"
+  },
+  "vocabSavedOutsideFilters": {
+    "message": "Saved. This word is outside the current filters."
+  },
+  "vocabShowSavedWord": {
+    "message": "Show in list"
+  },
+  "dictAnkiFormatLabel": {
+    "message": "Anki note format"
+  },
+  "dictAnkiFormatLegacy": {
+    "message": "Original (six fields)"
+  },
+  "dictAnkiFormatMultilingual": {
+    "message": "Multilingual (full details)"
+  },
+  "dictAnkiFormatHint": {
+    "message": "Multilingual uses its own note type, so words you already have may get a second card. Sending again skips existing notes; it doesn't update them."
+  },
+  "dictExportCompleteTsv": {
+    "message": "Export complete TSV"
+  },
+  "dictExportLegacyTsv": {
+    "message": "Export six-field TSV"
+  },
+  "vocabCompleteExportHint": {
+    "message": "Complete TSV includes language, base form, notes and every context with its source. Use JSON backup to restore data in this extension."
+  },
+  "dictAnkiModelMismatchNamed": {
+    "message": "The \"$MODEL$\" note type in Anki has different fields. Restore its original fields, or rename it so a new one can be created, then try again.",
+    "placeholders": {
+      "model": {
+        "content": "$1"
+      }
+    }
+  },
+  "multiPackSection": {
+    "message": "Multilingual Offline Dictionaries"
+  },
+  "multiPackHint": {
+    "message": "Import a Yomitan v3 dictionary (ZIP). It stays on this device. Styles, images and audio aren't imported."
+  },
+  "multiPackBrowse": {
+    "message": "Find dictionary files"
+  },
+  "multiPackChoose": {
+    "message": "Choose a ZIP file"
+  },
+  "multiPackEmpty": {
+    "message": "No multilingual dictionaries installed."
+  },
+  "multiPackCount": {
+    "message": "Installed dictionaries: $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "multiPackSourceLanguage": {
+    "message": "Word language"
+  },
+  "multiPackTargetLanguage": {
+    "message": "Definition language"
+  },
+  "multiPackLanguageHint": {
+    "message": "Use language codes, such as de, en or zh-Hant. Check both languages before importing."
+  },
+  "multiPackSourceUrl": {
+    "message": "Source URL (optional)"
+  },
+  "multiPackLicense": {
+    "message": "License statement (optional)"
+  },
+  "multiPackLicenseHint": {
+    "message": "Check the dictionary's terms before using or sharing its contents."
+  },
+  "multiPackInspecting": {
+    "message": "Reading dictionary details…"
+  },
+  "multiPackPreview": {
+    "message": "Review dictionary"
+  },
+  "multiPackInstall": {
+    "message": "Import dictionary"
+  },
+  "multiPackReplacing": {
+    "message": "Replace the installed dictionary with this file?"
+  },
+  "multiPackReplacingDetail": {
+    "message": "The current version remains available until the import finishes."
+  },
+  "multiPackEnable": {
+    "message": "Enable"
+  },
+  "multiPackDisable": {
+    "message": "Disable"
+  },
+  "multiPackAllowAi": {
+    "message": "Allow AI use"
+  },
+  "multiPackBlockAi": {
+    "message": "Stop AI use"
+  },
+  "multiPackSummary": {
+    "message": "$SOURCE$ / $TARGET$ · $COUNT$ entries · $REVISION$",
+    "placeholders": {
+      "source": {
+        "content": "$1"
+      },
+      "target": {
+        "content": "$2"
+      },
+      "count": {
+        "content": "$3"
+      },
+      "revision": {
+        "content": "$4"
+      }
+    }
+  },
+  "multiPackNotDeclared": {
+    "message": "Not declared"
+  },
+  "multiPackCancelled": {
+    "message": "Import cancelled. Installed dictionaries are unchanged."
+  },
+  "multiPackFailed": {
+    "message": "Could not import this dictionary. Installed dictionaries are unchanged. Check the file and try again."
+  },
+  "multiPackInvalid": {
+    "message": "This file is not a supported Yomitan v3 dictionary. Choose a ZIP containing an index and word definitions."
+  },
+  "multiPackLanguageRequired": {
+    "message": "Choose valid language codes for both the words and definitions."
+  },
+  "multiPackTooLarge": {
+    "message": "This dictionary exceeds the import limits. Use a smaller dictionary or a language-specific package."
+  },
+  "multiPackTooMany": {
+    "message": "Up to 16 dictionaries can be installed. Delete one before adding another."
+  },
+  "multiPackReadFailed": {
+    "message": "Could not read installed dictionaries. Reload this page and try again."
+  },
+  "multiPackActionFailed": {
+    "message": "The dictionary could not be changed. Try again."
+  },
+  "dictPackResultsLimited": {
+    "message": "Some matches are not shown. Try a more specific word."
+  },
+  "dictOnlineLanguageUnavailable": {
+    "message": "Online lookup is not available for this language."
+  },
+  "dictTagReading": {
+    "message": "Reading"
+  },
+  "dictAssistRecommend": {
+    "message": "Find meaning with AI"
+  },
+  "dictAssistUseMeaning": {
+    "message": "Select this dictionary meaning"
+  },
+  "dictAssistNeedContext": {
+    "message": "To match a meaning, look up the word in a sentence or open a saved word with a source sentence."
+  },
+  "dictAssistChooseMeaning": {
+    "message": "Select a dictionary meaning to explain it."
+  },
+  "dictAssistNoSources": {
+    "message": "No dictionary meanings are allowed for AI. You can allow a dictionary source in Vocabulary settings."
+  },
+  "dictAssistSourceChanged": {
+    "message": "The word or dictionary source changed. Try again with the current meanings."
+  },
+  "dictAssistSourceNotAllowed": {
+    "message": "This dictionary source is not enabled for AI. Check its permission in Vocabulary settings."
+  },
+  "dictAssistNoMatch": {
+    "message": "None of these dictionary meanings clearly fits this sentence."
+  },
+  "dictAssistRecommended": {
+    "message": "Suggested dictionary meaning"
+  },
+  "dictAssistContext": {
+    "message": "Sentence used"
+  },
+  "dictAssistBusy": {
+    "message": "Reading the dictionary meanings…"
+  },
+  "dictAssistCopy": {
+    "message": "Copy AI explanation"
+  },
+  "dictAssistCopied": {
+    "message": "Explanation copied"
+  },
+  "dictAssistCopyFailed": {
+    "message": "Could not copy the explanation. Select its text and copy it manually."
+  },
+  "dictAssistFailed": {
+    "message": "AI could not complete this request. Try again."
+  },
+  "dictAssistAllowedSources": {
+    "message": "Only dictionary sources allowed for AI are included."
+  },
+  "dictAssistAnalyze": {
+    "message": "Analyze with AI"
+  },
+  "dictAssistAnalysisNeedsMatch": {
+    "message": "The selected expression could not be located in this sentence. Look up the form that appears there."
+  },
+  "dictAssistAnalysisEmpty": {
+    "message": "No supported base form or phrase was found in this sentence."
+  },
+  "dictAssistLemmaSuggestion": {
+    "message": "Possible base form"
+  },
+  "dictAssistPhraseSuggestion": {
+    "message": "Possible phrase"
+  },
+  "dictAssistEvidence": {
+    "message": "From the sentence"
+  },
+  "dictAssistLookupSuggestion": {
+    "message": "Look up suggestion"
+  },
+  "dictAssistAnalysisBusy": {
+    "message": "Analyzing the expression…"
+  },
+  "dictAssistAnalysisFailed": {
+    "message": "Could not analyze this expression. Try again."
+  },
+  "dictQueryFrom": {
+    "message": "From “$TERM$”",
+    "placeholders": {
+      "term": {
+        "content": "$1"
+      }
+    }
+  },
+  "dictQueryBack": {
+    "message": "Back to original"
+  },
+  "dictAssistResultReady": {
+    "message": "AI result ready"
+  },
+  "dictAssistErrorReady": {
+    "message": "AI needs attention"
+  },
+  "dictAssistViewResult": {
+    "message": "View"
+  },
+  "dictEntryGenerate": {
+    "message": "Generate AI entry"
+  },
+  "dictEntryGenerating": {
+    "message": "Generating entry…"
+  },
+  "dictEntryUnavailable": {
+    "message": "Could not generate this entry. Try again."
+  },
+  "dictEntryNoEntry": {
+    "message": "AI could not identify a reliable meaning for this word."
+  },
+  "dictEntrySource": {
+    "message": "AI entry"
+  },
+  "dictEntryDetails": {
+    "message": "Word origin and related words from the earlier entry"
+  },
+  "dictEntryExamples": {
+    "message": "Examples"
+  },
+  "dictEntryEtymology": {
+    "message": "Word origin"
+  },
+  "dictEntryRelated": {
+    "message": "Related words"
+  },
+  "dictFieldLabel": {
+    "message": "$LABEL$:",
+    "placeholders": {
+      "label": {
+        "content": "$1"
+      }
+    }
+  },
+  "dictEntryShowAi": {
+    "message": "View AI entry"
+  },
+  "dictEntryNotCached": {
+    "message": "This entry could not be saved. Keep this lookup open and retry saving."
+  },
+  "dictAiAutoGenerateLabel": {
+    "message": "Generate AI entries automatically"
+  },
+  "dictDefaultViewLabel": {
+    "message": "Default lookup view"
+  },
+  "dictDefaultViewHint": {
+    "message": "Dictionary results always come first. Only “generate when missing” uses tokens on its own."
+  },
+  "dictDefaultDictionary": {
+    "message": "Fold saved AI entries into one line"
+  },
+  "dictDefaultAiSaved": {
+    "message": "Show saved AI entries"
+  },
+  "dictDefaultAiGenerate": {
+    "message": "Show AI entries, generate when missing"
+  },
+  "dictLearnerNativeLanguageLabel": {
+    "message": "Native language (optional)"
+  },
+  "dictLearnerNativeLanguagePlaceholder": {
+    "message": "For example, Spanish"
+  },
+  "dictLearnerProfileHint": {
+    "message": "AI entries use these to choose the explanation language and difficulty. Changing them doesn't use tokens."
+  },
+  "dictLearnerLevelLabel": {
+    "message": "Learning level (optional)"
+  },
+  "dictLearnerLevelUnspecified": {
+    "message": "Not specified"
+  },
+  "dictLearnerLevelBeginner": {
+    "message": "Beginner"
+  },
+  "dictLearnerLevelIntermediate": {
+    "message": "Intermediate"
+  },
+  "dictLearnerLevelAdvanced": {
+    "message": "Advanced"
+  },
+  "dictSupplementCollocations": {
+    "message": "Collocations and expressions"
+  },
+  "dictSupplementConfusables": {
+    "message": "Confusing words"
+  },
+  "dictSupplementPatterns": {
+    "message": "Collocations and sentence patterns"
+  },
+  "dictLearningUsagePoints": {
+    "message": "Usage points"
+  },
+  "dictLearningEtymology": {
+    "message": "Word origin"
+  },
+  "dictExamplesTitle": {
+    "message": "Examples from texts"
+  },
+  "dictExamplesHint": {
+    "message": "Sentences from Wikisource, not translated. Doesn't use AI."
+  },
+  "dictExamplesFind": {
+    "message": "Find examples in texts"
+  },
+  "dictExamplesNone": {
+    "message": "This search found no verifiable source text."
+  },
+  "dictNegRetry": {
+    "message": "Not found last time · Try again"
+  },
+  "dictSlotGenerate": {
+    "message": "Generate"
+  },
+  "dictExamplesUnsupported": {
+    "message": "Source text search isn’t available for this language yet."
+  },
+  "dictExamplesFailed": {
+    "message": "Couldn’t search Wikisource. Try again."
+  },
+  "dictExamplesGrantNeeded": {
+    "message": "Allow access to Wikisource to search for examples."
+  },
+  "dictExamplesTruncated": {
+    "message": "excerpt"
+  },
+  "dictSupplementLegacyCategory": {
+    "message": "older category"
+  },
+  "dictUsagePointsEmpty": {
+    "message": "No usable usage points this time. An AI request was made."
+  },
+  "dictPatternsNone": {
+    "message": "AI found no usable collocations or sentence patterns."
+  },
+  "dictConfusablesNone": {
+    "message": "AI found no usable comparison of confusing words."
+  },
+  "dictSupplementRegister": {
+    "message": "Register and regional usage"
+  },
+  "dictSupplementGrammar": {
+    "message": "Grammar notes"
+  },
+  "dictSupplementScenarios": {
+    "message": "Examples for a situation"
+  },
+  "dictSupplementCulture": {
+    "message": "Culture and internet usage"
+  },
+  "dictSupplementLiterature": {
+    "message": "Examples from literature"
+  },
+  "dictSupplementGenerating": {
+    "message": "Generating supplementary usage…"
+  },
+  "dictSupplementSaved": {
+    "message": "Saved on this device"
+  },
+  "dictSupplementSaveFailed": {
+    "message": "Could not save this supplement. Keep this lookup open and retry saving."
+  },
+  "dictEntrySyncing": {
+    "message": "Checking synced AI entries…"
+  },
+  "dictEntrySyncFailed": {
+    "message": "Could not check synced entries. Retry sync before generating to avoid spending tokens again."
+  },
+  "dictSupplementNoSources": {
+    "message": "No verifiable source text was found."
+  },
+  "dictSupplementSources": {
+    "message": "Sources"
+  },
+  "dictSupplementUnavailable": {
+    "message": "Could not generate supplementary usage. Try again."
+  },
+  "dictSupplementNativeLanguage": {
+    "message": "Native language: $LANGUAGE$",
+    "placeholders": {
+      "language": {
+        "content": "$1"
+      }
+    }
+  },
+  "dictSupplementLevel": {
+    "message": "Learning level: $LEVEL$",
+    "placeholders": {
+      "level": {
+        "content": "$1"
+      }
+    }
+  },
+  "dictSupplementProfileEdit": {
+    "message": "Adjust"
+  },
+  "dictSupplementProfileSet": {
+    "message": "Set learning preferences"
+  },
+  "dictEntryRetrySave": {
+    "message": "Retry saving"
+  },
+  "driveDictionaryStatus": {
+    "message": "AI entries: $STATUS$",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "driveDictionaryErrorEntryTooLarge": {
+    "message": "An AI entry is too large to sync. The local copy is kept. Click Sync now to retry."
+  },
+  "dictSupplementUnsupported": {
+    "message": "AI couldn't back this up with sources. The request still used tokens."
+  },
+  "askNewConversation": {
+    "message": "New conversation"
+  },
+  "askHistory": {
+    "message": "Conversation history"
+  },
+  "askTemporary": {
+    "message": "Do not save this temporary conversation"
+  },
+  "askSavedLocal": {
+    "message": "Saved on this device"
+  },
+  "askSyncPending": {
+    "message": "Saved, waiting to sync"
+  },
+  "askSynced": {
+    "message": "Synced"
+  },
+  "askSaveFailed": {
+    "message": "Could not save. Retry before closing."
+  },
+  "askSaveRetry": {
+    "message": "Retry saving"
+  },
+  "askHistoryLoading": {
+    "message": "Loading history…"
+  },
+  "askHistoryLoadFailed": {
+    "message": "Could not load history. Try again."
+  },
+  "askConfigureToContinue": {
+    "message": "Enable and configure reader AI to continue asking questions."
+  },
+  "askVersions": {
+    "message": "Earlier answers"
+  },
+  "askDeleteConversation": {
+    "message": "Delete conversation"
+  },
+  "askDeleteConversationConfirm": {
+    "message": "Delete this conversation and all its answers? Deletion syncs to connected devices."
+  },
+  "askDeleteConversationTitle": {
+    "message": "Delete this conversation?"
+  },
+  "askDeleteConversationDetail": {
+    "message": "All answers in this conversation will be deleted. Deletion syncs to connected devices."
+  },
+  "askHistoryTab": {
+    "message": "Questions"
+  },
+  "askHistorySearch": {
+    "message": "Search articles, questions and answers"
+  },
+  "askHistoryEmpty": {
+    "message": "Completed answers appear here automatically. Temporary conversations are not saved."
+  },
+  "askHistoryNoResults": {
+    "message": "No conversations match your search."
+  },
+  "askHistoryConversations": {
+    "message": "$COUNT$ conversations",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "askHistoryConversationsOne": {
+    "message": "$COUNT$ conversation",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "askHistoryArticles": {
+    "message": "$COUNT$ articles",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "askHistoryArticlesOne": {
+    "message": "$COUNT$ article",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "askHistoryClearSearch": {
+    "message": "Clear search"
+  },
+  "askHistorySelect": {
+    "message": "Choose a conversation to read its answers and source excerpts, or continue in the reader."
+  },
+  "askHistoryRefresh": {
+    "message": "Refresh history"
+  },
+  "askHistoryActionFailed": {
+    "message": "The action failed. Try again."
+  },
+  "askHistoryPermissionNeeded": {
+    "message": "Allow access to this article to continue in the reader. Your saved conversation is unchanged."
+  },
+  "askHistoryOpenFailed": {
+    "message": "Could not open the article in the reader. Try again; your conversation is still saved."
+  },
+  "askContinueConversation": {
+    "message": "Continue in reader"
+  },
+  "askOpenSource": {
+    "message": "Open source"
+  },
+  "driveAskStatus": {
+    "message": "Ask history: $STATUS$",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "driveAskErrorEntryTooLarge": {
+    "message": "An answer exceeds the sync size limit. It remains saved on this device."
+  },
+  "askHistoryUnavailable": {
+    "message": "This conversation was deleted or is not available on this device. Start a new conversation to continue."
+  },
+  "askHistoryKeysMove": {
+    "message": "Previous or next conversation"
+  },
+  "dictMeaningDefaultHelp": {
+    "message": "This definition will be saved. You can pick another."
+  },
+  "dictMeaningManualHelp": {
+    "message": "Your chosen definition will be saved."
+  },
+  "dictMeaningSavedHelp": {
+    "message": "Pick a definition to replace the saved one."
+  },
+  "dictMeaningChooseHelp": {
+    "message": "Choose a definition to save."
+  },
+  "dictMeaningChange": {
+    "message": "Change"
+  },
+  "dictFullEntry": {
+    "message": "Full entry"
+  },
+  "dictFullEntryOnlyHint": {
+    "message": "This entry has no separate definitions. To save one, pick another dictionary."
+  },
+  "multiPackReimportHint": {
+    "message": "Import this dictionary again to refresh its definitions. Your saved words and its on/off setting won't change."
+  },
+  "dictEntryFormation": {
+    "message": "Word formation"
+  },
+  "dictEntryHistory": {
+    "message": "Historical origin"
+  },
+  "dictEntryNoHistory": {
+    "message": "No reliable source for this word's origin was found, so only its parts and related words are shown."
+  },
+  "dictEntryRelationFamily": {
+    "message": "Word family"
+  },
+  "dictEntryRelationCognate": {
+    "message": "Shared origin"
+  },
+  "dictEntryRelationSynonym": {
+    "message": "Similar meaning"
+  },
+  "dictEntryRelationTopic": {
+    "message": "Related topic"
+  },
+  "dictSupplementLanguage": {
+    "message": "Explanation language: $LANGUAGE$",
+    "placeholders": {
+      "language": {
+        "content": "$1"
+      }
+    }
+  },
+  "dictSupplementEtymology": {
+    "message": "Word origin and related words"
+  },
+  "dictEtymologyHint": {
+    "message": "Word parts, origin and related words. The origin comes only from sources it finds."
+  },
+  "dictEtymologyGenerating": {
+    "message": "Generating word origins…"
+  },
+  "dictSupplementPartial": {
+    "message": "Retained: $ACCEPTED$. Left out after failing checks: $OMITTED$.",
+    "placeholders": {
+      "accepted": {
+        "content": "$1"
+      },
+      "omitted": {
+        "content": "$2"
+      }
+    }
+  },
+  "dictSupplementOriginal": {
+    "message": "AI-written examples"
+  },
+  "dictSupplementMeaning": {
+    "message": "Here, it means: $MEANING$",
+    "placeholders": {
+      "meaning": {
+        "content": "$1"
+      }
+    }
+  },
+  "dictSupplementUpdate": {
+    "message": "Update this supplement"
+  },
+  "dictSupplementUpdateHint": {
+    "message": "Uses tokens. The old result is kept."
+  },
+  "dictSupplementPrevious": {
+    "message": "Earlier results"
+  },
+  "dictSupplementLegacy": {
+    "message": "Older result. It wasn't checked the way new results are."
+  },
+  "dictSupplementWrongLanguage": {
+    "message": "The explanation is not in the requested language. It was not saved; you can generate it again."
+  },
+  "dictSupplementInvalid": {
+    "message": "The result was incomplete or a quote couldn't be checked, so it wasn't saved. Try again."
+  },
+  "dictSupplementSourceVerified": {
+    "message": "Checked against the source text"
+  },
+  "dictEntryUpdate": {
+    "message": "Update this entry"
+  },
+  "dictEntryUpdateHint": {
+    "message": "Uses tokens. The old entry is kept."
+  },
+  "dictPaidActionHint": {
+    "message": "Calls AI and uses tokens."
+  },
+  "dictResize": {
+    "message": "Resize window"
+  },
+  "dictResizeWidth": {
+    "message": "Width"
+  },
+  "dictResizeHeight": {
+    "message": "Height"
+  },
+  "dictResizeReset": {
+    "message": "Reset to default size"
+  },
+  "dictResizeHint": {
+    "message": "Drag an edge to resize. Focus the size button in the title bar and use arrow keys for small adjustments; hold Shift for larger steps."
+  },
+  "dictResizeSmaller": {
+    "message": "Decrease"
+  },
+  "dictResizeLarger": {
+    "message": "Increase"
+  },
+  "readerPanelLabel": {
+    "message": "Reading tools"
+  },
+  "readerAskTab": {
+    "message": "Ask"
+  },
+  "readerDictTab": {
+    "message": "Dictionary"
+  },
+  "dictOpenInPanel": {
+    "message": "Open in side panel"
+  },
+  "dictReturnToBubble": {
+    "message": "Return to popover"
+  },
+  "dictPanelEmpty": {
+    "message": "Select a word in the article, or enter one above to look it up."
+  },
+  "dictLookupInPanel": {
+    "message": "Look up in side panel"
+  },
+  "dictSupplementRetrieving": {
+    "message": "Retrieving sources…"
+  },
+  "dictSupplementChecking": {
+    "message": "Checking generated content…"
+  },
+  "dictSupplementSaving": {
+    "message": "Saving supplement…"
+  },
+  "dictGenerationTruncated": {
+    "message": "The answer was cut off and wasn't saved. Try again or pick another reader AI model in Settings."
+  },
+  "dictGenerationRefused": {
+    "message": "The model declined this request or blocked the output. This result was not saved."
+  },
+  "dictGenerationEmpty": {
+    "message": "The model returned nothing. Try again or pick another reader AI model in Settings."
+  },
+  "dictGenerationModelUnavailable": {
+    "message": "The provider can't use this model. Check the reader AI model name in Settings."
+  },
+  "dictGenerationBilling": {
+    "message": "The provider refused the request (HTTP 402). Check your balance or plan with the provider."
+  },
+  "dictGenerationServiceUnavailable": {
+    "message": "The provider's service is temporarily unavailable. Try again later."
+  },
+  "dictProgressThinking": {
+    "message": "The model is thinking…"
+  },
+  "dictProgressStreaming": {
+    "message": "Receiving the answer…"
+  },
+  "dictProgressElapsed": {
+    "message": "$SECONDS$s elapsed",
+    "placeholders": {
+      "seconds": {
+        "content": "$1"
+      }
+    }
+  },
   "bookmarkServiceTitle": {
     "message": "Bookmark Service"
   },
@@ -5427,28 +7494,121 @@
   "bookmarkPartialSave": {
     "message": "The bookmark may be saved, but some changes failed. Open Edit to check and save again."
   },
-  "bookmarkPartialSavePopup": {"message": "The bookmark may be saved, but some changes didn't go through. Press Update again to finish them."},
-  "bookmarkPartialSavePopupTags": {"message": "The bookmark was saved, but its tags were not fully updated. Press Update again to finish them."},
-  "bookmarkPartialSavePopupReadLater": {"message": "The bookmark was saved, but its read later state was not changed. Press Update again to finish."},
-  "bookmarkPartialSavePopupBookmark": {"message": "The title and notes were not updated, so the bookmark is unchanged. Press Update again to apply your changes."},
+  "bookmarkPartialSavePopup": {
+    "message": "The bookmark may be saved, but some changes didn't go through. Press Update again to finish them."
+  },
+  "bookmarkPartialSavePopupTags": {
+    "message": "The bookmark was saved, but its tags were not fully updated. Press Update again to finish them."
+  },
+  "bookmarkPartialSavePopupReadLater": {
+    "message": "The bookmark was saved, but its read later state was not changed. Press Update again to finish."
+  },
+  "bookmarkPartialSavePopupBookmark": {
+    "message": "The title and notes were not updated, so the bookmark is unchanged. Press Update again to apply your changes."
+  },
   "bookmarkErrGatewayRedirect": {
     "message": "The server redirected the request. Check that the address and port point to Karakeep or linkding itself. If they do, a sign-in gateway may be redirecting: add a service token under Access gateway, or allow the API path in the gateway."
   },
-  "bgTabSetPinboardOnly": {"message": "Tab sets only work with Pinboard. Switch the bookmark service to Pinboard in Settings to use them."},
-  "bookmarkDisconnect": {"message": "Disconnect"},
-  "bookmarkDisconnectConfirm": {"message": "Disconnect from this service?"},
-  "bookmarkDisconnectDetail": {"message": "Your API token and any access gateway credential will be removed from this browser. Click Connect to connect again."},
-  "bookmarkDisconnectDetailLinkding": {"message": "Your API token and any access gateway credential will be removed from this browser. Saves still waiting won't be retried, even if you reconnect."},
-  "bookmarkDisconnected": {"message": "Disconnected"},
-  "bookmarkDisconnectFailed": {"message": "Couldn't disconnect: the change wasn't saved. Try again."},
-  "bookmarkServicePending": {"message": "Bookmarks keep going to $ACTIVE$ until $SERVICE$ is connected.", "placeholders": {"active": {"content": "$1"}, "service": {"content": "$2"}}},
-  "bookmarkServicePendingPinboard": {"message": "Bookmarks keep going to $ACTIVE$ until the Pinboard token passes Test connection.", "placeholders": {"active": {"content": "$1"}}},
-  "bookmarkServiceChosenNotConnected": {"message": "Your settings choose $SERVICE$, but this device isn't connected to it yet, so bookmarks keep going to $ACTIVE$.", "placeholders": {"service": {"content": "$1"}, "active": {"content": "$2"}}},
-  "bookmarkServiceConnectChosen": {"message": "Connect $SERVICE$", "placeholders": {"service": {"content": "$1"}}},
-  "bookmarkServiceConnectedNotActive": {"message": "$SERVICE$ is connected on this device, but bookmarks still go to $ACTIVE$.", "placeholders": {"service": {"content": "$1"}, "active": {"content": "$2"}}},
-  "bookmarkServiceUseViewed": {"message": "Use $SERVICE$", "placeholders": {"service": {"content": "$1"}}},
-  "backupBookmarkServiceNotConnected": {"message": "The backup chooses $SERVICE$, which isn't connected on this device. Bookmarks keep going to $ACTIVE$ until you connect $SERVICE$.", "placeholders": {"service": {"content": "$1"}, "active": {"content": "$2"}}},
-  "backupBookmarkServiceNeedsCredentials": {"message": "The backup chooses $SERVICE$, which isn't connected on this device. Bookmarks switch to it only if the credentials you restore connect it; otherwise they keep going to $ACTIVE$.", "placeholders": {"service": {"content": "$1"}, "active": {"content": "$2"}}},
+  "bgTabSetPinboardOnly": {
+    "message": "Tab sets only work with Pinboard. Switch the bookmark service to Pinboard in Settings to use them."
+  },
+  "bookmarkDisconnect": {
+    "message": "Disconnect"
+  },
+  "bookmarkDisconnectConfirm": {
+    "message": "Disconnect from this service?"
+  },
+  "bookmarkDisconnectDetail": {
+    "message": "Your API token and any access gateway credential will be removed from this browser. Click Connect to connect again."
+  },
+  "bookmarkDisconnectDetailLinkding": {
+    "message": "Your API token and any access gateway credential will be removed from this browser. Saves still waiting won't be retried, even if you reconnect."
+  },
+  "bookmarkDisconnected": {
+    "message": "Disconnected"
+  },
+  "bookmarkDisconnectFailed": {
+    "message": "Couldn't disconnect: the change wasn't saved. Try again."
+  },
+  "bookmarkServicePending": {
+    "message": "Bookmarks keep going to $ACTIVE$ until $SERVICE$ is connected.",
+    "placeholders": {
+      "active": {
+        "content": "$1"
+      },
+      "service": {
+        "content": "$2"
+      }
+    }
+  },
+  "bookmarkServicePendingPinboard": {
+    "message": "Bookmarks keep going to $ACTIVE$ until the Pinboard token passes Test connection.",
+    "placeholders": {
+      "active": {
+        "content": "$1"
+      }
+    }
+  },
+  "bookmarkServiceChosenNotConnected": {
+    "message": "Your settings choose $SERVICE$, but this device isn't connected to it yet, so bookmarks keep going to $ACTIVE$.",
+    "placeholders": {
+      "service": {
+        "content": "$1"
+      },
+      "active": {
+        "content": "$2"
+      }
+    }
+  },
+  "bookmarkServiceConnectChosen": {
+    "message": "Connect $SERVICE$",
+    "placeholders": {
+      "service": {
+        "content": "$1"
+      }
+    }
+  },
+  "bookmarkServiceConnectedNotActive": {
+    "message": "$SERVICE$ is connected on this device, but bookmarks still go to $ACTIVE$.",
+    "placeholders": {
+      "service": {
+        "content": "$1"
+      },
+      "active": {
+        "content": "$2"
+      }
+    }
+  },
+  "bookmarkServiceUseViewed": {
+    "message": "Use $SERVICE$",
+    "placeholders": {
+      "service": {
+        "content": "$1"
+      }
+    }
+  },
+  "backupBookmarkServiceNotConnected": {
+    "message": "The backup chooses $SERVICE$, which isn't connected on this device. Bookmarks keep going to $ACTIVE$ until you connect $SERVICE$.",
+    "placeholders": {
+      "service": {
+        "content": "$1"
+      },
+      "active": {
+        "content": "$2"
+      }
+    }
+  },
+  "backupBookmarkServiceNeedsCredentials": {
+    "message": "The backup chooses $SERVICE$, which isn't connected on this device. Bookmarks switch to it only if the credentials you restore connect it; otherwise they keep going to $ACTIVE$.",
+    "placeholders": {
+      "service": {
+        "content": "$1"
+      },
+      "active": {
+        "content": "$2"
+      }
+    }
+  },
   "bookmarkErrGatewayChallenge": {
     "message": "A bot check blocked the request. Allow the API path in your Cloudflare or other security rules."
   },
@@ -5492,7 +7652,9 @@
     "message": "Couldn't reach the bookmark server. Check your network and the server URL. A self-signed or expired HTTPS certificate on the server also causes this.",
     "description": "A self-hosted bookmark server could not be reached. Browsers report a certificate error the same way, so the copy names it."
   },
-  "bookmarkErrDuplicateUnknown": {"message": "Couldn't check whether this URL is already bookmarked, so nothing was saved. Press Save again in a moment."},
+  "bookmarkErrDuplicateUnknown": {
+    "message": "Couldn't check whether this URL is already bookmarked, so nothing was saved. Press Save again in a moment."
+  },
   "bookmarkErrTimeout": {
     "message": "The bookmark server didn't respond in time. Try again later.",
     "description": "A self-hosted bookmark server did not answer within the request deadline."
@@ -5505,8 +7667,12 @@
     "message": "The bookmark server is receiving too many requests. Try again later.",
     "description": "A self-hosted bookmark server answered with HTTP 429."
   },
-  "bookmarkErrUrlInvalid": { "message": "linkding won’t accept this address. It can be at most 2048 characters, and its host needs a domain ending such as .com unless it is localhost or an IP address." },
-  "bookmarkErrReadLaterList": { "message": "Karakeep has more than one Read Later list made by this extension, so the bookmark was saved without its Read Later state. Delete the extra lists so only one is left, then try again." },
+  "bookmarkErrUrlInvalid": {
+    "message": "linkding won’t accept this address. It can be at most 2048 characters, and its host needs a domain ending such as .com unless it is localhost or an IP address."
+  },
+  "bookmarkErrReadLaterList": {
+    "message": "Karakeep has more than one Read Later list made by this extension, so the bookmark was saved without its Read Later state. Delete the extra lists so only one is left, then try again."
+  },
   "bookmarkErrRemote": {
     "message": "The bookmark server refused the request (HTTP $STATUS$). Check the bookmark and the server's settings.",
     "description": "A self-hosted bookmark server refused the request with an HTTP 4xx that has no more specific copy. Not retryable. $STATUS$ is the HTTP status code.",
@@ -5581,89 +7747,337 @@
   "readerHistoryOpenFailed": {
     "message": "Couldn't reopen this preview. Try opening the original page instead."
   },
-  "aiContentSourceDeepseek": {"message":"DeepSeek Fetch"},
-  "aiContentSourceDeepseekHint": {"message":"Sends the page URL to DeepSeek Fetch, which extracts the page and returns cleaned Markdown. Uses your DeepSeek API key and bills per successful request."},
-  "deepseekFetchKeyMissingHint": {"message":"DeepSeek Fetch needs a DeepSeek API key. Until you add one, AI actions fall back to local extraction."},
-  "deepseekFetchAccessMissingHint": {"message":"DeepSeek Fetch can't reach api.deepseek.com yet. Grant access below so extraction can use it."},
-  "deepseekFetchSetupBtn": {"message":"Set up DeepSeek"},
-  "deepseekFetchGrantBtn": {"message":"Grant access"},
-  "deepseekFetchKeyMissing": {"message":"DeepSeek API key is missing. Add it in Settings > AI Providers > DeepSeek."},
-  "deepseekFetchAuthFailed": {"message":"DeepSeek API key is invalid or expired. Open Settings > AI Providers > DeepSeek to update it."},
-  "jinaMarkdownTitleDeepseek": {"message":"Convert page to Markdown (DeepSeek Fetch)"},
-  "batchPermExtractor": {"message":"$ENGINE$ (page extractor): $ORIGIN$","placeholders":{"engine":{"content":"$1"},"origin":{"content":"$2"}}},
-  "batchPermProviderAndExtractor": {"message":"$PROVIDER$ (AI provider) + $ENGINE$ (page extractor): $ORIGIN$","placeholders":{"provider":{"content":"$1"},"engine":{"content":"$2"},"origin":{"content":"$3"}}},
-  "mdEngineExtractingNoteDeepseek": {"message":"First-time extraction fetches from DeepSeek (api.deepseek.com). It usually takes a few seconds, depending on whether the page is cached, your network speed, and the page size."},
-  "mdEngineDeepseekNeedsHttp": {"message":"DeepSeek Fetch can only fetch http(s) pages, so it can't read this one."},
-  "mdEngineDeepseekNoLogin": {"message":"DeepSeek Fetch fetches pages from its own servers, so it can't see anything that needs you to sign in."},
-  "mdEngineDeepseekInvalidUrl": {"message":"DeepSeek Fetch only accepts standard http(s) URLs up to 8,192 characters without embedded credentials."},
-  "visionActionExplain": {"message":"Explain image"},
-  "visionActionTranslate": {"message":"Translate text in image"},
-  "visionDialogLabel": {"message":"Explain image"},
-  "visionAskWithImage": {"message":"Ask with this image"},
-  "visionImageFallbackLabel": {"message":"Image"},
-  "visionAskPrefix": {"message":"Image: $LABEL$","placeholders":{"label":{"content":"$1"}}},
-  "visionAskRemoveImage": {"message":"Remove attached image"},
-  "visionAskDefaultQuestion": {"message":"What does this image show in the context of the article?"},
-  "visionImageLoadFailed": {"message":"Could not load this image for AI reading."},
-  "visionImageTooLarge": {"message":"This image is too large to send (over 4 MB after resizing)."},
-  "visionModelUnsupported": {"message":"Current AI model doesn't support images. Switch to a vision model to retry."},
-  "mdOcrImportBtn": {"message":"Import PDF or image (OCR)"},
-  "mdOcrCachedLocalDocs": {"message":"Cached local OCR documents"},
-  "mdOcrPageCount": {"message":"Pages: $COUNT$","placeholders":{"count":{"content":"$1"}}},
-  "mdOcrCachedUnavailable": {"message":"This document is no longer available in the local cache."},
-  "mdOcrPanelTitleLocal": {"message":"Import PDF or image with DeepSeek OCR"},
-  "mdOcrPanelTitleOnline": {"message":"Convert document with DeepSeek OCR"},
-  "mdOcrDropHint": {"message":"Drop a PDF or image here, or choose a file"},
-  "mdOcrImportMeta": {"message":"PDF, PNG, JPEG, or WebP · up to 100 MB and 1,000 PDF pages"},
-  "mdOcrPaidNotice": {"message":"Uses your DeepSeek API key and bills per recognized page once uploaded."},
-  "mdOcrRichLayout": {"message":"Preserve tables, formulas, and complex layout"},
-  "mdOcrRunBtn": {"message":"Convert with DeepSeek OCR"},
-  "mdOcrChooseFile": {"message":"Choose local file…"},
-  "mdOcrChooseAnother": {"message":"Choose another file…"},
-  "mdOcrFetchingFile": {"message":"Downloading document…"},
-  "mdOcrRunning": {"message":"Recognizing text…"},
-  "mdOcrLocalDocBadge": {"message":"Local OCR"},
-  "mdOcrEvictedLead": {"message":"This local OCR document is no longer cached on this device. Choose the file again to re-import it."},
-  "mdOcrTruncatedPage": {"message":"[Note: Page $PAGE$ exceeded the single-page OCR output limit and was truncated.]","placeholders":{"page":{"content":"$1"}}},
-  "mdOcrErrUnsupported": {"message":"Unsupported file format. Choose a PDF, PNG, JPEG, or WebP file."},
-  "mdOcrErrEmptyFile": {"message":"This file is empty."},
-  "mdOcrErrTooLarge": {"message":"This file exceeds DeepSeek OCR's 100 MB limit."},
-  "mdOcrErrTooManyPages": {"message":"This PDF exceeds DeepSeek OCR's 1,000-page limit."},
-  "mdOcrErrBadRequest": {"message":"DeepSeek OCR rejected this file: $DETAIL$","placeholders":{"detail":{"content":"$1"}}},
-  "mdOcrErrFailed": {"message":"OCR conversion failed. Try again in a moment."},
-  "storageCatOcr": {"message":"OCR document cache"},
-  "secReaderVoice": {"message":"Voice Input"},
-  "readerVoiceInputLabel": {"message":"Show voice input buttons in Ask and highlight notes (DeepSeek ASR)"},
-  "readerVoiceInputHint": {"message":"Records up to 2 minutes from your microphone when you click the mic button, sends the clip to DeepSeek ASR using your DeepSeek API key, and inserts the text so you can edit it before saving or sending. Billed per audio minute."},
-  "deepseekVoiceKeyMissingHint": {"message":"Voice input needs a DeepSeek API key. Add one to transcribe microphone clips with DeepSeek ASR."},
-  "deepseekVoiceAccessMissingHint": {"message":"Voice input can't reach api.deepseek.com yet. Grant access below so DeepSeek ASR can transcribe recordings."},
-  "dictTtsVoiceLabel": {"message":"Pronunciation voice"},
-  "dictTtsVoiceHint": {"message":"Stella and Tide use DeepSeek TTS with your DeepSeek API key (Chinese, Cantonese, English, Japanese, Korean, Malay, Arabic, Indonesian, Thai, and Vietnamese; billed per character) and cache audio on this device. Other languages use the browser voice automatically."},
-  "dictTtsVoiceBrowser": {"message":"Browser speech"},
-  "dictTtsVoiceStella": {"message":"DeepSeek Stella (female)"},
-  "dictTtsVoiceTide": {"message":"DeepSeek Tide (male)"},
-  "deepseekTtsKeyMissingHint": {"message":"DeepSeek TTS needs a DeepSeek API key. Until you add one, pronunciation falls back to the browser voice."},
-  "deepseekTtsAccessMissingHint": {"message":"DeepSeek TTS can't reach api.deepseek.com yet. Grant access below, or pronunciation will keep using the browser voice."},
-  "storageCatTts": {"message":"Pronunciation audio cache"},
-  "mdAsrMicStart": {"message":"Voice input"},
-  "mdAsrMicStop": {"message":"Stop voice input"},
-  "mdAsrRecording": {"message":"Recording $TIME$","placeholders":{"time":{"content":"$1"}}},
-  "mdAsrMaxSoon": {"message":"Stopping in $SECONDS$s (2 min limit)","placeholders":{"seconds":{"content":"$1"}}},
-  "mdAsrTranscribing": {"message":"Transcribing…"},
-  "mdAsrErrMicDenied": {"message":"Microphone access was denied. Allow microphone access in browser site settings and try again."},
-  "mdAsrErrMicUnavailable": {"message":"No working microphone was found."},
-  "mdAsrErrEmpty": {"message":"No speech was detected in that recording."},
-  "mdAsrErrTooLarge": {"message":"This recording exceeds DeepSeek ASR's 8 MB limit."},
-  "mdAsrErrFailed": {"message":"Voice transcription failed. Try again in a moment."},
-  "hintDeepseekKey": {"message":"Also powers DeepSeek Fetch, PDF and image OCR, Reader voice input, dictionary pronunciation, and (with deepseek-flash) clicking images in Reader for AI explanation."},
-  "hintDeepseekModel": {"message":"Supports deepseek-flash, deepseek-chat, and deepseek-reasoner. With deepseek-flash, clicking an image in Reader opens AI visual explanation."},
-  "deepseekToolsCredentialsSection": {"message":"DeepSeek Tool Credentials (OCR, Fetch, Voice & TTS)"},
-  "deepseekToolsKeyReady": {"message":"API key saved"},
-  "hintDeepseekToolsKey": {"message":"Save a DeepSeek API key for DeepSeek Fetch, PDF and image OCR, Reader voice input, and dictionary pronunciation while keeping your current AI provider."},
-  "deepseekToolsConnectionName": {"message":"DeepSeek Tools"},
-  "previewAiModelDeepseekVisionNote": {"message":"deepseek-flash also supports clicking images in Reader for AI visual explanation."},
-  "mdOcrKeyMissingLead": {"message":"Add a DeepSeek API key in Settings to use PDF and image OCR."},
-  "mdOcrEvictedOnlineLead": {"message":"This OCR document is no longer cached on this device. Run OCR again to convert it, or choose a local file."},
-  "deepseekExtraGuide": {"message":"Save a DeepSeek API key to use DeepSeek Fetch, PDF and image OCR, Reader voice input, and dictionary pronunciation without switching your AI provider. Choosing DeepSeek with deepseek-flash also lets you click images in Reader for AI explanation."},
-  "deepseekExtraGuideBtn": {"message":"Add DeepSeek key"}
+  "aiContentSourceDeepseek": {
+    "message": "DeepSeek Fetch"
+  },
+  "aiContentSourceDeepseekHint": {
+    "message": "Sends the page URL to DeepSeek Fetch, which extracts the page and returns cleaned Markdown. Uses your DeepSeek API key and bills per successful request."
+  },
+  "deepseekFetchKeyMissingHint": {
+    "message": "DeepSeek Fetch needs a DeepSeek API key. Until you add one, AI actions fall back to local extraction."
+  },
+  "deepseekFetchAccessMissingHint": {
+    "message": "DeepSeek Fetch can't reach api.deepseek.com yet. Grant access below so extraction can use it."
+  },
+  "deepseekFetchSetupBtn": {
+    "message": "Set up DeepSeek"
+  },
+  "deepseekFetchGrantBtn": {
+    "message": "Grant access"
+  },
+  "deepseekFetchKeyMissing": {
+    "message": "DeepSeek API key is missing. Add it in Settings > AI Providers > DeepSeek."
+  },
+  "deepseekFetchAuthFailed": {
+    "message": "DeepSeek API key is invalid or expired. Open Settings > AI Providers > DeepSeek to update it."
+  },
+  "jinaMarkdownTitleDeepseek": {
+    "message": "Convert page to Markdown (DeepSeek Fetch)"
+  },
+  "batchPermExtractor": {
+    "message": "$ENGINE$ (page extractor): $ORIGIN$",
+    "placeholders": {
+      "engine": {
+        "content": "$1"
+      },
+      "origin": {
+        "content": "$2"
+      }
+    }
+  },
+  "batchPermProviderAndExtractor": {
+    "message": "$PROVIDER$ (AI provider) + $ENGINE$ (page extractor): $ORIGIN$",
+    "placeholders": {
+      "provider": {
+        "content": "$1"
+      },
+      "engine": {
+        "content": "$2"
+      },
+      "origin": {
+        "content": "$3"
+      }
+    }
+  },
+  "mdEngineExtractingNoteDeepseek": {
+    "message": "First-time extraction fetches from DeepSeek (api.deepseek.com). It usually takes a few seconds, depending on whether the page is cached, your network speed, and the page size."
+  },
+  "mdEngineDeepseekNeedsHttp": {
+    "message": "DeepSeek Fetch can only fetch http(s) pages, so it can't read this one."
+  },
+  "mdEngineDeepseekNoLogin": {
+    "message": "DeepSeek Fetch fetches pages from its own servers, so it can't see anything that needs you to sign in."
+  },
+  "mdEngineDeepseekInvalidUrl": {
+    "message": "DeepSeek Fetch only accepts standard http(s) URLs up to 8,192 characters without embedded credentials."
+  },
+  "visionActionExplain": {
+    "message": "Explain image"
+  },
+  "visionActionTranslate": {
+    "message": "Translate text in image"
+  },
+  "visionDialogLabel": {
+    "message": "Explain image"
+  },
+  "visionAskWithImage": {
+    "message": "Ask with this image"
+  },
+  "visionImageFallbackLabel": {
+    "message": "Image"
+  },
+  "visionAskPrefix": {
+    "message": "Image: $LABEL$",
+    "placeholders": {
+      "label": {
+        "content": "$1"
+      }
+    }
+  },
+  "visionAskRemoveImage": {
+    "message": "Remove attached image"
+  },
+  "visionAskDefaultQuestion": {
+    "message": "What does this image show in the context of the article?"
+  },
+  "visionImageLoadFailed": {
+    "message": "Could not load this image for AI reading."
+  },
+  "visionImageTooLarge": {
+    "message": "This image is too large to send (over 4 MB after resizing)."
+  },
+  "visionModelUnsupported": {
+    "message": "Current AI model doesn't support images. Switch to a vision model to retry."
+  },
+  "mdOcrImportBtn": {
+    "message": "Import PDF or image (OCR)"
+  },
+  "mdOcrCachedLocalDocs": {
+    "message": "Cached local OCR documents"
+  },
+  "mdOcrPageCount": {
+    "message": "Pages: $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdOcrCachedUnavailable": {
+    "message": "This document is no longer available in the local cache."
+  },
+  "mdOcrPanelTitleLocal": {
+    "message": "Import PDF or image with DeepSeek OCR"
+  },
+  "mdOcrPanelTitleOnline": {
+    "message": "Convert document with DeepSeek OCR"
+  },
+  "mdOcrDropHint": {
+    "message": "Drop a PDF or image here, or choose a file"
+  },
+  "mdOcrImportMeta": {
+    "message": "PDF, PNG, JPEG, or WebP · up to 100 MB and 1,000 PDF pages"
+  },
+  "mdOcrPaidNotice": {
+    "message": "Uses your DeepSeek API key and bills per recognized page once uploaded."
+  },
+  "mdOcrRichLayout": {
+    "message": "Preserve tables, formulas, and complex layout"
+  },
+  "mdOcrRunBtn": {
+    "message": "Convert with DeepSeek OCR"
+  },
+  "mdOcrChooseFile": {
+    "message": "Choose local file…"
+  },
+  "mdOcrChooseAnother": {
+    "message": "Choose another file…"
+  },
+  "mdOcrFetchingFile": {
+    "message": "Downloading document…"
+  },
+  "mdOcrRunning": {
+    "message": "Recognizing text…"
+  },
+  "mdOcrLocalDocBadge": {
+    "message": "Local OCR"
+  },
+  "mdOcrEvictedLead": {
+    "message": "This local OCR document is no longer cached on this device. Choose the file again to re-import it."
+  },
+  "mdOcrTruncatedPage": {
+    "message": "[Note: Page $PAGE$ exceeded the single-page OCR output limit and was truncated.]",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdOcrErrUnsupported": {
+    "message": "Unsupported file format. Choose a PDF, PNG, JPEG, or WebP file."
+  },
+  "mdOcrErrEmptyFile": {
+    "message": "This file is empty."
+  },
+  "mdOcrErrTooLarge": {
+    "message": "This file exceeds DeepSeek OCR's 100 MB limit."
+  },
+  "mdOcrErrTooManyPages": {
+    "message": "This PDF exceeds DeepSeek OCR's 1,000-page limit."
+  },
+  "mdOcrErrBadRequest": {
+    "message": "DeepSeek OCR rejected this file: $DETAIL$",
+    "placeholders": {
+      "detail": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdOcrErrFailed": {
+    "message": "OCR conversion failed. Try again in a moment."
+  },
+  "storageCatOcr": {
+    "message": "OCR document cache"
+  },
+  "secReaderVoice": {
+    "message": "Voice Input"
+  },
+  "readerVoiceInputLabel": {
+    "message": "Show voice input buttons in Ask and highlight notes (DeepSeek ASR)"
+  },
+  "readerVoiceInputHint": {
+    "message": "Records up to 2 minutes from your microphone when you click the mic button, sends the clip to DeepSeek ASR using your DeepSeek API key, and inserts the text so you can edit it before saving or sending. Billed per audio minute."
+  },
+  "deepseekVoiceKeyMissingHint": {
+    "message": "Voice input needs a DeepSeek API key. Add one to transcribe microphone clips with DeepSeek ASR."
+  },
+  "deepseekVoiceAccessMissingHint": {
+    "message": "Voice input can't reach api.deepseek.com yet. Grant access below so DeepSeek ASR can transcribe recordings."
+  },
+  "dictTtsVoiceLabel": {
+    "message": "Pronunciation voice"
+  },
+  "dictTtsVoiceHint": {
+    "message": "Stella and Tide use DeepSeek TTS with your DeepSeek API key (Chinese, Cantonese, English, Japanese, Korean, Malay, Arabic, Indonesian, Thai, and Vietnamese; billed per character) and cache audio on this device. Other languages use the browser voice automatically."
+  },
+  "dictTtsVoiceBrowser": {
+    "message": "Browser speech"
+  },
+  "dictTtsVoiceStella": {
+    "message": "DeepSeek Stella (female)"
+  },
+  "dictTtsVoiceTide": {
+    "message": "DeepSeek Tide (male)"
+  },
+  "deepseekTtsKeyMissingHint": {
+    "message": "DeepSeek TTS needs a DeepSeek API key. Until you add one, pronunciation falls back to the browser voice."
+  },
+  "deepseekTtsAccessMissingHint": {
+    "message": "DeepSeek TTS can't reach api.deepseek.com yet. Grant access below, or pronunciation will keep using the browser voice."
+  },
+  "storageCatTts": {
+    "message": "Pronunciation audio cache"
+  },
+  "mdAsrMicStart": {
+    "message": "Voice input"
+  },
+  "mdAsrMicStop": {
+    "message": "Stop voice input"
+  },
+  "mdAsrRecording": {
+    "message": "Recording $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdAsrMaxSoon": {
+    "message": "Stopping in $SECONDS$s (2 min limit)",
+    "placeholders": {
+      "seconds": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdAsrTranscribing": {
+    "message": "Transcribing…"
+  },
+  "mdAsrErrMicDenied": {
+    "message": "Microphone access was denied. Allow microphone access in browser site settings and try again."
+  },
+  "mdAsrErrMicUnavailable": {
+    "message": "No working microphone was found."
+  },
+  "mdAsrErrEmpty": {
+    "message": "No speech was detected in that recording."
+  },
+  "mdAsrErrTooLarge": {
+    "message": "This recording exceeds DeepSeek ASR's 8 MB limit."
+  },
+  "mdAsrErrFailed": {
+    "message": "Voice transcription failed. Try again in a moment."
+  },
+  "hintDeepseekKey": {
+    "message": "Also powers DeepSeek Fetch, PDF and image OCR, Reader voice input, dictionary pronunciation, and (with deepseek-flash) clicking images in Reader for AI explanation."
+  },
+  "hintDeepseekModel": {
+    "message": "Supports deepseek-flash, deepseek-chat, and deepseek-reasoner. With deepseek-flash, clicking an image in Reader opens AI visual explanation."
+  },
+  "deepseekToolsCredentialsSection": {
+    "message": "DeepSeek Tool Credentials (OCR, Fetch, Voice & TTS)"
+  },
+  "deepseekToolsKeyReady": {
+    "message": "API key saved"
+  },
+  "hintDeepseekToolsKey": {
+    "message": "Save a DeepSeek API key for DeepSeek Fetch, PDF and image OCR, Reader voice input, and dictionary pronunciation while keeping your current AI provider."
+  },
+  "deepseekToolsConnectionName": {
+    "message": "DeepSeek Tools"
+  },
+  "previewAiModelDeepseekVisionNote": {
+    "message": "deepseek-flash also supports clicking images in Reader for AI visual explanation."
+  },
+  "mdOcrKeyMissingLead": {
+    "message": "Add a DeepSeek API key in Settings to use PDF and image OCR."
+  },
+  "mdOcrEvictedOnlineLead": {
+    "message": "This OCR document is no longer cached on this device. Run OCR again to convert it, or choose a local file."
+  },
+  "deepseekExtraGuide": {
+    "message": "Save a DeepSeek API key to use DeepSeek Fetch, PDF and image OCR, Reader voice input, and dictionary pronunciation without switching your AI provider. Choosing DeepSeek with deepseek-flash also lets you click images in Reader for AI explanation."
+  },
+  "deepseekExtraGuideBtn": {
+    "message": "Add DeepSeek key"
+  },
+  "askDeepThinking": {
+    "message": "Deep thinking"
+  },
+  "askDeepThinkingHint": {
+    "message": "Let the model spend more time reasoning before answering (slower and uses more tokens)"
+  },
+  "askWaitingAnswer": {
+    "message": "Waiting for answer…"
+  },
+  "askThinking": {
+    "message": "Thinking…"
+  },
+  "askThinkingElapsed": {
+    "message": "Thinking… $SECONDS$s",
+    "placeholders": {
+      "seconds": {
+        "content": "$1"
+      }
+    }
+  },
+  "askAnswerTruncated": {
+    "message": "Output reached the length limit; this answer may be incomplete."
+  },
+  "askThinkingSaveFailed": {
+    "message": "Could not save the Deep thinking setting."
+  },
+  "askThinkingSavedLocalOnly": {
+    "message": "Couldn’t sync; saved on this device only."
+  }
 }

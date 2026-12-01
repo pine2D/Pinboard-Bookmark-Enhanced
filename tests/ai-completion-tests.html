@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="132"><title>AI completion and required-thinking tests</title>
+<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="147"><title>AI completion and required-thinking tests</title>
 <div id="results"></div><div id="summary"></div>
 <script src="../i18n.js"></script><script src="../shared.js"></script><script src="../ai.js"></script>
 <script>
@@ -72,9 +72,10 @@ const PROTOCOLS=[
     thinking:{message:{content:'',thinking:'PRIVATE_THOUGHT_SENTINEL'},done:true,done_reason:'stop'}}
 ];
 let stored={},responses=[],calls=[],raw=[],checks=0,pass=0,fail=0;
-const model='arbitrary-future-user-model',key=JSON.stringify([2,'minimax','https://api.minimaxi.com/v1',model]);
-const fresh=()=>({rejected:true,expiresAt:Date.now()+6*86400000});
+const model='arbitrary-future-user-model';
+const fresh=(step=1)=>({step,rejected:step>0,expiresAt:Date.now()+6*86400000});
 const settings={aiProvider:'minimax',minimaxApiKey:'nonsecret-fixture',minimaxModel:model};
+const key=_aiCapabilityKey('minimax',model,_aiCompatCfg(settings,'minimax',{}));
 const reply=(body,status=200)=>({body,status});
 function reset(queue,seed={}){
   stored=structuredClone(seed);responses=queue.slice();calls=[];raw=[];checks=0;
@@ -128,9 +129,9 @@ await test('a previous thinking rejection uses low immediately for freely entere
   assert(calls.length===1&&calls[0].model===model&&calls[0].reasoning_effort==='low'&&!('thinking'in calls[0]));
 });
 await test('explicit low refusal is remembered even when an unrelated later request fails',async()=>{
-  reset([reply(LOW_REFUSED,400),reply({error:{message:'unavailable'}},500)],{pbpThinkReject:{[key]:fresh()}});
+  reset([reply(LOW_REFUSED,400),reply({error:{message:'unavailable'}},500)],{pbpThinkReject:{[key]:fresh(1)}});
   let error;try{await run();}catch(e){error=e;}assert(error.status===500&&calls.length===2);
-  assert(calls[0].reasoning_effort==='low'&&!('reasoning_effort'in calls[1])&&stored.pbpAiParamFix[key].omitThinkingFallback===true);
+  assert(calls[0].reasoning_effort==='low'&&!('reasoning_effort'in calls[1])&&stored.pbpThinkReject[key].step===2);
 });
 await test('generic low errors do not cause speculative retries or persist capability decisions',async()=>{
   reset([reply({error:{message:'bad request'}},400),reply(OK)],{pbpThinkReject:{[key]:fresh()}});let error;try{await run();}catch(e){error=e;}
@@ -153,9 +154,10 @@ await test('named token-field repair remains ahead of thinking fallback',async()
   assert(calls.length===3&&calls[1].max_completion_tokens===2048&&calls[1].thinking.type==='disabled');
   assert(calls[2].max_completion_tokens===2048&&calls[2].reasoning_effort==='low'&&checks===3);
 });
-await test('mixed parameter and thinking repairs never exceed four actual requests',async()=>{
-  reset([reply(OFF_REFUSED,400),reply(LOW_REFUSED,422),reply(TOKEN_REFUSED,400),reply(TEMP_REFUSED,400)]);
-  let error;try{await run();}catch(e){error=e;}assert(error.status===400&&calls.length===4&&checks===4&&responses.length===0);
+await test('mixed parameter and thinking repairs respect the bounded six-attempt cap',async()=>{
+  reset([reply(OFF_REFUSED,400),reply(LOW_REFUSED,422),reply(TOKEN_REFUSED,400),reply(TEMP_REFUSED,400),reply({error:{message:'Unsupported response_format type',param:'response_format'}},400),reply({error:{message:'still refused'}},400)]);
+  let error;try{await run({jsonMode:true,responseSchema:{type:'object'}});}catch(e){error=e;}
+  assert(error.status===400&&calls.length===6&&checks===6&&responses.length===0,'calls='+calls.length+' checks='+checks);
 });
 await test('HTTP200 length after low fallback proves acceptance but never pays a third request',async()=>{
   reset([reply(OFF_REFUSED,400),reply(LENGTH_EMPTY)]);await rejected(()=>run(),'output_truncated');
@@ -165,12 +167,13 @@ await test('non-HTTP failure after fallback is not mistaken for accepted paramet
   reset([reply(OFF_REFUSED,400),{error:new TypeError('synthetic transport failure')}]);
   try{await run();}catch(error){assert(error.name==='TypeError');}assert(calls.length===2&&!stored.pbpThinkReject);
 });
-await test('other providers keep their existing strip-only fallback',async()=>{
-  reset([reply(OFF_REFUSED,400),reply(OK)]);await run({},{aiProvider:'deepseek',deepseekApiKey:'fixture',deepseekModel:model});
-  assert(calls.length===2&&!('reasoning_effort'in calls[1])&&!('thinking'in calls[1]));
+await test('strip-only providers drop thinkingOff without a secondary effort fallback',async()=>{
+  reset([reply({error:{message:'Unsupported parameter: enable_thinking',param:'enable_thinking'}},400),reply(OK)]);
+  await run({},{aiProvider:'qwen',qwenApiKey:'fixture',qwenModel:model});
+  assert(calls.length===2&&calls[0].enable_thinking===false&&!('enable_thinking'in calls[1])&&!('reasoning_effort'in calls[1]));
 });
 await test('previously rejected low effort remains omitted on future requests',async()=>{
-  reset([reply(OK)],{pbpThinkReject:{[key]:fresh()},pbpAiParamFix:{[key]:{omitThinkingFallback:true,expiresAt:Date.now()+6*86400000}}});await run();
+  reset([reply(OK)],{pbpThinkReject:{[key]:fresh(2)}});await run();
   assert(calls.length===1&&!('thinking'in calls[0])&&!('reasoning_effort'in calls[0]));
 });
 await test('the dispatch guard can cancel the fallback before it reaches HTTP',async()=>{
@@ -245,21 +248,21 @@ await test('existing stream consumers send byte-identical compatible request bod
 await test('existing stream consumers send byte-identical Gemini request bodies',async()=>{
   const s=PROTOCOLS[1].settings,cases=[[SNAP_ASK,
       '{"contents":[{"parts":[{"text":"Synthetic provider learning request"}]}],"generationConfig":{"temperature":0.3,"maxOutputTokens":2048},"systemInstruction":{"parts":[{"text":"Synthetic system"}]}}'],
-    [SNAP_TRANSLATE,'{"contents":[{"parts":[{"text":"Synthetic provider learning request"}]}],"generationConfig":{"temperature":0.1,"maxOutputTokens":4000,"thinkingConfig":{"thinkingLevel":"low"}}}']];
+    [SNAP_TRANSLATE,'{"contents":[{"parts":[{"text":"Synthetic provider learning request"}]}],"generationConfig":{"temperature":0.1,"maxOutputTokens":4000,"thinkingConfig":{"thinkingLevel":"minimal"}}}']];
   for(const [opts,expected] of cases){reset([STREAM_DONE.gemini]);
     assert(await stream(opts,s)==='ready'&&raw.length===1);assert(raw[0]===expected,'Gemini body changed: '+raw[0]);}
 });
 await test('existing stream consumers send byte-identical Claude request bodies',async()=>{
   const s=PROTOCOLS[2].settings,cases=[[SNAP_ASK,
       '{"model":"fixture-model","max_tokens":2048,"messages":['+SNAP_USER+'],"stream":true,"system":"Synthetic system"}'],
-    [SNAP_TRANSLATE,'{"model":"free-model","max_tokens":4000,"messages":['+SNAP_USER+'],"stream":true}']];
+    [SNAP_TRANSLATE,'{"model":"free-model","max_tokens":4000,"messages":['+SNAP_USER+'],"stream":true,"thinking":{"type":"disabled"}}']];
   for(const [opts,expected] of cases){reset([STREAM_DONE.claude]);
     assert(await stream(opts,s)==='ready'&&raw.length===1);assert(raw[0]===expected,'Claude body changed: '+raw[0]);}
 });
 await test('existing stream consumers send byte-identical Ollama request bodies',async()=>{
   const s=PROTOCOLS[3].settings,cases=[[SNAP_SKIM,
       '{"model":"fixture-model","messages":['+SNAP_SYSTEM+','+SNAP_USER+'],"stream":true,"options":{"temperature":0.3,"num_predict":1024}}'],
-    [SNAP_TRANSLATE,'{"model":"free-model","messages":['+SNAP_USER+'],"stream":true,"options":{"temperature":0.1,"num_predict":4000}}']];
+    [SNAP_TRANSLATE,'{"model":"free-model","messages":['+SNAP_USER+'],"stream":true,"think":false,"options":{"temperature":0.1,"num_predict":4000}}']];
   for(const [opts,expected] of cases){reset([STREAM_DONE.ollama]);
     assert(await stream(opts,s)==='ready'&&raw.length===1);assert(raw[0]===expected,'Ollama body changed: '+raw[0]);}
 });
@@ -554,20 +557,21 @@ function bodyWithout(body,paths){const copy=structuredClone(body);
   return JSON.stringify(copy);}
 await test('dictionary stream bodies equal their non-stream bodies apart from stream on every protocol',async()=>{
   const openai={aiProvider:'openai',openaiApiKey:'fixture',openaiModel:'dict-model'};
-  const openaiKey=JSON.stringify([2,'openai','https://api.openai.com/v1','dict-model']);
-  const customKey=JSON.stringify([2,'custom','https://example.test/v1','free-model']);
-  const geminiKey=JSON.stringify([2,'gemini:d2',GEMINI_BASE,'free-model']);
+  const openaiKey=_aiCapabilityKey('openai','dict-model',_aiCompatCfg(openai,'openai',DICT_OPTS));
+  const customKey=_aiCapabilityKey('custom','free-model',_aiCompatCfg(PROTOCOLS[0].settings,'custom',DICT_OPTS));
+  const geminiKey=_aiCapabilityKey('gemini','free-model',_aiGeminiCfg(DICT_OPTS));
   const memo=extra=>({...extra,expiresAt:Date.now()+6*86400000});
   const cases=[
     ['compatible gateway',PROTOCOLS[0],STREAM_DONE.compatible,{},b=>b.response_format?.type==='json_object'&&b.max_completion_tokens===8192&&b.reasoning_effort==='none'],
     ['compatible gateway without format',PROTOCOLS[0],STREAM_DONE.compatible,{pbpAiParamFix:{[customKey]:memo({omitResponseFormat:true})}},b=>!('response_format'in b)],
     ['OpenAI official',{...PROTOCOLS[0],settings:openai},STREAM_DONE.compatible,{},b=>b.response_format?.type==='json_schema'&&JSON.stringify(b.response_format.json_schema.schema)===JSON.stringify(DICT_SCHEMA)],
     ['OpenAI official after schema refusal',{...PROTOCOLS[0],settings:openai},STREAM_DONE.compatible,{pbpAiParamFix:{[openaiKey]:memo({omitJsonSchema:true})}},b=>b.response_format?.type==='json_object'],
-    ['Gemini',PROTOCOLS[1],STREAM_DONE.gemini,{},b=>b.generationConfig.responseMimeType==='application/json'&&JSON.stringify(b.generationConfig.responseJsonSchema)===JSON.stringify(DICT_SCHEMA)&&b.generationConfig.thinkingConfig?.thinkingLevel==='low'],
-    ['Gemini after thinkingLevel refusal (2.5 Flash budget:0)',PROTOCOLS[1],STREAM_DONE.gemini,{pbpThinkReject:{[geminiKey]:fresh()}},b=>b.generationConfig.responseMimeType==='application/json'&&b.generationConfig.thinkingConfig?.thinkingBudget===0],
-    ['Gemini after both thinkingLevel and thinkingBudget refusal',PROTOCOLS[1],STREAM_DONE.gemini,{pbpThinkReject:{[geminiKey]:fresh()},pbpAiParamFix:{[geminiKey]:memo({omitThinkingFallback:true})}},b=>b.generationConfig.responseMimeType==='application/json'&&!('thinkingConfig'in b.generationConfig)],
-    ['Claude',PROTOCOLS[2],STREAM_DONE.claude,{},b=>!('response_format'in b)&&!('format'in b)&&!('thinking'in b)&&b.max_tokens===8192],
-    ['Ollama',PROTOCOLS[3],STREAM_DONE.ollama,{},b=>JSON.stringify(b.format)===JSON.stringify(DICT_SCHEMA)&&!('think'in b)&&b.options.num_predict===8192]];
+    ['Gemini',PROTOCOLS[1],STREAM_DONE.gemini,{},b=>b.generationConfig.responseMimeType==='application/json'&&JSON.stringify(b.generationConfig.responseJsonSchema)===JSON.stringify(DICT_SCHEMA)&&b.generationConfig.thinkingConfig?.thinkingLevel==='minimal'],
+    ['Gemini after minimal refusal (low)',PROTOCOLS[1],STREAM_DONE.gemini,{pbpThinkReject:{[geminiKey]:fresh(1)}},b=>b.generationConfig.responseMimeType==='application/json'&&b.generationConfig.thinkingConfig?.thinkingLevel==='low'],
+    ['Gemini after thinkingLevel refusal (2.5 Flash budget:0)',PROTOCOLS[1],STREAM_DONE.gemini,{pbpThinkReject:{[geminiKey]:fresh(2)}},b=>b.generationConfig.responseMimeType==='application/json'&&b.generationConfig.thinkingConfig?.thinkingBudget===0],
+    ['Gemini after all thinking steps refused',PROTOCOLS[1],STREAM_DONE.gemini,{pbpThinkReject:{[geminiKey]:fresh(3)}},b=>b.generationConfig.responseMimeType==='application/json'&&!('thinkingConfig'in b.generationConfig)],
+    ['Claude',PROTOCOLS[2],STREAM_DONE.claude,{},b=>!('response_format'in b)&&!('format'in b)&&b.thinking?.type==='disabled'&&b.max_tokens===8192],
+    ['Ollama',PROTOCOLS[3],STREAM_DONE.ollama,{},b=>JSON.stringify(b.format)===JSON.stringify(DICT_SCHEMA)&&b.think===false&&b.options.num_predict===8192]];
   for(const [label,protocol,streamReply,seed,shape] of cases){
     reset([reply(protocol.complete)],seed);await run(DICT_OPTS,protocol.settings);const plain=calls[0];
     reset([streamReply],seed);assert(await stream(DICT_OPTS,protocol.settings)==='ready'&&calls.length===1,label+': stream failed');const streamed=calls[0];
@@ -591,25 +595,32 @@ await test('dictionary streams negotiate the response format through the shared 
   calls=[];responses=[reply(OK)];await run(DICT_OPTS,s);
   assert(calls.length===1&&!('response_format'in calls[0]),'Nonstream ignored the stream format capability');
 });
-await test('dictionary stream repairs share the four-attempt cap and recheck the guard each time',async()=>{
+await test('dictionary stream repairs share the six-attempt cap and recheck the guard each time',async()=>{
   const s={aiProvider:'openai',openaiApiKey:'fixture',openaiModel:'stream-capped'};
-  reset([FORMAT_DENIED,FORMAT_DENIED,reply({error:{message:'Unsupported parameter: max_completion_tokens',param:'max_completion_tokens'}},400),reply(TEMP_REFUSED,400),STREAM_DONE.compatible]);
+  reset([
+    FORMAT_DENIED,FORMAT_DENIED,
+    reply({error:{message:'Unsupported parameter: max_completion_tokens',param:'max_completion_tokens'}},400),
+    reply(TEMP_REFUSED,400),
+    reply({error:{message:"reasoning_effort 'none' is not supported; use low",param:'reasoning_effort'}},400),
+    reply({error:{message:'Unsupported parameter: reasoning_effort',param:'reasoning_effort'}},400),
+    STREAM_DONE.compatible
+  ]);
   let error;try{await stream(DICT_OPTS,s);}catch(e){error=e;}
-  assert(error?.status===400&&calls.length===4&&checks===4&&responses.length===1,'Attempt cap exceeded or guard skipped');
-  assert(calls[2].max_completion_tokens===8192&&calls[3].max_tokens===8192&&!('response_format'in calls[3])&&calls[3].temperature===0.3);
+  assert(error?.status===400&&calls.length===6&&checks===6&&responses.length===1,'Attempt cap exceeded or guard skipped: calls='+calls.length+' left='+responses.length);
+  assert(calls[2].max_completion_tokens===8192&&calls[3].max_tokens===8192&&!('response_format'in calls[3])&&calls[3].temperature===0.3&&!('temperature'in calls[4])&&calls[5].reasoning_effort==='low');
   reset([FORMAT_DENIED,STREAM_DONE.compatible]);let count=0;
   await rejected(()=>stream({...DICT_OPTS,beforeRequest:async()=>{if(++count===2)throw Object.assign(new Error('Fixture owner changed'),{code:'owner_changed'});}},{...s,openaiModel:'stream-guarded'}),'owner_changed');
   assert(count===2&&calls.length===1,'A format retry dispatched without its guard');
 });
-await test('Gemini streams declaring minimum or low reasoning negotiate thinkingLevel:low -> thinkingBudget:0',async()=>{
+await test('Gemini streams declaring minimum or low reasoning negotiate thinkingLevel:minimal -> thinkingBudget:0 on field refusal',async()=>{
   for(const effort of ['minimum','low']){
     const gModel='stream-thinking-only-'+effort,s={aiProvider:'gemini',geminiApiKey:'fixture',geminiModel:gModel};
-    const gKey=JSON.stringify([2,'gemini:d2',GEMINI_BASE,gModel]);
+    const gKey=_aiCapabilityKey('gemini',gModel,_aiGeminiCfg({...DICT_OPTS,reasoningEffort:effort}));
     reset([reply(GEMINI_BUDGET_REFUSED,400),STREAM_DONE.gemini]);
     assert(await stream({...DICT_OPTS,reasoningEffort:effort},s)==='ready');
-    assert(calls.length===2&&checks===2&&calls[0].generationConfig.thinkingConfig?.thinkingLevel==='low'&&calls[1].generationConfig.thinkingConfig?.thinkingBudget===0,effort+': thinkingLevel->thinkingBudget:0 was not negotiated');
+    assert(calls.length===2&&checks===2&&calls[0].generationConfig.thinkingConfig?.thinkingLevel==='minimal'&&calls[1].generationConfig.thinkingConfig?.thinkingBudget===0,effort+': thinkingLevel->thinkingBudget:0 was not negotiated');
     assert(calls.every(body=>body.generationConfig.responseMimeType==='application/json'),effort+': retry lost the JSON fields');
-    assert(stored.pbpThinkReject?.[gKey]?.rejected===true,effort+': refusal not remembered');
+    assert(stored.pbpThinkReject?.[gKey]?.step===2,effort+': refusal not remembered');
     calls=[];responses=[STREAM_DONE.gemini];await stream({...DICT_OPTS,reasoningEffort:effort},s);
     assert(calls.length===1&&calls[0].generationConfig.thinkingConfig?.thinkingBudget===0,effort+': memo ignored');
   }
@@ -708,9 +719,10 @@ await test('required empty streams carry empty_response with the HTTP status and
   await strictFails(OLLAMA.settings,ol('',{message:{thinking:PRIVATE}})+olDone(),'empty_response','Ollama thinking only');
   // The 2xx accepted branch: a thinking-field retry that ends empty still
   // proves the stripped dialect was accepted, and pays no third request.
+  const dictKey=_aiCapabilityKey('minimax',model,_aiCompatCfg(settings,'minimax',REQ));
   reset([reply(OFF_REFUSED,400),S(oa({role:'assistant',content:''})+oa({},'stop'))]);let error;
   try{await stream(REQ);}catch(e){error=e;}
-  assert(error?.code==='empty_response'&&error.status===200&&calls.length===2&&stored.pbpThinkReject?.[key]?.rejected===true,'Empty 2xx did not take the accepted branch');
+  assert(error?.code==='empty_response'&&error.status===200&&calls.length===2&&stored.pbpThinkReject?.[dictKey]?.rejected===true,'Empty 2xx did not take the accepted branch');
 });
 await test('required streams turn in-stream error events into stream_error without provider text',async()=>{
   await strictFails(COMPAT.settings,oa({role:'assistant',content:'re'})+sse({error:{message:PRIVATE,type:'server_error'}}),'stream_error','compatible error member');
@@ -996,7 +1008,8 @@ await test('a budget stop after a refused thinkingOff remembers the accepted dia
   try{await stream(BUDGET_OPTS);}catch(e){error=e;}
   assert(error?.code==='output_budget_exceeded'&&error.status===200&&calls.length===2,'Budget stop was retried or misreported: '+(error?.code)+' '+calls.length);
   assert('thinking'in calls[0]&&!('thinking'in calls[1]),'Second request still sent thinkingOff');
-  assert(stored.pbpThinkReject?.[key]?.rejected===true,'Budget stop did not remember the accepted dialect');
+  const budgetKey=_aiCapabilityKey('minimax',model,_aiCompatCfg(settings,'minimax',BUDGET_OPTS));
+  assert(stored.pbpThinkReject?.[budgetKey]?.rejected===true,'Budget stop did not remember the accepted dialect');
   calls=[];raw=[];responses=[S(STREAM_DONE.compatible.raw)];
   assert(await stream(BUDGET_OPTS)==='ready'&&calls.length===1&&!('thinking'in calls[0]),'Next call paid another refused round trip');
 });
@@ -1254,27 +1267,27 @@ await test('OpenCode Zen in the Anthropic format streams through callAIStream',a
   assertAnthropicRequest(seen[0],calls[0],'https://opencode.ai/inference/anthropic/v1/messages');
   assert(calls[0].stream===true,'Not a stream request');
 });
-await test('Gemini thinkingConfig negotiates thinkingLevel:low -> thinkingBudget:0 -> strip; unrelated 400s do not retry',async()=>{
+await test('Gemini thinkingConfig negotiates thinkingLevel:minimal -> low -> thinkingBudget:0 -> strip; unrelated 400s do not retry',async()=>{
   const levelRefusals=['Thinking level is not supported for this model.','Invalid JSON payload received. Unknown name "thinkingLevel" at \'generation_config.thinking_config\': Cannot find field.','Invalid JSON payload received. Unknown name "thinking_level" at \'generation_config.thinking_config\': Cannot find field.'];
   for(const [i,message] of levelRefusals.entries()){
     const model='gemini-25-flash-'+i,s={aiProvider:'gemini',geminiApiKey:'fixture',geminiModel:model};
-    const gKey=JSON.stringify([2,'gemini:d2',GEMINI_BASE,model]);
+    const gKey=_aiCapabilityKey('gemini',model,_aiGeminiCfg({}));
     reset([reply(geminiRefusal(message),400),reply(PROTOCOLS[1].complete),reply(PROTOCOLS[1].complete)]);
     await run({},s);await run({},s);
-    assert(calls.length===3&&calls[0].generationConfig.thinkingConfig?.thinkingLevel==='low'&&calls[1].generationConfig.thinkingConfig?.thinkingBudget===0&&calls[2].generationConfig.thinkingConfig?.thinkingBudget===0&&stored.pbpThinkReject?.[gKey]?.rejected===true&&!stored.pbpAiParamFix?.[gKey]?.omitThinkingFallback,'complete 2.5 fallback: '+message);
+    assert(calls.length===3&&calls[0].generationConfig.thinkingConfig?.thinkingLevel==='minimal'&&calls[1].generationConfig.thinkingConfig?.thinkingBudget===0&&calls[2].generationConfig.thinkingConfig?.thinkingBudget===0&&stored.pbpThinkReject?.[gKey]?.step===2,'complete 2.5 fallback: '+message);
     reset([reply(geminiRefusal(message),400),STREAM_DONE.gemini,STREAM_DONE.gemini]);
     assert(await stream({noThinking:true},{...s,geminiModel:model+'-s'})==='ready'&&await stream({noThinking:true},{...s,geminiModel:model+'-s'})==='ready'&&calls.length===3&&calls[1].generationConfig.thinkingConfig?.thinkingBudget===0&&calls[2].generationConfig.thinkingConfig?.thinkingBudget===0,'stream 2.5 fallback: '+message);
   }
   const budgetRefusals=['Budget 0 is invalid. This model only works in thinking mode.','Thinking budget is not supported for this model.','thinkingBudget is not supported for this model.'];
   for(const [i,budgetMsg] of budgetRefusals.entries()){
     const model='gemini-25-pro-'+i,s={aiProvider:'gemini',geminiApiKey:'fixture',geminiModel:model};
-    const gKey=JSON.stringify([2,'gemini:d2',GEMINI_BASE,model]);
+    const gKey=_aiCapabilityKey('gemini',model,_aiGeminiCfg({}));
     reset([reply(geminiRefusal(levelRefusals[0]),400),reply(geminiRefusal(budgetMsg),400),reply(PROTOCOLS[1].complete),reply(PROTOCOLS[1].complete)]);
     await run({},s);await run({},s);
-    assert(calls.length===4&&calls[0].generationConfig.thinkingConfig?.thinkingLevel==='low'&&calls[1].generationConfig.thinkingConfig?.thinkingBudget===0&&!('thinkingConfig'in calls[2].generationConfig)&&!('thinkingConfig'in calls[3].generationConfig)&&stored.pbpThinkReject?.[gKey]?.rejected===true&&stored.pbpAiParamFix?.[gKey]?.omitThinkingFallback===true,'complete 3-step strip: '+budgetMsg);
-    const sStream={...s,geminiModel:model+'-s'},gsKey=JSON.stringify([2,'gemini:d2',GEMINI_BASE,model+'-s']);
+    assert(calls.length===4&&calls[0].generationConfig.thinkingConfig?.thinkingLevel==='minimal'&&calls[1].generationConfig.thinkingConfig?.thinkingBudget===0&&!('thinkingConfig'in calls[2].generationConfig)&&!('thinkingConfig'in calls[3].generationConfig)&&stored.pbpThinkReject?.[gKey]?.step===3,'complete 3-step strip: '+budgetMsg);
+    const sStream={...s,geminiModel:model+'-s'},gsKey=_aiCapabilityKey('gemini',model+'-s',_aiGeminiCfg({noThinking:true}));
     reset([reply(geminiRefusal(levelRefusals[0]),400),reply(geminiRefusal(budgetMsg),400),STREAM_DONE.gemini]);
-    assert(await stream({noThinking:true},sStream)==='ready'&&calls.length===3&&!('thinkingConfig'in calls[2].generationConfig)&&stored.pbpAiParamFix?.[gsKey]?.omitThinkingFallback===true,'stream 3-step strip: '+budgetMsg);
+    assert(await stream({noThinking:true},sStream)==='ready'&&calls.length===3&&!('thinkingConfig'in calls[2].generationConfig)&&stored.pbpThinkReject?.[gsKey]?.step===3,'stream 3-step strip: '+budgetMsg);
   }
   for(const message of ['Invalid JSON payload received. Unknown name "foo": Cannot find field.','Request contains an invalid argument.','The input token count exceeds the maximum number of tokens allowed.']){
     reset([reply(geminiRefusal(message),400),reply(PROTOCOLS[1].complete)],{});let error;
@@ -1282,13 +1295,13 @@ await test('Gemini thinkingConfig negotiates thinkingLevel:low -> thinkingBudget
     assert(error?.status===400&&calls.length===1&&!stored.pbpThinkReject,'unrelated 400 retried: '+message);
   }
 });
-await test('v3.3 unscoped Gemini pbpThinkReject cache entries never skip v3.4 primary thinkingLevel:low',async()=>{
+await test('legacy v2 Gemini pbpThinkReject cache entries never skip v3 primary thinkingLevel:minimal',async()=>{
   const model='gemini-3.5-flash-lite',s={aiProvider:'gemini',geminiApiKey:'fixture',geminiModel:model};
-  const v33Key=JSON.stringify([2,'gemini',GEMINI_BASE,model]);
-  const v34Key=JSON.stringify([2,'gemini:d2',GEMINI_BASE,model]);
-  reset([reply(PROTOCOLS[1].complete),STREAM_DONE.gemini],{pbpThinkReject:{[v33Key]:fresh()}});
-  assert(await run({},s)==='ready'&&await stream({noThinking:true},s)==='ready','v3.3 cache blocked v3.4 primary');
-  assert(calls.length===2&&calls[0].generationConfig.thinkingConfig?.thinkingLevel==='low'&&calls[1].generationConfig.thinkingConfig?.thinkingLevel==='low'&&!stored.pbpThinkReject?.[v34Key]&&!stored.pbpAiParamFix?.[v34Key],'v3.3 cache caused fallback instead of thinkingLevel:low');
+  const v2Key=JSON.stringify([2,'gemini:d2',GEMINI_BASE,model]);
+  const v3Key=_aiCapabilityKey('gemini',model,_aiGeminiCfg({}));
+  reset([reply(PROTOCOLS[1].complete),STREAM_DONE.gemini],{pbpThinkReject:{[v2Key]:fresh(1)}});
+  assert(await run({},s)==='ready'&&await stream({noThinking:true},s)==='ready','v2 cache blocked v3 primary');
+  assert(calls.length===2&&calls[0].generationConfig.thinkingConfig?.thinkingLevel==='minimal'&&calls[1].generationConfig.thinkingConfig?.thinkingLevel==='minimal'&&!stored.pbpThinkReject?.[v3Key],'v2 cache caused fallback instead of thinkingLevel:minimal');
 });
 await test('Chinese parameter value, context-limit, and tool errors never poison pbpAiParamFix, while explicit Chinese field/thinking refusals heal',async()=>{
   const s={aiProvider:'zhipu',zhipuApiKey:'fixture',zhipuModel:'glm-5.3-flash'};
@@ -1427,15 +1440,15 @@ await test('text-only requests stay byte-identical when images is absent, empty,
     assert(raw.length===3&&raw[0]===raw[1]&&raw[0]===raw[2],p.name+' drifted: '+raw[0]+' vs '+raw[2]);
   }
 });
-await test('vision capability memos isolate under :vision without poisoning text-only calls',async()=>{
+await test('vision capability memos isolate under vision=1 without poisoning text-only calls',async()=>{
   const ds={aiProvider:'deepseek',deepseekApiKey:'fixture',deepseekModel:'deepseek-flash'};
   const img={mimeType:'image/png',dataBase64:'iVBORw0KGgo='};
-  const vKey=JSON.stringify([2,'deepseek:vision','https://api.deepseek.com/v1','deepseek-flash']);
-  const tKey=JSON.stringify([2,'deepseek','https://api.deepseek.com/v1','deepseek-flash']);
+  const vKey=_aiCapabilityKey('deepseek','deepseek-flash',_aiCompatCfg(ds,'deepseek',{images:[img]}));
+  const tKey=_aiCapabilityKey('deepseek','deepseek-flash',_aiCompatCfg(ds,'deepseek',{}));
   reset([reply(OFF_REFUSED,400),reply(OK),reply(OK)]);
   assert(await run({images:[img]},ds)==='ready','vision heal');
-  assert(stored.pbpThinkReject?.[vKey]?.rejected===true&&!stored.pbpThinkReject?.[tKey],'memo isolation: '+JSON.stringify(stored.pbpThinkReject));
-  assert(await run({},ds)==='ready'&&calls[2].thinking?.type==='disabled','text-only call was poisoned by :vision memo');
+  assert(stored.pbpThinkReject?.[vKey]?.step===1&&!stored.pbpThinkReject?.[tKey],'memo isolation: '+JSON.stringify(stored.pbpThinkReject));
+  assert(await run({},ds)==='ready'&&calls[2].thinking?.type==='disabled','text-only call was poisoned by vision memo');
 });
 // Live synthetic DeepSeek responses captured on 2026-11-15 via authorized smoke verification
 // (POST https://api.deepseek.com/v1/chat/completions, model: deepseek-flash, thinking: { type: "disabled" }).
@@ -1512,7 +1525,7 @@ await test('live-captured 2026-11-23 Gemini, Qwen, MiniMax, SiliconFlow and Zhip
   reset([reply(GEMINI_FLASH_LITE_LIVE_20261123.json),{status:200,raw:GEMINI_FLASH_LITE_LIVE_20261123.sse}]);
   assert(await run({maxTokens:32,requireComplete:true},gem)==='OK','gemini-3.5-flash-lite json');
   assert(await stream({maxTokens:512,reasoningEffort:'minimum',requireComplete:true,onUsage:u=>{gUsage=u;}},gem)==='OK','gemini-3.5-flash-lite sse');
-  assert(calls[0].generationConfig.thinkingConfig?.thinkingLevel==='low'&&calls[1].generationConfig.thinkingConfig?.thinkingLevel==='low'&&gUsage?.inTok===2&&gUsage?.outTok===1&&!stored.pbpThinkReject,'gemini thinkingLevel or usage');
+  assert(calls[0].generationConfig.thinkingConfig?.thinkingLevel==='minimal'&&calls[1].generationConfig.thinkingConfig?.thinkingLevel==='minimal'&&gUsage?.inTok===2&&gUsage?.outTok===1&&!stored.pbpThinkReject,'gemini thinkingLevel or usage');
 
   const qwen={aiProvider:'qwen',qwenApiKey:'fixture',qwenModel:'qwen3.8-flash',qwenRegion:'beijing',qwenWorkspaceId:'llm-fixture0001'};
   let qUsage=null;
@@ -1535,10 +1548,10 @@ await test('live-captured 2026-11-23 Gemini, Qwen, MiniMax, SiliconFlow and Zhip
   assert(calls[0].enable_thinking===false&&sfUsage?.inTok===517&&sfUsage?.outTok===1,'siliconflow usage');
 
   const zp={aiProvider:'zhipu',zhipuApiKey:'fixture',zhipuModel:'glm-5.3-flash'};
-  const zKey=JSON.stringify([2,'zhipu','https://open.bigmodel.cn/api/paas/v4','glm-5.3-flash']);
+  const zKey=_aiCapabilityKey('zhipu','glm-5.3-flash',_aiCompatCfg(zp,'zhipu',{}));
   reset([reply(ZHIPU_GLM53_FLASH_LIVE_400_20261123,400),reply(OK)]);
   assert(await run({maxTokens:32,requireComplete:true},zp)==='ready','zhipu Chinese 400 code 1210 heal');
-  assert(calls.length===2&&calls[0].thinking?.type==='disabled'&&calls[1].reasoning_effort==='low'&&!('thinking'in calls[1])&&stored.pbpThinkReject?.[zKey]?.rejected===true,'zhipu fallback memo');
+  assert(calls.length===2&&calls[0].thinking?.type==='disabled'&&calls[1].reasoning_effort==='low'&&!('thinking'in calls[1])&&stored.pbpThinkReject?.[zKey]?.step===1,'zhipu fallback memo');
 });
 const COMMANDCODE_LIVE_20261123={
   openaiJson:{
@@ -1569,12 +1582,12 @@ const COMMANDCODE_LIVE_20261123={
 };
 await test('live-captured 2026-11-23 Command Code OpenAI and Anthropic (/messages) envelopes verify dual-protocol gateway contracts',async()=>{
   const ccOpenai={aiProvider:'commandcode',commandcodeApiKey:'fixture',commandcodeModel:'deepseek/deepseek-v4.1-flash',commandcodeProtocol:'openai'};
-  const ccKey=JSON.stringify([2,'commandcode','https://api.commandcode.ai/provider/v1','deepseek/deepseek-v4.1-flash']);
+  const ccKey=_aiCapabilityKey('commandcode','deepseek/deepseek-v4.1-flash',_aiCompatCfg(ccOpenai,'commandcode',{reasoningEffort:'minimum'}));
   let ccUsage=null;const ccPhases=[];
   reset([reply(COMMANDCODE_LIVE_20261123.openaiJson),reply(COMMANDCODE_LIVE_20261123.openaiRefusal,400),{status:200,raw:COMMANDCODE_LIVE_20261123.openaiSse}]);
   assert(await run({maxTokens:32,requireComplete:true},ccOpenai)==='OK','commandcode openai json');
   assert(await stream({maxTokens:8192,reasoningEffort:'minimum',requireComplete:true,onUsage:u=>{ccUsage=u;},onProgress:p=>ccPhases.push(p.phase)},ccOpenai)==='OK','commandcode openai sse');
-  assert(calls.length===3&&calls[1].reasoning_effort==='none'&&calls[2].reasoning_effort==='low'&&stored.pbpThinkReject?.[ccKey]?.rejected===true&&ccUsage?.inTok===565&&ccUsage?.outTok===483&&ccPhases.join(',')==='thinking,streaming','commandcode openai fallback or usage');
+  assert(calls.length===3&&calls[1].reasoning_effort==='none'&&calls[2].reasoning_effort==='low'&&stored.pbpThinkReject?.[ccKey]?.step===1&&ccUsage?.inTok===565&&ccUsage?.outTok===483&&ccPhases.join(',')==='thinking,streaming','commandcode openai fallback or usage');
 
   const ccAnth={aiProvider:'commandcode',commandcodeApiKey:'fixture',commandcodeModel:'claude-haiku-5-5',commandcodeProtocol:'anthropic'};
   reset([reply(COMMANDCODE_LIVE_20261123.anthropicJson),{status:200,raw:COMMANDCODE_LIVE_20261123.anthropicTruncatedSse}]);
@@ -1612,10 +1625,440 @@ await test('live-captured 2026-12-01 Ollama Cloud gemma4:31b JSON, json_object, 
   assert(calls[0].reasoning_effort==='none'&&calls[1].response_format?.type==='json_object'&&calls[2].stream===true&&calls[2].reasoning_effort==='none'&&ocPhases.join(',')==='streaming','ollamacloud request bodies or phases');
 
   const ocMandatory={aiProvider:'ollamacloud',ollamacloudApiKey:'fixture',ollamacloudModel:'gpt-oss:20b'};
-  const ocKey=JSON.stringify([2,'ollamacloud','https://ollama.com/v1','gpt-oss:20b']);
+  const ocKey=_aiCapabilityKey('ollamacloud','gpt-oss:20b',_aiCompatCfg(ocMandatory,'ollamacloud',{}));
   reset([reply(OLLAMACLOUD_LIVE_20261201.effortNoneRefused,400),reply(OLLAMACLOUD_LIVE_20261201.plainJson)]);
   assert(await run({maxTokens:64,requireComplete:true},ocMandatory)==='OK','ollamacloud low fallback reply');
-  assert(calls.length===2&&calls[0].reasoning_effort==='none'&&calls[1].reasoning_effort==='low'&&stored.pbpThinkReject?.[ocKey]?.rejected===true,'ollamacloud low fallback memo');
+  assert(calls.length===2&&calls[0].reasoning_effort==='none'&&calls[1].reasoning_effort==='low'&&stored.pbpThinkReject?.[ocKey]?.step===1,'ollamacloud low fallback memo');
+});
+
+// ---- Batch 1: Self-heal v3 + 19-provider thinking ladders + B7-B12 / A4 ----
+await test('B7: Kimi fixed-value temperature refusal heals per intent without poisoning range errors or Ask ON',async()=>{
+  const kimi={aiProvider:'kimi',kimiApiKey:'fixture',kimiModel:'kimi-k3.1-pro'};
+  const offKey=_aiCapabilityKey('kimi','kimi-k3.1-pro',_aiCompatCfg(kimi,'kimi',{reasoningEffort:'minimum'}));
+  const onKey=_aiCapabilityKey('kimi','kimi-k3.1-pro',_aiCompatCfg(kimi,'kimi',{reasoningEffort:'high',omitTemperature:true}));
+  assert(offKey!==onKey,'OFF and ON keys must be isolated');
+  reset([
+    reply({error:{message:'invalid temperature: only 1 is allowed for this model',type:'invalid_request_error'}},400),
+    reply(OFF_REFUSED,400),
+    reply(OK)
+  ]);
+  assert(await run({reasoningEffort:'minimum'},kimi)==='ready','kimi OFF heal failed');
+  assert(calls.length===3&&calls[0].temperature===0.3&&!('temperature'in calls[1])&&calls[1].thinking?.type==='disabled'&&!('temperature'in calls[2])&&calls[2].reasoning_effort==='low','kimi OFF sequence: '+JSON.stringify(calls));
+  assert(stored.pbpAiParamFix?.[offKey]?.omitTemperature===true&&stored.pbpThinkReject?.[offKey]?.step===1,'kimi OFF memo missing');
+  // OpenAI default-only temperature wording also heals; range error does NOT.
+  const oai={aiProvider:'openai',openaiApiKey:'fixture',openaiModel:'gpt-5-fixed-temp'};
+  reset([reply({error:{param:'temperature',message:"Unsupported value: 'temperature' does not support 0.3 with this model. Only the default (1) value is supported."}},400),reply(OK)]);
+  assert(await run({},oai)==='ready'&&calls.length===2&&!('temperature'in calls[1]),'OpenAI fixed-temp failed');
+  reset([reply({error:{param:'temperature',message:'Invalid temperature: must be between 0 and 2'}},400)]);
+  let rangeErr;try{await run({},{...oai,openaiModel:'gpt-range'});}catch(e){rangeErr=e;}
+  assert(rangeErr?.status===400&&calls.length===1,'Range error must not retry');
+  // Ask ON explicitly omits temperature on OpenAI-compat, Gemini, Ollama, and Claude.
+  for(const [s,replyOk] of [
+    [kimi,STREAM_DONE.compatible],
+    [PROTOCOLS[1].settings,STREAM_DONE.gemini],
+    [PROTOCOLS[2].settings,STREAM_DONE.claude],
+    [PROTOCOLS[3].settings,STREAM_DONE.ollama]
+  ]){
+    reset([replyOk]);
+    assert(await stream({reasoningEffort:'high',omitTemperature:true,maxTokens:16384},s)==='ready',s.aiProvider+' Ask ON failed');
+    assert(!raw[0].includes('"temperature"'),s.aiProvider+' leaked temperature in Ask ON: '+raw[0]);
+  }
+});
+
+await test('B8: Groq Ask ON uses parsed reasoning_format, heals refusal, and leading <think> strips safely without hurting mid-body',async()=>{
+  const groq={aiProvider:'groq',groqApiKey:'fixture',groqModel:'qwen/qwen3.8-27b'};
+  reset([reply({error:{param:'reasoning_format',message:'Unsupported parameter: reasoning_format'}},400),STREAM_DONE.compatible]);
+  assert(await stream({reasoningEffort:'high',omitTemperature:true,maxTokens:16384},groq)==='ready');
+  assert(calls.length===2&&calls[0].reasoning_effort==='high'&&calls[0].reasoning_format==='parsed'&&!('include_reasoning'in calls[0])&&calls[1].reasoning_effort==='high'&&!('reasoning_format'in calls[1]),'Groq ON ladder: '+JSON.stringify(calls));
+  // Non-stream leading <think> stripped; unclosed yields empty_response; mid-body preserved.
+  reset([reply({choices:[{finish_reason:'stop',message:{role:'assistant',content:'  <think>PRIVATE_RAW</think>\n\nFinal answer'}}]})]);
+  assert(await run({},COMPAT.settings)==='Final answer','Non-stream leading <think> failed');
+  reset([reply({choices:[{finish_reason:'length',message:{role:'assistant',content:'<think>PRIVATE_UNCLOSED'}}]})]);
+  await rejected(()=>run({requireComplete:true},COMPAT.settings),'output_truncated');
+  reset([reply({choices:[{finish_reason:'stop',message:{role:'assistant',content:'Use the <think> tag for notes.'}}]})]);
+  assert(await run({},COMPAT.settings)==='Use the <think> tag for notes.','Mid-body <think> was altered');
+  // Streaming cross-chunk split <think>...</think> feeds onProgress("thinking"), never leaks to onDelta.
+  const phases=[],deltas=[];
+  const splitRaw=oa({role:'assistant',content:'<th'})+oa({content:'ink>PRIV'})+oa({content:'ATE_THOUGHT</th'})+oa({content:'ink>\n\nVis'})+oa({content:'ible <think> literal'})+oa({},'stop');
+  reset([S(splitRaw)]);
+  const out=await callAIStream(COMPAT.settings,'x',{onProgress:e=>phases.push(e.phase)},d=>deltas.push(d));
+  assert(out==='Visible <think> literal'&&!deltas.join('').includes('PRIVATE')&&phases.join(',')==='thinking,streaming','Split stream <think>: '+out+' / '+phases);
+  // Unclosed streaming <think> never leaks and rejects as empty response; budget stop triggers inside leading <think>.
+  reset([S(oa({content:'<think>PRIVATE_ONLY'})+oa({},'stop'))]);
+  let emptyErr;try{await callAIStream(COMPAT.settings,'x',{},()=>{});}catch(e){emptyErr=e;}
+  assert(emptyErr&&emptyErr.message==='API returned empty response','Unclosed <think> leaked');
+  const overThink=await budgetRun(oaText('<think>')+oaText('r'.repeat(36004))+oaText('</think>ready')+OA_STOP);
+  stopped(overThink,'leading <think> budget stop');
+  assert(overThink.deltas.length===0,'Answer leaked past leading <think> budget stop');
+});
+
+await test('B9: Ask ON maxTokensCap downgrades once on 400 upper-bound errors and non-strict onTruncated fires across protocols',async()=>{
+  const cohere={aiProvider:'cohere',cohereApiKey:'fixture',cohereModel:'command-r7b-12-2024'};
+  const askOnOpts={reasoningEffort:'high',omitTemperature:true,maxTokens:16384,allowTokenCapFallback:true};
+  reset([reply({error:{param:'max_tokens',message:'max_tokens: must be less than or equal to 4096'}},400),STREAM_DONE.compatible]);
+  assert(await stream(askOnOpts,cohere)==='ready');
+  assert(calls.length===2&&calls[0].max_tokens===16384&&calls[1].max_tokens===4096&&!('max_completion_tokens'in calls[1]),'Cohere cap downgrade: '+JSON.stringify(calls));
+  // Memoized 7d on next Ask ON call:
+  calls=[];responses=[STREAM_DONE.compatible];
+  assert(await stream(askOnOpts,cohere)==='ready'&&calls.length===1&&calls[0].max_tokens===4096,'Cap memo ignored');
+  // Unparseable exceeded error downgrades 16384 -> 8192 at most once (never retries a second cap error in the same call):
+  const gw={aiProvider:'custom',customBaseUrl:'https://cap-gw.example/v1',customApiKey:'fixture',customModel:'cap-8k'};
+  reset([
+    reply({error:{param:'max_tokens',message:'max_tokens is too large for this model'}},400),
+    reply({error:{param:'max_tokens',message:'max_tokens is still too large'}},400)
+  ]);
+  let secondErr;try{await stream(askOnOpts,gw);}catch(e){secondErr=e;}
+  assert(secondErr?.status===400&&calls.length===2&&calls[0].max_tokens===16384&&calls[1].max_tokens===8192,'Cap fallback ran more than once');
+  // Prompt/context-length errors never trigger maxTokensCap fallback:
+  reset([reply({error:{param:'max_tokens',message:'prompt is too long and exceeds context length 8192'}},400)]);
+  let ctxErr;try{await stream(askOnOpts,{...gw,customModel:'ctx-err'});}catch(e){ctxErr=e;}
+  assert(ctxErr?.status===400&&calls.length===1,'Context length error triggered cap fallback');
+  // Non-strict onTruncated fires across all 4 protocols while returning streamed partial text:
+  const truncCases=[
+    [COMPAT.settings,oa({content:'part'})+oa({},'length')],
+    [COMPAT.settings,oa({content:'part'})+oa({},'model_length')],
+    [GEMINI.settings,gm([{text:'part'}],'MAX_TOKENS')],
+    [CLAUDE.settings,CL_START+clBlock(0,'text',[{type:'text_delta',text:'part'}])+clEnd('max_tokens')],
+    [OLLAMA.settings,ol('part')+olDone('length')]
+  ];
+  for(const [s,rawStream] of truncCases){
+    reset([S(rawStream)]);let truncFired=0;
+    const out=await callAIStream(s,'x',{onTruncated:()=>{truncFired++;}},()=>{});
+    assert(out==='part'&&truncFired===1,s.aiProvider+' onTruncated='+truncFired);
+  }
+});
+
+await test('B10: anti-oscillation stops tokenField flip-flop and 6-attempt cap converges 5 stacked repairs',async()=>{
+  const osc={aiProvider:'custom',customBaseUrl:'https://osc.example/v1',customApiKey:'fixture',customModel:'osc-model'};
+  reset([
+    reply({error:{param:'max_tokens',message:'Unsupported parameter: max_tokens'}},400),
+    reply({error:{param:'max_completion_tokens',message:'Unsupported parameter: max_completion_tokens'}},400),
+    reply(OK)
+  ]);
+  let oscErr;try{await run({},osc);}catch(e){oscErr=e;}
+  assert(oscErr?.status===400&&calls.length===2&&'max_tokens'in calls[0]&&'max_completion_tokens'in calls[1],'tokenField oscillated: '+calls.length);
+  // 5 stacked distinct repairs + 1 success = 6 attempts converges cleanly:
+  const stacked={aiProvider:'custom',customBaseUrl:'https://stacked.example/v1',customApiKey:'fixture',customModel:'stacked-model'};
+  reset([
+    reply({error:{param:'max_completion_tokens',message:'Unsupported parameter: max_completion_tokens'}},400),
+    reply(TEMP_REFUSED,400),
+    reply({error:{param:'reasoning_effort',message:"reasoning_effort 'none' is not supported; use low"}},400),
+    reply({error:{param:'reasoning_effort',message:'Unsupported parameter: reasoning_effort'}},400),
+    reply({error:{param:'response_format',message:'Unsupported parameter: response_format'}},400),
+    reply(OK)
+  ]);
+  assert(await run({maxTokens:8192,totalOutputBudget:true,reasoningEffort:'minimum',jsonMode:true},stacked)==='ready'&&calls.length===6,'5 stacked repairs did not converge in 6 attempts');
+});
+
+await test('B11: v3 capability key isolates dual-protocol same-base gateways, rejects invalid step, and serializes concurrent writes',async()=>{
+  const ccOpenAI={aiProvider:'commandcode',commandcodeApiKey:'fixture',commandcodeModel:'shared-m',commandcodeProtocol:'openai'};
+  const ccAnthropic={aiProvider:'commandcode',commandcodeApiKey:'fixture',commandcodeModel:'shared-m',commandcodeProtocol:'anthropic'};
+  const kOpenAI=_aiCapabilityKey('commandcode','shared-m',_aiCompatCfg(ccOpenAI,'commandcode',{reasoningEffort:'high'}));
+  const kAnthropic=_aiCapabilityKey('commandcode','shared-m',_aiAnthropicCfg(pbpAiResolveTarget(ccAnthropic),{reasoningEffort:'high'},true));
+  assert(kOpenAI!==kAnthropic&&kOpenAI.startsWith('[3,"openai"')&&kAnthropic.startsWith('[3,"anthropic"')&&kAnthropic.includes('"high"'),'Dual-protocol keys collided or wrong intent: '+kOpenAI+' vs '+kAnthropic);
+  // Invalid seeded step values (-1, 1.5, NaN, out-of-range 999) with rejected:true safely degrade to step 0:
+  for(const badStep of [-1,0.4,1.5,'bad',null,999]){
+    reset([reply(OK)],{pbpThinkReject:{[key]:{step:badStep,rejected:true,expiresAt:Date.now()+6*86400000}}});
+    await run();
+    assert(calls[0].thinking?.type==='disabled','Invalid step '+badStep+' (rejected:true) skipped primary');
+  }
+  // Out-of-range seeded step 999 is overwritten when a valid step 1 is learned:
+  reset([reply({error:{param:'thinking',message:"thinking.type 'disabled' is not supported"}},400),reply(OK)],
+    {pbpThinkReject:{[key]:{step:999,rejected:true,expiresAt:Date.now()+6*86400000}}});
+  await run();
+  assert(stored.pbpThinkReject?.[key]?.step===1,'Valid learned step did not overwrite corrupt step 999');
+  // Corrupted tokenField in pbpAiParamFix is ignored (never sent as request body key):
+  reset([reply(OK)],{pbpAiParamFix:{[key]:{tokenField:'unused_field',expiresAt:Date.now()+6*86400000}}});
+  await run();
+  assert(!('unused_field'in calls[0])&&calls[0].max_tokens===2048,'Corrupt tokenField leaked into request: '+JSON.stringify(calls[0]));
+  // Concurrent memo writes on two keys preserve both entries (Web Locks serialization):
+  reset([]);
+  const realGet=chrome.storage.local.get;
+  chrome.storage.local.get=async name=>{await new Promise(r=>setTimeout(r,5));return realGet(name);};
+  await Promise.all([
+    _aiParamFixLearn('kA',{omitTemperature:true}),
+    _aiParamFixLearn('kB',{tokenField:'max_completion_tokens'})
+  ]);
+  assert(stored.pbpAiParamFix?.kA?.omitTemperature===true&&stored.pbpAiParamFix?.kB?.tokenField==='max_completion_tokens','Concurrent memo write lost update: '+JSON.stringify(stored.pbpAiParamFix));
+});
+
+await test('B12: Anthropic 5-step OFF ladder (Sonnet 5.5 between_tools + output_config) and ON adaptive -> enabled budget guard',async()=>{
+  const claude={aiProvider:'claude',claudeApiKey:'fixture',claudeModel:'claude-sonnet-5-5'};
+  reset([
+    reply({error:{type:'invalid_request_error',message:"thinking.type: 'disabled' is not supported for this model. Use 'between_tools' instead."}},400),
+    reply({error:{type:'invalid_request_error',message:"thinking.type: 'between_tools' is not supported for this model."}},400),
+    reply({error:{type:'invalid_request_error',message:'Unsupported parameter: output_config',param:'output_config'}},400),
+    reply({error:{type:'invalid_request_error',message:"thinking.type: 'adaptive' is not supported for this model."}},400),
+    reply(PROTOCOLS[2].complete)
+  ]);
+  assert(await run({},claude)==='ready'&&calls.length===5,'Claude OFF 5-step ladder failed: '+JSON.stringify(calls));
+  assert(calls[0].thinking?.type==='disabled'&&calls[1].thinking?.type==='between_tools'&&calls[2].thinking?.type==='adaptive'&&calls[2].output_config?.effort==='low'&&calls[3].thinking?.type==='adaptive'&&!('output_config'in calls[3])&&!('thinking'in calls[4]),'Wrong Claude OFF sequence');
+  // Ask ON: adaptive -> enabled(4096) when maxTokens > 4096; skips enabled(4096) when maxTokens <= 4096.
+  reset([reply({error:{type:'invalid_request_error',message:"thinking.type: 'adaptive' is not supported"}},400),STREAM_DONE.claude]);
+  assert(await stream({reasoningEffort:'high',maxTokens:16384},{...claude,claudeModel:'claude-3-7'})==='ready');
+  assert(calls.length===2&&calls[0].thinking?.type==='adaptive'&&calls[1].thinking?.type==='enabled'&&calls[1].thinking?.budget_tokens===4096,'Claude ON manual fallback failed');
+  reset([reply({error:{type:'invalid_request_error',message:"thinking.type: 'adaptive' is not supported"}},400),STREAM_DONE.claude]);
+  assert(await stream({reasoningEffort:'high',maxTokens:4096},{...claude,claudeModel:'claude-3-7-small'})==='ready');
+  assert(calls.length===2&&calls[0].thinking?.type==='adaptive'&&!('thinking'in calls[1]),'Claude ON sent invalid budget_tokens>=max_tokens');
+});
+
+await test('A4: Mistral array content non-stream and mixed stream parse only top-level text and protect dictionary budget',async()=>{
+  const mistral={aiProvider:'mistral',mistralApiKey:'fixture',mistralModel:'mistral-small-latest'};
+  reset([reply({choices:[{finish_reason:'stop',message:{role:'assistant',content:[
+    {type:'thinking',thinking:[{type:'text',text:'PRIVATE_MISTRAL_THOUGHT'}]},
+    {type:'text',text:'{"answer":'},
+    {type:'reference',reference_ids:[1]},
+    {type:'text',text:'"ready"}'}
+  ]}}]})]);
+  const nonStreamOut=await run({requireComplete:true},mistral);
+  assert(nonStreamOut==='{"answer":"ready"}'&&!nonStreamOut.includes('PRIVATE'),'Mistral non-stream array leaked or broke: '+nonStreamOut);
+  // Mixed stream: array thinking chunk -> string text chunk -> stop
+  const phases=[];
+  const mixedRaw=sse({choices:[{index:0,delta:{content:[{type:'thinking',thinking:[{type:'text',text:'PRIVATE_MISTRAL_THOUGHT'}]}]},finish_reason:null}]})
+    +oa({content:'ready'})+oa({},'stop');
+  reset([S(mixedRaw)]);
+  const streamOut=await callAIStream(mistral,'x',{...REQ,onProgress:e=>phases.push(e.phase)},()=>{});
+  assert(streamOut==='ready'&&phases.join(',')==='thinking,streaming','Mistral mixed stream: '+streamOut+' / '+phases);
+  // Mistral model_length rejected in requireComplete mode:
+  await strictFails(mistral,oa({content:'{"complete":true}'})+oa({},'model_length'),'output_truncated','Mistral model_length');
+  // Mistral array thinking counts against 8192 output budget:
+  const bigArr=sse({choices:[{index:0,delta:{content:[{type:'thinking',thinking:[{type:'text',text:'r'.repeat(36004)}]}]},finish_reason:null}]})+oaText('ready')+OA_STOP;
+  stopped(await budgetRun(bigArr,mistral),'Mistral array thinking budget');
+  // Malformed array item still throws invalid_response/response_shape:
+  await strictFails(mistral,sse({choices:[{index:0,delta:{content:[{type:'text',text:123}]},finish_reason:'stop'}]}),'invalid_response','Mistral malformed array');
+});
+
+await test('Ollama local thinking OFF/ON self-heals on non-thinking models and Gemini minimal->low value fallback',async()=>{
+  const olS=PROTOCOLS[3].settings;
+  reset([reply({error:'registry.ollama.ai/library/free-model:latest does not support thinking'},400),reply(PROTOCOLS[3].complete),reply(PROTOCOLS[3].complete)]);
+  assert(await run({},olS)==='ready'&&await run({},olS)==='ready');
+  assert(calls.length===3&&calls[0].think===false&&!('think'in calls[1])&&!('think'in calls[2]),'Ollama OFF heal/memo failed: '+JSON.stringify(calls));
+  reset([reply({error:'unknown field "think"'},400),STREAM_DONE.ollama]);
+  assert(await stream({reasoningEffort:'high',omitTemperature:true,maxTokens:16384},{...olS,ollamaModel:'ol-old'})==='ready');
+  assert(calls.length===2&&calls[0].think===true&&!('temperature'in calls[0].options)&&!('think'in calls[1]),'Ollama ON heal failed');
+  // Gemini value refusal on minimal advances to low (not jumping over low):
+  const gVal={aiProvider:'gemini',geminiApiKey:'fixture',geminiModel:'gemini-3.5-pro-val'};
+  reset([reply(geminiRefusal("thinkingLevel 'minimal' is not supported for this model; expected one of low, medium, high"),400),reply(PROTOCOLS[1].complete)]);
+  assert(await run({},gVal)==='ready'&&calls.length===2&&calls[0].generationConfig.thinkingConfig?.thinkingLevel==='minimal'&&calls[1].generationConfig.thinkingConfig?.thinkingLevel==='low','Gemini minimal->low failed');
+  // Gemini Ask ON sends thinkingLevel:high and omits temperature:
+  reset([STREAM_DONE.gemini]);
+  assert(await stream({reasoningEffort:'high',omitTemperature:true,maxTokens:16384},gVal)==='ready');
+  assert(calls[0].generationConfig.thinkingConfig?.thinkingLevel==='high'&&!('temperature'in calls[0].generationConfig),'Gemini Ask ON failed');
+});
+
+await test('R02/R03/R04: official Anthropic wording, Cohere space max tokens, ZH context overflow, non-healable param & temp range veto',async()=>{
+  // R02a: Anthropic Sonnet 5.5 wording with between_tools BEFORE disabled:
+  const claude={aiProvider:'claude',claudeApiKey:'fixture',claudeModel:'claude-sonnet-5-5-official'};
+  reset([
+    reply({error:{type:'invalid_request_error',message:"To turn off thinking between turns on this model, send thinking: {type: 'between_tools'} instead of 'disabled'."}},400),
+    STREAM_DONE.claude
+  ]);
+  assert(await stream({reasoningEffort:'minimum'},claude)==='ready');
+  assert(calls.length===2&&calls[0].thinking?.type==='disabled'&&calls[1].thinking?.type==='between_tools','Sonnet 5.5 official between_tools wording missed: '+JSON.stringify(calls));
+  // R02b: Legacy Claude ON "Adaptive thinking is not supported on this model" must try manual enabled+4096 (value refusal, NOT field skip):
+  const claudeOld={aiProvider:'claude',claudeApiKey:'fixture',claudeModel:'claude-3-7-official'};
+  reset([
+    reply({error:{type:'invalid_request_error',message:'Adaptive thinking is not supported on this model.'}},400),
+    STREAM_DONE.claude
+  ]);
+  assert(await stream({reasoningEffort:'high',maxTokens:16384},claudeOld)==='ready');
+  assert(calls.length===2&&calls[0].thinking?.type==='adaptive'&&calls[1].thinking?.type==='enabled'&&calls[1].thinking?.budget_tokens===4096,'Legacy Claude adaptive wording skipped manual enabled: '+JSON.stringify(calls));
+  // R03a: Cohere space-separated "max tokens must be less than or equal to 4096" with NO error.param:
+  const cohere={aiProvider:'cohere',cohereApiKey:'fixture',cohereModel:'command-r-official'};
+  reset([reply({error:{message:'max tokens must be less than or equal to 4096'}},400),STREAM_DONE.compatible]);
+  assert(await stream({reasoningEffort:'high',omitTemperature:true,maxTokens:16384,allowTokenCapFallback:true},cohere)==='ready');
+  assert(calls.length===2&&calls[0].max_tokens===16384&&calls[1].max_tokens===4096,'Cohere space max tokens missed: '+JSON.stringify(calls));
+  // R03b: Chinese context-length overflow with param="max_tokens" must NEVER downgrade or memorize maxTokensCap:
+  const zhCtx={aiProvider:'custom',customBaseUrl:'https://zh-ctx.example/v1',customApiKey:'fixture',customModel:'ctx-m'};
+  reset([reply({error:{param:'max_tokens',message:'输入文本已超出上下文长度，请缩短输入'}},400)]);
+  let zhErr;try{await stream({reasoningEffort:'high',omitTemperature:true,maxTokens:16384,allowTokenCapFallback:true},zhCtx);}catch(e){zhErr=e;}
+  assert(zhErr?.status===400&&calls.length===1&&!stored.pbpAiParamFix,'ZH context overflow falsely downgraded maxTokensCap');
+  // R04a: Explicit non-healable param="messages[0].content" mentioning "thinking model" must NEVER strip thinking:
+  const ds={aiProvider:'deepseek',deepseekApiKey:'fixture',deepseekModel:'deepseek-flash'};
+  reset([reply({error:{param:'messages[0].content',message:'Image format is not supported by this thinking model'}},400)]);
+  let imgErr;try{await stream({reasoningEffort:'high',omitTemperature:true,images:[{mimeType:'image/png',base64:'AA=='}]},ds);}catch(e){imgErr=e;}
+  assert(imgErr?.status===400&&calls.length===1&&!stored.pbpThinkReject,'messages[0].content error falsely healed thinking');
+  // R04b: Temperature range error prefixed with "Unsupported value" must NEVER heal temperature:
+  const rng={aiProvider:'custom',customBaseUrl:'https://temp-rng.example/v1',customApiKey:'fixture',customModel:'rng-m'};
+  reset([reply({error:{param:'temperature',message:'Unsupported value: temperature must be in range 0.6 to 1'}},400)]);
+  let rngErr;try{await run({},rng);}catch(e){rngErr=e;}
+  assert(rngErr?.status===400&&calls.length===1&&!stored.pbpAiParamFix,'Temperature range error falsely healed temperature');
+});
+
+await test('R05/R07: jsonMode dict-minimum isolated from Ask OFF, and capability keys never store plaintext URL path/query tokens',async()=>{
+  // R05: Stripping reasoning_effort under jsonMode:true on custom must NOT skip reasoning_effort:none on plain-text Ask OFF:
+  const gw={aiProvider:'custom',customBaseUrl:'https://iso-gw.example/v1',customApiKey:'fixture',customModel:'iso-m'};
+  reset([
+    reply({error:{param:'reasoning_effort',message:'Unknown parameter: reasoning_effort in json mode'}},400),
+    reply(OK),
+    STREAM_DONE.compatible
+  ]);
+  assert(await run({jsonMode:true,reasoningEffort:'minimum'},gw)==='ready');
+  assert(await stream({reasoningEffort:'minimum'},gw)==='ready');
+  assert(calls.length===3&&calls[0].reasoning_effort==='none'&&!('reasoning_effort'in calls[1])&&calls[2].reasoning_effort==='none','Dict JSON capability leaked into Ask OFF: '+JSON.stringify(calls));
+  // R07: Secret route segment / ?access_token=... never appears in plaintext in pbpThinkReject or pbpAiParamFix, while distinct paths stay isolated:
+  const tokA={aiProvider:'openai',openaiApiKey:'fixture',openaiBaseUrl:'https://relay.example/secret-route-A/v1?access_token=TOP_SECRET_123',openaiModel:'m1'};
+  const tokB={aiProvider:'openai',openaiApiKey:'fixture',openaiBaseUrl:'https://relay.example/secret-route-B/v1?access_token=TOP_SECRET_456',openaiModel:'m1'};
+  reset([reply({error:{param:'reasoning_effort',message:'Unknown parameter: reasoning_effort'}},400),reply(OK)]);
+  await run({},tokA);
+  const rawStored=JSON.stringify(stored);
+  assert(!rawStored.includes('secret-route-A')&&!rawStored.includes('TOP_SECRET_123')&&!rawStored.includes('access_token'),'Plaintext endpoint secret leaked into storage: '+rawStored);
+  const kA=_aiCapabilityKey('openai','m1',_aiCompatCfg(tokA,'openai',{}));
+  const kB=_aiCapabilityKey('openai','m1',_aiCompatCfg(tokB,'openai',{}));
+  assert(kA!==kB,'Distinct paths on same origin collided: '+kA);
+});
+
+await test('R08/R09: consecutive <think> stripped, structured Mistral <think> literal preserved, leading spaces & mirrored reasoning budgeted accurately',async()=>{
+  // R08a: Two consecutive <think> blocks stripped in BOTH non-stream and stream:
+  reset([reply({choices:[{finish_reason:'stop',message:{role:'assistant',content:'<think>FIRST_SECRET</think>\n\n<think>SECOND_SECRET</think>\nVisible <think> literal'}}]})]);
+  const nsOut=await run({},COMPAT.settings);
+  assert(nsOut==='Visible <think> literal'&&!nsOut.includes('SECRET'),'Non-stream leaked second <think>: '+nsOut);
+  const twoStream=oa({content:'<think>FIRST_SECRET</thi'})+oa({content:'nk>\n<th'})+oa({content:'ink>SECOND_SECRET</think>\nFinal <think> literal'})+oa({},'stop');
+  reset([S(twoStream)]);
+  const sOut=await callAIStream(COMPAT.settings,'x',{},()=>{});
+  assert(sOut==='Final <think> literal'&&!sOut.includes('SECRET'),'Stream leaked second <think>: '+sOut);
+  // R08b: Mistral structured array content starting with literal `<think>...` in type:"text" is preserved untouched in non-stream and stream:
+  const mistral={aiProvider:'mistral',mistralApiKey:'fixture',mistralModel:'mistral-small-latest'};
+  reset([reply({choices:[{finish_reason:'stop',message:{role:'assistant',content:[
+    {type:'thinking',thinking:[{type:'text',text:'HIDDEN_MISTRAL'}]},
+    {type:'text',text:'<think>shown in example</think> explains tags.'}
+  ]}}]})]);
+  const mNs=await run({},mistral);
+  assert(mNs==='<think>shown in example</think> explains tags.','Non-stream stripped structured Mistral literal <think>: '+mNs);
+  const mStream=sse({choices:[{index:0,delta:{content:[{type:'thinking',thinking:[{type:'text',text:'HIDDEN_MISTRAL'}]}]},finish_reason:null}]})
+    +sse({choices:[{index:0,delta:{content:[{type:'text',text:'<think>shown in example</think> explains tags.'}]},finish_reason:null}]})
+    +oa({},'stop');
+  reset([S(mStream)]);
+  const mSt=await callAIStream(mistral,'x',{},()=>{});
+  assert(mSt==='<think>shown in example</think> explains tags.','Stream stripped structured Mistral literal <think>: '+mSt);
+  // R09a: 48 * 1024 leading spaces before <think> trip 8192 strict output budget without leaking or completing:
+  const spaces=Array.from({length:48},()=>oaText(' '.repeat(1024))).join('')+oaText('<think>x</think>{"ok":true}')+OA_STOP;
+  stopped(await budgetRun(spaces),'leading whitespace budget bypass');
+  // R09b: Mirrored 20,000-char reasoning in BOTH reasoning_content and <think> counts once (~5000 tokens <= 8192), never false-aborts:
+  const mirrorThought='r'.repeat(20000);
+  const mirrored=sse({choices:[{index:0,delta:{reasoning_content:mirrorThought},finish_reason:null}]})
+    +oaText('<think>'+mirrorThought+'</think>{"ok":true}')+OA_STOP;
+  const mirrorRes=await budgetRun(mirrored);
+  assert(!mirrorRes.error&&mirrorRes.out==='{"ok":true}','Mirrored reasoning double-counted into false budget stop: '+mirrorRes.error?.code);
+});
+
+await test('Groq OFF ladder uses low+parsed before bare low and heals reasoning_format refusal cleanly',async()=>{
+  const groq={aiProvider:'groq',groqApiKey:'fixture',groqModel:'openai/gpt-oss-20b'};
+  reset([
+    reply({error:{param:'reasoning_effort',message:"reasoning_effort 'none' is not supported; expected one of low, medium, high"}},400),
+    reply({error:{param:'reasoning_format',message:'Unsupported parameter: reasoning_format'}},400),
+    reply(OK)
+  ]);
+  assert(await run({},groq)==='ready');
+  assert(calls.length===3
+    &&calls[0].reasoning_effort==='none'&&!('reasoning_format'in calls[0])
+    &&calls[1].reasoning_effort==='low'&&calls[1].reasoning_format==='parsed'
+    &&calls[2].reasoning_effort==='low'&&!('reasoning_format'in calls[2]),
+    'Groq OFF ladder mismatch: '+JSON.stringify(calls));
+});
+
+await test('R03/R04/R05/R06/R07-r2: Unsupported-value & comma caps, param-role & bracket temp veto, bespoke JSON isolation, step-less v3, and v2 key pruning',async()=>{
+  // R03-r2: "Unsupported value: max_tokens must be less than or equal to 4096" downgrades to 4096 (NOT renaming to max_completion_tokens)
+  const capS={aiProvider:'custom',customBaseUrl:'https://cap-r2.example/v1',customApiKey:'fixture',customModel:'cap-m'};
+  reset([reply({error:{param:'max_tokens',message:'Unsupported value: max_tokens must be less than or equal to 4096'}},400),STREAM_DONE.compatible]);
+  assert(await stream({reasoningEffort:'high',omitTemperature:true,maxTokens:16384,allowTokenCapFallback:true},capS)==='ready');
+  assert(calls.length===2&&calls[1].max_tokens===4096&&!('max_completion_tokens'in calls[1]),'Unsupported value cap misrouted to rename: '+JSON.stringify(calls));
+  // R03-r2b: comma-formatted 4,096 parsed as 4096 (not 8192 fallback)
+  reset([reply({error:{message:'max tokens must be less than or equal to 4,096'}},400),STREAM_DONE.compatible]);
+  assert(await stream({reasoningEffort:'high',omitTemperature:true,maxTokens:16384,allowTokenCapFallback:true},{...capS,customModel:'cap-comma'})==='ready');
+  assert(calls.length===2&&calls[1].max_tokens===4096,'Comma cap 4,096 not parsed: '+JSON.stringify(calls));
+  // R04-r2a: param=messages[0].role mentioning response_format json_object must NOT drop response_format
+  reset([reply({error:{param:'messages[0].role',message:'In response_format json_object mode, role must be one of user or developer'}},400)]);
+  let roleErr;try{await run({jsonMode:true,system:'sys'},{...capS,customModel:'role-m'});}catch(e){roleErr=e;}
+  assert(roleErr?.status===400&&calls.length===1&&!stored.pbpAiParamFix,'messages[0].role error stripped response_format');
+  // R04-r2b: bracket interval temperature [0.6, 1.0] must NOT drop temperature
+  reset([reply({error:{param:'temperature',message:'Unsupported value: temperature must be in [0.6, 1.0]'}},400)]);
+  let brkErr;try{await run({},{...capS,customModel:'brk-m'});}catch(e){brkErr=e;}
+  assert(brkErr?.status===400&&calls.length===1&&!stored.pbpAiParamFix,'Bracket interval temperature error stripped temperature');
+  // R05-r2: Gemini, Claude, and Ollama isolate jsonMode:true (dict) from plain-text Ask OFF
+  const gIso={aiProvider:'gemini',geminiApiKey:'fixture',geminiModel:'gemini-iso'};
+  reset([reply(geminiRefusal('Unknown name "thinkingConfig": Cannot find field.'),400),reply(PROTOCOLS[1].complete),STREAM_DONE.gemini]);
+  assert(await run({jsonMode:true},gIso)==='ready'&&await stream({reasoningEffort:'minimum'},gIso)==='ready');
+  assert(calls.length===3&&!('thinkingConfig'in calls[1].generationConfig)&&calls[2].generationConfig.thinkingConfig?.thinkingLevel==='minimal','Gemini dict JSON leaked to Ask OFF');
+  const oIso={aiProvider:'ollama',ollamaBaseUrl:'http://127.0.0.1:11434',ollamaModel:'ollama-iso'};
+  reset([reply({error:'ollama-iso does not support thinking'},400),reply(PROTOCOLS[3].complete),STREAM_DONE.ollama]);
+  assert(await run({jsonMode:true},oIso)==='ready'&&await stream({reasoningEffort:'minimum'},oIso)==='ready');
+  assert(calls.length===3&&!('think'in calls[1])&&calls[2].think===false,'Ollama dict JSON leaked to Ask OFF');
+  const cIso={aiProvider:'claude',claudeApiKey:'fixture',claudeModel:'claude-iso'};
+  reset([reply({error:{type:'invalid_request_error',message:'Unknown parameter: thinking',param:'thinking'}},400),reply(PROTOCOLS[2].complete),STREAM_DONE.claude]);
+  assert(await run({jsonMode:true},cIso)==='ready'&&await stream({reasoningEffort:'minimum'},cIso)==='ready');
+  assert(calls.length===3&&!('thinking'in calls[1])&&calls[2].thinking?.type==='disabled','Claude dict JSON leaked to Ask OFF');
+  // R06-r2: v3 record missing `step` ({rejected:true, expiresAt}) must NOT skip Ask ON high
+  const askCustom={aiProvider:'custom',customBaseUrl:'https://stepless.example/v1',customApiKey:'fixture',customModel:'sl-m'};
+  const highKey=_aiCapabilityKey('custom','sl-m',_aiCompatCfg(askCustom,'custom',{reasoningEffort:'high',omitTemperature:true}));
+  reset([STREAM_DONE.compatible],{pbpThinkReject:{[highKey]:{rejected:true,expiresAt:Date.now()+6*86400000}}});
+  assert(await stream({reasoningEffort:'high',omitTemperature:true},askCustom)==='ready'&&calls[0].reasoning_effort==='high','Step-less v3 record skipped reasoning_effort:high');
+  // Advisory 3: legacy [2,...] key with plaintext URL token is pruned on next memo write
+  const v2Leak='[2,"openai","https://proxy.example/LEGACY_ROUTE_TOK/v1","m"]';
+  reset([reply({error:{param:'temperature',message:'Unknown parameter: temperature'}},400),reply(OK)],{
+    pbpAiParamFix:{[v2Leak]:{omitTemperature:true,expiresAt:Date.now()+6*86400000}},
+    pbpThinkReject:{[v2Leak]:{rejected:true,expiresAt:Date.now()+6*86400000}}
+  });
+  await run({},{...capS,customModel:'prune-m'});
+  assert(!JSON.stringify(stored.pbpAiParamFix).includes('LEGACY_ROUTE_TOK'),'Legacy v2 key was not pruned on param-fix write');
+});
+
+await test('R08/R09-r2: Mistral mixed array-thinking + string-answer preserves <think> literal, and chunk-invariant & distinct-channel budget accounting holds',async()=>{
+  // R08-r2: Mistral array type:"thinking" followed by string delta "<think>literal</think> suffix"
+  const mistral={aiProvider:'mistral',mistralApiKey:'fixture',mistralModel:'mistral-small-latest'};
+  const mixLit=sse({choices:[{index:0,delta:{content:[{type:'thinking',thinking:[{type:'text',text:'HIDDEN'}]}]},finish_reason:null}]})
+    +oa({content:'<think>literal</think> suffix'})+oa({},'stop');
+  reset([S(mixLit)]);
+  const litOut=await callAIStream(mistral,'x',{},()=>{});
+  assert(litOut==='<think>literal</think> suffix','Mistral mixed stream stripped literal <think>: '+litOut);
+  // R09-r2a: 20k <think> + JSON in next chunk MUST pass identically to single-chunk
+  const th20k='<think>'+'r'.repeat(20000)+'</think>';
+  const singleChunk=await budgetRun(oaText(th20k+'{"ok":true}')+OA_STOP);
+  const splitChunk=await budgetRun(oaText(th20k)+oaText('{"ok":true}')+OA_STOP);
+  assert(!singleChunk.error&&singleChunk.out==='{"ok":true}'&&!splitChunk.error&&splitChunk.out==='{"ok":true}',
+    'SSE split caused false budget stop: single='+singleChunk.error?.code+' split='+splitChunk.error?.code);
+  // R09-r2b: Distinct 20k 'a' in reasoning_content + 20k 'b' in <think> MUST trip budget (~10000 tok > 8192)
+  const distinctBoth=sse({choices:[{index:0,delta:{reasoning_content:'a'.repeat(20000)},finish_reason:null}]})
+    +oaText('<think>'+'b'.repeat(20000)+'</think>{"ok":true}')+OA_STOP;
+  stopped(await budgetRun(distinctBoth),'distinct reasoning_content + <think> not summed');
+  // R09-r2c: 20k structured thinking + 18k leading spaces MUST trip budget both in one chunk and split chunks
+  const wsOne=sse({choices:[{index:0,delta:{reasoning_content:'a'.repeat(20000)},finish_reason:null}]})
+    +oaText(' '.repeat(18000)+'<think>a</think>{"ok":true}')+OA_STOP;
+  const wsSplit=sse({choices:[{index:0,delta:{reasoning_content:'a'.repeat(20000)},finish_reason:null}]})
+    +Array.from({length:18},()=>oaText(' '.repeat(1000))).join('')+oaText('<think>a</think>{"ok":true}')+OA_STOP;
+  stopped(await budgetRun(wsOne),'20k structured + 18k spaces one-chunk');
+  stopped(await budgetRun(wsSplit),'20k structured + 18k spaces split-chunk');
+});
+
+await test('R08/R09/R03-r3: empty role content:[], >16k tail divergence, split fullwidth-space answer, usage suffix & cap 128',async()=>{
+  // R08-r3: role chunk with empty content:[] must NOT disable leading <think> stripping
+  const emptyArrRole=sse({choices:[{index:0,delta:{role:'assistant',content:[]},finish_reason:null}]})
+    +sse({choices:[{index:0,delta:{reasoning_content:'SENTINEL',content:'<think>SENTINEL</think>\nClean'},finish_reason:null}]})
+    +oa({},'stop');
+  reset([S(emptyArrRole)]);
+  const cleanOut=await callAIStream(COMPAT.settings,'x',{},()=>{});
+  assert(cleanOut==='Clean'&&!cleanOut.includes('SENTINEL'),'Empty content:[] bypassed <think> stripping: '+cleanOut);
+  // R09-r3a: 26k structured + 26k inline sharing first 16384 bytes then diverging MUST trip 8192 budget
+  const shared16k='s'.repeat(16384);
+  const tailDiv=sse({choices:[{index:0,delta:{reasoning_content:shared16k+'a'.repeat(9616)},finish_reason:null}]})
+    +oaText('<think>'+shared16k+'b'.repeat(9616)+'</think>'+'x'.repeat(615))+OA_STOP;
+  stopped(await budgetRun(tailDiv),'tail divergence past 16384 bypassed budget');
+  // R09-r3b: 30k ASCII thinking + 1000 fullwidth spaces (\u3000) + 615-char answer passes BOTH single-chunk and split-chunk (~7904 <= 8192)
+  const fwSpaces='\u3000'.repeat(1000);
+  const ans615='a'.repeat(615);
+  const fwOne=await budgetRun(sse({choices:[{index:0,delta:{reasoning_content:'t'.repeat(30000)},finish_reason:null}]})+oaText(fwSpaces+ans615)+OA_STOP);
+  const fwSplit=await budgetRun(sse({choices:[{index:0,delta:{reasoning_content:'t'.repeat(30000)},finish_reason:null}]})+oaText(fwSpaces)+oaText(ans615)+OA_STOP);
+  assert(!fwOne.error&&!fwSplit.error&&fwOne.out===fwSpaces+ans615&&fwSplit.out===fwSpaces+ans615,
+    'Fullwidth space split false-aborted: one='+fwOne.error?.code+' split='+fwSplit.error?.code);
+  // R03-r3a: benign "Input tokens: 32." suffix does not veto explicit 4096 output cap
+  const r3Cap={aiProvider:'custom',customBaseUrl:'https://cap-r3.example/v1',customApiKey:'fixture',customModel:'r3-cap'};
+  reset([reply({error:{param:'max_tokens',message:'Unsupported value: max_tokens must be less than or equal to 4096. Input tokens: 32.'}},400),STREAM_DONE.compatible]);
+  assert(await stream({reasoningEffort:'high',omitTemperature:true,maxTokens:16384,allowTokenCapFallback:true},r3Cap)==='ready');
+  assert(calls.length===2&&calls[1].max_tokens===4096&&!('max_completion_tokens'in calls[1]),'Input tokens usage suffix broke 4096 cap: '+JSON.stringify(calls));
+  // R03-r3b: explicit positive integer cap 128 downgrades directly to 128
+  reset([reply({error:{param:'max_tokens',message:'max_tokens must be less than or equal to 128'}},400),STREAM_DONE.compatible]);
+  assert(await stream({reasoningEffort:'high',omitTemperature:true,maxTokens:16384,allowTokenCapFallback:true},{...r3Cap,customModel:'cap-128'})==='ready');
+  assert(calls.length===2&&calls[1].max_tokens===128,'Cap 128 did not downgrade directly: '+JSON.stringify(calls));
 });
 document.getElementById('summary').textContent=pass+' passed, '+fail+' failed';
 })();
