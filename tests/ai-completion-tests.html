@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="154"><title>AI completion and required-thinking tests</title>
+<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="155"><title>AI completion and required-thinking tests</title>
 <div id="results"></div><div id="summary"></div>
 <script src="../i18n.js"></script><script src="../shared.js"></script><script src="../ai.js"></script>
 <script>
@@ -2401,6 +2401,32 @@ await test('Final #2: native Ollama strips leading <think>...</think> blocks fro
   assert(streamOut.trim()==='Visible Stream Answer'&&!streamOut.includes('fixture analysis')&&!deltas.join('').includes('<think>'),
     'Final #2 stream Ollama leaked <think>: out='+JSON.stringify(streamOut)+' deltas='+JSON.stringify(deltas));
   assert(phases.includes('thinking')&&phases.includes('streaming'),'Final #2 stream Ollama progress phases missing: '+JSON.stringify(phases));
+});
+
+await test('Final R2 #1: unstable verification loop fails closed after 4 concurrent mutations with 0 fetches',async()=>{
+  const oldPerms=chrome.permissions;
+  const oldOnChanged=chrome.storage.onChanged;
+  const imgGood={mimeType:'image/png',base64:'iVBORw0KGgo='};
+  const remoteOllama={aiProvider:'ollama',ollamaBaseUrl:'https://ollama-finalr2.example.test',ollamaModel:'gemma4'};
+  const storageListeners=new Set();
+  try{
+    reset([STREAM_DONE.ollama]);
+    chrome.storage.onChanged={addListener:(fn)=>storageListeners.add(fn),removeListener:(fn)=>storageListeners.delete(fn)};
+    chrome.permissions={contains:async()=>true};
+    let guardCalls=0;
+    let caught=null;
+    try{
+      await stream({
+        images:[imgGood],
+        afterPermissionCheck:async()=>{
+          guardCalls++;
+          for(const fn of storageListeners) fn({ollamaModel:{newValue:'m'+guardCalls}},'local');
+        }
+      },remoteOllama);
+    }catch(e){caught=e;}
+    assert(caught&&caught.name==='AbortError'&&caught.code==='target_changed'&&calls.length===0&&guardCalls===4&&storageListeners.size===0,
+      'Final R2 #1 expected fail-closed after 4 unstable passes: code='+caught?.code+' calls='+calls.length+' guardCalls='+guardCalls+' leaks='+storageListeners.size);
+  }finally{chrome.permissions=oldPerms;chrome.storage.onChanged=oldOnChanged;}
 });
 document.getElementById('summary').textContent=pass+' passed, '+fail+' failed';
 })();

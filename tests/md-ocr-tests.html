@@ -1945,25 +1945,20 @@ const DEEPSEEK_OCR_LIVE_20261115 = {
     }
   });
 
-  await test("Final #3 + #4: strips inline [Original figure](data:image/...), 32-col wrapped 627B PNG tail QmCC, and preserves Q4 after 624B PNG", async () => {
-    const makePngB64 = (byteLen) => {
-      const buf = new Uint8Array(byteLen);
-      buf.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
-      for (let i = 8; i < byteLen - 12; i++) buf[i] = (i * 17 + 3) & 0xff;
-      // Exact PNG IEND chunk + fixed CRC AE 42 60 82
-      buf.set([0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82], byteLen - 12);
-      let bin = "";
-      for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
-      return btoa(bin);
-    };
+  await test("Final #3 + #4 + R2 #2/#3: strips inline/autolink/HTML data:image links, decodable 627B/624B PNG & 96B WebP 32-col wrapped tails, preserves 1847, Q4, and FY24", async () => {
+    // Real Pillow-verified 624B PNG (832 b64), 627B PNG (836 b64, tail QmCC), and 96B WebP (128 b64, 4x32)
+    const png624 = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAB7HRFWHRDb21tZW50AHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHgvQ1jvAAAAP0lEQVR42gE0AMv/AAAlSm+Uud4DKE1ylwC84QYrUHWav+QJLlMAeJ3C5wwxVnugxeoPADRZfqPI7RI3XIGmyxmmFgkuaib2AAAAAElFTkSuQmCC";
+    const png627 = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAB73RFWHRDb21tZW50AHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHgjkrrOAAAAP0lEQVR42gE0AMv/AAAlSm+Uud4DKE1ylwC84QYrUHWav+QJLlMAeJ3C5wwxVnugxeoPADRZfqPI7RI3XIGmyxmmFgkuaib2AAAAAElFTkSuQmCC";
+    const webp96 = "UklGRlgAAABXRUJQVlA4IEwAAADwAQCdASoIAAUAAsBMJbACdLoAAwkG+4AA/ub36al7fMw335MNznHuC39n8m7FYfAW/5N+90dj1zX5LLzaWx3zdJ6ChuuNBoeUuIAA";
     const wrap32 = (s) => s.match(/.{1,32}/g).join("\n");
-    const png627 = makePngB64(627); // 836 chars, ends with QmCC (no '=')
-    const png624 = makePngB64(624); // 832 chars, exact 26x32 (no '=')
     assert(png627.length === 836 && png627.endsWith("QmCC"), "627B PNG fixture ends with QmCC");
     assert(png624.length === 832 && !png624.includes("="), "624B PNG fixture is exact 32-col multiple");
+    assert(webp96.length === 128 && !webp96.includes("="), "96B WebP fixture is exact 4x32 cols");
 
     const md = [
-      "See [Original figure](data:image/png;base64," + png627 + ") and [Normal Link](https://example.org/paper).",
+      "See [Original figure](data:image/png;base64," + png627 + "), <data:image/png;base64," + png627 + ">,",
+      '<a data-href="https://example.org/safe" href="data:image/png;base64,' + png627 + '">HTML Original</a>,',
+      "and [Normal Link](https://example.org/paper).",
       "",
       "![Wrapped 627][p627]",
       "[p627]: data:image/png;base64," + wrap32(png627),
@@ -1973,12 +1968,16 @@ const DEEPSEEK_OCR_LIVE_20261115 = {
       "[p624]: data:image/png;base64," + wrap32(png624),
       "Q4",
       "",
-      "Revenue grew 12%.",
+      "![Wrapped WebP][w96]",
+      "[w96]: data:image/webp;base64," + wrap32(webp96),
+      "FY24",
+      "",
+      "Quarterly results grew 12%.",
     ].join("\n");
     const clean = pbpOcrSanitizeMarkdown(md);
-    assert(!clean.includes("data:image/") && !clean.includes("iVBORw0KGgo") && !clean.includes("QmCC"), "PNG bytes or QmCC tail leaked: " + clean);
-    assert(clean.includes("Original figure") && clean.includes("[Normal Link](https://example.org/paper)"), "link label or normal link lost: " + clean);
-    assert(clean.includes("1847") && clean.includes("Q4") && clean.includes("Revenue grew 12%."), "1847 or Q4 financial label swallowed: " + clean);
+    assert(!clean.includes("data:image/") && !clean.includes("iVBORw0KGgo") && !clean.includes("QmCC") && !clean.includes("UklGRlg") && !clean.includes("HuuNBoeUuIAA"), "image bytes leaked: " + clean);
+    assert(clean.includes("Original figure") && clean.includes("HTML Original") && clean.includes("[Normal Link](https://example.org/paper)"), "labels or normal link lost: " + clean);
+    assert(clean.includes("1847") && clean.includes("Q4") && clean.includes("FY24") && clean.includes("Quarterly results grew 12%."), "1847, Q4, or FY24 swallowed: " + clean);
   });
 
   await test("Final #5: clicking another cached file B from document A's re-import panel never carries A's askSession", async () => {
@@ -2004,11 +2003,17 @@ const DEEPSEEK_OCR_LIVE_20261115 = {
     }
   });
 
-  await test("Final #7: pbpSanitizeExportUrl strips presigned cloud signatures while keeping clean URLs intact", async () => {
-    const signed = "https://bucket.s3.amazonaws.com/docs/report.pdf?page=2&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=deadbeef123456&X-Amz-Security-Token=secretTok";
-    const clean = pbpSanitizeExportUrl(signed);
-    assert(!clean.includes("X-Amz-Signature") && !clean.includes("deadbeef123456") && !clean.includes("secretTok"), "presigned AWS params leaked: " + clean);
-    assert(clean === "https://bucket.s3.amazonaws.com/docs/report.pdf?page=2", "non-sensitive query param must remain intact: " + clean);
+  await test("Final #7 + R2 #4: pbpSanitizeExportUrl strips AWS/OSS V4/Azure SAS signature groups while preserving public ?st=&sp= selectors", async () => {
+    const signedAws = "https://bucket.s3.amazonaws.com/docs/report.pdf?page=2&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=deadbeef123456&X-Amz-Security-Token=secretTok";
+    assert(pbpSanitizeExportUrl(signedAws) === "https://bucket.s3.amazonaws.com/docs/report.pdf?page=2", "AWS S3 V4 sanitize failed");
+    const signedOss = "https://docs.oss-cn-hangzhou.aliyuncs.com/q4.pdf?doc=1&x-oss-signature-version=OSS4-HMAC-SHA256&x-oss-credential=ak/2026&x-oss-signature=ossSig999";
+    assert(pbpSanitizeExportUrl(signedOss) === "https://docs.oss-cn-hangzhou.aliyuncs.com/q4.pdf?doc=1", "OSS V4 sanitize failed: " + pbpSanitizeExportUrl(signedOss));
+    const signedAzure = "https://acct.blob.core.windows.net/c/a.pdf?view=full&sv=2022-11-02&sp=r&st=2026-01-01&se=2026-12-31&sig=azSig123";
+    assert(pbpSanitizeExportUrl(signedAzure) === "https://acct.blob.core.windows.net/c/a.pdf?view=full", "Azure SAS sanitize failed: " + pbpSanitizeExportUrl(signedAzure));
+    const publicA = "https://archive.example.org/selection.pdf?st=north&sp=2";
+    const publicB = "https://archive.example.org/selection.pdf?st=south&sp=5";
+    assert(pbpSanitizeExportUrl(publicA) === publicA && pbpSanitizeExportUrl(publicB) === publicB && pbpSanitizeExportUrl(publicA) !== pbpSanitizeExportUrl(publicB),
+      "public ?st=&sp= selectors must not be stripped or collapsed");
     const plain = "https://example.org/paper.pdf?lang=en#sec-2";
     assert(pbpSanitizeExportUrl(plain) === plain, "ordinary URL must stay untouched");
   });

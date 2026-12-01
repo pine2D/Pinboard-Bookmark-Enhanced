@@ -1692,24 +1692,38 @@ function _aiWrapBeforeRequestWithPerm(opts, checkPerm) {
       // never reaches transport (Codex final-audit #1).
       let mutationSeq = 0;
       const onPermRemoved = () => { mutationSeq++; };
-      const onStorageChanged = (_changes, area) => {
-        if (area === "local" || area === "sync") mutationSeq++;
+      const isRelevantStorageMutation = (changes) => {
+        if (!changes || typeof changes !== "object") return true;
+        const keys = Object.keys(changes);
+        if (!keys.length) return true;
+        return keys.some((k) =>
+          k === "aiProvider" || k === "personalLibraryAccount" || k === "optSyncEnabled" ||
+          k === "syncApiKeys" || k === "previewAiEnabled" || k === "aiCustomProviders" ||
+          k === "previewAiModel" || k === "previewAiModelByProvider" ||
+          /(?:ApiKey|Model|BaseUrl|Region|Protocol)$/.test(k)
+        );
+      };
+      const onStorageChanged = (changes, area) => {
+        if ((area === "local" || area === "sync") && isRelevantStorageMutation(changes)) mutationSeq++;
       };
       const hasPermEvents = typeof chrome !== "undefined" && Boolean(chrome.permissions?.onRemoved?.addListener);
       const hasStorageEvents = typeof chrome !== "undefined" && Boolean(chrome.storage?.onChanged?.addListener);
       if (hasPermEvents) chrome.permissions.onRemoved.addListener(onPermRemoved);
       if (hasStorageEvents) chrome.storage.onChanged.addListener(onStorageChanged);
       try {
-        for (let attempt = 0; attempt < 3; attempt++) {
+        for (let attempt = 0; attempt < 4; attempt++) {
           const seqStart = mutationSeq;
           await checkPerm();
           await postPermGuard();
           await checkPerm();
           if (mutationSeq === seqStart) return;
         }
-        await checkPerm();
-        await postPermGuard();
-        await checkPerm();
+        // Fail closed if permissions or AI target kept mutating through every
+        // verification pass so an unstable snapshot never reaches transport (Codex final-audit R2 #1).
+        throw Object.assign(new Error("AI target or host permission changed during verification"), {
+          name: "AbortError",
+          code: "target_changed",
+        });
       } finally {
         if (hasPermEvents) chrome.permissions.onRemoved.removeListener(onPermRemoved);
         if (hasStorageEvents) chrome.storage.onChanged.removeListener(onStorageChanged);

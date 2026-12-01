@@ -6703,25 +6703,35 @@ function _pbpOcrNormRefLabel(rawLabel) {
   return String(rawLabel == null ? "" : rawLabel).trim().replace(/\s+/g, " ").toLowerCase();
 }
 
-// Strip presigned cloud / auth query parameters when formatting a source URL
-// for shareable Markdown/HTML exports, while preserving internal URLs intact
-// for accurate reopening and highlight matching (Codex final-audit #7).
+// Strip presigned cloud / auth query parameters by signature group when
+// formatting a source URL for shareable Markdown/HTML exports, while preserving
+// ordinary public query selectors (e.g. `?st=...&sp=...` without `sig`) and
+// keeping internal URLs intact for reopening (Codex final-audit #7 + R2 #4).
 function pbpSanitizeExportUrl(rawUrl) {
   if (typeof rawUrl !== "string" || !rawUrl.trim()) return "";
   try {
     const u = new URL(rawUrl.trim());
     if (u.protocol !== "http:" && u.protocol !== "https:") return rawUrl.trim();
     if (!u.search) return u.href;
+    const keysLower = new Set();
+    u.searchParams.forEach((_val, key) => { keysLower.add(key.toLowerCase()); });
+    const hasAwsV2 = keysLower.has("awsaccesskeyid") || keysLower.has("googleaccessid") || keysLower.has("ossaccesskeyid")
+      || (keysLower.has("signature") && keysLower.has("expires"));
+    const hasAzureSas = keysLower.has("sig") && (
+      keysLower.has("sv") || keysLower.has("se") || keysLower.has("sp") || keysLower.has("sr") || keysLower.has("ss")
+    );
     const drop = [];
     u.searchParams.forEach((_val, key) => {
       const lk = key.toLowerCase();
-      if (
+      const isDirectSecret =
         lk.startsWith("x-amz-") ||
         lk.startsWith("x-goog-") ||
-        /^(?:awsaccesskeyid|signature|expires|googleaccessid|ossaccesskeyid|sig|sv|se|sp|sr|st|spr|q-signature|q-ak|q-sign-time|q-key-time|q-header-list|q-url-param-list|access_token|auth_token|api_key|apikey|x-api-key)$/.test(lk)
-      ) {
-        drop.push(key);
-      }
+        lk.startsWith("x-oss-") ||
+        lk.startsWith("x-cos-") ||
+        /^(?:awsaccesskeyid|googleaccessid|ossaccesskeyid|q-signature|q-ak|q-sign-time|q-key-time|q-header-list|q-url-param-list|q-sign-algorithm|access_token|auth_token|api_key|apikey|x-api-key)$/.test(lk);
+      const isAwsV2Param = hasAwsV2 && /^(?:signature|expires|security-token)$/.test(lk);
+      const isAzureSasParam = hasAzureSas && /^(?:sig|sv|se|sp|sr|st|spr|ss|srt|sip|skoid|sktid|skt|ske|sks|skv|rscd|rsct|rsce|rscl|rscc)$/.test(lk);
+      if (isDirectSecret || isAwsV2Param || isAzureSasParam) drop.push(key);
     });
     if (!drop.length) return u.href;
     for (const k of drop) u.searchParams.delete(k);
@@ -6732,9 +6742,10 @@ function pbpSanitizeExportUrl(rawUrl) {
   }
 }
 
-// Check whether an accumulated base64 data:image/ tail has mathematically
-// reached its end (`=` padding, exact PNG IEND+CRC 12-byte trailer, or JPEG EOI).
-function _pbpOcrDataImageComplete(destUri, tailB64, totalLen) {
+// Check whether an accumulated base64 data:image/ payload has mathematically
+// reached its end (`=` padding, exact PNG IEND+CRC 12-byte trailer, JPEG EOI,
+// or exact WebP RIFF declared file length).
+function _pbpOcrDataImageComplete(destUri, headB64, tailB64, totalLen) {
   if (tailB64.includes("=")) return true;
   if (totalLen < 4 || totalLen % 4 !== 0 || typeof atob !== "function") return false;
   try {
@@ -6747,6 +6758,17 @@ function _pbpOcrDataImageComplete(destUri, tailB64, totalLen) {
     if (/^data:image\/jpe?g/i.test(destUri) && tailB64.length >= 4) {
       const raw = atob(tailB64.slice(-4));
       return raw.length >= 2 && raw.charCodeAt(raw.length - 2) === 0xff && raw.charCodeAt(raw.length - 1) === 0xd9;
+    }
+    if (/^data:image\/webp/i.test(destUri) && headB64.length >= 16) {
+      const hdr = atob(headB64.slice(0, 16));
+      if (hdr.length === 12 && hdr.slice(0, 4) === "RIFF" && hdr.slice(8, 12) === "WEBP") {
+        const riffSize = (hdr.charCodeAt(4) | (hdr.charCodeAt(5) << 8) | (hdr.charCodeAt(6) << 16) | ((hdr.charCodeAt(7) << 24) >>> 0)) >>> 0;
+        const expectedBytes = 8 + riffSize;
+        if (expectedBytes >= 12) {
+          const expectedB64Len = Math.ceil(expectedBytes / 3) * 4;
+          return totalLen >= expectedB64Len;
+        }
+      }
     }
   } catch (_) {
     // swallow-ok: non-decodable base64 fragment is treated as incomplete
@@ -6799,9 +6821,10 @@ function _pbpOcrParseRefDefs(text) {
       const endsWithPrefixOnly = /;base64,$/i.test(destUnwrapped);
       const firstPayload = destUnwrapped.replace(/^data:image\/[^,]*,/i, "");
       let accLen = endsWithPrefixOnly ? 0 : firstPayload.length;
+      let headBuf = endsWithPrefixOnly ? "" : firstPayload.slice(0, 16);
       let tailBuf = endsWithPrefixOnly ? "" : firstPayload.slice(-24);
       let wrapWidth = endsWithPrefixOnly ? 0 : firstPayload.length;
-      let canContinue = !_pbpOcrDataImageComplete(destUnwrapped, tailBuf, accLen)
+      let canContinue = !_pbpOcrDataImageComplete(destUnwrapped, headBuf, tailBuf, accLen)
         && (endsWithPrefixOnly || (wrapWidth >= 16 && wrapWidth <= 120));
       while (canContinue && endLine + 1 < lines.length) {
         const nextStripped = stripBq(lines[endLine + 1]);
@@ -6830,8 +6853,9 @@ function _pbpOcrParseRefDefs(text) {
         if (!isIndented && !hasMixedBase64) break;
         endLine++;
         accLen += cont.length;
+        if (headBuf.length < 16) headBuf = (headBuf + cont).slice(0, 16);
         tailBuf = (tailBuf + cont).slice(-24);
-        if (_pbpOcrDataImageComplete(destUnwrapped, tailBuf, accLen)) {
+        if (_pbpOcrDataImageComplete(destUnwrapped, headBuf, tailBuf, accLen)) {
           canContinue = false;
         } else if (wrapWidth === 0) {
           wrapWidth = cont.length;
@@ -6876,8 +6900,8 @@ function pbpOcrSanitizeMarkdown(rawMd) {
   const defs = parsedDefs.defs;
   const usedByImage = new Set();
 
-  // 1) Strip inline and reference-style Markdown images in strict O(N) time
-  //    using stack-precomputed bracket/paren match tables.
+  // 1) Strip inline and reference-style Markdown images using stack-precomputed
+  //    bracket/paren match tables and per-paragraph blank-line caching.
   if (text.includes("![")) {
     const imgCloseBracket = new Map();
     const bStack = [];
@@ -7086,6 +7110,13 @@ function pbpOcrSanitizeMarkdown(rawMd) {
   // 2b) Strip empty link wrappers left over from image-only links `[](url)`.
   text = text.replace(/\[\s*\]\((?:[^()\n]|(?:\([^()\n]*\)))*\)/g, "");
 
+  // 2c) Strip Markdown angle-bracket autolinks carrying `data:image/` payloads
+  //     (e.g. `<data:image/png;base64,...>`) so raw image data never enters
+  //     cache, exports, or plain-text Ask prompts (Codex final-audit R2 #2).
+  if (/data:image\//i.test(text) && text.includes("<")) {
+    text = text.replace(/<data:image\/[^<>]+>/gi, "");
+  }
+
   // 3) Remove reference definitions that hold `data:image/` or were used ONLY
   //    by stripped images (keep definitions still referenced by normal links).
   if (parsedDefs.defLineRanges.length) {
@@ -7125,14 +7156,14 @@ function pbpOcrSanitizeMarkdown(rawMd) {
   //    never splits the tag early), preserving any meaningful caption/link text.
   if (/<(?:img|picture|source|\/picture|a)\b/i.test(text)) {
     text = text.replace(/<img\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi, (_m, attrs) => {
-      const altMatch = /\balt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i.exec(attrs || "");
+      const altMatch = /(?:^|[\s/])alt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i.exec(attrs || "");
       const rawAlt = altMatch ? (altMatch[1] ?? altMatch[2] ?? altMatch[3] ?? "") : "";
       return _pbpOcrCleanImageAlt(rawAlt);
     });
     text = text.replace(/<\/?(?:picture|source)\b(?:"[^"]*"|'[^']*'|[^>"'])*>/gi, "");
     if (/data:image\//i.test(text)) {
       text = text.replace(/<a\b((?:"[^"]*"|'[^']*'|[^>"'])*)>([\s\S]*?)<\/a>/gi, (full, attrs, inner) => {
-        const hrefMatch = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i.exec(attrs || "");
+        const hrefMatch = /(?:^|[\s/])href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i.exec(attrs || "");
         const hrefVal = hrefMatch ? (hrefMatch[1] ?? hrefMatch[2] ?? hrefMatch[3] ?? "").trim() : "";
         return /^data:image\//i.test(hrefVal) ? _pbpOcrCleanImageAlt(inner) : full;
       });

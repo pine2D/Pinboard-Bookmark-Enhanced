@@ -1011,6 +1011,18 @@ function _pbpAskResetThreadView() {
 // Archive identity is independent of model settings and of the short prompt window.
 function _pbpAskArchiveEnabled() { return typeof pbpAskArchiveRead === "function"; }
 function _pbpAskArchiveOwnerOf(account) { return pbpDictOwnerScope(account); }
+function _pbpAskBuildPromptRounds(records, curFp) {
+  if (!Array.isArray(records) || !records.length) return [];
+  const tail = _pbpAskHistTrim(records);
+  return tail.filter((rec) => rec && typeof rec.a === "string").map((rec) => {
+    const body = typeof pbpAiParseCites === "function" ? pbpAiParseCites(rec.a).body : rec.a;
+    const stale = !!(rec.blocksHash && curFp && rec.blocksHash !== curFp);
+    return {
+      q: String(rec.q || ""),
+      a: stale ? _pbpAskStripCiteTokens(body) : body,
+    };
+  });
+}
 function _pbpAskCurrentVersions(records) {
   const replaced = new Set(records.map(record => record.replacesId).filter(Boolean));
   return records.filter(record => !record.id || !replaced.has(record.id));
@@ -1066,6 +1078,8 @@ async function _pbpAskLoadArchive(st) {
     }
     st.archiveSession = selected || null;
     st.archiveAllRecords = selected ? selected.records : [];
+    const curFp = typeof pbpAiBlocksFingerprint === "function" ? pbpAiBlocksFingerprint() : "";
+    st._histPromptRounds = selected ? _pbpAskBuildPromptRounds(_pbpAskCurrentVersions(selected.records), curFp) : null;
     st.archiveError = false;
     return selected;
   };
@@ -1154,7 +1168,7 @@ function _pbpAskArchiveStatus() {
 async function _pbpAskRefreshArchivedView(st) {
   if (_pbpAskState !== st || st.running || _pbpAskUnpersisted.some(item => item.sessionId === st.sessionId)) return;
   st.archiveRev = (st.archiveRev || 0) + 1;
-  st.archiveReady = null; st.archiveStale = false; st.records = []; st.rounds = [];
+  st.archiveReady = null; st.archiveStale = false; st.records = []; st.rounds = []; st._histPromptRounds = null;
   _pbpAskHistRestored = false;
   _pbpAskResetThreadView();
   await _pbpAskHistRestore();
@@ -1183,7 +1197,7 @@ function _pbpAskNewConversation() {
   st._sendPending = false;
   st.sessionId = crypto.randomUUID(); st.autoSessionId = ""; st.archiveSession = null; st.archiveAllRecords = [];
   st.archiveReady = Promise.resolve(null); st.archiveStale = false; st.archiveLoading = false; st.archiveError = false; st.archiveMissing = false; st.temporary = false;
-  st.rounds = []; st.records = []; st.ctrl = null;
+  st.rounds = []; st.records = []; st._histPromptRounds = null; st.ctrl = null;
   if (st.attachedImage) _pbpAskSetAttachedImage(null);
   const stop = document.getElementById("ask-stop"), send = document.getElementById("ask-send");
   if (stop) stop.hidden = true;
@@ -1239,6 +1253,7 @@ async function _pbpAskClearThread() {
   if (_pbpAskState) {
     _pbpAskState.rounds = [];
     _pbpAskState.records = [];
+    _pbpAskState._histPromptRounds = null;
     if (_pbpAskState.attachedImage) _pbpAskSetAttachedImage(null);
     if (_pbpAskState.ctrl) _pbpAskState.ctrl.abort();
   }
@@ -2029,8 +2044,14 @@ async function _pbpAskRun(question, aEl, opts) {
     // replaceLast swaps st.rounds only AFTER success, so at build time the
     // old round is still the last element - and a model that sees its own
     // prior answer anchors on it and restates instead of re-answering.
-    const promptHistory = (opts.replaceLast && st.rounds.length)
+    // Combine any precomputed archived prompt rounds (ready immediately once
+    // IDB finishes, even while a long session's DOM bubbles are still painting
+    // across animation frames — Codex final-audit R2 #5) with live rounds.
+    const promptBase = (opts.replaceLast && st.rounds.length)
       ? st.rounds.slice(0, -1) : st.rounds;
+    const promptHistory = (Array.isArray(st._histPromptRounds) && st._histPromptRounds.length)
+      ? _pbpAskHistTrim(st._histPromptRounds.concat(promptBase))
+      : promptBase;
     const reqAtt = opts.visionAttachment || null;
     if (reqAtt && !(typeof pbpAiSupportsVision === "function"
         && pbpAiSupportsVision(runSettings, pbpAiResolveModelOverride(runSettings)))) {
@@ -3650,6 +3671,10 @@ async function _pbpAskHistRestore() {
   if (!hist.length) return;
   const localVisionMarkers = await _pbpAskLoadVisionRounds();
   if ((_pbpAskState?.archiveRev || 0) !== archiveRevision || !_pbpAskHistRestored || _pbpAskHistAccount !== acct || superseded()) return;
+  if (_pbpAskState && !_pbpAskState._histPromptRounds) {
+    const preFp = typeof pbpAiBlocksFingerprint === "function" ? pbpAiBlocksFingerprint() : "";
+    _pbpAskState._histPromptRounds = _pbpAskBuildPromptRounds(hist, preFp);
+  }
   // Restored rounds replace the empty-state hint; the starter chips
   // collapse (thread is no longer empty) — mirrors the live send path.
   const empty = document.getElementById("ask-empty");
@@ -3767,6 +3792,7 @@ async function _pbpAskHistRestore() {
     _pbpAskState.records = hist.slice();
     if (liveRecords) _pbpAskState.records = _pbpAskState.records.concat(liveRecords);
     _pbpAskState.rounds = _pbpAskHistTrim(restoredRounds.concat(_pbpAskState.rounds || []));
+    _pbpAskState._histPromptRounds = null;
   }
   thread.insertBefore(frag, thread.firstChild);
   _pbpAskArchiveStatus();
@@ -6204,6 +6230,12 @@ function _pbpAskOnArticleReplaced(detail) {
       q: String((r && r.q) || ""),
       a: _pbpAskStripCiteTokens(String((r && r.a) || ""))
     }));
+    if (Array.isArray(st._histPromptRounds)) {
+      st._histPromptRounds = st._histPromptRounds.map((r) => ({
+        q: String((r && r.q) || ""),
+        a: _pbpAskStripCiteTokens(String((r && r.a) || ""))
+      }));
+    }
   }
   // Only covers "the restore had not started yet" (e.g. the panel mounted its
   // thread but the URL arrived later). A restore that is already IN FLIGHT
@@ -6258,6 +6290,7 @@ function _pbpAskOnAccountChanged(account) {
     // never persists.
     st.rounds = [];
     st.records = [];
+    st._histPromptRounds = null;
     if (st.attachedImage) _pbpAskSetAttachedImage(null);
     if (st.ctrl) st.ctrl.abort();
   }

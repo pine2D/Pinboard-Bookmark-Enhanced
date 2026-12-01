@@ -49,13 +49,21 @@ function _pbpNotesExportPage(row) {
         href = pbpSanitizeExportUrl(url.href);
       } else {
         const cleanUrl = new URL(url.href);
+        const keysLower = new Set();
+        cleanUrl.searchParams.forEach((_v, k) => { keysLower.add(k.toLowerCase()); });
+        const hasAwsV2 = keysLower.has("awsaccesskeyid") || keysLower.has("googleaccessid") || keysLower.has("ossaccesskeyid")
+          || (keysLower.has("signature") && keysLower.has("expires"));
+        const hasAzureSas = keysLower.has("sig") && (
+          keysLower.has("sv") || keysLower.has("se") || keysLower.has("sp") || keysLower.has("sr") || keysLower.has("ss")
+        );
         const dropParams = [];
         cleanUrl.searchParams.forEach((_v, k) => {
           const lk = k.toLowerCase();
-          if (lk.startsWith("x-amz-") || lk.startsWith("x-goog-")
-              || /^(?:awsaccesskeyid|signature|expires|googleaccessid|ossaccesskeyid|sig|sv|se|sp|sr|st|spr|q-signature|q-ak|q-sign-time|q-key-time|q-header-list|q-url-param-list|access_token|auth_token|api_key|apikey|x-api-key)$/.test(lk)) {
-            dropParams.push(k);
-          }
+          const isDirectSecret = lk.startsWith("x-amz-") || lk.startsWith("x-goog-") || lk.startsWith("x-oss-") || lk.startsWith("x-cos-")
+            || /^(?:awsaccesskeyid|googleaccessid|ossaccesskeyid|q-signature|q-ak|q-sign-time|q-key-time|q-header-list|q-url-param-list|q-sign-algorithm|access_token|auth_token|api_key|apikey|x-api-key)$/.test(lk);
+          const isAwsV2Param = hasAwsV2 && /^(?:signature|expires|security-token)$/.test(lk);
+          const isAzureSasParam = hasAzureSas && /^(?:sig|sv|se|sp|sr|st|spr|ss|srt|sip|skoid|sktid|skt|ske|sks|skv|rscd|rsct|rsce|rscl|rscc)$/.test(lk);
+          if (isDirectSecret || isAwsV2Param || isAzureSasParam) dropParams.push(k);
         });
         for (const k of dropParams) cleanUrl.searchParams.delete(k);
         href = cleanUrl.href;
