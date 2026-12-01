@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="156"><title>AI completion and required-thinking tests</title>
+<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="159"><title>AI completion and required-thinking tests</title>
 <div id="results"></div><div id="summary"></div>
 <script src="../i18n.js"></script><script src="../shared.js"></script><script src="../ai.js"></script>
 <script>
@@ -2477,6 +2477,124 @@ await test('Final R3 #1: mutating qwenWorkspaceId or customApiKey2 during final 
     assert(guardCalls===1&&calls.length===1&&storageListeners.size===0,
       'Final R3 #1 unrelated pref must not trigger extra guard pass: guardCalls='+guardCalls+' calls='+calls.length+' leaks='+storageListeners.size);
   }finally{chrome.permissions=oldPerms;chrome.storage.onChanged=oldOnChanged;}
+});
+
+// Sanitized real wire shapes captured during the explicitly authorized 2026-12-02 live API test.
+const OPENROUTER_LIVE_20261202={
+  mistralRaw400:{
+    error:{
+      message:'Provider returned error',
+      code:400,
+      metadata:{
+        raw:JSON.stringify({
+          object:'error',
+          message:"reasoning_effort none is not supported for this model, supported values: [<ReasoningEffort.high: 'high'>, <ReasoningEffort.low: 'low'>, <ReasoningEffort.medium: 'medium'>]",
+          type:'invalid_request_invalid_args',
+          param:null,
+          code:'3051',
+          raw_status_code:400
+        }),
+        provider_name:'Mistral',
+        is_byok:false
+      }
+    }
+  },
+  gptOss404NoImage:{
+    error:{
+      message:'No endpoints found that support image input',
+      code:404,
+      metadata:{
+        routing_funnel:[{step:'Initial Endpoints',endpoint_count:11}],
+        failed_routing_step:'Filter by Image Support'
+      }
+    }
+  },
+  anthropicMandatory400:{
+    type:'error',
+    error:{
+      type:'invalid_request_error',
+      message:'Reasoning is mandatory for this endpoint and cannot be disabled.',
+      error_type:'invalid_request'
+    },
+    request_id:'gen-fixture-1',
+    metadata:{provider_name:null}
+  },
+  anthropicBetweenTools400:{
+    type:'error',
+    error:{
+      type:'invalid_request_error',
+      message:'Thinking.type: "between_tools" is not supported on z-ai/glm-5.3-flash-20260826.',
+      error_type:'invalid_request'
+    },
+    request_id:'gen-fixture-2',
+    metadata:{provider_name:null}
+  },
+  anthropicAdaptiveOk:{
+    id:'msg_fixture_or_20261202',
+    type:'message',
+    role:'assistant',
+    container:null,
+    content:[{type:'text',text:'19',citations:[]}],
+    model:'z-ai/glm-5.3-flash',
+    stop_reason:'end_turn',
+    stop_details:null,
+    stop_sequence:null,
+    usage:{input_tokens:80,output_tokens:3,output_tokens_details:{thinking_tokens:0}}
+  }
+};
+
+await test('Live 2026-12-02 R2-1: OpenRouter error.metadata.raw (Mistral 3051) unpacks and self-heals reasoning:{enabled:false} -> reasoning:{effort:low}',async()=>{
+  const orSettings={aiProvider:'openrouter',openrouterApiKey:'or-fixture',openrouterModel:'mistralai/mistral-large-4-0'};
+  const imgGood={mimeType:'image/png',base64:'iVBORw0KGgo='};
+  reset([reply(OPENROUTER_LIVE_20261202.mistralRaw400,400),STREAM_DONE.compatible]);
+  const out=await stream({images:[imgGood],reasoningEffort:'minimum'},orSettings);
+  assert(out==='ready'&&calls.length===2&&calls[0].reasoning?.enabled===false&&calls[1].reasoning?.effort==='low',
+    'Expected metadata.raw self-heal to reasoning.effort=low: out='+out+' calls='+JSON.stringify(calls.map(c=>c.reasoning)));
+  // Second call reuses persisted 7-day v3 memo on attempt 1 (0 wasted 400s).
+  calls.length=0;raw.length=0;responses=[STREAM_DONE.compatible];
+  const out2=await stream({images:[imgGood],reasoningEffort:'minimum'},orSettings);
+  assert(out2==='ready'&&calls.length===1&&calls[0].reasoning?.effort==='low',
+    'Expected second call to reuse healed step: calls='+JSON.stringify(calls.map(c=>c.reasoning)));
+});
+
+await test('Live 2026-12-02 R1-1: OpenRouter Anthropic Messages self-heals disabled -> between_tools -> adaptive+low and caches step 2',async()=>{
+  const orAnth={aiProvider:'custom',customProtocol:'anthropic',customBaseUrl:'https://openrouter.ai/api/v1',customApiKey:'or-fixture',customModel:'z-ai/glm-5.3-flash'};
+  reset([
+    reply(OPENROUTER_LIVE_20261202.anthropicMandatory400,400),
+    reply(OPENROUTER_LIVE_20261202.anthropicBetweenTools400,400),
+    reply(OPENROUTER_LIVE_20261202.anthropicAdaptiveOk,200)
+  ]);
+  const out=await run({noThinking:true,requireComplete:true},orAnth);
+  assert(out==='19'&&calls.length===3&&calls[0].thinking?.type==='disabled'&&calls[1].thinking?.type==='between_tools'&&calls[2].thinking?.type==='adaptive'&&calls[2].output_config?.effort==='low',
+    'Expected 3-step Anthropic self-heal: out='+out+' calls='+JSON.stringify(calls.map(c=>({t:c.thinking,o:c.output_config}))));
+  calls.length=0;raw.length=0;responses=[reply(OPENROUTER_LIVE_20261202.anthropicAdaptiveOk,200)];
+  const out2=await run({noThinking:true,requireComplete:true},orAnth);
+  assert(out2==='19'&&calls.length===1&&calls[0].thinking?.type==='adaptive'&&calls[0].output_config?.effort==='low',
+    'Expected cached step 2 on next Anthropic call: calls='+calls.length);
+});
+
+await test('Live 2026-12-02 B1 + metadata.raw scrubbing: OpenRouter 404 image rejection and nested metadata.raw vision/secret errors classify safely without leaking',async()=>{
+  const orTextOnly={aiProvider:'openrouter',openrouterApiKey:'or-fixture',openrouterModel:'openai/gpt-oss-20b'};
+  const imgGood={mimeType:'image/png',base64:'iVBORw0KGgo='};
+  reset([reply(OPENROUTER_LIVE_20261202.gptOss404NoImage,404)]);
+  let caught=null;
+  try{await stream({images:[imgGood],reasoningEffort:'minimum'},orTextOnly);}catch(e){caught=e;}
+  assert(caught&&caught.code==='vision_unsupported'&&caught.status===404&&calls.length===1,
+    'Expected 404 gpt-oss-20b -> vision_unsupported: code='+caught?.code+' status='+caught?.status+' calls='+calls.length);
+  // Nested metadata.raw vision refusal classifies as vision_unsupported with fixed safe message (no raw echo).
+  const nestedVision400={error:{message:'Provider returned error',code:400,metadata:{raw:JSON.stringify({error:{message:'Model does not support image input; key=sk-secret-raw-token data:image/png;base64,'+'A'.repeat(200)}})}}};
+  reset([reply(nestedVision400,400)]);
+  caught=null;
+  try{await stream({images:[imgGood],reasoningEffort:'minimum'},orTextOnly);}catch(e){caught=e;}
+  assert(caught&&caught.code==='vision_unsupported'&&!caught.message.includes('sk-secret-raw-token')&&!caught.message.includes('AAAA'),
+    'Nested metadata.raw vision error must classify and omit raw payload: '+caught?.code+' / '+caught?.message);
+  // Non-vision metadata.raw error replaces generic "Provider returned error" while still scrubbing secrets.
+  const nestedPlain400={error:{message:'Provider returned error',code:400,metadata:{raw:JSON.stringify({error:{message:'Invalid request for token Bearer sk-live-secret-99999999'}})}}};
+  reset([reply(nestedPlain400,400)]);
+  caught=null;
+  try{await run({},orTextOnly);}catch(e){caught=e;}
+  assert(caught&&caught.message.includes('Invalid request')&&!caught.message.includes('sk-live-secret-99999999')&&!caught.message.includes('Provider returned error'),
+    'Non-vision metadata.raw must surface scrubbed reason: '+caught?.message);
 });
 document.getElementById('summary').textContent=pass+' passed, '+fail+' failed';
 })();

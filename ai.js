@@ -361,7 +361,7 @@ function _aiMaxTokensHint(param, detail) {
 }
 function _aiIsFieldRefusal(param, detail) {
   if (param && param.includes(".")) return false;
-  if (/(?:expected|must\s+be|should\s+be)\s+one\s+of|unsupported\s+value|invalid\s+(?:option|value)|only\s+(?:supports?|allows?)|cannot\s+(?:be\s+)?(?:disabled|zero)|must\s+be\s+(?:true|enabled)|restricted\s+to\s+true|\bbudget\s+0\b|\bbetween_tools\b|\bthinking\.type\b|\breasoning\.(?:enabled|effort)\b|\boutput_config\.effort\b|\b(?:adaptive|extended|interleaved|manual)\s+thinking\b|does\s+not\s+support\s+(?:adaptive|manual|disabled|enabled|between_tools)\s+thinking|['"`](?:none|minimal|low|medium|high|max|disabled|enabled|adaptive|between_tools|parsed|raw|hidden)['"`]|\b(?:disabled|enabled|minimal|adaptive|between_tools)\s+is\s+not\s+(?:supported|allowed)/i.test(detail)) {
+  if (/(?:expected|must\s+be|should\s+be)\s+one\s+of|unsupported\s+value|invalid\s+(?:option|value)|only\s+(?:supports?|allows?)|cannot\s+(?:be\s+)?(?:disabled|zero)|must\s+be\s+(?:true|enabled)|restricted\s+to\s+true|\bbudget\s+0\b|\bbetween_tools\b|\bthinking\.type\b|\breasoning\.(?:enabled|effort)\b|\boutput_config\.effort\b|\b(?:adaptive|extended|interleaved|manual)\s+thinking\b|does\s+not\s+support\s+(?:adaptive|manual|disabled|enabled|between_tools)\s+thinking|['"`](?:none|minimal|low|medium|high|max|disabled|enabled|adaptive|between_tools|parsed|raw|hidden)['"`]|\b(?:none|disabled|enabled|minimal|adaptive|between_tools)\s+is\s+not\s+(?:supported|allowed)/i.test(detail)) {
     return false;
   }
   return /unknown\s+(?:parameter|argument|field|name)|extra\s+inputs|cannot\s+find\s+field|(?:unsupported|unrecognized)\s+(?:parameter|argument|field)|\bdeprecated\b|\bthinking[\s_]*(?:level|budget)\s+is\s+not\s+supported|\b(?:reasoning_effort|reasoning_format|enable_thinking|output_config|thinkingconfig|thinking|reasoning|think)\b\s+(?:is\s+)?(?:not\s+supported|unsupported|unrecognized)|does\s+not\s+support\s+(?:the\s+)?(?:parameter\s+|field\s+)?(?:thinking|think|reasoning|reasoning_effort|reasoning_format|enable_thinking|output_config)\b/i.test(detail);
@@ -503,7 +503,7 @@ function _aiScrubErrorText(text, ctx = null) {
   let out = String(text || "").replace(
     /[dD][aA][tT][aA]:[iI][mM][aA][gG][eE]\/[A-Za-z0-9.+-]+;[bB][aA][sS][eE]64,[A-Za-z0-9+/=]+(?:[\r\n]+[ \t]*(?=[A-Za-z0-9+/=]*(?:[0-9+/=]|[A-Z]{2}|[a-z][A-Z]))[A-Za-z0-9+/=]+)*/g,
     "[image-data]"
-  );
+  ).replace(/\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, "$1[redacted]");
   if (ctx && ctx.hasImages === true) {
     // 1) Fast O(N) sweep for long (>=48 char) base64 blobs and wrapped continuations
     // (including key=value echoes like images[0]=<base64>, hence lookbehind excludes '=').
@@ -602,15 +602,47 @@ async function handleAIError(res, provider, ctx = null) {
     const body = await res.json();
     // Ollama answers {"error":"<string>"}; the others nest {error:{message}}.
     const errText = typeof body.error === "string" ? body.error : body.error?.message;
-    if (errText) msg = `${provider}: ${_aiScrubErrorText(errText, ctx)}`;
+    // OpenRouter and similar gateways wrap upstream provider 4xx errors inside
+    // `error.metadata.raw` (JSON string or plain text) while setting the outer
+    // `error.message` to a generic "Provider returned error". Unpack it (bounded
+    // and scrubbed) so dialect self-heal and B1 vision classification see the
+    // real upstream rejection.
+    let nestedText = "";
+    let nestedCode = "";
+    let nestedType = "";
+    let nestedParam = "";
+    const rawMeta = typeof body.error?.metadata?.raw === "string" ? body.error.metadata.raw.trim() : "";
+    if (rawMeta) {
+      const bounded = rawMeta.slice(0, 8192);
+      try {
+        const parsedRaw = JSON.parse(bounded);
+        const nested = Array.isArray(parsedRaw) ? parsedRaw[0] : parsedRaw;
+        if (nested && typeof nested === "object") {
+          const ne = nested.error && typeof nested.error === "object" ? nested.error : nested;
+          if (typeof nested.error === "string") nestedText = nested.error;
+          else if (typeof ne.message === "string") nestedText = ne.message;
+          if (ne.code != null && typeof ne.code !== "object") nestedCode = String(ne.code);
+          if (typeof ne.type === "string") nestedType = ne.type;
+          if (typeof ne.param === "string") nestedParam = ne.param.trim();
+        }
+      } catch (_) {
+        // swallow-ok: non-JSON metadata.raw is inspected as bounded plain text
+        nestedText = bounded.slice(0, 1000);
+      }
+    }
+    const displayText = (nestedText && (!errText || /^provider\s+returned\s+error$/i.test(String(errText).trim())))
+      ? nestedText
+      : errText;
+    if (displayText) msg = `${provider}: ${_aiScrubErrorText(displayText, ctx)}`;
     else if (body.error?.type) msg = `${provider}: ${_aiScrubErrorText(body.error.type, ctx)}`;
-    rawErrCode = String(body.error?.code || "").toLowerCase();
+    const outerCode = String(body.error?.code || "").toLowerCase();
+    rawErrCode = (nestedCode && (!outerCode || /^\d{3}$/.test(outerCode))) ? nestedCode.toLowerCase() : outerCode;
     // Detect model-not-found errors. Match ONLY explicit model-error phrasing, never a
     // bare "model" substring: provider auth errors often embed a help-link URL containing
     // the word "model" (e.g. DashScope's invalid-key message links to
     // ".../model-studio/error-code"), which previously flagged every bad-KEY error as
     // "model expired" and misdirected the user to change the model instead of the key.
-    detail = String((errText || "") + " " + (body.error?.code || "") + " " + (body.error?.type || "")).toLowerCase();
+    detail = String((errText || "") + " " + nestedText + " " + (body.error?.code || "") + " " + nestedCode + " " + (body.error?.type || "") + " " + nestedType).toLowerCase();
     const modelErr =
       /model[_\s-]?not[_\s-]?(?:found|exist)/.test(detail) ||
       /\b(?:model|deployment)\b[^.]{0,40}\b(?:not\s+found|not\s+exist|does\s*not\s+exist|is\s+invalid|unavailable|unsupported|deprecated|decommissioned|no\s+longer\s+(?:available|supported))\b/.test(detail) ||
@@ -620,7 +652,17 @@ async function handleAIError(res, provider, ctx = null) {
     if ((res.status === 400 || res.status === 404 || res.status === 422) && (res.status === 404 || modelErr)) {
       errorType = "model_not_found";
     }
-    const classified = _aiClassifyRejection(body, detail);
+    const classifyBody = (nestedText || nestedParam)
+      ? {
+          ...body,
+          error: {
+            ...(body.error && typeof body.error === "object" ? body.error : {}),
+            message: [errText, nestedText].filter(Boolean).join(" "),
+            ...(nestedParam && !body.error?.param ? { param: nestedParam } : {}),
+          },
+        }
+      : body;
+    const classified = _aiClassifyRejection(classifyBody, detail);
     paramHint = classified.paramHint;
     paramRefusalKind = classified.refusalKind;
     maxTokensHint = classified.maxTokensHint;
@@ -959,10 +1001,12 @@ function _aiThinkingParamMatches(body, hint) {
       || Object.hasOwn(body, "thinking");
   }
   if (Object.hasOwn(body, hint)) return true;
-  if (hint === "thinking") {
-    return Object.hasOwn(body, "thinkingConfig")
+  if (hint === "thinking" || hint === "reasoning" || hint === "reasoning_effort") {
+    return Object.hasOwn(body, "thinking")
+      || Object.hasOwn(body, "thinkingConfig")
       || Object.hasOwn(body, "enable_thinking")
       || Object.hasOwn(body, "reasoning")
+      || Object.hasOwn(body, "reasoning_effort")
       || Object.hasOwn(body, "think");
   }
   return false;
