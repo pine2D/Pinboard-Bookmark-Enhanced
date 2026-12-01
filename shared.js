@@ -69,6 +69,38 @@ function pbpHasDeepseekKey(s) {
 }
 const pbpHasDeepseekFetchKey = pbpHasDeepseekKey;
 
+function pbpHasMistralKey(s) {
+  if (!s || typeof s.mistralApiKey !== "string" || !s.mistralApiKey.trim()) return false;
+  const raw = typeof deobfuscateKey === "function" ? deobfuscateKey(s.mistralApiKey) : s.mistralApiKey;
+  return !!String(raw || "").trim();
+}
+
+function pbpOcrNormalizeEngine(engine) {
+  return engine === "mistral" ? "mistral" : "deepseek";
+}
+
+function pbpOcrSourceForEngine(engine) {
+  return engine === "mistral" ? "mistral-ocr" : "deepseek-ocr";
+}
+
+function pbpIsOcrSource(source) {
+  return source === "ocr" || source === "deepseek-ocr" || source === "mistral-ocr";
+}
+
+function pbpOcrEngineFromSource(source, explicitEngine) {
+  if (explicitEngine === "mistral" || explicitEngine === "deepseek") return explicitEngine;
+  if (source === "mistral-ocr") return "mistral";
+  if (source === "deepseek-ocr") return "deepseek";
+  return "";
+}
+
+function pbpOcrConfiguredEngines(s) {
+  const out = [];
+  if (pbpHasDeepseekKey(s)) out.push("deepseek");
+  if (pbpHasMistralKey(s)) out.push("mistral");
+  return out;
+}
+
 function pbpEffectiveExtractEngine(s) {
   const engine = pbpNormalizeExtractEngine(s && s.aiContentSource);
   if (engine === "deepseek" && !pbpHasDeepseekKey(s)) return "local";
@@ -6581,10 +6613,24 @@ const PBP_LOCAL_DOC_PREFIX = "https://pbp-local-doc.invalid/sha256/";
 const PBP_LOCAL_DOC_URL_RE = /^https:\/\/pbp-local-doc\.invalid\/sha256\/([0-9a-f]{64})$/;
 const PBP_OCR_CANDIDATE_PATH_RE = /\.(?:pdf|png|jpe?g|webp)$/i;
 const PBP_OCR_DB_NAME = "pbp-ocr-docs";
-const PBP_OCR_DB_VERSION = 1;
+const PBP_OCR_DB_VERSION = 2;
 const PBP_OCR_STORE_NAME = "docs";
 const PBP_OCR_MAX_DOCS = 30;
 const PBP_OCR_MAX_BYTES = 50 * 1024 * 1024;
+
+function _pbpOcrEffectivePurpose(engine, purpose) {
+  const normEngine = pbpOcrNormalizeEngine(engine);
+  if (normEngine === "mistral") return "text_recognition";
+  return purpose === "rich_layout_recognition" ? "rich_layout_recognition" : "text_recognition";
+}
+
+function pbpOcrVariantKey(rawUrl, engine, purpose) {
+  const keyUrl = _pbpOcrDocKeyUrl(rawUrl);
+  if (!keyUrl) return "";
+  const normEngine = pbpOcrNormalizeEngine(engine);
+  const normPurpose = _pbpOcrEffectivePurpose(normEngine, purpose);
+  return JSON.stringify([keyUrl, normEngine, normPurpose]);
+}
 
 function pbpIsLocalDocUrl(rawUrl) {
   return typeof rawUrl === "string" && PBP_LOCAL_DOC_URL_RE.test(rawUrl.trim());
@@ -6641,33 +6687,344 @@ function _pbpOcrPositiveInt(value, fallback) {
   return Number.isFinite(number) && number > 0 ? Math.floor(number) : fallback;
 }
 
+function _pbpOcrCleanImageAlt(rawAlt) {
+  const s = String(rawAlt == null ? "" : rawAlt)
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!s) return "";
+  if (/^(?:https?:|data:|blob:|file:|\/\/)/i.test(s)) return "";
+  if (/^(?:\.?\.?\/)?[\w .%-]+\.(?:png|jpe?g|webp|gif|bmp|svg|tiff?|avif)$/i.test(s)) return "";
+  if (/^(?:img|image|fig|figure|page)[-_]?\d+(?:[-_]\d+)*$/i.test(s)) return "";
+  return s;
+}
+
+function _pbpOcrNormRefLabel(rawLabel) {
+  return String(rawLabel == null ? "" : rawLabel).trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+// Parse Markdown link/image reference definitions line-by-line (including
+// blockquote/list-indented defs, escaped brackets in labels, multiline
+// `[label]:\n  destination`, and wrapped `data:image/` definitions without
+// swallowing Setext headings, pure numeric lines, or prose).
+function _pbpOcrParseRefDefs(text) {
+  const lines = text.split("\n");
+  const defs = new Map();
+  const defLineRanges = [];
+  let maxDefRawLen = 0;
+  const stripBq = (ln) => ln.replace(/^(?:[ \t]{0,3}>[ \t]?)+/, "");
+  for (let idx = 0; idx < lines.length; idx++) {
+    const line = lines[idx];
+    const m = /^((?:[ \t]{0,3}>[ \t]?)*)[ \t]*\[((?:\\.|[^\]\\])+)\]:[ \t]*(.*)$/.exec(line);
+    if (!m) continue;
+    const rawLabel = m[2];
+    const norm = _pbpOcrNormRefLabel(rawLabel);
+    if (!norm) continue;
+    let startLine = idx;
+    let endLine = idx;
+    let rest = m[3].trim();
+    if (!rest && idx + 1 < lines.length) {
+      const nextStripped = stripBq(lines[idx + 1]);
+      const nextLine = nextStripped.trim();
+      if (nextLine && !/^[ \t]*\[(?:\\.|[^\]\\])+\]:/.test(nextStripped)) {
+        endLine = idx + 1;
+        rest = nextLine;
+      }
+    }
+    if (!rest) continue;
+    const destMatch = /^(<[^>\n]+>|[^\s]+)/.exec(rest);
+    if (!destMatch) continue;
+    const destRaw = destMatch[1];
+    const destUnwrapped = destRaw.startsWith("<") && destRaw.endsWith(">")
+      ? destRaw.slice(1, -1).trim()
+      : destRaw;
+    const isDataImage = /^data:image\//i.test(destUnwrapped);
+    // Only consume genuine wrapped base64 continuation lines (e.g. 32/64/76-char
+    // chunks or lines following a bare `;base64,` prefix); never swallow Setext
+    // headings (`Results\n=======`), pure numeric lines (`1847`), or prose.
+    if (isDataImage) {
+      const endsWithPrefixOnly = /;base64,$/i.test(destUnwrapped);
+      const firstPayload = destUnwrapped.replace(/^data:image\/[^,]*,/i, "");
+      let wrapWidth = endsWithPrefixOnly ? 0 : firstPayload.length;
+      let canContinue = endsWithPrefixOnly || (wrapWidth >= 16 && wrapWidth <= 120 && !firstPayload.includes("="));
+      while (canContinue && endLine + 1 < lines.length) {
+        const nextStripped = stripBq(lines[endLine + 1]);
+        const cont = nextStripped.trim();
+        if (!cont || /^[ \t]*\[(?:\\.|[^\]\\])+\]:/.test(nextStripped)) break;
+        if (/^[=-]+$/.test(cont) || /^\d+$/.test(cont)) break;
+        const afterNext = endLine + 2 < lines.length
+          ? stripBq(lines[endLine + 2]).trim()
+          : "";
+        if (/^(?:={2,}|-{2,})$/.test(afterNext)) break;
+        if (!/^[A-Za-z0-9+/=<>]+$/.test(cont)) break;
+        const isPureWord = /^[A-Za-z]+$/.test(cont) && cont.length < 24;
+        const isIndented = /^[ \t]+/.test(nextStripped);
+        if (isPureWord && !(endsWithPrefixOnly && isIndented && wrapWidth === 0)) break;
+        const hasMixedBase64 = cont.length >= 24 || cont.includes("=")
+          || (/[A-Za-z]/.test(cont) && /[0-9+/]/.test(cont))
+          || (/[A-Z]/.test(cont) && /[a-z]/.test(cont) && !/^[A-Z][a-z]+$/.test(cont));
+        if (!isIndented && !hasMixedBase64) break;
+        endLine++;
+        if (wrapWidth === 0) {
+          wrapWidth = cont.length;
+          canContinue = !cont.includes("=") && wrapWidth >= 16 && wrapWidth <= 120;
+        } else {
+          canContinue = !cont.includes("=") && cont.length >= wrapWidth && cont.length <= 120;
+        }
+      }
+    }
+    if (endLine + 1 < lines.length && rest.length === destRaw.length) {
+      const maybeTitle = stripBq(lines[endLine + 1]).trim();
+      if (/^(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\))$/.test(maybeTitle)) {
+        endLine++;
+      }
+    }
+    if (!defs.has(norm)) {
+      defs.set(norm, { norm, dest: destUnwrapped, isDataImage });
+      if (rawLabel.length > maxDefRawLen) maxDefRawLen = rawLabel.length;
+    }
+    defLineRanges.push({ norm, startLine, endLine, isDataImage });
+    idx = endLine;
+  }
+  return { lines, defs, defLineRanges, maxDefRawLen };
+}
+
+// Unified OCR Markdown sanitizer (Codex B6 + R1/R2):
+// - Strips ALL Markdown image embeds: inline `![alt](url)` (including titles
+//   with parentheses), full ref `![alt][id]`, collapsed ref `![alt][]`, and
+//   shortcut ref `![alt]` (when defined), plus raw HTML `<img>` / `<picture>` /
+//   `<source>` tags (including quoted `>` inside attributes).
+// - Removes reference definitions (top-level or blockquote-prefixed) that carry
+//   `data:image/` or are used solely by stripped images, while keeping normal
+//   hyperlinks, shared link definitions, Setext headings, and prose intact.
+// - Strictly O(N) across both adversarial unclosed delimiters and dense refs.
+function pbpOcrSanitizeMarkdown(rawMd) {
+  if (typeof rawMd !== "string" || !rawMd) return "";
+  let text = rawMd.replace(/\r\n?/g, "\n");
+  const parsedDefs = _pbpOcrParseRefDefs(text);
+  const defs = parsedDefs.defs;
+  const usedByImage = new Set();
+
+  // 1) Strip inline and reference-style Markdown images in strict O(N) time
+  //    using stack-precomputed bracket/paren match tables.
+  if (text.includes("![")) {
+    const imgCloseBracket = new Map();
+    const bStack = [];
+    for (let p = 0; p < text.length; p++) {
+      const ch = text[p];
+      if (ch === "\\" && p + 1 < text.length) { p++; continue; }
+      if (ch === "\n" && text[p + 1] === "\n") { bStack.length = 0; p++; continue; }
+      if (ch === "[") {
+        bStack.push(p);
+      } else if (ch === "]" && bStack.length) {
+        const open = bStack.pop();
+        if (open > 0 && text[open - 1] === "!") {
+          imgCloseBracket.set(open - 1, p);
+        }
+      }
+    }
+    const parenClose = new Map();
+    if (imgCloseBracket.size && text.includes("(")) {
+      const pStack = [];
+      let inAngle = false;
+      let angleAllowed = false;
+      let inQuote = "";
+      for (let p = 0; p < text.length; p++) {
+        const ch = text[p];
+        if (ch === "\\" && p + 1 < text.length) { p++; angleAllowed = false; continue; }
+        if (ch === "\n") {
+          inAngle = false;
+          if (text[p + 1] === "\n") {
+            pStack.length = 0;
+            angleAllowed = false;
+            inQuote = "";
+            p++;
+          }
+          continue;
+        }
+        if (inAngle) {
+          if (ch === ">") inAngle = false;
+          continue;
+        }
+        if (inQuote) {
+          if (ch === inQuote) inQuote = "";
+          continue;
+        }
+        if (pStack.length && (ch === "\"" || ch === "'")) {
+          const prev = p > 0 ? text[p - 1] : "";
+          if (prev === " " || prev === "\t" || prev === "\n") {
+            inQuote = ch;
+            angleAllowed = false;
+            continue;
+          }
+        }
+        if (ch === "<" && angleAllowed && pStack.length) {
+          inAngle = true;
+          angleAllowed = false;
+          continue;
+        }
+        if (ch === "(") {
+          if (pStack.length > 0 || (p > 0 && text[p - 1] === "]")) {
+            pStack.push(p);
+            angleAllowed = true;
+          }
+          continue;
+        }
+        if (ch === ")" && pStack.length) {
+          const open = pStack.pop();
+          angleAllowed = false;
+          if (open > 0 && text[open - 1] === "]") {
+            parenClose.set(open, p);
+          }
+          continue;
+        }
+        if (angleAllowed && ch !== " " && ch !== "\t") {
+          angleAllowed = false;
+        }
+      }
+    }
+    if (imgCloseBracket.size) {
+      const maxShortcutAltLen = parsedDefs.maxDefRawLen ? (parsedDefs.maxDefRawLen * 2 + 32) : 0;
+      let failedRefParaEnd = -1;
+      let nextBlankAfter = -1;
+      let out = "";
+      let i = 0;
+      while (i < text.length) {
+        const closeB = text[i] === "!" ? imgCloseBracket.get(i) : undefined;
+        if (closeB !== undefined) {
+          const j = closeB + 1;
+          const closeP = text[j] === "(" ? parenClose.get(j) : undefined;
+          if (closeP !== undefined) {
+            out += _pbpOcrCleanImageAlt(text.slice(i + 2, closeB));
+            i = closeP + 1;
+            continue;
+          }
+          if (text[j] === "[" && j >= failedRefParaEnd) {
+            if (j >= nextBlankAfter) {
+              const foundBlank = text.indexOf("\n\n", j + 1);
+              nextBlankAfter = foundBlank >= 0 ? foundBlank : text.length;
+            }
+            let rk = j + 1;
+            let refEnd = -1;
+            while (rk < nextBlankAfter) {
+              if (text[rk] === "\\" && rk + 1 < nextBlankAfter) { rk += 2; continue; }
+              if (text[rk] === "]") { refEnd = rk; break; }
+              if (text[rk] === "[") break;
+              rk++;
+            }
+            if (refEnd > j) {
+              const alt = text.slice(i + 2, closeB);
+              const refLabel = text.slice(j + 1, refEnd);
+              const normRef = _pbpOcrNormRefLabel(refLabel || alt);
+              if (normRef) usedByImage.add(normRef);
+              out += _pbpOcrCleanImageAlt(alt);
+              i = refEnd + 1;
+              continue;
+            }
+            if (rk >= nextBlankAfter) {
+              failedRefParaEnd = nextBlankAfter < text.length ? nextBlankAfter + 2 : text.length;
+            }
+          } else if (defs.size && (closeB - (i + 2)) <= maxShortcutAltLen) {
+            const alt = text.slice(i + 2, closeB);
+            const normAlt = _pbpOcrNormRefLabel(alt);
+            if (normAlt && defs.has(normAlt)) {
+              usedByImage.add(normAlt);
+              out += _pbpOcrCleanImageAlt(alt);
+              i = j;
+              continue;
+            }
+          }
+        }
+        out += text[i];
+        i++;
+      }
+      text = out;
+    }
+  }
+
+  // 2) Strip empty link wrappers left over from image-only links `[](url)`.
+  text = text.replace(/\[\s*\]\((?:[^()\n]|(?:\([^()\n]*\)))*\)/g, "");
+
+  // 3) Remove reference definitions that hold `data:image/` or were used ONLY
+  //    by stripped images (keep definitions still referenced by normal links).
+  if (parsedDefs.defLineRanges.length) {
+    const afterDefs = _pbpOcrParseRefDefs(text);
+    if (afterDefs.defLineRanges.length) {
+      const defLineSet = new Set();
+      for (const r of afterDefs.defLineRanges) {
+        for (let ln = r.startLine; ln <= r.endLine; ln++) defLineSet.add(ln);
+      }
+      const nonDefText = afterDefs.lines.filter((_, ln) => !defLineSet.has(ln)).join("\n");
+      const usedByLink = new Set();
+      const fullLinkRe = /\[((?:\\.|[^\]\\\n])+)\]\[((?:\\.|[^\]\\\n])*)\]/g;
+      let lm;
+      while ((lm = fullLinkRe.exec(nonDefText)) !== null) {
+        const norm = _pbpOcrNormRefLabel(lm[2] || lm[1]);
+        if (norm) usedByLink.add(norm);
+      }
+      const shortcutLinkRe = /\[((?:\\.|[^\]\\\n])+)\](?![(\[])/g;
+      while ((lm = shortcutLinkRe.exec(nonDefText)) !== null) {
+        const norm = _pbpOcrNormRefLabel(lm[1]);
+        if (norm && afterDefs.defs.has(norm)) usedByLink.add(norm);
+      }
+      const dropLines = new Set();
+      for (const r of afterDefs.defLineRanges) {
+        if (r.isDataImage || (usedByImage.has(r.norm) && !usedByLink.has(r.norm))) {
+          for (let ln = r.startLine; ln <= r.endLine; ln++) dropLines.add(ln);
+        }
+      }
+      if (dropLines.size) {
+        text = afterDefs.lines.filter((_, ln) => !dropLines.has(ln)).join("\n");
+      }
+    }
+  }
+
+  // 4) Strip raw HTML `<img>`, `<picture>`, `</picture>`, and `<source>` tags
+  //    (quote-aware so `>` inside `alt="a > b"` never splits the tag early),
+  //    preserving any meaningful `alt` caption text.
+  if (/<(?:img|picture|source|\/picture)\b/i.test(text)) {
+    text = text.replace(/<img\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi, (_m, attrs) => {
+      const altMatch = /\balt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i.exec(attrs || "");
+      const rawAlt = altMatch ? (altMatch[1] ?? altMatch[2] ?? altMatch[3] ?? "") : "";
+      return _pbpOcrCleanImageAlt(rawAlt);
+    });
+    text = text.replace(/<\/?(?:picture|source)\b(?:"[^"]*"|'[^']*'|[^>"'])*>/gi, "");
+  }
+
+  return text.replace(/\n{3,}/g, "\n\n").trim();
+}
+
 function _pbpOcrNormalizeRecord(raw, now = Date.now()) {
   if (!raw || typeof raw !== "object") return null;
   // Security & storage invariant: never accept or persist raw binary PDF/image payloads.
   if (raw.bytes !== undefined || raw.blob !== undefined || raw.file !== undefined || raw.arrayBuffer !== undefined) {
     return null;
   }
-  const markdown = typeof raw.markdown === "string" ? raw.markdown : "";
-  if (!markdown.trim()) return null;
+  const rawMarkdown = typeof raw.markdown === "string" ? raw.markdown : "";
+  if (!rawMarkdown.trim()) return null;
+  const markdown = pbpOcrSanitizeMarkdown(rawMarkdown);
+  if (!markdown) return null;
   const url = _pbpOcrDocKeyUrl(raw.url);
   if (!url) return null;
+  const engine = pbpOcrNormalizeEngine(raw.engine);
   const sha256 = typeof raw.sha256 === "string" && /^[0-9a-f]{64}$/i.test(raw.sha256.trim())
     ? raw.sha256.trim().toLowerCase()
     : pbpLocalDocSha256(url);
   const sourceUrl = pbpIsLocalDocUrl(raw.sourceUrl) ? "" : (pbpReaderHistorySafeUrl(raw.sourceUrl) || (pbpIsLocalDocUrl(url) ? "" : url));
   const fileName = typeof raw.fileName === "string" ? raw.fileName.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 240) : "";
   const mimeType = typeof raw.mimeType === "string" ? raw.mimeType.trim().slice(0, 80) : "";
-  const purpose = raw.purpose === "rich_layout_recognition" ? "rich_layout_recognition" : "text_recognition";
+  const purpose = _pbpOcrEffectivePurpose(engine, raw.purpose);
+  const cacheKey = pbpOcrVariantKey(url, engine, purpose);
   const pageCount = _pbpOcrPositiveInt(raw.pageCount, 1);
   const truncatedPages = Array.isArray(raw.truncatedPages)
     ? raw.truncatedPages.map((n) => _pbpOcrPositiveInt(n, 0)).filter((n) => n > 0)
     : [];
   const createdAt = _pbpOcrPositiveInt(raw.createdAt, Math.floor(now));
   const accessedAt = _pbpOcrPositiveInt(raw.accessedAt, Math.floor(now));
-  const metaJson = JSON.stringify({ url, sha256, sourceUrl, fileName, mimeType, purpose, pageCount, truncatedPages, createdAt, accessedAt });
+  const metaJson = JSON.stringify({ cacheKey, url, engine, sha256, sourceUrl, fileName, mimeType, purpose, pageCount, truncatedPages, createdAt, accessedAt });
   const byteSize = _pbpOcrUtf8Bytes(markdown) + _pbpOcrUtf8Bytes(metaJson);
   return {
-    url, sha256, sourceUrl, fileName, mimeType, purpose,
+    cacheKey, url, engine, sha256, sourceUrl, fileName, mimeType, purpose,
     pageCount, truncatedPages, markdown, byteSize, createdAt, accessedAt,
   };
 }
@@ -6686,12 +7043,45 @@ function _pbpOcrOpenDB() {
       resolve(null);
       return;
     }
-    req.onupgradeneeded = () => {
+    req.onupgradeneeded = (ev) => {
       const db = req.result;
-      if (!db.objectStoreNames.contains(PBP_OCR_STORE_NAME)) {
-        const store = db.createObjectStore(PBP_OCR_STORE_NAME, { keyPath: "url" });
+      const oldVersion = ev && typeof ev.oldVersion === "number" ? ev.oldVersion : 0;
+      const createV2Store = () => {
+        const store = db.createObjectStore(PBP_OCR_STORE_NAME, { keyPath: "cacheKey" });
+        store.createIndex("by_url", "url", { unique: false });
         store.createIndex("by_accessed", "accessedAt", { unique: false });
         store.createIndex("by_sha256", "sha256", { unique: false });
+        return store;
+      };
+      if (!db.objectStoreNames.contains(PBP_OCR_STORE_NAME)) {
+        createV2Store();
+        return;
+      }
+      if (oldVersion < 2 && req.transaction) {
+        const oldStore = req.transaction.objectStore(PBP_OCR_STORE_NAME);
+        if (oldStore.keyPath !== "cacheKey") {
+          const readAll = oldStore.getAll();
+          readAll.onsuccess = () => {
+            const legacyRows = (Array.isArray(readAll.result) ? readAll.result : [])
+              .slice()
+              .sort((a, b) => ((Number(b && b.accessedAt) || 0) - (Number(a && a.accessedAt) || 0))
+                || ((Number(b && b.createdAt) || 0) - (Number(a && a.createdAt) || 0)));
+            db.deleteObjectStore(PBP_OCR_STORE_NAME);
+            const nextStore = createV2Store();
+            const seenKeys = new Set();
+            for (const row of legacyRows) {
+              const norm = _pbpOcrNormalizeRecord({ ...row, engine: row && row.engine ? row.engine : "deepseek" });
+              if (norm && !seenKeys.has(norm.cacheKey)) {
+                seenKeys.add(norm.cacheKey);
+                nextStore.put(norm);
+              }
+            }
+          };
+        } else {
+          if (!oldStore.indexNames.contains("by_url")) oldStore.createIndex("by_url", "url", { unique: false });
+          if (!oldStore.indexNames.contains("by_accessed")) oldStore.createIndex("by_accessed", "accessedAt", { unique: false });
+          if (!oldStore.indexNames.contains("by_sha256")) oldStore.createIndex("by_sha256", "sha256", { unique: false });
+        }
       }
     };
     req.onsuccess = () => {
@@ -6738,12 +7128,17 @@ async function pbpOcrDocsPut(rawRecord, opts = {}) {
     const getAllReq = store.getAll();
     getAllReq.onsuccess = () => {
       const existing = Array.isArray(getAllReq.result) ? getAllReq.result : [];
-      const prior = existing.find((row) => row && row.url === record.url);
+      const rowKey = (row) => (row && typeof row.cacheKey === "string" && row.cacheKey)
+        || (row && row.url ? pbpOcrVariantKey(row.url, row.engine, row.purpose) : "");
+      const prior = existing.find((row) => rowKey(row) === record.cacheKey);
       if (prior && Number.isFinite(prior.createdAt) && !rawRecord.createdAt) {
         record.createdAt = prior.createdAt;
       }
       const others = existing
-        .filter((row) => row && typeof row.url === "string" && row.url !== record.url)
+        .filter((row) => {
+          const rk = rowKey(row);
+          return Boolean(rk && rk !== record.cacheKey);
+        })
         .sort((a, b) => (Number(a.accessedAt) || 0) - (Number(b.accessedAt) || 0));
       let totalDocs = 1 + others.length;
       let totalBytes = record.byteSize + others.reduce((sum, r) => sum + (Number(r.byteSize) || 0), 0);
@@ -6751,7 +7146,8 @@ async function pbpOcrDocsPut(rawRecord, opts = {}) {
         const victim = others.shift();
         totalDocs -= 1;
         totalBytes -= Number(victim.byteSize) || 0;
-        store.delete(victim.url);
+        const vk = typeof victim.cacheKey === "string" && victim.cacheKey ? victim.cacheKey : victim.url;
+        if (vk) store.delete(vk);
       }
       store.put(record);
     };
@@ -6771,6 +7167,12 @@ async function pbpOcrDocsGet(rawUrl, opts = {}) {
   if (!db) return null;
   const touch = opts.touch !== false;
   const now = Number.isFinite(opts.now) ? Math.floor(opts.now) : Date.now();
+  const hasEngineFilter = opts.engine === "deepseek" || opts.engine === "mistral";
+  const hasPurposeFilter = opts.purpose === "text_recognition" || opts.purpose === "rich_layout_recognition";
+  const wantedEngine = hasEngineFilter ? opts.engine : "";
+  const wantedPurpose = hasPurposeFilter
+    ? (wantedEngine ? _pbpOcrEffectivePurpose(wantedEngine, opts.purpose) : opts.purpose)
+    : "";
   return new Promise((resolve) => {
     let tx;
     try {
@@ -6782,27 +7184,49 @@ async function pbpOcrDocsGet(rawUrl, opts = {}) {
       return;
     }
     const store = tx.objectStore(PBP_OCR_STORE_NAME);
-    const req = store.get(keyUrl);
-    let out = null;
-    req.onsuccess = () => {
-      const hit = _pbpOcrNormalizeRecord(req.result, now);
-      if (!hit) return;
+    const finishHit = (rawHit) => {
+      const hit = _pbpOcrNormalizeRecord(rawHit, now);
+      if (!hit) return null;
       if (touch) {
         hit.accessedAt = now;
         try { store.put(hit); } catch (_) { /* swallow-ok: LRU touch best-effort */ }
       }
-      out = hit;
+      return hit;
     };
+    let out = null;
+    if (hasEngineFilter && (hasPurposeFilter || wantedEngine === "mistral")) {
+      const exactKey = pbpOcrVariantKey(keyUrl, wantedEngine, wantedPurpose);
+      const req = store.get(exactKey);
+      req.onsuccess = () => { out = finishHit(req.result); };
+    } else {
+      const req = store.indexNames.contains("by_url")
+        ? store.index("by_url").getAll(keyUrl)
+        : store.getAll();
+      req.onsuccess = () => {
+        const rows = Array.isArray(req.result) ? req.result : [];
+        const candidates = rows
+          .map((r) => _pbpOcrNormalizeRecord(r, now))
+          .filter((r) => {
+            if (!r || r.url !== keyUrl) return false;
+            if (wantedEngine && r.engine !== wantedEngine) return false;
+            if (wantedPurpose && r.purpose !== wantedPurpose) return false;
+            return true;
+          })
+          .sort((a, b) => (b.accessedAt || 0) - (a.accessedAt || 0) || (b.createdAt || 0) - (a.createdAt || 0));
+        if (candidates.length) out = finishHit(candidates[0]);
+      };
+    }
     tx.oncomplete = () => resolve(out);
     tx.onerror = () => resolve(out);
     tx.onabort = () => resolve(null);
   });
 }
 
-async function pbpOcrDocsFindBySha256(sha256, purpose) {
+async function pbpOcrDocsFindBySha256(sha256, purpose, engine = "deepseek") {
   if (typeof sha256 !== "string" || !/^[0-9a-f]{64}$/i.test(sha256.trim())) return null;
   const hex = sha256.trim().toLowerCase();
-  const wantedPurpose = purpose === "rich_layout_recognition" ? "rich_layout_recognition" : "text_recognition";
+  const wantedEngine = pbpOcrNormalizeEngine(engine);
+  const wantedPurpose = _pbpOcrEffectivePurpose(wantedEngine, purpose);
   const db = await _pbpOcrOpenDB();
   if (!db) return null;
   return new Promise((resolve) => {
@@ -6823,7 +7247,7 @@ async function pbpOcrDocsFindBySha256(sha256, purpose) {
       const rows = Array.isArray(req.result) ? req.result : [];
       const matches = rows
         .map((r) => _pbpOcrNormalizeRecord(r))
-        .filter((r) => r && r.sha256 === hex && r.purpose === wantedPurpose)
+        .filter((r) => r && r.sha256 === hex && r.engine === wantedEngine && r.purpose === wantedPurpose)
         .sort((a, b) => (b.accessedAt || 0) - (a.accessedAt || 0));
       resolve(matches[0] || null);
     };
@@ -6851,8 +7275,8 @@ async function pbpOcrDocsList(opts = {}) {
           if (!cursor) return;
           const doc = _pbpOcrNormalizeRecord(cursor.value, now);
           if (doc && (opts.localOnly === false || pbpIsLocalDocUrl(doc.url))) {
-            const { url, sha256, fileName, mimeType, purpose, pageCount, truncatedPages, byteSize, createdAt, accessedAt } = doc;
-            rows.push({ url, sha256, fileName, mimeType, purpose, pageCount, truncatedPages, byteSize, createdAt, accessedAt });
+            const { url, engine, sha256, fileName, mimeType, purpose, pageCount, truncatedPages, byteSize, createdAt, accessedAt } = doc;
+            rows.push({ url, engine, sha256, fileName, mimeType, purpose, pageCount, truncatedPages, byteSize, createdAt, accessedAt });
           }
           cursor.continue();
         } catch (e) {
@@ -6863,12 +7287,104 @@ async function pbpOcrDocsList(opts = {}) {
       tx.onabort = () => reject(tx.error);
     });
     return rows.sort((a, b) => b.accessedAt - a.accessedAt || b.createdAt - a.createdAt ||
-      (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
+      (a.url < b.url ? -1 : a.url > b.url ? 1 : 0) ||
+      (a.engine < b.engine ? -1 : a.engine > b.engine ? 1 : 0) ||
+      (a.purpose < b.purpose ? -1 : a.purpose > b.purpose ? 1 : 0));
   } catch (e) {
     console.warn("[ocr-store] list failed:", pbpSafeErrorName(e));
     if (e?.name === "InvalidStateError") _pbpOcrDbPromise = null;
     return [];
   }
+}
+
+async function pbpOcrDocsListByUrl(rawUrl) {
+  const keyUrl = _pbpOcrDocKeyUrl(rawUrl);
+  if (!keyUrl) return [];
+  const db = await _pbpOcrOpenDB();
+  if (!db) return [];
+  return new Promise((resolve) => {
+    let tx;
+    try {
+      tx = db.transaction(PBP_OCR_STORE_NAME, "readonly");
+    } catch (e) {
+      console.warn("[ocr-store] listByUrl transaction failed:", pbpSafeErrorName(e));
+      _pbpOcrDbPromise = null;
+      resolve([]);
+      return;
+    }
+    const store = tx.objectStore(PBP_OCR_STORE_NAME);
+    const req = store.indexNames.contains("by_url")
+      ? store.index("by_url").getAll(keyUrl)
+      : store.getAll();
+    req.onsuccess = () => {
+      const rows = Array.isArray(req.result) ? req.result : [];
+      const out = rows
+        .map((r) => _pbpOcrNormalizeRecord(r))
+        .filter((r) => r && r.url === keyUrl)
+        .map(({ url, engine, sha256, fileName, mimeType, purpose, pageCount, truncatedPages, byteSize, createdAt, accessedAt }) => ({
+          url, engine, sha256, fileName, mimeType, purpose, pageCount, truncatedPages, byteSize, createdAt, accessedAt,
+        }))
+        .sort((a, b) => b.accessedAt - a.accessedAt || b.createdAt - a.createdAt ||
+          (a.engine < b.engine ? -1 : a.engine > b.engine ? 1 : 0) ||
+          (a.purpose < b.purpose ? -1 : a.purpose > b.purpose ? 1 : 0));
+      resolve(out);
+    };
+    req.onerror = () => resolve([]);
+  });
+}
+
+// Atomic single-transaction resolver for generic OCR reopens (Library Notes/Ask):
+// enumerates all cached variants for a URL and either touches+returns the lone
+// doc (`status: "single"`) or returns the variant list (`status: "multiple"`)
+// inside ONE IDB transaction so no concurrent write can sneak in between (Codex R2-6).
+async function pbpOcrDocsResolveByUrl(rawUrl, opts = {}) {
+  const keyUrl = _pbpOcrDocKeyUrl(rawUrl);
+  if (!keyUrl) return { status: "empty", doc: null, variants: [] };
+  const db = await _pbpOcrOpenDB();
+  if (!db) return { status: "empty", doc: null, variants: [] };
+  const touch = opts.touch !== false;
+  const now = _pbpOcrPositiveInt(opts.now, Date.now());
+  return new Promise((resolve) => {
+    let tx;
+    try {
+      tx = db.transaction(PBP_OCR_STORE_NAME, touch ? "readwrite" : "readonly");
+    } catch (e) {
+      console.warn("[ocr-store] resolveByUrl transaction failed:", pbpSafeErrorName(e));
+      _pbpOcrDbPromise = null;
+      resolve({ status: "empty", doc: null, variants: [] });
+      return;
+    }
+    const store = tx.objectStore(PBP_OCR_STORE_NAME);
+    const req = store.indexNames.contains("by_url")
+      ? store.index("by_url").getAll(keyUrl)
+      : store.getAll();
+    let result = { status: "empty", doc: null, variants: [] };
+    req.onsuccess = () => {
+      const rows = Array.isArray(req.result) ? req.result : [];
+      const matches = rows
+        .map((r) => _pbpOcrNormalizeRecord(r, now))
+        .filter((r) => r && r.url === keyUrl)
+        .sort((a, b) => b.accessedAt - a.accessedAt || b.createdAt - a.createdAt ||
+          (a.engine < b.engine ? -1 : a.engine > b.engine ? 1 : 0) ||
+          (a.purpose < b.purpose ? -1 : a.purpose > b.purpose ? 1 : 0));
+      const variants = matches.map(({ url, engine, sha256, fileName, mimeType, purpose, pageCount, truncatedPages, byteSize, createdAt, accessedAt }) => ({
+        url, engine, sha256, fileName, mimeType, purpose, pageCount, truncatedPages, byteSize, createdAt, accessedAt,
+      }));
+      if (matches.length === 1) {
+        const doc = matches[0];
+        if (touch) {
+          doc.accessedAt = now;
+          try { store.put(doc); } catch (_) { /* swallow-ok: LRU touch best-effort */ }
+        }
+        result = { status: "single", doc, variants };
+      } else if (matches.length > 1) {
+        result = { status: "multiple", doc: null, variants };
+      }
+    };
+    tx.oncomplete = () => resolve(result);
+    tx.onerror = () => resolve(result);
+    tx.onabort = () => resolve({ status: "empty", doc: null, variants: [] });
+  });
 }
 
 async function pbpOcrDocsMeasure() {
@@ -7150,12 +7666,20 @@ function pbpReaderHistoryNormalizeEntry(raw, fallbackTs = Date.now()) {
   const title = typeof raw.title === "string" ? raw.title.replace(/\s+/g, " ").trim().slice(0, 300) : "";
   const site = typeof raw.site === "string" ? raw.site.replace(/\s+/g, " ").trim().slice(0, 120) : "";
   const engine = pbpNormalizeExtractEngine(raw.engine);
+  const ocrEngine = (raw.ocrEngine === "deepseek" || raw.ocrEngine === "mistral") ? raw.ocrEngine : "";
+  const ocrPurpose = ocrEngine
+    ? _pbpOcrEffectivePurpose(ocrEngine, raw.ocrPurpose)
+    : (raw.ocrPurpose === "rich_layout_recognition" || raw.ocrPurpose === "text_recognition" ? raw.ocrPurpose : "");
   const isVideo = raw.isVideo === true;
   const lastKey = typeof raw.lastKey === "string" ? raw.lastKey.trim().slice(0, 80) : "";
   const openedAt = (typeof raw.openedAt === "number" && Number.isFinite(raw.openedAt) && raw.openedAt > 0)
     ? Math.floor(raw.openedAt)
     : Math.floor(fallbackTs);
-  return { url, sourceTabUrl: sourceTabUrl || url, title, site, engine, isVideo, lastKey, openedAt };
+  return {
+    url, sourceTabUrl: sourceTabUrl || url, title, site, engine, isVideo, lastKey, openedAt,
+    ...(ocrEngine ? { ocrEngine } : {}),
+    ...(ocrPurpose ? { ocrPurpose } : {}),
+  };
 }
 
 function pbpReaderHistoryMerge(existingList, incoming, limit = PBP_READER_HISTORY_LIMIT, now = Date.now()) {
@@ -7282,6 +7806,14 @@ async function pbpOpenReaderFromHistory(entry, opts = {}) {
   const currentKey = typeof opts.currentKey === "string" ? opts.currentKey : "";
   const targetUrl = norm.sourceTabUrl || norm.url;
   const articleUrl = norm.url || targetUrl;
+  const isLocalDoc = pbpIsLocalDocUrl(articleUrl);
+  const rawEngine = pbpNormalizeExtractEngine(norm.engine);
+  const isOcrHistoryEntry = !isLocalDoc && rawEngine === "local" && (pbpIsOcrCandidateUrl(articleUrl) || Boolean(norm.ocrEngine));
+  // Pre-Batch-3A history rows for local docs (or online OCR candidates saved
+  // with engine:"local") had no `ocrEngine` field because DeepSeek was the only
+  // OCR engine; preserve that engine affinity instead of falling through to a
+  // newer Mistral cache entry after DeepSeek eviction (Codex R2-8).
+  const expectedOcrEngine = norm.ocrEngine || ((isLocalDoc || isOcrHistoryEntry) ? "deepseek" : "");
 
   let orphanedLiveTab = null;
   if (norm.lastKey && !(reuseCurrentTab && currentKey === norm.lastKey) && chrome.tabs?.query) {
@@ -7297,9 +7829,14 @@ async function pbpOpenReaderFromHistory(entry, opts = {}) {
         const slot = (await chrome.storage.local.get(slotKey))[slotKey];
         const slotUrl = slot && typeof slot.url === "string" ? slot.url : "";
         const slotTabUrl = slot && typeof slot.sourceTabUrl === "string" ? slot.sourceTabUrl : "";
+        const slotOcrEng = slot && typeof slot === "object" ? pbpOcrEngineFromSource(slot.source, slot.ocrEngine) : "";
+        const slotOcrPurp = slotOcrEng ? _pbpOcrEffectivePurpose(slotOcrEng, slot?.ocrPurpose) : "";
+        const sameOcrVariant = (!expectedOcrEngine || slotOcrEng === expectedOcrEngine)
+          && (!norm.ocrPurpose || !slotOcrPurp || slotOcrPurp === _pbpOcrEffectivePurpose(slotOcrEng || expectedOcrEngine, norm.ocrPurpose));
         const sameTarget = Boolean(
           slot && typeof slot === "object" &&
-          (slotUrl === articleUrl || (targetUrl && (slotUrl === targetUrl || slotTabUrl === targetUrl)))
+          (slotUrl === articleUrl || (targetUrl && (slotUrl === targetUrl || slotTabUrl === targetUrl))) &&
+          sameOcrVariant
         );
         if (sameTarget) {
           await chrome.tabs.update(matchTab.id, { active: true });
@@ -7319,14 +7856,10 @@ async function pbpOpenReaderFromHistory(entry, opts = {}) {
     }
   }
 
-  const isLocalDoc = pbpIsLocalDocUrl(articleUrl);
-  const rawEngine = pbpNormalizeExtractEngine(norm.engine);
   // Keep permission requests inside the click gesture's transient activation
   // (no IDB await ahead of chrome.permissions.request). Online PDF/image entries
-  // recorded under engine==="local" come from DeepSeek OCR, which either
-  // restores from IndexedDB in md-preview.js or renders the foreground OCR
-  // confirmation card.
-  const isOcrHistoryEntry = !isLocalDoc && rawEngine === "local" && pbpIsOcrCandidateUrl(articleUrl);
+  // recorded under engine==="local" come from OCR, which either restores from
+  // IndexedDB in md-preview.js or renders the foreground OCR confirmation card.
   let engine = rawEngine;
   if (engine === "deepseek" && !isLocalDoc && !isOcrHistoryEntry) {
     let hasDeepseekKey = false;
@@ -7379,14 +7912,18 @@ async function pbpOpenReaderFromHistory(entry, opts = {}) {
     : String(Date.now()) + "-" + String(Math.random()).slice(2);
   const slotKey = "md_preview_data_" + newKey;
   try {
+    const slotOcrEngine = expectedOcrEngine;
+    const slotOcrPurpose = norm.ocrPurpose || "";
     await chrome.storage.local.set({
       [slotKey]: {
         pending: true,
         historyReopen: true,
         ...(isLocalDoc ? { localOcrReopen: true, ocrFileName: norm.site || "" } : {}),
         ...(isOcrHistoryEntry ? { ocrCachedReopen: true } : {}),
+        ...((isLocalDoc || isOcrHistoryEntry) && slotOcrEngine ? { ocrEngine: slotOcrEngine } : {}),
+        ...((isLocalDoc || isOcrHistoryEntry) && slotOcrPurpose ? { ocrPurpose: slotOcrPurpose } : {}),
         engine,
-        source: (isLocalDoc || isOcrHistoryEntry) ? "deepseek-ocr" : engine,
+        source: (isLocalDoc || isOcrHistoryEntry) ? (slotOcrEngine ? pbpOcrSourceForEngine(slotOcrEngine) : "ocr") : engine,
         tabId: null,
         url: articleUrl,
         baseUrl: isLocalDoc ? "" : articleUrl,

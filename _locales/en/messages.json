@@ -8037,7 +8037,7 @@
     "message": "DeepSeek Tools"
   },
   "mdOcrKeyMissingLead": {
-    "message": "Add a DeepSeek API key in Settings to use PDF and image OCR."
+    "message": "Add a DeepSeek or Mistral API key in Settings to use PDF and image OCR."
   },
   "mdOcrEvictedOnlineLead": {
     "message": "This OCR document is no longer cached on this device. Run OCR again to convert it, or choose a local file."
@@ -8091,5 +8091,58 @@
   },
   "visionTargetChangedAfterSend": {
     "message": "AI provider or model changed while waiting for a reply. This request was stopped."
+  },
+  "mdOcrEngineSelectAria": {
+    "message": "OCR engine"
+  },
+  "mdOcrMistralSetupBtn": {
+    "message": "Set up Mistral OCR"
+  },
+  "mdOcrPanelTitleLocalMistral": {
+    "message": "Import PDF or image with Mistral OCR"
+  },
+  "mdOcrPanelTitleOnlineMistral": {
+    "message": "Convert document with Mistral OCR"
+  },
+  "mdOcrImportMetaMistral": {
+    "message": "PDF, PNG, JPEG, or WebP · up to 30 MB and 1,000 PDF pages"
+  },
+  "mdOcrPaidNoticeMistral": {
+    "message": "Uses your Mistral API key via mistral-ocr-latest (rolling model alias; billed per recognized page by Mistral). Stateless upload does not guarantee zero data retention."
+  },
+  "mdOcrRunBtnMistral": {
+    "message": "Convert with Mistral OCR"
+  },
+  "mdOcrMistralKeyMissing": {
+    "message": "No Mistral API key is configured. Add one in Settings to use Mistral OCR."
+  },
+  "mdOcrMistralAuthFailed": {
+    "message": "Mistral API key was rejected. Check your key in Settings."
+  },
+  "mdOcrErrTooLargeMistral": {
+    "message": "This file exceeds Mistral OCR's 30 MB upload limit."
+  },
+  "mdOcrErrTooManyPagesMistral": {
+    "message": "This PDF exceeds Mistral OCR's 1,000-page limit."
+  },
+  "mdOcrErrBadRequestMistral": {
+    "message": "Mistral OCR rejected this file: $DETAIL$",
+    "placeholders": {
+      "detail": {
+        "content": "$1"
+      }
+    }
+  },
+  "mistralOcrCredentialsSection": {
+    "message": "Mistral OCR Credentials"
+  },
+  "hintMistralOcrKey": {
+    "message": "Save a Mistral API key for stateless PDF and image OCR (up to 30 MB and 1,000 pages) while keeping your current AI provider."
+  },
+  "mdOcrChooseVariantTitle": {
+    "message": "Choose OCR version"
+  },
+  "mdOcrChooseVariantLead": {
+    "message": "Multiple OCR versions are cached for this document. Choose which one to open."
   }
 }

@@ -43,24 +43,33 @@ function _pbpReaderCanImportOcr() {
   return _pbpReaderHasDeepseekKey;
 }
 
-// Cached OCR is an offline read. Prepare images in an inert template before
-// attaching the article so a linked illustration cannot start a download.
+// Cached and imported OCR is pure-text Markdown. Strip every <img> (external
+// or inline data URI) in an inert template before attaching DOM so neither a
+// linked illustration nor a legacy cached base64 image can render (Codex B6).
 function _pbpReaderOfflineOcrImages(html) {
   if (!/<img\b/i.test(html)) return html;
   const template = document.createElement("template");
   template.innerHTML = html;
   for (const img of template.content.querySelectorAll("img")) {
     img.removeAttribute("srcset");
-    if (!/^data:image\//i.test(img.getAttribute("src") || "")) img.replaceWith(img.alt);
+    const altText = typeof _pbpOcrCleanImageAlt === "function" ? _pbpOcrCleanImageAlt(img.alt) : (img.alt || "");
+    img.replaceWith(altText);
   }
   return template.innerHTML;
 }
 
 function _pbpReaderAddEmptyOcrEntry(wrap, row) {
   if (typeof pbpOcrOpenImportEntry !== "function") return;
+  row.dataset.pbpEmptyOcrRow = "1";
+  const gen = String((Number(row.dataset.pbpEmptyOcrGen) || 0) + 1);
+  row.dataset.pbpEmptyOcrGen = gen;
+  for (const oldBtn of row.querySelectorAll('button[data-pbp-empty-ocr-btn="1"]')) oldBtn.remove();
   function add(labelKey) {
+    if (row.dataset.pbpEmptyOcrGen !== gen) return;
+    for (const oldBtn of row.querySelectorAll('button[data-pbp-empty-ocr-btn="1"]')) oldBtn.remove();
     const button = document.createElement("button");
     button.type = "button";
+    button.dataset.pbpEmptyOcrBtn = "1";
     button.className = row.childElementCount ? "action-btn es-quiet" : "action-btn";
     button.textContent = t(labelKey);
     button.addEventListener("click", () => pbpOcrOpenImportEntry({ forceInPlace: true }));
@@ -70,10 +79,27 @@ function _pbpReaderAddEmptyOcrEntry(wrap, row) {
   if (_pbpReaderCanImportOcr()) add("mdOcrImportBtn");
   else if (typeof pbpOcrDocsList === "function") {
     void pbpOcrDocsList({ localOnly: true }).then((items) => {
-      if (wrap.isConnected && items.length) add("mdOcrCachedLocalDocs");
+      if (wrap.isConnected && row.dataset.pbpEmptyOcrGen === gen && !_pbpReaderCanImportOcr() && items.length) {
+        add("mdOcrCachedLocalDocs");
+      }
     });
   }
 }
+
+window._pbpReaderSyncEmptyOcrEntry = function _pbpReaderSyncEmptyOcrEntry() {
+  if (typeof document === "undefined") return;
+  const wrap = document.querySelector("#rendered-view > .empty-state:not(.es-ocr)");
+  if (!wrap) return;
+  let row = wrap.querySelector('.row[data-pbp-empty-ocr-row="1"]');
+  if (!row) {
+    row = wrap.querySelector(":scope > .row");
+    if (!row) {
+      row = document.createElement("div");
+      row.className = "row";
+    }
+  }
+  _pbpReaderAddEmptyOcrEntry(wrap, row);
+};
 
 // Render the styled empty state and hide the rail so the page reads as
 // intentional (not a half-rendered document). textContent only — no innerHTML.
@@ -970,6 +996,8 @@ function pbpRailSettingsBtnInit() {
 }
 
 let _pbpCurrentReaderUrl = "";
+let _pbpCurrentReaderOcrEngine = "";
+let _pbpCurrentReaderOcrPurpose = "";
 let _pbpRailHistoryInited = false;
 let _pbpRailHistoryPopEl = null;
 
@@ -1255,9 +1283,25 @@ async function _pbpRailHistoryPopulate(pop, anchorBtn) {
     listEl.className = "rh-list";
     listEl.setAttribute("role", "list");
     items.forEach((item) => {
-      const current = !!(
-        (curKey && item.lastKey === curKey) ||
-        (_pbpCurrentReaderUrl && typeof pbpSameBookmark === "function" && pbpSameBookmark(item.url, _pbpCurrentReaderUrl))
+      const itemIsLocal = typeof pbpIsLocalDocUrl === "function" && pbpIsLocalDocUrl(item.url);
+      const itemOcrEngine = item.ocrEngine || (
+        (itemIsLocal || (typeof pbpIsOcrCandidateUrl === "function" && pbpIsOcrCandidateUrl(item.url) && item.engine === "local"))
+          ? "deepseek"
+          : ""
+      );
+      const itemOcrPurpose = itemOcrEngine && item.ocrPurpose && typeof pbpOcrNormalizePurpose === "function"
+        ? pbpOcrNormalizePurpose(item.ocrPurpose, itemOcrEngine)
+        : (item.ocrPurpose || "");
+      const sameOcrVariant = (
+        (!itemOcrEngine && !_pbpCurrentReaderOcrEngine) ||
+        (itemOcrEngine === _pbpCurrentReaderOcrEngine
+          && (!itemOcrPurpose || !_pbpCurrentReaderOcrPurpose || itemOcrPurpose === _pbpCurrentReaderOcrPurpose))
+      );
+      const current = Boolean(
+        sameOcrVariant && (
+          (curKey && item.lastKey === curKey) ||
+          (_pbpCurrentReaderUrl && typeof pbpSameBookmark === "function" && pbpSameBookmark(item.url, _pbpCurrentReaderUrl))
+        )
       );
       listEl.appendChild(_pbpBuildReaderHistoryRow(item, {
         isCurrent: current,
@@ -1679,17 +1723,25 @@ const _pbpReaderBoot = (async function () {
   let _onDeepseekKeyChanged = null;
   let _deepseekKeyGen = 0;
   let _deepseekKeySyncPromise = Promise.resolve();
+  let _ocrConfigSyncPromise = Promise.resolve();
+  function _syncReaderOcrConfig() {
+    if (typeof pbpOcrRefreshConfig !== "function") {
+      _ocrConfigSyncPromise = Promise.resolve(_pbpReaderHasDeepseekKey);
+      return _ocrConfigSyncPromise;
+    }
+    const p = pbpOcrRefreshConfig().catch(() => { /* swallow-ok: transient OCR config read keeps prior availability */ return false; });
+    _ocrConfigSyncPromise = p;
+    return p;
+  }
   function _syncReaderDeepseekKey(isBoot) {
     const gen = ++_deepseekKeyGen;
-    const p = (typeof pbpOcrRefreshConfig === "function"
-      ? pbpOcrRefreshConfig()
-      : (typeof pbpReadSettingsWithSecrets === "function"
-        ? pbpReadSettingsWithSecrets({ deepseekApiKey: "" }).then((secrets) => (
-          typeof pbpHasDeepseekKey === "function"
-            ? pbpHasDeepseekKey(secrets)
-            : Boolean(String(secrets?.deepseekApiKey || "").trim())
-        ))
-        : Promise.resolve(false))
+    const p = (typeof pbpReadSettingsWithSecrets === "function"
+      ? pbpReadSettingsWithSecrets({ deepseekApiKey: "" }).then((secrets) => (
+        typeof pbpHasDeepseekKey === "function"
+          ? pbpHasDeepseekKey(secrets)
+          : Boolean(String(secrets?.deepseekApiKey || "").trim())
+      ))
+      : Promise.resolve(false)
     ).then((nextReady) => {
       if (gen !== _deepseekKeyGen) return _deepseekKeySyncPromise;
       const ready = Boolean(nextReady);
@@ -1712,7 +1764,9 @@ const _pbpReaderBoot = (async function () {
       // swallow-ok: transient storage read error keeps prior key state (false on boot)
       if (isBoot && gen === _deepseekKeyGen) {
         _pbpReaderHasDeepseekKey = false;
-        if (typeof pbpOcrSetKeyAvailable === "function") pbpOcrSetKeyAvailable(false);
+        if (typeof pbpOcrRefreshConfig !== "function" && typeof pbpOcrSetKeyAvailable === "function") {
+          pbpOcrSetKeyAvailable(false);
+        }
       }
       return _pbpReaderHasDeepseekKey;
     });
@@ -1722,13 +1776,18 @@ const _pbpReaderBoot = (async function () {
   if (chrome.storage?.onChanged) {
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== "sync" && area !== "local") return;
-      if (!(changes.deepseekApiKey || changes.optSyncEnabled || changes.syncApiKeys)) return;
-      void _syncReaderDeepseekKey(false);
+      if (changes.deepseekApiKey || changes.optSyncEnabled || changes.syncApiKeys) {
+        void _syncReaderDeepseekKey(false);
+      }
+      if (changes.deepseekApiKey || changes.mistralApiKey || changes.optSyncEnabled || changes.syncApiKeys) {
+        void _syncReaderOcrConfig();
+      }
     });
   }
   void _syncReaderDeepseekKey(true);
+  void _syncReaderOcrConfig();
   const data = await chrome.storage.local.get([MP_KEY, "pbp_font_tier", "pbp_leading_tier", "pbp_zen_width"]);
-  await _deepseekKeySyncPromise;
+  await Promise.all([_deepseekKeySyncPromise, _ocrConfigSyncPromise]);
   window._pbpTypoStored = { font: data.pbp_font_tier, leading: data.pbp_leading_tier };
   if (typeof pbpTypoApplyVars === "function") pbpTypoApplyVars(data.pbp_font_tier, data.pbp_leading_tier);
   // Reading width (pbp_zen_width) rides this same read and is applied here for
@@ -1886,6 +1945,28 @@ const _pbpReaderBoot = (async function () {
   const site = info.site || "";
   const image = info.image || "";
   const ocrFileName = typeof info.ocrFileName === "string" ? info.ocrFileName : "";
+  const _isOcrSource = typeof pbpIsOcrSource === "function"
+    ? pbpIsOcrSource(source)
+    : (source === "ocr" || source === "deepseek-ocr" || source === "mistral-ocr");
+  const ocrEngine = typeof pbpOcrEngineFromSource === "function"
+    ? pbpOcrEngineFromSource(source, info.ocrEngine)
+    : (info.ocrEngine === "mistral" || source === "mistral-ocr" ? "mistral" : (_isOcrSource ? "deepseek" : ""));
+  const ocrPurpose = ocrEngine === "mistral"
+    ? "text_recognition"
+    : (info.ocrPurpose === "rich_layout_recognition" ? "rich_layout_recognition" : "text_recognition");
+  _pbpCurrentReaderOcrEngine = (!info.pending && !info.restore && _isOcrSource) ? (ocrEngine || "deepseek") : "";
+  _pbpCurrentReaderOcrPurpose = _pbpCurrentReaderOcrEngine ? ocrPurpose : "";
+  const ocrSha256 = typeof info.ocrSha256 === "string" ? info.ocrSha256 : "";
+  const ocrMimeType = typeof info.ocrMimeType === "string" ? info.ocrMimeType : "";
+  const ocrPageCount = Number.isFinite(Number(info.ocrPageCount)) && Number(info.ocrPageCount) > 0
+    ? Math.floor(Number(info.ocrPageCount))
+    : 1;
+  const ocrTruncatedPages = Array.isArray(info.ocrTruncatedPages)
+    ? info.ocrTruncatedPages.map((n) => Math.floor(Number(n))).filter((n) => Number.isFinite(n) && n > 0)
+    : [];
+  const _ocrStatusLabel = (eng) => (typeof pbpOcrEngineLabel === "function"
+    ? pbpOcrEngineLabel(eng)
+    : (eng === "mistral" ? "Mistral OCR" : "DeepSeek OCR"));
 
   // Reading data and bookmark metadata have independent live identities.
   if (chrome.storage.onChanged) {
@@ -2383,7 +2464,7 @@ const _pbpReaderBoot = (async function () {
         try { host = new URL(frameOrigin).host; } catch (_) { /* swallow-ok: untrusted or relative URL string fails URL parse cleanly */ }
         renderErrorState(t("mdPreviewFrameHint", host), () => grantFrameAndRetry(attemptedEngine, frameOrigin), true, null, url);
       } else if (
-        _pbpReaderHasDeepseekKey &&
+        _pbpReaderCanImportOcr() &&
         attemptedEngine === "local" &&
         typeof pbpIsOcrCandidateUrl === "function" &&
         pbpIsOcrCandidateUrl(url) &&
@@ -2394,7 +2475,8 @@ const _pbpReaderBoot = (async function () {
         if (sourceDetails && (!engineUnavailable("jina") || !engineUnavailable("deepseek"))) sourceDetails.open = true;
         attemptedEngine = "";
         applyAvailability("");
-        setEngineStatus("DeepSeek OCR", false);
+        const activeOcrEngines = typeof pbpOcrGetConfiguredEngines === "function" ? pbpOcrGetConfiguredEngines() : [];
+        setEngineStatus(_ocrStatusLabel(activeOcrEngines[0] || "deepseek"), false);
         pbpOcrRenderPanel({
           mode: "online", url, title, sourceTabUrl, bookmarkUrl, site,
           sourceIncognito, bookmarkDraft, account: bookmarkAccount, tags, description: bookmarkNotes
@@ -2554,12 +2636,52 @@ const _pbpReaderBoot = (async function () {
     const _isLocalOcr = info.localOcrReopen === true || (typeof pbpIsLocalDocUrl === "function" && pbpIsLocalDocUrl(url));
     const _isReopenedOnlineOcr = !_isLocalOcr && (
       info.ocrCachedReopen === true ||
-      (info.source === "deepseek-ocr" && info.ocrCandidate !== true)
+      (_isOcrSource && info.ocrCandidate !== true)
     );
     const _isOnlineOcrCandidate = !_isLocalOcr && info.ocrCandidate === true;
     if (_isLocalOcr || _isReopenedOnlineOcr || _isOnlineOcrCandidate) {
-      const _cachedOcr = typeof pbpOcrDocsGet === "function" ? await pbpOcrDocsGet(url) : null;
+      // Constrain lookup by explicit `info.ocrEngine` OR inferred engine from
+      // legacy `source: "deepseek-ocr"` / `"mistral-ocr"` slots so an old tab
+      // never silently switches to another engine's text after eviction (Codex R1-4).
+      const _lookupEngine = ocrEngine;
+      const _ocrLookupOpts = {};
+      if (_lookupEngine === "deepseek" || _lookupEngine === "mistral") {
+        _ocrLookupOpts.engine = _lookupEngine;
+        if (info.ocrPurpose === "text_recognition" || info.ocrPurpose === "rich_layout_recognition") {
+          _ocrLookupOpts.purpose = info.ocrPurpose;
+        }
+      }
+      // Generic Library reopen (`source: "ocr"`, no saved ocrEngine): resolve
+      // atomically in ONE IDB transaction so a concurrent variant write cannot
+      // sneak between enumeration and read (Codex R1-5 + R2-6).
+      let _cachedOcr = null;
+      if (!_lookupEngine && (_isLocalOcr || _isReopenedOnlineOcr)
+          && typeof pbpOcrDocsResolveByUrl === "function"
+          && typeof pbpOcrRenderVariantChooser === "function") {
+        const _resolved = await pbpOcrDocsResolveByUrl(url);
+        if (_resolved.status === "multiple") {
+          pbpOcrRenderVariantChooser({
+            url, variants: _resolved.variants, title, sourceTabUrl, bookmarkUrl, site,
+            sourceIncognito, bookmarkDraft, account: bookmarkAccount, tags, description: bookmarkNotes
+          });
+          return;
+        }
+        _cachedOcr = _resolved.doc || null;
+      } else if (typeof pbpOcrDocsGet === "function") {
+        _cachedOcr = Object.keys(_ocrLookupOpts).length
+          ? await pbpOcrDocsGet(url, _ocrLookupOpts)
+          : await pbpOcrDocsGet(url);
+      }
       if (_cachedOcr && _cachedOcr.markdown) {
+        const _cachedEngine = typeof pbpOcrNormalizeEngine === "function"
+          ? pbpOcrNormalizeEngine(_cachedOcr.engine || _lookupEngine)
+          : (_cachedOcr.engine === "mistral" ? "mistral" : "deepseek");
+        const _cachedSource = typeof pbpOcrSourceForEngine === "function"
+          ? pbpOcrSourceForEngine(_cachedEngine)
+          : (_cachedEngine === "mistral" ? "mistral-ocr" : "deepseek-ocr");
+        const _cachedMd = typeof pbpOcrSanitizeMarkdown === "function"
+          ? pbpOcrSanitizeMarkdown(_cachedOcr.markdown)
+          : _cachedOcr.markdown;
         let slotRestored = false;
         let restoreWriteFailed = false;
         try {
@@ -2571,15 +2693,21 @@ const _pbpReaderBoot = (async function () {
             }
             await chrome.storage.local.set({
               [MP_KEY]: {
-                markdown: _cachedOcr.markdown,
+                markdown: _cachedMd,
                 title: title || _cachedOcr.fileName || "",
                 url,
                 baseUrl: _isLocalOcr ? "" : baseUrl,
                 sourceTabUrl,
                 ...handedBookmarkUrl,
                 ocrFileName: _cachedOcr.fileName || ocrFileName,
+                ocrEngine: _cachedEngine,
+                ocrPurpose: _cachedOcr.purpose || ocrPurpose,
+                ocrSha256: _cachedOcr.sha256 || ocrSha256,
+                ocrMimeType: _cachedOcr.mimeType || ocrMimeType,
+                ocrPageCount: _cachedOcr.pageCount || ocrPageCount,
+                ocrTruncatedPages: Array.isArray(_cachedOcr.truncatedPages) ? _cachedOcr.truncatedPages : ocrTruncatedPages,
                 ...(_isLocalOcr ? { localOcrReopen: true } : {}),
-                source: "deepseek-ocr",
+                source: _cachedSource,
                 engine: "local",
                 site: _isLocalOcr ? (_cachedOcr.fileName || site) : site,
                 sourceIncognito,
@@ -2607,18 +2735,29 @@ const _pbpReaderBoot = (async function () {
         }
       }
       if (_isLocalOcr && typeof pbpOcrRenderPanel === "function") {
-        pbpOcrRenderPanel({ mode: "local", leadText: t("mdOcrEvictedLead"), sourceIncognito, expectedUrl: url });
+        pbpOcrRenderPanel({
+          mode: "local",
+          leadText: t("mdOcrEvictedLead"),
+          preferredEngine: ocrEngine || undefined,
+          preferredPurpose: info.ocrPurpose || undefined,
+          sourceIncognito,
+          expectedUrl: url,
+        });
         return;
       }
-      if ((_isReopenedOnlineOcr || (_pbpReaderHasDeepseekKey && _isOnlineOcrCandidate)) && typeof pbpOcrRenderPanel === "function") {
+      if ((_isReopenedOnlineOcr || (_pbpReaderCanImportOcr() && _isOnlineOcrCandidate)) && typeof pbpOcrRenderPanel === "function") {
         attemptedEngine = "";
         applyAvailability("");
-        setEngineStatus("DeepSeek OCR", false);
+        const activeOcrEngines = typeof pbpOcrGetConfiguredEngines === "function" ? pbpOcrGetConfiguredEngines() : [];
+        const preferredEng = (ocrEngine && activeOcrEngines.includes(ocrEngine)) ? ocrEngine : (activeOcrEngines[0] || ocrEngine || "deepseek");
+        setEngineStatus(_ocrStatusLabel(preferredEng), false);
         const sourceDetails = document.getElementById("reader-source-details");
         if (sourceDetails && (!engineUnavailable("jina") || !engineUnavailable("deepseek"))) sourceDetails.open = true;
         pbpOcrRenderPanel({
           mode: "online",
           leadText: _isReopenedOnlineOcr ? t("mdOcrEvictedOnlineLead") : "",
+          preferredEngine: preferredEng,
+          preferredPurpose: info.ocrPurpose || undefined,
           url, title, sourceTabUrl, bookmarkUrl, site,
           sourceIncognito, bookmarkDraft, account: bookmarkAccount, tags, description: bookmarkNotes
         });
@@ -2630,7 +2769,10 @@ const _pbpReaderBoot = (async function () {
   }
   // Canonical Markdown: Defuddle HTML -> Turndown; Jina already gives MD.
   // Single source of truth for Raw view, Copy MD, Download .md, and Rendered.
-  const _extractedMarkdown0 = info.markdown || (info.contentHtml ? htmlToMarkdown(info.contentHtml, { baseUrl }) : "");
+  const _extractedMarkdownRaw = info.markdown || (info.contentHtml ? htmlToMarkdown(info.contentHtml, { baseUrl }) : "");
+  const _extractedMarkdown0 = (_isOcrSource && typeof pbpOcrSanitizeMarkdown === "function")
+    ? pbpOcrSanitizeMarkdown(_extractedMarkdownRaw)
+    : _extractedMarkdownRaw;
   // Release the HTML handoff copy: it is only the fallback source for the line
   // above (markdown wins when present), and keeping it on `info` would pin a
   // string 3-5x the article's markdown size for the reader tab's lifetime.
@@ -2818,21 +2960,40 @@ const _pbpReaderBoot = (async function () {
   // page never re-derives it, it only forwards whatever the payload that
   // opened it carried, so a second F5 keeps the timeline the first one
   // restored.
-  let _ocrCacheSaved = !(source === "deepseek-ocr" && info.ocrCacheSaved === false);
+  let _ocrCacheSaved = !(_isOcrSource && info.ocrCacheSaved === false);
+  const _resolvedOcrEngine = ocrEngine || "deepseek";
+  const _resolvedOcrSource = typeof pbpOcrSourceForEngine === "function"
+    ? pbpOcrSourceForEngine(_resolvedOcrEngine)
+    : (_resolvedOcrEngine === "mistral" ? "mistral-ocr" : "deepseek-ocr");
   if (!_ocrCacheSaved && typeof pbpOcrDocsPut === "function") {
     try {
-      const sha = typeof pbpLocalDocSha256 === "function" ? pbpLocalDocSha256(url) : "";
+      const localSha = typeof pbpLocalDocSha256 === "function" ? pbpLocalDocSha256(url) : "";
+      const sha = ocrSha256 || localSha;
       const retried = await pbpOcrDocsPut({
         url,
+        engine: _resolvedOcrEngine,
         sha256: sha,
-        sourceUrl: sha ? "" : url,
+        sourceUrl: localSha ? "" : url,
         fileName: ocrFileName || "document",
-        purpose: "text_recognition",
+        mimeType: ocrMimeType,
+        purpose: ocrPurpose,
+        pageCount: ocrPageCount,
+        truncatedPages: ocrTruncatedPages,
         markdown: canonicalMarkdown,
       });
       if (retried) _ocrCacheSaved = true;
     } catch (_) { /* swallow-ok: fallback keeps markdown in MP_KEY slot below */ }
   }
+  const _ocrMetaFields = _isOcrSource ? {
+    source: _resolvedOcrSource,
+    ocrFileName,
+    ocrEngine: _resolvedOcrEngine,
+    ocrPurpose,
+    ocrSha256,
+    ocrMimeType,
+    ocrPageCount,
+    ocrTruncatedPages,
+  } : {};
   const _restoreRecord = info.videoTranscript === true
     ? {
         videoTranscript: true, markdown: canonicalMarkdown,
@@ -2845,12 +3006,11 @@ const _pbpReaderBoot = (async function () {
         sourceIncognito, ...handedBookmarkUrl, bookmarkDraft, account: bookmarkAccount, tags, description: bookmarkNotes, ts: Date.now(),
         nonce: _pageNonce
       }
-    : (source === "deepseek-ocr" && !_ocrCacheSaved)
+    : (_isOcrSource && !_ocrCacheSaved)
       ? {
           markdown: canonicalMarkdown,
           ocrCacheSaved: false,
-          ocrFileName,
-          source: "deepseek-ocr",
+          ..._ocrMetaFields,
           engine: "local",
           title: title || "", url, baseUrl, sourceTabUrl, tabId: srcTabId,
           site,
@@ -2862,9 +3022,8 @@ const _pbpReaderBoot = (async function () {
           // while re-extracting, and a failed attempt otherwise read "Untitled".
           restore: true, title: title || "", url, tabId: srcTabId, sourceTabUrl,
           engine: pbpNormalizeExtractEngine(source),
-          ...(source === "deepseek-ocr" ? {
-            source: "deepseek-ocr",
-            ocrFileName,
+          ...(_isOcrSource ? {
+            ..._ocrMetaFields,
             ...(typeof pbpIsLocalDocUrl === "function" && pbpIsLocalDocUrl(url) ? { localOcrReopen: true } : { ocrCachedReopen: true })
           } : {}),
           sourceIncognito, ...handedBookmarkUrl, bookmarkDraft, account: bookmarkAccount, tags, description: bookmarkNotes, ts: Date.now(),
@@ -2885,6 +3044,7 @@ const _pbpReaderBoot = (async function () {
     void pbpReaderHistoryRecord({
       url, sourceTabUrl, title: title || "", site: site || "",
       engine: pbpNormalizeExtractEngine(source),
+      ...(_isOcrSource ? { ocrEngine: _resolvedOcrEngine, ocrPurpose } : {}),
       isVideo: document.body.classList.contains("video-mode") || info.videoTranscript === true,
       lastKey: k || "", sourceIncognito
     });
@@ -2965,7 +3125,7 @@ const _pbpReaderBoot = (async function () {
       url: isLocalDoc ? "" : (url || ""),
       date: clippedDate,
       tags,
-      source: source === "deepseek-ocr" ? "deepseek-ocr" : (source === "jina" ? "jina" : (source === "deepseek" ? "deepseek" : "defuddle"))
+      source: _isOcrSource ? _resolvedOcrSource : (source === "jina" ? "jina" : (source === "deepseek" ? "deepseek" : "defuddle"))
     };
     if (pbpBookmarkAccountService(bookmarkAccount) === "linkding") {
       if (bookmarkDescription) meta.description = bookmarkDescription;
@@ -3390,7 +3550,7 @@ const _pbpReaderBoot = (async function () {
   } else {
     tokenEl.style.display = "none";
   }
-  const curEngine = source === "deepseek-ocr" ? "" : pbpNormalizeExtractEngine(source);
+  const curEngine = _isOcrSource ? "" : pbpNormalizeExtractEngine(source);
   let switching = false;
   const enginePermissionMissing = new Set();
   _onDeepseekKeyChanged = () => {
@@ -3399,7 +3559,7 @@ const _pbpReaderBoot = (async function () {
 
   if (sourceEl) {
     applyAvailability(curEngine);
-    if (source === "deepseek-ocr") setEngineStatus("DeepSeek OCR", false);
+    if (_isOcrSource) setEngineStatus(_ocrStatusLabel(_resolvedOcrEngine), false);
     sourceEl.querySelectorAll(".src-seg").forEach((seg) => {
       seg.addEventListener("click", async () => {
         const e = seg.getAttribute("data-engine");
@@ -3565,7 +3725,7 @@ const _pbpReaderBoot = (async function () {
   // covers), and not a committed video transcript (re-extracting would
   // overwrite it -- same guard as attemptExtract).
   function imgFixCanRefresh() {
-    if (source === "jina" || source === "deepseek" || source === "deepseek-ocr" || !srcTabId) return false;
+    if (source === "jina" || source === "deepseek" || _isOcrSource || !srcTabId) return false;
     if (typeof pbpIsLocalDocUrl === "function" && pbpIsLocalDocUrl(sourceTabUrl)) return false;
     if (window.pbpVideoDoc && window.pbpVideoDoc.committed === true) return false;
     try { return new URL(sourceTabUrl).protocol === "https:"; } catch (_) { /* swallow-ok: untrusted or relative URL string fails URL parse cleanly */  return false; }
@@ -4066,7 +4226,7 @@ const _pbpReaderBoot = (async function () {
     // corruption. Do not read the guards below as stronger than that.
     const rev = _articleRevision;
     let renderedHtml = renderMarkdown(markdown);
-    if (info.localOcrReopen === true && pbpIsLocalDocUrl(url)) renderedHtml = _pbpReaderOfflineOcrImages(renderedHtml);
+    if (_isOcrSource || (info.localOcrReopen === true && pbpIsLocalDocUrl(url))) renderedHtml = _pbpReaderOfflineOcrImages(renderedHtml);
     // Lazy-load images / async decode (sanitizer keeps these attributes).
     renderedHtml = renderedHtml.replace(/<img(?=\s)/gi, '<img loading="lazy" decoding="async"');
     // Everything above is pure: a throw in renderMarkdown leaves the current

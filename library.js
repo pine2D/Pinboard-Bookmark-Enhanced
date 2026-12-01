@@ -92,7 +92,7 @@ async function pbpLibOpenInReader({ url, title, askSession, checkCurrent }) {
     const key = crypto.randomUUID();
     slotKey = "md_preview_data_" + key;
     await checked(chrome.storage.local.set({ [slotKey]: {
-      pending: true, engine: "local", source: local || ocr ? "deepseek-ocr" : "local",
+      pending: true, engine: "local", source: local || ocr ? "ocr" : "local",
       ...(local ? { localOcrReopen: true } : ocr ? { ocrCachedReopen: true } : {}),
       tabId: tab?.id ?? null, url, baseUrl: local ? "" : url, sourceTabUrl: url, bookmarkUrl,
       title, sourceIncognito: false, account, tags: [], description: "", ts: Date.now(),

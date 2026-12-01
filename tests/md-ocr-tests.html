@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="28"><title>DeepSeek OCR Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="49"><title>Multi-Engine OCR Tests</title>
 <link rel="stylesheet" href="../md-preview.css">
 <style>
 #results { font-family: monospace; padding: 16px; max-width: 960px; }
@@ -900,9 +900,12 @@ const DEEPSEEK_OCR_LIVE_20261115 = {
 
   function cachedDoc(id, props = {}) {
     const sha256 = id.repeat(64);
-    return { url: pbpLocalDocUrlFromSha256(sha256), sha256, markdown: "# Cached " + id,
+    const url = props.url || pbpLocalDocUrlFromSha256(sha256);
+    const engine = props.engine || "deepseek";
+    const purpose = props.purpose || "text_recognition";
+    return { cacheKey: pbpOcrVariantKey(url, engine, purpose), url, engine, sha256, markdown: "# Cached " + id,
       fileName: "Scan " + id + ".pdf", mimeType: "application/pdf", pageCount: 3,
-      purpose: "text_recognition", createdAt: 10, accessedAt: 20, ...props };
+      purpose, createdAt: 10, accessedAt: 20, ...props };
   }
   const view = document.getElementById("rendered-view");
   function resetPanel(keyReady) {
@@ -931,7 +934,7 @@ const DEEPSEEK_OCR_LIVE_20261115 = {
       const all = await pbpOcrDocsList({ localOnly: false });
       assert(local.map(r => r.sha256[0]).join("") === "dbca", "local order");
       assert(all.map(r => r.sha256[0]).join("") === "edbca", "inclusive order");
-      const fields = "accessedAt,byteSize,createdAt,fileName,mimeType,pageCount,purpose,sha256,truncatedPages,url";
+      const fields = "accessedAt,byteSize,createdAt,engine,fileName,mimeType,pageCount,purpose,sha256,truncatedPages,url";
       assert(all.every(r => Object.keys(r).sort().join() === fields), "unexpected list fields");
       const first = local[0];
       assert(first.accessedAt === 21 && first.createdAt === 10 && first.pageCount === 3 &&
@@ -1064,16 +1067,17 @@ const DEEPSEEK_OCR_LIVE_20261115 = {
     }
   });
 
-  await test("offline OCR rendering keeps embedded images and link text without loading external illustrations", async () => {
+  await test("offline OCR rendering strips external and inline images while keeping link text and alt captions", async () => {
     const remote = "https://images.example.test/figure.png";
     const inline = "data:image/png;base64,AA==";
     const html = '<p><a href="https://example.org/">Source</a><img alt="Figure &lt;1&gt;" src="' + remote + '">' +
       '<img alt="Embedded figure" src="' + inline + '" srcset="' + remote + ' 2x"></p>';
     const template = document.createElement("template");
     template.innerHTML = _pbpReaderOfflineOcrImages(html);
-    assert(!template.innerHTML.includes(remote) && template.content.textContent.includes("Figure <1>"), "external image fallback");
-    assert(template.content.querySelector("img")?.getAttribute("src") === inline &&
-      template.content.querySelector("a")?.textContent === "Source", "embedded image and link");
+    assert(!template.content.querySelector("img"), "all <img> tags (external and inline) must be stripped");
+    assert(!template.innerHTML.includes(remote) && !template.innerHTML.includes("data:image/"), "external and inline image payloads removed");
+    assert(template.content.textContent.includes("Figure <1>") && template.content.textContent.includes("Embedded figure"), "image alt captions preserved");
+    assert(template.content.querySelector("a")?.textContent === "Source", "link preserved");
   });
 
   await test("a no-key panel removes evicted rows and hides the section after the last one", async () => {
@@ -1130,6 +1134,808 @@ const DEEPSEEK_OCR_LIVE_20261115 = {
         await until(() => view.querySelector(".es-ocr[data-ocr-missing-key] .rh-open"), "offline list");
       }
     } finally { view.replaceChildren(); await pbpOcrDocsClear(); }
+  });
+
+  // Batch 3A: Mistral OCR schema fixture (authored from Mistral OpenAPI /v1/ocr spec; awaiting authorized live capture)
+  const PDF_MAGIC = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a]);
+  const MISTRAL_OCR_SCHEMA_FIXTURE = Object.freeze({
+    model: "mistral-ocr-latest",
+    pages: [
+      {
+        index: 1,
+        header: "Running Header",
+        markdown: "## Page Two\n\nSee [Reference](https://example.org/ref) and ![img-1.jpeg](img-1.jpeg)\n\n[tbl-1](tbl-1)",
+        footer: "Page 2 Footer",
+        images: [{ id: "img-1.jpeg" }],
+        tables: [{ id: "tbl-1", content: "| Col A | Col B |\n| --- | --- |\n| 1 | 2 |" }],
+        dimensions: { dpi: 200, height: 2200, width: 1700 },
+      },
+      {
+        index: 0,
+        markdown: "# Cover Title\n\n![System Architecture](https://evil.example.test/track.png)\n\n![Crop](data:image/png;base64,iVBORw0KGgo=)",
+        images: [],
+        dimensions: { dpi: 200, height: 2200, width: 1700 },
+      },
+      {
+        index: 2,
+        markdown: "   ",
+        images: [],
+      },
+    ],
+    usage_info: { pages_processed: 3, doc_size_bytes: 12345 },
+  });
+
+  await test("Mistral OCR payload builder (PDF vs image), 30 MB vs 100 MB client limits, and cancelable base64 encoder", async () => {
+    const pdfPayload = pbpOcrBuildMistralPayload({ base64: "JVBERi0=", mime: "application/pdf", ext: "pdf" });
+    assert(pdfPayload.model === "mistral-ocr-latest" && pdfPayload.include_image_base64 === false, "Mistral PDF model/flags");
+    assert(pdfPayload.document.type === "document_url" && pdfPayload.document.document_url === "data:application/pdf;base64,JVBERi0=", "Mistral PDF document_url");
+    const imgPayload = pbpOcrBuildMistralPayload({ base64: "iVBORw0=", mime: "image/webp", ext: "webp" });
+    assert(imgPayload.document.type === "image_url" && imgPayload.document.image_url === "data:image/webp;base64,iVBORw0=", "Mistral image image_url");
+
+    // 35 MiB passes DeepSeek (100 MiB) but fails Mistral (30 MiB) BEFORE upload/encoding
+    const size35M = 35 * 1024 * 1024;
+    const dsOk = pbpOcrValidateInput({ byteLength: size35M, fileName: "book.pdf", mimeType: "application/pdf", engine: "deepseek" });
+    const msFail = pbpOcrValidateInput({ byteLength: size35M, fileName: "book.pdf", mimeType: "application/pdf", engine: "mistral" });
+    assert(dsOk.ok === true, "35 MiB must pass DeepSeek 100 MiB cap");
+    assert(!msFail.ok && msFail.code === "file_too_large" && msFail.engine === "mistral", "35 MiB must fail Mistral 30 MiB cap");
+    assert(pbpOcrErrorMessage(msFail) === "mdOcrErrTooLargeMistral", "Mistral size error message mismatch");
+
+    // Cancelable chunked base64 encoder produces exact RFC 4648 base64 and honors AbortSignal
+    const sample = new Uint8Array(64000);
+    for (let i = 0; i < sample.length; i++) sample[i] = (i * 31) & 0xff;
+    const b64 = await pbpOcrBytesToBase64Async(sample);
+    const decoded = atob(b64);
+    assert(decoded.length === sample.length && decoded.charCodeAt(0) === sample[0] && decoded.charCodeAt(63999) === sample[63999], "chunked base64 round-trip failed");
+    const ac = new AbortController();
+    ac.abort("user");
+    assert((await pbpOcrBytesToBase64Async(sample, ac.signal)) === null, "aborted base64 encoder must return null");
+  });
+
+  await test("Mistral OCR parser handles 0-based sorting, blank pages, header/footer, inline tables, and rejects duplicate or missing pages", async () => {
+    const res = pbpOcrParseResponse(200, JSON.stringify(MISTRAL_OCR_SCHEMA_FIXTURE), { engine: "mistral" });
+    assert(res.ok && res.engine === "mistral" && res.pageCount === 3 && res.purpose === "text_recognition", "Mistral parse success");
+    const coverPos = res.markdown.indexOf("# Cover Title");
+    const p2Pos = res.markdown.indexOf("## Page Two");
+    assert(coverPos >= 0 && p2Pos > coverPos, "pages must be sorted by 0-based index");
+    assert(res.markdown.includes("Running Header") && res.markdown.includes("Page 2 Footer"), "header and footer must be reassembled");
+    assert(res.markdown.includes("| Col A | Col B |"), "separate tables must be inlined");
+    assert(res.markdown.includes("[Reference](https://example.org/ref)"), "normal text hyperlinks must be preserved");
+    assert(res.markdown.includes("System Architecture"), "meaningful alt caption preserved");
+    assert(!res.markdown.includes("evil.example.test") && !res.markdown.includes("data:image/") && !res.markdown.includes("img-1.jpeg"), "external/base64/orphan images must be stripped");
+
+    // Reject duplicate page index, missing page gap, and usage_info.pages_processed mismatch
+    const dup = pbpOcrParseMistralResponse(200, JSON.stringify({ pages: [{ index: 0, markdown: "a" }, { index: 0, markdown: "b" }] }));
+    assert(!dup.ok && dup.code === "bad_response", "duplicate page index must fail closed");
+    const gap = pbpOcrParseMistralResponse(200, JSON.stringify({ pages: [{ index: 0, markdown: "a" }, { index: 2, markdown: "c" }] }));
+    assert(!gap.ok && gap.code === "bad_response", "gapped page indices must fail closed");
+    const shortUsage = pbpOcrParseMistralResponse(200, JSON.stringify({ pages: [{ index: 0, markdown: "a" }], usage_info: { pages_processed: 2 } }));
+    assert(!shortUsage.ok && shortUsage.code === "bad_response", "usage_info.pages_processed mismatch must fail closed");
+    const authErr = pbpOcrParseMistralResponse(401, JSON.stringify({ message: "Unauthorized" }));
+    assert(!authErr.ok && authErr.code === "mistral_auth", "401 must map to mistral_auth");
+    const fastapiErr = pbpOcrParseMistralResponse(422, JSON.stringify({ detail: [{ msg: "document invalid" }] }));
+    assert(!fastapiErr.ok && fastapiErr.code === "bad_request" && fastapiErr.detail.includes("document invalid"), "FastAPI detail array must parse cleanly");
+  });
+
+  await test("B6 sanitizer strips external images, inline base64, orphan crops, and HTML <img> for both DeepSeek and Mistral", async () => {
+    const dirty = [
+      "# Report",
+      "![Chart 1](https://cdn.example.test/chart(1).png)",
+      "![](data:image/jpeg;base64,/9j/4AAQSkZJRg==)",
+      "![img-0.jpeg](img-0.jpeg)",
+      '<picture><source srcset="https://cdn.example.test/x.webp"><img src="https://cdn.example.test/x.png" alt="Quarterly Revenue"></picture>',
+      '<img src="data:image/png;base64,AAAA" alt="fig_2.png">',
+      "[![Linked Logo](https://cdn.example.test/logo.png)](https://example.org/home)",
+      "Read [Official Docs](https://example.org/docs) for details.",
+    ].join("\n\n");
+    const dsParsed = pbpOcrParseResponse(200, JSON.stringify({ pages: [{ index: 0, text: dirty }], page_count: 1 }), { engine: "deepseek" });
+    assert(dsParsed.ok, "DeepSeek parse ok");
+    for (const md of [dsParsed.markdown, pbpOcrSanitizeMarkdown(dirty)]) {
+      assert(!md.includes("cdn.example.test"), "external image URL leaked: " + md);
+      assert(!md.includes("data:image/"), "base64 image leaked: " + md);
+      assert(!md.includes("img-0.jpeg") && !md.includes("fig_2.png"), "orphan crop filename leaked: " + md);
+      assert(!/<img\b|<picture\b|<source\b/i.test(md), "HTML image tags leaked: " + md);
+      assert(md.includes("Chart 1") && md.includes("Quarterly Revenue"), "human captions lost: " + md);
+      assert(md.includes("[Official Docs](https://example.org/docs)"), "ordinary hyperlink lost: " + md);
+      assert(md.includes("[Linked Logo](https://example.org/home)"), "linked alt text lost: " + md);
+    }
+  });
+
+  await test("B4 IDB v2 isolates (url, engine, purpose) variants across A->B->A, same-SHA dual URLs, exact eviction, and v1->v2 upgrade", async () => {
+    await pbpOcrDocsClear();
+    const sha = "a".repeat(64);
+    const localUrl = pbpLocalDocUrlFromSha256(sha);
+    // Write DeepSeek plain, DeepSeek rich, and Mistral for the EXACT same local synthetic URL
+    const dsPlain = await pbpOcrDocsPut({ url: localUrl, engine: "deepseek", purpose: "text_recognition", sha256: sha, fileName: "Paper.pdf", markdown: "# DS Plain" }, { now: 100 });
+    const msDoc = await pbpOcrDocsPut({ url: localUrl, engine: "mistral", purpose: "text_recognition", sha256: sha, fileName: "Paper.pdf", markdown: "# Mistral Text" }, { now: 200 });
+    const dsRich = await pbpOcrDocsPut({ url: localUrl, engine: "deepseek", purpose: "rich_layout_recognition", sha256: sha, fileName: "Paper.pdf", markdown: "# DS Rich" }, { now: 300 });
+    assert(dsPlain && msDoc && dsRich, "all three variants must store");
+
+    // Exact variant lookups never cross-contaminate
+    const gotDsPlain = await pbpOcrDocsGet(localUrl, { engine: "deepseek", purpose: "text_recognition", touch: false });
+    const gotMs = await pbpOcrDocsGet(localUrl, { engine: "mistral", touch: false });
+    const gotDsRich = await pbpOcrDocsGet(localUrl, { engine: "deepseek", purpose: "rich_layout_recognition", touch: false });
+    assert(gotDsPlain?.markdown === "# DS Plain" && gotMs?.markdown === "# Mistral Text" && gotDsRich?.markdown === "# DS Rich", "A->B->A variant isolation failed");
+
+    // SHA lookup isolates by engine + purpose
+    assert((await pbpOcrDocsFindBySha256(sha, "text_recognition", "deepseek"))?.markdown === "# DS Plain", "SHA deepseek plain hit");
+    assert((await pbpOcrDocsFindBySha256(sha, "text_recognition", "mistral"))?.markdown === "# Mistral Text", "SHA mistral hit");
+    assert((await pbpOcrDocsFindBySha256(sha, "rich_layout_recognition", "deepseek"))?.markdown === "# DS Rich", "SHA deepseek rich hit");
+
+    // Same SHA under a second online URL coexists independently
+    const onlineUrl = "https://papers.example.test/paper.pdf";
+    await pbpOcrDocsPut({ url: onlineUrl, engine: "mistral", sha256: sha, fileName: "paper.pdf", markdown: "# Mistral Online" }, { now: 400 });
+    assert((await pbpOcrDocsGet(onlineUrl, { engine: "mistral", touch: false }))?.markdown === "# Mistral Online", "online URL variant stored");
+    assert((await pbpOcrDocsGet(localUrl, { engine: "mistral", touch: false }))?.markdown === "# Mistral Text", "local URL variant untouched");
+
+    // Evicting DeepSeek plain under maxDocs=2 leaves Mistral intact, and requesting evicted DeepSeek plain returns null (never silently swaps to Mistral!)
+    await pbpOcrDocsClear();
+    await pbpOcrDocsPut({ url: localUrl, engine: "deepseek", purpose: "text_recognition", sha256: sha, markdown: "# DS Old" }, { now: 10, maxDocs: 2 });
+    await pbpOcrDocsPut({ url: localUrl, engine: "mistral", purpose: "text_recognition", sha256: sha, markdown: "# MS Keep" }, { now: 20, maxDocs: 2 });
+    await pbpOcrDocsPut({ url: "https://other.example.test/b.pdf", engine: "mistral", sha256: "b".repeat(64), markdown: "# Other" }, { now: 30, maxDocs: 2 });
+    assert((await pbpOcrDocsGet(localUrl, { engine: "deepseek", purpose: "text_recognition", touch: false })) === null, "evicted DeepSeek variant must return null");
+    assert((await pbpOcrDocsGet(localUrl, { engine: "mistral", touch: false }))?.markdown === "# MS Keep", "surviving Mistral variant must remain readable");
+
+    // Real IDB v1 -> v2 upgrade migration preserves legacy records under engine="deepseek"
+    const oldDb = await _pbpOcrOpenDB();
+    if (oldDb) oldDb.close();
+    _pbpOcrDbPromise = null;
+    await new Promise((resolve, reject) => {
+      const del = indexedDB.deleteDatabase(PBP_OCR_DB_NAME);
+      del.onsuccess = resolve;
+      del.onerror = () => reject(del.error);
+      del.onblocked = () => reject(new Error("delete blocked"));
+    });
+    const legacyUrl = pbpLocalDocUrlFromSha256("c".repeat(64));
+    await new Promise((resolve, reject) => {
+      const openV1 = indexedDB.open(PBP_OCR_DB_NAME, 1);
+      openV1.onupgradeneeded = () => {
+        const db = openV1.result;
+        const st = db.createObjectStore("docs", { keyPath: "url" });
+        st.createIndex("by_accessed", "accessedAt", { unique: false });
+        st.createIndex("by_sha256", "sha256", { unique: false });
+      };
+      openV1.onsuccess = () => {
+        const db = openV1.result;
+        const tx = db.transaction("docs", "readwrite");
+        tx.objectStore("docs").put({
+          url: legacyUrl, sha256: "c".repeat(64), fileName: "Legacy.pdf", mimeType: "application/pdf",
+          purpose: "rich_layout_recognition", pageCount: 2, truncatedPages: [], markdown: "# Legacy V1",
+          byteSize: 100, createdAt: 50, accessedAt: 60,
+        });
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => reject(tx.error);
+      };
+      openV1.onerror = () => reject(openV1.error);
+    });
+    const migrated = await pbpOcrDocsGet(legacyUrl, { engine: "deepseek", purpose: "rich_layout_recognition", touch: false });
+    assert(migrated && migrated.engine === "deepseek" && migrated.markdown === "# Legacy V1" && migrated.purpose === "rich_layout_recognition", "v1->v2 migration failed");
+    await pbpOcrDocsClear();
+  });
+
+  await test("Mistral OCR upload wire contract: stateless /v1/ocr JSON, exact permission, SHA+engine cache hit, zero silent fallback", async () => {
+    await pbpOcrDocsClear();
+    const mock = freshMock({
+      storage: { local: { deepseekApiKey: obfuscateKey("sk-ds"), mistralApiKey: obfuscateKey("ms-secret-key") } },
+      permissions: { origins: ["https://api.mistral.ai/*"] },
+    });
+    const origFetch = window.fetch;
+    const calls = [];
+    window.fetch = async (url, init) => {
+      calls.push({ url: String(url), init, body: JSON.parse(String(init.body || "{}")) });
+      return new Response(JSON.stringify(MISTRAL_OCR_SCHEMA_FIXTURE), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    try {
+      const first = await pbpOcrRunUpload({ bytes: PDF_MAGIC, fileName: "scan.pdf", mimeType: "application/pdf", engine: "mistral", purpose: "rich_layout_recognition" });
+      assert(first.ok && !first.cached && first.engine === "mistral" && first.doc.engine === "mistral" && first.doc.purpose === "text_recognition", "Mistral upload success");
+      assert(calls.length === 1 && calls[0].url === "https://api.mistral.ai/v1/ocr", "Mistral endpoint mismatch");
+      assert(calls[0].init.headers.Authorization === "Bearer ms-secret-key" && calls[0].init.credentials === "omit" && calls[0].init.redirect === "error", "Mistral headers/fetch options");
+      assert(calls[0].body.document.type === "document_url" && calls[0].body.include_image_base64 === false, "Mistral PDF body shape");
+
+      // Second identical Mistral call reuses cache with 0 network calls
+      const second = await pbpOcrRunUpload({ bytes: PDF_MAGIC, fileName: "scan.pdf", mimeType: "application/pdf", engine: "mistral" });
+      assert(second.ok && second.cached === true && calls.length === 1, "Mistral second call must reuse SHA+engine cache");
+
+      // Missing Mistral key NEVER silently falls back to configured DeepSeek key
+      await chrome.storage.local.set({ mistralApiKey: "" });
+      const noKey = await pbpOcrRunUpload({ bytes: PNG_MAGIC, fileName: "pic.png", mimeType: "image/png", engine: "mistral" });
+      assert(!noKey.ok && noKey.code === "mistral_key_missing" && calls.length === 1, "missing Mistral key must not silently fall back to DeepSeek");
+
+      // Missing api.mistral.ai host permission fails closed with exact origin
+      await chrome.storage.local.set({ mistralApiKey: obfuscateKey("ms-secret-key") });
+      mock.chrome.permissions.contains = async () => false;
+      const noPerm = await pbpOcrRunUpload({ bytes: PNG_MAGIC, fileName: "pic.png", mimeType: "image/png", engine: "mistral" });
+      assert(!noPerm.ok && noPerm.code === "host_permission" && noPerm.origin === "https://api.mistral.ai" && calls.length === 1, "missing Mistral host permission must block");
+    } finally {
+      window.fetch = origFetch;
+      await pbpOcrDocsClear();
+    }
+  });
+
+  await test("B5 decoupling: Mistral-only key enables OCR without enabling DeepSeek Fetch, and dual-key panel freezes chosen engine", async () => {
+    const mock = freshMock({
+      storage: { local: { deepseekApiKey: "", mistralApiKey: obfuscateKey("ms-only-key") } },
+      permissions: { origins: ["https://api.mistral.ai/*"] },
+    });
+    try {
+      const avail = await pbpOcrRefreshConfig();
+      assert(avail === true && pbpOcrGetConfiguredEngines().join(",") === "mistral", "Mistral-only must enable OCR");
+      assert(!pbpHasDeepseekKey({ deepseekApiKey: "", mistralApiKey: obfuscateKey("ms-only-key") }), "pbpHasDeepseekKey must stay false for Mistral-only");
+      assert(pbpOcrConfiguredEngines({ deepseekApiKey: "", mistralApiKey: obfuscateKey("ms-only-key") }).join(",") === "mistral", "pbpOcrConfiguredEngines must detect Mistral");
+
+      pbpOcrRenderPanel({ mode: "local" });
+      assert(view.querySelector("h2.rh-title")?.textContent === "mdOcrPanelTitleLocalMistral", "Mistral-only panel title");
+      assert(view.querySelector(".ocr-purpose-opt")?.hidden === true, "Mistral-only panel must hide DeepSeek rich-layout toggle");
+      assert(!view.querySelector("#ocr-main-engine-group"), "single-engine panel should not show redundant engine picker");
+
+      // Dual-key panel shows segmented engine selector and updates UI + freezes chosen engine on click
+      pbpOcrSetConfiguredEngines(["deepseek", "mistral"]);
+      const fakeBigFile = { name: "huge.pdf", size: 35 * 1024 * 1024, type: "application/pdf", arrayBuffer: async () => PDF_MAGIC.buffer };
+      pbpOcrRenderPanel({ mode: "local", initialFile: fakeBigFile });
+      const picker = view.querySelector("#ocr-main-engine-group");
+      assert(picker && picker.querySelectorAll("button.src-seg").length === 2, "dual-key panel must render 2-engine picker");
+      const msBtn = picker.querySelector('[data-ocr-engine="mistral"]');
+      msBtn.click();
+      assert(view.querySelector(".ocr-purpose-opt").hidden === true, "switching to Mistral hides rich-layout checkbox");
+      assert(view.querySelector('[role="alert"]:not([hidden])')?.textContent === "mdOcrErrTooLargeMistral", "switching to Mistral flags 35 MB file as too large");
+      assert(view.querySelector("button.es-primary").getAttribute("aria-disabled") === "true", "oversized Mistral file disables primary run button");
+      void mock;
+    } finally {
+      view.replaceChildren();
+    }
+  });
+
+  await test("Drop dialog supports multi-engine switching, live 30 MB check, and freezes selected engine on confirm", async () => {
+    const mock = freshMock({
+      storage: { local: { deepseekApiKey: obfuscateKey("sk-ds"), mistralApiKey: obfuscateKey("ms-key") } },
+      permissions: { origins: ["https://api.mistral.ai/*"] },
+    });
+    pbpOcrSetConfiguredEngines(["deepseek", "mistral"]);
+    const requestedOrigins = [];
+    chrome.permissions.request = async ({ origins }) => { requestedOrigins.push(origins.slice()); return false; };
+    const smallPng = new File([PNG_MAGIC], "slide.png", { type: "image/png" });
+    try {
+      _pbpOcrOpenDropDialogOnArticle(smallPng);
+      const pop = document.getElementById("ocr-drop-pop");
+      const msSeg = pop.querySelector('#ocr-drop-engine-group [data-ocr-engine="mistral"]');
+      assert(!!msSeg, "drop dialog must expose engine picker when both engines configured");
+      msSeg.click();
+      assert(pop.querySelector(".ocr-purpose-opt").hidden === true, "drop dialog hides rich layout for Mistral");
+      pop.querySelector("button.es-primary").click();
+      await until(() => requestedOrigins.length > 0, "drop dialog permission request");
+      assert(requestedOrigins[0].join(",") === "https://api.mistral.ai/*", "drop dialog must request ONLY chosen Mistral origin: " + JSON.stringify(requestedOrigins));
+      try { pop.hidePopover(); } catch (_) {}
+      void mock;
+    } finally {
+      view.replaceChildren();
+    }
+  });
+
+  await test("Cached local docs list labels Mistral/dual-variant rows and reopens exact (engine, purpose) variant", async () => {
+    await pbpOcrDocsClear();
+    resetPanel(true);
+    const sha = "d".repeat(64);
+    const localUrl = pbpLocalDocUrlFromSha256(sha);
+    await pbpOcrDocsPut({ url: localUrl, engine: "deepseek", purpose: "text_recognition", sha256: sha, fileName: "Dual.pdf", markdown: "# From DeepSeek", pageCount: 2 }, { now: 100 });
+    await pbpOcrDocsPut({ url: localUrl, engine: "mistral", purpose: "text_recognition", sha256: sha, fileName: "Dual.pdf", markdown: "# From Mistral", pageCount: 2 }, { now: 200 });
+    const opened = [];
+    const origOpen = _pbpOcrOpenDocInReader;
+    _pbpOcrOpenDocInReader = async (doc, handoff) => { opened.push({ doc, handoff }); return true; };
+    try {
+      pbpOcrRenderPanel({ mode: "local" });
+      await until(() => view.querySelectorAll(".rh-open").length === 2, "two cached variants listed");
+      const metas = [...view.querySelectorAll(".rh-open .rh-meta")].map((el) => el.textContent);
+      assert(metas[0].includes("Mistral OCR") && metas[1].includes("DeepSeek OCR"), "dual-variant rows must label engines: " + JSON.stringify(metas));
+      // Click the older DeepSeek row -> must reopen "# From DeepSeek", NOT newer Mistral!
+      view.querySelectorAll(".rh-open")[1].click();
+      await until(() => opened.length === 1, "reopened DeepSeek variant");
+      assert(opened[0].doc.engine === "deepseek" && opened[0].doc.markdown === "# From DeepSeek", "clicked row must reopen its exact variant");
+    } finally {
+      _pbpOcrOpenDocInReader = origOpen;
+      view.replaceChildren();
+      await pbpOcrDocsClear();
+    }
+  });
+
+  await test("R1-F1: re-checks Mistral key and exact permission after chunked base64 encoding (delete, rotate, revoke)", async () => {
+    await pbpOcrDocsClear();
+    const bigPng = new Uint8Array(6 * 1024 * 1024 + 3);
+    bigPng.set(PNG_MAGIC, 0);
+    for (let i = PNG_MAGIC.length; i < 64; i++) bigPng[i] = i & 0xff;
+    const origFetch = window.fetch;
+    const origSetTimeout = window.setTimeout;
+    try {
+      // 1) Delete key during first base64 yield -> 0 fetches, mistral_key_missing
+      {
+        const mock = freshMock({
+          storage: { local: { mistralApiKey: obfuscateKey("ms-old-del") } },
+          permissions: { origins: ["https://api.mistral.ai/*"] },
+        });
+        let fetches = 0, mutated = false;
+        window.fetch = async () => { fetches++; return new Response(JSON.stringify(MISTRAL_OCR_SCHEMA_FIXTURE), { status: 200 }); };
+        window.setTimeout = (fn, ms, ...args) => {
+          if (!mutated && ms === 0) {
+            mutated = true;
+            void mock.chrome.storage.local.set({ mistralApiKey: "" });
+          }
+          return origSetTimeout(fn, ms, ...args);
+        };
+        const res = await pbpOcrRunUpload({ bytes: bigPng, fileName: "big1.png", mimeType: "image/png", engine: "mistral" });
+        assert(!res.ok && res.code === "mistral_key_missing" && fetches === 0, "deleted key mid-encode must abort with 0 fetches: " + JSON.stringify({ res, fetches }));
+      }
+
+      // 2) Rotate key during first base64 yield -> fetch sends NEW key, never old key
+      {
+        const mock = freshMock({
+          storage: { local: { mistralApiKey: obfuscateKey("ms-old-rot") } },
+          permissions: { origins: ["https://api.mistral.ai/*"] },
+        });
+        const auths = [];
+        let mutated = false;
+        window.fetch = async (_u, init) => {
+          auths.push(init?.headers?.Authorization || "");
+          return new Response(JSON.stringify(MISTRAL_OCR_SCHEMA_FIXTURE), { status: 200 });
+        };
+        window.setTimeout = (fn, ms, ...args) => {
+          if (!mutated && ms === 0) {
+            mutated = true;
+            void mock.chrome.storage.local.set({ mistralApiKey: obfuscateKey("ms-new-rot") });
+          }
+          return origSetTimeout(fn, ms, ...args);
+        };
+        bigPng[63] = 1;
+        const res = await pbpOcrRunUpload({ bytes: bigPng, fileName: "big2.png", mimeType: "image/png", engine: "mistral" });
+        assert(res.ok && auths.length === 1 && auths[0] === "Bearer ms-new-rot", "rotated key mid-encode must send new key: " + JSON.stringify(auths));
+      }
+
+      // 3) Revoke permission during first base64 yield -> 0 fetches, host_permission
+      {
+        const mock = freshMock({
+          storage: { local: { mistralApiKey: obfuscateKey("ms-old-perm") } },
+          permissions: { origins: ["https://api.mistral.ai/*"] },
+        });
+        let fetches = 0, mutated = false, allowed = true;
+        mock.chrome.permissions.contains = async () => allowed;
+        window.fetch = async () => { fetches++; return new Response(JSON.stringify(MISTRAL_OCR_SCHEMA_FIXTURE), { status: 200 }); };
+        window.setTimeout = (fn, ms, ...args) => {
+          if (!mutated && ms === 0) {
+            mutated = true;
+            allowed = false;
+          }
+          return origSetTimeout(fn, ms, ...args);
+        };
+        bigPng[63] = 2;
+        const res = await pbpOcrRunUpload({ bytes: bigPng, fileName: "big3.png", mimeType: "image/png", engine: "mistral" });
+        assert(!res.ok && res.code === "host_permission" && fetches === 0, "revoked permission mid-encode must abort with 0 fetches: " + JSON.stringify({ res, fetches }));
+      }
+    } finally {
+      window.setTimeout = origSetTimeout;
+      window.fetch = origFetch;
+      await pbpOcrDocsClear();
+    }
+  });
+
+  await test("R1-F2 + Adv4: strips shortcut/collapsed/full ref images, multiline/wrapped data URIs, stray unclosed ![, in O(N) time", async () => {
+    const dirtyRef = [
+      "Intro text.",
+      "![Chart]",
+      "![Diagram][]",
+      "![Photo][pic]",
+      "Stray ![open and ![Inner Caption](https://evil.test/inner.png)",
+      "Read [Official Docs][d] today.",
+      "",
+      "[Chart]:",
+      "  https://evil.test/chart.png",
+      "[Diagram]: https://evil.test/diag.png \"Diagram Title\"",
+      "[pic]:",
+      "  data:image/png;base64,",
+      "  " + "A".repeat(64),
+      "  iVBORw0KGgo=",
+      "[d]:",
+      "  https://example.org/docs",
+    ].join("\n");
+    const clean = pbpOcrSanitizeMarkdown(dirtyRef);
+    assert(!clean.includes("evil.test"), "image ref URLs leaked: " + clean);
+    assert(!clean.includes("data:image/") && !clean.includes("iVBORw0KGgo="), "wrapped base64 ref leaked: " + clean);
+    assert(clean.includes("Chart") && clean.includes("Diagram") && clean.includes("Photo") && clean.includes("Inner Caption"), "human alt captions lost: " + clean);
+    assert(clean.includes("[Official Docs][d]") && clean.includes("https://example.org/docs"), "normal multiline link ref lost: " + clean);
+
+    const t0 = performance.now();
+    const worst1 = pbpOcrSanitizeMarkdown("![".repeat(50000) + "]");
+    const worst2 = pbpOcrSanitizeMarkdown("![a](".repeat(50000) + ")");
+    const elapsed = performance.now() - t0;
+    assert(worst1.length > 0 && worst2.length > 0 && elapsed < 1000, "adversarial sanitizer took too long: " + elapsed + "ms");
+  });
+
+  await test("R1-F3 + Adv3: v1->v2 migration strips legacy external/inline images and keeps newest accessedAt on non-canonical URL collision", async () => {
+    const oldDb = await _pbpOcrOpenDB();
+    if (oldDb) oldDb.close();
+    _pbpOcrDbPromise = null;
+    await new Promise((resolve, reject) => {
+      const del = indexedDB.deleteDatabase(PBP_OCR_DB_NAME);
+      del.onsuccess = resolve;
+      del.onerror = () => reject(del.error);
+      del.onblocked = () => reject(new Error("delete blocked"));
+    });
+    const shaOld = "e".repeat(64);
+    const shaNew = "f".repeat(64);
+    await new Promise((resolve, reject) => {
+      const openV1 = indexedDB.open(PBP_OCR_DB_NAME, 1);
+      openV1.onupgradeneeded = () => {
+        const db = openV1.result;
+        const st = db.createObjectStore("docs", { keyPath: "url" });
+        st.createIndex("by_accessed", "accessedAt", { unique: false });
+        st.createIndex("by_sha256", "sha256", { unique: false });
+      };
+      openV1.onsuccess = () => {
+        const db = openV1.result;
+        const tx = db.transaction("docs", "readwrite");
+        tx.objectStore("docs").put({
+          url: "https://papers.example.test/doc.pdf?utm_source=old",
+          sha256: shaOld, fileName: "Old.pdf", mimeType: "application/pdf",
+          purpose: "text_recognition", pageCount: 1, truncatedPages: [],
+          markdown: "# Older Text\n\n![Old Fig](https://evil.test/old.png)",
+          byteSize: 80, createdAt: 90, accessedAt: 100,
+        });
+        tx.objectStore("docs").put({
+          url: "https://papers.example.test/doc.pdf?utm_medium=new",
+          sha256: shaNew, fileName: "New.pdf", mimeType: "application/pdf",
+          purpose: "text_recognition", pageCount: 2, truncatedPages: [],
+          markdown: "# Newer Text\n\n![Inline Fig](data:image/png;base64,iVBORw0KGgo=)\n\n![Remote Fig](https://evil.test/new.png)",
+          byteSize: 120, createdAt: 150, accessedAt: 200,
+        });
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => reject(tx.error);
+      };
+      openV1.onerror = () => reject(openV1.error);
+    });
+    try {
+      const migrated = await pbpOcrDocsGet("https://papers.example.test/doc.pdf", { engine: "deepseek", purpose: "text_recognition", touch: false });
+      assert(migrated && migrated.accessedAt === 200 && migrated.markdown.includes("# Newer Text"), "v1 collision must keep newest accessedAt record");
+      assert(!migrated.markdown.includes("data:image/") && !migrated.markdown.includes("evil.test"), "v1->v2 migration must strip inline and external images: " + migrated.markdown);
+      assert(migrated.markdown.includes("Inline Fig") && migrated.markdown.includes("Remote Fig"), "migrated captions preserved");
+    } finally {
+      await pbpOcrDocsClear();
+    }
+  });
+
+  await test("R1-F5 + F6 + F7: variant chooser, recent-history variant check, and preferredPurpose pre-selection", async () => {
+    await pbpOcrDocsClear();
+    const sha = "1".repeat(64);
+    const docUrl = "https://papers.example.test/multi.pdf";
+    await pbpOcrDocsPut({ url: docUrl, engine: "deepseek", purpose: "rich_layout_recognition", sha256: sha, fileName: "multi.pdf", markdown: "# DeepSeek Rich Body", pageCount: 3 }, { now: 100 });
+    await pbpOcrDocsPut({ url: docUrl, engine: "mistral", purpose: "text_recognition", sha256: sha, fileName: "multi.pdf", markdown: "# Mistral Plain Body", pageCount: 3 }, { now: 200 });
+
+    const variants = await pbpOcrDocsListByUrl(docUrl);
+    assert(variants.length === 2, "pbpOcrDocsListByUrl must return both variants");
+
+    const opened = [];
+    const origOpen = _pbpOcrOpenDocInReader;
+    _pbpOcrOpenDocInReader = async (doc, handoff) => { opened.push({ doc, handoff }); return true; };
+    try {
+      pbpOcrRenderVariantChooser({ url: docUrl, variants, title: "Multi Paper" });
+      const btns = view.querySelectorAll('[data-ocr-variant-chooser="1"] .rh-open');
+      assert(btns.length === 2, "variant chooser renders both options");
+      assert(btns[0].textContent.includes("Mistral OCR") && btns[1].textContent.includes("DeepSeek OCR") && btns[1].textContent.includes("mdOcrRichLayout"), "chooser labels engine and rich layout");
+      btns[1].click();
+      await until(() => opened.length === 1, "variant chooser click opens chosen variant");
+      assert(opened[0].doc.engine === "deepseek" && opened[0].doc.purpose === "rich_layout_recognition", "chooser opened exact selected variant");
+
+      // F6: pbpOpenReaderFromHistory must NOT fast-activate a live reader tab whose slot switched to Mistral
+      const createdTabs = [];
+      let activatedTabId = null;
+      const mock = freshMock({
+        storage: {
+          local: {
+            md_preview_data_slot1: { url: docUrl, source: "mistral-ocr", ocrEngine: "mistral", ocrPurpose: "text_recognition" },
+          },
+        },
+      });
+      mock.chrome.tabs.query = async () => [{ id: 77, windowId: 1, url: "chrome-extension://test-ext/md-preview.html?k=slot1" }];
+      mock.chrome.tabs.update = async (id) => { activatedTabId = id; return { id }; };
+      mock.chrome.tabs.create = async (opts) => { createdTabs.push(opts); return { id: 88, url: opts.url }; };
+      const histRes = await pbpOpenReaderFromHistory({
+        url: docUrl, title: "Multi Paper", source: "deepseek-ocr", ocrEngine: "deepseek", ocrPurpose: "rich_layout_recognition",
+      }, { requestPermission: false });
+      assert(histRes.mode === "created" && activatedTabId === null && createdTabs.length === 1, "mismatched live tab must not be activated: " + JSON.stringify({ histRes, activatedTabId }));
+
+      // F7: preferredPurpose pre-checks rich layout checkbox
+      resetPanel(true);
+      pbpOcrRenderPanel({ mode: "online", url: docUrl, preferredEngine: "deepseek", preferredPurpose: "rich_layout_recognition" });
+      assert(view.querySelector("#ocr-main-rich-layout")?.checked === true, "preferredPurpose must pre-check rich layout");
+    } finally {
+      _pbpOcrOpenDocInReader = origOpen;
+      view.replaceChildren();
+      await pbpOcrDocsClear();
+    }
+  });
+
+  await test("R1-F8 + F9: Mistral null markdown and pages_processed:0 fail closed, blank page passes, table $$x^2$$ preserved", async () => {
+    const nullPage = pbpOcrParseMistralResponse(200, JSON.stringify({
+      pages: [{ index: 0, markdown: "Page 1" }, { index: 1, markdown: null }],
+      usage_info: { pages_processed: 2 },
+    }));
+    assert(!nullPage.ok && nullPage.code === "bad_response", "null page markdown must fail closed");
+
+    const zeroUsage = pbpOcrParseMistralResponse(200, JSON.stringify({
+      pages: [{ index: 0, markdown: "Page 1" }],
+      usage_info: { pages_processed: 0 },
+    }));
+    assert(!zeroUsage.ok && zeroUsage.code === "bad_response", "pages_processed: 0 must fail closed");
+
+    const blankOk = pbpOcrParseMistralResponse(200, JSON.stringify({
+      pages: [{ index: 0, markdown: "Page 1" }, { index: 1, markdown: "" }],
+      usage_info: { pages_processed: 2 },
+    }));
+    assert(blankOk.ok && blankOk.pageCount === 2, "explicit empty string blank page must succeed");
+
+    const mathTable = pbpOcrParseMistralResponse(200, JSON.stringify({
+      pages: [{
+        index: 0,
+        markdown: "Formula table:\n\n[tbl-0.html](tbl-0.html)",
+        tables: [{ id: "tbl-0.html", content: "| Expr | Ref |\n| --- | --- |\n| $$x^2$$ | $& $1 $$ |" }],
+      }],
+      usage_info: { pages_processed: 1 },
+    }));
+    assert(mathTable.ok && mathTable.markdown.includes("$$x^2$$") && mathTable.markdown.includes("$& $1 $$"), "table inline must preserve $$ and $ sequences verbatim: " + mathTable.markdown);
+  });
+
+  await test("R1-F10 + F11 + Adv1 + Adv2: drop dialog keeps runtime error, empty reader tracks Mistral key, all surfaces show limit meta, dual DeepSeek rows show rich mode", async () => {
+    await pbpOcrDocsClear();
+    const mock = freshMock({
+      storage: { local: { deepseekApiKey: "", mistralApiKey: "" } },
+      permissions: { origins: [] },
+    });
+    const origReq = chrome.permissions.request;
+    try {
+      // F11: empty reader live sync on Mistral-only key add & remove
+      await pbpOcrRefreshConfig();
+      renderEmptyState("No content", "mdPreviewClose");
+      await nextTask();
+      assert(!view.querySelector('[data-pbp-empty-ocr-btn="1"]'), "no-key empty state without cache has no OCR button");
+      await mock.chrome.storage.local.set({ mistralApiKey: obfuscateKey("ms-live-key") });
+      await pbpOcrRefreshConfig();
+      assert(view.querySelector('[data-pbp-empty-ocr-btn="1"]')?.textContent === "mdOcrImportBtn", "adding Mistral-only key must add OCR import button to empty state");
+      await mock.chrome.storage.local.set({ mistralApiKey: "" });
+      await pbpOcrRefreshConfig();
+      assert(!view.querySelector('[data-pbp-empty-ocr-btn="1"]'), "removing last Mistral key must remove OCR import button from empty state");
+
+      // F10 + Adv1: drop dialog preserves permission error after finally AND shows Mistral limit meta
+      pbpOcrSetConfiguredEngines(["deepseek", "mistral"]);
+      chrome.permissions.request = async () => false;
+      const smallPng = new File([PNG_MAGIC], "slide.png", { type: "image/png" });
+      _pbpOcrOpenDropDialogOnArticle(smallPng);
+      const pop = document.getElementById("ocr-drop-pop");
+      pop.querySelector('#ocr-drop-engine-group [data-ocr-engine="mistral"]').click();
+      assert(pop.textContent.includes("mdOcrImportMetaMistral"), "drop dialog must display Mistral limit meta");
+      pop.querySelector("button.es-primary").click();
+      await until(() => !pop.querySelector("button.es-primary").disabled, "drop dialog finished permission error");
+      const dropErr = pop.querySelector('[role="alert"]');
+      assert(dropErr && dropErr.hidden === false && dropErr.textContent.length > 0, "drop dialog must keep runtime error visible after finally");
+      try { pop.hidePopover(); } catch (_) {}
+
+      // Adv1 + R2-B10: staged local & online panels display Mistral limit meta on its own wrapping row
+      pbpOcrRenderPanel({ mode: "local", initialFile: smallPng, preferredEngine: "mistral" });
+      assert(view.querySelector(".rh-match")?.textContent.includes("mdOcrImportMetaMistral"), "staged local panel must display Mistral limit meta");
+      pbpOcrRenderPanel({ mode: "online", url: "https://example.org/very/long/path/to/publication/2026/paper.pdf", preferredEngine: "mistral" });
+      assert(view.querySelector(".rh-match")?.textContent.includes("mdOcrImportMetaMistral"), "online panel must display Mistral limit meta");
+      const metaNodes = [...view.querySelectorAll(".rh-match .rh-meta")];
+      assert(metaNodes.length >= 3 && metaNodes.every((el) => getComputedStyle(el).whiteSpace === "normal"), "OCR confirmation card meta & paid disclosures must wrap instead of truncating");
+
+      // Adv2: DeepSeek plain vs rich cached rows show mdOcrRichLayout mode label
+      const sha = "2".repeat(64);
+      const localUrl = pbpLocalDocUrlFromSha256(sha);
+      await pbpOcrDocsPut({ url: localUrl, engine: "deepseek", purpose: "text_recognition", sha256: sha, fileName: "Modes.pdf", markdown: "# Plain", pageCount: 2 }, { now: 100 });
+      await pbpOcrDocsPut({ url: localUrl, engine: "deepseek", purpose: "rich_layout_recognition", sha256: sha, fileName: "Modes.pdf", markdown: "# Rich", pageCount: 2 }, { now: 200 });
+      pbpOcrRenderPanel({ mode: "local" });
+      await until(() => view.querySelectorAll(".rh-open").length === 2, "two DeepSeek mode rows");
+      const metas = [...view.querySelectorAll(".rh-open .rh-meta")].map((el) => el.textContent);
+      assert(metas[0].includes("mdOcrRichLayout") && !metas[1].includes("mdOcrRichLayout"), "rich DeepSeek row must display mode label: " + JSON.stringify(metas));
+    } finally {
+      chrome.permissions.request = origReq;
+      view.replaceChildren();
+      await pbpOcrDocsClear();
+    }
+  });
+
+  await test("R2-B1: deleting Mistral key while post-encode permission check is pending aborts with 0 fetches", async () => {
+    await pbpOcrDocsClear();
+    const mock = freshMock({
+      storage: { local: { mistralApiKey: obfuscateKey("ms-in-flight") } },
+      permissions: { origins: ["https://api.mistral.ai/*"] },
+    });
+    const origFetch = window.fetch;
+    let fetches = 0;
+    let permCalls = 0;
+    let releasePerm = null;
+    mock.chrome.permissions.contains = () => {
+      permCalls++;
+      if (permCalls === 1) return Promise.resolve(true);
+      return new Promise((resolve) => { releasePerm = resolve; });
+    };
+    window.fetch = async () => {
+      fetches++;
+      return new Response(JSON.stringify(MISTRAL_OCR_SCHEMA_FIXTURE), { status: 200 });
+    };
+    try {
+      const pendingUpload = pbpOcrRunUpload({ bytes: PDF_MAGIC, fileName: "race.pdf", mimeType: "application/pdf", engine: "mistral" });
+      await until(() => typeof releasePerm === "function", "reached post-encode permission check");
+      // Delete key while permission check is still pending!
+      await mock.chrome.storage.local.set({ mistralApiKey: "" });
+      releasePerm(true);
+      const res = await pendingUpload;
+      assert(!res.ok && res.code === "mistral_key_missing" && fetches === 0, "must abort with 0 fetches when key deleted during permission check: " + JSON.stringify({ res, fetches }));
+    } finally {
+      if (typeof releasePerm === "function") releasePerm(false);
+      window.fetch = origFetch;
+      await pbpOcrDocsClear();
+    }
+  });
+
+  await test("R2-B4 + B5 + Adv1: strips blockquote images/defs, paren-in-title images, quoted '>' in HTML <img>, preserves Setext headings & paragraphs, strict O(N) dense refs", async () => {
+    const complex = [
+      "> Quoted section:",
+      "> ![BQ Fig][bq-img]",
+      "> ![BQ Inline](data:image/png;base64,iVBORw0KGgo=)",
+      ">",
+      "> [bq-img]: https://evil.test/bq.png",
+      "> [bq-data]:",
+      ">   data:image/png;base64,iVBORw0KGgo=",
+      "",
+      '![Paren Title](https://evil.test/paren.png "Figure (1")',
+      '<img alt="x > y" src="data:image/png;base64,iVBORw0KGgo=">',
+      "",
+      "[done-img]: data:image/png;base64,iVBORw0KGgo=",
+      "Results",
+      "=======",
+      "Summary paragraph.",
+      "",
+      "[short-img]: data:image/png;base64,AAAA",
+      "Introduction",
+      "Second paragraph.",
+    ].join("\n");
+    const clean = pbpOcrSanitizeMarkdown(complex);
+    assert(!clean.includes("evil.test") && !clean.includes("data:image/") && !clean.includes("iVBORw0KGgo="), "complex image syntax leaked: " + clean);
+    assert(!/<img\b/i.test(clean), "HTML <img> with quoted '>' leaked: " + clean);
+    assert(clean.includes("BQ Fig") && clean.includes("Paren Title") && clean.includes("x > y"), "captions lost: " + clean);
+    assert(clean.includes("Results\n=======") && clean.includes("Summary paragraph."), "Setext heading after base64 def was swallowed: " + clean);
+    assert(clean.includes("Introduction\nSecond paragraph."), "paragraph after base64 def was swallowed: " + clean);
+
+    // Dense full-ref images in one paragraph stay strictly linear
+    const dense = Array.from({ length: 500 }, (_, i) => `![Cap ${i}][r${i}]`).join(" ") + "\n\n" +
+      Array.from({ length: 500 }, (_, i) => `[r${i}]: https://evil.test/${i}.png`).join("\n");
+    const t0 = performance.now();
+    const denseClean = pbpOcrSanitizeMarkdown(dense);
+    const dt = performance.now() - t0;
+    assert(!denseClean.includes("evil.test") && denseClean.includes("Cap 499") && dt < 500, "dense ref strip failed or slow: " + dt + "ms");
+  });
+
+  await test("R2-B6 + B8 + Adv2: atomic pbpOcrDocsResolveByUrl, legacy local history row pins DeepSeek, empty variant chooser offers re-import", async () => {
+    await pbpOcrDocsClear();
+    const sha = "3".repeat(64);
+    const localUrl = pbpLocalDocUrlFromSha256(sha);
+    await pbpOcrDocsPut({ url: localUrl, engine: "deepseek", purpose: "text_recognition", sha256: sha, fileName: "Atomic.pdf", markdown: "# DS Only", pageCount: 1 }, { now: 100 });
+    const singleRes = await pbpOcrDocsResolveByUrl(localUrl, { touch: false });
+    assert(singleRes.status === "single" && singleRes.doc?.engine === "deepseek", "single atomic resolve");
+    await pbpOcrDocsPut({ url: localUrl, engine: "mistral", purpose: "text_recognition", sha256: sha, fileName: "Atomic.pdf", markdown: "# MS Second", pageCount: 1 }, { now: 200 });
+    const multiRes = await pbpOcrDocsResolveByUrl(localUrl, { touch: false });
+    assert(multiRes.status === "multiple" && multiRes.doc === null && multiRes.variants.length === 2, "multiple atomic resolve");
+
+    // R2-B8: legacy pre-Batch-3A local history row (engine:"local", no ocrEngine) writes deepseek-ocr slot, NOT generic "ocr"
+    const writtenSlots = {};
+    const mock = freshMock({ storage: { local: {} } });
+    const origSet = mock.chrome.storage.local.set;
+    mock.chrome.storage.local.set = async (obj) => { Object.assign(writtenSlots, obj); return origSet(obj); };
+    mock.chrome.tabs.create = async (opts) => ({ id: 91, url: opts.url });
+    const legacyRes = await pbpOpenReaderFromHistory({ url: localUrl, title: "Atomic", engine: "local", site: "Atomic.pdf" }, { requestPermission: false });
+    const slotObj = writtenSlots["md_preview_data_" + legacyRes.key];
+    assert(legacyRes.ok && slotObj?.ocrEngine === "deepseek" && slotObj?.source === "deepseek-ocr", "legacy local history entry must pin deepseek: " + JSON.stringify(slotObj));
+
+    // Adv 2: when all variants in chooser are evicted, chooser surfaces re-import button
+    pbpOcrRenderVariantChooser({ url: localUrl, variants: multiRes.variants, title: "Atomic" });
+    await pbpOcrDocsClear();
+    view.querySelector(".rh-open").click();
+    await until(() => view.querySelectorAll(".rh-open").length === 1, "first evicted row removed");
+    view.querySelector(".rh-open").click();
+    await until(() => view.querySelector('[data-ocr-chooser-reimport="1"]'), "empty chooser exposes re-import button");
+    view.replaceChildren();
+  });
+
+  await test("R2-B9: Mistral explicit usage_info.pages_processed: null fails closed", async () => {
+    const nullUsage = pbpOcrParseMistralResponse(200, JSON.stringify({
+      pages: [{ index: 0, markdown: "Only page 1 of 2" }],
+      usage_info: { pages_processed: null },
+    }));
+    assert(!nullUsage.ok && nullUsage.code === "bad_response", "explicit pages_processed: null must fail closed: " + JSON.stringify(nullUsage));
+  });
+
+  await test("R3-1: revoking host permission while final key read is pending aborts BOTH Mistral and DeepSeek with 0 fetches", async () => {
+    await pbpOcrDocsClear();
+    const origFetch = window.fetch;
+    try {
+      for (const eng of ["mistral", "deepseek"]) {
+        const origin = eng === "mistral" ? "https://api.mistral.ai/*" : "https://api.deepseek.com/*";
+        const keyField = eng === "mistral" ? "mistralApiKey" : "deepseekApiKey";
+        const mock = freshMock({
+          storage: { local: { [keyField]: obfuscateKey("key-r3-1-" + eng) } },
+          permissions: { origins: [origin] },
+        });
+        let granted = true;
+        let fetches = 0;
+        let keyReads = 0;
+        let releaseKeyRead = null;
+        const origGet = mock.chrome.storage.local.get;
+        mock.chrome.storage.local.get = (keys) => {
+          keyReads++;
+          // Intercept the post-encode / pre-fetch secret read (2nd local.get call)
+          if (keyReads === 2) {
+            return new Promise((resolve) => {
+              releaseKeyRead = () => origGet(keys).then(resolve);
+            });
+          }
+          return origGet(keys);
+        };
+        mock.chrome.permissions.contains = async () => granted;
+        window.fetch = async () => { fetches++; return new Response("{}", { status: 200 }); };
+        const p = pbpOcrRunUpload({ bytes: PDF_MAGIC, fileName: "perm-" + eng + ".pdf", mimeType: "application/pdf", engine: eng });
+        await until(() => typeof releaseKeyRead === "function", "reached final key read for " + eng);
+        // Revoke permission while key read is still in flight
+        granted = false;
+        releaseKeyRead();
+        const res = await p;
+        assert(!res.ok && res.code === "host_permission" && fetches === 0, eng + " must abort with 0 fetches after mid-read permission revoke: " + JSON.stringify({ res, fetches }));
+      }
+    } finally {
+      window.fetch = origFetch;
+      await pbpOcrDocsClear();
+    }
+  });
+
+  await test("R3-4 + R3-5: strips list-indented defs, escaped-bracket labels, 32-char wrapped PNG base64; preserves pure numeric line 1847 after unpadded PNG", async () => {
+    const wrapped32 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB\nCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8A\nAQUBAScY42YAAAAASUVORK5CYII=";
+    const unpadded836 = "iVBORw0KGgo" + "A".repeat(825);
+    const md = [
+      "1. Outer item",
+      "   1. Nested item",
+      "      ![List Fig][fig\\]1]",
+      "      [fig\\]1]: https://evil.test/list.png",
+      "",
+      "![Wrap32][w32]",
+      "[w32]: data:image/png;base64," + wrapped32,
+      "",
+      "![Archival][u627]",
+      "[u627]: data:image/png;base64," + unpadded836,
+      "1847",
+      "",
+      "Archive paragraph.",
+    ].join("\n");
+    const clean = pbpOcrSanitizeMarkdown(md);
+    assert(!clean.includes("evil.test") && !clean.includes("data:image/") && !clean.includes("CAQAAAC1") && !clean.includes("SUVORK5CYII="), "list/escaped/32-char wrapped image leaked: " + clean);
+    assert(clean.includes("List Fig") && clean.includes("Wrap32") && clean.includes("Archival"), "captions lost: " + clean);
+    assert(clean.includes("1847") && clean.includes("Archive paragraph."), "pure numeric year line 1847 was swallowed: " + clean);
+  });
+
+  await test("R3-6: empty variant chooser re-import button preserves expectedUrl for local Ask session recovery", async () => {
+    await pbpOcrDocsClear();
+    resetPanel(true);
+    const sha = "4".repeat(64);
+    const localUrl = pbpLocalDocUrlFromSha256(sha);
+    const origRenderPanel = pbpOcrRenderPanel;
+    const capturedOpts = [];
+    pbpOcrRenderPanel = (opts) => { capturedOpts.push(opts); return origRenderPanel(opts); };
+    try {
+      pbpOcrRenderVariantChooser({
+        url: localUrl,
+        title: "Local Paper",
+        variants: [{ url: localUrl, engine: "deepseek", purpose: "text_recognition", fileName: "Local.pdf", pageCount: 1, byteSize: 100, accessedAt: 100 }],
+      });
+      view.querySelector(".rh-open").click();
+      await until(() => view.querySelector('[data-ocr-chooser-reimport="1"]'), "re-import button shown");
+      view.querySelector('[data-ocr-chooser-reimport="1"]').click();
+      assert(capturedOpts.length === 1 && capturedOpts[0].expectedUrl === localUrl, "re-import panel must receive expectedUrl=opts.url: " + JSON.stringify(capturedOpts));
+    } finally {
+      pbpOcrRenderPanel = origRenderPanel;
+      view.replaceChildren();
+    }
   });
 
   document.title = (failed === 0 ? "PASS" : "FAIL") + ` (${passed}/${passed + failed})`;

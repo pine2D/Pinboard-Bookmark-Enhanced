@@ -1440,7 +1440,7 @@ const disclosureKeys = [...optionsHtml.matchAll(
   /<details class="disclosure"(?: id="[^"]+")? data-acc-key="([^"]+)"/g
 )].map((match) => match[1]);
 check(disclosureKeys.join(",") ===
-  "connection-overview,ai-deepseek-tools,vocab-reading,vocab-learning,vocab-multilingual-packs,vocab-ecdict-pack,vocab-dictionary-pack",
+  "connection-overview,ai-deepseek-tools,ai-mistral-ocr,vocab-reading,vocab-learning,vocab-multilingual-packs,vocab-ecdict-pack,vocab-dictionary-pack",
   "options.html: settings disclosures lack stable pp-acc keys");
 check(optionsJs.includes('querySelectorAll("details[data-acc-key]")') &&
   /addEventListener\("toggle",[\s\S]{0,500}pbpAccSet\(det\.dataset\.accKey, det\.open\)/.test(optionsJs),

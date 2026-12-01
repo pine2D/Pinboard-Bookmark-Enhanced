@@ -1891,6 +1891,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   // reused options tab is retargeted to a different hash.
   let _learnerProfilePending = false;
   let _deepseekSetupPending = false;
+  let _mistralOcrSetupPending = false;
   function _focusLearnerProfile() {
     if (!_learnerProfilePending || document.documentElement.dataset.optionsReady !== "1") return;
     _learnerProfilePending = false;
@@ -1918,12 +1919,29 @@ document.addEventListener("DOMContentLoaded", async () => {
       target.focus({ preventScroll: true });
     });
   }
+  function _focusMistralOcrSetup() {
+    if (!_mistralOcrSetupPending || document.documentElement.dataset.optionsReady !== "1") return;
+    _mistralOcrSetupPending = false;
+    requestAnimationFrame(() => {
+      if (location.hash !== "#mistral-ocr-key") return;
+      if (!$id("panel-ai")?.classList.contains("active")) return;
+      const targetId = $id("opt-ai-provider")?.value === "mistral"
+        ? "opt-mistral-key"
+        : "opt-mistral-ocr-key";
+      const target = $id(targetId);
+      if (!target) return;
+      pbpExpandOptionsAncestors(target);
+      (target.closest(".fg") || target).scrollIntoView({ block: "center", behavior: "instant" });
+      target.focus({ preventScroll: true });
+    });
+  }
   function _activateHashPanel() {
     const _hashPanel = (location.hash || "").replace(/^#/, "");
     if (!_hashPanel) return;
     const learningProfile = _hashPanel === "vocab-learning";
     const deepseekSetup = _hashPanel === "deepseek-key";
-    const panelTarget = learningProfile ? "vocab" : (deepseekSetup ? "ai" : _hashPanel);
+    const mistralOcrSetup = _hashPanel === "mistral-ocr-key";
+    const panelTarget = learningProfile ? "vocab" : ((deepseekSetup || mistralOcrSetup) ? "ai" : _hashPanel);
     const _dlBtn = [..._tabBtns].find(btn => btn.dataset.panel === panelTarget);
     if (!_dlBtn) return;
     _dlBtn.click();
@@ -1935,6 +1953,10 @@ document.addEventListener("DOMContentLoaded", async () => {
       history.replaceState(null, "", "#deepseek-key");
       _deepseekSetupPending = true;
       _focusDeepseekSetup();
+    } else if (mistralOcrSetup) {
+      history.replaceState(null, "", "#mistral-ocr-key");
+      _mistralOcrSetupPending = true;
+      _focusMistralOcrSetup();
     }
   }
   _activateHashPanel();
@@ -2200,7 +2222,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         "opt-gemini-key", "opt-openai-key", "opt-claude-key", "opt-deepseek-key", "opt-qwen-key", "opt-minimax-key", "opt-openrouter-key", "opt-groq-key", "opt-mistral-key", "opt-cohere-key", "opt-siliconflow-key", "opt-zhipu-key", "opt-kimi-key", "opt-ark-key", "opt-opencode-key", "opt-commandcode-key", "opt-ollamacloud-key", "opt-custom-key",
         // @generated:ai-providers end (panel-defaults-skip)
         // @generated:settings-schema start (panel-defaults-ai-skip-tail)
-        "opt-custom-name", "opt-custom-protocol", "opt-custom-baseurl", "opt-custom-model", "opt-deepseek-tools-key",
+        "opt-custom-name", "opt-custom-protocol", "opt-custom-baseurl", "opt-custom-model", "opt-deepseek-tools-key", "opt-mistral-ocr-key",
         // @generated:settings-schema end (panel-defaults-ai-skip-tail)
       ],
     },
@@ -3634,6 +3656,16 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
   if (deepseekToolsKeyInput) deepseekToolsKeyInput.value = s.deepseekApiKey || "";
   syncDeepseekToolsSummary();
+  const mistralKeyInput = $id("opt-mistral-key");
+  const mistralOcrKeyInput = $id("opt-mistral-ocr-key");
+  const mistralOcrSummary = $id("mistral-ocr-summary");
+  function syncMistralOcrSummary() {
+    if (!mistralOcrSummary) return;
+    const hasKey = !!(mistralKeyInput?.value.trim() || mistralOcrKeyInput?.value.trim());
+    mistralOcrSummary.textContent = hasKey ? t("deepseekToolsKeyReady") : "";
+  }
+  if (mistralOcrKeyInput) mistralOcrKeyInput.value = s.mistralApiKey || "";
+  syncMistralOcrSummary();
   // Show default prompts as placeholder so users see them when field is empty
   $id("opt-custom-tag-prompt").placeholder = DEFAULT_TAG_PROMPT;
   $id("opt-custom-summary-prompt").placeholder = DEFAULT_SUMMARY_PROMPT;
@@ -4316,12 +4348,19 @@ document.addEventListener("DOMContentLoaded", async () => {
       dsTools.hidden = dsSelected;
       dsTools.toggleAttribute("data-search-skip", dsSelected);
     }
+    const mistralOcr = $id("mistral-ocr-credentials");
+    if (mistralOcr) {
+      const mistralSelected = shown === "mistral";
+      mistralOcr.hidden = mistralSelected;
+      mistralOcr.toggleAttribute("data-search-skip", mistralSelected);
+    }
     syncDeepseekExtraGuide();
     syncPreviewModelToProvider(selected);
     window.pbpListboxSync?.($id("opt-ai-provider"));
   }
   updateProviderFields();
   _focusDeepseekSetup();
+  _focusMistralOcrSetup();
   $id("opt-ai-provider").addEventListener("change", updateProviderFields);
 
   // ---- Custom entries: edit, add, delete ----
@@ -4890,11 +4929,19 @@ document.addEventListener("DOMContentLoaded", async () => {
     overlay: $id("opt-custom-css").value,
   };
 
+  let _mistralFieldEditRev = 0;
+  let _mistralDeferredRefill = null;
   let autoSaveRevision = 0;
   async function saveAll() {
     const revision = autoSaveRevision;
     setAutoSaveProgress("saving");
     const data = collectSettingsFromForm();
+    // If an external change updated mistralApiKey while the input was focused
+    // and untouched, keep the externally persisted value out of the delta so
+    // an unrelated auto-save never resurrects the old key (Codex R2-3).
+    if (_mistralDeferredRefill !== null && _mistralDeferredRefill.rev === _mistralFieldEditRev) {
+      data.mistralApiKey = obfuscateKey(_mistralDeferredRefill.plain);
+    }
     const overlayValue = $id("opt-custom-css").value;
     const previewModelChanges = { ..._previewModelEdits };
     const previewModelResetRevision = _previewModelReset.pending;
@@ -5187,6 +5234,22 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
     syncDeepseekToolsSummary();
   });
+  mistralKeyInput?.addEventListener("input", () => {
+    _mistralFieldEditRev++;
+    _mistralDeferredRefill = null;
+    if (mistralOcrKeyInput && mistralOcrKeyInput.value !== mistralKeyInput.value) {
+      mistralOcrKeyInput.value = mistralKeyInput.value;
+    }
+    syncMistralOcrSummary();
+  });
+  mistralOcrKeyInput?.addEventListener("input", () => {
+    _mistralFieldEditRev++;
+    _mistralDeferredRefill = null;
+    if (mistralKeyInput && mistralKeyInput.value !== mistralOcrKeyInput.value) {
+      mistralKeyInput.value = mistralOcrKeyInput.value;
+    }
+    syncMistralOcrSummary();
+  });
   bindAutoSave();
 
   function flashAutoSave(key = "optAutoSaved", fallback = "Saved", ok = true) {
@@ -5253,6 +5316,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   // another device) would otherwise leave them in the old one.
   document.addEventListener("pbp:i18n-applied", () => {
     syncDeepseekToolsSummary();
+    syncMistralOcrSummary();
     syncPreviewModelToProvider($id("opt-ai-provider")?.value || "gemini");
     scheduleConnectionOverview();
   });
@@ -5260,7 +5324,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     // @generated:ai-providers start (overview-inputs)
     "opt-gemini-key", "opt-openai-key", "opt-claude-key", "opt-deepseek-key", "opt-qwen-key", "opt-qwen-region", "opt-qwen-workspace", "opt-minimax-key", "opt-openrouter-key", "opt-groq-key", "opt-mistral-key", "opt-cohere-key", "opt-siliconflow-key", "opt-zhipu-key", "opt-kimi-key", "opt-ark-key", "opt-ark-region", "opt-opencode-key", "opt-opencode-protocol", "opt-commandcode-key", "opt-commandcode-protocol", "opt-ollamacloud-key", "opt-ollama-baseurl", "opt-custom-key", "opt-custom-baseurl",
     // @generated:ai-providers end (overview-inputs)
-    "opt-deepseek-tools-key", "dict-anki-port", "dict-eudic-token", "opt-custom-protocol", "opt-custom-name",
+    "opt-deepseek-tools-key", "opt-mistral-ocr-key", "dict-anki-port", "dict-eudic-token", "opt-custom-protocol", "opt-custom-name",
   ]) {
     const el = $id(id);
     el?.addEventListener(el.tagName === "SELECT" ? "change" : "input", scheduleConnectionOverview);
@@ -5369,6 +5433,74 @@ document.addEventListener("DOMContentLoaded", async () => {
       scheduleConnectionOverview();
     }).catch((e) => {
       console.warn("[options] DeepSeek key refresh failed:", e?.name, e?.message);
+    });
+  });
+  let _mistralFieldRefillTail = Promise.resolve();
+  function _applyMistralDeferredRefill() {
+    if (!_mistralDeferredRefill) return;
+    const { rev, plain } = _mistralDeferredRefill;
+    _mistralDeferredRefill = null;
+    if (_mistralFieldEditRev !== rev) return;
+    if (mistralKeyInput) mistralKeyInput.value = plain;
+    if (mistralOcrKeyInput) mistralOcrKeyInput.value = plain;
+    savedState.settings.mistralApiKey = obfuscateKey(plain);
+    syncMistralOcrSummary();
+    scheduleConnectionOverview();
+  }
+  mistralKeyInput?.addEventListener("blur", _applyMistralDeferredRefill);
+  mistralOcrKeyInput?.addEventListener("blur", _applyMistralDeferredRefill);
+  chrome.storage.onChanged?.addListener((changes, area) => {
+    if ((area !== "sync" && area !== "local")
+        || !(changes.mistralApiKey || changes.optSyncEnabled || changes.syncApiKeys)) return;
+    _mistralFieldRefillTail = _mistralFieldRefillTail.then(async () => {
+      const inputs = [mistralKeyInput, mistralOcrKeyInput].filter(Boolean);
+      const revBefore = _mistralFieldEditRev;
+      const currentInputObf = inputs.length > 0 ? obfuscateKey((inputs[0].value || "").trim()) : "";
+      const matchesBaseline = inputs.length > 0
+        && (currentInputObf === (savedState.settings.mistralApiKey || "")
+          || (_mistralDeferredRefill !== null && _mistralDeferredRefill.rev === revBefore));
+      const fresh = await pbpReadSettingsWithSecrets({ mistralApiKey: SETTINGS_DEFAULTS.mistralApiKey });
+      const plain = deobfuscateKey(typeof fresh.mistralApiKey === "string" ? fresh.mistralApiKey : "");
+      const freshObf = obfuscateKey(plain);
+      if (revBefore !== _mistralFieldEditRev) {
+        // User edited the field while the external storage read was in flight:
+        // still advance the persisted baseline to `freshObf` so explicitly
+        // clearing and re-pasting the old value triggers auto-save (Codex R3-3).
+        savedState.settings.mistralApiKey = freshObf;
+        _mistralDeferredRefill = null;
+        const nowObf = inputs.length > 0 ? obfuscateKey((inputs[0].value || "").trim()) : "";
+        if (nowObf !== freshObf) scheduleAutoSave();
+        return;
+      }
+      // Check LIVE focus AFTER the async secret read so a blur that happened
+      // during the read refills immediately instead of parking stale form text (Codex R2-3).
+      const isFocusedAfter = document.hasFocus() && inputs.includes(document.activeElement);
+      if (isFocusedAfter) {
+        savedState.settings.mistralApiKey = freshObf;
+        if (matchesBaseline) {
+          _mistralDeferredRefill = currentInputObf === freshObf
+            ? null
+            : { rev: _mistralFieldEditRev, plain };
+        }
+        return;
+      }
+      if (!matchesBaseline || !pbpShouldRefillSecretField({
+        inputs,
+        hasFocus: document.hasFocus(),
+        activeElement: document.activeElement,
+        revBefore,
+        revAfter: _mistralFieldEditRev,
+        baselineObfuscated: currentInputObf,
+        freshPlain: plain,
+      })) return;
+      _mistralDeferredRefill = null;
+      if (mistralKeyInput) mistralKeyInput.value = plain;
+      if (mistralOcrKeyInput) mistralOcrKeyInput.value = plain;
+      savedState.settings.mistralApiKey = freshObf;
+      syncMistralOcrSummary();
+      scheduleConnectionOverview();
+    }).catch((e) => {
+      console.warn("[options] Mistral key refresh failed:", e?.name, e?.message);
     });
   });
   scheduleConnectionOverview();

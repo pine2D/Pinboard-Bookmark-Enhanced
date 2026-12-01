@@ -57,6 +57,10 @@ let allUserTags = [];
 let allUserTagCounts = {};
 let tagVocabIndex = pbpTagVocabIndex({});
 let pageInfo = {};
+let remoteGrantPattern = "";
+let _popupOcrRefreshPromise = null;
+let _popupOcrConfigGen = 0;
+let _popupDeepseekKeyStale = false;
 // Submit stays gated until page info has landed and setupSubmit() -- the only
 // binder of the click / Ctrl+Enter handlers -- has run. Disabling the button once
 // is not enough: updateCharCount() re-derives `disabled` from the URL and length
@@ -907,17 +911,77 @@ document.addEventListener("DOMContentLoaded", async () => {
       window.location.reload();
       return;
     }
-    if ((area === "local" || area === "sync") && changes.deepseekApiKey && typeof pbpReadSettingsWithSecrets === "function") {
-      pbpReadSettingsWithSecrets({ deepseekApiKey: "" }).then((dsCfg) => {
-        if (settings && typeof settings === "object") settings.deepseekApiKey = String(dsCfg?.deepseekApiKey || "");
+    if ((area === "local" || area === "sync") &&
+        (changes.deepseekApiKey || changes.mistralApiKey || changes.aiContentSource || changes.optSyncEnabled || changes.syncApiKeys) &&
+        typeof pbpReadSettingsWithSecrets === "function") {
+      const changeGen = ++_popupOcrConfigGen;
+      const syncMdBtnIdleLabel = (eng) => {
+        const mdBtn = $id("jina-md-btn");
+        if (mdBtn && !mdBtn.disabled) {
+          setBtnIcon(mdBtn, "doc", t("jinaMarkdownBtn"));
+          mdBtn.title = eng === "jina"
+            ? t("jinaMarkdownTitleJina")
+            : (eng === "deepseek" ? t("jinaMarkdownTitleDeepseek") : t("jinaMarkdownTitle"));
+        }
+      };
+      // Synchronously invalidate stale pending host-grant targets AND mark any
+      // deleted DeepSeek key stale BEFORE the async secret refresh resolves, so
+      // neither a mid-refresh click nor a transient storage error can send a
+      // deleted DeepSeek key or re-prompt for DeepSeek permission (Codex R2-2 + R3-2).
+      if (changes.deepseekApiKey && (!("newValue" in changes.deepseekApiKey) || !String(changes.deepseekApiKey.newValue || "").trim())) {
+        _popupDeepseekKeyStale = true;
+        if (settings && typeof settings === "object") {
+          const syncSecretArea = (settings.optSyncEnabled && settings.syncApiKeys) ? "sync" : "local";
+          if (area === syncSecretArea) settings.deepseekApiKey = "";
+        }
+        if (typeof PBP_DEEPSEEK_FETCH_ORIGIN_PATTERN === "string" && remoteGrantPattern === PBP_DEEPSEEK_FETCH_ORIGIN_PATTERN) {
+          remoteGrantPattern = "";
+          syncMdBtnIdleLabel("local");
+        }
+      }
+      if (changes.aiContentSource) {
+        const nextSrc = String(changes.aiContentSource.newValue || "");
+        if (typeof PBP_DEEPSEEK_FETCH_ORIGIN_PATTERN === "string" && remoteGrantPattern === PBP_DEEPSEEK_FETCH_ORIGIN_PATTERN && nextSrc !== "deepseek") {
+          remoteGrantPattern = "";
+          syncMdBtnIdleLabel(nextSrc === "jina" ? "jina" : "local");
+        }
+        if (typeof PBP_JINA_ORIGIN_PATTERN === "string" && remoteGrantPattern === PBP_JINA_ORIGIN_PATTERN && nextSrc !== "jina") {
+          remoteGrantPattern = "";
+          syncMdBtnIdleLabel(nextSrc === "deepseek" ? "deepseek" : "local");
+        }
+      }
+      const refreshP = pbpReadSettingsWithSecrets({ deepseekApiKey: "", mistralApiKey: "", aiContentSource: settings?.aiContentSource || "local" }).then((ocrCfg) => {
+        if (changeGen !== _popupOcrConfigGen) return;
+        _popupDeepseekKeyStale = false;
+        if (settings && typeof settings === "object") {
+          settings.deepseekApiKey = String(ocrCfg?.deepseekApiKey || "");
+          settings.mistralApiKey = String(ocrCfg?.mistralApiKey || "");
+          if (changes.aiContentSource && typeof ocrCfg?.aiContentSource === "string") {
+            settings.aiContentSource = ocrCfg.aiContentSource;
+          }
+        }
+        const nextEng = typeof pbpEffectiveExtractEngine === "function"
+          ? pbpEffectiveExtractEngine(settings)
+          : pbpNormalizeExtractEngine(settings?.aiContentSource);
+        const expectedPattern = (nextEng === "jina" || nextEng === "deepseek") && typeof pbpRemoteExtractOriginPattern === "function"
+          ? pbpRemoteExtractOriginPattern(nextEng)
+          : "";
+        if (remoteGrantPattern && remoteGrantPattern !== expectedPattern) {
+          remoteGrantPattern = "";
+        }
+        if (!remoteGrantPattern) {
+          syncMdBtnIdleLabel(nextEng);
+        }
         const ocrBtn = $id("ocr-import-btn");
         if (ocrBtn) {
-          const ready = typeof pbpHasDeepseekKey === "function"
-            ? pbpHasDeepseekKey(dsCfg)
-            : Boolean(String(dsCfg?.deepseekApiKey || "").trim());
+          const ready = typeof pbpOcrConfiguredEngines === "function"
+            ? pbpOcrConfiguredEngines(ocrCfg).length > 0
+            : Boolean(String(ocrCfg?.deepseekApiKey || "").trim() || String(ocrCfg?.mistralApiKey || "").trim());
           ocrBtn.hidden = !ready;
         }
-      }).catch(() => { /* swallow-ok: secret refresh fallback keeps prior UI state */ });
+      }).catch(() => { /* swallow-ok: secret refresh fallback keeps stale guard active */ })
+        .finally(() => { if (_popupOcrRefreshPromise === refreshP) _popupOcrRefreshPromise = null; });
+      _popupOcrRefreshPromise = refreshP;
     }
   });
 
@@ -1325,7 +1389,7 @@ async function showMain(token) {
     }
   } catch (e) { console.warn("[popup] video strip button label setup failed:", e?.name); }
   if (jinaMdBtn) {
-    let remoteGrantPattern = "";
+    remoteGrantPattern = "";
     const effectivePreviewEngine = typeof pbpEffectiveExtractEngine === "function"
       ? pbpEffectiveExtractEngine(settings)
       : pbpNormalizeExtractEngine(settings.aiContentSource);
@@ -1347,6 +1411,16 @@ async function showMain(token) {
       if (!url) return;
       jinaMdBtn.disabled = true;
 
+      const preEngine = typeof pbpEffectiveExtractEngine === "function"
+        ? pbpEffectiveExtractEngine(settings)
+        : pbpNormalizeExtractEngine(settings.aiContentSource);
+      const expectedGrantPattern = (preEngine === "jina" || preEngine === "deepseek")
+        && typeof pbpRemoteExtractOriginPattern === "function"
+        ? pbpRemoteExtractOriginPattern(preEngine)
+        : "";
+      if (remoteGrantPattern && remoteGrantPattern !== expectedGrantPattern) {
+        remoteGrantPattern = "";
+      }
       if (remoteGrantPattern) {
         let granted = false;
         try {
@@ -1360,13 +1434,47 @@ async function showMain(token) {
         remoteGrantPattern = "";
       }
 
+      if (_popupOcrRefreshPromise) {
+        try { await _popupOcrRefreshPromise; } catch (_) { /* swallow-ok: fallback to live read below */ }
+      }
+      let liveReadFailed = false;
+      if (typeof pbpReadSettingsWithSecrets === "function") {
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const readGen = _popupOcrConfigGen;
+          try {
+            const liveOcrCfg = await pbpReadSettingsWithSecrets({
+              deepseekApiKey: "",
+              mistralApiKey: "",
+              aiContentSource: settings?.aiContentSource || "local",
+            });
+            if (readGen !== _popupOcrConfigGen) continue;
+            _popupDeepseekKeyStale = false;
+            if (settings && typeof settings === "object" && liveOcrCfg) {
+              settings.deepseekApiKey = String(liveOcrCfg.deepseekApiKey || "");
+              settings.mistralApiKey = String(liveOcrCfg.mistralApiKey || "");
+              if (typeof liveOcrCfg.aiContentSource === "string") settings.aiContentSource = liveOcrCfg.aiContentSource;
+            }
+            liveReadFailed = false;
+            break;
+          } catch (_) {
+            // swallow-ok: fail closed if DeepSeek key was already invalidated
+            liveReadFailed = true;
+            break;
+          }
+        }
+      }
+
       const origLabel = t("jinaMarkdownBtn");
       setBtnIcon(jinaMdBtn, "doc", t("jinaConverting"));
 
+      const extractConfigGen = _popupOcrConfigGen;
       let result;
-      const configuredEngine = typeof pbpEffectiveExtractEngine === "function"
+      let configuredEngine = typeof pbpEffectiveExtractEngine === "function"
         ? pbpEffectiveExtractEngine(settings)
         : pbpNormalizeExtractEngine(settings.aiContentSource);
+      if (configuredEngine === "deepseek" && (_popupDeepseekKeyStale || liveReadFailed)) {
+        configuredEngine = "local";
+      }
       let actualEngine = configuredEngine;
       let deepseekFallbackNotice = "";
       if (configuredEngine === "jina") {
@@ -1453,6 +1561,16 @@ async function showMain(token) {
           }
         }
         if (result.code === "host_permission") {
+          const liveEngAfter = typeof pbpEffectiveExtractEngine === "function"
+            ? pbpEffectiveExtractEngine(settings)
+            : pbpNormalizeExtractEngine(settings.aiContentSource);
+          if (configuredEngine === "deepseek" && (extractConfigGen !== _popupOcrConfigGen || _popupDeepseekKeyStale || liveEngAfter !== "deepseek")) {
+            remoteGrantPattern = "";
+            setBtnIcon(jinaMdBtn, "doc", origLabel);
+            jinaMdBtn.title = liveEngAfter === "jina" ? t("jinaMarkdownTitleJina") : t("jinaMarkdownTitle");
+            jinaMdBtn.disabled = false;
+            return;
+          }
           const reqPattern = pbpRemoteExtractOriginPattern(configuredEngine) || PBP_JINA_ORIGIN_PATTERN;
           remoteGrantPattern = reqPattern;
           setBtnIcon(jinaMdBtn, "doc", t("aiGrantRetry"));
@@ -1462,8 +1580,9 @@ async function showMain(token) {
           return;
         }
         if (
-          typeof pbpHasDeepseekKey === "function" &&
-          pbpHasDeepseekKey(settings) &&
+          (typeof pbpOcrConfiguredEngines === "function"
+            ? pbpOcrConfiguredEngines(settings).length > 0
+            : (typeof pbpHasDeepseekKey === "function" && pbpHasDeepseekKey(settings))) &&
           typeof pbpIsOcrCandidateUrl === "function" &&
           pbpIsOcrCandidateUrl(tab.url || url) &&
           !(typeof pbpVideoDetect === "function" && pbpVideoDetect(tab.url || url))
@@ -3985,9 +4104,11 @@ async function _populatePopupReaderHistory(pop, anchorBtn) {
 function setupOcrImportBtn() {
   const btn = $id("ocr-import-btn");
   if (!btn) return;
-  const ready = typeof pbpHasDeepseekKey === "function"
-    ? pbpHasDeepseekKey(settings)
-    : Boolean(String(settings?.deepseekApiKey || "").trim());
+  const ready = typeof pbpOcrConfiguredEngines === "function"
+    ? pbpOcrConfiguredEngines(settings).length > 0
+    : (typeof pbpHasDeepseekKey === "function"
+      ? pbpHasDeepseekKey(settings)
+      : Boolean(String(settings?.deepseekApiKey || "").trim()));
   btn.hidden = !ready;
   if (btn.dataset.pbpOcrBound === "1") return;
   btn.dataset.pbpOcrBound = "1";

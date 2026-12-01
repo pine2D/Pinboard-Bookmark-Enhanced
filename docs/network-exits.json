@@ -108,7 +108,7 @@
       "disclosedAs": "Groq"
     },
     "api.mistral.ai": {
-      "purpose": "AI provider: Mistral (BYO key, user-selected)",
+      "purpose": "AI provider: Mistral, and optional stateless Mistral OCR document conversion (BYO key, user-selected)",
       "disclosedAs": "Mistral"
     },
     "api.cohere.ai": {

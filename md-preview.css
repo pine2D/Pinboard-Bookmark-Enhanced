@@ -3980,6 +3980,14 @@ body.ask-open main { margin-right: calc(480px + var(--sp-4)); }
   font-size: 14px;
   font-weight: 600;
 }
+.empty-state.es-ocr .rh-match .rh-meta,
+#ocr-drop-pop .rh-meta {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
 .empty-state.es-history .rh-list,
 .empty-state.es-ocr .rh-list {
   max-height: 320px;

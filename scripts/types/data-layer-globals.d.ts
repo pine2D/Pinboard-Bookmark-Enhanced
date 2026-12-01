@@ -356,8 +356,48 @@ declare function pbpAiCustomKeyOpen(
 declare function pbpSanitizeAiCustomProviders(list: unknown): PbpAiCustomProviderEntry[] | null;
 declare function pbpExportTargetSecretKeys(targetId: string): string[];
 declare function pbpIsLocalDocUrl(rawUrl: unknown): boolean;
+declare function pbpHasDeepseekKey(s?: Record<string, any> | null): boolean;
+declare function pbpHasMistralKey(s?: Record<string, any> | null): boolean;
+declare function pbpOcrNormalizeEngine(engine: unknown): "deepseek" | "mistral";
+declare function pbpOcrSourceForEngine(engine: unknown): "deepseek-ocr" | "mistral-ocr";
+declare function pbpIsOcrSource(source: unknown): boolean;
+declare function pbpOcrEngineFromSource(source: unknown, explicitEngine?: unknown): "" | "deepseek" | "mistral";
+declare function pbpOcrConfiguredEngines(s?: Record<string, any> | null): Array<"deepseek" | "mistral">;
+declare function pbpOcrVariantKey(rawUrl: unknown, engine?: unknown, purpose?: unknown): string;
+declare function pbpOcrSanitizeMarkdown(rawMd: unknown): string;
+declare function pbpOcrDocsListByUrl(rawUrl: unknown): Promise<Array<{
+  url: string;
+  engine: "deepseek" | "mistral";
+  sha256: string;
+  fileName: string;
+  mimeType: string;
+  purpose: "text_recognition" | "rich_layout_recognition";
+  pageCount: number;
+  truncatedPages: number[];
+  byteSize: number;
+  createdAt: number;
+  accessedAt: number;
+}>>;
+declare function pbpOcrDocsResolveByUrl(rawUrl: unknown, opts?: { touch?: boolean; now?: number }): Promise<{
+  status: "empty" | "single" | "multiple";
+  doc: Record<string, any> | null;
+  variants: Array<{
+    url: string;
+    engine: "deepseek" | "mistral";
+    sha256: string;
+    fileName: string;
+    mimeType: string;
+    purpose: "text_recognition" | "rich_layout_recognition";
+    pageCount: number;
+    truncatedPages: number[];
+    byteSize: number;
+    createdAt: number;
+    accessedAt: number;
+  }>;
+}>;
 declare function pbpOcrDocsList(opts?: { localOnly?: boolean }): Promise<Array<{
   url: string;
+  engine: "deepseek" | "mistral";
   sha256: string;
   fileName: string;
   mimeType: string;

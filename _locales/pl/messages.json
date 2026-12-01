@@ -8009,7 +8009,7 @@
     "message": "Narzędzia DeepSeek"
   },
   "mdOcrKeyMissingLead": {
-    "message": "Dodaj klucz API DeepSeek w Ustawieniach, aby korzystać z OCR plików PDF i obrazów."
+    "message": "Dodaj klucz API DeepSeek lub Mistral w Ustawieniach, aby korzystać z OCR plików PDF i obrazów."
   },
   "mdOcrEvictedOnlineLead": {
     "message": "Ten dokument OCR nie jest już zapisany w pamięci podręcznej na tym urządzeniu. Uruchom OCR ponownie lub wybierz plik lokalny."
@@ -8063,5 +8063,58 @@
   },
   "visionTargetChangedAfterSend": {
     "message": "Dostawca AI lub model zmienił się podczas oczekiwania na odpowiedź. Żądanie zostało zatrzymane."
+  },
+  "mdOcrEngineSelectAria": {
+    "message": "Silnik OCR"
+  },
+  "mdOcrMistralSetupBtn": {
+    "message": "Skonfiguruj Mistral OCR"
+  },
+  "mdOcrPanelTitleLocalMistral": {
+    "message": "Importuj PDF lub obraz przez Mistral OCR"
+  },
+  "mdOcrPanelTitleOnlineMistral": {
+    "message": "Konwertuj dokument przez Mistral OCR"
+  },
+  "mdOcrImportMetaMistral": {
+    "message": "PDF, PNG, JPEG lub WebP · do 30 MB i 1 000 stron PDF"
+  },
+  "mdOcrPaidNoticeMistral": {
+    "message": "Używa Twojego klucza API Mistral przez zmienny alias mistral-ocr-latest (opłata za każdą rozpoznaną stronę wg cennika Mistral). Bezstanowe wysyłanie nie gwarantuje zerowej retencji danych."
+  },
+  "mdOcrRunBtnMistral": {
+    "message": "Konwertuj przez Mistral OCR"
+  },
+  "mdOcrMistralKeyMissing": {
+    "message": "Brak skonfigurowanego klucza API Mistral. Dodaj go w Ustawieniach, aby używać Mistral OCR."
+  },
+  "mdOcrMistralAuthFailed": {
+    "message": "Klucz API Mistral został odrzucony. Sprawdź klucz w Ustawieniach."
+  },
+  "mdOcrErrTooLargeMistral": {
+    "message": "Ten plik przekracza limit 30 MB dla Mistral OCR."
+  },
+  "mdOcrErrTooManyPagesMistral": {
+    "message": "Ten plik PDF przekracza limit 1 000 stron w Mistral OCR."
+  },
+  "mdOcrErrBadRequestMistral": {
+    "message": "Mistral OCR odrzucił ten plik: $DETAIL$",
+    "placeholders": {
+      "detail": {
+        "content": "$1"
+      }
+    }
+  },
+  "mistralOcrCredentialsSection": {
+    "message": "Dane dostępowe Mistral OCR"
+  },
+  "hintMistralOcrKey": {
+    "message": "Zapisz klucz API Mistral do bezstanowego OCR plików PDF i obrazów (do 30 MB i 1 000 stron) bez zmiany bieżącego dostawcy AI."
+  },
+  "mdOcrChooseVariantTitle": {
+    "message": "Wybierz wersję OCR"
+  },
+  "mdOcrChooseVariantLead": {
+    "message": "Dla tego dokumentu zapisano na tym urządzeniu kilka wersji OCR. Wybierz wersję do otwarcia."
   }
 }

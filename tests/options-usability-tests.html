@@ -1965,8 +1965,13 @@ function assert(value, message) { if (!value) throw new Error(message || "assert
       guide.setAttribute("data-search-skip", "");
       index = pbpBuildSettingsSearchIndex(doc);
       hits = pbpSearchSettings(index, capQuery);
-      assert(hits.length > 0 && hits[0].panel === "ai" && hits[0].targetId === "opt-deepseek-key",
-        `${lang} (deepseek active): expected top "${capQuery}" hit to target opt-deepseek-key without hidden tools summary outranking it, got ` + JSON.stringify(hits));
+      assert(hits.some((h) => h.panel === "ai" && h.targetId === "opt-deepseek-key")
+        && !hits.some((h) => h.targetId === "opt-deepseek-tools-key"),
+        `${lang} (deepseek active): expected "${capQuery}" hit to target opt-deepseek-key without hidden tools summary leaking, got ` + JSON.stringify(hits));
+      if (lang === "en") {
+        assert(hits.some((h) => h.panel === "ai" && h.targetId === "opt-mistral-ocr-key"),
+          `${lang} (deepseek active): expected visible #mistral-ocr-credentials to also surface for "${capQuery}", got ` + JSON.stringify(hits));
+      }
     }
   });
 

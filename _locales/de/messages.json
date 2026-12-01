@@ -8009,7 +8009,7 @@
     "message": "DeepSeek-Werkzeuge"
   },
   "mdOcrKeyMissingLead": {
-    "message": "Hinterlege in den Einstellungen einen DeepSeek-API-Schlüssel, um die PDF- und Bild-OCR zu nutzen."
+    "message": "Hinterlege in den Einstellungen einen DeepSeek- oder Mistral-API-Schlüssel, um die PDF- und Bild-OCR zu nutzen."
   },
   "mdOcrEvictedOnlineLead": {
     "message": "Dieses OCR-Dokument ist auf diesem Gerät nicht mehr zwischengespeichert. Führe die OCR erneut aus oder wähle eine lokale Datei."
@@ -8063,5 +8063,58 @@
   },
   "visionTargetChangedAfterSend": {
     "message": "KI-Anbieter oder Modell wurde während des Wartens geändert. Diese Anfrage wurde angehalten."
+  },
+  "mdOcrEngineSelectAria": {
+    "message": "OCR-Engine"
+  },
+  "mdOcrMistralSetupBtn": {
+    "message": "Mistral OCR einrichten"
+  },
+  "mdOcrPanelTitleLocalMistral": {
+    "message": "PDF oder Bild mit Mistral OCR importieren"
+  },
+  "mdOcrPanelTitleOnlineMistral": {
+    "message": "Dokument mit Mistral OCR umwandeln"
+  },
+  "mdOcrImportMetaMistral": {
+    "message": "PDF, PNG, JPEG oder WebP · bis zu 30 MB und 1.000 PDF-Seiten"
+  },
+  "mdOcrPaidNoticeMistral": {
+    "message": "Nutzt deinen Mistral-API-Schlüssel über den laufenden Alias mistral-ocr-latest; Mistral rechnet pro erkannter Seite ab. Ein zustandsloser Upload garantiert keine Zero Data Retention."
+  },
+  "mdOcrRunBtnMistral": {
+    "message": "Mit Mistral OCR umwandeln"
+  },
+  "mdOcrMistralKeyMissing": {
+    "message": "Kein Mistral-API-Schlüssel hinterlegt. Füge ihn in den Einstellungen für Mistral OCR hinzu."
+  },
+  "mdOcrMistralAuthFailed": {
+    "message": "Der Mistral-API-Schlüssel wurde abgelehnt. Prüfe ihn in den Einstellungen."
+  },
+  "mdOcrErrTooLargeMistral": {
+    "message": "Diese Datei überschreitet das 30-MB-Limit von Mistral OCR."
+  },
+  "mdOcrErrTooManyPagesMistral": {
+    "message": "Dieses PDF überschreitet das Limit von 1.000 Seiten bei Mistral OCR."
+  },
+  "mdOcrErrBadRequestMistral": {
+    "message": "Mistral OCR hat diese Datei abgelehnt: $DETAIL$",
+    "placeholders": {
+      "detail": {
+        "content": "$1"
+      }
+    }
+  },
+  "mistralOcrCredentialsSection": {
+    "message": "Mistral-OCR-Zugangsdaten"
+  },
+  "hintMistralOcrKey": {
+    "message": "Speichere einen Mistral-API-Schlüssel für zustandslose PDF- und Bild-OCR (bis 30 MB und 1.000 Seiten), ohne deinen aktuellen KI-Anbieter zu wechseln."
+  },
+  "mdOcrChooseVariantTitle": {
+    "message": "OCR-Version wählen"
+  },
+  "mdOcrChooseVariantLead": {
+    "message": "Für dieses Dokument sind mehrere OCR-Versionen lokal gespeichert. Wähle die gewünschte Version aus."
   }
 }

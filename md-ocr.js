@@ -1,21 +1,27 @@
 // ============================================================
-// Stateless DeepSeek OCR API (`POST https://api.deepseek.com/v1/tools/ocr`)
+// Stateless Multi-Engine OCR API (DeepSeek OCR & Mistral OCR)
 // ============================================================
 // Pure validation/parsing helpers live at the top so `tests/md-ocr-tests.html`
-// can exercise the real wire contract without booting the Reader UI.
+// can exercise the real wire contracts without booting the Reader UI.
 //
-// Invariants (locked in `.claude/decisions.md`):
-//   1. Stateless upload only (`multipart/form-data` with strictly two fields:
-//      `purpose` and named `file`). Never call DeepSeek's Files API.
-//   2. Paid action confirmation required before uploading (1.5 RMB / 1,000 pages;
-//      disconnecting after upload does not cancel server-side billing).
-//   3. Local storage (`pbp-ocr-docs` in `shared.js`) persists cleaned Markdown
-//      and non-secret metadata only, never raw PDF/image bytes.
+// Invariants (locked in `.claude/decisions.md` and Batch 3A spec):
+//   1. Stateless upload only (DeepSeek: 2-field `multipart/form-data` to
+//      `/v1/tools/ocr`; Mistral: inline data-URI JSON to `/v1/ocr` with
+//      `include_image_base64: false`). Never call cloud Files APIs.
+//   2. Paid action confirmation required before uploading; engine, effective
+//      mode, pricing unit, and client file cap are frozen on confirm.
+//   3. Local storage (`pbp-ocr-docs` IDB v2 in `shared.js`) persists sanitized
+//      pure-text Markdown and non-secret metadata isolated per (url, engine,
+//      purpose) — never raw PDF/image bytes or embedded base64/external images.
 
 const PBP_OCR_ENDPOINT = "https://api.deepseek.com/v1/tools/ocr";
 const PBP_OCR_ORIGIN_PATTERN = "https://api.deepseek.com/*";
+const PBP_OCR_MISTRAL_ENDPOINT = "https://api.mistral.ai/v1/ocr";
+const PBP_OCR_MISTRAL_ORIGIN_PATTERN = "https://api.mistral.ai/*";
+const PBP_OCR_MISTRAL_MODEL = "mistral-ocr-latest";
 const PBP_OCR_TIMEOUT_MS = 180000;
 const PBP_OCR_MAX_FILE_BYTES = 100 * 1024 * 1024;
+const PBP_OCR_MISTRAL_MAX_FILE_BYTES = 30 * 1024 * 1024;
 const PBP_OCR_MAX_PDF_PAGES = 1000;
 const PBP_OCR_FILE_ACCEPT = ".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp";
 const PBP_OCR_EXT_TO_MIME = Object.freeze({
@@ -26,7 +32,49 @@ const PBP_OCR_EXT_TO_MIME = Object.freeze({
   webp: "image/webp",
 });
 
-function pbpOcrNormalizePurpose(purpose) {
+const PBP_OCR_ENGINE_ORDER = Object.freeze(["deepseek", "mistral"]);
+const PBP_OCR_ENGINES = Object.freeze({
+  deepseek: Object.freeze({
+    id: "deepseek",
+    label: "DeepSeek OCR",
+    endpoint: PBP_OCR_ENDPOINT,
+    originPattern: PBP_OCR_ORIGIN_PATTERN,
+    originLabel: "https://api.deepseek.com",
+    keyField: "deepseekApiKey",
+    transport: "multipart",
+    maxFileBytes: PBP_OCR_MAX_FILE_BYTES,
+    maxPdfPages: PBP_OCR_MAX_PDF_PAGES,
+    supportsRichLayout: true,
+    authErrorCode: "deepseek_auth",
+    keyMissingCode: "deepseek_key_missing",
+  }),
+  mistral: Object.freeze({
+    id: "mistral",
+    label: "Mistral OCR",
+    endpoint: PBP_OCR_MISTRAL_ENDPOINT,
+    originPattern: PBP_OCR_MISTRAL_ORIGIN_PATTERN,
+    originLabel: "https://api.mistral.ai",
+    keyField: "mistralApiKey",
+    transport: "json_base64",
+    model: PBP_OCR_MISTRAL_MODEL,
+    maxFileBytes: PBP_OCR_MISTRAL_MAX_FILE_BYTES,
+    maxPdfPages: PBP_OCR_MAX_PDF_PAGES,
+    supportsRichLayout: false,
+    authErrorCode: "mistral_auth",
+    keyMissingCode: "mistral_key_missing",
+  }),
+});
+
+function pbpOcrGetEngineSpec(engine) {
+  return engine === "mistral" ? PBP_OCR_ENGINES.mistral : PBP_OCR_ENGINES.deepseek;
+}
+
+function pbpOcrEngineLabel(engine) {
+  return pbpOcrGetEngineSpec(engine).label;
+}
+
+function pbpOcrNormalizePurpose(purpose, engine = "deepseek") {
+  if (!pbpOcrGetEngineSpec(engine).supportsRichLayout) return "text_recognition";
   return purpose === "rich_layout_recognition" ? "rich_layout_recognition" : "text_recognition";
 }
 
@@ -116,32 +164,36 @@ function pbpOcrEstimatePdfPages(bytes) {
   return count;
 }
 
-function pbpOcrValidateInput({ bytes, byteLength, fileName, mimeType } = {}) {
+function pbpOcrValidateInput({ bytes, byteLength, fileName, mimeType, engine = "deepseek" } = {}) {
+  const spec = pbpOcrGetEngineSpec(engine);
   const u8 = bytes instanceof Uint8Array
     ? bytes
     : (bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : null);
   const size = u8 ? u8.byteLength : (Number.isFinite(Number(byteLength)) ? Number(byteLength) : 0);
-  if (size <= 0) return { ok: false, code: "empty_file" };
-  if (size > PBP_OCR_MAX_FILE_BYTES) return { ok: false, code: "file_too_large" };
+  if (size <= 0) return { ok: false, code: "empty_file", engine: spec.id };
+  if (size > spec.maxFileBytes) {
+    return { ok: false, code: "file_too_large", engine: spec.id, maxFileBytes: spec.maxFileBytes };
+  }
   let fmt = null;
   if (u8) {
     // When actual file bytes are present, magic bytes are authoritative so an
     // HTML login/404 page served from a `.pdf` URL is rejected before paid upload.
     fmt = pbpOcrDetectMagicFormat(u8);
-    if (!fmt) return { ok: false, code: "unsupported_type" };
+    if (!fmt) return { ok: false, code: "unsupported_type", engine: spec.id };
   } else {
     fmt = pbpOcrDetectMetaFormat(fileName, mimeType);
-    if (!fmt) return { ok: false, code: "unsupported_type" };
+    if (!fmt) return { ok: false, code: "unsupported_type", engine: spec.id };
   }
   let estimatedPages = 0;
   if (fmt.ext === "pdf" && u8) {
     estimatedPages = pbpOcrEstimatePdfPages(u8);
-    if (estimatedPages > PBP_OCR_MAX_PDF_PAGES) {
-      return { ok: false, code: "too_many_pages", estimatedPages };
+    if (estimatedPages > spec.maxPdfPages) {
+      return { ok: false, code: "too_many_pages", engine: spec.id, estimatedPages };
     }
   }
   return {
     ok: true,
+    engine: spec.id,
     ext: fmt.ext,
     mime: fmt.mime,
     byteLength: size,
@@ -163,13 +215,66 @@ async function pbpOcrSha256Hex(bytes) {
   return hex;
 }
 
+// Cancelable chunked base64 encoder for JSON-base64 OCR engines (Codex A3).
+// Each non-final slice is a multiple of 3 bytes (3 MiB) so slices encode without
+// mid-stream padding and concatenate cleanly without large spread calls.
+async function pbpOcrBytesToBase64Async(bytes, signal) {
+  const u8 = bytes instanceof Uint8Array
+    ? bytes
+    : (bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : null);
+  if (!u8 || u8.byteLength === 0) return "";
+  const SLICE_BYTES = 3 * 1024 * 1024;
+  const SUB_BYTES = 24576;
+  const parts = [];
+  for (let offset = 0; offset < u8.byteLength; offset += SLICE_BYTES) {
+    if (signal && signal.aborted) {
+      parts.length = 0;
+      return null;
+    }
+    const end = Math.min(offset + SLICE_BYTES, u8.byteLength);
+    let binary = "";
+    for (let i = offset; i < end; i += SUB_BYTES) {
+      const subEnd = Math.min(i + SUB_BYTES, end);
+      const chars = new Array(subEnd - i);
+      for (let j = i; j < subEnd; j++) chars[j - i] = String.fromCharCode(u8[j]);
+      binary += chars.join("");
+    }
+    parts.push(btoa(binary));
+    binary = "";
+    if (end < u8.byteLength) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  }
+  if (signal && signal.aborted) {
+    parts.length = 0;
+    return null;
+  }
+  return parts.join("");
+}
+
 // Strict 2-field multipart builder: DeepSeek `/v1/tools/ocr` rejects any extra
 // form field with HTTP 400. Callers must NEVER set a manual Content-Type header.
 function pbpOcrBuildFormData(blob, fileName, purpose) {
   const fd = new FormData();
-  fd.append("purpose", pbpOcrNormalizePurpose(purpose));
+  fd.append("purpose", pbpOcrNormalizePurpose(purpose, "deepseek"));
   fd.append("file", blob, _pbpOcrSafeFileName(fileName, ""));
   return fd;
+}
+
+// Stateless Mistral `/v1/ocr` request payload builder:
+// PDF uses `document_url`; PNG/JPEG/WebP uses `image_url`. Crop base64 is
+// explicitly disabled (`include_image_base64: false`) and tables stay inline.
+function pbpOcrBuildMistralPayload({ base64, mime, ext } = {}) {
+  const normMime = String(mime || "").split(";")[0].trim().toLowerCase() || (ext === "pdf" ? "application/pdf" : "image/png");
+  const isPdf = ext === "pdf" || normMime === "application/pdf";
+  const dataUri = "data:" + (isPdf ? "application/pdf" : normMime) + ";base64," + String(base64 || "");
+  return {
+    model: PBP_OCR_MISTRAL_MODEL,
+    document: isPdf
+      ? { type: "document_url", document_url: dataUri }
+      : { type: "image_url", image_url: dataUri },
+    include_image_base64: false,
+  };
 }
 
 const PBP_OCR_LAYOUT_LABELS = new Set([
@@ -218,6 +323,12 @@ function pbpOcrStripGroundingTags(rawText) {
     .trim();
 }
 
+// `pbpOcrSanitizeMarkdown` lives in `shared.js` (single data-layer choke point
+// covering live OCR parsing, IDB v1->v2 migration, cache reuse, and reader restore).
+function _pbpOcrSanitize(md) {
+  return typeof pbpOcrSanitizeMarkdown === "function" ? pbpOcrSanitizeMarkdown(md) : String(md || "").trim();
+}
+
 function pbpOcrTruncationLine(pageNum) {
   const label = String(pageNum);
   if (typeof t === "function") {
@@ -227,9 +338,161 @@ function pbpOcrTruncationLine(pageNum) {
   return `[Note: Page ${label} exceeded the single-page OCR output limit and was truncated.]`;
 }
 
-// Parse `/v1/tools/ocr` HTTP status + body text (which may begin with `\n`
-// keep-alive heartbeats and may carry `{"error": ...}` even on HTTP 200).
+function _pbpOcrExtractErrMessage(parsed) {
+  if (!parsed || typeof parsed !== "object") return "";
+  const clean = (s) => String(s || "").replace(/\s+/g, " ").trim().slice(0, 240);
+  if (parsed.error && typeof parsed.error === "object" && typeof parsed.error.message === "string") {
+    return clean(parsed.error.message);
+  }
+  if (typeof parsed.error === "string" && parsed.error.trim()) return clean(parsed.error);
+  if (typeof parsed.message === "string" && parsed.message.trim()) return clean(parsed.message);
+  if (typeof parsed.detail === "string" && parsed.detail.trim()) return clean(parsed.detail);
+  if (Array.isArray(parsed.detail)) {
+    const joined = parsed.detail
+      .map((d) => (typeof d === "string" ? d : (d && typeof d.msg === "string" ? d.msg : "")))
+      .filter(Boolean)
+      .join("; ");
+    if (joined) return clean(joined);
+  }
+  return "";
+}
+
+// Parse Mistral `/v1/ocr` HTTP status + JSON body (Codex A3 + B6):
+// - Enforces 0-based page index ordering, duplicate detection, contiguous page
+//   coverage, and optional `usage_info.pages_processed` consistency (blank
+//   pages remain valid and are not misclassified as missing).
+// - Keeps tables inline, reassembles separate header/footer text if returned,
+//   and strips all image embeds via `pbpOcrSanitizeMarkdown`.
+function pbpOcrParseMistralResponse(status, rawBodyText) {
+  const text = typeof rawBodyText === "string" ? rawBodyText.trim() : "";
+  let parsed = null;
+  if (text) {
+    try {
+      parsed = JSON.parse(text);
+    } catch (_) {
+      // swallow-ok: non-JSON gateway response handled by status checks below
+      parsed = null;
+    }
+  }
+  const errObj = parsed && typeof parsed === "object" && parsed.error && typeof parsed.error === "object"
+    ? parsed.error
+    : null;
+  const errMsg = _pbpOcrExtractErrMessage(parsed);
+  const errCode = String(
+    (errObj && typeof errObj.code === "string" ? errObj.code : "") ||
+    (parsed && typeof parsed.code === "string" ? parsed.code : "") ||
+    (parsed && typeof parsed.type === "string" ? parsed.type : "")
+  ).toLowerCase();
+
+  if (status === 401 || status === 403 || errCode === "authentication_error" || errCode === "invalid_api_key" || errCode === "unauthorized") {
+    return { ok: false, code: "mistral_auth", engine: "mistral", detail: errMsg };
+  }
+  if (status === 413 || errCode === "file_too_large" || /(?:30|50)\s*mb|payload\s+too\s+large|too\s+large/i.test(errMsg)) {
+    return { ok: false, code: "file_too_large", engine: "mistral", maxFileBytes: PBP_OCR_MISTRAL_MAX_FILE_BYTES, detail: errMsg };
+  }
+  if (status === 429 || errCode === "rate_limit_exceeded" || errCode === "rate_limited") {
+    return { ok: false, code: "rate_limited", engine: "mistral", detail: errMsg };
+  }
+  if ((status === 400 || status === 422 || errObj) && /1[_,]?000\s*page|page\s*limit|too\s+many\s+pages|exceeds?\s+maximum\s+pages/i.test(errMsg)) {
+    return { ok: false, code: "too_many_pages", engine: "mistral", detail: errMsg };
+  }
+  if (status === 400 || status === 422) {
+    return { ok: false, code: "bad_request", engine: "mistral", detail: errMsg };
+  }
+  if (status < 200 || status >= 300) {
+    return { ok: false, code: "server_error", engine: "mistral", status, detail: errMsg };
+  }
+  if (errObj) {
+    return { ok: false, code: "bad_request", engine: "mistral", detail: errMsg };
+  }
+  if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.pages) || parsed.pages.length === 0) {
+    return { ok: false, code: "bad_response", engine: "mistral", detail: errMsg };
+  }
+
+  const seenIndices = new Set();
+  const normalizedPages = [];
+  for (const rawPage of parsed.pages) {
+    if (!rawPage || typeof rawPage !== "object") {
+      return { ok: false, code: "bad_response", engine: "mistral", detail: "invalid_page" };
+    }
+    if (!Number.isInteger(rawPage.index) || rawPage.index < 0) {
+      return { ok: false, code: "bad_response", engine: "mistral", detail: "invalid_page_index" };
+    }
+    if (seenIndices.has(rawPage.index)) {
+      return { ok: false, code: "bad_response", engine: "mistral", detail: "duplicate_page_index" };
+    }
+    if (typeof rawPage.markdown !== "string") {
+      return { ok: false, code: "bad_response", engine: "mistral", detail: "invalid_page_markdown" };
+    }
+    seenIndices.add(rawPage.index);
+    normalizedPages.push({
+      index: rawPage.index,
+      markdown: rawPage.markdown,
+      header: typeof rawPage.header === "string" ? rawPage.header.trim() : "",
+      footer: typeof rawPage.footer === "string" ? rawPage.footer.trim() : "",
+      tables: Array.isArray(rawPage.tables) ? rawPage.tables : [],
+    });
+  }
+  normalizedPages.sort((a, b) => a.index - b.index);
+  for (let i = 0; i < normalizedPages.length; i++) {
+    if (normalizedPages[i].index !== i) {
+      return { ok: false, code: "bad_response", engine: "mistral", detail: "missing_pages" };
+    }
+  }
+  let usagePages = 0;
+  if (parsed.usage_info && typeof parsed.usage_info === "object"
+      && Object.prototype.hasOwnProperty.call(parsed.usage_info, "pages_processed")
+      && parsed.usage_info.pages_processed !== undefined) {
+    if (!Number.isInteger(parsed.usage_info.pages_processed)
+        || parsed.usage_info.pages_processed <= 0
+        || parsed.usage_info.pages_processed !== normalizedPages.length) {
+      return { ok: false, code: "bad_response", engine: "mistral", detail: "missing_pages" };
+    }
+    usagePages = parsed.usage_info.pages_processed;
+  }
+
+  const blocks = [];
+  for (const page of normalizedPages) {
+    let body = page.markdown;
+    if (page.tables.length) {
+      for (const tbl of page.tables) {
+        if (!tbl || typeof tbl.id !== "string" || typeof tbl.content !== "string" || !tbl.id.trim()) continue;
+        const esc = tbl.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const refRe = new RegExp("\\[" + esc + "\\]\\(" + esc + "\\)", "g");
+        if (refRe.test(body)) body = body.replace(refRe, () => tbl.content.trim());
+      }
+    }
+    const pieces = [];
+    const trimmedBody = body.trim();
+    if (page.header && (!trimmedBody || !trimmedBody.startsWith(page.header))) pieces.push(page.header);
+    if (trimmedBody) pieces.push(trimmedBody);
+    if (page.footer && (!trimmedBody || !trimmedBody.endsWith(page.footer))) pieces.push(page.footer);
+    const cleaned = _pbpOcrSanitize(pieces.join("\n\n"));
+    if (cleaned) blocks.push(cleaned);
+  }
+
+  const markdown = blocks.join("\n\n---\n\n").trim();
+  if (!markdown) return { ok: false, code: "empty", engine: "mistral" };
+
+  return {
+    ok: true,
+    engine: "mistral",
+    id: typeof parsed.id === "string" ? parsed.id : "",
+    model: typeof parsed.model === "string" && parsed.model.trim() ? parsed.model.trim() : PBP_OCR_MISTRAL_MODEL,
+    purpose: "text_recognition",
+    pageCount: usagePages || normalizedPages.length,
+    truncatedPages: [],
+    markdown,
+  };
+}
+
+// Parse OCR HTTP status + body text (dispatches by `opts.engine`; defaults to
+// DeepSeek `/v1/tools/ocr`, which may begin with `\n` keep-alive heartbeats and
+// may carry `{"error": ...}` even on HTTP 200).
 function pbpOcrParseResponse(status, rawBodyText, opts = {}) {
+  if (opts && opts.engine === "mistral") {
+    return pbpOcrParseMistralResponse(status, rawBodyText);
+  }
   const text = typeof rawBodyText === "string" ? rawBodyText.trim() : "";
   let parsed = null;
   if (text) {
@@ -243,34 +506,32 @@ function pbpOcrParseResponse(status, rawBodyText, opts = {}) {
   const errObj = parsed && typeof parsed === "object" && parsed.error && typeof parsed.error === "object"
     ? parsed.error
     : null;
-  const errMsg = errObj && typeof errObj.message === "string"
-    ? errObj.message.replace(/\s+/g, " ").trim().slice(0, 240)
-    : (parsed && typeof parsed.message === "string" ? parsed.message.replace(/\s+/g, " ").trim().slice(0, 240) : "");
+  const errMsg = _pbpOcrExtractErrMessage(parsed);
   const errCode = errObj && typeof errObj.code === "string" ? errObj.code.toLowerCase() : "";
 
   if (status === 401 || status === 403 || errCode === "authentication_error" || errCode === "invalid_api_key") {
-    return { ok: false, code: "deepseek_auth", detail: errMsg };
+    return { ok: false, code: "deepseek_auth", engine: "deepseek", detail: errMsg };
   }
   if (status === 413 || errCode === "file_too_large" || /100\s*mb|too\s+large/i.test(errMsg)) {
-    return { ok: false, code: "file_too_large", detail: errMsg };
+    return { ok: false, code: "file_too_large", engine: "deepseek", maxFileBytes: PBP_OCR_MAX_FILE_BYTES, detail: errMsg };
   }
   if (status === 429 || errCode === "rate_limit_exceeded") {
-    return { ok: false, code: "rate_limited", detail: errMsg };
+    return { ok: false, code: "rate_limited", engine: "deepseek", detail: errMsg };
   }
   if ((status === 400 || errObj) && /1[_,]?000\s*page|page\s*limit|too\s+many\s+pages/i.test(errMsg)) {
-    return { ok: false, code: "too_many_pages", detail: errMsg };
+    return { ok: false, code: "too_many_pages", engine: "deepseek", detail: errMsg };
   }
   if (status === 400) {
-    return { ok: false, code: "bad_request", detail: errMsg };
+    return { ok: false, code: "bad_request", engine: "deepseek", detail: errMsg };
   }
   if (status < 200 || status >= 300) {
-    return { ok: false, code: "server_error", status, detail: errMsg };
+    return { ok: false, code: "server_error", engine: "deepseek", status, detail: errMsg };
   }
   if (errObj) {
-    return { ok: false, code: status === 200 && errCode ? "bad_request" : "server_error", detail: errMsg };
+    return { ok: false, code: status === 200 && errCode ? "bad_request" : "server_error", engine: "deepseek", detail: errMsg };
   }
   if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.pages)) {
-    return { ok: false, code: "bad_response", detail: errMsg };
+    return { ok: false, code: "bad_response", engine: "deepseek", detail: errMsg };
   }
 
   const ordered = parsed.pages
@@ -284,7 +545,7 @@ function pbpOcrParseResponse(status, rawBodyText, opts = {}) {
   const truncatedPages = [];
   const blocks = [];
   for (const page of ordered) {
-    let cleaned = pbpOcrStripGroundingTags(page.text);
+    let cleaned = _pbpOcrSanitize(pbpOcrStripGroundingTags(page.text));
     const pageNum = page.index + 1;
     if (page.finishReason === "length") {
       truncatedPages.push(pageNum);
@@ -295,14 +556,15 @@ function pbpOcrParseResponse(status, rawBodyText, opts = {}) {
   }
 
   const markdown = blocks.join("\n\n---\n\n").trim();
-  if (!markdown) return { ok: false, code: "empty" };
+  if (!markdown) return { ok: false, code: "empty", engine: "deepseek" };
 
   const rawPageCount = Number(parsed.page_count);
   const pageCount = Number.isFinite(rawPageCount) && rawPageCount > 0 ? Math.floor(rawPageCount) : ordered.length;
   return {
     ok: true,
+    engine: "deepseek",
     id: typeof parsed.id === "string" ? parsed.id : "",
-    purpose: pbpOcrNormalizePurpose(parsed.purpose || opts.purpose),
+    purpose: pbpOcrNormalizePurpose(parsed.purpose || opts.purpose, "deepseek"),
     pageCount,
     truncatedPages,
     markdown,
@@ -311,18 +573,24 @@ function pbpOcrParseResponse(status, rawBodyText, opts = {}) {
 
 function pbpOcrErrorMessage(res) {
   const code = res && res.code;
+  const isMistral = res && res.engine === "mistral";
+  const spec = pbpOcrGetEngineSpec(isMistral ? "mistral" : "deepseek");
   if (code === "deepseek_key_missing") return t("deepseekFetchKeyMissing");
   if (code === "deepseek_auth") return t("deepseekFetchAuthFailed");
-  if (code === "host_permission") return t("aiErrorHostPermission", (res && res.origin) || "https://api.deepseek.com");
+  if (code === "mistral_key_missing") return t("mdOcrMistralKeyMissing");
+  if (code === "mistral_auth") return t("mdOcrMistralAuthFailed");
+  if (code === "host_permission") return t("aiErrorHostPermission", (res && res.origin) || spec.originLabel);
   if (code === "unsupported_type") return t("mdOcrErrUnsupported");
   if (code === "empty_file") return t("mdOcrErrEmptyFile");
-  if (code === "file_too_large") return t("mdOcrErrTooLarge");
-  if (code === "too_many_pages") return t("mdOcrErrTooManyPages");
+  if (code === "file_too_large") return t(isMistral ? "mdOcrErrTooLargeMistral" : "mdOcrErrTooLarge");
+  if (code === "too_many_pages") return t(isMistral ? "mdOcrErrTooManyPagesMistral" : "mdOcrErrTooManyPages");
   if (code === "empty") return t("mdPreviewNoContent");
   if (code === "rate_limited") return t("pinboardErrorRateLimit");
   if (code === "timeout") return t("pinboardErrorTimeout");
   if (code === "network") return t("pinboardErrorOffline");
-  if (code === "bad_request" && res && res.detail) return t("mdOcrErrBadRequest", res.detail);
+  if (code === "bad_request" && res && res.detail) {
+    return t(isMistral ? "mdOcrErrBadRequestMistral" : "mdOcrErrBadRequest", res.detail);
+  }
   return t("mdOcrErrFailed");
 }
 
@@ -443,37 +711,51 @@ async function pbpOcrFetchRemoteBytes(targetUrl, signal, maxBytes = PBP_OCR_MAX_
   return { ok: true, bytes, fileName, mimeType };
 }
 
-async function _pbpOcrReadDeepseekKey() {
+async function _pbpOcrReadEngineKey(engine = "deepseek") {
+  const spec = pbpOcrGetEngineSpec(engine);
   if (typeof pbpReadSettingsWithSecrets !== "function") return "";
   try {
-    const raw = await pbpReadSettingsWithSecrets({ deepseekApiKey: "" });
+    const raw = await pbpReadSettingsWithSecrets({ [spec.keyField]: "" });
     const s = typeof deobfuscateSettings === "function" ? deobfuscateSettings(raw) : raw;
-    return typeof s.deepseekApiKey === "string" ? s.deepseekApiKey.trim() : "";
+    return typeof s[spec.keyField] === "string" ? s[spec.keyField].trim() : "";
   } catch (e) {
     console.warn("[ocr] settings read failed:", e?.name, e?.message);
     return "";
   }
 }
 
-async function pbpOcrRunUpload({ bytes, fileName, mimeType, purpose, sourceUrl = "", force = false, signal, timeoutMs = PBP_OCR_TIMEOUT_MS } = {}) {
-  if (signal && signal.aborted) return { ok: false, code: "aborted" };
-  const normalizedPurpose = pbpOcrNormalizePurpose(purpose);
-  const check = pbpOcrValidateInput({ bytes, fileName, mimeType });
+async function _pbpOcrCheckEnginePermission(spec) {
+  if (typeof chrome === "undefined" || !chrome.permissions?.contains) return true;
+  try {
+    return Boolean(await chrome.permissions.contains({ origins: [spec.originPattern] }));
+  } catch (e) {
+    console.warn("[ocr] permission check failed:", e?.name, e?.message);
+    return false;
+  }
+}
+
+async function pbpOcrRunUpload({ bytes, fileName, mimeType, purpose, engine = "deepseek", sourceUrl = "", force = false, signal, timeoutMs = PBP_OCR_TIMEOUT_MS } = {}) {
+  const spec = pbpOcrGetEngineSpec(engine);
+  if (signal && signal.aborted) return { ok: false, code: "aborted", engine: spec.id };
+  const normalizedPurpose = pbpOcrNormalizePurpose(purpose, spec.id);
+  const check = pbpOcrValidateInput({ bytes, fileName, mimeType, engine: spec.id });
   if (!check.ok) return check;
 
-  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const sha256 = await pbpOcrSha256Hex(u8);
-  if (signal && signal.aborted) return { ok: false, code: "aborted" };
+  if (signal && signal.aborted) return { ok: false, code: "aborted", engine: spec.id };
   const isOnlineSource = Boolean(sourceUrl && typeof pbpIsLocalDocUrl === "function" && !pbpIsLocalDocUrl(sourceUrl));
   const docUrl = isOnlineSource ? sourceUrl : pbpLocalDocUrlFromSha256(sha256);
-  if (!docUrl) return { ok: false, code: "bad_request" };
+  if (!docUrl) return { ok: false, code: "bad_request", engine: spec.id };
 
   if (!force && typeof pbpOcrDocsFindBySha256 === "function") {
-    const hit = await pbpOcrDocsFindBySha256(sha256, normalizedPurpose);
-    if (signal && signal.aborted) return { ok: false, code: "aborted" };
-    if (hit && hit.markdown) {
+    const hit = await pbpOcrDocsFindBySha256(sha256, normalizedPurpose, spec.id);
+    if (signal && signal.aborted) return { ok: false, code: "aborted", engine: spec.id };
+    const safeHitMd = hit && typeof hit.markdown === "string" ? _pbpOcrSanitize(hit.markdown) : "";
+    if (hit && safeHitMd) {
       const reused = {
         url: docUrl,
+        engine: spec.id,
         sha256,
         sourceUrl: isOnlineSource ? sourceUrl : "",
         fileName: check.fileName,
@@ -481,26 +763,24 @@ async function pbpOcrRunUpload({ bytes, fileName, mimeType, purpose, sourceUrl =
         purpose: normalizedPurpose,
         pageCount: hit.pageCount,
         truncatedPages: hit.truncatedPages,
-        markdown: hit.markdown,
+        markdown: safeHitMd,
       };
       const saved = typeof pbpOcrDocsPut === "function" ? await pbpOcrDocsPut(reused) : null;
-      if (signal && signal.aborted) return { ok: false, code: "aborted" };
+      if (signal && signal.aborted) return { ok: false, code: "aborted", engine: spec.id };
       const cacheSaved = Boolean(saved);
-      return { ok: true, cached: true, cacheSaved, doc: { ...(saved || { ...hit, ...reused }), cacheSaved } };
+      return { ok: true, engine: spec.id, cached: true, cacheSaved, doc: { ...(saved || { ...hit, ...reused }), engine: spec.id, cacheSaved } };
     }
   }
 
-  const apiKey = await _pbpOcrReadDeepseekKey();
-  if (signal && signal.aborted) return { ok: false, code: "aborted" };
-  if (!apiKey) return { ok: false, code: "deepseek_key_missing" };
+  let apiKey = await _pbpOcrReadEngineKey(spec.id);
+  if (signal && signal.aborted) return { ok: false, code: "aborted", engine: spec.id };
+  if (!apiKey) return { ok: false, code: spec.keyMissingCode, engine: spec.id };
 
-  if (typeof chrome !== "undefined" && chrome.permissions?.contains) {
-    let granted = false;
-    try { granted = await chrome.permissions.contains({ origins: [PBP_OCR_ORIGIN_PATTERN] }); }
-    catch (e) { console.warn("[ocr] permission check failed:", e?.name, e?.message); granted = false; }
-    if (signal && signal.aborted) return { ok: false, code: "aborted" };
-    if (!granted) return { ok: false, code: "host_permission", origin: "https://api.deepseek.com" };
+  if (!(await _pbpOcrCheckEnginePermission(spec))) {
+    if (signal && signal.aborted) return { ok: false, code: "aborted", engine: spec.id };
+    return { ok: false, code: "host_permission", engine: spec.id, origin: spec.originLabel };
   }
+  if (signal && signal.aborted) return { ok: false, code: "aborted", engine: spec.id };
 
   const ac = new AbortController();
   let timedOut = false;
@@ -512,51 +792,163 @@ async function pbpOcrRunUpload({ bytes, fileName, mimeType, purpose, sourceUrl =
   if (signal) {
     if (signal.aborted) {
       clearTimeout(timer);
-      return { ok: false, code: "aborted" };
+      return { ok: false, code: "aborted", engine: spec.id };
     }
     signal.addEventListener("abort", onCallerAbort, { once: true });
   }
 
-  let resp;
-  try {
-    const blob = new Blob([u8], { type: check.mime });
-    const formData = pbpOcrBuildFormData(blob, check.fileName, normalizedPurpose);
-    resp = await fetch(PBP_OCR_ENDPOINT, {
-      method: "POST",
-      headers: { Authorization: "Bearer " + apiKey },
-      body: formData,
-      credentials: "omit",
-      redirect: "error",
-      signal: ac.signal,
-    });
-  } catch (e) {
-    clearTimeout(timer);
-    if (signal) signal.removeEventListener("abort", onCallerAbort);
-    if (timedOut) return { ok: false, code: "timeout" };
-    if (e && e.name === "AbortError") return { ok: false, code: "aborted" };
-    return { ok: false, code: "network" };
-  }
+  // Track live OCR key/sync storage mutations AND host permission revocations
+  // while encoding or verifying so deleting/rotating a key OR revoking host
+  // permission in either order can never submit a stale credential or revoked
+  // request (Codex R1-1 + R2-1 + R3-1).
+  let configMutationSeq = 0;
+  const onOcrStorageChanged = (changes, area) => {
+    if ((area === "local" || area === "sync") && changes &&
+        (changes.deepseekApiKey || changes.mistralApiKey || changes.optSyncEnabled || changes.syncApiKeys)) {
+      configMutationSeq++;
+    }
+  };
+  const onOcrPermRemoved = () => {
+    configMutationSeq++;
+  };
+  const hasStorageEvents = typeof chrome !== "undefined" && Boolean(chrome.storage?.onChanged?.addListener);
+  const hasPermRemovedEvents = typeof chrome !== "undefined" && Boolean(chrome.permissions?.onRemoved?.addListener);
+  if (hasStorageEvents) chrome.storage.onChanged.addListener(onOcrStorageChanged);
+  if (hasPermRemovedEvents) chrome.permissions.onRemoved.addListener(onOcrPermRemoved);
 
+  const verifyFreshCredsAndPerm = async () => {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const seqStart = configMutationSeq;
+      const latestKey = await _pbpOcrReadEngineKey(spec.id);
+      if (ac.signal.aborted) {
+        return { ok: false, code: timedOut ? "timeout" : "aborted", engine: spec.id };
+      }
+      if (!latestKey) {
+        return { ok: false, code: spec.keyMissingCode, engine: spec.id };
+      }
+      const stillGranted = await _pbpOcrCheckEnginePermission(spec);
+      if (ac.signal.aborted) {
+        return { ok: false, code: timedOut ? "timeout" : "aborted", engine: spec.id };
+      }
+      if (!stillGranted) {
+        return { ok: false, code: "host_permission", engine: spec.id, origin: spec.originLabel };
+      }
+      if (configMutationSeq === seqStart) {
+        return { ok: true, apiKey: latestKey };
+      }
+    }
+    return { ok: false, code: spec.keyMissingCode, engine: spec.id };
+  };
+
+  let resp;
   let rawText = "";
   try {
-    rawText = await resp.text();
+    if (spec.transport === "json_base64") {
+      let b64 = await pbpOcrBytesToBase64Async(u8, ac.signal);
+      u8 = null;
+      if (b64 === null || ac.signal.aborted) {
+        return { ok: false, code: timedOut ? "timeout" : "aborted", engine: spec.id };
+      }
+      const fresh = await verifyFreshCredsAndPerm();
+      if (!fresh.ok) {
+        b64 = null;
+        return fresh;
+      }
+      apiKey = fresh.apiKey;
+      let payloadJson = JSON.stringify(pbpOcrBuildMistralPayload({ base64: b64, mime: check.mime, ext: check.ext }));
+      b64 = null;
+      const bodyToSend = payloadJson;
+      payloadJson = null;
+      resp = await fetch(spec.endpoint, {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + apiKey,
+          "Content-Type": "application/json",
+        },
+        body: bodyToSend,
+        credentials: "omit",
+        redirect: "error",
+        signal: ac.signal,
+      });
+    } else {
+      const fresh = await verifyFreshCredsAndPerm();
+      if (!fresh.ok) {
+        u8 = null;
+        return fresh;
+      }
+      apiKey = fresh.apiKey;
+      const blob = new Blob([u8], { type: check.mime });
+      u8 = null;
+      const formData = pbpOcrBuildFormData(blob, check.fileName, normalizedPurpose);
+      resp = await fetch(spec.endpoint, {
+        method: "POST",
+        headers: { Authorization: "Bearer " + apiKey },
+        body: formData,
+        credentials: "omit",
+        redirect: "error",
+        signal: ac.signal,
+      });
+    }
+
+    // Bounded response body read (32 MiB cap) so an abnormal response cannot OOM the reader.
+    const PBP_OCR_MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
+    if (resp.body && typeof resp.body.getReader === "function") {
+      const reader = resp.body.getReader();
+      const chunks = [];
+      let totalBytes = 0;
+      try {
+        while (true) {
+          if (ac.signal.aborted) {
+            try { await reader.cancel(); } catch (_) { /* swallow-ok: reader already closed */ }
+            return { ok: false, code: timedOut ? "timeout" : "aborted", engine: spec.id };
+          }
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value && value.byteLength) {
+            totalBytes += value.byteLength;
+            if (totalBytes > PBP_OCR_MAX_RESPONSE_BYTES) {
+              try { await reader.cancel(); } catch (_) { /* swallow-ok: reader already closed */ }
+              return { ok: false, code: "bad_response", engine: spec.id, detail: "response_too_large" };
+            }
+            chunks.push(value);
+          }
+        }
+      } finally {
+        try { reader.releaseLock(); } catch (_) { /* swallow-ok: lock already released */ }
+      }
+      const merged = new Uint8Array(totalBytes);
+      let off = 0;
+      for (const c of chunks) {
+        merged.set(c, off);
+        off += c.byteLength;
+      }
+      rawText = new TextDecoder("utf-8").decode(merged);
+    } else {
+      rawText = await resp.text();
+      if (rawText.length > PBP_OCR_MAX_RESPONSE_BYTES) {
+        return { ok: false, code: "bad_response", engine: spec.id, detail: "response_too_large" };
+      }
+    }
   } catch (e) {
-    clearTimeout(timer);
-    if (signal) signal.removeEventListener("abort", onCallerAbort);
-    if (timedOut) return { ok: false, code: "timeout" };
-    if (e && e.name === "AbortError") return { ok: false, code: "aborted" };
-    return { ok: false, code: "network" };
+    u8 = null;
+    if (timedOut) return { ok: false, code: "timeout", engine: spec.id };
+    if (e && e.name === "AbortError") return { ok: false, code: "aborted", engine: spec.id };
+    return { ok: false, code: "network", engine: spec.id };
   } finally {
+    u8 = null;
+    if (hasStorageEvents) chrome.storage.onChanged.removeListener(onOcrStorageChanged);
+    if (hasPermRemovedEvents) chrome.permissions.onRemoved.removeListener(onOcrPermRemoved);
     clearTimeout(timer);
     if (signal) signal.removeEventListener("abort", onCallerAbort);
   }
 
-  if (signal && signal.aborted) return { ok: false, code: "aborted" };
-  const parsed = pbpOcrParseResponse(resp.status, rawText, { purpose: normalizedPurpose });
+  if (signal && signal.aborted) return { ok: false, code: "aborted", engine: spec.id };
+  const parsed = pbpOcrParseResponse(resp.status, rawText, { engine: spec.id, purpose: normalizedPurpose });
   if (!parsed.ok) return parsed;
 
   const recordInput = {
     url: docUrl,
+    engine: spec.id,
     sha256,
     sourceUrl: isOnlineSource ? sourceUrl : "",
     fileName: check.fileName,
@@ -567,14 +959,15 @@ async function pbpOcrRunUpload({ bytes, fileName, mimeType, purpose, sourceUrl =
     markdown: parsed.markdown,
   };
   const stored = typeof pbpOcrDocsPut === "function" ? await pbpOcrDocsPut(recordInput) : null;
-  if (signal && signal.aborted) return { ok: false, code: "aborted" };
+  if (signal && signal.aborted) return { ok: false, code: "aborted", engine: spec.id };
   const cacheSaved = Boolean(stored);
   const fallbackDoc = { ...recordInput, byteSize: parsed.markdown.length, createdAt: Date.now(), accessedAt: Date.now() };
   return {
     ok: true,
+    engine: spec.id,
     cached: false,
     cacheSaved,
-    doc: { ...(stored || fallbackDoc), cacheSaved },
+    doc: { ...(stored || fallbackDoc), engine: spec.id, cacheSaved },
   };
 }
 
@@ -587,11 +980,29 @@ let _pbpOcrPanelActiveAbort = null;
 let _pbpOcrPanelRenderGen = 0;
 let _pbpOcrPanelReopening = false;
 let _pbpOcrDropActiveAbort = null;
+let _pbpOcrEngines = [];
 let _pbpOcrKeyReady = false;
 let _pbpOcrKeyLoaded = false;
 let _pbpOcrConfigGen = 0;
 let _pbpOcrLatestRefreshPromise = Promise.resolve(false);
 let _pbpOcrMountedPanelOpts = null;
+
+function _pbpOcrNormalizeEngineList(list) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const id of PBP_OCR_ENGINE_ORDER) {
+    if (list.includes(id) && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
+function pbpOcrGetConfiguredEngines() {
+  return _pbpOcrEngines.slice();
+}
 
 function pbpOcrIsAvailable() {
   return _pbpOcrKeyReady;
@@ -619,49 +1030,63 @@ function _pbpOcrSyncAvailabilityDom() {
     const mounted = document.querySelector("#rendered-view > .empty-state.es-ocr");
     if (mounted) {
       const showingMissingKey = mounted.dataset.ocrMissingKey === "1";
-      if (showingMissingKey !== !_pbpOcrKeyReady) {
+      const mountedEngines = mounted.dataset.ocrEngines || "";
+      const currentEngines = _pbpOcrEngines.join(",");
+      if (showingMissingKey !== !_pbpOcrKeyReady || (_pbpOcrKeyReady && mountedEngines !== currentEngines)) {
         pbpOcrRenderPanel(_pbpOcrMountedPanelOpts);
       }
     } else {
       _pbpOcrMountedPanelOpts = null;
     }
   }
+  if (typeof window !== "undefined" && typeof window._pbpReaderSyncEmptyOcrEntry === "function") {
+    window._pbpReaderSyncEmptyOcrEntry();
+  }
+}
+
+function pbpOcrSetConfiguredEngines(engines) {
+  ++_pbpOcrConfigGen;
+  _pbpOcrKeyLoaded = true;
+  _pbpOcrEngines = _pbpOcrNormalizeEngineList(engines);
+  _pbpOcrKeyReady = _pbpOcrEngines.length > 0;
+  _pbpOcrSyncAvailabilityDom();
 }
 
 function pbpOcrSetKeyAvailable(ready) {
-  ++_pbpOcrConfigGen;
-  _pbpOcrKeyLoaded = true;
-  _pbpOcrKeyReady = Boolean(ready);
-  _pbpOcrSyncAvailabilityDom();
+  const ok = Boolean(ready);
+  pbpOcrSetConfiguredEngines(ok ? (_pbpOcrEngines.length ? _pbpOcrEngines : ["deepseek"]) : []);
 }
 
 function pbpOcrRefreshConfig() {
   const gen = ++_pbpOcrConfigGen;
   const run = (async () => {
-    let ready = false;
+    let engines = [];
     try {
       let settings = null;
       if (typeof pbpReadSettingsWithSecrets === "function") {
-        settings = await pbpReadSettingsWithSecrets({ deepseekApiKey: "" });
+        settings = await pbpReadSettingsWithSecrets({ deepseekApiKey: "", mistralApiKey: "" });
       } else if (typeof chrome !== "undefined" && chrome.storage?.local?.get) {
-        settings = await chrome.storage.local.get({ deepseekApiKey: "" });
+        settings = await chrome.storage.local.get({ deepseekApiKey: "", mistralApiKey: "" });
       }
       if (settings) {
-        ready = typeof pbpHasDeepseekKey === "function"
-          ? pbpHasDeepseekKey(settings)
-          : Boolean(String(
-            typeof deobfuscateKey === "function" && settings.deepseekApiKey
-              ? deobfuscateKey(settings.deepseekApiKey)
-              : (settings.deepseekApiKey || "")
+        if (typeof pbpOcrConfiguredEngines === "function") {
+          engines = pbpOcrConfiguredEngines(settings);
+        } else {
+          const hasKey = (val) => Boolean(String(
+            typeof deobfuscateKey === "function" && val ? deobfuscateKey(val) : (val || "")
           ).trim());
+          if (hasKey(settings.deepseekApiKey)) engines.push("deepseek");
+          if (hasKey(settings.mistralApiKey)) engines.push("mistral");
+        }
       }
     } catch (_) {
-      // swallow-ok: transient storage read failure defaults OCR key availability to false
-      ready = false;
+      // swallow-ok: transient storage read failure defaults OCR availability to false
+      engines = [];
     }
     if (gen === _pbpOcrConfigGen) {
       _pbpOcrKeyLoaded = true;
-      _pbpOcrKeyReady = Boolean(ready);
+      _pbpOcrEngines = _pbpOcrNormalizeEngineList(engines);
+      _pbpOcrKeyReady = _pbpOcrEngines.length > 0;
       _pbpOcrSyncAvailabilityDom();
       return _pbpOcrKeyReady;
     }
@@ -790,6 +1215,9 @@ async function _pbpOcrOpenDocInReader(doc, handoff = {}, openInNewTab = false) {
     ? handoff.title.trim()
     : (_pbpOcrTitleFromFileName(doc.fileName) || t("mdPreviewUntitled"));
   const ocrSlotNonce = freshKey();
+  const docEngine = typeof pbpOcrNormalizeEngine === "function" ? pbpOcrNormalizeEngine(doc.engine) : (doc.engine === "mistral" ? "mistral" : "deepseek");
+  const docSource = typeof pbpOcrSourceForEngine === "function" ? pbpOcrSourceForEngine(docEngine) : (docEngine === "mistral" ? "mistral-ocr" : "deepseek-ocr");
+  const docPurpose = pbpOcrNormalizePurpose(doc.purpose, docEngine);
   const buildSlotRecord = (tsVal) => ({
     markdown: doc.markdown,
     title: resolvedTitle,
@@ -798,9 +1226,15 @@ async function _pbpOcrOpenDocInReader(doc, handoff = {}, openInNewTab = false) {
     sourceTabUrl: isLocal ? doc.url : (handoff.sourceTabUrl || doc.url),
     bookmarkUrl: isLocal ? "" : (handoff.bookmarkUrl || doc.url),
     ocrFileName: doc.fileName || "",
+    ocrEngine: docEngine,
+    ocrPurpose: docPurpose,
+    ocrSha256: typeof doc.sha256 === "string" ? doc.sha256 : "",
+    ocrMimeType: typeof doc.mimeType === "string" ? doc.mimeType : "",
+    ocrPageCount: Number.isFinite(Number(doc.pageCount)) && Number(doc.pageCount) > 0 ? Math.floor(Number(doc.pageCount)) : 1,
+    ocrTruncatedPages: Array.isArray(doc.truncatedPages) ? doc.truncatedPages.slice() : [],
     ocrCacheSaved: doc.cacheSaved !== false,
     ...(isLocal && handoff.localOcrReopen === true ? { localOcrReopen: true } : {}),
-    source: "deepseek-ocr",
+    source: docSource,
     engine: "local",
     site: isLocal ? (doc.fileName || "") : (handoff.site || ""),
     sourceIncognito,
@@ -884,10 +1318,54 @@ function _pbpOcrBuildRichLayoutToggle(idPrefix) {
   return { field, input };
 }
 
+function _pbpOcrBuildEnginePicker(idPrefix, engines, initialEngine, onChange) {
+  const group = document.createElement("span");
+  group.id = idPrefix + "-engine-group";
+  group.className = "source-badge";
+  group.setAttribute("role", "group");
+  group.setAttribute("aria-label", t("mdOcrEngineSelectAria"));
+  const buttons = [];
+  let current = engines.includes(initialEngine) ? initialEngine : (engines[0] || "deepseek");
+  const syncButtons = (disabled) => {
+    for (const btn of buttons) {
+      const active = btn.dataset.ocrEngine === current;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+      if (typeof disabled === "boolean") btn.disabled = disabled;
+    }
+  };
+  for (const id of engines) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "src-seg";
+    btn.dataset.ocrEngine = id;
+    btn.textContent = pbpOcrEngineLabel(id);
+    btn.addEventListener("click", () => {
+      if (btn.disabled || current === id) return;
+      current = id;
+      syncButtons();
+      if (typeof onChange === "function") onChange(id);
+    });
+    buttons.push(btn);
+    group.appendChild(btn);
+  }
+  syncButtons(false);
+  return {
+    el: group,
+    get: () => current,
+    setDisabled: (disabled) => syncButtons(Boolean(disabled)),
+  };
+}
+
 async function _pbpOcrMountCachedList({ wrap, foot, errBar, renderGen, sourceIncognito }) {
   const isCurrent = () => renderGen === _pbpOcrPanelRenderGen && wrap.isConnected;
   const items = await pbpOcrDocsList({ localOnly: true });
   if (!isCurrent() || !items.length) return;
+
+  const urlCounts = new Map();
+  for (const it of items) {
+    urlCounts.set(it.url, (urlCounts.get(it.url) || 0) + 1);
+  }
 
   const head = document.createElement("div");
   head.className = "panel-head";
@@ -913,8 +1391,19 @@ async function _pbpOcrMountCachedList({ wrap, foot, errBar, renderGen, sourceInc
     title.textContent = _pbpOcrTitleFromFileName(item.fileName) || item.fileName || t("mdPreviewUntitled");
     const meta = document.createElement("span");
     meta.className = "rh-meta";
-    meta.textContent = [t("mdOcrPageCount", String(item.pageCount)), pbpFormatBytes(item.byteSize),
-      pbpReaderHistoryFormatTime(item.accessedAt)].filter(Boolean).join(" · ");
+    const itemEngine = item.engine === "mistral" ? "mistral" : "deepseek";
+    const multiForUrl = (urlCounts.get(item.url) || 0) > 1;
+    const showEngineBadge = itemEngine !== "deepseek" || multiForUrl;
+    const modeLabel = (multiForUrl && itemEngine === "deepseek" && item.purpose === "rich_layout_recognition")
+      ? t("mdOcrRichLayout")
+      : "";
+    meta.textContent = [
+      showEngineBadge ? pbpOcrEngineLabel(itemEngine) : "",
+      modeLabel,
+      t("mdOcrPageCount", String(item.pageCount)),
+      pbpFormatBytes(item.byteSize),
+      pbpReaderHistoryFormatTime(item.accessedAt)
+    ].filter(Boolean).join(" · ");
     button.append(title, meta);
     row.appendChild(button);
     list.appendChild(row);
@@ -924,7 +1413,10 @@ async function _pbpOcrMountCachedList({ wrap, foot, errBar, renderGen, sourceInc
       _pbpOcrPanelReopening = true;
       errBar.hidden = true;
       try {
-        const doc = await pbpOcrDocsGet(item.url);
+        const lookupOpts = item.engine
+          ? { engine: itemEngine, ...(item.purpose ? { purpose: item.purpose } : {}) }
+          : undefined;
+        const doc = lookupOpts ? await pbpOcrDocsGet(item.url, lookupOpts) : await pbpOcrDocsGet(item.url);
         if (!isCurrent()) return;
         if (!doc) {
           const focusTarget = (row.nextElementSibling || row.previousElementSibling)?.firstElementChild || foot.firstElementChild;
@@ -957,6 +1449,167 @@ async function _pbpOcrMountCachedList({ wrap, foot, errBar, renderGen, sourceInc
   foot.before(head, list);
 }
 
+// Variant chooser shown when opening a URL from Library (Notes / Ask) without
+// a saved ocrEngine and multiple OCR variants exist in `pbp-ocr-docs` (Codex R1-5).
+function pbpOcrRenderVariantChooser(opts = {}) {
+  const view = document.getElementById("rendered-view");
+  if (!view) return;
+  const renderGen = ++_pbpOcrPanelRenderGen;
+  if (_pbpOcrPanelActiveAbort) {
+    _pbpOcrPanelActiveAbort.abort("replaced");
+    _pbpOcrPanelActiveAbort = null;
+  }
+  _pbpOcrMountedPanelOpts = null;
+  view.removeAttribute("aria-busy");
+  const isLocal = typeof pbpIsLocalDocUrl === "function" && pbpIsLocalDocUrl(opts.url);
+  if (isLocal) document.body.classList.add("md-empty");
+  else document.body.classList.remove("md-empty");
+
+  const wrap = document.createElement("div");
+  wrap.className = "empty-state es-ocr";
+  wrap.dataset.ocrVariantChooser = "1";
+  wrap.setAttribute("role", "region");
+  wrap.setAttribute("aria-label", t("mdOcrChooseVariantTitle"));
+
+  const head = document.createElement("div");
+  head.className = "panel-head";
+  const h2 = document.createElement("h2");
+  h2.className = "rh-title";
+  h2.id = "ocr-variant-title";
+  h2.textContent = t("mdOcrChooseVariantTitle");
+  head.appendChild(h2);
+  wrap.appendChild(head);
+
+  const lead = document.createElement("p");
+  lead.className = "rh-empty-lead";
+  lead.textContent = t("mdOcrChooseVariantLead");
+  wrap.appendChild(lead);
+
+  const errBar = document.createElement("div");
+  errBar.className = "msg-bar error";
+  errBar.setAttribute("role", "alert");
+  errBar.hidden = true;
+  wrap.appendChild(errBar);
+
+  const list = document.createElement("div");
+  list.className = "rh-list";
+  list.setAttribute("role", "list");
+  list.setAttribute("aria-labelledby", h2.id);
+
+  const variants = Array.isArray(opts.variants) ? opts.variants : [];
+  const isCurrent = () => renderGen === _pbpOcrPanelRenderGen && wrap.isConnected;
+  for (const item of variants) {
+    const row = document.createElement("div");
+    row.className = "rh-item";
+    row.setAttribute("role", "listitem");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "rh-open";
+    const itemEngine = item.engine === "mistral" ? "mistral" : "deepseek";
+    const modeLabel = (itemEngine === "deepseek" && item.purpose === "rich_layout_recognition")
+      ? t("mdOcrRichLayout")
+      : "";
+    const titleEl = document.createElement("span");
+    titleEl.className = "rh-item-title";
+    titleEl.dir = "auto";
+    titleEl.textContent = [pbpOcrEngineLabel(itemEngine), modeLabel].filter(Boolean).join(" · ");
+    const metaEl = document.createElement("span");
+    metaEl.className = "rh-meta";
+    metaEl.textContent = [
+      _pbpOcrTitleFromFileName(item.fileName) || item.fileName || "",
+      t("mdOcrPageCount", String(item.pageCount || 1)),
+      typeof pbpFormatBytes === "function" ? pbpFormatBytes(item.byteSize || 0) : "",
+      typeof pbpReaderHistoryFormatTime === "function" ? pbpReaderHistoryFormatTime(item.accessedAt) : ""
+    ].filter(Boolean).join(" · ");
+    button.append(titleEl, metaEl);
+    row.appendChild(button);
+    list.appendChild(row);
+
+    button.addEventListener("click", async () => {
+      if (!isCurrent() || _pbpOcrPanelReopening) return;
+      _pbpOcrPanelReopening = true;
+      errBar.hidden = true;
+      try {
+        const doc = await pbpOcrDocsGet(item.url, { engine: itemEngine, purpose: item.purpose });
+        if (!isCurrent()) return;
+        if (!doc) {
+          const focusTarget = (row.nextElementSibling || row.previousElementSibling)?.firstElementChild || foot.firstElementChild;
+          if (document.activeElement === button) focusTarget?.focus();
+          row.remove();
+          errBar.textContent = t("mdOcrCachedUnavailable");
+          errBar.hidden = false;
+          if (!list.childElementCount) {
+            list.remove();
+            if (!foot.querySelector('[data-ocr-chooser-reimport="1"]')) {
+              const importBtn = document.createElement("button");
+              importBtn.type = "button";
+              importBtn.dataset.ocrChooserReimport = "1";
+              importBtn.className = "action-btn es-primary";
+              importBtn.textContent = t("mdOcrImportBtn");
+              importBtn.addEventListener("click", () => {
+                pbpOcrRenderPanel({
+                  mode: isLocal ? "local" : "online",
+                  url: opts.url,
+                  expectedUrl: opts.url,
+                  title: opts.title || "",
+                  sourceTabUrl: opts.sourceTabUrl || opts.url,
+                  bookmarkUrl: isLocal ? "" : (opts.bookmarkUrl || opts.url),
+                  site: opts.site || "",
+                  sourceIncognito: opts.sourceIncognito === true,
+                  bookmarkDraft: opts.bookmarkDraft || null,
+                  account: opts.account || "",
+                  tags: opts.tags || [],
+                  description: opts.description || "",
+                });
+              });
+              foot.prepend(importBtn);
+              importBtn.focus();
+            }
+          }
+          return;
+        }
+        const opened = await _pbpOcrOpenDocInReader(doc, {
+          expectedUrl: doc.url,
+          title: opts.title || _pbpOcrTitleFromFileName(doc.fileName),
+          sourceTabUrl: isLocal ? doc.url : (opts.sourceTabUrl || doc.url),
+          bookmarkUrl: isLocal ? "" : (opts.bookmarkUrl || doc.url),
+          site: isLocal ? (doc.fileName || "") : (opts.site || ""),
+          sourceIncognito: opts.sourceIncognito === true,
+          bookmarkDraft: opts.bookmarkDraft || null,
+          account: opts.account || "",
+          tags: opts.tags || [],
+          description: opts.description || "",
+          localOcrReopen: isLocal,
+        }, false);
+        if (!opened && isCurrent()) {
+          errBar.textContent = t("mdPreviewOpenFailed");
+          errBar.hidden = false;
+        }
+      } catch (e) {
+        console.warn("[ocr] variant reopen failed:", pbpSafeErrorName(e));
+        if (isCurrent()) {
+          errBar.textContent = t("mdPreviewOpenFailed");
+          errBar.hidden = false;
+        }
+      } finally {
+        _pbpOcrPanelReopening = false;
+      }
+    });
+  }
+  wrap.appendChild(list);
+
+  const foot = document.createElement("div");
+  foot.className = "row";
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = "action-btn es-quiet";
+  closeBtn.textContent = t("mdPreviewClose");
+  closeBtn.addEventListener("click", () => window.close());
+  foot.appendChild(closeBtn);
+  wrap.appendChild(foot);
+  view.replaceChildren(wrap);
+}
+
 function pbpOcrRenderPanel(opts = {}) {
   const view = document.getElementById("rendered-view");
   if (!view) return;
@@ -972,6 +1625,10 @@ function pbpOcrRenderPanel(opts = {}) {
   view.removeAttribute("aria-busy");
   const mode = opts.mode === "online" ? "online" : "local";
   const onlineUrl = mode === "online" && typeof opts.url === "string" ? opts.url : "";
+  const availableEngines = _pbpOcrEngines.length ? _pbpOcrEngines.slice() : ["deepseek"];
+  let selectedEngine = (opts.preferredEngine && availableEngines.includes(opts.preferredEngine))
+    ? opts.preferredEngine
+    : availableEngines[0];
   let stagedFile = opts.initialFile || null;
   let activeAbort = null;
 
@@ -981,16 +1638,22 @@ function pbpOcrRenderPanel(opts = {}) {
     document.body.classList.remove("md-empty");
   }
 
+  const titleKeyFor = (eng) => {
+    if (eng === "mistral") return mode === "online" ? "mdOcrPanelTitleOnlineMistral" : "mdOcrPanelTitleLocalMistral";
+    return mode === "online" ? "mdOcrPanelTitleOnline" : "mdOcrPanelTitleLocal";
+  };
+
   const wrap = document.createElement("div");
   wrap.className = "empty-state es-ocr";
+  wrap.dataset.ocrEngines = _pbpOcrEngines.join(",");
   wrap.setAttribute("role", "region");
-  wrap.setAttribute("aria-label", t(mode === "online" ? "mdOcrPanelTitleOnline" : "mdOcrPanelTitleLocal"));
+  wrap.setAttribute("aria-label", t(titleKeyFor(selectedEngine)));
 
   const head = document.createElement("div");
   head.className = "panel-head";
   const h2 = document.createElement("h2");
   h2.className = "rh-title";
-  h2.textContent = t(mode === "online" ? "mdOcrPanelTitleOnline" : "mdOcrPanelTitleLocal");
+  h2.textContent = t(titleKeyFor(selectedEngine));
   head.appendChild(h2);
   wrap.appendChild(head);
 
@@ -1041,6 +1704,16 @@ function pbpOcrRenderPanel(opts = {}) {
       }
     });
     setupActions.appendChild(setupBtn);
+    const mistralSetupBtn = document.createElement("button");
+    mistralSetupBtn.type = "button";
+    mistralSetupBtn.className = "action-btn es-quiet";
+    mistralSetupBtn.textContent = t("mdOcrMistralSetupBtn");
+    mistralSetupBtn.addEventListener("click", () => {
+      if (typeof chrome !== "undefined" && chrome.tabs?.create && chrome.runtime?.getURL) {
+        void chrome.tabs.create({ url: chrome.runtime.getURL("options.html#mistral-ocr-key") });
+      }
+    });
+    setupActions.appendChild(mistralSetupBtn);
     if (mode === "online" && typeof pbpOriginalOpenHref === "function") {
       const safeHref = pbpOriginalOpenHref(onlineUrl);
       if (safeHref) {
@@ -1070,11 +1743,29 @@ function pbpOcrRenderPanel(opts = {}) {
   subjectEl.dir = "auto";
   const metaEl = document.createElement("div");
   metaEl.className = "rh-meta";
+  const limitEl = document.createElement("div");
+  limitEl.className = "rh-meta";
   const paidEl = document.createElement("div");
   paidEl.className = "rh-meta";
-  paidEl.textContent = t("mdOcrPaidNotice");
 
   const { field: richField, input: richInput } = _pbpOcrBuildRichLayoutToggle("ocr-main");
+  if (opts.preferredPurpose === "rich_layout_recognition") richInput.checked = true;
+  const enginePicker = availableEngines.length > 1
+    ? _pbpOcrBuildEnginePicker("ocr-main", availableEngines, selectedEngine, (nextEngine) => {
+        selectedEngine = nextEngine;
+        errBar.hidden = true;
+        if (stagedFile) {
+          const check = pbpOcrValidateInput({
+            byteLength: stagedFile.size,
+            fileName: stagedFile.name,
+            mimeType: stagedFile.type,
+            engine: selectedEngine,
+          });
+          if (!check.ok) showErr(check);
+        }
+        syncCard();
+      })
+    : null;
 
   const actions = document.createElement("div");
   actions.className = "row";
@@ -1107,7 +1798,8 @@ function pbpOcrRenderPanel(opts = {}) {
     }
   }
 
-  card.append(subjectEl, metaEl, richField, paidEl, actions);
+  if (enginePicker) card.append(subjectEl, metaEl, limitEl, enginePicker.el, richField, paidEl, actions);
+  else card.append(subjectEl, metaEl, limitEl, richField, paidEl, actions);
   wrap.appendChild(card);
 
   function showErr(res) {
@@ -1117,27 +1809,52 @@ function pbpOcrRenderPanel(opts = {}) {
 
   function syncCard() {
     const running = Boolean(activeAbort);
-    richInput.disabled = running;
+    const spec = pbpOcrGetEngineSpec(selectedEngine);
+    const isMistral = spec.id === "mistral";
+    const titleText = t(titleKeyFor(spec.id));
+    h2.textContent = titleText;
+    wrap.setAttribute("aria-label", titleText);
+    paidEl.textContent = t(isMistral ? "mdOcrPaidNoticeMistral" : "mdOcrPaidNotice");
+    richField.hidden = !spec.supportsRichLayout;
+    richInput.disabled = running || !spec.supportsRichLayout;
+    if (enginePicker) enginePicker.setDisabled(running);
     cancelBtn.hidden = !running;
+    const runBtnText = t(isMistral ? "mdOcrRunBtnMistral" : "mdOcrRunBtn");
+    const limitMetaText = t(isMistral ? "mdOcrImportMetaMistral" : "mdOcrImportMeta");
     if (mode === "online") {
       const fname = _pbpOcrFileNameFromResponse(onlineUrl, "");
       subjectEl.textContent = opts.title || fname || onlineUrl;
       metaEl.textContent = onlineUrl;
-      primaryBtn.textContent = running ? t("mdOcrRunning") : t("mdOcrRunBtn");
+      metaEl.hidden = false;
+      limitEl.textContent = limitMetaText;
+      limitEl.hidden = false;
+      primaryBtn.textContent = running ? t("mdOcrRunning") : runBtnText;
       primaryBtn.setAttribute("aria-disabled", running ? "true" : "false");
       secondaryBtn.textContent = t("mdOcrChooseFile");
       secondaryBtn.hidden = running;
     } else if (stagedFile) {
+      const check = pbpOcrValidateInput({
+        byteLength: stagedFile.size,
+        fileName: stagedFile.name,
+        mimeType: stagedFile.type,
+        engine: spec.id,
+      });
       subjectEl.textContent = stagedFile.name || "document";
       const fmtSize = typeof pbpFormatBytes === "function" ? pbpFormatBytes(stagedFile.size || 0) : `${stagedFile.size || 0} B`;
       metaEl.textContent = fmtSize;
-      primaryBtn.textContent = running ? t("mdOcrRunning") : t("mdOcrRunBtn");
-      primaryBtn.setAttribute("aria-disabled", running ? "true" : "false");
+      metaEl.hidden = false;
+      limitEl.textContent = limitMetaText;
+      limitEl.hidden = false;
+      primaryBtn.textContent = running ? t("mdOcrRunning") : runBtnText;
+      primaryBtn.setAttribute("aria-disabled", (running || !check.ok) ? "true" : "false");
       secondaryBtn.textContent = t("mdOcrChooseAnother");
       secondaryBtn.hidden = running;
     } else {
       subjectEl.textContent = t("mdOcrDropHint");
-      metaEl.textContent = t("mdOcrImportMeta");
+      metaEl.textContent = limitMetaText;
+      metaEl.hidden = false;
+      limitEl.textContent = "";
+      limitEl.hidden = true;
       primaryBtn.textContent = t("mdOcrChooseFile");
       primaryBtn.setAttribute("aria-disabled", "false");
       secondaryBtn.hidden = true;
@@ -1151,6 +1868,7 @@ function pbpOcrRenderPanel(opts = {}) {
       byteLength: file.size,
       fileName: file.name,
       mimeType: file.type,
+      engine: selectedEngine,
     });
     if (!pre.ok) {
       stagedFile = null;
@@ -1176,7 +1894,7 @@ function pbpOcrRenderPanel(opts = {}) {
     if (activeAbort || _pbpOcrPanelReopening) return;
     _pbpOcrEnsureFileInput((file) => {
       if (mode === "online") {
-        pbpOcrRenderPanel({ ...opts, mode: "local", initialFile: file, leadText: "", expectedUrl: onlineUrl });
+        pbpOcrRenderPanel({ ...opts, mode: "local", initialFile: file, leadText: "", expectedUrl: onlineUrl, preferredEngine: selectedEngine });
       } else {
         stageLocalFile(file);
       }
@@ -1189,11 +1907,29 @@ function pbpOcrRenderPanel(opts = {}) {
       _pbpOcrEnsureFileInput((file) => stageLocalFile(file));
       return;
     }
+    // Freeze selected engine, file limit, origin pattern, and effective purpose on confirm (Codex B5).
+    const runEngine = selectedEngine;
+    const spec = pbpOcrGetEngineSpec(runEngine);
+    const purpose = spec.supportsRichLayout && richInput.checked ? "rich_layout_recognition" : "text_recognition";
+    if (mode === "local" && stagedFile) {
+      const pre = pbpOcrValidateInput({
+        byteLength: stagedFile.size,
+        fileName: stagedFile.name,
+        mimeType: stagedFile.type,
+        engine: runEngine,
+      });
+      if (!pre.ok) {
+        showErr(pre);
+        syncCard();
+        return;
+      }
+    }
     errBar.hidden = true;
     const ac = new AbortController();
     activeAbort = ac;
     _pbpOcrPanelActiveAbort = ac;
     syncCard();
+    let uploadBytes = null;
     try {
       // MV3 gesture rule: request required exact origins synchronously on click
       // before any storage/IDB/file await.
@@ -1201,26 +1937,24 @@ function pbpOcrRenderPanel(opts = {}) {
         ? pbpEndpointOriginPattern(onlineUrl)
         : "";
       const permRes = await _pbpOcrRequestOriginsOnGesture(
-        docPattern ? [docPattern, PBP_OCR_ORIGIN_PATTERN] : [PBP_OCR_ORIGIN_PATTERN]
+        docPattern ? [docPattern, spec.originPattern] : [spec.originPattern]
       );
       if (ac.signal.aborted || !wrap.isConnected) return;
       if (!permRes.ok) {
-        showErr(permRes);
+        showErr({ ...permRes, engine: runEngine });
         return;
       }
 
       const startSlotSnap = await _pbpOcrReadSlotSnapshot();
       if (ac.signal.aborted || !wrap.isConnected) return;
-      const purpose = richInput.checked ? "rich_layout_recognition" : "text_recognition";
-      let uploadBytes = null;
       let uploadName = "";
       let uploadMime = "";
       if (mode === "online") {
         primaryBtn.textContent = t("mdOcrFetchingFile");
-        const fetched = await pbpOcrFetchRemoteBytes(onlineUrl, ac.signal);
+        const fetched = await pbpOcrFetchRemoteBytes(onlineUrl, ac.signal, spec.maxFileBytes);
         if (ac.signal.aborted || !wrap.isConnected) return;
         if (!fetched.ok) {
-          if (fetched.code !== "aborted") showErr(fetched);
+          if (fetched.code !== "aborted") showErr({ ...fetched, engine: runEngine });
           return;
         }
         uploadBytes = fetched.bytes;
@@ -1240,9 +1974,11 @@ function pbpOcrRenderPanel(opts = {}) {
         fileName: uploadName,
         mimeType: uploadMime,
         purpose,
+        engine: runEngine,
         sourceUrl: mode === "online" ? onlineUrl : "",
         signal: ac.signal,
       });
+      uploadBytes = null;
       if (ac.signal.aborted || !wrap.isConnected) return;
       if (!res.ok) {
         if (res.code !== "aborted") showErr(res);
@@ -1264,8 +2000,9 @@ function pbpOcrRenderPanel(opts = {}) {
     } catch (e) {
       if (ac.signal.aborted || !wrap.isConnected) return;
       console.warn("[ocr] run failed:", e?.name, e?.message);
-      showErr({ code: "server_error" });
+      showErr({ code: "server_error", engine: runEngine });
     } finally {
+      uploadBytes = null;
       if (activeAbort === ac) activeAbort = null;
       if (_pbpOcrPanelActiveAbort === ac) _pbpOcrPanelActiveAbort = null;
       if (wrap.isConnected) {
@@ -1305,11 +2042,15 @@ function _pbpOcrOpenDropDialogOnArticle(file) {
     _pbpOcrDropActiveAbort.abort("replaced");
     _pbpOcrDropActiveAbort = null;
   }
-  const pre = pbpOcrValidateInput({
+  const availableEngines = _pbpOcrEngines.length ? _pbpOcrEngines.slice() : ["deepseek"];
+  let selectedEngine = availableEngines[0];
+  const validateFor = (eng) => pbpOcrValidateInput({
     byteLength: file.size,
     fileName: file.name,
     mimeType: file.type,
+    engine: eng,
   });
+
   if (!_pbpOcrDropPop) {
     const pop = document.createElement("div");
     pop.id = "ocr-drop-pop";
@@ -1341,14 +2082,11 @@ function _pbpOcrOpenDropDialogOnArticle(file) {
   head.className = "panel-head";
   const h2 = document.createElement("h2");
   h2.className = "rh-title";
-  h2.textContent = t("mdOcrPanelTitleLocal");
   head.appendChild(h2);
 
   const errBar = document.createElement("div");
   errBar.className = "msg-bar error";
   errBar.setAttribute("role", "alert");
-  errBar.hidden = pre.ok;
-  if (!pre.ok) errBar.textContent = pbpOcrErrorMessage(pre);
 
   const nameEl = document.createElement("div");
   nameEl.className = "rh-item-title";
@@ -1361,18 +2099,20 @@ function _pbpOcrOpenDropDialogOnArticle(file) {
 
   const paidEl = document.createElement("div");
   paidEl.className = "rh-meta";
-  paidEl.textContent = t("mdOcrPaidNotice");
 
   const { field: richField, input: richInput } = _pbpOcrBuildRichLayoutToggle("ocr-drop");
-  richInput.disabled = !pre.ok;
+  const enginePicker = availableEngines.length > 1
+    ? _pbpOcrBuildEnginePicker("ocr-drop", availableEngines, selectedEngine, (nextEngine) => {
+        selectedEngine = nextEngine;
+        syncDrop(true);
+      })
+    : null;
 
   const row = document.createElement("div");
   row.className = "row";
   const runBtn = document.createElement("button");
   runBtn.type = "button";
   runBtn.className = "action-btn es-primary";
-  runBtn.textContent = t("mdOcrRunBtn");
-  runBtn.disabled = !pre.ok;
 
   const cancelBtn = document.createElement("button");
   cancelBtn.type = "button";
@@ -1388,32 +2128,64 @@ function _pbpOcrOpenDropDialogOnArticle(file) {
   });
   row.append(runBtn, cancelBtn);
 
+  const fmtDropSize = typeof pbpFormatBytes === "function" ? pbpFormatBytes(file.size || 0) : `${file.size || 0} B`;
+  function syncDrop(resetError = false) {
+    const running = Boolean(activeAbort);
+    const spec = pbpOcrGetEngineSpec(selectedEngine);
+    const isMistral = spec.id === "mistral";
+    const check = validateFor(spec.id);
+    const titleText = t(isMistral ? "mdOcrPanelTitleLocalMistral" : "mdOcrPanelTitleLocal");
+    h2.textContent = titleText;
+    pop.setAttribute("aria-label", titleText);
+    sizeEl.textContent = fmtDropSize + " · " + t(isMistral ? "mdOcrImportMetaMistral" : "mdOcrImportMeta");
+    paidEl.textContent = t(isMistral ? "mdOcrPaidNoticeMistral" : "mdOcrPaidNotice");
+    richField.hidden = !spec.supportsRichLayout;
+    richInput.disabled = running || !check.ok || !spec.supportsRichLayout;
+    if (enginePicker) enginePicker.setDisabled(running);
+    runBtn.disabled = running || !check.ok;
+    runBtn.textContent = running ? t("mdOcrRunning") : t(isMistral ? "mdOcrRunBtnMistral" : "mdOcrRunBtn");
+    if (!running) {
+      if (!check.ok) {
+        errBar.textContent = pbpOcrErrorMessage(check);
+        errBar.hidden = false;
+      } else if (resetError) {
+        errBar.hidden = true;
+      }
+    }
+  }
+
   runBtn.addEventListener("click", async () => {
-    if (activeAbort || !pre.ok) return;
+    const runEngine = selectedEngine;
+    const spec = pbpOcrGetEngineSpec(runEngine);
+    const check = validateFor(runEngine);
+    if (activeAbort || !check.ok) return;
+    const purpose = spec.supportsRichLayout && richInput.checked ? "rich_layout_recognition" : "text_recognition";
     errBar.hidden = true;
     const ac = new AbortController();
     activeAbort = ac;
     _pbpOcrDropActiveAbort = ac;
-    runBtn.disabled = true;
-    runBtn.textContent = t("mdOcrRunning");
-    richInput.disabled = true;
+    syncDrop(false);
+    let uploadBytes = null;
     try {
-      const permRes = await _pbpOcrRequestOriginsOnGesture([PBP_OCR_ORIGIN_PATTERN]);
+      const permRes = await _pbpOcrRequestOriginsOnGesture([spec.originPattern]);
       if (ac.signal.aborted || !runBtn.isConnected) return;
       if (!permRes.ok) {
-        errBar.textContent = pbpOcrErrorMessage(permRes);
+        errBar.textContent = pbpOcrErrorMessage({ ...permRes, engine: runEngine });
         errBar.hidden = false;
         return;
       }
       const ab = await file.arrayBuffer();
       if (ac.signal.aborted || !runBtn.isConnected) return;
+      uploadBytes = new Uint8Array(ab);
       const res = await pbpOcrRunUpload({
-        bytes: new Uint8Array(ab),
+        bytes: uploadBytes,
         fileName: file.name,
         mimeType: file.type,
-        purpose: richInput.checked ? "rich_layout_recognition" : "text_recognition",
+        purpose,
+        engine: runEngine,
         signal: ac.signal,
       });
+      uploadBytes = null;
       if (ac.signal.aborted || !runBtn.isConnected) return;
       if (!res.ok) {
         if (res.code !== "aborted") {
@@ -1433,18 +2205,19 @@ function _pbpOcrOpenDropDialogOnArticle(file) {
       errBar.textContent = t("mdOcrErrFailed");
       errBar.hidden = false;
     } finally {
+      uploadBytes = null;
       if (activeAbort === ac) activeAbort = null;
       if (_pbpOcrDropActiveAbort === ac) _pbpOcrDropActiveAbort = null;
       if (runBtn.isConnected) {
-        runBtn.disabled = false;
-        runBtn.textContent = t("mdOcrRunBtn");
-        richInput.disabled = false;
+        syncDrop(false);
         _pbpOcrSyncAvailabilityDom();
       }
     }
   });
 
-  pop.replaceChildren(head, errBar, nameEl, sizeEl, richField, paidEl, row);
+  syncDrop(true);
+  if (enginePicker) pop.replaceChildren(head, errBar, nameEl, sizeEl, enginePicker.el, richField, paidEl, row);
+  else pop.replaceChildren(head, errBar, nameEl, sizeEl, richField, paidEl, row);
   if (typeof _pbpReaderHideOtherPopovers === "function") _pbpReaderHideOtherPopovers(pop);
   try { pop.showPopover(); } catch (_) { /* swallow-ok: fallback if popover API unsupported */ }
   const initialFocus = !runBtn.disabled ? runBtn : cancelBtn;
@@ -1469,7 +2242,7 @@ function pbpOcrInstallReaderHooks() {
     void pbpOcrRefreshConfig();
     chrome.storage.onChanged?.addListener((changes, area) => {
       if ((area === "local" || area === "sync") &&
-          (changes.deepseekApiKey || changes.optSyncEnabled || changes.syncApiKeys)) {
+          (changes.deepseekApiKey || changes.mistralApiKey || changes.optSyncEnabled || changes.syncApiKeys)) {
         void pbpOcrRefreshConfig();
       }
     });

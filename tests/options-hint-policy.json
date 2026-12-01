@@ -6,7 +6,7 @@
       "multiPackHint", "multiPackLanguageHint", "ecdictFormatNote", "dictPackImportHint"
     ],
     "credential": [
-      "tokenLocalHint", "bookmarkTokenLocalHint", "aiKeyLocalHint", "hintDeepseekKey", "hintDeepseekToolsKey"
+      "tokenLocalHint", "bookmarkTokenLocalHint", "aiKeyLocalHint", "hintDeepseekKey", "hintDeepseekToolsKey", "hintMistralOcrKey"
     ],
     "obtain": [
       "hintApiToken", "getKey", "browseModelsAt", "dictEudicTokenHint", "multiPackBrowse", "optVideoLangCodesLink"

@@ -8009,7 +8009,7 @@
     "message": "Инструменты DeepSeek"
   },
   "mdOcrKeyMissingLead": {
-    "message": "Добавьте API-ключ DeepSeek в настройках, чтобы использовать OCR для PDF и изображений."
+    "message": "Добавьте API-ключ DeepSeek или Mistral в настройках, чтобы использовать OCR для PDF и изображений."
   },
   "mdOcrEvictedOnlineLead": {
     "message": "Этот OCR-документ больше не хранится в кэше на этом устройстве. Запустите OCR повторно или выберите локальный файл."
@@ -8063,5 +8063,58 @@
   },
   "visionTargetChangedAfterSend": {
     "message": "Провайдер или модель ИИ изменились во время ожидания ответа. Запрос остановлен."
+  },
+  "mdOcrEngineSelectAria": {
+    "message": "Движок OCR"
+  },
+  "mdOcrMistralSetupBtn": {
+    "message": "Настроить Mistral OCR"
+  },
+  "mdOcrPanelTitleLocalMistral": {
+    "message": "Импорт PDF или изображения через Mistral OCR"
+  },
+  "mdOcrPanelTitleOnlineMistral": {
+    "message": "Преобразовать документ через Mistral OCR"
+  },
+  "mdOcrImportMetaMistral": {
+    "message": "PDF, PNG, JPEG или WebP · до 30 МБ и 1 000 страниц PDF"
+  },
+  "mdOcrPaidNoticeMistral": {
+    "message": "Использует ваш ключ API Mistral через обновляемый псевдоним mistral-ocr-latest (оплата за каждую распознанную страницу по тарифам Mistral). Разовая отправка не гарантирует нулевое хранение данных."
+  },
+  "mdOcrRunBtnMistral": {
+    "message": "Преобразовать через Mistral OCR"
+  },
+  "mdOcrMistralKeyMissing": {
+    "message": "Ключ API Mistral не задан. Добавьте его в настройках, чтобы пользоваться Mistral OCR."
+  },
+  "mdOcrMistralAuthFailed": {
+    "message": "Ключ API Mistral отклонён. Проверьте его в настройках."
+  },
+  "mdOcrErrTooLargeMistral": {
+    "message": "Файл превышает ограничение Mistral OCR в 30 МБ."
+  },
+  "mdOcrErrTooManyPagesMistral": {
+    "message": "Этот PDF превышает ограничение Mistral OCR в 1 000 страниц."
+  },
+  "mdOcrErrBadRequestMistral": {
+    "message": "Mistral OCR отклонил этот файл: $DETAIL$",
+    "placeholders": {
+      "detail": {
+        "content": "$1"
+      }
+    }
+  },
+  "mistralOcrCredentialsSection": {
+    "message": "Учётные данные Mistral OCR"
+  },
+  "hintMistralOcrKey": {
+    "message": "Сохраните ключ API Mistral для разового OCR PDF и изображений (до 30 МБ и 1 000 страниц), не меняя основного AI-провайдера."
+  },
+  "mdOcrChooseVariantTitle": {
+    "message": "Выбор версии OCR"
+  },
+  "mdOcrChooseVariantLead": {
+    "message": "На этом устройстве сохранено несколько версий OCR этого документа. Выберите, какую открыть."
   }
 }

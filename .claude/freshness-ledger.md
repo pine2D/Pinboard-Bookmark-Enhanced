@@ -85,6 +85,7 @@
 | Jina Reader | tests/jina-cache-tests.html#JINA_READER_LIVE_20261123 | 2026-11-23 | 2026-11-23 免 Key 抓取 r.jina.ai/https://example.com JSON 响应包络 |
 | DeepSeek Fetch | tests/jina-cache-tests.html#DEEPSEEK_FETCH_LIVE_20261115 | 2026-11-15 | 2026-11-15 真实核验 /v1/tools/fetch 顶层 {content, title} 响应夹具 |
 | DeepSeek OCR | tests/md-ocr-tests.html#DEEPSEEK_OCR_LIVE_20261115 | 2026-11-15 | 2026-11-15 真实核验 /v1/tools/ocr (ocr.result) 响应夹具 |
+| Mistral OCR | tests/md-ocr-tests.html#MISTRAL_OCR_SCHEMA_FIXTURE | 未核实 | 按 Mistral 官方 /v1/ocr OpenAPI 规范手写（PDF document_url 与图片 image_url、include_image_base64: false、pages/usage_info 包络），待获用户授权后抓包实测 |
 | DeepSeek TTS | tests/deepseek-speech-tests.html#DEEPSEEK_TTS_LIVE_WAV_HEADER_20261115 | 2026-11-15 | 2026-11-15 真实核验 /v1/tools/tts 24kHz 流式 WAV (0xffffffff) 头部夹具 |
 | DeepSeek ASR | tests/deepseek-speech-tests.html#DEEPSEEK_ASR_LIVE_20261115 | 2026-11-15 | 2026-11-15 真实核验 /v1/tools/asr {request_id, text, duration_ms} 响应夹具 |
 | Wayback Machine | tests/wayback-tests.html:382 | 未核实 | 按官方 SPN2 规范拆分匿名 GET /save/<url> HTML 与认证 POST /save JSON ({url,job_id,status})，未发起线上 /save 写入 |

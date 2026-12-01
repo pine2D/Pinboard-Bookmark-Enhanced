@@ -8009,7 +8009,7 @@
     "message": "Outils DeepSeek"
   },
   "mdOcrKeyMissingLead": {
-    "message": "Ajoutez une clé API DeepSeek dans les Paramètres pour utiliser l'OCR de PDF et d'images."
+    "message": "Ajoutez une clé API DeepSeek ou Mistral dans les Paramètres pour utiliser l'OCR de PDF et d'images."
   },
   "mdOcrEvictedOnlineLead": {
     "message": "Ce document OCR n'est plus en cache sur cet appareil. Relancez l'OCR ou sélectionnez un fichier local."
@@ -8063,5 +8063,58 @@
   },
   "visionTargetChangedAfterSend": {
     "message": "Le fournisseur d’IA ou le modèle a changé pendant l’attente. La requête a été arrêtée."
+  },
+  "mdOcrEngineSelectAria": {
+    "message": "Moteur OCR"
+  },
+  "mdOcrMistralSetupBtn": {
+    "message": "Configurer Mistral OCR"
+  },
+  "mdOcrPanelTitleLocalMistral": {
+    "message": "Importer un PDF ou une image avec Mistral OCR"
+  },
+  "mdOcrPanelTitleOnlineMistral": {
+    "message": "Convertir le document avec Mistral OCR"
+  },
+  "mdOcrImportMetaMistral": {
+    "message": "PDF, PNG, JPEG ou WebP · jusqu'à 30 Mo et 1 000 pages PDF"
+  },
+  "mdOcrPaidNoticeMistral": {
+    "message": "Utilise votre clé API Mistral via l'alias évolutif mistral-ocr-latest (facturé par page reconnue selon les tarifs Mistral). L'envoi sans état ne garantit pas la non-conservation des données."
+  },
+  "mdOcrRunBtnMistral": {
+    "message": "Convertir avec Mistral OCR"
+  },
+  "mdOcrMistralKeyMissing": {
+    "message": "Aucune clé API Mistral n'est configurée. Ajoutez-en une dans les Paramètres pour utiliser Mistral OCR."
+  },
+  "mdOcrMistralAuthFailed": {
+    "message": "Clé API Mistral refusée. Vérifiez votre clé dans les Paramètres."
+  },
+  "mdOcrErrTooLargeMistral": {
+    "message": "Ce fichier dépasse la limite d'envoi de 30 Mo de Mistral OCR."
+  },
+  "mdOcrErrTooManyPagesMistral": {
+    "message": "Ce PDF dépasse la limite de 1 000 pages de Mistral OCR."
+  },
+  "mdOcrErrBadRequestMistral": {
+    "message": "Mistral OCR a refusé ce fichier : $DETAIL$",
+    "placeholders": {
+      "detail": {
+        "content": "$1"
+      }
+    }
+  },
+  "mistralOcrCredentialsSection": {
+    "message": "Identifiants Mistral OCR"
+  },
+  "hintMistralOcrKey": {
+    "message": "Enregistrez une clé API Mistral pour l'OCR sans état de PDF et d'images (jusqu'à 30 Mo et 1 000 pages) tout en conservant votre fournisseur IA actuel."
+  },
+  "mdOcrChooseVariantTitle": {
+    "message": "Choisir la version OCR"
+  },
+  "mdOcrChooseVariantLead": {
+    "message": "Plusieurs versions OCR de ce document sont en cache sur cet appareil. Choisissez celle à ouvrir."
   }
 }

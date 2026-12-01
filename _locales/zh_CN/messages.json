@@ -8009,7 +8009,7 @@
     "message": "DeepSeek 工具"
   },
   "mdOcrKeyMissingLead": {
-    "message": "请先在设置中填写 DeepSeek API Key，再使用 PDF 与图片 OCR。"
+    "message": "请先在设置中填写 DeepSeek 或 Mistral API Key，再使用 PDF 与图片 OCR。"
   },
   "mdOcrEvictedOnlineLead": {
     "message": "这份 OCR 文档在本机的缓存已过期或被清理，可重新识别，或选择本地文件导入。"
@@ -8063,5 +8063,58 @@
   },
   "visionTargetChangedAfterSend": {
     "message": "等待回复期间 AI 服务商或模型已变更，已停止本次请求。"
+  },
+  "mdOcrEngineSelectAria": {
+    "message": "OCR 引擎"
+  },
+  "mdOcrMistralSetupBtn": {
+    "message": "设置 Mistral OCR"
+  },
+  "mdOcrPanelTitleLocalMistral": {
+    "message": "使用 Mistral OCR 导入 PDF 或图片"
+  },
+  "mdOcrPanelTitleOnlineMistral": {
+    "message": "使用 Mistral OCR 转换文档"
+  },
+  "mdOcrImportMetaMistral": {
+    "message": "支持 PDF、PNG、JPEG、WebP · 上限 30 MB、PDF 最多 1,000 页"
+  },
+  "mdOcrPaidNoticeMistral": {
+    "message": "使用你的 Mistral API 密钥，通过滚动模型别名 mistral-ocr-latest 按识别页数计费（以 Mistral 现行价格为准）；单次无状态上传不承诺零留存。"
+  },
+  "mdOcrRunBtnMistral": {
+    "message": "用 Mistral OCR 转换"
+  },
+  "mdOcrMistralKeyMissing": {
+    "message": "尚未填写 Mistral API Key，请先在设置中填写后再使用 Mistral OCR。"
+  },
+  "mdOcrMistralAuthFailed": {
+    "message": "Mistral API Key 无效或已失效，请在设置中核对。"
+  },
+  "mdOcrErrTooLargeMistral": {
+    "message": "文件超过 Mistral OCR 的 30 MB 上传上限。"
+  },
+  "mdOcrErrTooManyPagesMistral": {
+    "message": "该 PDF 超过 Mistral OCR 的 1,000 页上限。"
+  },
+  "mdOcrErrBadRequestMistral": {
+    "message": "Mistral OCR 拒绝了该文件：$DETAIL$",
+    "placeholders": {
+      "detail": {
+        "content": "$1"
+      }
+    }
+  },
+  "mistralOcrCredentialsSection": {
+    "message": "Mistral OCR 凭据"
+  },
+  "hintMistralOcrKey": {
+    "message": "保留当前 AI 服务商不变，单独保存用于 PDF 与图片无状态 OCR（上限 30 MB、1,000 页）的 Mistral API Key。"
+  },
+  "mdOcrChooseVariantTitle": {
+    "message": "选择 OCR 版本"
+  },
+  "mdOcrChooseVariantLead": {
+    "message": "这份文档在本机缓存了多个 OCR 版本，请选择要打开的版本。"
   }
 }

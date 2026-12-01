@@ -8009,7 +8009,7 @@
     "message": "DeepSeek ツール"
   },
   "mdOcrKeyMissingLead": {
-    "message": "PDF・画像 OCR を使うには、設定で DeepSeek API キーを追加してください。"
+    "message": "PDF・画像 OCR を使うには、設定で DeepSeek または Mistral の API キーを追加してください。"
   },
   "mdOcrEvictedOnlineLead": {
     "message": "この OCR 文書はこの端末のキャッシュに残っていません。もう一度 OCR を実行するか、ローカルファイルを選択してください。"
@@ -8063,5 +8063,58 @@
   },
   "visionTargetChangedAfterSend": {
     "message": "応答の待機中に AI プロバイダーまたはモデルが変更されたため、このリクエストを停止しました。"
+  },
+  "mdOcrEngineSelectAria": {
+    "message": "OCR エンジン"
+  },
+  "mdOcrMistralSetupBtn": {
+    "message": "Mistral OCR を設定"
+  },
+  "mdOcrPanelTitleLocalMistral": {
+    "message": "Mistral OCR で PDF や画像を読み込む"
+  },
+  "mdOcrPanelTitleOnlineMistral": {
+    "message": "Mistral OCR で文書を変換"
+  },
+  "mdOcrImportMetaMistral": {
+    "message": "PDF・PNG・JPEG・WebP 対応 · 最大 30 MB・PDF 1,000 ページまで"
+  },
+  "mdOcrPaidNoticeMistral": {
+    "message": "Mistral API キーを使い、ローリングモデル mistral-ocr-latest で認識ページ数に応じて課金されます（最新料金は Mistral に準拠）。ステートレス送信でもゼロデータ保持は保証されません。"
+  },
+  "mdOcrRunBtnMistral": {
+    "message": "Mistral OCR で変換"
+  },
+  "mdOcrMistralKeyMissing": {
+    "message": "Mistral API キーが未設定です。設定で追加してから Mistral OCR を利用してください。"
+  },
+  "mdOcrMistralAuthFailed": {
+    "message": "Mistral API キーが拒否されました。設定でキーを確認してください。"
+  },
+  "mdOcrErrTooLargeMistral": {
+    "message": "ファイルが Mistral OCR の 30 MB 上限を超えています。"
+  },
+  "mdOcrErrTooManyPagesMistral": {
+    "message": "PDF が Mistral OCR の 1,000 ページ上限を超えています。"
+  },
+  "mdOcrErrBadRequestMistral": {
+    "message": "Mistral OCR がファイルを拒否しました：$DETAIL$",
+    "placeholders": {
+      "detail": {
+        "content": "$1"
+      }
+    }
+  },
+  "mistralOcrCredentialsSection": {
+    "message": "Mistral OCR 認証情報"
+  },
+  "hintMistralOcrKey": {
+    "message": "現在の AI プロバイダーを変えずに、PDF・画像のステートレス OCR（最大 30 MB・1,000 ページ）用の Mistral API キーを保存します。"
+  },
+  "mdOcrChooseVariantTitle": {
+    "message": "OCR バージョンを選択"
+  },
+  "mdOcrChooseVariantLead": {
+    "message": "この文書には複数の OCR バージョンが端末に保存されています。開くバージョンを選んでください。"
   }
 }
