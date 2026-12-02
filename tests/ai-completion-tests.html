@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="159"><title>AI completion and required-thinking tests</title>
+<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="161"><title>AI completion and required-thinking tests</title>
 <div id="results"></div><div id="summary"></div>
 <script src="../i18n.js"></script><script src="../shared.js"></script><script src="../ai.js"></script>
 <script>
@@ -2595,6 +2595,51 @@ await test('Live 2026-12-02 B1 + metadata.raw scrubbing: OpenRouter 404 image re
   try{await run({},orTextOnly);}catch(e){caught=e;}
   assert(caught&&caught.message.includes('Invalid request')&&!caught.message.includes('sk-live-secret-99999999')&&!caught.message.includes('Provider returned error'),
     'Non-vision metadata.raw must surface scrubbed reason: '+caught?.message);
+});
+
+await test('Live-audit #4 + Adv #2: scrubs x-api-key and ?key= in errors, never echoes raw plain/truncated metadata.raw, yet classifies up to 8 KiB',async()=>{
+  const orSettings={aiProvider:'openrouter',openrouterApiKey:'or-fixture',openrouterModel:'mistralai/mistral-large-4-0'};
+  // Structured metadata.raw with x-api-key and ?key= must scrub both auth carriers.
+  const structuredAuth400={error:{message:'Provider returned error',code:400,metadata:{raw:JSON.stringify({error:{message:'Upstream rejected x-api-key: sk-ant-secret-111 at https://generativelanguage.googleapis.com/v1beta?key=AIzaSecret222&alt=sse'}})}}};
+  reset([reply(structuredAuth400,400)]);
+  let caught=null;
+  try{await run({},orSettings);}catch(e){caught=e;}
+  assert(caught&&!caught.message.includes('sk-ant-secret-111')&&!caught.message.includes('AIzaSecret222')&&caught.message.includes('[redacted]'),
+    'Structured metadata.raw leaked x-api-key or ?key=: '+caught?.message);
+  // Plain-text/truncated metadata.raw with auth info must NOT be echoed into err.message,
+  // yet a refusal beyond 1,000 chars (within 8 KiB) must still classify for dialect self-heal.
+  const longPlain='diag '.repeat(230)+'x-api-key: sk-plain-secret-333; reasoning_effort none is not supported for this model, supported values: ["low","high"]';
+  assert(longPlain.length>1100,'fixture must exceed old 1000-char plain limit');
+  reset([reply({error:{message:'Provider returned error',code:400,metadata:{raw:longPlain}}},400),reply({choices:[{finish_reason:'stop',message:{content:'ok'}}]},200)]);
+  const out=await run({noThinking:true},orSettings);
+  assert(out==='ok'&&calls.length===2&&calls[1].reasoning?.effort==='low',
+    'Expected >1000-char plain metadata.raw to classify and self-heal: out='+out+' calls='+calls.length);
+  // Truncated JSON metadata.raw failing without self-heal keeps outer message and never echoes raw dump.
+  reset([reply({error:{message:'Provider returned error',code:400,metadata:{raw:'{"error":{"message":"unterminated x-api-key: sk-trunc-444'}}},400)]);
+  caught=null;
+  try{await run({},orSettings);}catch(e){caught=e;}
+  assert(caught&&caught.message.includes('Provider returned error')&&!caught.message.includes('sk-trunc-444')&&!caught.message.includes('unterminated'),
+    'Truncated metadata.raw must not echo raw dump: '+caught?.message);
+});
+
+await test('Live-audit #5: field-level refusal naming synonym reasoning_effort skips remaining steps sharing active thinking member (2 calls, not 5)',async()=>{
+  const orAnth={aiProvider:'custom',customProtocol:'anthropic',customBaseUrl:'https://openrouter.ai/api/v1',customApiKey:'or-fixture',customModel:'z-ai/glm-5.3-flash'};
+  reset([
+    reply({error:{type:'invalid_request_error',message:'Unknown parameter: reasoning_effort',param:'reasoning_effort'}},400),
+    reply(OPENROUTER_LIVE_20261202.anthropicAdaptiveOk,200)
+  ]);
+  const out=await run({noThinking:true,requireComplete:true},orAnth);
+  assert(out==='19'&&calls.length===2&&calls[0].thinking?.type==='disabled'&&calls[1].thinking===undefined&&calls[1].output_config===undefined,
+    'Anthropic OFF field refusal on synonym must skip steps 1..3 straight to strip in 2 calls: calls='+JSON.stringify(calls.map(c=>({t:c.thinking,o:c.output_config}))));
+  // OpenRouter OpenAI-compat field refusal on reasoning_effort also skips step 1 (reasoning:{effort:low}) in 2 calls.
+  const orCompat={aiProvider:'openrouter',openrouterApiKey:'or-fixture',openrouterModel:'custom/no-reason'};
+  reset([
+    reply({error:{message:'Unsupported parameter: reasoning_effort',param:'reasoning_effort'}},400),
+    reply({choices:[{finish_reason:'stop',message:{content:'ok'}}]},200)
+  ]);
+  const out2=await run({noThinking:true,requireComplete:true},orCompat);
+  assert(out2==='ok'&&calls.length===2&&calls[0].reasoning?.enabled===false&&calls[1].reasoning===undefined,
+    'OpenRouter OFF field refusal on synonym must skip reasoning.effort=low straight to strip in 2 calls: calls='+JSON.stringify(calls.map(c=>c.reasoning)));
 });
 document.getElementById('summary').textContent=pass+' passed, '+fail+' failed';
 })();

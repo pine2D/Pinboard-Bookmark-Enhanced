@@ -503,7 +503,10 @@ function _aiScrubErrorText(text, ctx = null) {
   let out = String(text || "").replace(
     /[dD][aA][tT][aA]:[iI][mM][aA][gG][eE]\/[A-Za-z0-9.+-]+;[bB][aA][sS][eE]64,[A-Za-z0-9+/=]+(?:[\r\n]+[ \t]*(?=[A-Za-z0-9+/=]*(?:[0-9+/=]|[A-Z]{2}|[a-z][A-Z]))[A-Za-z0-9+/=]+)*/g,
     "[image-data]"
-  ).replace(/\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, "$1[redacted]");
+  )
+    .replace(/\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, "$1[redacted]")
+    .replace(/([?&](?:key|api_key|apikey|access_token|auth_token)=)[^&\s"'<>)]+/gi, "$1[redacted]")
+    .replace(/(\b(?:x-api-key|x-goog-api-key|authorization|api[_-]?key)\b\s*[:=]\s*["']?)[^\s"',;})]+/gi, "$1[redacted]");
   if (ctx && ctx.hasImages === true) {
     // 1) Fast O(N) sweep for long (>=48 char) base64 blobs and wrapped continuations
     // (including key=value echoes like images[0]=<base64>, hence lookbehind excludes '=').
@@ -603,35 +606,46 @@ async function handleAIError(res, provider, ctx = null) {
     // Ollama answers {"error":"<string>"}; the others nest {error:{message}}.
     const errText = typeof body.error === "string" ? body.error : body.error?.message;
     // OpenRouter and similar gateways wrap upstream provider 4xx errors inside
-    // `error.metadata.raw` (JSON string or plain text) while setting the outer
-    // `error.message` to a generic "Provider returned error". Unpack it (bounded
-    // and scrubbed) so dialect self-heal and B1 vision classification see the
-    // real upstream rejection.
-    let nestedText = "";
+    // `error.metadata.raw` (JSON string, native object/array, or plain text)
+    // while setting the outer `error.message` to a generic "Provider returned error".
+    // Unpack up to 8 KiB for internal classification (dialect self-heal & B1
+    // vision classification), and promote into user-visible `msg` ONLY when
+    // `metadata.raw` is a parsed structured error with an explicit message string
+    // (bounded and scrubbed of auth/image carriers; never echo arbitrary raw dumps).
+    let nestedClassifyText = "";
+    let nestedDisplayText = "";
     let nestedCode = "";
     let nestedType = "";
     let nestedParam = "";
-    const rawMeta = typeof body.error?.metadata?.raw === "string" ? body.error.metadata.raw.trim() : "";
-    if (rawMeta) {
-      const bounded = rawMeta.slice(0, 8192);
+    const rawMetaVal = body.error?.metadata?.raw;
+    const extractNestedObj = (parsedVal) => {
+      const nested = Array.isArray(parsedVal) ? parsedVal[0] : parsedVal;
+      if (!nested || typeof nested !== "object") return false;
+      const ne = nested.error && typeof nested.error === "object" ? nested.error : nested;
+      if (typeof nested.error === "string") nestedDisplayText = nested.error;
+      else if (typeof ne.message === "string") nestedDisplayText = ne.message;
+      if (ne.code != null && typeof ne.code !== "object") nestedCode = String(ne.code);
+      if (typeof ne.type === "string") nestedType = ne.type;
+      if (typeof ne.param === "string") nestedParam = ne.param.trim();
+      nestedClassifyText = nestedDisplayText;
+      return true;
+    };
+    if (typeof rawMetaVal === "string" && rawMetaVal.trim()) {
+      const bounded = rawMetaVal.trim().slice(0, 8192);
       try {
         const parsedRaw = JSON.parse(bounded);
-        const nested = Array.isArray(parsedRaw) ? parsedRaw[0] : parsedRaw;
-        if (nested && typeof nested === "object") {
-          const ne = nested.error && typeof nested.error === "object" ? nested.error : nested;
-          if (typeof nested.error === "string") nestedText = nested.error;
-          else if (typeof ne.message === "string") nestedText = ne.message;
-          if (ne.code != null && typeof ne.code !== "object") nestedCode = String(ne.code);
-          if (typeof ne.type === "string") nestedType = ne.type;
-          if (typeof ne.param === "string") nestedParam = ne.param.trim();
+        if (!extractNestedObj(parsedRaw)) {
+          nestedClassifyText = typeof parsedRaw === "string" ? parsedRaw.slice(0, 8192) : bounded;
         }
       } catch (_) {
-        // swallow-ok: non-JSON metadata.raw is inspected as bounded plain text
-        nestedText = bounded.slice(0, 1000);
+        // swallow-ok: non-JSON or truncated metadata.raw classifies internally only, never echoed raw
+        nestedClassifyText = bounded;
       }
+    } else if (rawMetaVal && typeof rawMetaVal === "object") {
+      extractNestedObj(rawMetaVal);
     }
-    const displayText = (nestedText && (!errText || /^provider\s+returned\s+error$/i.test(String(errText).trim())))
-      ? nestedText
+    const displayText = (nestedDisplayText && (!errText || /^provider\s+returned\s+error$/i.test(String(errText).trim())))
+      ? nestedDisplayText.slice(0, 500)
       : errText;
     if (displayText) msg = `${provider}: ${_aiScrubErrorText(displayText, ctx)}`;
     else if (body.error?.type) msg = `${provider}: ${_aiScrubErrorText(body.error.type, ctx)}`;
@@ -642,7 +656,7 @@ async function handleAIError(res, provider, ctx = null) {
     // the word "model" (e.g. DashScope's invalid-key message links to
     // ".../model-studio/error-code"), which previously flagged every bad-KEY error as
     // "model expired" and misdirected the user to change the model instead of the key.
-    detail = String((errText || "") + " " + nestedText + " " + (body.error?.code || "") + " " + nestedCode + " " + (body.error?.type || "") + " " + nestedType).toLowerCase();
+    detail = String((errText || "") + " " + nestedClassifyText + " " + (body.error?.code || "") + " " + nestedCode + " " + (body.error?.type || "") + " " + nestedType).toLowerCase();
     const modelErr =
       /model[_\s-]?not[_\s-]?(?:found|exist)/.test(detail) ||
       /\b(?:model|deployment)\b[^.]{0,40}\b(?:not\s+found|not\s+exist|does\s*not\s+exist|is\s+invalid|unavailable|unsupported|deprecated|decommissioned|no\s+longer\s+(?:available|supported))\b/.test(detail) ||
@@ -652,12 +666,12 @@ async function handleAIError(res, provider, ctx = null) {
     if ((res.status === 400 || res.status === 404 || res.status === 422) && (res.status === 404 || modelErr)) {
       errorType = "model_not_found";
     }
-    const classifyBody = (nestedText || nestedParam)
+    const classifyBody = (nestedClassifyText || nestedParam)
       ? {
           ...body,
           error: {
             ...(body.error && typeof body.error === "object" ? body.error : {}),
-            message: [errText, nestedText].filter(Boolean).join(" "),
+            message: [errText, nestedClassifyText].filter(Boolean).join(" "),
             ...(nestedParam && !body.error?.param ? { param: nestedParam } : {}),
           },
         }
@@ -1030,8 +1044,19 @@ function _aiNextThinkingStep(ladder, step, error) {
     return idx !== -1 ? idx : step + 1;
   }
   if (error.paramRefusalKind === "field") {
+    // When a gateway refuses a thinking member using a cross-protocol synonym
+    // (e.g. reporting `reasoning_effort` unsupported when this step actually sent
+    // `thinking` or `reasoning`), associate the field refusal with the active
+    // thinking member(s) sent in THIS step so all later steps still carrying that
+    // same member are skipped immediately (Codex live-audit #5).
+    const refusedFields = [hint];
+    if ((hint === "thinking" || hint === "reasoning" || hint === "reasoning_effort") && !Object.hasOwn(active, hint)) {
+      for (const k of ["thinking", "thinkingConfig", "enable_thinking", "reasoning", "reasoning_effort", "think"]) {
+        if (Object.hasOwn(active, k)) refusedFields.push(k);
+      }
+    }
     let next = step + 1;
-    while (next < ladder.length && _aiStepContainsField(ladder[next], hint)) next++;
+    while (next < ladder.length && refusedFields.some((f) => _aiStepContainsField(ladder[next], f))) next++;
     return next;
   }
   return step + 1;

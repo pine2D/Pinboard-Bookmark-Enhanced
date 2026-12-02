@@ -13,7 +13,7 @@
 | 服务商 | 默认模型 | 最近核实 | 备注 |
 |---|---|---|---|
 | openai | gpt-6-luna | 未核实 | 2026-11-23 核对官方弃用表：gpt-5.4-nano 排期 2027-04-01 下线，切换官方推荐替代 |
-| deepseek | deepseek-flash | 2026-12-02 | 2026-12-02 实测 OpenAI 兼容与 `/anthropic/v1` 纯文本 OFF/ON 思考、SSE 及多模态图片输入（含隔离扩展 Ask 思考开关）全部通过 |
+| deepseek | deepseek-flash | 2026-12-02 | 2026-12-02 实测 OpenAI 兼容与 `/anthropic/v1` 纯文本 OFF/ON 思考、SSE 及多模态图片输入全部通过 |
 | qwen | qwen3.8-flash | 2026-12-02 | 2026-12-02 实测百炼北京业务空间端点 `enable_thinking` OFF/ON、SSE 及多模态图片输入全部通过 |
 | minimax | MiniMax-M3.1-Flash | 2026-12-02 | 2026-12-02 实测 400 (2013) 自愈 `reasoning_effort: low` 与 7 天 v3 缓存复用、ON 档及多模态图片输入全部通过 |
 | openrouter | openai/gpt-oss-20b | 2026-12-02 | 2026-12-02 实测 400 自愈 `reasoning.effort: low` 与 7 天 v3 缓存复用、ON 档 SSE 及纯文本模型 404 拒图 `vision_unsupported` 全部通过 |
@@ -27,7 +27,7 @@
 | opencode | glm-5.3-flash | 未核实 | - |
 | commandcode | deepseek/deepseek-v4.1-flash | 2026-11-23 | 2026-11-23 经本机 agentgateway 实测 Command Code 上游 deepseek/deepseek-v4.1-flash JSON 与 SSE（含 reasoning_effort: low 自愈）通过 |
 | ollamacloud | gemma4:31b | 2026-12-02 | 2026-12-02 实测 https://ollama.com/v1 gemma4:31b OFF/ON 思考、SSE 及多模态图片输入全部通过 |
-| gemini | gemini-3.5-flash-lite | 2026-12-02 | 2026-12-02 实测原生 thinkingLevel minimal/high、streamGenerateContent?alt=sse 与 inlineData 多模态（含隔离扩展点图解释/提问）全部通过 |
+| gemini | gemini-3.5-flash-lite | 2026-12-02 | 2026-12-02 实测原生 thinkingLevel minimal/high、streamGenerateContent?alt=sse 与 inlineData 多模态全部通过 |
 | claude | claude-haiku-5-5 | 未核实 | 2026-11-23 经 Command Code /messages 实测同型号响应结构；直连 api.anthropic.com 未配 Key |
 | ollama | llama3.2 | 未核实 | - |
 

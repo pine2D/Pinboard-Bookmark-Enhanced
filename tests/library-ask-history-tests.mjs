@@ -315,6 +315,27 @@ try {
   await page.evaluate(() => { _libAskSelected = 's240'; _pbpLibAskRenderList(); });
   check('a selected session beyond the cap is rendered', await page.evaluate(() => !!document.querySelector('#ask-library-list [data-session="s240"][aria-current="true"]')));
   await page.evaluate(() => { _libAskSessions = []; _libAskSelected = ''; _pbpLibAskRenderList(true); });
+  const cfExport = await page.evaluate(() => {
+    const signed = 'https://d111111abcdef8.cloudfront.net/docs/manual.pdf?page=4&Policy=eyJzdGF0ZW1lbnQiOltdfQ__&Signature=cfSig999&Key-Pair-Id=APKAIEXAMPLE';
+    const md = pbpLibAskExport({
+      id: 'cf-s1',
+      url: signed,
+      title: 'Signed PDF',
+      records: [{
+        id: 'cf-r1',
+        q: 'What is on page 4?',
+        a: 'Summary [P1].',
+        ts: 1796147000000,
+        model: 'test-model',
+        evidence: [{ p: 1, quote: 'Revenue grew.', state: 'matched', deepUrl: signed + '#p=4', sourceUrl: signed }]
+      }]
+    });
+    return { md, reopenUrl: pbpLibAskExternalUrl(signed) };
+  });
+  check('Library Ask export strips CloudFront signature params from session and citation URLs while keeping internal reopen URL intact',
+    !cfExport.md.includes('cfSig999') && !cfExport.md.includes('APKAIEXAMPLE') &&
+    cfExport.md.includes('https://d111111abcdef8.cloudfront.net/docs/manual.pdf?page=4') &&
+    cfExport.reopenUrl.includes('Signature=cfSig999'), cfExport);
   await checkNotesReader(base);
   check('no browser exceptions', errors.length === 0, errors);
   console.log(JSON.stringify({ checks: checks.length, ok: true, out }));

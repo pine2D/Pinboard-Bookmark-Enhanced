@@ -227,6 +227,21 @@ const _PBP_ASK_VISION_ROUNDS_KEY = "pbpAskVisionRounds";
 const _PBP_ASK_VISION_PREFIX_RE = /^\[(?:Image|图片|圖片|画像|Bild|Obraz|Изображение)\s*[:：]\s*[\s\S]{1,160}?\](?:\s|$)/i;
 let _pbpExplainActiveTarget = null;
 
+function _pbpAiKeySig(rawKey) {
+  const s = String(rawKey || "");
+  if (!s) return "";
+  // Memory-only non-reversible 64-bit digest so rotating non-empty Key A -> Key B
+  // on the same provider/endpoint/model invalidates frozenTarget without holding
+  // plaintext credentials on the snapshot object (Codex live-audit #1).
+  let h1 = 2166136261, h2 = 5381;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 16777619);
+    h2 = ((h2 << 5) + h2 + c) | 0;
+  }
+  return s.length + ":" + (h1 >>> 0).toString(36) + "_" + (h2 >>> 0).toString(36);
+}
+
 function _pbpAiFreezeTarget(s) {
   if (!s || typeof pbpAiResolveTarget !== "function") return null;
   const target = pbpAiResolveTarget(s);
@@ -236,13 +251,15 @@ function _pbpAiFreezeTarget(s) {
     provider: String(target.provider || ""),
     protocol: String(target.protocol || ""),
     endpoint: String(target.endpoint || "").trim().replace(/\/+$/, ""),
-    model: String(override || target.model || "").trim()
+    model: String(override || target.model || "").trim(),
+    keySig: _pbpAiKeySig(target.apiKey)
   };
 }
 
 function _pbpAiSameTarget(a, b) {
   return !!(a && b && a.provider === b.provider && a.protocol === b.protocol
-    && a.endpoint === b.endpoint && a.model === b.model);
+    && a.endpoint === b.endpoint && a.model === b.model
+    && String(a.keySig || "") === String(b.keySig || ""));
 }
 
 function _pbpAiVisionTargetStillValid(frozenTarget, s) {

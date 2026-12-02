@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1213"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1215"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -18052,6 +18052,37 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       _pbpAskState = prevState;
       _pbpAskHistRestored = prevRestored;
     }
+  });
+
+  test("Live-audit #1: rotating non-empty API Key A -> Key B on same provider/endpoint/model invalidates _pbpAiVisionTargetStillValid without storing plaintext key", () => {
+    const sA = {
+      aiProvider: "custom",
+      customBaseUrl: "https://gateway.example.test/v1",
+      customModel: "vision-v1",
+      customProtocol: "openai",
+      customApiKey: "sk-account-alpha-111111",
+      previewAiEnabled: true
+    };
+    const sB = { ...sA, customApiKey: "sk-account-beta-222222" };
+    const frozen = _pbpAiFreezeTarget(sA);
+    assert(frozen && !JSON.stringify(frozen).includes("sk-account-alpha"), "frozenTarget must never hold plaintext key");
+    assert(_pbpAiVisionTargetStillValid(frozen, sA) === true, "same key remains valid");
+    assert(_pbpAiVisionTargetStillValid(frozen, sB) === false, "rotated non-empty Key B must invalidate frozen target");
+  });
+
+  test("Live-audit #2: applyFrontmatter sanitizes CloudFront signed url and image while preserving public ?st=&sp= selectors", () => {
+    const out = applyFrontmatter("Body text", {
+      title: "Signed Memo",
+      url: "https://d111111abcdef8.cloudfront.net/docs/manual.pdf?page=4&Policy=eyJzdGF0ZW1lbnQiOltdfQ__&Signature=cfSig999&Key-Pair-Id=APKAIEXAMPLE",
+      image: "https://d111111abcdef8.cloudfront.net/cover.png?w=600&Policy=eyJzdGF0ZW1lbnQiOltdfQ__&Signature=imgSig888&Key-Pair-Id=APKAIEXAMPLE",
+      date: "2026-12-02",
+      tags: [],
+      source: "local"
+    });
+    assert(!out.includes("cfSig999") && !out.includes("imgSig888") && !out.includes("APKAIEXAMPLE"), "signed CloudFront params leaked into frontmatter: " + out);
+    assert(out.includes("https://d111111abcdef8.cloudfront.net/docs/manual.pdf?page=4") && out.includes("https://d111111abcdef8.cloudfront.net/cover.png?w=600"), "non-secret query params lost: " + out);
+    const pub = applyFrontmatter("Body", { title: "Pub", url: "https://archive.example.org/selection.pdf?st=north&sp=2", date: "2026-12-02", tags: [], source: "local" });
+    assert(pub.includes("?st=north&sp=2"), "public ?st=&sp= stripped: " + pub);
   });
 })();
 </script>

@@ -1235,10 +1235,13 @@ function applyFrontmatter(md, meta, opts) {
       !/^(?:true|false|null|yes|no|on|off|~)$/i.test(s) &&
       !/^[+-]?(?:\d|\.)/.test(s);
   };
+  const sanitizeUrl = (u) => (typeof pbpSanitizeExportUrl === "function" && typeof u === "string" && u) ? pbpSanitizeExportUrl(u) : u;
+  const exportUrl = sanitizeUrl(meta.url);
+  const exportImage = sanitizeUrl(meta.image);
   const lines = ["---"];
   for (const f of fields) {
     if (f === "title") lines.push("title: " + yamlString(meta.title || ""));
-    else if (f === "url") lines.push("url: " + (bareSafe(meta.url) ? (meta.url || "") : yamlString(meta.url)));
+    else if (f === "url") lines.push("url: " + (bareSafe(exportUrl) ? (exportUrl || "") : yamlString(exportUrl)));
     else if (f === "date") lines.push("date: " + (!meta.date || /^\d{4}-\d{2}-\d{2}$/.test(meta.date) ? (meta.date || "") : yamlString(meta.date)));
     else if (f === "tags") lines.push("tags: [" + (Array.isArray(meta.tags) ? meta.tags.map(yamlString).join(", ") : "") + "]");
     else if (f === "source") lines.push("source: " + (bareSafe(meta.source) ? (meta.source || "") : yamlString(meta.source)));
@@ -1261,7 +1264,7 @@ function applyFrontmatter(md, meta, opts) {
   }
   if (meta.author) lines.push("author: " + yamlString(meta.author));
   if (meta.site) lines.push("site: " + yamlString(meta.site));
-  if (meta.image) lines.push("image: " + yamlString(meta.image));
+  if (exportImage) lines.push("image: " + yamlString(exportImage));
   if (Number.isFinite(meta.words)) lines.push("words: " + meta.words);
   lines.push("---");
   return lines.join("\n") + "\n\n" + (md || "");

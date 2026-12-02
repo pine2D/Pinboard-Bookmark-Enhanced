@@ -7114,13 +7114,15 @@ function pbpOcrSanitizeMarkdown(rawMd) {
   text = text.replace(/\[\s*\]\((?:[^()\n]|(?:\([^()\n]*\)))*\)/g, "");
 
   // 2c) Strip Markdown angle-bracket autolinks carrying `data:image/` payloads
-  //     (e.g. `<data:image/png;base64,...>`) so raw image data never enters
-  //     cache, exports, or plain-text Ask prompts (Codex final-audit R2 #2).
-  //     CommonMark autolinks cannot contain whitespace/newlines and a data URI
-  //     always has a comma delimiter, so unclosed literals like `` `<data:image/png` ``
-  //     never match across prose into a later `>` blockquote (Codex final-audit R3 #2).
+  //     (including fixed-width base64-wrapped `<data:image/...;base64,\n...\n>`
+  //     and single-line `<data:image/...,...>` forms) so raw image data never
+  //     enters cache, exports, or plain-text Ask prompts (Codex final-audit R2 #2,
+  //     R3 #2, live-audit #3 & Adv #1). Disjoint `;` param syntax avoids regex
+  //     backtracking, and requiring `,` + closing `>` keeps unclosed literals
+  //     like `` `<data:image/png` `` intact across paragraphs.
   if (/data:image\//i.test(text) && text.includes("<")) {
-    text = text.replace(/<data:image\/[a-z0-9.+-]+(?:;[^<>\s`,]*)*,[^<>\s`]*>/gi, "");
+    text = text.replace(/<data:image\/[a-z0-9.+-]+(?:;[^<>\s`,;]*)*;base64,[ \t\r\n]*[A-Za-z0-9+/=]+(?:[\r\n]+[ \t]*[A-Za-z0-9+/=]+)*[ \t\r\n]*>/gi, "");
+    text = text.replace(/<data:image\/[a-z0-9.+-]+(?:;[^<>\s`,;]*)*,[^<>\s`]*>/gi, "");
   }
 
   // 3) Remove reference definitions that hold `data:image/` or were used ONLY

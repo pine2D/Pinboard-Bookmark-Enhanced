@@ -3152,7 +3152,7 @@ const _pbpReaderBoot = (async function () {
       meta.date = publishedDate || "";
       if (publishedDate) meta.published = publishedDate;
       meta.clipped = clippedDate;
-      if (image) meta.image = image;
+      if (image) meta.image = typeof pbpSanitizeExportUrl === "function" ? pbpSanitizeExportUrl(image) : image;
       const stats = readingStats(getViewMarkdown());
       meta.words = stats.words + stats.cjkChars;
       // (research T7.12) structured video metadata, only when this article

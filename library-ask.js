@@ -78,8 +78,13 @@ function pbpLibAskEvidence(record) {
   for (const source of record.evidence || []) rows.set(source.p, source);
   return [...rows.values()];
 }
+function pbpLibAskExportUrl(value) {
+  const ext = pbpLibAskExternalUrl(value);
+  if (!ext) return "";
+  return typeof pbpSanitizeExportUrl === "function" ? pbpSanitizeExportUrl(ext) : ext;
+}
 function pbpLibAskExport(session) {
-  const extSessionUrl = pbpLibAskExternalUrl(session.url);
+  const extSessionUrl = pbpLibAskExportUrl(session.url);
   const parts = [
     "# " + String(session.title || extSessionUrl || t("mdOcrLocalDocBadge")).replace(/[\r\n]/g, " "),
     ...(extSessionUrl ? ["<" + extSessionUrl.replace(/[<>\s]/g, encodeURIComponent) + ">"] : []),
@@ -91,7 +96,7 @@ function pbpLibAskExport(session) {
       [record.model, new Date(record.ts).toISOString()].filter(Boolean).join(" · "), pbpAiParseCites(record.a).body);
     for (const source of pbpLibAskEvidence(record)) {
       const state = source.state === "matched" ? "askExportMatched" : source.state === "source-changed" ? "askExportSourceChanged" : "askExportUnverified";
-      const url = pbpLibAskExternalUrl(source.deepUrl || source.sourceUrl || session.url);
+      const url = pbpLibAskExportUrl(source.deepUrl || source.sourceUrl || session.url);
       parts.push("P" + source.p + "\n\n> " + String(source.quote || "").replace(/\n/g, "\n> ") +
         "\n\n" + t(state) + (url ? "\n\n<" + url.replace(/[<>\s]/g, encodeURIComponent) + ">" : ""));
     }
