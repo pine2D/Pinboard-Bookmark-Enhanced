@@ -6709,10 +6709,15 @@ function _pbpOcrNormRefLabel(rawLabel) {
 // keeping internal URLs intact for reopening (Codex final-audit #7 + R2 #4).
 function pbpSanitizeExportUrl(rawUrl) {
   if (typeof rawUrl !== "string" || !rawUrl.trim()) return "";
+  const trimmed = rawUrl.trim();
   try {
-    const u = new URL(rawUrl.trim());
-    if (u.protocol !== "http:" && u.protocol !== "https:") return rawUrl.trim();
-    if (!u.search) return u.href;
+    const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(trimmed);
+    const isProtoRel = !hasScheme && trimmed.startsWith("//");
+    const u = hasScheme
+      ? new URL(trimmed)
+      : (isProtoRel ? new URL("https:" + trimmed) : new URL(trimmed, "https://pbp-local-doc.invalid"));
+    if (u.protocol !== "http:" && u.protocol !== "https:") return trimmed;
+    if (!u.search) return hasScheme ? u.href : trimmed;
     const keysLower = new Set();
     u.searchParams.forEach((_val, key) => { keysLower.add(key.toLowerCase()); });
     const hasAwsV2 = keysLower.has("awsaccesskeyid") || keysLower.has("googleaccessid") || keysLower.has("ossaccesskeyid")
@@ -6736,9 +6741,11 @@ function pbpSanitizeExportUrl(rawUrl) {
       const isAzureSasParam = hasAzureSas && /^(?:sig|sv|se|sp|sr|st|spr|ss|srt|sip|skoid|sktid|skt|ske|sks|skv|rscd|rsct|rsce|rscl|rscc)$/.test(lk);
       if (isDirectSecret || isAwsV2Param || isCloudFrontParam || isAzureSasParam) drop.push(key);
     });
-    if (!drop.length) return u.href;
+    if (!drop.length) return hasScheme ? u.href : trimmed;
     for (const k of drop) u.searchParams.delete(k);
-    return u.href;
+    if (hasScheme) return u.href;
+    const qIdx = trimmed.indexOf("?");
+    return (qIdx >= 0 ? trimmed.slice(0, qIdx) : trimmed) + u.search + u.hash;
   } catch (_) {
     // swallow-ok: malformed URL input returns original string unchanged
     return rawUrl;
@@ -6882,6 +6889,109 @@ function _pbpOcrParseRefDefs(text) {
     idx = endLine;
   }
   return { lines, defs, defLineRanges, maxDefRawLen };
+}
+
+// Strip angle-bracket `<data:image/...>` payloads (single-line closed autolinks
+// and fixed-width base64-wrapped blocks, closed or unclosed/truncated) without
+// crossing blank lines or swallowing subsequent prose, numbers, or blockquotes
+// (Codex final-audit R2 #2, R3 #2, live-audit #3 & R2 #2).
+function _pbpOcrStripAngleDataImages(text) {
+  if (!/data:image\//i.test(text) || !text.includes("<")) return text;
+  // 1) Fast pass for single-line closed `<data:image/...,...>` autolinks.
+  const out = text.replace(/<data:image\/[a-z0-9.+-]+(?:;[^<>\s`,;]*)*,[^<>\s`]*>/gi, "");
+  if (!/data:image\//i.test(out) || !out.includes("<")) return out;
+  // 2) Line-bounded pass for wrapped `<data:image/...;base64,\n...\n>` blocks
+  //    reusing `_pbpOcrDataImageComplete` and `_pbpOcrParseRefDefs` guards so
+  //    even an unclosed/truncated block drops its raw bytes while preserving
+  //    `Results`, `1847`, `Q4`, and blockquote `> ...`.
+  const lines = out.split("\n");
+  const keep = [];
+  const startRe = /<data:image\/[a-z0-9.+-]+(?:;[^<>\s`,;]*)*;base64,[ \t]*([A-Za-z0-9+/=]*)[ \t]*(>?)[ \t]*$/i;
+  for (let i = 0; i < lines.length; i++) {
+    const rawLine = lines[i];
+    const m = startRe.exec(rawLine);
+    if (!m) {
+      keep.push(rawLine);
+      continue;
+    }
+    const prefix = rawLine.slice(0, m.index);
+    const uriHeader = m[0].slice(1, m[0].indexOf(",") + 1);
+    const firstChunk = m[1] || "";
+    const closedOnStart = m[2] === ">";
+    if (closedOnStart) {
+      if (prefix.trim()) keep.push(prefix.trimEnd());
+      continue;
+    }
+    let accLen = firstChunk.length;
+    let headBuf = firstChunk.slice(0, 16);
+    let tailBuf = firstChunk.slice(-24);
+    let wrapWidth = firstChunk.length;
+    let endIdx = i;
+    let closed = false;
+    let trailingAfterClose = "";
+    let canContinue = !_pbpOcrDataImageComplete(uriHeader, headBuf, tailBuf, accLen);
+    while (canContinue && endIdx + 1 < lines.length) {
+      const nextRaw = lines[endIdx + 1];
+      const trimmed = nextRaw.trim();
+      if (!trimmed) break;
+      if (trimmed === ">") {
+        const afterRaw = endIdx + 2 < lines.length ? lines[endIdx + 2].trim() : "";
+        if (!afterRaw.startsWith(">")) {
+          endIdx++;
+          closed = true;
+        }
+        break;
+      }
+      const closeMatch = /^([A-Za-z0-9+/=]+)[ \t]*>(.*)$/.exec(trimmed);
+      const cont = closeMatch ? closeMatch[1] : trimmed;
+      if (!cont || !/^[A-Za-z0-9+/=]+$/.test(cont)) break;
+      if (/^[=-]+$/.test(cont) || /^\d+$/.test(cont)) break;
+      const afterTrim = endIdx + 2 < lines.length ? lines[endIdx + 2].trim() : "";
+      if (!closeMatch && /^(?:={2,}|-{2,})$/.test(afterTrim)) break;
+      const hasInternalUpper = /[a-z][A-Z]/.test(cont);
+      const isPureWord = /^[A-Za-z]+$/.test(cont) && cont.length < 24 && !hasInternalUpper;
+      const isIndented = /^[ \t]+/.test(nextRaw);
+      if (isPureWord && !closeMatch && !(wrapWidth === 0 && isIndented)) break;
+      const isFinalTail = wrapWidth > 0 && cont.length < wrapWidth;
+      if (isFinalTail && (accLen + cont.length) % 4 !== 0) break;
+      const hasMixedBase64 = cont.length >= 24 || cont.includes("=")
+        || hasInternalUpper
+        || (/[A-Za-z]/.test(cont) && /[0-9+/]/.test(cont) && cont.length >= 4);
+      if (!isIndented && !closeMatch && !hasMixedBase64) break;
+      endIdx++;
+      accLen += cont.length;
+      if (headBuf.length < 16) headBuf = (headBuf + cont).slice(0, 16);
+      tailBuf = (tailBuf + cont).slice(-24);
+      if (closeMatch) {
+        closed = true;
+        trailingAfterClose = closeMatch[2] || "";
+        break;
+      }
+      if (_pbpOcrDataImageComplete(uriHeader, headBuf, tailBuf, accLen)) {
+        canContinue = false;
+      } else if (wrapWidth === 0) {
+        wrapWidth = cont.length;
+      }
+    }
+    if (!closed && endIdx + 1 < lines.length && lines[endIdx + 1].trim() === ">") {
+      const afterRaw = endIdx + 2 < lines.length ? lines[endIdx + 2].trim() : "";
+      if (!afterRaw.startsWith(">")) {
+        endIdx++;
+        closed = true;
+      }
+    }
+    if (closed || accLen >= 4) {
+      const left = prefix.trimEnd();
+      const right = trailingAfterClose.trimStart();
+      if (left && right) keep.push(left + " " + right);
+      else if (left.trim()) keep.push(left);
+      else if (right) keep.push(right);
+      i = endIdx;
+    } else {
+      keep.push(rawLine);
+    }
+  }
+  return keep.join("\n");
 }
 
 // Unified OCR Markdown sanitizer (Codex B6 + R1/R2/Final):
@@ -7114,16 +7224,9 @@ function pbpOcrSanitizeMarkdown(rawMd) {
   text = text.replace(/\[\s*\]\((?:[^()\n]|(?:\([^()\n]*\)))*\)/g, "");
 
   // 2c) Strip Markdown angle-bracket autolinks carrying `data:image/` payloads
-  //     (including fixed-width base64-wrapped `<data:image/...;base64,\n...\n>`
-  //     and single-line `<data:image/...,...>` forms) so raw image data never
-  //     enters cache, exports, or plain-text Ask prompts (Codex final-audit R2 #2,
-  //     R3 #2, live-audit #3 & Adv #1). Disjoint `;` param syntax avoids regex
-  //     backtracking, and requiring `,` + closing `>` keeps unclosed literals
-  //     like `` `<data:image/png` `` intact across paragraphs.
-  if (/data:image\//i.test(text) && text.includes("<")) {
-    text = text.replace(/<data:image\/[a-z0-9.+-]+(?:;[^<>\s`,;]*)*;base64,[ \t\r\n]*[A-Za-z0-9+/=]+(?:[\r\n]+[ \t]*[A-Za-z0-9+/=]+)*[ \t\r\n]*>/gi, "");
-    text = text.replace(/<data:image\/[a-z0-9.+-]+(?:;[^<>\s`,;]*)*,[^<>\s`]*>/gi, "");
-  }
+  //     (single-line closed forms and fixed-width base64-wrapped blocks, closed
+  //     or truncated) without crossing blank lines or eating prose/blockquotes.
+  text = _pbpOcrStripAngleDataImages(text);
 
   // 3) Remove reference definitions that hold `data:image/` or were used ONLY
   //    by stripped images (keep definitions still referenced by normal links).

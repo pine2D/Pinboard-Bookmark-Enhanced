@@ -504,9 +504,9 @@ function _aiScrubErrorText(text, ctx = null) {
     /[dD][aA][tT][aA]:[iI][mM][aA][gG][eE]\/[A-Za-z0-9.+-]+;[bB][aA][sS][eE]64,[A-Za-z0-9+/=]+(?:[\r\n]+[ \t]*(?=[A-Za-z0-9+/=]*(?:[0-9+/=]|[A-Z]{2}|[a-z][A-Z]))[A-Za-z0-9+/=]+)*/g,
     "[image-data]"
   )
+    .replace(/(\b(?:x-api-key|x-goog-api-key|authorization|api[_-]?key)\b(?:\\{0,4}["'])?\s*[:=]\s*(?:\[\s*)?(?:\\{0,4}["'])?(?:(?:Bearer|Basic|Token|ApiKey|Key|Digest)\s+)?)(?!\[redacted\])[^\s"'\\,;})\]]+/gi, "$1[redacted]")
     .replace(/\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, "$1[redacted]")
-    .replace(/([?&](?:key|api_key|apikey|access_token|auth_token)=)[^&\s"'<>)]+/gi, "$1[redacted]")
-    .replace(/(\b(?:x-api-key|x-goog-api-key|authorization|api[_-]?key)\b\s*[:=]\s*["']?)[^\s"',;})]+/gi, "$1[redacted]");
+    .replace(/([?&](?:key|api_key|apikey|access_token|auth_token)=)[^&\s"'<>)]+/gi, "$1[redacted]");
   if (ctx && ctx.hasImages === true) {
     // 1) Fast O(N) sweep for long (>=48 char) base64 blobs and wrapped continuations
     // (including key=value echoes like images[0]=<base64>, hence lookbehind excludes '=').
@@ -622,11 +622,11 @@ async function handleAIError(res, provider, ctx = null) {
       const nested = Array.isArray(parsedVal) ? parsedVal[0] : parsedVal;
       if (!nested || typeof nested !== "object") return false;
       const ne = nested.error && typeof nested.error === "object" ? nested.error : nested;
-      if (typeof nested.error === "string") nestedDisplayText = nested.error;
-      else if (typeof ne.message === "string") nestedDisplayText = ne.message;
-      if (ne.code != null && typeof ne.code !== "object") nestedCode = String(ne.code);
-      if (typeof ne.type === "string") nestedType = ne.type;
-      if (typeof ne.param === "string") nestedParam = ne.param.trim();
+      if (typeof nested.error === "string") nestedDisplayText = nested.error.slice(0, 8192).trim();
+      else if (typeof ne.message === "string") nestedDisplayText = ne.message.slice(0, 8192).trim();
+      if (ne.code != null && typeof ne.code !== "object") nestedCode = String(ne.code).slice(0, 128);
+      if (typeof ne.type === "string") nestedType = ne.type.slice(0, 128);
+      if (typeof ne.param === "string") nestedParam = ne.param.trim().slice(0, 128);
       nestedClassifyText = nestedDisplayText;
       return true;
     };

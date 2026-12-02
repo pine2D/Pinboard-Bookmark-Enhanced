@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="54"><title>Multi-Engine OCR Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="55"><title>Multi-Engine OCR Tests</title>
 <link rel="stylesheet" href="../md-preview.css">
 <style>
 #results { font-family: monospace; padding: 16px; max-width: 960px; }
@@ -2023,6 +2023,43 @@ const DEEPSEEK_OCR_LIVE_20261115 = {
       assert(res.markdown.includes("Header paragraph before wrapped autolink.") && res.markdown.includes("Footer figure 1847 preserved."),
         label + " lost surrounding prose: " + res.markdown);
     }
+    // Live-audit R2 #2: unclosed wrapped `<data:image/...` without closing `>` must strip its raw bytes AND never cross blank lines or swallow Results / 1847 / blockquote `>`
+    const unclosedDoc = [
+      "<data:image/png;base64,\n" + wrapped,
+      "",
+      "Results",
+      "",
+      "1847",
+      "",
+      "> Verified by the editor.",
+    ].join("\n");
+    const unclosedTightDoc = [
+      "<data:image/png;base64,\n" + wrapped.split("\n").slice(0, 4).join("\n"),
+      "Results",
+      "1847",
+      ">",
+      "> Verified by the editor.",
+    ].join("\n");
+    for (const [label, res] of [
+      ["deepseek-unclosed", pbpOcrParseResponse(200, JSON.stringify({ pages: [{ index: 0, text: unclosedDoc }] }))],
+      ["mistral-unclosed", pbpOcrParseResponse(200, JSON.stringify({ pages: [{ index: 0, markdown: unclosedDoc }] }), { engine: "mistral" })],
+      ["deepseek-unclosed-tight", pbpOcrParseResponse(200, JSON.stringify({ pages: [{ index: 0, text: unclosedTightDoc }] }))],
+      ["mistral-unclosed-tight", pbpOcrParseResponse(200, JSON.stringify({ pages: [{ index: 0, markdown: unclosedTightDoc }] }), { engine: "mistral" })],
+    ]) {
+      assert(res.ok && !res.markdown.includes("data:image/") && !res.markdown.includes("iVBORw0KGgo") && !res.markdown.includes("QmCC"),
+        label + " leaked unclosed wrapped image bytes: " + res.markdown);
+      assert(res.markdown.includes("Results") && res.markdown.includes("1847") && res.markdown.includes("> Verified by the editor."),
+        label + " swallowed paragraphs after unclosed wrapped data URI: " + res.markdown);
+    }
+  });
+
+  await test("Live-audit R2 #1: pbpSanitizeExportUrl strips signatures from protocol-relative and site-relative cover URLs while preserving public queries", async () => {
+    const protoRel = "//cdn.example.org/cover.png?w=600&Policy=eyJzdGF0ZW1lbnQiOltdfQ__&Signature=cfSig777&Key-Pair-Id=APKAIEXAMPLE#top";
+    assert(pbpSanitizeExportUrl(protoRel) === "//cdn.example.org/cover.png?w=600#top", "protocol-relative sanitize failed: " + pbpSanitizeExportUrl(protoRel));
+    const siteRel = "/assets/cover.png?v=2&X-Amz-Signature=deadbeef&X-Amz-Credential=ak/2026";
+    assert(pbpSanitizeExportUrl(siteRel) === "/assets/cover.png?v=2", "site-relative sanitize failed: " + pbpSanitizeExportUrl(siteRel));
+    const pubRel = "/assets/table.png?st=north&sp=2";
+    assert(pbpSanitizeExportUrl(pubRel) === pubRel, "public relative query must stay intact: " + pbpSanitizeExportUrl(pubRel));
   });
 
   await test("Final #5: clicking another cached file B from document A's re-import panel never carries A's askSession", async () => {

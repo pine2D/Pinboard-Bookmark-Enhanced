@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="161"><title>AI completion and required-thinking tests</title>
+<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="162"><title>AI completion and required-thinking tests</title>
 <div id="results"></div><div id="summary"></div>
 <script src="../i18n.js"></script><script src="../shared.js"></script><script src="../ai.js"></script>
 <script>
@@ -2640,6 +2640,26 @@ await test('Live-audit #5: field-level refusal naming synonym reasoning_effort s
   const out2=await run({noThinking:true,requireComplete:true},orCompat);
   assert(out2==='ok'&&calls.length===2&&calls[0].reasoning?.enabled===false&&calls[1].reasoning===undefined,
     'OpenRouter OFF field refusal on synonym must skip reasoning.effort=low straight to strip in 2 calls: calls='+JSON.stringify(calls.map(c=>c.reasoning)));
+});
+
+await test('Live-audit R2 #3 & #4: scrubs JSON-serialized auth headers and caps native object/array metadata.raw classification at 8 KiB',async()=>{
+  const orSettings={aiProvider:'openrouter',openrouterApiKey:'or-fixture',openrouterModel:'mistralai/mistral-large-4-0'};
+  // R2 #3: JSON-serialized, escaped, array-wrapped, and non-Bearer auth headers must be redacted without double brackets.
+  const jsonHdrMsg='Upstream headers {"x-api-key": "sk-ant-json-555", "authorization": "Bearer sk-bearer-666", "X-Api-Key": ["sk-arr-777"], "Authorization": ["Basic dXNlcjpwYXNz"]} and {\\"x-api-key\\":\\"sk-esc-888\\"} rejected';
+  reset([reply({error:{message:'Provider returned error',code:400,metadata:{raw:{error:{message:jsonHdrMsg}}}}},400)]);
+  let caught=null;
+  try{await run({},orSettings);}catch(e){caught=e;}
+  assert(caught&&!caught.message.includes('sk-ant-json-555')&&!caught.message.includes('sk-bearer-666')&&!caught.message.includes('sk-arr-777')&&!caught.message.includes('dXNlcjpwYXNz')&&!caught.message.includes('sk-esc-888')&&!caught.message.includes('[redacted]]')&&caught.message.includes('[redacted]'),
+    'JSON-serialized auth headers leaked in error message: '+caught?.message);
+  // R2 #4: Native object and array metadata.raw enforce the same 8 KiB classification bound (no retry or 7-day memo when refusal lies past 8 KiB).
+  const lateRefusal='x'.repeat(9600)+' Unknown parameter: reasoning_effort';
+  for(const rawVal of [{error:{message:lateRefusal}},[{error:{message:lateRefusal}}]]){
+    reset([reply({error:{message:'Provider returned error',code:400,metadata:{raw:rawVal}}},400)]);
+    caught=null;
+    try{await run({noThinking:true},orSettings);}catch(e){caught=e;}
+    assert(caught&&caught.status===400&&calls.length===1&&!stored.pbpThinkReject,
+      'Native metadata.raw past 8 KiB must not retry or persist memo: calls='+calls.length+' memo='+JSON.stringify(stored.pbpThinkReject));
+  }
 });
 document.getElementById('summary').textContent=pass+' passed, '+fail+' failed';
 })();
