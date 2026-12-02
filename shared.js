@@ -6954,14 +6954,24 @@ function _pbpOcrStripAngleDataImages(text) {
       if (isPureWord && !closeMatch && !(wrapWidth === 0 && isIndented)) break;
       const isFinalTail = wrapWidth > 0 && cont.length < wrapWidth;
       if (isFinalTail && (accLen + cont.length) % 4 !== 0) break;
+      const nextHead = headBuf.length < 16 ? (headBuf + cont).slice(0, 16) : headBuf;
+      const nextTail = (tailBuf + cont).slice(-24);
+      const nextAccLen = accLen + cont.length;
+      if (isFinalTail && !closeMatch) {
+        if (/^data:image\/(?:png|jpe?g|webp)/i.test(uriHeader)) {
+          if (!_pbpOcrDataImageComplete(uriHeader, nextHead, nextTail, nextAccLen)) break;
+        } else if (!cont.includes("=") && !cont.includes("+") && !cont.includes("/") && !hasInternalUpper && cont.length < 8) {
+          break;
+        }
+      }
       const hasMixedBase64 = cont.length >= 24 || cont.includes("=")
         || hasInternalUpper
         || (/[A-Za-z]/.test(cont) && /[0-9+/]/.test(cont) && cont.length >= 4);
       if (!isIndented && !closeMatch && !hasMixedBase64) break;
       endIdx++;
-      accLen += cont.length;
-      if (headBuf.length < 16) headBuf = (headBuf + cont).slice(0, 16);
-      tailBuf = (tailBuf + cont).slice(-24);
+      accLen = nextAccLen;
+      headBuf = nextHead;
+      tailBuf = nextTail;
       if (closeMatch) {
         closed = true;
         trailingAfterClose = closeMatch[2] || "";
@@ -6983,10 +6993,15 @@ function _pbpOcrStripAngleDataImages(text) {
     if (closed || accLen >= 4) {
       const left = prefix.trimEnd();
       const right = trailingAfterClose.trimStart();
-      if (left && right) keep.push(left + " " + right);
-      else if (left.trim()) keep.push(left);
-      else if (right) keep.push(right);
-      i = endIdx;
+      if (right && /<data:image\//i.test(right) && endIdx > i) {
+        lines[endIdx] = left ? (left + " " + right) : right;
+        i = endIdx - 1;
+      } else {
+        if (left && right) keep.push(left + " " + right);
+        else if (left.trim()) keep.push(left);
+        else if (right) keep.push(right);
+        i = endIdx;
+      }
     } else {
       keep.push(rawLine);
     }

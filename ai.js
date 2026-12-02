@@ -495,16 +495,66 @@ function _aiRejectedParam(body, detail) {
   return _aiClassifyRejection(body, detail).paramHint;
 }
 
+function _aiSliceUtf8Bytes(str, maxBytes) {
+  const s = String(str || "");
+  if (!s || maxBytes <= 0) return "";
+  let bytes = 0;
+  let end = 0;
+  for (let i = 0; i < s.length; i++) {
+    const cp = s.codePointAt(i) ?? 0;
+    const step = cp > 0xffff ? 2 : 1;
+    const add = cp <= 0x7f ? 1 : (cp <= 0x7ff ? 2 : (cp <= 0xffff ? 3 : 4));
+    if (bytes + add > maxBytes) break;
+    bytes += add;
+    end = i + step;
+    if (step === 2) i++;
+  }
+  return s.slice(0, end);
+}
+
 /**
  * @param {string} text
  * @param {{ hasImages?: boolean, imagePayloads?: string[] } | null} [ctx]
  */
 function _aiScrubErrorText(text, ctx = null) {
+  const scrubAuthVal = (rawVal) => {
+    const sm = /^((?:Bearer|Basic|Token|ApiKey|Key|Digest|OAuth|AWS4-HMAC-SHA256)\s+)(.+)$/i.exec(rawVal);
+    return sm ? `${sm[1]}[redacted]` : "[redacted]";
+  };
   let out = String(text || "").replace(
     /[dD][aA][tT][aA]:[iI][mM][aA][gG][eE]\/[A-Za-z0-9.+-]+;[bB][aA][sS][eE]64,[A-Za-z0-9+/=]+(?:[\r\n]+[ \t]*(?=[A-Za-z0-9+/=]*(?:[0-9+/=]|[A-Z]{2}|[a-z][A-Z]))[A-Za-z0-9+/=]+)*/g,
     "[image-data]"
   )
-    .replace(/(\b(?:x-api-key|x-goog-api-key|authorization|api[_-]?key)\b(?:\\{0,4}["'])?\s*[:=]\s*(?:\[\s*)?(?:\\{0,4}["'])?(?:(?:Bearer|Basic|Token|ApiKey|Key|Digest)\s+)?)(?!\[redacted\])[^\s"'\\,;})\]]+/gi, "$1[redacted]")
+    // 1) Multi-value JSON/escaped-JSON array headers, e.g. `{"X-Api-Key": ["k1", "k2"]}` (idempotent on `["[redacted]"]`).
+    .replace(
+      /(\b(?:x-api-key|x-goog-api-key|authorization|api[_-]?key)\b(?:\\{0,4}["'])?\s*[:=]\s*)\[((?:\[redacted\]|[^\]\r\n]){1,4096})\]/gi,
+      (m, lead, inner) => (inner.trim() ? `${lead}["[redacted]"]` : m)
+    )
+    // 2) Escaped JSON string header values, e.g. `{\"x-api-key\":\"sk-1\"}`.
+    .replace(
+      /(\b(?:x-api-key|x-goog-api-key|authorization|api[_-]?key)\b\\["']\s*[:=]\s*)(\\["'])((?:\\{2,}["']|(?!\2)[^\r\n])+)\2/gi,
+      (_m, lead, q, val) => `${lead}${q}${scrubAuthVal(val)}${q}`
+    )
+    // 3) Standard JSON/quoted string header values (covers multi-directive Digest & comma-joined multi-values).
+    .replace(
+      /(\b(?:x-api-key|x-goog-api-key|authorization|api[_-]?key)\b["']?\s*[:=]\s*)(["'])((?:\\.|(?!\2)[^\\\r\n])+)\2/gi,
+      (_m, lead, q, val) => `${lead}${q}${scrubAuthVal(val)}${q}`
+    )
+    // 4) Unquoted multi-directive Authorization headers (Digest, OAuth, AWS4-HMAC-SHA256).
+    .replace(
+      /(\bauthorization\b\s*[:=]\s*(?:Digest|OAuth|AWS4-HMAC-SHA256)\s+)(?:[A-Za-z0-9_./-]+\s*=\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s"'\\,;})\]]+)(?:\s*,\s*)?)+/gi,
+      "$1[redacted]"
+    )
+    // 5) Standalone comma-separated multi-value header lines (`^x-api-key: v1, v2`).
+    .replace(
+      /^([ \t]*(?:x-api-key|x-goog-api-key|authorization)\s*:\s*)(?:((?:Bearer|Basic|Token|ApiKey|Key)\s+))?[^\s"'\\,;{}]+(?:\s*,\s*(?:(?:Bearer|Basic|Token|ApiKey|Key)\s+)?[^\s"'\\,;{}]+)+[ \t]*$/gim,
+      (_m, lead, scheme) => `${lead}${scheme || ""}[redacted]`
+    )
+    // 6) Inline unquoted single-token or `Scheme token` auth headers / params (idempotent on `[redacted]`).
+    .replace(
+      /(\b(?:x-api-key|x-goog-api-key|authorization|api[_-]?key)\b\s*[:=]\s*)(?:((?:Bearer|Basic|Token|ApiKey|Key|Digest|OAuth|AWS4-HMAC-SHA256)\s+))?(\[redacted\]|[^\s"'\\,;})\]]+(?:,[^\s"'\\,;})\]]+)*)/gi,
+      (_m, lead, scheme) => `${lead}${scheme || ""}[redacted]`
+    )
     .replace(/\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, "$1[redacted]")
     .replace(/([?&](?:key|api_key|apikey|access_token|auth_token)=)[^&\s"'<>)]+/gi, "$1[redacted]");
   if (ctx && ctx.hasImages === true) {
@@ -622,20 +672,20 @@ async function handleAIError(res, provider, ctx = null) {
       const nested = Array.isArray(parsedVal) ? parsedVal[0] : parsedVal;
       if (!nested || typeof nested !== "object") return false;
       const ne = nested.error && typeof nested.error === "object" ? nested.error : nested;
-      if (typeof nested.error === "string") nestedDisplayText = nested.error.slice(0, 8192).trim();
-      else if (typeof ne.message === "string") nestedDisplayText = ne.message.slice(0, 8192).trim();
-      if (ne.code != null && typeof ne.code !== "object") nestedCode = String(ne.code).slice(0, 128);
-      if (typeof ne.type === "string") nestedType = ne.type.slice(0, 128);
-      if (typeof ne.param === "string") nestedParam = ne.param.trim().slice(0, 128);
+      if (typeof nested.error === "string") nestedDisplayText = _aiSliceUtf8Bytes(nested.error, 8192).trim();
+      else if (typeof ne.message === "string") nestedDisplayText = _aiSliceUtf8Bytes(ne.message, 8192).trim();
+      if (ne.code != null && typeof ne.code !== "object") nestedCode = _aiSliceUtf8Bytes(String(ne.code), 128);
+      if (typeof ne.type === "string") nestedType = _aiSliceUtf8Bytes(ne.type, 128);
+      if (typeof ne.param === "string") nestedParam = _aiSliceUtf8Bytes(ne.param.trim(), 128);
       nestedClassifyText = nestedDisplayText;
       return true;
     };
     if (typeof rawMetaVal === "string" && rawMetaVal.trim()) {
-      const bounded = rawMetaVal.trim().slice(0, 8192);
+      const bounded = _aiSliceUtf8Bytes(rawMetaVal.trim(), 8192);
       try {
         const parsedRaw = JSON.parse(bounded);
         if (!extractNestedObj(parsedRaw)) {
-          nestedClassifyText = typeof parsedRaw === "string" ? parsedRaw.slice(0, 8192) : bounded;
+          nestedClassifyText = typeof parsedRaw === "string" ? _aiSliceUtf8Bytes(parsedRaw, 8192) : bounded;
         }
       } catch (_) {
         // swallow-ok: non-JSON or truncated metadata.raw classifies internally only, never echoed raw

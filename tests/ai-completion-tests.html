@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="162"><title>AI completion and required-thinking tests</title>
+<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="163"><title>AI completion and required-thinking tests</title>
 <div id="results"></div><div id="summary"></div>
 <script src="../i18n.js"></script><script src="../shared.js"></script><script src="../ai.js"></script>
 <script>
@@ -2659,6 +2659,31 @@ await test('Live-audit R2 #3 & #4: scrubs JSON-serialized auth headers and caps 
     try{await run({noThinking:true},orSettings);}catch(e){caught=e;}
     assert(caught&&caught.status===400&&calls.length===1&&!stored.pbpThinkReject,
       'Native metadata.raw past 8 KiB must not retry or persist memo: calls='+calls.length+' memo='+JSON.stringify(stored.pbpThinkReject));
+  }
+});
+
+await test('Live-audit R3 #3, #4 & Adv #1: scrubs multi-value auth arrays & Digest directives idempotently and enforces 8 KiB UTF-8 byte bound for CJK metadata.raw',async()=>{
+  const orSettings={aiProvider:'openrouter',openrouterApiKey:'or-fixture',openrouterModel:'mistralai/mistral-large-4-0'};
+  // R3 #3: 2-element JSON array headers + multi-directive HTTP Digest (JSON & plain-text) must scrub every value.
+  const multiHdr='Headers {"X-Api-Key": ["tok-alpha-1", "tok-beta-2"], "Authorization": "Digest username=\\"alice\\", realm=\\"api\\", response=\\"digest-hash-999\\""} and Authorization: Digest username="bob", response="plain-digest-888"';
+  reset([reply({error:{message:'Provider returned error',code:400,metadata:{raw:{error:{message:multiHdr}}}}},400)]);
+  let caught=null;
+  try{await run({},orSettings);}catch(e){caught=e;}
+  assert(caught&&!caught.message.includes('tok-alpha-1')&&!caught.message.includes('tok-beta-2')&&!caught.message.includes('digest-hash-999')&&!caught.message.includes('plain-digest-888'),
+    'Multi-value auth array or Digest directive leaked: '+caught?.message);
+  // R3 Adv #1: Repeated scrubbing of already-redacted Bearer & array headers is strictly idempotent (no duplicate `[redacted]` or `[[redacted]]`).
+  const once=_aiScrubErrorText('Authorization: Bearer [redacted] {"X-Api-Key": ["[redacted]"]}');
+  const twice=_aiScrubErrorText(once);
+  assert(once==='Authorization: Bearer [redacted] {"X-Api-Key": ["[redacted]"]}'&&twice===once,
+    'Scrubber is not idempotent: once='+once+' twice='+twice);
+  // R3 #4: 3,000 CJK characters = 9,000 UTF-8 bytes (> 8,192 B) must NOT trigger retry or write 7-day memo across native object, native array, and JSON string forms.
+  const lateCjkRefusal='诊'.repeat(3000)+' Unknown parameter: reasoning_effort';
+  for(const rawVal of [{error:{message:lateCjkRefusal}},[{error:{message:lateCjkRefusal}}],JSON.stringify({error:{message:lateCjkRefusal}})]){
+    reset([reply({error:{message:'Provider returned error',code:400,metadata:{raw:rawVal}}},400)]);
+    caught=null;
+    try{await run({noThinking:true},orSettings);}catch(e){caught=e;}
+    assert(caught&&caught.status===400&&calls.length===1&&!stored.pbpThinkReject,
+      '9,000-byte CJK metadata.raw past 8 KiB must not retry or write memo: calls='+calls.length+' memo='+JSON.stringify(stored.pbpThinkReject));
   }
 });
 document.getElementById('summary').textContent=pass+' passed, '+fail+' failed';

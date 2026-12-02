@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="55"><title>Multi-Engine OCR Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="56"><title>Multi-Engine OCR Tests</title>
 <link rel="stylesheet" href="../md-preview.css">
 <style>
 #results { font-family: monospace; padding: 16px; max-width: 960px; }
@@ -2060,6 +2060,39 @@ const DEEPSEEK_OCR_LIVE_20261115 = {
     assert(pbpSanitizeExportUrl(siteRel) === "/assets/cover.png?v=2", "site-relative sanitize failed: " + pbpSanitizeExportUrl(siteRel));
     const pubRel = "/assets/table.png?st=north&sp=2";
     assert(pbpSanitizeExportUrl(pubRel) === pubRel, "public relative query must stay intact: " + pbpSanitizeExportUrl(pubRel));
+  });
+
+  await test("Live-audit R3 #1 & #2: preserves FY24 immediately after truncated wrapped PNG and strips 4 same-line adjacent wrapped PNGs before cache write", async () => {
+    const png624 = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAB7HRFWHRDb21tZW50AHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHgvQ1jvAAAAP0lEQVR42gE0AMv/AAAlSm+Uud4DKE1ylwC84QYrUHWav+QJLlMAeJ3C5wwxVnugxeoPADRZfqPI7RI3XIGmyxmmFgkuaib2AAAAAElFTkSuQmCC";
+    const wrapped = png624.match(/.{1,32}/g).join("\n");
+    // R3 #1: Truncated 4-line PNG immediately followed by `FY24`, `1847`, and blockquote must preserve `FY24` while dropping the truncated bytes.
+    const truncFyDoc = [
+      "<data:image/png;base64,\n" + wrapped.split("\n").slice(0, 4).join("\n"),
+      "FY24",
+      "1847",
+      "> Verified by the editor.",
+    ].join("\n");
+    for (const [label, res] of [
+      ["deepseek-fy24", pbpOcrParseResponse(200, JSON.stringify({ pages: [{ index: 0, text: truncFyDoc }] }))],
+      ["mistral-fy24", pbpOcrParseResponse(200, JSON.stringify({ pages: [{ index: 0, markdown: truncFyDoc }] }), { engine: "mistral" })],
+    ]) {
+      assert(res.ok && !res.markdown.includes("data:image/") && !res.markdown.includes("iVBORw0KGgo"),
+        label + " leaked truncated PNG bytes: " + res.markdown);
+      assert(res.markdown.includes("FY24") && res.markdown.includes("1847") && res.markdown.includes("> Verified by the editor."),
+        label + " dropped FY24/1847/quote after truncated PNG: " + res.markdown);
+    }
+    // R3 #2: 4 closed 32-col wrapped PNGs placed back-to-back in one paragraph (`...> <data:image/...`) must ALL be stripped in one pass (and leave 0 bytes in IDB cache).
+    const oneImg = "<data:image/png;base64,\n" + wrapped + ">";
+    const adjacent4Doc = "Lead text.\n\n" + [oneImg, oneImg, oneImg, oneImg].join(" ") + "\n\nTail figure 1847.";
+    for (const [label, res] of [
+      ["deepseek-adj4", pbpOcrParseResponse(200, JSON.stringify({ pages: [{ index: 0, text: adjacent4Doc }] }))],
+      ["mistral-adj4", pbpOcrParseResponse(200, JSON.stringify({ pages: [{ index: 0, markdown: adjacent4Doc }] }), { engine: "mistral" })],
+    ]) {
+      assert(res.ok && !res.markdown.includes("data:image/") && !res.markdown.includes("iVBORw0KGgo") && !res.markdown.includes("QmCC"),
+        label + " leaked one or more same-line adjacent wrapped PNGs: " + res.markdown);
+      assert(res.markdown.includes("Lead text.") && res.markdown.includes("Tail figure 1847."),
+        label + " lost surrounding prose around adjacent PNGs: " + res.markdown);
+    }
   });
 
   await test("Final #5: clicking another cached file B from document A's re-import panel never carries A's askSession", async () => {
