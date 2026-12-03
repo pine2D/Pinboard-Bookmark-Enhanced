@@ -1232,6 +1232,7 @@ try {
               <button type="button" id="ask-thinking" class="action-btn" aria-pressed="false" title="Deep thinking" aria-label="Deep thinking">${icons.lightbulb}</button>
               <button type="button" id="ask-mic" class="action-btn" aria-pressed="false" title="Voice" aria-label="Voice">${icons.mic}</button>
               <button type="submit" id="ask-send" class="action-btn" title="Send" aria-label="Send">${icons.send}</button>
+              <button type="button" id="ask-stop" class="action-btn" title="Stop" aria-label="Stop">${icons.stop}</button>
             </div>
           </form>
         </div>`;
@@ -1249,14 +1250,20 @@ try {
       const offCs = getComputedStyle(btn);
       const offBg = offCs.backgroundColor;
       const offFg = offCs.color;
+      const offShadow = offCs.boxShadow;
+      const sendBtn = document.getElementById("ask-send");
+      const sendRect = sendBtn.getBoundingClientRect();
+      const sendSvgRect = sendBtn.querySelector("svg").getBoundingClientRect();
+      const sendShadow = getComputedStyle(sendBtn).boxShadow;
+      const stopBtn = document.getElementById("ask-stop");
+      const stopRect = stopBtn.getBoundingClientRect();
+      const stopSvgRect = stopBtn.querySelector("svg").getBoundingClientRect();
       btn.setAttribute("aria-pressed", "true");
       const onCs = getComputedStyle(btn);
       const onBg = onCs.backgroundColor;
       const onFg = onCs.color;
       const onShadow = onCs.boxShadow;
       const togglesHidden = getComputedStyle(document.getElementById("ask-toggles")).display === "none";
-      document.body.classList.remove("ask-open");
-      askPanel.remove();
       return {
         railTop: +railRect.top.toFixed(2),
         docOuterTop,
@@ -1269,11 +1276,30 @@ try {
         btnH: +btnRect.height.toFixed(2),
         svgW: +svgRect.width.toFixed(2),
         svgH: +svgRect.height.toFixed(2),
+        sendW: +sendRect.width.toFixed(2),
+        sendH: +sendRect.height.toFixed(2),
+        sendSvgW: +sendSvgRect.width.toFixed(2),
+        sendSvgH: +sendSvgRect.height.toFixed(2),
+        stopW: +stopRect.width.toFixed(2),
+        stopH: +stopRect.height.toFixed(2),
+        stopSvgW: +stopSvgRect.width.toFixed(2),
+        stopSvgH: +stopSvgRect.height.toFixed(2),
+        sendShadowMatchesRest: sendShadow === offShadow,
         dx: +(((svgRect.left + svgRect.right) / 2) - ((btnRect.left + btnRect.right) / 2)).toFixed(2),
         dy: +(((svgRect.top + svgRect.bottom) / 2) - ((btnRect.top + btnRect.bottom) / 2)).toFixed(2),
         offBg, offFg, onBg, onFg, onShadow, togglesHidden,
       };
     }, { icons: PBP_ICONS });
+    await page.locator("#ask-mic").focus();
+    await page.keyboard.press("Tab");
+    const sendFocusOffset = await page.evaluate(() => {
+      const sendBtn = document.getElementById("ask-send");
+      const matched = document.activeElement === sendBtn && sendBtn.matches(":focus-visible");
+      const offset = matched ? getComputedStyle(sendBtn).outlineOffset : "";
+      document.body.classList.remove("ask-open");
+      document.getElementById("ask-panel")?.remove();
+      return { matched, offset };
+    });
     record(
       Math.abs(desktopAskAudit.railTop - 12) <= 0.5 &&
       Math.abs(desktopAskAudit.docOuterTop - 12) <= 0.5 &&
@@ -1283,13 +1309,19 @@ try {
       desktopAskAudit.askWidth === 468 &&
       desktopAskAudit.btnW === 26 && desktopAskAudit.btnH === 26 &&
       desktopAskAudit.svgW === 14 && desktopAskAudit.svgH === 14 &&
+      desktopAskAudit.sendW === 26 && desktopAskAudit.sendH === 26 &&
+      desktopAskAudit.sendSvgW === 14 && desktopAskAudit.sendSvgH === 14 &&
+      desktopAskAudit.stopW === 26 && desktopAskAudit.stopH === 26 &&
+      desktopAskAudit.stopSvgW === 14 && desktopAskAudit.stopSvgH === 14 &&
+      desktopAskAudit.sendShadowMatchesRest &&
+      sendFocusOffset.matched && sendFocusOffset.offset === "1px" &&
       Math.abs(desktopAskAudit.dx) <= 0.5 && Math.abs(desktopAskAudit.dy) <= 0.5 &&
       desktopAskAudit.onBg === wantPressedBg &&
       rgbContrast(desktopAskAudit.offFg, desktopAskAudit.offBg) >= 4.5 &&
       rgbContrast(desktopAskAudit.onFg, desktopAskAudit.onBg) >= 4.5 &&
       desktopAskAudit.onShadow !== "none" &&
       desktopAskAudit.togglesHidden,
-      `md-preview-desktop/${mode}: 3-column 12px alignment or #ask-thinking lightbulb geometry/contrast failed: ${JSON.stringify(desktopAskAudit)}`,
+      `md-preview-desktop/${mode}: 3-column 12px alignment or Ask action button geometry/parity failed: ${JSON.stringify({ desktopAskAudit, sendFocusOffset })}`,
     );
 
     // Narrow Reader (800x850): #rail-toggle fixed on scroll, tr-busy indicator separation, & .rail-ident static mount

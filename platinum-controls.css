@@ -1801,8 +1801,7 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reade
   :is(.theme-name-popover .tnp-save, .confirm-popover.is-action .confirm-yes):focus-visible,
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) #submit-btn:focus-visible,
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) #login-btn:focus-visible,
-html[data-reader-theme="platinum"] #reader-bookmark-apply:focus-visible,
-html[data-reader-theme="platinum"] #ask-send:focus-visible {
+html[data-reader-theme="platinum"] #reader-bookmark-apply:focus-visible {
   outline: 2px solid var(--pt-focus);
   outline-offset: 3px;
 }
@@ -4042,10 +4041,6 @@ html[data-reader-theme="platinum"] #ask-thinking {
   border: 1px solid var(--pt-edge);
   border-radius: 3px;
   box-shadow: var(--pt-btn-shadow);
-}
-
-html[data-reader-theme="platinum"] #ask-send:enabled:not(:active) {
-  box-shadow: var(--pt-btn-shadow), 0 0 0 1px var(--pt-paper-alt), 0 0 0 2px var(--pt-frame);
 }
 
 html[data-reader-theme="platinum"] #ask-send:hover:not(:disabled, :active, [aria-pressed="true"]),
