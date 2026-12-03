@@ -1324,6 +1324,42 @@ try {
       `md-preview-desktop/${mode}: 3-column 12px alignment or Ask action button geometry/parity failed: ${JSON.stringify({ desktopAskAudit, sendFocusOffset })}`,
     );
 
+    // Reduced-motion Ask citation flash fallback on figure.pb-mermaid: static --hl-flash fill with animation: none
+    let reducedMotionFlashAudit;
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    try {
+      reducedMotionFlashAudit = await page.evaluate(async () => {
+        const rv = document.getElementById("rendered-view");
+        const fig = document.createElement("figure");
+        fig.id = "pt-rm-flash";
+        fig.className = "pb-mermaid pb-flash-fallback";
+        const img = document.createElement("img");
+        img.alt = "diagram";
+        img.src = "data:image/svg+xml;base64,PHN2Zy8+";
+        fig.appendChild(img);
+        rv.appendChild(fig);
+        const onCs = getComputedStyle(fig);
+        const onAnim = onCs.animationName;
+        const onBg = onCs.backgroundColor;
+        fig.classList.remove("pb-flash-fallback");
+        // Reduced-motion stylesheet sets `transition-duration: 0.01ms !important` on `*`;
+        // let that 0.01ms transition settle before reading the cleared background.
+        await new Promise((r) => setTimeout(r, 20));
+        const offBg = getComputedStyle(fig).backgroundColor;
+        fig.remove();
+        return { onAnim, onBg, offBg };
+      });
+    } finally {
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+    }
+    record(
+      reducedMotionFlashAudit.onAnim === "none" &&
+      reducedMotionFlashAudit.onBg !== "rgba(0, 0, 0, 0)" &&
+      reducedMotionFlashAudit.onBg !== "transparent" &&
+      (reducedMotionFlashAudit.offBg === "rgba(0, 0, 0, 0)" || reducedMotionFlashAudit.offBg === "transparent"),
+      `md-preview/${mode}: prefers-reduced-motion .pb-flash-fallback static fill failed: ${JSON.stringify(reducedMotionFlashAudit)}`,
+    );
+
     // Narrow Reader (800x850): #rail-toggle fixed on scroll, tr-busy indicator separation, & .rail-ident static mount
     await page.setViewportSize({ width: 800, height: 850 });
     const narrowRailAudit = await page.evaluate(() => {

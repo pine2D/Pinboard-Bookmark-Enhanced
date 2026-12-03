@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="995"><title>md-convert Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="998"><title>md-convert Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -3900,6 +3900,13 @@ section("B2: mermaid language survives Defuddle (pre-normalize)");
     /```python\nprint\(3\)\n```/.test(mdFakePre) &&
     !/```mermaid/.test(mdFakeSolo),
     [mdExactPy, mdExactMm, mdFakePre, mdFakeSolo].join(" || "));
+
+  // R3 Reg#1: non-<pre> <div class="mermaid"> with <br>\n keeps single line breaks (no spurious blank lines breaking mindmap/kanban)
+  const docMindmapBr = mk('<div class="mermaid">mindmap<br>\n  root((Project))<br>\n    Shipping<br>\n    Production</div>');
+  pbpPreDefuddleNormalize(docMindmapBr);
+  const mdMindmapBr = htmlToMarkdown(new Defuddle(docMindmapBr).parse().content || "");
+  check("R3 Reg#1 div.mermaid <br> followed by source newline emits single line breaks for mindmap",
+    mdMindmapBr.includes("```mermaid\nmindmap\n  root((Project))\n    Shipping\n    Production\n```"), mdMindmapBr);
 })();
 </script>
 
@@ -4800,6 +4807,38 @@ section("GitHub Discussions pilot: loaded thread fidelity and narrow dispatch");
     ndMd.includes('N1-->N2') && ndMd.includes('N3-->N4') && (ndMd.match(/```mermaid/g) || []).length === 2, ndMd);
   check('R1 #4 whole hidden mermaid draft section inside visible comment never leaks into body',
     ndMd.includes('Public intro') && !ndMd.includes('DraftOnly-->OldVersion'), ndMd);
+
+  // R3 Reg#2: aria-hidden copy-button SVG and hidden viewer-wrapper SVG never suppress GitHub Mermaid normalization or drop diagram-only reply
+  const copyIconDiscussion = '<h1><span class="js-issue-title">Copy icon reply</span></h1><div class="js-discussion">'
+    + '<div id="discussion-903"><div class="js-discussion-comment"><a class="author">Starter</a><div class="js-comment-body"><p>Topic</p></div></div></div>'
+    + '<div id="discussioncomment-41"><div class="js-discussion-comment"><a class="author">Diagrammer</a><div class="js-comment-body">'
+    + '<section class="js-render-needs-enrichment" data-type="mermaid">'
+    + '<button aria-label="Copy code"><svg aria-hidden="true" width="16" height="16"><path d="M0 0h16v16H0z"/></svg></button>'
+    + '<div hidden class="render-viewer-wrapper"><svg role="img" viewBox="0 0 200 100"><text>Hidden viewer</text></svg></div>'
+    + '<div class="js-render-enrichment-target" data-plain="graph TD\nR3Copy1-->R3Copy2"><iframe class="render-viewer"></iframe></div>'
+    + '</section>'
+    + '</div></div></div></div>';
+  const copyIconHit = applySiteRule(parse(copyIconDiscussion), url);
+  const copyIconMd = htmlToMarkdown(copyIconHit?.contentHtml || '');
+  check('R3 Reg#2 aria-hidden copy button SVG and hidden viewer SVG do not drop diagram-only discussion reply',
+    !!copyIconHit && copyIconHit.contentHtml.includes('1 comments/replies') &&
+    copyIconMd.includes('R3Copy1-->R3Copy2') && !copyIconMd.includes('Hidden viewer'), copyIconMd);
+
+  // R3 Reg#3: outer visible enrichment wrapping target A + nested enrichment B preserves both diagrams across a second normalization pass
+  const nestedTargetAndSection = '<h1><span class="js-issue-title">Nested target + section</span></h1><div class="js-discussion">'
+    + '<div id="discussion-904"><div class="js-discussion-comment"><a class="author">Starter</a><div class="js-comment-body">'
+    + '<section class="js-render-needs-enrichment" data-type="mermaid">'
+    + '<div><div class="js-render-enrichment-target" data-plain="graph TD\nOuterA-->OuterB"></div></div>'
+    + '<div><section class="js-render-needs-enrichment" data-type="mermaid"><div class="js-render-enrichment-target" data-plain="graph LR\nInnerC-->InnerD"></div></section></div>'
+    + '</section>'
+    + '</div></div></div></div>';
+  const ntHit = applySiteRule(parse(nestedTargetAndSection), url);
+  const ntDiv = document.implementation.createHTMLDocument('').createElement('div');
+  ntDiv.innerHTML = ntHit?.contentHtml || '';
+  pbpPreDefuddleNormalize(ntDiv);
+  const ntMd = htmlToMarkdown(ntDiv.innerHTML);
+  check('R3 Reg#3 second normalization pass preserves both outer target and nested inner diagram',
+    ntMd.includes('OuterA-->OuterB') && ntMd.includes('InnerC-->InnerD') && (ntMd.match(/```mermaid/g) || []).length === 2, ntMd);
 }
 </script>
 

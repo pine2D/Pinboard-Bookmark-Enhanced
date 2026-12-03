@@ -1247,6 +1247,8 @@ function _pbpExplicitOtherLang(code) {
 function _pbpHasRealSvg(el) {
   if (!el || !el.querySelectorAll) return false;
   return Array.from(el.querySelectorAll("svg")).some((s) => {
+    if (s.getAttribute && s.getAttribute("aria-hidden") === "true") return false;
+    if (_pbpInsideHiddenViewerWrapper(s, el)) return false;
     if (s.closest && s.closest(".js-render-enrichment-loader, .js-render-bar, clipboard-copy")) return false;
     const cls = typeof s.className === "string" ? s.className : (s.getAttribute("class") || "");
     return !/(?:^|\s)(?:octicon|octospinner|anim-rotate)(?:\s|$)/.test(cls);
@@ -1270,14 +1272,32 @@ function _pbpIsExplicitMermaidPre(pre) {
   );
 }
 
-function _pbpExtractPreservedText(el) {
+function _pbpExtractPreservedText(el, isPre) {
   if (!el) return "";
   if (!el.querySelector || !el.querySelector("br, .line")) return el.textContent || "";
+  const preMode = typeof isPre === "boolean" ? isPre : (el.tagName === "PRE" || !!(el.closest && el.closest("pre")));
   const doc = el.ownerDocument || document;
   const clone = el.cloneNode(true);
-  clone.querySelectorAll("br").forEach((br) => {
-    br.replaceWith(doc.createTextNode("\n"));
-  });
+  if (preMode) {
+    clone.querySelectorAll("br").forEach((br) => {
+      br.replaceWith(doc.createTextNode("\n"));
+    });
+  } else {
+    // In non-<pre> containers (e.g., <div class="mermaid">), HTML source newlines
+    // immediately following <br> collapse in normal flow; avoid turning <br>\n
+    // into a blank line that breaks whitespace-sensitive diagrams (mindmap/kanban).
+    const brs = Array.from(clone.querySelectorAll("br"));
+    for (let i = 0; i < brs.length; i++) {
+      const br = brs[i];
+      const nextBr = brs[i + 1] || null;
+      const r = doc.createRange();
+      r.setStartAfter(br);
+      if (nextBr) r.setEndBefore(nextBr);
+      else r.setEnd(clone, clone.childNodes.length);
+      if (/^[ \t]*\r?\n/.test(r.toString())) br.remove();
+      else br.replaceWith(doc.createTextNode("\n"));
+    }
+  }
   const lines = Array.from(clone.querySelectorAll(".line"))
     .filter((ln) => !ln.parentElement || !ln.parentElement.closest(".line"));
   for (let i = 0; i < lines.length - 1; i++) {
@@ -1346,7 +1366,7 @@ function _pbpReadGithubMermaidRawPre(node) {
     }
   }
   if (rawPre) {
-    const src = _pbpExtractPreservedText(rawPre.querySelector("code") || rawPre).replace(/\r\n?/g, "\n").trim();
+    const src = _pbpExtractPreservedText(rawPre.querySelector("code") || rawPre, true).replace(/\r\n?/g, "\n").trim();
     if (src) return src;
   }
   return "";
@@ -1365,7 +1385,15 @@ function _pbpIsGithubChromeNode(node, preCounter) {
   }
   const cls = node.getAttribute("class") || "";
   if (/(?:^|\s)(?:js-render-enrichment-loader|js-render-bar|render-viewer|render-viewer-error|render-viewer-fatal)(?:\s|$)/.test(cls)) return true;
-  if (tag === "DIV" || tag === "SPAN" || /(?:^|\s)(?:js-render-enrichment-target|render-viewer-wrapper|render-plaintext-hidden)(?:\s|$)/.test(cls)) {
+  if (/(?:^|\s)js-render-enrichment-target(?:\s|$)/.test(cls)) {
+    const isVisibleTarget = !node.hasAttribute("hidden") && !(node.closest && node.closest("[hidden], template"));
+    if (isVisibleTarget && !node.querySelector("pre") && (_pbpReadGithubMermaidAttrs(node) || _pbpReadGithubMermaidRawPre(node))) {
+      preCounter.count += 1;
+      if (preCounter.count > 1) return false;
+    }
+    return Array.from(node.childNodes || []).every((c) => _pbpIsGithubChromeNode(c, preCounter));
+  }
+  if (tag === "DIV" || tag === "SPAN" || /(?:^|\s)(?:render-viewer-wrapper|render-plaintext-hidden)(?:\s|$)/.test(cls)) {
     return Array.from(node.childNodes || []).every((c) => _pbpIsGithubChromeNode(c, preCounter));
   }
   return false;
@@ -1488,7 +1516,7 @@ function pbpPreDefuddleNormalize(root) {
           return;
         }
         if (d.hasAttribute("hidden") || (d.closest && d.closest("[hidden], template"))) return;
-        const text = _pbpExtractPreservedText(d).trim();
+        const text = _pbpExtractPreservedText(d, false).trim();
         if (!text) return;
         const pre = doc.createElement("pre");
         const code = doc.createElement("code");
