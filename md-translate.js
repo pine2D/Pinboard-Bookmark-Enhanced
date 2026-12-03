@@ -964,6 +964,16 @@ function _pbpTrSerializeForumView(mode) {
   if (!view) return "";
   const clone = view.cloneNode(true);
   _pbpAiKatexPrepass(clone);
+  // Mermaid enhancement keeps the hidden source <pre> alongside the rendered
+  // <figure class="pb-mermaid">; restore the single canonical fence on the
+  // clone so forum bilingual/fallback exports never emit duplicate diagrams.
+  clone.querySelectorAll("figure.pb-mermaid").forEach((fig) => {
+    const prev = fig.previousElementSibling;
+    if (prev && prev.tagName === "PRE" && prev.dataset && prev.dataset.pbpMermaid === "1") {
+      prev.hidden = false;
+      fig.remove();
+    }
+  });
   clone.querySelectorAll(".pb-tr-err").forEach((e) => e.remove());
   // Image-fix rows are UI, not content: this serializer walks the live DOM (not
   // canonical markdown), so without this their button text would land in the

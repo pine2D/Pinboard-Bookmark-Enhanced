@@ -335,11 +335,40 @@ function _pbpGetTurndown() {
       let lang = "";
       if (code) {
         const cls = code.getAttribute("class") || "";
-        const m = cls.match(/language-(\S+)/);
+        const m = cls.match(/(?:^|\s)language-(\S+)(?:\s|$)/i);
         lang = (m && m[1]) || code.getAttribute("data-lang") || code.getAttribute("data-language") || "";
       }
-      if (!lang) lang = node.getAttribute("data-language") || node.getAttribute("data-lang") || "";
-      const text = (code || node).textContent || "";
+      if (!lang) {
+        const pCls = node.getAttribute("class") || "";
+        const pm = pCls.match(/(?:^|\s)language-(\S+)(?:\s|$)/i);
+        lang = node.getAttribute("data-language") || node.getAttribute("data-lang") || (pm && pm[1]) || "";
+      }
+      if (!lang && String(node.getAttribute("lang") || "").trim().toLowerCase() === "mermaid") {
+        lang = "mermaid";
+      }
+      const srcEl = code || node;
+      let text = "";
+      if (srcEl.querySelector && srcEl.querySelector("br, .line")) {
+        const doc = srcEl.ownerDocument || document;
+        const clone = /** @type {Element} */ (srcEl.cloneNode(true));
+        clone.querySelectorAll("br").forEach((br) => {
+          const next = br.nextSibling;
+          const nextStartsNl = next && next.nodeType === 3 && /^\r?\n/.test(next.nodeValue || "");
+          if (nextStartsNl) br.remove();
+          else br.replaceWith(doc.createTextNode("\n"));
+        });
+        const lines = Array.from(clone.querySelectorAll(".line"));
+        for (let i = 0; i < lines.length - 1; i++) {
+          const cur = lines[i];
+          const next = cur.nextSibling;
+          const curEndsNl = /\r?\n$/.test(cur.textContent || "");
+          const nextStartsNl = next && next.nodeType === 3 && /^\r?\n/.test(next.nodeValue || "");
+          if (!curEndsNl && !nextStartsNl) cur.after(doc.createTextNode("\n"));
+        }
+        text = clone.textContent || "";
+      } else {
+        text = srcEl.textContent || "";
+      }
       // Fence must outrun the longest backtick run already inside the code, or a
       // literal ``` (or longer) in the sample would prematurely close the block
       // (turndown's default fenced strategy). Content is never escaped/mutated.

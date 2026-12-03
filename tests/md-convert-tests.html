@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="971"><title>md-convert Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="983"><title>md-convert Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -3710,6 +3710,98 @@ section("B2: mermaid language survives Defuddle (pre-normalize)");
   const doc4 = mk('<div class="mermaid">   </div>');
   pbpPreDefuddleNormalize(doc4);
   check("B2 empty div.mermaid left untouched", !doc4.querySelector("pre code[data-lang]"), doc4.body.innerHTML);
+
+  // GitHub Mermaid enrichment container (SSR with <pre lang="mermaid"> + spinner)
+  const ghSsrSrc = 'flowchart TD\n    subgraph UI["前端交互层"]\n        Card["应用卡片"]\n    end\n    Card -->|启动| Core';
+  const ghSsrHtml = '<section class="js-render-needs-enrichment render-needs-enrichment" data-type="mermaid">'
+    + '<div class="js-render-enrichment-target" data-plain="' + ghSsrSrc.replace(/"/g, "&quot;") + '" data-json="'
+    + JSON.stringify({ data: ghSsrSrc }).replace(/"/g, "&quot;") + '">'
+    + '<div class="render-plaintext-hidden"><pre lang="mermaid" aria-label="Raw mermaid code">'
+    + ghSsrSrc.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    + '</pre></div></div>'
+    + '<span class="js-render-enrichment-loader"><svg class="octospinner"></svg><span class="sr-only">Loading</span></span></section>';
+  const docGhSsr = mk(ghSsrHtml);
+  pbpPreDefuddleNormalize(docGhSsr);
+  const resGhSsr = new Defuddle(docGhSsr).parse();
+  const mdGhSsr = htmlToMarkdown(resGhSsr.content || "");
+  check("B2 GitHub SSR mermaid section survives Defuddle as ```mermaid without Loading spinner",
+    /```mermaid\nflowchart TD\n/.test(mdGhSsr) && mdGhSsr.includes('Card -->|启动| Core') && !/\bLoading\b/.test(mdGhSsr), mdGhSsr);
+
+  // GitHub hydrated container (data-json + iframe only, no <pre>)
+  const ghHydratedHtml = '<section class="js-render-needs-enrichment" data-type="mermaid">'
+    + '<div class="js-render-enrichment-target" data-json="' + JSON.stringify({ data: "flowchart LR\nA-->B\n%% ```code``` & <tag>" }).replace(/"/g, "&quot;") + '">'
+    + '<iframe class="render-viewer" src="https://viewscreen.githubusercontent.com/markdown/mermaid"></iframe></div></section>';
+  const docGhHyd = mk(ghHydratedHtml);
+  pbpPreDefuddleNormalize(docGhHyd);
+  const mdGhHyd = htmlToMarkdown(new Defuddle(docGhHyd).parse().content || "");
+  check("B2 GitHub hydrated data-json mermaid recovers verbatim source and upgrades backtick fence",
+    /````mermaid\nflowchart LR\nA-->B\n%% ```code``` & <tag>\n````/.test(mdGhHyd), mdGhHyd);
+
+  // GitHub <template>-wrapped raw <pre lang="mermaid"> and malformed sibling isolation
+  const ghTplHtml = '<section class="js-render-needs-enrichment" data-type="mermaid"><div class="js-render-enrichment-target" data-json="{bad json"></div></section>'
+    + '<section class="js-render-needs-enrichment" data-type="mermaid"><div class="js-render-enrichment-target"><template><pre lang="mermaid">graph TD\nT1-->T2</pre></template></div></section>';
+  const docGhTpl = mk(ghTplHtml);
+  pbpPreDefuddleNormalize(docGhTpl);
+  const mdGhTpl = htmlToMarkdown(new Defuddle(docGhTpl).parse().content || "");
+  check("B2 malformed data-json never aborts sibling template-hosted mermaid extraction",
+    /```mermaid\ngraph TD\nT1-->T2\n```/.test(mdGhTpl), mdGhTpl);
+
+  // Standalone <pre lang="  MeRmAiD  "> vs natural-language <pre lang="en">
+  const docLangCase = mk('<pre lang="  MeRmAiD  ">flowchart TD\nX-->Y</pre>');
+  pbpPreDefuddleNormalize(docLangCase);
+  const mdLangCase = htmlToMarkdown(new Defuddle(docLangCase).parse().content || "");
+  check("B4 standalone <pre lang='  MeRmAiD  '> survives Defuddle as ```mermaid",
+    /```mermaid\nflowchart TD\nX-->Y\n```/.test(mdLangCase), mdLangCase);
+
+  const docLangEn = mk('<pre lang="en">flowchart TD\nX-->Y</pre>');
+  pbpPreDefuddleNormalize(docLangEn);
+  const mdLangEn = htmlToMarkdown(new Defuddle(docLangEn).parse().content || "");
+  check("B4 natural-language <pre lang='en'> never misclassified as mermaid",
+    !/```mermaid/.test(mdLangEn) && mdLangEn.includes("flowchart TD"), mdLangEn);
+
+  // B4: approximate class token must not overwrite explicit other language on <code>
+  const docPy = mk('<pre class="language-mermaid-example" lang="en"><code class="language-python">print(1)</code></pre>');
+  pbpPreDefuddleNormalize(docPy);
+  const mdPy = htmlToMarkdown(new Defuddle(docPy).parse().content || "");
+  check("B4 class='language-mermaid-example' never overwrites explicit language-python",
+    /```python\nprint\(1\)\n```/.test(mdPy) && !/```mermaid/.test(mdPy), mdPy);
+
+  // B2: multiline <br> and span.line preserved through BOTH Defuddle and direct htmlToMarkdown
+  const brHtml = '<pre data-lang="mermaid"><code>sequenceDiagram<br>Alice-&gt;&gt;Bob: Hello<br>Bob--&gt;&gt;Alice: Hi</code></pre>';
+  const docBr = mk(brHtml);
+  pbpPreDefuddleNormalize(docBr);
+  const mdBrDef = htmlToMarkdown(new Defuddle(docBr).parse().content || "");
+  const mdBrDir = htmlToMarkdown(brHtml);
+  check("B2 <br> line breaks inside mermaid <pre> preserved in both Defuddle and direct paths",
+    /```mermaid\nsequenceDiagram\nAlice->>Bob: Hello\nBob-->>Alice: Hi\n```/.test(mdBrDef) &&
+    /```mermaid\nsequenceDiagram\nAlice->>Bob: Hello\nBob-->>Alice: Hi\n```/.test(mdBrDir), mdBrDef + " || " + mdBrDir);
+
+  const lineHtml = '<pre class="language-mermaid"><code><span class="line">graph TD</span><span class="line">L1--&gt;L2</span></code></pre>';
+  const docLine = mk(lineHtml);
+  pbpPreDefuddleNormalize(docLine);
+  const mdLineDef = htmlToMarkdown(new Defuddle(docLine).parse().content || "");
+  const mdLineDir = htmlToMarkdown(lineHtml);
+  check("B2 adjacent span.line nodes preserve line breaks in both Defuddle and direct paths",
+    /```mermaid\ngraph TD\nL1-->L2\n```/.test(mdLineDef) &&
+    /```mermaid\ngraph TD\nL1-->L2\n```/.test(mdLineDir), mdLineDef + " || " + mdLineDir);
+
+  // B3: generic [data-type="mermaid"] wrapper with surrounding prose or real SVG is never wholesale replaced
+  const docGeneric = mk('<section data-type="mermaid"><p>Intro note</p><pre lang="mermaid">graph TD\nG1-->G2</pre><pre lang="mermaid">graph LR\nG3-->G4</pre><p>Outro note</p></section>');
+  pbpPreDefuddleNormalize(docGeneric);
+  const mdGeneric = htmlToMarkdown(new Defuddle(docGeneric).parse().content || "");
+  check("B3 generic [data-type='mermaid'] wrapper keeps intro, outro, and both diagrams",
+    mdGeneric.includes("Intro note") && mdGeneric.includes("Outro note") &&
+    (mdGeneric.match(/```mermaid\n/g) || []).length === 2, mdGeneric);
+
+  const docRealSvg = mk('<section class="js-render-needs-enrichment" data-type="mermaid"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/></svg><p data-plain="caption text">Real SVG caption</p></section>');
+  pbpPreDefuddleNormalize(docRealSvg);
+  check("B3 container holding a real SVG is never replaced by caption data-plain",
+    !!docRealSvg.querySelector("svg[viewBox]") && !docRealSvg.querySelector('code[data-lang="mermaid"]'), docRealSvg.body.innerHTML);
+
+  // Direct md-convert fallback for <pre lang="mermaid"> without pre-Defuddle pass
+  const mdDirectLang = htmlToMarkdown('<pre lang="  Mermaid ">graph TD\nD1-->D2</pre>');
+  check("B4 preformattedCode direct fallback honors <pre lang='  Mermaid '>",
+    /```mermaid\ngraph TD\nD1-->D2\n```/.test(mdDirectLang), mdDirectLang);
 })();
 </script>
 
@@ -4563,6 +4655,25 @@ section("GitHub Discussions pilot: loaded thread fidelity and narrow dispatch");
   const repeated = html.replace('</form>', '</form><div id="discussioncomment-12"><div class="js-discussion-comment"><div class="js-comment-body"><p>Sibling comment</p></div></div></div>');
   const repeatHit = applySiteRule(parse(repeated), url);
   check('repeated answer/comment IDs cannot duplicate exported bodies', (repeatHit?.contentHtml || '').split('Sibling comment').length === 2, repeatHit?.contentHtml);
+
+  // B1: diagram-only discussion replies (hidden <pre lang="mermaid"> and data-json+iframe) survive extractGithubDiscussion
+  const diagReplies = '<h1><span class="js-issue-title">Mermaid discussion</span></h1><div class="js-discussion">'
+    + '<div id="discussion-901"><div class="js-discussion-comment"><a class="author">Starter</a><div class="js-comment-body"><p>Main topic</p></div></div></div>'
+    + '<div id="discussioncomment-21"><div class="js-discussion-comment"><a class="author">HiddenPre</a><div class="js-comment-body">'
+    + '<section class="js-render-needs-enrichment" data-type="mermaid"><div class="js-render-enrichment-target"><div class="render-plaintext-hidden" hidden><pre lang="mermaid">graph TD\nH1-->H2</pre></div></div></section>'
+    + '</div></div></div>'
+    + '<div id="discussioncomment-22"><div class="js-discussion-comment"><a class="author">JsonOnly</a><div class="js-comment-body">'
+    + '<section class="js-render-needs-enrichment" data-type="mermaid"><div class="js-render-enrichment-target" data-json="' + JSON.stringify({ data: "flowchart LR\nJ1-->J2" }).replace(/"/g, "&quot;") + '"><iframe class="render-viewer"></iframe></div></section>'
+    + '</div></div></div>'
+    + '<div id="discussioncomment-23" hidden><div class="js-discussion-comment"><a class="author">StillHidden</a><div class="js-comment-body"><p>Should stay hidden</p></div></div></div>'
+    + '</div>';
+  const diagHit = applySiteRule(parse(diagReplies), url);
+  const diagMd = htmlToMarkdown(diagHit?.contentHtml || '');
+  check('B1 diagram-only GitHub discussion replies survive hidden/[data-json] normalization while hidden rows stay excluded',
+    !!diagHit && diagHit.contentHtml.includes('2 comments/replies') &&
+    /> ```mermaid\n> graph TD\n> H1-->H2\n> ```/.test(diagMd) &&
+    /> ```mermaid\n> flowchart LR\n> J1-->J2\n> ```/.test(diagMd) &&
+    !diagMd.includes('Should stay hidden'), diagMd);
 }
 </script>
 

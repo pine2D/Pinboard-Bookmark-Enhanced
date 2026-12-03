@@ -2023,6 +2023,7 @@ async function extractLocalMarkdown(tabId) {
               div.innerHTML = hit.contentHtml;
               if (typeof pbpNormalizeLazyImages === "function") pbpNormalizeLazyImages(div, location.href);
               if (typeof pbpUpgradeSrcsetImages === "function") pbpUpgradeSrcsetImages(div, location.href);
+              if (typeof pbpPreDefuddleNormalize === "function") pbpPreDefuddleNormalize(div);
               return { contentHtml: div.innerHTML, title: hit.title || document.title, url: location.href, math: !!hit.math, forum: !!hit.forum };
             }
           }

@@ -17,6 +17,7 @@
 
 // ---- PURE ----
 const PBP_MERMAID_SRC = "vendor/mermaid.min.js";
+const PBP_MERMAID_MAX_CHARS = 50000;
 
 function pbpMermaidBlocks(root) {
   if (!root || !root.querySelectorAll) return [];
@@ -52,6 +53,7 @@ let _pbpMermaidLoad = null;    // script-injection promise (tests pre-resolve it
 let _pbpMermaidTheme = null;   // theme mermaid.initialize() currently holds
 const _pbpMermaidCache = new Map(); // pbpAiHash(source)+"|"+theme -> {svg,dataUri,w,h}
 let _pbpMermaidSeq = 0;
+let _pbpMermaidQueue = Promise.resolve(); // serializes global mermaid.initialize() -> parse -> render
 
 // Failure is memoized (same convention as ensureHljs/ensureKatex in
 // md-preview.js): a failed <script> load resolves — never rejects, never
@@ -76,27 +78,38 @@ function _pbpMermaidEnsure() {
   return _pbpMermaidLoad;
 }
 
-async function _pbpMermaidRender(source, dark) {
-  const theme = dark ? "dark" : "default";
-  const key = pbpAiHash(source) + "|" + theme;
-  const hit = _pbpMermaidCache.get(key);
-  if (hit) return hit;
-  await _pbpMermaidEnsure();
-  if (_pbpMermaidTheme !== theme) {
-    mermaid.initialize(pbpMermaidConfig(dark));
-    _pbpMermaidTheme = theme;
+function _pbpMermaidRender(source, dark) {
+  const src = String(source || "");
+  if (!src || src.length > PBP_MERMAID_MAX_CHARS) {
+    return Promise.reject(new RangeError("Mermaid diagram exceeds size limit"));
   }
-  await mermaid.parse(source);   // throws on syntax error -> caller degrades
-  const { svg } = await mermaid.render("pbp-mermaid-" + (++_pbpMermaidSeq), source);
-  const vb = /viewBox="\s*[-\d.]+\s+[-\d.]+\s+([\d.]+)\s+([\d.]+)/.exec(svg);
-  const entry = {
-    svg,
-    dataUri: "data:image/svg+xml;base64," + pbpB64Utf8(svg),
-    w: vb ? Math.round(parseFloat(vb[1])) : 0,
-    h: vb ? Math.round(parseFloat(vb[2])) : 0
+  const theme = dark ? "dark" : "default";
+  const key = pbpAiHash(src) + "|" + theme;
+  const hit = _pbpMermaidCache.get(key);
+  if (hit) return Promise.resolve(hit);
+  const run = async () => {
+    const again = _pbpMermaidCache.get(key);
+    if (again) return again;
+    await _pbpMermaidEnsure();
+    if (_pbpMermaidTheme !== theme) {
+      mermaid.initialize(pbpMermaidConfig(dark));
+      _pbpMermaidTheme = theme;
+    }
+    await mermaid.parse(src);   // throws on syntax error -> caller degrades
+    const { svg } = await mermaid.render("pbp-mermaid-" + (++_pbpMermaidSeq), src);
+    const vb = /viewBox="\s*[-\d.]+\s+[-\d.]+\s+([\d.]+)\s+([\d.]+)/.exec(svg);
+    const entry = {
+      svg,
+      dataUri: "data:image/svg+xml;base64," + pbpB64Utf8(svg),
+      w: vb ? Math.round(parseFloat(vb[1])) : 0,
+      h: vb ? Math.round(parseFloat(vb[2])) : 0
+    };
+    _pbpMermaidCache.set(key, entry);
+    return entry;
   };
-  _pbpMermaidCache.set(key, entry);
-  return entry;
+  const p = _pbpMermaidQueue.then(run, run);
+  _pbpMermaidQueue = p.catch(() => { /* swallow-ok: keep Mermaid render queue alive after a per-diagram failure */ });
+  return p;
 }
 
 // Enhance every un-processed mermaid fence under root: render to a data-URI
@@ -108,16 +121,25 @@ async function pbpMermaidEnhance(root) {
   const blocks = pbpMermaidBlocks(root)
     .filter((c) => c.parentElement && !c.parentElement.dataset.pbpMermaid);
   if (!blocks.length) return;
-  const dark = pbpMermaidIsDark();
   for (const code of blocks) {
     const pre = code.parentElement;
+    if (!pre) continue;
     pre.dataset.pbpMermaid = "1";
+    const src = (code.textContent || "").trim();
+    let dark = pbpMermaidIsDark();
     let entry;
-    try { entry = await _pbpMermaidRender((code.textContent || "").trim(), dark); }
-    catch (e) {
+    try {
+      entry = await _pbpMermaidRender(src, dark);
+      const latestDark = pbpMermaidIsDark();
+      if (latestDark !== dark) {
+        dark = latestDark;
+        entry = await _pbpMermaidRender(src, dark);
+      }
+    } catch (e) {
       try { console.warn("mermaid render skipped:", e && e.name, e && e.message); } catch (_) { /* swallow-ok: console.warn guard in restricted test contexts */ }
       continue;                  // degrade: the fence stays visible as a code block
     }
+    if (!pre.parentElement) continue;
     const fig = document.createElement("figure");
     fig.className = "pb-mermaid";
     const img = document.createElement("img");
@@ -135,13 +157,14 @@ async function pbpMermaidEnhance(root) {
 async function pbpMermaidRetheme(root) {
   const figs = Array.from((root || document).querySelectorAll("figure.pb-mermaid"));
   if (!figs.length) return;
-  const dark = pbpMermaidIsDark();
   for (const fig of figs) {
     const pre = fig.previousElementSibling;
     const code = pre && pre.querySelector ? pre.querySelector("code") : null;
     if (!code) continue;
     try {
+      const dark = pbpMermaidIsDark();
       const entry = await _pbpMermaidRender((code.textContent || "").trim(), dark);
+      if (pbpMermaidIsDark() !== dark) continue;
       const img = fig.querySelector("img");
       if (img) { img.src = entry.dataUri; if (entry.w && entry.h) { img.width = entry.w; img.height = entry.h; } }
     } catch (_) { /* swallow-ok: Mermaid render or retheme failure keeps existing fence or prior SVG */  /* keep the previous theme's render */ }

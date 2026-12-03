@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="14"><title>md-mermaid Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="17"><title>md-mermaid Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -141,6 +141,46 @@ _pbpMermaidLoad = Promise.resolve();
     await pbpMermaidWarmExport(d);
     pbpMermaidApplyCached(d);
     if (!d.querySelector("figure.pb-mermaid img")) throw new Error("warm+apply must swap");
+  });
+  await atest("flowchart TD: Local-AI-Route architecture subgraph diagram renders cleanly", async () => {
+    const src = [
+      "flowchart TD",
+      '    subgraph UI["前端交互层 (Vue 3 + Tailwind CSS)"]',
+      '        Card["应用卡片 / 代理配置"]',
+      "    end",
+      '    subgraph Target["目标应用生态"]',
+      '        MainProc["AI 应用主进程\\n(ChatGPT / Claude)"]',
+      '        LspProc["核心子进程"]',
+      "    end",
+      "    Card -->|启动应用| MainProc",
+      "    MainProc & LspProc -.->|探针| UI",
+    ].join("\n");
+    const e = await _pbpMermaidRender(src, false);
+    if (!e || !e.svg.includes("<svg") || e.w <= 0 || e.h <= 0) throw new Error("flowchart TD render failed");
+  });
+  await atest("concurrency: simultaneous dark render and light export warm never cross-poison theme cache", async () => {
+    const src = "flowchart LR\nRaceA[Alpha]-->RaceB[Beta]";
+    const soloLight = await _pbpMermaidRender("flowchart LR\nSoloA[Alpha]-->SoloB[Beta]", false);
+    const soloDark = await _pbpMermaidRender("flowchart LR\nSoloA[Alpha]-->SoloB[Beta]", true);
+    if (soloLight.svg === soloDark.svg) throw new Error("baseline light/dark svgs must differ");
+    const [darkEntry, lightEntry] = await Promise.all([
+      _pbpMermaidRender(src, true),
+      _pbpMermaidRender(src, false),
+    ]);
+    if (darkEntry.dataUri === lightEntry.dataUri) throw new Error("concurrent dark and light renders produced identical SVG (theme race)");
+    const cachedDark = _pbpMermaidCache.get(pbpAiHash(src) + "|dark");
+    const cachedLight = _pbpMermaidCache.get(pbpAiHash(src) + "|default");
+    if (!cachedDark || !cachedLight || cachedDark.dataUri === cachedLight.dataUri) throw new Error("cached theme entries poisoned");
+  });
+  await atest("size guard: oversized >50000-char mermaid degrades to code block without stalling queue", async () => {
+    const fx = document.getElementById("fixture");
+    const huge = "graph TD\n" + "A-->B\n".repeat(9000);
+    fx.innerHTML = '<pre><code class="language-mermaid">' + huge + '</code></pre>'
+      + '<pre><code class="language-mermaid">graph LR\nAfterHuge1-->AfterHuge2</code></pre>';
+    await pbpMermaidEnhance(fx);
+    const pres = fx.querySelectorAll("pre");
+    if (pres[0].hidden) throw new Error("oversized pre must stay visible");
+    if (!pres[1].hidden || fx.querySelectorAll("figure.pb-mermaid").length !== 1) throw new Error("subsequent valid diagram must still render after oversized degrade");
   });
   // Placed after every test that depends on the short-circuited _pbpMermaidLoad —
   // this one deliberately clears it so _pbpMermaidEnsure() injects a REAL <script

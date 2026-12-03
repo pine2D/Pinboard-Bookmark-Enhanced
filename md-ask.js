@@ -2823,6 +2823,13 @@ function _pbpAskJump(chip) {
   // was peeked back open (.pb-show-orig) now jumps to the visible ORIGINAL
   // instead of its (hidden) translated sibling -- the only case that changes.
   let target = (typeof trOnlyScrollTarget === "function") ? trOnlyScrollTarget(orig) : orig;
+  // Enhanced Mermaid blocks hide the source <pre> and mount the visible
+  // <figure class="pb-mermaid"> immediately after it; redirect jumps there
+  // while keeping failed-to-render fences pointing at the visible <pre>.
+  if (target && target.hidden && target.tagName === "PRE" && target.dataset && target.dataset.pbpMermaid === "1") {
+    const fig = target.nextElementSibling;
+    if (fig && fig.classList && fig.classList.contains("pb-mermaid")) target = fig;
+  }
   pbpFocusArticleTarget(target);
   _pbpAskScrollToTarget(target);
   // (research T1.5) a timed paragraph also moves the player: jump-to-text

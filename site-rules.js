@@ -691,6 +691,7 @@
       });
       var clean = inertDoc().createElement("div");
       clean.innerHTML = cleanBodyHtml(body ? body.innerHTML : "");
+      if (typeof pbpPreDefuddleNormalize === "function") pbpPreDefuddleNormalize(clean);
       clean.querySelectorAll("button,clipboard-copy,tool-tip,script,style,template,[hidden],svg.octicon,a.anchor").forEach(function (el) { el.remove(); });
       var hasBody = !!(clean.textContent.trim() || clean.querySelector("img,svg,math,video,audio"));
       function owned(selector) {
@@ -1225,24 +1226,208 @@
 // preformattedCode rule already reads data-lang as a fallback). Runs on the
 // CLONED document popup.js/background.js hand to Defuddle — never the live
 // page DOM.
+function _pbpHasMermaidClassToken(el) {
+  const cls = el && el.getAttribute ? (el.getAttribute("class") || "") : "";
+  return /(?:^|\s)language-mermaid(?:\s|$)/i.test(cls);
+}
+
+function _pbpIsMermaidToken(val) {
+  return String(val || "").trim().toLowerCase() === "mermaid";
+}
+
+function _pbpExplicitOtherLang(code) {
+  if (!code || !code.getAttribute) return false;
+  const cls = code.getAttribute("class") || "";
+  const m = cls.match(/(?:^|\s)language-(\S+)(?:\s|$)/i);
+  if (m && m[1] && m[1].toLowerCase() !== "mermaid") return true;
+  const dl = (code.getAttribute("data-lang") || code.getAttribute("data-language") || "").trim().toLowerCase();
+  return !!dl && dl !== "mermaid";
+}
+
+function _pbpHasRealSvg(el) {
+  if (!el || !el.querySelectorAll) return false;
+  return Array.from(el.querySelectorAll("svg")).some((s) => {
+    if (s.closest && s.closest(".js-render-enrichment-loader")) return false;
+    const cls = typeof s.className === "string" ? s.className : (s.getAttribute("class") || "");
+    return !/(?:^|\s)(?:octospinner|anim-rotate)(?:\s|$)/.test(cls);
+  });
+}
+
+function _pbpExtractPreservedText(el) {
+  if (!el) return "";
+  if (!el.querySelector || !el.querySelector("br, .line")) return el.textContent || "";
+  const doc = el.ownerDocument || document;
+  const clone = el.cloneNode(true);
+  clone.querySelectorAll("br").forEach((br) => {
+    const next = br.nextSibling;
+    const nextStartsNl = next && next.nodeType === 3 && /^\r?\n/.test(next.nodeValue || "");
+    if (nextStartsNl) br.remove();
+    else br.replaceWith(doc.createTextNode("\n"));
+  });
+  const lines = Array.from(clone.querySelectorAll(".line"));
+  for (let i = 0; i < lines.length - 1; i++) {
+    const cur = lines[i];
+    const next = cur.nextSibling;
+    const curEndsNl = /\r?\n$/.test(cur.textContent || "");
+    const nextStartsNl = next && next.nodeType === 3 && /^\r?\n/.test(next.nodeValue || "");
+    if (!curEndsNl && !nextStartsNl) cur.after(doc.createTextNode("\n"));
+  }
+  return clone.textContent || "";
+}
+
+function _pbpReadGithubMermaidSource(target) {
+  if (!target) return "";
+  // 1) Authoritative plain-text attribute on GitHub's enrichment target.
+  const plain = target.getAttribute && target.getAttribute("data-plain");
+  if (typeof plain === "string" && plain.trim()) return plain.replace(/\r\n?/g, "\n").trim();
+  // 2) JSON payload on GitHub's enrichment target (per-node try/catch).
+  const rawJson = target.getAttribute && target.getAttribute("data-json");
+  if (typeof rawJson === "string" && rawJson.trim()) {
+    try {
+      const parsed = JSON.parse(rawJson);
+      if (parsed && typeof parsed.data === "string" && parsed.data.trim()) {
+        return parsed.data.replace(/\r\n?/g, "\n").trim();
+      }
+    } catch (_) { /* swallow-ok: malformed data-json falls through to raw <pre> or leaves original DOM */ }
+  }
+  // 3) Explicit raw <pre lang="mermaid"> or <pre><code class="language-mermaid"> inside target (including <template>).
+  const findRawPre = (scope) => {
+    if (!scope || !scope.querySelectorAll) return null;
+    for (const pre of scope.querySelectorAll("pre")) {
+      if (_pbpIsMermaidToken(pre.getAttribute("lang")) || _pbpHasMermaidClassToken(pre)) return pre;
+      const code = pre.querySelector("code");
+      if (code && (_pbpHasMermaidClassToken(code) || _pbpIsMermaidToken(code.getAttribute("data-lang")))) return pre;
+    }
+    return null;
+  };
+  let rawPre = findRawPre(target);
+  if (!rawPre && target.querySelectorAll) {
+    for (const tpl of target.querySelectorAll("template")) {
+      if (tpl.content) {
+        rawPre = findRawPre(tpl.content);
+        if (rawPre) break;
+      }
+    }
+  }
+  if (rawPre) {
+    const src = _pbpExtractPreservedText(rawPre.querySelector("code") || rawPre).replace(/\r\n?/g, "\n").trim();
+    if (src) return src;
+  }
+  return "";
+}
+
+function _pbpIsGithubEnrichmentChrome(node) {
+  if (!node) return true;
+  if (node.nodeType === 3) return !/\S/.test(node.nodeValue || "");
+  if (node.nodeType !== 1) return true;
+  const tag = node.tagName;
+  if (tag === "IFRAME" || tag === "TEMPLATE" || tag === "SCRIPT" || tag === "STYLE") return true;
+  const cls = node.getAttribute("class") || "";
+  return /(?:^|\s)(?:js-render-enrichment-target|js-render-enrichment-loader|js-render-bar|render-viewer-wrapper|render-viewer|render-viewer-error|render-viewer-fatal|render-plaintext-hidden)(?:\s|$)/.test(cls);
+}
+
 function pbpPreDefuddleNormalize(root) {
+  if (!root || !root.querySelectorAll) return;
   try {
-    root.querySelectorAll('pre code[class*="language-mermaid"]').forEach((c) => {
-      c.setAttribute("data-lang", "mermaid");
+    // 1) GitHub dedicated Mermaid enrichment containers (<section data-type="mermaid">).
+    // Scoped strictly to GitHub enrichment containers (never generic arbitrary wrappers),
+    // skipping nested containers and containers holding a real rendered <svg>.
+    Array.from(root.querySelectorAll('[data-type="mermaid"]')).forEach((sec) => {
+      try {
+        if (!sec.isConnected && !sec.parentNode) return;
+        if (sec.querySelector('[data-type="mermaid"]')) return;
+        if (_pbpHasRealSvg(sec)) return;
+        const secCls = sec.getAttribute("class") || "";
+        const directTarget = Array.from(sec.children || []).find((c) => {
+          const cCls = c.getAttribute ? (c.getAttribute("class") || "") : "";
+          return /(?:^|\s)js-render-enrichment-target(?:\s|$)/.test(cCls);
+        });
+        const isGhSection = /(?:^|\s)(?:js-render-needs-enrichment|render-needs-enrichment|render-shell|render-container)(?:\s|$)/.test(secCls);
+        if (!isGhSection && !directTarget) return;
+        const target = directTarget || sec;
+        const src = _pbpReadGithubMermaidSource(target);
+        if (!src) return;
+        const doc = sec.ownerDocument || document;
+        const pre = doc.createElement("pre");
+        const code = doc.createElement("code");
+        code.setAttribute("data-lang", "mermaid");
+        code.textContent = src;
+        pre.appendChild(code);
+        const onlyChrome = Array.from(sec.childNodes || []).every(_pbpIsGithubEnrichmentChrome);
+        if (onlyChrome) {
+          sec.replaceWith(pre);
+        } else if (directTarget) {
+          directTarget.replaceWith(pre);
+          Array.from(sec.children || []).forEach((c) => {
+            if (c !== pre && _pbpIsGithubEnrichmentChrome(c)) c.remove();
+          });
+        }
+      } catch (_) { /* swallow-ok: isolate per-diagram normalization failure so sibling diagrams still convert */ }
     });
-    // Unrendered <div class="mermaid">graph…</div> (startOnLoad pages where
-    // the mermaid script never ran, CDN blocked, etc.): rewrite to a real
-    // code block. A rendered one (svg child) is left for the inline-svg
-    // image pass in md-convert.
-    root.querySelectorAll("div.mermaid, pre.mermaid").forEach((d) => {
-      if (d.querySelector("svg") || !(d.textContent || "").trim()) return;
-      const doc = d.ownerDocument;
-      const pre = doc.createElement("pre");
-      const code = doc.createElement("code");
-      code.setAttribute("data-lang", "mermaid");
-      code.textContent = d.textContent.trim();
-      pre.appendChild(code);
-      d.replaceWith(pre);
+
+    // 2) Standard <pre> blocks carrying explicit Mermaid language markers.
+    // Preserves child DOM nodes (<br>, span.line, syntax highlight spans) in place
+    // so Defuddle's code-block standardizer keeps real line breaks intact.
+    Array.from(root.querySelectorAll("pre")).forEach((pre) => {
+      try {
+        const code = pre.querySelector("code");
+        if (code && _pbpExplicitOtherLang(code)) return;
+        const codeIsMermaid = !!(code && (
+          _pbpHasMermaidClassToken(code) ||
+          _pbpIsMermaidToken(code.getAttribute("data-lang")) ||
+          _pbpIsMermaidToken(code.getAttribute("data-language"))
+        ));
+        const preIsMermaid = (
+          _pbpHasMermaidClassToken(pre) ||
+          _pbpIsMermaidToken(pre.getAttribute("lang")) ||
+          _pbpIsMermaidToken(pre.getAttribute("data-lang")) ||
+          _pbpIsMermaidToken(pre.getAttribute("data-language"))
+        );
+        if (!codeIsMermaid && !preIsMermaid) return;
+        if (code) {
+          code.setAttribute("data-lang", "mermaid");
+        } else {
+          const doc = pre.ownerDocument || document;
+          const wrap = doc.createElement("code");
+          wrap.setAttribute("data-lang", "mermaid");
+          while (pre.firstChild) wrap.appendChild(pre.firstChild);
+          pre.appendChild(wrap);
+        }
+        pre.setAttribute("data-lang", "mermaid");
+      } catch (_) { /* swallow-ok: isolate per-pre normalization failure */ }
+    });
+
+    // 3) Unrendered <div class="mermaid">graph…</div> or <pre class="mermaid">
+    // (startOnLoad pages where the mermaid script never ran, CDN blocked, etc.).
+    // Rendered containers with a real SVG child are left for md-convert's inline-svg pass.
+    Array.from(root.querySelectorAll("div.mermaid, pre.mermaid")).forEach((d) => {
+      try {
+        if (_pbpHasRealSvg(d)) return;
+        const doc = d.ownerDocument || document;
+        if (d.tagName === "PRE") {
+          const code = d.querySelector("code");
+          if (code && _pbpExplicitOtherLang(code)) return;
+          if (!(d.textContent || "").trim()) return;
+          if (code) {
+            code.setAttribute("data-lang", "mermaid");
+          } else {
+            const wrap = doc.createElement("code");
+            wrap.setAttribute("data-lang", "mermaid");
+            while (d.firstChild) wrap.appendChild(d.firstChild);
+            d.appendChild(wrap);
+          }
+          d.setAttribute("data-lang", "mermaid");
+          return;
+        }
+        const text = _pbpExtractPreservedText(d).trim();
+        if (!text) return;
+        const pre = doc.createElement("pre");
+        const code = doc.createElement("code");
+        code.setAttribute("data-lang", "mermaid");
+        code.textContent = text;
+        pre.appendChild(code);
+        d.replaceWith(pre);
+      } catch (_) { /* swallow-ok: isolate per-mermaid container failure */ }
     });
   } catch (_) { /* swallow-ok: DOM code-block normalization step must never abort page extraction */  /* a normalize step must never fail extraction */ }
 }

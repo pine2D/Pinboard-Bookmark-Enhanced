@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1216"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1218"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -18103,6 +18103,84 @@ suite("Reader Vision pure helpers (P1-C)", () => {
     assert(out.includes("https://d111111abcdef8.cloudfront.net/docs/manual.pdf?page=4") && out.includes("https://d111111abcdef8.cloudfront.net/cover.png?w=600"), "non-secret query params lost: " + out);
     const pub = applyFrontmatter("Body", { title: "Pub", url: "https://archive.example.org/selection.pdf?st=north&sp=2", date: "2026-12-02", tags: [], source: "local" });
     assert(pub.includes("?st=north&sp=2"), "public ?st=&sp= stripped: " + pub);
+  });
+
+  test("B5: _pbpAskJump redirects hidden rendered Mermaid <pre> to visible figure.pb-mermaid and keeps failed <pre> targetable", () => {
+    const prevScrollY = window.scrollY;
+    const oldReduced = window.pbpPrefersReducedMotion;
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    const spacer = document.createElement("div");
+    spacer.style.height = "1600px";
+    const p1 = document.createElement("p");
+    p1.textContent = "Opening paragraph";
+    const preOk = document.createElement("pre");
+    preOk.innerHTML = '<code class="language-mermaid">flowchart TD\nA--&gt;B</code>';
+    const preFail = document.createElement("pre");
+    preFail.innerHTML = '<code class="language-mermaid">graph TD;;; broken</code>';
+    const tail = document.createElement("div");
+    tail.style.height = "1200px";
+    view.append(spacer, p1, preOk, preFail, tail);
+    document.body.appendChild(view);
+    try {
+      window.pbpPrefersReducedMotion = () => true;
+      pbpAiIndexBlocks(view);
+      const okIdx = Number(preOk.dataset.pb);
+      const failIdx = Number(preFail.dataset.pb);
+      // Simulate pbpMermaidEnhance success on preOk, failure on preFail
+      preOk.dataset.pbpMermaid = "1";
+      const fig = document.createElement("figure");
+      fig.className = "pb-mermaid";
+      fig.style.height = "200px";
+      fig.innerHTML = '<img alt="diagram" src="data:image/svg+xml;base64,PHN2Zy8+">';
+      preOk.insertAdjacentElement("afterend", fig);
+      preOk.hidden = true;
+      preFail.dataset.pbpMermaid = "1"; // failed render: stays visible, no figure
+
+      window.scrollTo(0, 0);
+      const chipOk = document.createElement("button");
+      chipOk.dataset.p = String(okIdx);
+      _pbpAskJump(chipOk);
+      assert(window.scrollY > 0, "rendered off-screen Mermaid citation must scroll viewport (got scrollY=" + window.scrollY + ")");
+      assertEq(document.activeElement, fig, "focus must move to visible figure.pb-mermaid");
+
+      window.scrollTo(0, 0);
+      const chipFail = document.createElement("button");
+      chipFail.dataset.p = String(failIdx);
+      _pbpAskJump(chipFail);
+      assert(window.scrollY > 0, "failed Mermaid citation must still scroll to visible <pre>");
+      assertEq(document.activeElement, preFail, "focus must land on visible failed <pre>");
+    } finally {
+      window.pbpPrefersReducedMotion = oldReduced;
+      view.remove();
+      window.scrollTo(0, prevScrollY);
+    }
+  });
+
+  test("B6: _pbpTrSerializeForumView restores single Mermaid fence without duplicating base64 figure in bilingual or translated-only mode", () => {
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    const userImg = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPgPAAEDAQAIicLsAAAAASUVORK5CYII=";
+    view.innerHTML = '<blockquote>'
+      + '<p data-pb="1" data-pb-tr-done="1">Original reply</p><p class="pb-tr">译文回复</p>'
+      + '<pre data-pb="2" data-pbp-mermaid="1" hidden><code class="language-mermaid">flowchart TD\nA--&gt;B</code></pre>'
+      + '<figure class="pb-mermaid"><img alt="diagram" src="data:image/svg+xml;base64,PHN2ZyB2aWV3Qm94PSIwIDAgMTAgMTAiPjwvc3ZnPg=="></figure>'
+      + '<figure><img alt="Screenshot" src="' + userImg + '"></figure>'
+      + '</blockquote>';
+    document.body.appendChild(view);
+    try {
+      const bi = _pbpTrSerializeForumView("bilingual");
+      const tr = _pbpTrSerializeForumView("translated");
+      for (const [label, md] of [["bilingual", bi], ["translated", tr]]) {
+        assertEq((md.match(/```mermaid/g) || []).length, 1, label + ": expected exactly 1 mermaid fence, got: " + md);
+        assert(!md.includes("data:image/svg+xml"), label + ": must not emit duplicate base64 diagram image: " + md);
+        assert(md.includes(userImg), label + ": ordinary user image must survive: " + md);
+      }
+      assert(bi.includes("Original reply") && bi.includes("译文回复"), "bilingual keeps both texts");
+      assert(!tr.includes("Original reply") && tr.includes("译文回复"), "translated-only drops original text");
+    } finally {
+      view.remove();
+    }
   });
 })();
 </script>
