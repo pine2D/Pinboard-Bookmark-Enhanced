@@ -4024,6 +4024,14 @@ async function run() {
     try {
       wrap.innerHTML = '<button id="export-settings" type="button"></button><button id="import-settings" type="button"></button><input id="import-settings-file" type="file"><span id="import-status"></span><input id="opt-backup-include-highlights" type="checkbox" checked><input id="opt-backup-include-vocabulary" type="checkbox"><input id="opt-backup-include-secrets" type="checkbox"><p id="backup-secrets-warning" hidden>Plaintext credentials warning</p><span id="backup-export-note"></span>';
       document.body.appendChild(wrap);
+      // Bind once on this wrap: calling setupBackup() per sub-run stacked 4
+      // click listeners on #export-settings, firing concurrent runExport()
+      // calls that raced across E7c sub-runs and leaked into E7d's status.
+      setupBackup({
+        exportableKeys: Object.keys(SETTINGS_DEFAULTS).filter((k) => !API_KEY_FIELDS.includes(k)),
+        saveOverlayWithFallback: () => Promise.resolve(),
+        beforeExport: async () => true,
+      });
 
       // Ownerless items so the export result is independent of account
       // matching -- this fixture is only about the getKeys()/get(null)
@@ -4044,6 +4052,7 @@ async function run() {
         let getCalledWithNull = false;
         let getKeysRequestedNonHighlightKey = false;
         let getKeysCalls = 0;
+        let lastExportWritten = false;
         const storageGetFastpath = (keys) => {
           if (keys === null) {
             getCalledWithNull = true;
@@ -4067,7 +4076,14 @@ async function run() {
           }
           return Promise.resolve({ [keys]: localArea[keys] });
         };
-        const local = { get: storageGetFastpath, set: () => Promise.resolve(), remove: () => Promise.resolve() };
+        const local = {
+          get: storageGetFastpath,
+          set: (data) => {
+            if (data && PBP_BACKUP_LAST_EXPORT_KEY in data) lastExportWritten = true;
+            return Promise.resolve();
+          },
+          remove: () => Promise.resolve(),
+        };
         if (withGetKeys) {
           local.getKeys = () => { getKeysCalls++; return Promise.resolve(Object.keys(localArea)); };
         }
@@ -4083,18 +4099,14 @@ async function run() {
         URL.createObjectURL = (blob) => { exportedBlob = blob; return "blob:pbp-test-fastpath"; };
         URL.revokeObjectURL = () => {};
         globalThis.pbpVocabAll = async () => [];
-        setupBackup({
-          exportableKeys: Object.keys(SETTINGS_DEFAULTS).filter((k) => !API_KEY_FIELDS.includes(k)),
-          saveOverlayWithFallback: () => Promise.resolve(),
-          beforeExport: async () => true,
-        });
         document.getElementById("opt-backup-include-highlights").checked = true;
         document.getElementById("opt-backup-include-vocabulary").checked = false;
         document.getElementById("export-settings").click();
-        for (let i = 0; i < 20 && !exportedBlob; i++) {
-          await new Promise((resolve) => requestAnimationFrame(resolve));
+        const deadline = Date.now() + 5000;
+        while ((!exportedBlob || !lastExportWritten) && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 10));
         }
-        if (!exportedBlob) throw new Error("E7c fast-path export did not produce a Blob");
+        if (!exportedBlob || !lastExportWritten) throw new Error("E7c fast-path export did not complete");
         const exported = JSON.parse(await exportedBlob.text());
         return {
           highlights: exported._highlights || null,
