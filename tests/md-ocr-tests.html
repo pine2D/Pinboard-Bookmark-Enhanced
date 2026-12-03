@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="57"><title>Multi-Engine OCR Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="58"><title>Multi-Engine OCR Tests</title>
 <link rel="stylesheet" href="../md-preview.css">
 <style>
 #results { font-family: monospace; padding: 16px; max-width: 960px; }
@@ -2138,6 +2138,38 @@ const DEEPSEEK_OCR_LIVE_20261115 = {
         `nl-adj/${eng} leaked image bytes or stray >: ${res.markdown}`);
       assert(res.markdown.includes("Lead text.") && res.markdown.includes("Tail figure 1847."),
         `nl-adj/${eng} lost surrounding prose: ${res.markdown}`);
+    }
+  });
+
+  await test("r3-verify R2: preserves CamelCase titles (OpenStreetMap) and invoice IDs (INV202612001) after truncated PNG while stripping 7-char truncated tail 2WQppeF", async () => {
+    const pngHead4 = [
+      "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQ",
+      "CAYAAAAf8/9hAAACKElEQVR4nIySW0hU",
+      "URSG/31uaTfoIerFFwsiIwgskvBtDBEq",
+      "IQmNGEipqIisQAkiIqhhCCzoZg89TBNh",
+    ];
+    for (const token of ["OpenStreetMap", "INV202612001"]) {
+      const doc = ["<data:image/png;base64,", ...pngHead4, token, "FY24", "1847", "> Verified by the editor."].join("\n");
+      for (const [eng, res] of [
+        ["deepseek", pbpOcrParseResponse(200, JSON.stringify({ pages: [{ index: 0, text: doc }] }))],
+        ["mistral", pbpOcrParseResponse(200, JSON.stringify({ pages: [{ index: 0, markdown: doc }] }), { engine: "mistral" })],
+      ]) {
+        assert(res.ok && !res.markdown.includes("data:image/") && !res.markdown.includes("iVBORw0KGgo"),
+          `${token}/${eng} leaked truncated PNG: ${res.markdown}`);
+        assert(res.markdown.includes(token) && res.markdown.includes("FY24") && res.markdown.includes("1847") && res.markdown.includes("> Verified by the editor."),
+          `${token}/${eng} dropped title/ID or prose: ${res.markdown}`);
+      }
+    }
+    const trunc7 = "2WQppeF";
+    const doc7 = ["<data:image/png;base64,", ...pngHead4, trunc7, "FY24", "1847", "> Verified by the editor."].join("\n");
+    for (const [eng, res] of [
+      ["deepseek", pbpOcrParseResponse(200, JSON.stringify({ pages: [{ index: 0, text: doc7 }] }))],
+      ["mistral", pbpOcrParseResponse(200, JSON.stringify({ pages: [{ index: 0, markdown: doc7 }] }), { engine: "mistral" })],
+    ]) {
+      assert(res.ok && !res.markdown.includes("data:image/") && !res.markdown.includes("iVBORw0KGgo") && !res.markdown.includes(trunc7),
+        `trunc7/${eng} leaked 7-char PNG tail: ${res.markdown}`);
+      assert(res.markdown.includes("FY24") && res.markdown.includes("1847") && res.markdown.includes("> Verified by the editor."),
+        `trunc7/${eng} dropped prose after 7-char tail: ${res.markdown}`);
     }
   });
 

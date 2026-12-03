@@ -6955,6 +6955,10 @@ function _pbpOcrStripAngleDataImages(text) {
       if (/^[=-]+$/.test(cont) || /^\d+$/.test(cont)) break;
       const afterTrim = endIdx + 2 < lines.length ? lines[endIdx + 2].trim() : "";
       if (!closeMatch && /^(?:={2,}|-{2,})$/.test(afterTrim)) break;
+      const hasUpper = /[A-Z]/.test(cont);
+      const hasLower = /[a-z]/.test(cont);
+      const hasDigit = /[0-9]/.test(cont);
+      const hasB64Sym = /[+/=]/.test(cont);
       const hasInternalUpper = /[a-z][A-Z]/.test(cont);
       const isPureWord = /^[A-Za-z]+$/.test(cont) && cont.length < 24 && !hasInternalUpper;
       const isIndented = /^[ \t]+/.test(nextRaw);
@@ -6963,16 +6967,15 @@ function _pbpOcrStripAngleDataImages(text) {
       const nextHead = headBuf.length < 16 ? (headBuf + cont).slice(0, 16) : headBuf;
       const nextTail = (tailBuf + cont).slice(-24);
       const nextAccLen = accLen + cont.length;
+      const isCompleteImg = nextAccLen % 4 === 0 && _pbpOcrDataImageComplete(uriHeader, nextHead, nextTail, nextAccLen);
+      const isWordPlusTrailingDigits = /^[A-Za-z]+\d+$/.test(cont);
+      const isAllThreeB64 = hasUpper && hasLower && hasDigit && !isWordPlusTrailingDigits;
+      const isDenseCamelB64 = cont.length >= 24 && (cont.match(/[a-z][A-Z]/g) || []).length >= 4;
       if (isFinalTail && !closeMatch) {
-        const isCompleteImg = nextAccLen % 4 === 0 && _pbpOcrDataImageComplete(uriHeader, nextHead, nextTail, nextAccLen);
-        const isTruncatedB64Chunk = cont.length >= 8 && (
-          /[+/=]/.test(cont) || hasInternalUpper || (cont.length >= 12 && !/^[A-Z]?[a-z]+\d*$/.test(cont))
-        );
-        if (!isCompleteImg && !isTruncatedB64Chunk) break;
+        if (!isCompleteImg && !hasB64Sym && !isAllThreeB64 && !isDenseCamelB64) break;
       }
-      const hasMixedBase64 = cont.length >= 24 || cont.includes("=")
-        || hasInternalUpper
-        || (/[A-Za-z]/.test(cont) && /[0-9+/]/.test(cont) && cont.length >= 4);
+      const hasMixedBase64 = cont.length >= 24 || hasB64Sym || isCompleteImg || isAllThreeB64
+        || (wrapWidth === 0 && /[A-Za-z]/.test(cont) && hasDigit && cont.length >= 16);
       if (!isIndented && !closeMatch && !hasMixedBase64) break;
       endIdx++;
       accLen = nextAccLen;

@@ -512,49 +512,219 @@ function _aiSliceUtf8Bytes(str, maxBytes) {
   return s.slice(0, end);
 }
 
+function _aiScrubAuthHeaders(text) {
+  const s = String(text || "");
+  if (!s) return s;
+  const scrubAuthVal = (rawVal) => {
+    const sm = /^((?:Bearer|Basic|Token|ApiKey|Key|Digest|OAuth|AWS4-HMAC-SHA256)\s+)(.+)$/is.exec(rawVal);
+    return sm ? `${sm[1]}[redacted]` : "[redacted]";
+  };
+  const keyRe = /\b(?:x-api-key|x-goog-api-key|authorization|api[_-]?key)\b/gi;
+  let out = "";
+  let cursor = 0;
+  let m;
+  while ((m = keyRe.exec(s)) !== null) {
+    if (m.index < cursor) continue;
+    let p = m.index + m[0].length;
+    let keyBackslashes = 0;
+    while (p < s.length && s[p] === "\\") { keyBackslashes++; p++; }
+    const keyQuote = (p < s.length && (s[p] === '"' || s[p] === "'")) ? s[p++] : "";
+    if (!keyQuote && keyBackslashes > 0) p -= keyBackslashes;
+    while (p < s.length && (s[p] === " " || s[p] === "\t")) p++;
+    if (p >= s.length || (s[p] !== ":" && s[p] !== "=")) continue;
+    const delim = s[p++];
+    while (p < s.length && (s[p] === " " || s[p] === "\t" || s[p] === "\r" || s[p] === "\n")) p++;
+    if (p >= s.length) continue;
+
+    // 1) JSON / escaped-JSON array header value (quote-aware, any length, multi-line, EOF-safe; skips `[redacted]`).
+    if (s[p] === "[" && !s.startsWith("[redacted]", p)) {
+      let j = p + 1;
+      let depth = 1;
+      let inQ = "";
+      const escMode = Boolean(keyQuote && keyBackslashes > 0);
+      while (j < s.length && depth > 0) {
+        const ch = s[j];
+        if (escMode) {
+          if (ch === "\\") {
+            let run = 0;
+            while (j + run < s.length && s[j + run] === "\\") run++;
+            if (j + run < s.length && (s[j + run] === '"' || s[j + run] === "'")) {
+              const qc = s[j + run];
+              if (run === keyBackslashes) {
+                if (!inQ) inQ = qc;
+                else if (inQ === qc) inQ = "";
+              }
+              j += run + 1;
+              continue;
+            }
+            j += run;
+            continue;
+          }
+          if (!inQ) {
+            if (ch === "[") depth++;
+            else if (ch === "]") depth--;
+          }
+          j++;
+          continue;
+        }
+        if (inQ) {
+          if (ch === "\\") { j += (j + 1 < s.length ? 2 : 1); continue; }
+          if (ch === inQ) inQ = "";
+          j++;
+          continue;
+        }
+        if (ch === '"' || ch === "'") { inQ = ch; j++; continue; }
+        if (ch === "[") depth++;
+        else if (ch === "]") depth--;
+        j++;
+      }
+      const closed = depth === 0;
+      const inner = s.slice(p + 1, closed ? j - 1 : j);
+      if (inner.trim()) {
+        out += s.slice(cursor, p) + (closed ? '["[redacted]"]' : '["[redacted]"');
+        cursor = j;
+        keyRe.lastIndex = cursor;
+      }
+      continue;
+    }
+
+    // 2) Escaped JSON string value (`\"...\"`, handles inner `\\\"` and EOF/trailing-backslash truncation).
+    if (keyQuote && keyBackslashes > 0 && s[p] === "\\") {
+      let bCount = 0;
+      let qPos = p;
+      while (qPos < s.length && s[qPos] === "\\") { bCount++; qPos++; }
+      if (qPos < s.length && (s[qPos] === '"' || s[qPos] === "'")) {
+        const qChar = s[qPos];
+        const openTok = s.slice(p, qPos + 1);
+        let j = qPos + 1;
+        let closed = false;
+        while (j < s.length && s[j] !== "\r" && s[j] !== "\n") {
+          if (s[j] === "\\") {
+            let run = 0;
+            while (j + run < s.length && s[j + run] === "\\") run++;
+            if (j + run < s.length && s[j + run] === qChar) {
+              if (run === bCount) { closed = true; break; }
+              j += run + 1;
+              continue;
+            }
+            j += run;
+            continue;
+          }
+          j++;
+        }
+        const inner = s.slice(qPos + 1, j);
+        if (inner.length > 0) {
+          const endPos = closed ? j + openTok.length : j;
+          out += s.slice(cursor, p) + openTok + scrubAuthVal(inner) + (closed ? openTok : "");
+          cursor = endPos;
+          keyRe.lastIndex = cursor;
+        }
+        continue;
+      }
+    }
+
+    // 3) Standard JSON / quoted string value (`"..."` / `'...'`, handles `\"` and lone trailing `\` at EOF).
+    if (s[p] === '"' || s[p] === "'") {
+      const qChar = s[p];
+      let j = p + 1;
+      let closed = false;
+      while (j < s.length && s[j] !== "\r" && s[j] !== "\n") {
+        if (s[j] === "\\") {
+          if (j + 1 >= s.length) { j = s.length; break; }
+          j += 2;
+          continue;
+        }
+        if (s[j] === qChar) { closed = true; break; }
+        j++;
+      }
+      const inner = s.slice(p + 1, j);
+      if (inner.length > 0) {
+        const endPos = closed ? j + 1 : j;
+        out += s.slice(cursor, p) + qChar + scrubAuthVal(inner) + (closed ? qChar : "");
+        cursor = endPos;
+        keyRe.lastIndex = cursor;
+      }
+      continue;
+    }
+
+    const rest = s.slice(p);
+    // 4) Unquoted multi-directive Authorization (`Digest`, `OAuth`, `AWS4-HMAC-SHA256`), quote-aware & semicolon-safe.
+    if (m[0].toLowerCase() === "authorization") {
+      const dm = /^((?:Digest|OAuth|AWS4-HMAC-SHA256)\s+)/i.exec(rest);
+      if (dm) {
+        let j = p + dm[0].length;
+        if (s.startsWith("[redacted]", j)) {
+          out += s.slice(cursor, j + 10);
+          cursor = j + 10;
+          keyRe.lastIndex = cursor;
+          continue;
+        }
+        let consumed = false;
+        while (j < s.length && s[j] !== "\r" && s[j] !== "\n") {
+          const kv = /^([A-Za-z0-9_./-]+\s*=\s*)/.exec(s.slice(j));
+          if (!kv) break;
+          consumed = true;
+          j += kv[0].length;
+          if (j < s.length && (s[j] === '"' || s[j] === "'")) {
+            const qChar = s[j++];
+            while (j < s.length && s[j] !== "\r" && s[j] !== "\n") {
+              if (s[j] === "\\") { j += (j + 1 < s.length ? 2 : 1); continue; }
+              if (s[j] === qChar) { j++; break; }
+              j++;
+            }
+          } else {
+            while (j < s.length && !/[\s"',})\]]/.test(s[j])) j++;
+          }
+          const sep = /^([ \t]*,[ \t]*)/.exec(s.slice(j));
+          if (sep) j += sep[0].length;
+          else break;
+        }
+        if (consumed) {
+          out += s.slice(cursor, p) + dm[1] + "[redacted]";
+          cursor = j;
+          keyRe.lastIndex = cursor;
+          continue;
+        }
+      }
+    }
+
+    // 5) Standalone comma-separated multi-value header line (`^Api-Key: v1, v2` / `^X-Api-Key: v1, v2`).
+    const lineStart = s.lastIndexOf("\n", m.index) + 1;
+    if (delim === ":" && !keyQuote && /^[ \t]*$/.test(s.slice(lineStart, m.index))) {
+      const nlIdx = s.indexOf("\n", p);
+      const lineEnd = nlIdx < 0 ? s.length : nlIdx;
+      const rawLineVal = s.slice(p, lineEnd).replace(/\r$/, "");
+      const mv = /^(?:((?:Bearer|Basic|Token|ApiKey|Key)\s+))?[^\s"'\\,;{}]+(?:\s*,\s*(?:(?:Bearer|Basic|Token|ApiKey|Key)\s+)?[^\s"'\\,;{}]+)+[ \t]*$/i.exec(rawLineVal);
+      if (mv) {
+        out += s.slice(cursor, p) + (mv[1] || "") + "[redacted]";
+        cursor = p + rawLineVal.length;
+        keyRe.lastIndex = cursor;
+        continue;
+      }
+    }
+
+    // 6) Inline unquoted single-token or `Scheme token` auth header / param (idempotent on `[redacted]`).
+    const um = /^(?:((?:Bearer|Basic|Token|ApiKey|Key|Digest|OAuth|AWS4-HMAC-SHA256)\s+))?(\[redacted\]|[^\s"'\\,;})\]]+(?:,[^\s"'\\,;})\]]+)*)/i.exec(rest);
+    if (um && !(keyQuote && !um[1] && /^(?:null|true|false)$/.test(um[2]))) {
+      out += s.slice(cursor, p) + (um[1] || "") + "[redacted]";
+      cursor = p + um[0].length;
+      keyRe.lastIndex = cursor;
+    }
+  }
+  return out + s.slice(cursor);
+}
+
 /**
  * @param {string} text
  * @param {{ hasImages?: boolean, imagePayloads?: string[] } | null} [ctx]
  */
 function _aiScrubErrorText(text, ctx = null) {
-  const scrubAuthVal = (rawVal) => {
-    const sm = /^((?:Bearer|Basic|Token|ApiKey|Key|Digest|OAuth|AWS4-HMAC-SHA256)\s+)(.+)$/i.exec(rawVal);
-    return sm ? `${sm[1]}[redacted]` : "[redacted]";
-  };
-  let out = String(text || "").replace(
-    /[dD][aA][tT][aA]:[iI][mM][aA][gG][eE]\/[A-Za-z0-9.+-]+;[bB][aA][sS][eE]64,[A-Za-z0-9+/=]+(?:[\r\n]+[ \t]*(?=[A-Za-z0-9+/=]*(?:[0-9+/=]|[A-Z]{2}|[a-z][A-Z]))[A-Za-z0-9+/=]+)*/g,
-    "[image-data]"
+  let out = _aiScrubAuthHeaders(
+    String(text || "").replace(
+      /[dD][aA][tT][aA]:[iI][mM][aA][gG][eE]\/[A-Za-z0-9.+-]+;[bB][aA][sS][eE]64,[A-Za-z0-9+/=]+(?:[\r\n]+[ \t]*(?=[A-Za-z0-9+/=]*(?:[0-9+/=]|[A-Z]{2}|[a-z][A-Z]))[A-Za-z0-9+/=]+)*/g,
+      "[image-data]"
+    )
   )
-    // 1) Multi-value JSON/escaped-JSON array headers (single- or multi-line, closed or truncated at EOF; idempotent on `[redacted]` and `["[redacted]"]`).
-    .replace(
-      /(\b(?:x-api-key|x-goog-api-key|authorization|api[_-]?key)\b(?:\\{0,4}["'])?\s*[:=]\s*)(?!\[redacted\])\[((?:\[redacted\]|[^\]]){1,4096})(\]|$)/gi,
-      (m, lead, inner, close) => (inner.trim() ? `${lead}["[redacted]"${close ? "]" : ""}` : m)
-    )
-    // 2) Escaped JSON string header values, e.g. `{\"x-api-key\":\"sk-1\"}` (closed or truncated at EOF).
-    .replace(
-      /(\b(?:x-api-key|x-goog-api-key|authorization|api[_-]?key)\b\\["']\s*[:=]\s*)(\\["'])((?:\\{2,}["']|(?!\2)[^\r\n])+)(\2|$)/gi,
-      (_m, lead, q, val, close) => `${lead}${q}${scrubAuthVal(val)}${close}`
-    )
-    // 3) Standard JSON/quoted string header values (covers multi-directive Digest, comma-joined values, and EOF truncation).
-    .replace(
-      /(\b(?:x-api-key|x-goog-api-key|authorization|api[_-]?key)\b["']?\s*[:=]\s*)(["'])((?:\\.|(?!\2)[^\\\r\n])+)(\2|$)/gi,
-      (_m, lead, q, val, close) => `${lead}${q}${scrubAuthVal(val)}${close}`
-    )
-    // 4) Unquoted multi-directive Authorization headers (Digest with escaped quotes, OAuth, AWS4-HMAC-SHA256 with semicolon SignedHeaders).
-    .replace(
-      /(\bauthorization\b\s*[:=]\s*(?:Digest|OAuth|AWS4-HMAC-SHA256)\s+)(?:[A-Za-z0-9_./-]+\s*=\s*(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s"',})\]]+)(?:\s*,\s*)?)+/gi,
-      "$1[redacted]"
-    )
-    // 5) Standalone comma-separated multi-value header lines (`^x-api-key: v1, v2` / `^Api-Key: v1, v2`).
-    .replace(
-      /^([ \t]*(?:x-api-key|x-goog-api-key|authorization|api[_-]?key)\s*:\s*)(?:((?:Bearer|Basic|Token|ApiKey|Key)\s+))?[^\s"'\\,;{}]+(?:\s*,\s*(?:(?:Bearer|Basic|Token|ApiKey|Key)\s+)?[^\s"'\\,;{}]+)+[ \t]*$/gim,
-      (_m, lead, scheme) => `${lead}${scheme || ""}[redacted]`
-    )
-    // 6) Inline unquoted single-token or `Scheme token` auth headers / params (idempotent on `[redacted]`).
-    .replace(
-      /(\b(?:x-api-key|x-goog-api-key|authorization|api[_-]?key)\b\s*[:=]\s*)(?:((?:Bearer|Basic|Token|ApiKey|Key|Digest|OAuth|AWS4-HMAC-SHA256)\s+))?(\[redacted\]|[^\s"'\\,;})\]]+(?:,[^\s"'\\,;})\]]+)*)/gi,
-      (_m, lead, scheme) => `${lead}${scheme || ""}[redacted]`
-    )
     .replace(/\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, "$1[redacted]")
     .replace(/([?&](?:key|api_key|apikey|access_token|auth_token)=)[^&\s"'<>)]+/gi, "$1[redacted]");
   if (ctx && ctx.hasImages === true) {
@@ -700,11 +870,14 @@ async function handleAIError(res, provider, ctx = null) {
         try {
           const parsedRaw = JSON.parse(bounded);
           if (!extractNestedObj(parsedRaw)) {
-            nestedClassifyText = typeof parsedRaw === "string" ? _aiSliceUtf8Bytes(parsedRaw, 8192) : bounded;
+            nestedClassifyText = typeof parsedRaw === "string" ? _aiSliceUtf8Bytes(parsedRaw, 8192) : "";
           }
         } catch (_) {
-          // swallow-ok: non-JSON or >8 KiB truncated metadata.raw classifies bounded prefix only, never echoed raw
-          nestedClassifyText = bounded;
+          // swallow-ok: truncated/malformed JSON objects/arrays (`{...` / `[{...`)
+          // must never dump raw JSON keys (e.g. `supported_parameters`) into
+          // `nestedClassifyText` without their sibling `error.param`; only genuine
+          // plain-text diagnostics classify internally (never echoed raw).
+          if (!/^(?:\{|\[[\s\r\n]*[\[{"'])/.test(bounded)) nestedClassifyText = bounded;
         }
       }
     }
