@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="19"><title>md-mermaid Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="23"><title>md-mermaid Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -142,21 +142,128 @@ _pbpMermaidLoad = Promise.resolve();
     pbpMermaidApplyCached(d);
     if (!d.querySelector("figure.pb-mermaid img")) throw new Error("warm+apply must swap");
   });
-  await atest("flowchart TD: Local-AI-Route architecture subgraph diagram renders cleanly", async () => {
+  await atest("flowchart TD: Local-AI-Route architecture subgraph diagram renders and decodes cleanly in light & dark", async () => {
     const src = [
       "flowchart TD",
       '    subgraph UI["前端交互层 (Vue 3 + Tailwind CSS)"]',
       '        Card["应用卡片 / 代理配置"]',
+      '        DiagView["四维连接诊断面板"]',
+      "    end",
+      '    subgraph Core["Rust 核心引擎 (Tauri v2)"]',
+      '        Scanner["多渠道应用发现引擎\\n(MSIX / Squirrel / Plist / PATH)"]',
+      '        Injector["进程启动与参数注入器\\n(--proxy-server / 环境变量穿透)"]',
+      '        Lifecycle["进程生命周期管理器\\n(WM_CLOSE 优雅退出 / PID 进程树追踪)"]',
+      '        DiagEngine["四维立体诊断引擎\\n(隧道探测 / CLI校验 / 子进程Env / TCP快照)"]',
       "    end",
       '    subgraph Target["目标应用生态"]',
-      '        MainProc["AI 应用主进程\\n(ChatGPT / Claude)"]',
-      '        LspProc["核心子进程"]',
+      '        MainProc["AI 应用主进程\\n(ChatGPT / Claude / Electron)"]',
+      '        LspProc["核心子进程 / 语言服务\\n(language_server / Node Extension Host)"]',
       "    end",
-      "    Card -->|启动应用| MainProc",
-      "    MainProc & LspProc -.->|探针| UI",
+      '    subgraph Net["底层网络与本地代理"]',
+      '        LocalProxy["本地代理客户端\\n(Clash / Mihomo / v2rayN 等)"]',
+      '        KernelTCP["内核 TCP 连接表\\n(Windows IP Helper / /proc/net)"]',
+      "    end",
+      "    Card -->|启动应用| Injector",
+      "    Scanner -->|提供二进制路径| Injector",
+      "    Injector -->|注入 CLI 参数| MainProc",
+      "    Injector -->|注入环境变量| MainProc",
+      "    MainProc -->|派生子进程并继承 Env| LspProc",
+      "    MainProc & LspProc -->|网络流量直达| LocalProxy",
+      "    Lifecycle -->|优雅信号 / 树回收| MainProc & LspProc",
+      "    DiagEngine -.->|HTTP/TLS 探针| LocalProxy",
+      "    DiagEngine -.->|检查命令行 & 环境变量| MainProc & LspProc",
+      "    DiagEngine -.->|查询活跃连接快照| KernelTCP",
+      "    DiagEngine -->|输出诊断报告| DiagView",
     ].join("\n");
-    const e = await _pbpMermaidRender(src, false);
-    if (!e || !e.svg.includes("<svg") || e.w <= 0 || e.h <= 0) throw new Error("flowchart TD render failed");
+    for (const dark of [false, true]) {
+      const e = await _pbpMermaidRender(src, dark);
+      if (!e || !e.svg.includes("<svg") || e.w <= 0 || e.h <= 0) throw new Error("flowchart TD render failed (dark=" + dark + ")");
+      const xmlDoc = new DOMParser().parseFromString(e.svg, "image/svg+xml");
+      if (xmlDoc.getElementsByTagName("parsererror").length > 0) throw new Error("rendered SVG failed XML parse (dark=" + dark + ")");
+      const img = new Image();
+      img.src = e.dataUri;
+      await img.decode();
+      if (!(img.naturalWidth >= 800 && img.naturalHeight >= 500)) {
+        throw new Error("decoded intrinsic size too small: " + img.naturalWidth + "x" + img.naturalHeight);
+      }
+      const c = document.createElement("canvas");
+      c.width = 160; c.height = 120;
+      c.getContext("2d").drawImage(img, 0, 0, 160, 120);
+      if (!c.toDataURL("image/png").startsWith("data:image/png;base64,")) throw new Error("canvas rasterization failed");
+    }
+  });
+  await atest("xml-svg: backtick markdown multiline labels, <br> tags, and stateDiagram decode to valid img & canvas", async () => {
+    const samples = [
+      'flowchart TD\n    A["`First\nSecond **bold** & *italic*`"] --> B["Line1<br>Line2<br/>Line3"]',
+      'stateDiagram-v2\n    [*] --> Idle\n    Idle --> Running : start<br>now',
+    ];
+    for (const src of samples) {
+      const e = await _pbpMermaidRender(src, false);
+      const xmlDoc = new DOMParser().parseFromString(e.svg, "image/svg+xml");
+      if (xmlDoc.getElementsByTagName("parsererror").length > 0) throw new Error("XML parsererror on: " + src);
+      const img = new Image();
+      img.src = e.dataUri;
+      await img.decode();
+      if (!(img.naturalWidth > 0 && img.naturalHeight > 0)) throw new Error("zero natural dims on: " + src);
+      const c = document.createElement("canvas");
+      c.width = 64; c.height = 64;
+      c.getContext("2d").drawImage(img, 0, 0, 64, 64);
+      if (!c.toDataURL("image/png").startsWith("data:image/png;base64,")) throw new Error("canvas export failed");
+    }
+  });
+  test("xml-svg: pbpMermaidNormalizeSvg strips illegal XML chars, closes <br>, resolves &nbsp;, and stamps viewBox size", () => {
+    const raw = '<svg width="100%" viewBox="0 0 320.4 180"><foreignObject><div>A&nbsp;B<br>C\x00D</div></foreignObject></svg>';
+    const norm = pbpMermaidNormalizeSvg(raw);
+    if (!norm) throw new Error("expected normalized svg");
+    if (norm.w !== 321 || norm.h !== 180) throw new Error("unexpected dims: " + norm.w + "x" + norm.h);
+    if (norm.svg.includes("&nbsp;") || norm.svg.includes("\x00")) throw new Error("illegal entity or control char leaked");
+    if (!/width="321"/.test(norm.svg) || !/height="180"/.test(norm.svg)) throw new Error("explicit pixel size not stamped");
+    const xmlDoc = new DOMParser().parseFromString(norm.svg, "image/svg+xml");
+    if (xmlDoc.getElementsByTagName("parsererror").length > 0) throw new Error("normalized SVG is not valid XML");
+  });
+  await atest("decode gate: un-decodable SVG output degrades to visible <pre> without poisoning cache or export", async () => {
+    const origRender = mermaid.render.bind(mermaid);
+    const fx = document.getElementById("fixture");
+    const badSrc1 = "graph TD\nBadZero1-->BadZero2";
+    const badSrc2 = "graph TD\nBadNoSvg1-->BadNoSvg2";
+    const okSrc = "graph LR\nGoodAfter1-->GoodAfter2";
+    _pbpMermaidCache.delete(pbpAiHash(badSrc1) + "|default");
+    _pbpMermaidCache.delete(pbpAiHash(badSrc1) + "|dark");
+    _pbpMermaidCache.delete(pbpAiHash(badSrc2) + "|default");
+    _pbpMermaidCache.delete(pbpAiHash(badSrc2) + "|dark");
+    mermaid.render = async (id, src) => {
+      if (src.includes("BadZero1")) return { svg: '<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0"></svg>' };
+      if (src.includes("BadNoSvg1")) return { svg: "<div>not svg</div>" };
+      return origRender(id, src);
+    };
+    try {
+      fx.innerHTML = '<pre><code class="language-mermaid">' + badSrc1 + '</code></pre>'
+        + '<pre><code class="language-mermaid">' + badSrc2 + '</code></pre>'
+        + '<pre><code class="language-mermaid">' + okSrc + '</code></pre>';
+      await pbpMermaidEnhance(fx);
+      const pres = fx.querySelectorAll("pre");
+      if (pres[0].hidden || pres[1].hidden) throw new Error("un-decodable diagrams must stay visible as <pre>");
+      if (!pres[2].hidden || fx.querySelectorAll("figure.pb-mermaid").length !== 1) throw new Error("subsequent valid diagram must still render");
+      const exp = document.createElement("div");
+      exp.innerHTML = '<pre><code class="language-mermaid">' + badSrc1 + '</code></pre>';
+      pbpMermaidApplyCached(exp);
+      if (exp.querySelector("figure.pb-mermaid") || !exp.querySelector("pre")) throw new Error("broken render must never poison export cache");
+    } finally {
+      mermaid.render = origRender;
+    }
+  });
+  await atest("export: multiline diagram warms cache and pbpMermaidApplyCached emits decodable data-URI img", async () => {
+    const src = 'flowchart TD\n    N1["标题\\n(副标题)"] -->|检查 & 验证| N2["结果<br>输出"]';
+    const d = document.createElement("div");
+    d.innerHTML = '<pre><code class="language-mermaid">' + src.replace(/&/g, "&amp;").replace(/</g, "&lt;") + '</code></pre>';
+    await pbpMermaidWarmExport(d);
+    pbpMermaidApplyCached(d);
+    const img = d.querySelector("figure.pb-mermaid img");
+    if (!img) throw new Error("expected cached export figure img");
+    const probe = new Image();
+    probe.src = img.src;
+    await probe.decode();
+    if (!(probe.naturalWidth > 0 && probe.naturalHeight > 0)) throw new Error("exported figure img failed to decode");
   });
   await atest("concurrency: simultaneous dark render and light export warm never cross-poison theme cache (ID-normalized)", async () => {
     const normSvg = (s) => String(s || "").replace(/pbp-mermaid-\d+/g, "pbp-mermaid-ID");

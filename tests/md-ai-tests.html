@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1219"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1220"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -16461,6 +16461,25 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       chrome.permissions = oldPerms;
       window.fetch = oldFetch;
     }
+  });
+
+  await atest("_pbpVisionLoadImage rejects broken SVG <img> (width attr > 0, naturalWidth === 0) with visionImageLoadFailed instead of raw drawImage error", async () => {
+    const brokenSvgUri = "data:image/svg+xml;base64," + btoa("<svg xmlns=\"http://www.w3.org/2000/svg\"><foreignObject><p>bad<br></p></foreignObject></svg>");
+    const brokenImg = document.createElement("img");
+    brokenImg.width = 1410;
+    brokenImg.height = 1164;
+    await new Promise((resolve) => {
+      brokenImg.onerror = resolve;
+      brokenImg.onload = resolve;
+      brokenImg.src = brokenSvgUri;
+    });
+    assert(brokenImg.complete && brokenImg.naturalWidth === 0 && brokenImg.width === 1410, "fixture img must be broken with non-zero width attribute");
+    let caught = null;
+    try {
+      await _pbpVisionLoadImage(brokenImg, brokenSvgUri, "https://example.com/post");
+    } catch (e) { caught = e; }
+    assert(!!caught, "broken SVG img must reject");
+    assertEq(caught.message, t("visionImageLoadFailed"), "broken SVG img must surface localized visionImageLoadFailed rather than raw drawImage error");
   });
 
   await atest("stale _pbpVisionLoadImage failure on superseded popover run never overwrites newer image explanation", async () => {

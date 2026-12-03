@@ -4096,6 +4096,10 @@ async function _pbpVisionDecodeSvgDataUri(dataUri, signal) {
       if (settled) return;
       settled = true;
       if (signal) signal.removeEventListener("abort", onAbort);
+      if (!(el.naturalWidth > 0 && el.naturalHeight > 0)) {
+        reject(new Error(t("visionImageLoadFailed")));
+        return;
+      }
       resolve(el);
     };
     el.onerror = () => {
@@ -4203,11 +4207,11 @@ async function _pbpVisionLoadImage(imgEl, srcUrl, pageUrl, opts) {
   if (!raw) throw new Error(t("visionImageLoadFailed"));
 
   if (/^data:image\/svg\+xml(?:;[^,]*)?,/i.test(raw)) {
-    if (imgEl && imgEl.complete && (imgEl.naturalWidth > 0 || imgEl.width > 0)) {
+    if (imgEl && imgEl.complete && imgEl.naturalWidth > 0 && imgEl.naturalHeight > 0) {
       return _pbpVisionEncodeCanvas(
         imgEl,
-        imgEl.naturalWidth || imgEl.width || 800,
-        imgEl.naturalHeight || imgEl.height || 600,
+        imgEl.naturalWidth,
+        imgEl.naturalHeight,
         "image/png",
         { fillBg: _pbpVisionCanvasBg() }
       );

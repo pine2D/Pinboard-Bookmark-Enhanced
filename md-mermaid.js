@@ -35,6 +35,62 @@ function pbpMermaidIsDark() {
     && window.matchMedia("(prefers-color-scheme: dark)").matches);
 }
 
+function _pbpStripIllegalXmlChars(str) {
+  let out = "";
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    if (c >= 0xD800 && c <= 0xDBFF) {
+      const next = i + 1 < str.length ? str.charCodeAt(i + 1) : 0;
+      if (next >= 0xDC00 && next <= 0xDFFF) {
+        out += str[i] + str[i + 1];
+        i++;
+      }
+      continue;
+    }
+    if (c >= 0xDC00 && c <= 0xDFFF) continue;
+    if ((c >= 0x20 && c !== 0xFFFE && c !== 0xFFFF) || c === 0x09 || c === 0x0A || c === 0x0D) {
+      out += str[i];
+    }
+  }
+  return out;
+}
+
+// Mermaid renders inside an HTML container and serializes via innerHTML, which
+// leaves HTML void tags (e.g. unclosed `<br>` inside `<foreignObject>` labels)
+// and HTML-only named entities that fail strict XML parsing in
+// `data:image/svg+xml`. Parse in an inert HTML document, stamp explicit pixel
+// dimensions from viewBox when Mermaid leaves percentage/missing sizes, and
+// re-serialize with XMLSerializer + XML well-formedness check.
+function pbpMermaidNormalizeSvg(rawSvg) {
+  const cleaned = _pbpStripIllegalXmlChars(String(rawSvg || ""));
+  if (!cleaned || typeof DOMParser !== "function" || typeof XMLSerializer !== "function") {
+    return null;
+  }
+  const htmlDoc = new DOMParser().parseFromString(cleaned, "text/html");
+  const svgEl = htmlDoc.querySelector("svg");
+  if (!svgEl) return null;
+  if (!svgEl.getAttribute("xmlns")) svgEl.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+
+  const parsePx = (v) => {
+    const m = /^([\d.]+)(?:px)?$/i.exec(String(v || "").trim());
+    return m ? Math.ceil(parseFloat(m[1])) : 0;
+  };
+  let w = parsePx(svgEl.getAttribute("width"));
+  let h = parsePx(svgEl.getAttribute("height"));
+  const vb = /^\s*[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?[\s,]+[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?[\s,]+([\d.]+(?:e[-+]?\d+)?)[\s,]+([\d.]+(?:e[-+]?\d+)?)/i
+    .exec(svgEl.getAttribute("viewBox") || "");
+  if (vb) {
+    const vw = Math.ceil(parseFloat(vb[1]));
+    const vh = Math.ceil(parseFloat(vb[2]));
+    if (!(w > 0) && vw > 0) { w = vw; svgEl.setAttribute("width", String(vw)); }
+    if (!(h > 0) && vh > 0) { h = vh; svgEl.setAttribute("height", String(vh)); }
+  }
+  const xmlSvg = new XMLSerializer().serializeToString(svgEl);
+  const xmlDoc = new DOMParser().parseFromString(xmlSvg, "image/svg+xml");
+  if (xmlDoc.getElementsByTagName("parsererror").length > 0) return null;
+  return { svg: xmlSvg, w: w > 0 ? w : 0, h: h > 0 ? h : 0 };
+}
+
 function pbpMermaidConfig(dark) {
   return {
     startOnLoad: false,
@@ -78,6 +134,29 @@ function _pbpMermaidEnsure() {
   return _pbpMermaidLoad;
 }
 
+function _pbpMermaidVerifyDataUri(dataUri) {
+  if (typeof Image !== "function") return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    let settled = false;
+    const ok = () => {
+      if (settled) return;
+      settled = true;
+      if (img.naturalWidth > 0 && img.naturalHeight > 0) resolve();
+      else reject(new Error("Mermaid SVG decoded with zero dimensions"));
+    };
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err instanceof Error ? err : new Error("Mermaid SVG failed to decode"));
+    };
+    img.onerror = () => fail();
+    if (typeof img.decode !== "function") img.onload = ok;
+    img.src = dataUri;
+    if (typeof img.decode === "function") img.decode().then(ok, fail);
+  });
+}
+
 function _pbpMermaidRender(source, dark) {
   const src = String(source || "");
   if (!src || src.length > PBP_MERMAID_MAX_CHARS) {
@@ -96,13 +175,16 @@ function _pbpMermaidRender(source, dark) {
       _pbpMermaidTheme = theme;
     }
     await mermaid.parse(src);   // throws on syntax error -> caller degrades
-    const { svg } = await mermaid.render("pbp-mermaid-" + (++_pbpMermaidSeq), src);
-    const vb = /viewBox="\s*[-\d.]+\s+[-\d.]+\s+([\d.]+)\s+([\d.]+)/.exec(svg);
+    const { svg: rawSvg } = await mermaid.render("pbp-mermaid-" + (++_pbpMermaidSeq), src);
+    const norm = pbpMermaidNormalizeSvg(rawSvg);
+    if (!norm) throw new Error("Mermaid produced non-XML SVG output");
+    const dataUri = "data:image/svg+xml;base64," + pbpB64Utf8(norm.svg);
+    await _pbpMermaidVerifyDataUri(dataUri);
     const entry = {
-      svg,
-      dataUri: "data:image/svg+xml;base64," + pbpB64Utf8(svg),
-      w: vb ? Math.round(parseFloat(vb[1])) : 0,
-      h: vb ? Math.round(parseFloat(vb[2])) : 0
+      svg: norm.svg,
+      dataUri,
+      w: norm.w,
+      h: norm.h
     };
     _pbpMermaidCache.set(key, entry);
     return entry;
