@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="59"><title>Multi-Engine OCR Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="60"><title>Multi-Engine OCR Tests</title>
 <link rel="stylesheet" href="../md-preview.css">
 <style>
 #results { font-family: monospace; padding: 16px; max-width: 960px; }
@@ -1136,7 +1136,61 @@ const DEEPSEEK_OCR_LIVE_20261115 = {
     } finally { view.replaceChildren(); await pbpOcrDocsClear(); }
   });
 
-  // Batch 3A: Mistral OCR schema fixture (authored from Mistral OpenAPI /v1/ocr spec; awaiting authorized live capture)
+  // Sanitized real Mistral /v1/ocr responses captured during the explicitly authorized 2026-12-03 live API test.
+  const MISTRAL_OCR_LIVE_20261203 = Object.freeze({
+    pdf: {
+      pages: [{
+        index: 0,
+        markdown: "# Synthetic Quarterly Memo\n\nWidget revenue reached 1847 units in Q4.\n\nRegion: North | Score: 93\n\nRegion: South | Score: 71",
+        images: [],
+        tables: [],
+        hyperlinks: [],
+        header: null,
+        footer: null,
+        dimensions: { dpi: 93, height: 1023, width: 791 },
+        confidence_scores: null,
+        blocks: [
+          { top_left_x: 89, top_left_y: 71, bottom_right_x: 367, bottom_right_y: 101, content: "# Synthetic Quarterly Memo", confidence_scores: null, type: "title" },
+          { top_left_x: 89, top_left_y: 123, bottom_right_x: 387, bottom_right_y: 144, content: "Widget revenue reached 1847 units in Q4.", confidence_scores: null, type: "text" },
+        ],
+      }],
+      model: "mistral-ocr-latest",
+      document_annotation: null,
+      usage_info: { pages_processed: 1, doc_size_bytes: 745 },
+    },
+    png: {
+      pages: [{
+        index: 0,
+        markdown: "|  SYNTHETIC OCR CARD  |\n| --- |\n|  Code: KILO-739  |\n|  Total: 2048  |",
+        images: [],
+        tables: [],
+        hyperlinks: [],
+        header: null,
+        footer: null,
+        dimensions: { dpi: 200, height: 190, width: 480 },
+        confidence_scores: null,
+        blocks: [
+          { top_left_x: 0, top_left_y: 0, bottom_right_x: 480, bottom_right_y: 190, content: "|  SYNTHETIC OCR CARD  |\n| --- |\n|  Code: KILO-739  |\n|  Total: 2048  |", confidence_scores: null, type: "table", table_id: null },
+        ],
+      }],
+      model: "mistral-ocr-latest",
+      document_annotation: null,
+      usage_info: { pages_processed: 1, doc_size_bytes: 9695 },
+    },
+  });
+
+  await test("Live 2026-12-03: parses real Mistral /v1/ocr PDF and PNG response envelopes (including blocks/null headers/usage_info)", async () => {
+    const pdfRes = pbpOcrParseResponse(200, JSON.stringify(MISTRAL_OCR_LIVE_20261203.pdf), { engine: "mistral" });
+    assert(pdfRes.ok && pdfRes.engine === "mistral" && pdfRes.pageCount === 1 && pdfRes.model === "mistral-ocr-latest",
+      "Mistral live PDF parse metadata mismatch: " + JSON.stringify(pdfRes));
+    assert(pdfRes.markdown.includes("Synthetic Quarterly Memo") && pdfRes.markdown.includes("1847") && pdfRes.markdown.includes("North") && !pdfRes.markdown.includes("data:image/"),
+      "Mistral live PDF markdown mismatch: " + pdfRes.markdown);
+    const pngRes = pbpOcrParseResponse(200, JSON.stringify(MISTRAL_OCR_LIVE_20261203.png), { engine: "mistral" });
+    assert(pngRes.ok && pngRes.engine === "mistral" && pngRes.pageCount === 1 && pngRes.markdown.includes("KILO-739") && pngRes.markdown.includes("2048"),
+      "Mistral live PNG markdown mismatch: " + JSON.stringify(pngRes));
+  });
+
+  // Batch 3A: Mistral OCR schema fixture (multi-page/table/image sanitization coverage)
   const PDF_MAGIC = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a]);
   const MISTRAL_OCR_SCHEMA_FIXTURE = Object.freeze({
     model: "mistral-ocr-latest",

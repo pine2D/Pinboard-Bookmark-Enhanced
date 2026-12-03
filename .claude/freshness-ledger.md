@@ -18,10 +18,10 @@
 | minimax | MiniMax-M3.1-Flash | 2026-12-02 | 2026-12-02 实测 400 (2013) 自愈 `reasoning_effort: low` 与 7 天 v3 缓存复用、ON 档及多模态图片输入全部通过 |
 | openrouter | openai/gpt-oss-20b | 2026-12-02 | 2026-12-02 实测 400 自愈 `reasoning.effort: low` 与 7 天 v3 缓存复用、ON 档 SSE 及纯文本模型 404 拒图 `vision_unsupported` 全部通过 |
 | groq | openai/gpt-oss-20b | 未核实 | - |
-| mistral | mistral-small-latest | 未核实 | - |
+| mistral | mistral-small-latest | 2026-12-03 | 2026-12-03 实测 api.mistral.ai mistral-small-latest OFF/ON 思考数组 SSE、多模态识图通过；同步核验 mistral-large-4 3051 自愈与 codestral-latest 拒图 |
 | cohere | command-r7b-12-2024 | 未核实 | 2026-11-23 核对官方弃用表仍为在服轻量推荐型号 |
-| siliconflow | deepseek-ai/DeepSeek-V4.1-Flash | 2026-11-23 | 2026-11-23 实测硅基流动 JSON 与逐块累计 usage SSE 词条生成通过（enable_thinking: false） |
-| zhipu | glm-5.3-flash | 未核实 | 2026-11-23 实测修复中文 400 (1210) 自愈回退 reasoning_effort: low；BigModel 账户 429 (1113) 余额不足即停 |
+| siliconflow | deepseek-ai/DeepSeek-V4.1-Flash | 2026-12-03 | 2026-12-03 实测 DeepSeek-V4.1-Flash 文本 OFF/ON 思考与 SSE 通过（传图 60s 超时）；同步核验免费 Qwen/Qwen3.5-4B 识图与 Qwen/Qwen3-8B 20041 B1 拒图 |
+| zhipu | glm-5.3-flash | 2026-12-03 | 2026-12-03 实测 glm-5.3-flash 400 (1210) 自愈 reasoning_effort: low、7 天缓存复用、ON 档 SSE 与多模态识图通过；同步核验 glm-5.4 识图与 glm-5.3 纯文本拒图 |
 | kimi | kimi-k3.1-pro | 未核实 | 2026-11-23 本机未配置 MOONSHOT_API_KEY，跳过实测 |
 | ark | doubao-seed-2-1-lite-260915 | 未核实 | - |
 | opencode | glm-5.3-flash | 未核实 | - |
@@ -70,6 +70,9 @@
 | Command Code | tests/ai-completion-tests.html#COMMANDCODE_LIVE_20261123 | 2026-11-23 | 2026-11-23 经 agentgateway 实测 Command Code OpenAI (/chat/completions) 与 Anthropic (/messages) 双协议 JSON/SSE 夹具 |
 | Ollama Cloud | tests/ai-completion-tests.html#OLLAMACLOUD_LIVE_20261201 | 2026-12-01 | 2026-12-01 实测 ollama.com/v1 gemma4:31b（fp_ollama）纯文本、json_object 与 SSE（reasoning_effort: none）响应夹具 |
 | OpenRouter | tests/ai-completion-tests.html#OPENROUTER_LIVE_20261202 | 2026-12-02 | 2026-12-02 实测 openai/gpt-oss-20b 404 拒图、mistral-large-4-0 metadata.raw (3051) 解包自愈及 Anthropic /messages z-ai/glm-5.3-flash 三步自愈夹具 |
+| Mistral | tests/ai-completion-tests.html#MISTRAL_LIVE_20261203 | 2026-12-03 | 2026-12-03 实测 api.mistral.ai 扁平 400 (3051) 解包自愈、mistral-large-4 思考数组响应及 codestral-latest B1 拒图夹具 |
+| Zhipu | tests/ai-completion-tests.html#ZHIPU_LIVE_20261203 | 2026-12-03 | 2026-12-03 实测 open.bigmodel.cn glm-5.3-flash 1210 自愈缓存复用与 glm-5.3 中文 content.type B1 拒图夹具 |
+| SiliconFlow | tests/ai-completion-tests.html#SILICONFLOW_LIVE_20261203 | 2026-12-03 | 2026-12-03 实测 api.siliconflow.cn 扁平 400 (20041) Qwen/Qwen3-8B not-a-VLM B1 拒图夹具 |
 | OpenAI 兼容接口 | tests/popup-ai-sw-tests.html | 2026-11-23 | 2026-11-23 对照百炼/MiniMax/硅基流动实测 chat.completion 响应包络核实 |
 | OpenAI 兼容接口 | tests/fixtures/dict-live-responses.mjs | 2026-11-23 | 2026-11-23 对照百炼/硅基流动/Command Code 实测 chat.completion 包络（model、logprobs、tokens_details）核实 |
 | OpenAI 兼容接口 | tests/fixtures/dict-chat-stream.mjs | 2026-11-23 | 2026-11-23 对照百炼/MiniMax/硅基流动/Command Code 实测 chat.completion.chunk 流式包络核实 |
@@ -86,7 +89,7 @@
 | Jina Reader | tests/jina-cache-tests.html#JINA_READER_LIVE_20261123 | 2026-11-23 | 2026-11-23 免 Key 抓取 r.jina.ai/https://example.com JSON 响应包络 |
 | DeepSeek Fetch | tests/jina-cache-tests.html#DEEPSEEK_FETCH_LIVE_20261115 | 2026-11-15 | 2026-11-15 真实核验 /v1/tools/fetch 顶层 {content, title} 响应夹具 |
 | DeepSeek OCR | tests/md-ocr-tests.html#DEEPSEEK_OCR_LIVE_20261115 | 2026-12-02 | 2026-12-02 复核 /v1/tools/ocr (ocr.result) 合成 1 页 PDF 与 PNG 响应包络通过 |
-| Mistral OCR | tests/md-ocr-tests.html#MISTRAL_OCR_SCHEMA_FIXTURE | 未核实 | 按 Mistral 官方 /v1/ocr OpenAPI 规范手写（PDF document_url 与图片 image_url、include_image_base64: false、pages/usage_info 包络），待获用户授权后抓包实测 |
+| Mistral OCR | tests/md-ocr-tests.html#MISTRAL_OCR_LIVE_20261203 | 2026-12-03 | 2026-12-03 实测 api.mistral.ai/v1/ocr (mistral-ocr-latest) 合成 1 页 PDF 与 PNG 响应包络（含 blocks、null header/footer、usage_info）及真实扩展上传通过 |
 | DeepSeek TTS | tests/deepseek-speech-tests.html#DEEPSEEK_TTS_LIVE_WAV_HEADER_20261115 | 2026-11-15 | 2026-11-15 真实核验 /v1/tools/tts 24kHz 流式 WAV (0xffffffff) 头部夹具 |
 | DeepSeek ASR | tests/deepseek-speech-tests.html#DEEPSEEK_ASR_LIVE_20261115 | 2026-11-15 | 2026-11-15 真实核验 /v1/tools/asr {request_id, text, duration_ms} 响应夹具 |
 | Wayback Machine | tests/wayback-tests.html:382 | 未核实 | 按官方 SPN2 规范拆分匿名 GET /save/<url> HTML 与认证 POST /save JSON ({url,job_id,status})，未发起线上 /save 写入 |

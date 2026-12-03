@@ -241,7 +241,7 @@ const _AI_HEALABLE_PARAMS = ["max_tokens", "max_completion_tokens", "temperature
 // for this model." from a Messages API behind a compatible gateway); Protobuf
 // REST validators say `Unknown name "<field>"`, and Chinese providers return
 // localized refusal text.
-const _AI_EN_PARAM_REFUSED_RE = /unsupported|unrecognized|not\s+supported|does\s+not\s+support|unknown\s+(?:parameter|argument|field|name)|extra\s+inputs|\bdeprecated\b/;
+const _AI_EN_PARAM_REFUSED_RE = /unsupported|unrecognized|not\s+supported|not\s+enabled|does\s+not\s+support|unknown\s+(?:parameter|argument|field|name)|extra\s+inputs|\bdeprecated\b/;
 const _AI_HEALABLE_RE_SRC = "max_tokens|max_completion_tokens|temperature|reasoning_effort|response_format|thinking|enable_thinking|thinkingbudget|thinkinglevel|thinkingconfig|reasoning|think|output_config|reasoning_format";
 const _AI_CN_FIELD_CLAUSE_RE = new RegExp(
   "未知(?:参数|字段)(?:\\s*[:：]?\\s*[\`'\\\"]?[a-z0-9_]+[\`'\\\"]?)?\\s*$"
@@ -364,7 +364,7 @@ function _aiIsFieldRefusal(param, detail) {
   if (/(?:expected|must\s+be|should\s+be)\s+one\s+of|unsupported\s+value|invalid\s+(?:option|value)|only\s+(?:supports?|allows?)|cannot\s+(?:be\s+)?(?:disabled|zero)|must\s+be\s+(?:true|enabled)|restricted\s+to\s+true|\bbudget\s+0\b|\bbetween_tools\b|\bthinking\.type\b|\breasoning\.(?:enabled|effort)\b|\boutput_config\.effort\b|\b(?:adaptive|extended|interleaved|manual)\s+thinking\b|does\s+not\s+support\s+(?:adaptive|manual|disabled|enabled|between_tools)\s+thinking|['"`](?:none|minimal|low|medium|high|max|disabled|enabled|adaptive|between_tools|parsed|raw|hidden)['"`]|\b(?:none|disabled|enabled|minimal|adaptive|between_tools)\s+is\s+not\s+(?:supported|allowed)/i.test(detail)) {
     return false;
   }
-  return /unknown\s+(?:parameter|argument|field|name)|extra\s+inputs|cannot\s+find\s+field|(?:unsupported|unrecognized)\s+(?:parameter|argument|field)|\bdeprecated\b|\bthinking[\s_]*(?:level|budget)\s+is\s+not\s+supported|\b(?:reasoning_effort|reasoning_format|enable_thinking|output_config|thinkingconfig|thinking|reasoning|think)\b\s+(?:is\s+)?(?:not\s+supported|unsupported|unrecognized)|does\s+not\s+support\s+(?:the\s+)?(?:parameter\s+|field\s+)?(?:thinking|think|reasoning|reasoning_effort|reasoning_format|enable_thinking|output_config)\b/i.test(detail);
+  return /unknown\s+(?:parameter|argument|field|name)|extra\s+inputs|cannot\s+find\s+field|(?:unsupported|unrecognized)\s+(?:parameter|argument|field)|\bdeprecated\b|\bthinking[\s_]*(?:level|budget)\s+is\s+not\s+supported|\b(?:reasoning_effort|reasoning_format|enable_thinking|output_config|thinkingconfig|thinking|reasoning|think)\b\s+(?:is\s+)?(?:not\s+(?:supported|enabled)|unsupported|unrecognized)|does\s+not\s+support\s+(?:the\s+)?(?:parameter\s+|field\s+)?(?:thinking|think|reasoning|reasoning_effort|reasoning_format|enable_thinking|output_config)\b/i.test(detail);
 }
 function _aiClassifyRejection(body, detail) {
   const param = String((body && body.error && body.error.param) || "").trim();
@@ -813,7 +813,7 @@ function _aiClassifyVisionError(status, detail, errCode = "") {
     }
     return null;
   }
-  if (/(?:does\s+not|doesn'?t|do\s+not|cannot|can'?t)\s+(?:support|accept|handle|process)\s+(?:the\s+)?(?:image|images|vision|multimodal|image_url|image\s+input|visual\s+input)|(?:image|images|image_url|image\s+input|visual\s+input|multimodal|vision)\s+(?:is|are)?\s*(?:not\s+(?:supported|allowed|available)|unsupported|only\s+supported\s+by)|unknown\s+variant\s+['"`]?image_url['"`]?|invalid\s+content\s+type[^.\n]{0,60}image|not\s+a\s+(?:vision|multimodal)\s+model|text[\s-]*only\s+model|unsupported\s+(?:input\s+)?modality|missing\s+data\s+required\s+for\s+image\s+input|不支持(?:图片|图像|视觉|多模态|识图)|仅支持文本/i.test(detail)) {
+  if (/(?:does\s+not|doesn'?t|do\s+not|cannot|can'?t)\s+(?:support|accept|handle|process)\s+(?:the\s+)?(?:image|images|vision|multimodal|image_url|image\s+input|visual\s+input)|(?:image|images|image_url|image\s+input|visual\s+input|multimodal|vision)\s+(?:is|are)?\s*(?:not\s+(?:supported|allowed|available|enabled)|unsupported|only\s+supported\s+by)|unknown\s+variant\s+['"`]?image_url['"`]?|invalid\s+content\s+type[^.\n]{0,60}image|messages\.content\.type[^.\n]{0,40}['"\[\s]text['"\]]|not\s+a\s+(?:vision|multimodal)\s+model|not\s+a\s+vlm\b|text[\s-]*only\s+(?:model|prompts?)|unsupported\s+(?:input\s+)?modality|missing\s+data\s+required\s+for\s+image\s+input|不支持(?:图片|图像|视觉|多模态|识图)|仅支持文本/i.test(detail)) {
     return { code: "vision_unsupported", message: _aiSafeT("visionModelUnsupported", "The selected AI model does not support image input.") };
   }
   return null;
@@ -834,8 +834,20 @@ async function handleAIError(res, provider, ctx = null) {
   let maxTokensHint = null;
   try {
     const body = await res.json();
-    // Ollama answers {"error":"<string>"}; the others nest {error:{message}}.
-    const errText = typeof body.error === "string" ? body.error : body.error?.message;
+    // Ollama answers {"error":"<string>"}; Mistral/SiliconFlow return flat
+    // top-level {"message":"...","code":...}; others nest {"error":{"message":...}}.
+    const errText = typeof body.error === "string"
+      ? body.error
+      : (typeof body.error?.message === "string"
+          ? body.error.message
+          : (typeof body.message === "string" ? body.message : ""));
+    const outerCode = String(body.error?.code ?? body.code ?? "").toLowerCase();
+    const outerType = typeof body.error?.type === "string"
+      ? body.error.type
+      : (typeof body.type === "string" ? body.type : "");
+    const outerParam = typeof body.error?.param === "string"
+      ? body.error.param
+      : (typeof body.param === "string" ? body.param : "");
     // OpenRouter and similar gateways wrap upstream provider 4xx errors inside
     // `error.metadata.raw` (JSON string, native object/array, or plain text)
     // while setting the outer `error.message` to a generic "Provider returned error".
@@ -899,17 +911,16 @@ async function handleAIError(res, provider, ctx = null) {
       msg = `${provider}: ${_aiScrubErrorText(nestedDisplayText, ctx).slice(0, 500)}`;
     } else if (errText) {
       msg = `${provider}: ${_aiScrubErrorText(errText, ctx)}`;
-    } else if (body.error?.type) {
-      msg = `${provider}: ${_aiScrubErrorText(body.error.type, ctx)}`;
+    } else if (outerType) {
+      msg = `${provider}: ${_aiScrubErrorText(outerType, ctx)}`;
     }
-    const outerCode = String(body.error?.code || "").toLowerCase();
     rawErrCode = (nestedCode && (!outerCode || /^\d{3}$/.test(outerCode))) ? nestedCode.toLowerCase() : outerCode;
     // Detect model-not-found errors. Match ONLY explicit model-error phrasing, never a
     // bare "model" substring: provider auth errors often embed a help-link URL containing
     // the word "model" (e.g. DashScope's invalid-key message links to
     // ".../model-studio/error-code"), which previously flagged every bad-KEY error as
     // "model expired" and misdirected the user to change the model instead of the key.
-    detail = String((errText || "") + " " + nestedClassifyText + " " + (body.error?.code || "") + " " + nestedCode + " " + (body.error?.type || "") + " " + nestedType).toLowerCase();
+    detail = String((errText || "") + " " + nestedClassifyText + " " + outerCode + " " + nestedCode + " " + outerType + " " + nestedType).toLowerCase();
     const modelErr =
       /model[_\s-]?not[_\s-]?(?:found|exist)/.test(detail) ||
       /\b(?:model|deployment)\b[^.]{0,40}\b(?:not\s+found|not\s+exist|does\s*not\s+exist|is\s+invalid|unavailable|unsupported|deprecated|decommissioned|no\s+longer\s+(?:available|supported))\b/.test(detail) ||
@@ -919,13 +930,14 @@ async function handleAIError(res, provider, ctx = null) {
     if ((res.status === 400 || res.status === 404 || res.status === 422) && (res.status === 404 || modelErr)) {
       errorType = "model_not_found";
     }
-    const classifyBody = (nestedClassifyText || nestedParam)
+    const effectiveParam = outerParam || nestedParam;
+    const classifyBody = (nestedClassifyText || effectiveParam || (!body.error && errText))
       ? {
           ...body,
           error: {
             ...(body.error && typeof body.error === "object" ? body.error : {}),
             message: [errText, nestedClassifyText].filter(Boolean).join(" "),
-            ...(nestedParam && !body.error?.param ? { param: nestedParam } : {}),
+            ...(effectiveParam ? { param: effectiveParam } : {}),
           },
         }
       : body;

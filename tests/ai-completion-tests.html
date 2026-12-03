@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="166"><title>AI completion and required-thinking tests</title>
+<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="169"><title>AI completion and required-thinking tests</title>
 <div id="results"></div><div id="summary"></div>
 <script src="../i18n.js"></script><script src="../shared.js"></script><script src="../ai.js"></script>
 <script>
@@ -2787,6 +2787,112 @@ await test('r3-verify R3: scrubs JSON newline-before-colon, multiline Digest/AWS
         '8,193-byte ['+head+', ...] array falsely wrote memo: calls='+calls.length+' memo='+JSON.stringify(stored.pbpThinkReject));
     }
   }
+});
+
+// Sanitized real wire shapes captured during the explicitly authorized 2026-12-03 live API test.
+const MISTRAL_LIVE_20261203={
+  large4None400:{
+    object:'error',
+    message:"reasoning_effort none is not supported for this model, supported values: [<ReasoningEffort.high: 'high'>, <ReasoningEffort.low: 'low'>, <ReasoningEffort.medium: 'medium'>]",
+    type:'invalid_request_invalid_args',
+    param:null,
+    code:'3051',
+    raw_status_code:400
+  },
+  codestralReasoning400:{
+    object:'error',
+    message:'reasoning_effort is not enabled for this model',
+    type:'invalid_request_invalid_args',
+    param:null,
+    code:'3051',
+    raw_status_code:400
+  },
+  codestralImage400:{
+    object:'error',
+    message:'Image input is not enabled for this model',
+    type:'invalid_request_invalid_args',
+    param:null,
+    code:'3051',
+    raw_status_code:400
+  },
+  large4ThinkingArrayOk:{
+    id:'fixture_mistral_20261203',
+    object:'chat.completion',
+    model:'mistral-large-4',
+    choices:[{
+      index:0,
+      finish_reason:'stop',
+      message:{
+        role:'assistant',
+        tool_calls:null,
+        content:[
+          {type:'thinking',thinking:[{type:'text',text:'12*3 + 8*2 - 5 = 47'}]},
+          {type:'text',text:'47'}
+        ]
+      }
+    }],
+    usage:{prompt_tokens:74,completion_tokens:30,total_tokens:104,completion_tokens_details:{reasoning_tokens:25}}
+  }
+};
+
+const ZHIPU_LIVE_20261203={
+  alwaysThink400:{error:{code:'1210',message:'该模型始终思考，不支持关闭思考；请使用 low、high 或 max。'}},
+  glm53NoImage400:{error:{code:'1210',message:"messages.content.type 参数非法，取值范围 ['text']"}}
+};
+
+const SILICONFLOW_LIVE_20261203={
+  notVlm400:{code:20041,message:'The model is not a VLM (Vision Language Model). Please use text-only prompts.',data:null}
+};
+
+await test('Live 2026-12-03: direct Mistral flat 400 (3051) unpacks for large-4 self-heal, codestral field strip, thinking array extraction, and B1 vision_unsupported',async()=>{
+  const misLarge={aiProvider:'mistral',mistralApiKey:'mis-fixture',mistralModel:'mistral-large-4'};
+  reset([reply(MISTRAL_LIVE_20261203.large4None400,400),reply(MISTRAL_LIVE_20261203.large4ThinkingArrayOk,200)]);
+  const out=await run({noThinking:true},misLarge);
+  assert(out==='47'&&calls.length===2&&calls[0].reasoning_effort==='none'&&calls[1].reasoning_effort==='low',
+    'Direct Mistral large-4 flat 400 must self-heal none->low and extract text from thinking array: out='+out+' calls='+JSON.stringify(calls.map(c=>c.reasoning_effort)));
+  // Codestral field-level "is not enabled" skips low straight to stripped reasoning_effort in 2 calls.
+  const misCode={aiProvider:'mistral',mistralApiKey:'mis-fixture',mistralModel:'codestral-latest'};
+  reset([reply(MISTRAL_LIVE_20261203.codestralReasoning400,400),reply({choices:[{finish_reason:'stop',message:{content:'19'}}]},200)]);
+  const outCode=await run({noThinking:true},misCode);
+  assert(outCode==='19'&&calls.length===2&&calls[0].reasoning_effort==='none'&&calls[1].reasoning_effort===undefined,
+    'Codestral "not enabled" refusal must skip low straight to strip: calls='+JSON.stringify(calls.map(c=>c.reasoning_effort)));
+  // Codestral B1 "Image input is not enabled for this model" -> vision_unsupported (1 call, no memo).
+  const imgGood={mimeType:'image/png',base64:'iVBORw0KGgo='};
+  reset([reply(MISTRAL_LIVE_20261203.codestralImage400,400)]);
+  let caught=null;
+  try{await stream({images:[imgGood],reasoningEffort:'minimum'},misCode);}catch(e){caught=e;}
+  assert(caught&&caught.code==='vision_unsupported'&&calls.length===1&&!stored.pbpThinkReject,
+    'Codestral image denial must classify as vision_unsupported: code='+caught?.code+' msg='+caught?.message);
+});
+
+await test('Live 2026-12-03: Zhipu glm-5.3-flash 1210 self-heal + memo reuse and glm-5.3 Chinese content.type B1 vision_unsupported',async()=>{
+  const zpFlash={aiProvider:'zhipu',zhipuApiKey:'zp-fixture',zhipuModel:'glm-5.3-flash'};
+  reset([reply(ZHIPU_LIVE_20261203.alwaysThink400,400),reply({choices:[{finish_reason:'stop',message:{content:'19'}}]},200)]);
+  const out=await run({noThinking:true},zpFlash);
+  assert(out==='19'&&calls.length===2&&calls[0].thinking?.type==='disabled'&&calls[1].reasoning_effort==='low',
+    'Zhipu glm-5.3-flash must heal 1210 disabled -> reasoning_effort:low: calls='+JSON.stringify(calls));
+  calls.length=0;raw.length=0;responses=[STREAM_DONE.compatible];
+  const out2=await stream({reasoningEffort:'minimum'},zpFlash);
+  assert(out2==='ready'&&calls.length===1&&calls[0].reasoning_effort==='low',
+    'Zhipu second call must reuse 7-day memo on attempt 1: calls='+JSON.stringify(calls));
+  // Pure-text glm-5.3 B1 refusal -> vision_unsupported
+  const zpText={aiProvider:'zhipu',zhipuApiKey:'zp-fixture',zhipuModel:'glm-5.3'};
+  const imgGood={mimeType:'image/png',base64:'iVBORw0KGgo='};
+  reset([reply(ZHIPU_LIVE_20261203.glm53NoImage400,400)]);
+  let caught=null;
+  try{await stream({images:[imgGood],reasoningEffort:'minimum'},zpText);}catch(e){caught=e;}
+  assert(caught&&caught.code==='vision_unsupported'&&calls.length===1&&!stored.pbpThinkReject,
+    'Zhipu glm-5.3 Chinese content.type refusal must classify as vision_unsupported: code='+caught?.code+' msg='+caught?.message);
+});
+
+await test('Live 2026-12-03: SiliconFlow flat 400 (code 20041) "not a VLM" classifies as vision_unsupported',async()=>{
+  const sfText={aiProvider:'siliconflow',siliconflowApiKey:'sf-fixture',siliconflowModel:'Qwen/Qwen3-8B'};
+  const imgGood={mimeType:'image/png',base64:'iVBORw0KGgo='};
+  reset([reply(SILICONFLOW_LIVE_20261203.notVlm400,400)]);
+  let caught=null;
+  try{await stream({images:[imgGood],reasoningEffort:'minimum'},sfText);}catch(e){caught=e;}
+  assert(caught&&caught.code==='vision_unsupported'&&calls.length===1&&!stored.pbpThinkReject,
+    'SiliconFlow 20041 not-a-VLM refusal must classify as vision_unsupported: code='+caught?.code+' msg='+caught?.message);
 });
 document.getElementById('summary').textContent=pass+' passed, '+fail+' failed';
 })();
