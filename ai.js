@@ -361,10 +361,19 @@ function _aiMaxTokensHint(param, detail) {
 }
 function _aiIsFieldRefusal(param, detail) {
   if (param && param.includes(".")) return false;
-  if (/(?:expected|must\s+be|should\s+be)\s+one\s+of|unsupported\s+value|invalid\s+(?:option|value)|only\s+(?:supports?|allows?)|cannot\s+(?:be\s+)?(?:disabled|zero)|must\s+be\s+(?:true|enabled)|restricted\s+to\s+true|\bbudget\s+0\b|\bbetween_tools\b|\bthinking\.type\b|\breasoning\.(?:enabled|effort)\b|\boutput_config\.effort\b|\b(?:adaptive|extended|interleaved|manual)\s+thinking\b|does\s+not\s+support\s+(?:adaptive|manual|disabled|enabled|between_tools)\s+thinking|['"`](?:none|minimal|low|medium|high|max|disabled|enabled|adaptive|between_tools|parsed|raw|hidden)['"`]|\b(?:none|disabled|enabled|minimal|adaptive|between_tools)\s+is\s+not\s+(?:supported|allowed)/i.test(detail)) {
+  if (/(?:expected|must\s+be|should\s+be)\s+one\s+of|unsupported\s+value|invalid\s+(?:option|value)|only\s+(?:supports?|allows?)|cannot\s+(?:be\s+)?(?:disabled|zero)|must\s+be\s+(?:true|enabled)|restricted\s+to\s+true|\bbudget\s+0\b|\bbetween_tools\b|\bthinking\.type\b|\breasoning\.(?:enabled|effort)\b|\boutput_config\.effort\b|\b(?:adaptive|extended|interleaved|manual)\s+thinking\b|does\s+not\s+support\s+(?:adaptive|manual|disabled|enabled|between_tools)\s+thinking|['"`](?:none|minimal|low|medium|high|max|disabled|enabled|adaptive|between_tools|parsed|raw|hidden)['"`]|\b(?:none|disabled|enabled|minimal|adaptive|between_tools)\s+is\s+not\s+(?:supported|allowed)|\b(?:when|if|while|unless)\b[^.\n]{0,60}\bnot\s+(?:enabled|supported)\b/i.test(detail)) {
     return false;
   }
-  return /unknown\s+(?:parameter|argument|field|name)|extra\s+inputs|cannot\s+find\s+field|(?:unsupported|unrecognized)\s+(?:parameter|argument|field)|\bdeprecated\b|\bthinking[\s_]*(?:level|budget)\s+is\s+not\s+supported|\b(?:reasoning_effort|reasoning_format|enable_thinking|output_config|thinkingconfig|thinking|reasoning|think)\b\s+(?:is\s+)?(?:not\s+(?:supported|enabled)|unsupported|unrecognized)|does\s+not\s+support\s+(?:the\s+)?(?:parameter\s+|field\s+)?(?:thinking|think|reasoning|reasoning_effort|reasoning_format|enable_thinking|output_config)\b/i.test(detail);
+  if (/unknown\s+(?:parameter|argument|field|name)|extra\s+inputs|cannot\s+find\s+field|(?:unsupported|unrecognized)\s+(?:parameter|argument|field)|\bdeprecated\b|\bthinking[\s_]*(?:level|budget)\s+is\s+not\s+supported/i.test(detail)) {
+    return true;
+  }
+  const normParam = String(param || "").trim().toLowerCase();
+  const subjectRe = /\b(reasoning_effort|reasoning_format|enable_thinking|output_config|thinkingconfig|thinking|reasoning|think)\b\s+(?:is\s+)?(?:not\s+(?:supported|enabled)|unsupported|unrecognized)|does\s+not\s+support\s+(?:the\s+)?(?:parameter\s+|field\s+)?(thinking|think|reasoning|reasoning_effort|reasoning_format|enable_thinking|output_config)\b/gi;
+  for (const m of detail.matchAll(subjectRe)) {
+    const subject = (m[1] || m[2] || "").toLowerCase();
+    if (!normParam || subject === normParam) return true;
+  }
+  return false;
 }
 function _aiClassifyRejection(body, detail) {
   const param = String((body && body.error && body.error.param) || "").trim();
@@ -813,7 +822,7 @@ function _aiClassifyVisionError(status, detail, errCode = "") {
     }
     return null;
   }
-  if (/(?:does\s+not|doesn'?t|do\s+not|cannot|can'?t)\s+(?:support|accept|handle|process)\s+(?:the\s+)?(?:image|images|vision|multimodal|image_url|image\s+input|visual\s+input)|(?:image|images|image_url|image\s+input|visual\s+input|multimodal|vision)\s+(?:is|are)?\s*(?:not\s+(?:supported|allowed|available|enabled)|unsupported|only\s+supported\s+by)|unknown\s+variant\s+['"`]?image_url['"`]?|invalid\s+content\s+type[^.\n]{0,60}image|messages\.content\.type[^.\n]{0,40}['"\[\s]text['"\]]|not\s+a\s+(?:vision|multimodal)\s+model|not\s+a\s+vlm\b|text[\s-]*only\s+(?:model|prompts?)|unsupported\s+(?:input\s+)?modality|missing\s+data\s+required\s+for\s+image\s+input|不支持(?:图片|图像|视觉|多模态|识图)|仅支持文本/i.test(detail)) {
+  if (/(?:does\s+not|doesn'?t|do\s+not|cannot|can'?t)\s+(?:support|accept|handle|process)\s+(?:the\s+)?(?:image|images|vision|multimodal|image_url|image\s+input|visual\s+input)|(?:image|images|image_url|image\s+input|visual\s+input|multimodal|vision)\s+(?:is|are)?\s*(?:not\s+(?:supported|allowed|available|enabled)|unsupported|only\s+supported\s+by)|unknown\s+variant\s+['"`]?image_url['"`]?|invalid\s+content\s+type[^.\n]{0,60}image|messages\.content\.type[^.\n]{0,40}\[\s*['"]text['"]\s*\]|not\s+a\s+(?:vision|multimodal)\s+model|not\s+a\s+vlm\b|text[\s-]*only\s+model|(?:please\s+use|\buse|\brequires?|\bexpects?|\bonly\s+(?:accepts?|supports?|allows?))\s+text[\s-]*only\s+prompts?|unsupported\s+(?:input\s+)?modality|missing\s+data\s+required\s+for\s+image\s+input|不支持(?:图片|图像|视觉|多模态|识图)|仅支持文本/i.test(detail)) {
     return { code: "vision_unsupported", message: _aiSafeT("visionModelUnsupported", "The selected AI model does not support image input.") };
   }
   return null;

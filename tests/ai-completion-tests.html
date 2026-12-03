@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="169"><title>AI completion and required-thinking tests</title>
+<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="170"><title>AI completion and required-thinking tests</title>
 <div id="results"></div><div id="summary"></div>
 <script src="../i18n.js"></script><script src="../shared.js"></script><script src="../ai.js"></script>
 <script>
@@ -2815,6 +2815,7 @@ const MISTRAL_LIVE_20261203={
     code:'3051',
     raw_status_code:400
   },
+  // Mirrors 2026-12-03 r2-reverify.json mistral-large-4 self-healed `low` 200 envelope (reasoning text replaced with placeholder).
   large4ThinkingArrayOk:{
     id:'fixture_mistral_20261203',
     object:'chat.completion',
@@ -2826,12 +2827,12 @@ const MISTRAL_LIVE_20261203={
         role:'assistant',
         tool_calls:null,
         content:[
-          {type:'thinking',thinking:[{type:'text',text:'12*3 + 8*2 - 5 = 47'}]},
-          {type:'text',text:'47'}
+          {type:'thinking',thinking:[{type:'text',text:'Observatory April clear nights: 19'}],closed:true},
+          {type:'text',text:'19'}
         ]
       }
     }],
-    usage:{prompt_tokens:74,completion_tokens:30,total_tokens:104,completion_tokens_details:{reasoning_tokens:25}}
+    usage:{prompt_tokens:83,completion_tokens:86,total_tokens:169,prompt_tokens_details:{cached_tokens:0},completion_tokens_details:{reasoning_tokens:82},service_tier:'standard'}
   }
 };
 
@@ -2848,9 +2849,9 @@ await test('Live 2026-12-03: direct Mistral flat 400 (3051) unpacks for large-4 
   const misLarge={aiProvider:'mistral',mistralApiKey:'mis-fixture',mistralModel:'mistral-large-4'};
   reset([reply(MISTRAL_LIVE_20261203.large4None400,400),reply(MISTRAL_LIVE_20261203.large4ThinkingArrayOk,200)]);
   const out=await run({noThinking:true},misLarge);
-  assert(out==='47'&&calls.length===2&&calls[0].reasoning_effort==='none'&&calls[1].reasoning_effort==='low',
+  assert(out==='19'&&calls.length===2&&calls[0].reasoning_effort==='none'&&calls[1].reasoning_effort==='low',
     'Direct Mistral large-4 flat 400 must self-heal none->low and extract text from thinking array: out='+out+' calls='+JSON.stringify(calls.map(c=>c.reasoning_effort)));
-  // Codestral field-level "is not enabled" skips low straight to stripped reasoning_effort in 2 calls.
+  // Codestral field-level "is not enabled" skips low straight to stripped reasoning_effort in 2 calls (follow-up 200 is a unit-test reply).
   const misCode={aiProvider:'mistral',mistralApiKey:'mis-fixture',mistralModel:'codestral-latest'};
   reset([reply(MISTRAL_LIVE_20261203.codestralReasoning400,400),reply({choices:[{finish_reason:'stop',message:{content:'19'}}]},200)]);
   const outCode=await run({noThinking:true},misCode);
@@ -2893,6 +2894,38 @@ await test('Live 2026-12-03: SiliconFlow flat 400 (code 20041) "not a VLM" class
   try{await stream({images:[imgGood],reasoningEffort:'minimum'},sfText);}catch(e){caught=e;}
   assert(caught&&caught.code==='vision_unsupported'&&calls.length===1&&!stored.pbpThinkReject,
     'SiliconFlow 20041 not-a-VLM refusal must classify as vision_unsupported: code='+caught?.code+' msg='+caught?.message);
+});
+
+await test('Live 2026-12-03 advisory guards: conditional not-enabled clause never writes 7-day field memo; multi-value content.type enum and negated text-only prompt error stay unclassified',async()=>{
+  // 1) Conditional cross-field refusal (`when thinking is not enabled`) on param=reasoning_effort
+  //    must NOT be treated as a field-level refusal that writes a 7-day memo on subsequent 503.
+  const misCond={aiProvider:'mistral',mistralApiKey:'mis-fixture',mistralModel:'mistral-cond-test'};
+  reset([
+    reply({error:{param:'reasoning_effort',message:'Cannot set reasoning_effort when thinking is not enabled.'}},400),
+    reply({error:{message:'upstream temporarily unavailable'}},503),
+  ]);
+  let condErr=null;
+  try{await stream({reasoningEffort:'high'},misCond);}catch(e){condErr=e;}
+  assert(condErr&&!stored.pbpThinkReject,
+    'Conditional "when thinking is not enabled" followed by 503 must not persist pbpThinkReject: stored='+JSON.stringify(stored.pbpThinkReject));
+  // Next call still sends reasoning_effort:high on attempt 1.
+  calls.length=0;raw.length=0;responses=[STREAM_DONE.compatible];
+  const condOut=await stream({reasoningEffort:'high'},misCond);
+  assert(condOut==='ready'&&calls.length===1&&calls[0].reasoning_effort==='high',
+    'Follow-up call after conditional refusal+503 must keep reasoning_effort:high: calls='+JSON.stringify(calls));
+  // 2) Zhipu enum listing BOTH text and image_url must NOT classify as vision_unsupported.
+  const imgGood={mimeType:'image/png',base64:'iVBORw0KGgo='};
+  reset([reply({error:{code:'1210',message:"messages.content.type 参数非法，取值范围 ['text', 'image_url']"}},400)]);
+  let multiEnumErr=null;
+  try{await stream({images:[imgGood],reasoningEffort:'minimum'},{aiProvider:'zhipu',zhipuApiKey:'zp-fixture',zhipuModel:'glm-5.3-flash'});}catch(e){multiEnumErr=e;}
+  assert(multiEnumErr&&multiEnumErr.code!=='vision_unsupported'&&calls.length===1,
+    'Multi-value enum containing image_url must not misclassify as vision_unsupported: code='+multiEnumErr?.code);
+  // 3) Negated text-only prompt wording ("does not support text-only prompts") must NOT classify as vision_unsupported.
+  reset([reply({code:20041,message:'This endpoint does not support text-only prompts. Provide an image.'},400)]);
+  let negPromptErr=null;
+  try{await stream({images:[imgGood],reasoningEffort:'minimum'},{aiProvider:'siliconflow',siliconflowApiKey:'sf-fixture',siliconflowModel:'Qwen/Qwen3.5-4B'});}catch(e){negPromptErr=e;}
+  assert(negPromptErr&&negPromptErr.code!=='vision_unsupported'&&calls.length===1,
+    'Negated "does not support text-only prompts" must not misclassify as vision_unsupported: code='+negPromptErr?.code);
 });
 document.getElementById('summary').textContent=pass+' passed, '+fail+' failed';
 })();

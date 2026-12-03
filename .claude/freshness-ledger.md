@@ -18,7 +18,7 @@
 | minimax | MiniMax-M3.1-Flash | 2026-12-02 | 2026-12-02 实测 400 (2013) 自愈 `reasoning_effort: low` 与 7 天 v3 缓存复用、ON 档及多模态图片输入全部通过 |
 | openrouter | openai/gpt-oss-20b | 2026-12-02 | 2026-12-02 实测 400 自愈 `reasoning.effort: low` 与 7 天 v3 缓存复用、ON 档 SSE 及纯文本模型 404 拒图 `vision_unsupported` 全部通过 |
 | groq | openai/gpt-oss-20b | 未核实 | - |
-| mistral | mistral-small-latest | 2026-12-03 | 2026-12-03 实测 api.mistral.ai mistral-small-latest OFF/ON 思考数组 SSE、多模态识图通过；同步核验 mistral-large-4 3051 自愈与 codestral-latest 拒图 |
+| mistral | mistral-small-latest | 2026-12-03 | 2026-12-03 实测 api.mistral.ai mistral-small-latest OFF 字符串流与 ON thinking/text 数组流 SSE、多模态识图通过；同步核验 mistral-large-4 3051 自愈与 codestral-latest 拒图 |
 | cohere | command-r7b-12-2024 | 未核实 | 2026-11-23 核对官方弃用表仍为在服轻量推荐型号 |
 | siliconflow | deepseek-ai/DeepSeek-V4.1-Flash | 2026-12-03 | 2026-12-03 实测 DeepSeek-V4.1-Flash 文本 OFF/ON 思考与 SSE 通过（传图 60s 超时）；同步核验免费 Qwen/Qwen3.5-4B 识图与 Qwen/Qwen3-8B 20041 B1 拒图 |
 | zhipu | glm-5.3-flash | 2026-12-03 | 2026-12-03 实测 glm-5.3-flash 400 (1210) 自愈 reasoning_effort: low、7 天缓存复用、ON 档 SSE 与多模态识图通过；同步核验 glm-5.4 识图与 glm-5.3 纯文本拒图 |
