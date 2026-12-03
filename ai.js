@@ -525,29 +525,29 @@ function _aiScrubErrorText(text, ctx = null) {
     /[dD][aA][tT][aA]:[iI][mM][aA][gG][eE]\/[A-Za-z0-9.+-]+;[bB][aA][sS][eE]64,[A-Za-z0-9+/=]+(?:[\r\n]+[ \t]*(?=[A-Za-z0-9+/=]*(?:[0-9+/=]|[A-Z]{2}|[a-z][A-Z]))[A-Za-z0-9+/=]+)*/g,
     "[image-data]"
   )
-    // 1) Multi-value JSON/escaped-JSON array headers, e.g. `{"X-Api-Key": ["k1", "k2"]}` (idempotent on `["[redacted]"]`).
+    // 1) Multi-value JSON/escaped-JSON array headers (single- or multi-line, closed or truncated at EOF; idempotent on `[redacted]` and `["[redacted]"]`).
     .replace(
-      /(\b(?:x-api-key|x-goog-api-key|authorization|api[_-]?key)\b(?:\\{0,4}["'])?\s*[:=]\s*)\[((?:\[redacted\]|[^\]\r\n]){1,4096})\]/gi,
-      (m, lead, inner) => (inner.trim() ? `${lead}["[redacted]"]` : m)
+      /(\b(?:x-api-key|x-goog-api-key|authorization|api[_-]?key)\b(?:\\{0,4}["'])?\s*[:=]\s*)(?!\[redacted\])\[((?:\[redacted\]|[^\]]){1,4096})(\]|$)/gi,
+      (m, lead, inner, close) => (inner.trim() ? `${lead}["[redacted]"${close ? "]" : ""}` : m)
     )
-    // 2) Escaped JSON string header values, e.g. `{\"x-api-key\":\"sk-1\"}`.
+    // 2) Escaped JSON string header values, e.g. `{\"x-api-key\":\"sk-1\"}` (closed or truncated at EOF).
     .replace(
-      /(\b(?:x-api-key|x-goog-api-key|authorization|api[_-]?key)\b\\["']\s*[:=]\s*)(\\["'])((?:\\{2,}["']|(?!\2)[^\r\n])+)\2/gi,
-      (_m, lead, q, val) => `${lead}${q}${scrubAuthVal(val)}${q}`
+      /(\b(?:x-api-key|x-goog-api-key|authorization|api[_-]?key)\b\\["']\s*[:=]\s*)(\\["'])((?:\\{2,}["']|(?!\2)[^\r\n])+)(\2|$)/gi,
+      (_m, lead, q, val, close) => `${lead}${q}${scrubAuthVal(val)}${close}`
     )
-    // 3) Standard JSON/quoted string header values (covers multi-directive Digest & comma-joined multi-values).
+    // 3) Standard JSON/quoted string header values (covers multi-directive Digest, comma-joined values, and EOF truncation).
     .replace(
-      /(\b(?:x-api-key|x-goog-api-key|authorization|api[_-]?key)\b["']?\s*[:=]\s*)(["'])((?:\\.|(?!\2)[^\\\r\n])+)\2/gi,
-      (_m, lead, q, val) => `${lead}${q}${scrubAuthVal(val)}${q}`
+      /(\b(?:x-api-key|x-goog-api-key|authorization|api[_-]?key)\b["']?\s*[:=]\s*)(["'])((?:\\.|(?!\2)[^\\\r\n])+)(\2|$)/gi,
+      (_m, lead, q, val, close) => `${lead}${q}${scrubAuthVal(val)}${close}`
     )
-    // 4) Unquoted multi-directive Authorization headers (Digest, OAuth, AWS4-HMAC-SHA256).
+    // 4) Unquoted multi-directive Authorization headers (Digest with escaped quotes, OAuth, AWS4-HMAC-SHA256 with semicolon SignedHeaders).
     .replace(
-      /(\bauthorization\b\s*[:=]\s*(?:Digest|OAuth|AWS4-HMAC-SHA256)\s+)(?:[A-Za-z0-9_./-]+\s*=\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s"'\\,;})\]]+)(?:\s*,\s*)?)+/gi,
+      /(\bauthorization\b\s*[:=]\s*(?:Digest|OAuth|AWS4-HMAC-SHA256)\s+)(?:[A-Za-z0-9_./-]+\s*=\s*(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s"',})\]]+)(?:\s*,\s*)?)+/gi,
       "$1[redacted]"
     )
-    // 5) Standalone comma-separated multi-value header lines (`^x-api-key: v1, v2`).
+    // 5) Standalone comma-separated multi-value header lines (`^x-api-key: v1, v2` / `^Api-Key: v1, v2`).
     .replace(
-      /^([ \t]*(?:x-api-key|x-goog-api-key|authorization)\s*:\s*)(?:((?:Bearer|Basic|Token|ApiKey|Key)\s+))?[^\s"'\\,;{}]+(?:\s*,\s*(?:(?:Bearer|Basic|Token|ApiKey|Key)\s+)?[^\s"'\\,;{}]+)+[ \t]*$/gim,
+      /^([ \t]*(?:x-api-key|x-goog-api-key|authorization|api[_-]?key)\s*:\s*)(?:((?:Bearer|Basic|Token|ApiKey|Key)\s+))?[^\s"'\\,;{}]+(?:\s*,\s*(?:(?:Bearer|Basic|Token|ApiKey|Key)\s+)?[^\s"'\\,;{}]+)+[ \t]*$/gim,
       (_m, lead, scheme) => `${lead}${scheme || ""}[redacted]`
     )
     // 6) Inline unquoted single-token or `Scheme token` auth headers / params (idempotent on `[redacted]`).
@@ -680,25 +680,44 @@ async function handleAIError(res, provider, ctx = null) {
       nestedClassifyText = nestedDisplayText;
       return true;
     };
-    if (typeof rawMetaVal === "string" && rawMetaVal.trim()) {
-      const bounded = _aiSliceUtf8Bytes(rawMetaVal.trim(), 8192);
-      try {
-        const parsedRaw = JSON.parse(bounded);
-        if (!extractNestedObj(parsedRaw)) {
-          nestedClassifyText = typeof parsedRaw === "string" ? _aiSliceUtf8Bytes(parsedRaw, 8192) : bounded;
-        }
-      } catch (_) {
-        // swallow-ok: non-JSON or truncated metadata.raw classifies internally only, never echoed raw
-        nestedClassifyText = bounded;
-      }
+    let rawMetaStr = "";
+    if (typeof rawMetaVal === "string") {
+      rawMetaStr = rawMetaVal;
     } else if (rawMetaVal && typeof rawMetaVal === "object") {
-      extractNestedObj(rawMetaVal);
+      try {
+        rawMetaStr = JSON.stringify(rawMetaVal) || "";
+      } catch (_) {
+        // swallow-ok: non-serializable metadata.raw ignored
+        rawMetaStr = "";
+      }
     }
-    const displayText = (nestedDisplayText && (!errText || /^provider\s+returned\s+error$/i.test(String(errText).trim())))
-      ? nestedDisplayText.slice(0, 500)
-      : errText;
-    if (displayText) msg = `${provider}: ${_aiScrubErrorText(displayText, ctx)}`;
-    else if (body.error?.type) msg = `${provider}: ${_aiScrubErrorText(body.error.type, ctx)}`;
+    if (rawMetaStr) {
+      // Enforce the 8,192 UTF-8 byte ceiling on the RAW string/serialized payload
+      // BEFORE trimming or parsing so leading whitespace and trailing fields past
+      // 8 KiB (e.g. `param` or `error` after a 9 KiB `trace`) never bypass the cap.
+      const bounded = _aiSliceUtf8Bytes(rawMetaStr, 8192).trim();
+      if (bounded) {
+        try {
+          const parsedRaw = JSON.parse(bounded);
+          if (!extractNestedObj(parsedRaw)) {
+            nestedClassifyText = typeof parsedRaw === "string" ? _aiSliceUtf8Bytes(parsedRaw, 8192) : bounded;
+          }
+        } catch (_) {
+          // swallow-ok: non-JSON or >8 KiB truncated metadata.raw classifies bounded prefix only, never echoed raw
+          nestedClassifyText = bounded;
+        }
+      }
+    }
+    // Scrub auth/image carriers BEFORE truncating to 500 display chars so a
+    // closing quote/bracket near char 500 is never chopped off pre-redaction.
+    const useNestedDisplay = Boolean(nestedDisplayText && (!errText || /^provider\s+returned\s+error$/i.test(String(errText).trim())));
+    if (useNestedDisplay) {
+      msg = `${provider}: ${_aiScrubErrorText(nestedDisplayText, ctx).slice(0, 500)}`;
+    } else if (errText) {
+      msg = `${provider}: ${_aiScrubErrorText(errText, ctx)}`;
+    } else if (body.error?.type) {
+      msg = `${provider}: ${_aiScrubErrorText(body.error.type, ctx)}`;
+    }
     const outerCode = String(body.error?.code || "").toLowerCase();
     rawErrCode = (nestedCode && (!outerCode || /^\d{3}$/.test(outerCode))) ? nestedCode.toLowerCase() : outerCode;
     // Detect model-not-found errors. Match ONLY explicit model-error phrasing, never a

@@ -6925,7 +6925,7 @@ function _pbpOcrStripAngleDataImages(text) {
     let accLen = firstChunk.length;
     let headBuf = firstChunk.slice(0, 16);
     let tailBuf = firstChunk.slice(-24);
-    let wrapWidth = firstChunk.length;
+    let wrapWidth = firstChunk.length >= 16 ? firstChunk.length : 0;
     let endIdx = i;
     let closed = false;
     let trailingAfterClose = "";
@@ -6942,6 +6942,13 @@ function _pbpOcrStripAngleDataImages(text) {
         }
         break;
       }
+      const nextCloseImg = /^>[ \t]*(<data:image\/.*)$/i.exec(trimmed);
+      if (nextCloseImg) {
+        endIdx++;
+        closed = true;
+        trailingAfterClose = nextCloseImg[1];
+        break;
+      }
       const closeMatch = /^([A-Za-z0-9+/=]+)[ \t]*>(.*)$/.exec(trimmed);
       const cont = closeMatch ? closeMatch[1] : trimmed;
       if (!cont || !/^[A-Za-z0-9+/=]+$/.test(cont)) break;
@@ -6953,16 +6960,15 @@ function _pbpOcrStripAngleDataImages(text) {
       const isIndented = /^[ \t]+/.test(nextRaw);
       if (isPureWord && !closeMatch && !(wrapWidth === 0 && isIndented)) break;
       const isFinalTail = wrapWidth > 0 && cont.length < wrapWidth;
-      if (isFinalTail && (accLen + cont.length) % 4 !== 0) break;
       const nextHead = headBuf.length < 16 ? (headBuf + cont).slice(0, 16) : headBuf;
       const nextTail = (tailBuf + cont).slice(-24);
       const nextAccLen = accLen + cont.length;
       if (isFinalTail && !closeMatch) {
-        if (/^data:image\/(?:png|jpe?g|webp)/i.test(uriHeader)) {
-          if (!_pbpOcrDataImageComplete(uriHeader, nextHead, nextTail, nextAccLen)) break;
-        } else if (!cont.includes("=") && !cont.includes("+") && !cont.includes("/") && !hasInternalUpper && cont.length < 8) {
-          break;
-        }
+        const isCompleteImg = nextAccLen % 4 === 0 && _pbpOcrDataImageComplete(uriHeader, nextHead, nextTail, nextAccLen);
+        const isTruncatedB64Chunk = cont.length >= 8 && (
+          /[+/=]/.test(cont) || hasInternalUpper || (cont.length >= 12 && !/^[A-Z]?[a-z]+\d*$/.test(cont))
+        );
+        if (!isCompleteImg && !isTruncatedB64Chunk) break;
       }
       const hasMixedBase64 = cont.length >= 24 || cont.includes("=")
         || hasInternalUpper
@@ -6977,17 +6983,27 @@ function _pbpOcrStripAngleDataImages(text) {
         trailingAfterClose = closeMatch[2] || "";
         break;
       }
-      if (_pbpOcrDataImageComplete(uriHeader, headBuf, tailBuf, accLen)) {
+      if (isFinalTail || _pbpOcrDataImageComplete(uriHeader, headBuf, tailBuf, accLen)) {
         canContinue = false;
-      } else if (wrapWidth === 0) {
+      } else if (cont.length >= 16 && cont.length > wrapWidth) {
         wrapWidth = cont.length;
       }
     }
-    if (!closed && endIdx + 1 < lines.length && lines[endIdx + 1].trim() === ">") {
-      const afterRaw = endIdx + 2 < lines.length ? lines[endIdx + 2].trim() : "";
-      if (!afterRaw.startsWith(">")) {
-        endIdx++;
-        closed = true;
+    if (!closed && endIdx + 1 < lines.length) {
+      const nextTrim = lines[endIdx + 1].trim();
+      if (nextTrim === ">") {
+        const afterRaw = endIdx + 2 < lines.length ? lines[endIdx + 2].trim() : "";
+        if (!afterRaw.startsWith(">")) {
+          endIdx++;
+          closed = true;
+        }
+      } else {
+        const nextCloseImg = /^>[ \t]*(<data:image\/.*)$/i.exec(nextTrim);
+        if (nextCloseImg) {
+          endIdx++;
+          closed = true;
+          trailingAfterClose = nextCloseImg[1];
+        }
       }
     }
     if (closed || accLen >= 4) {

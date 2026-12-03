@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="163"><title>AI completion and required-thinking tests</title>
+<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="164"><title>AI completion and required-thinking tests</title>
 <div id="results"></div><div id="summary"></div>
 <script src="../i18n.js"></script><script src="../shared.js"></script><script src="../ai.js"></script>
 <script>
@@ -2684,6 +2684,49 @@ await test('Live-audit R3 #3, #4 & Adv #1: scrubs multi-value auth arrays & Dige
     try{await run({noThinking:true},orSettings);}catch(e){caught=e;}
     assert(caught&&caught.status===400&&calls.length===1&&!stored.pbpThinkReject,
       '9,000-byte CJK metadata.raw past 8 KiB must not retry or write memo: calls='+calls.length+' memo='+JSON.stringify(stored.pbpThinkReject));
+  }
+});
+
+await test('r3-verify R1: scrubs multi-line JSON arrays, 500-char boundary headers, AWS4/escaped Digest, Api-Key lines, idempotent plain headers, and unified 8 KiB serialized raw bound',async()=>{
+  const orSettings={aiProvider:'openrouter',openrouterApiKey:'or-fixture',openrouterModel:'mistralai/mistral-large-4-0'};
+  // 1) Multi-line pretty-printed JSON array header + 500-char boundary header (must scrub BEFORE slicing to 500 chars)
+  const prettyArr='{\n  "X-Api-Key": [\n    "tok-pretty-1",\n    "tok-pretty-2"\n  ]\n}';
+  const boundarySingle='d'.repeat(468)+' {"x-api-key": "sk-boundary-single-999"}';
+  const boundaryArr='d'.repeat(455)+' {"X-Api-Key": ["sk-b-1", "sk-b-2"]}';
+  for(const msgText of [prettyArr,boundarySingle,boundaryArr]){
+    reset([reply({error:{message:'Provider returned error',code:400,metadata:{raw:{error:{message:msgText}}}}},400)]);
+    let caught=null;
+    try{await run({},orSettings);}catch(e){caught=e;}
+    assert(caught&&!caught.message.includes('tok-pretty-1')&&!caught.message.includes('tok-pretty-2')&&!caught.message.includes('sk-boundary-single-999')&&!caught.message.includes('sk-b-1')&&!caught.message.includes('sk-b-2')&&caught.message.includes('[redacted]'),
+      'Multi-line or 500-char-boundary JSON header leaked: '+caught?.message);
+  }
+  // 2) AWS4-HMAC-SHA256 with semicolon SignedHeaders, Digest with escaped quote in username, and standalone Api-Key multi-value line
+  const complexHdr=[
+    'Authorization: AWS4-HMAC-SHA256 Credential=AKIA123/20261203/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-date, Signature=deadbeef0123456789abcdef0123456789abcdef0123456789abcdef01234567 rejected',
+    'Authorization: Digest username="a\\"b", realm="api", response="digest-esc-secret-777" failed',
+    'Api-Key: key-first-111, key-second-222',
+  ].join('\n');
+  const scrubbedComplex=_aiScrubErrorText(complexHdr);
+  assert(!scrubbedComplex.includes('deadbeef0123')&&!scrubbedComplex.includes('digest-esc-secret-777')&&!scrubbedComplex.includes('key-first-111')&&!scrubbedComplex.includes('key-second-222')&&scrubbedComplex.includes('rejected')&&scrubbedComplex.includes('failed'),
+    'AWS4/escaped Digest/Api-Key line leaked or lost trailing text: '+scrubbedComplex);
+  // 3) Advisory #1: plain `X-Api-Key: [redacted]` and `Authorization: [redacted]` stay strictly idempotent on repeated scrub
+  const plainOnce=_aiScrubErrorText('X-Api-Key: val1, val2\nAuthorization: raw-tok');
+  const plainTwice=_aiScrubErrorText(plainOnce);
+  assert(plainOnce==='X-Api-Key: [redacted]\nAuthorization: [redacted]'&&plainTwice===plainOnce,
+    'Plain header redaction not idempotent: once='+plainOnce+' twice='+plainTwice);
+  // 4) Unified 8 KiB serialized UTF-8 bound: native object/array with `param` past byte 8,192, 9 KiB `trace` before `error`, and 3,000 fullwidth leading spaces
+  const over8kCases=[
+    {error:{message:'Unknown parameter. '+'诊'.repeat(3000),param:'reasoning_effort'}},
+    [{error:{message:'Unknown parameter. '+'诊'.repeat(3000),param:'reasoning_effort'}}],
+    {trace:'t'.repeat(9000),error:{message:'Unknown parameter: reasoning_effort'}},
+    '\u3000'.repeat(3000)+'Unknown parameter: reasoning_effort',
+  ];
+  for(const rawVal of over8kCases){
+    reset([reply({error:{message:'Provider returned error',code:400,metadata:{raw:rawVal}}},400)]);
+    let caught=null;
+    try{await run({noThinking:true},orSettings);}catch(e){caught=e;}
+    assert(caught&&caught.status===400&&calls.length===1&&!stored.pbpThinkReject,
+      'Serialized >8 KiB metadata.raw bypassed bound: calls='+calls.length+' memo='+JSON.stringify(stored.pbpThinkReject));
   }
 });
 document.getElementById('summary').textContent=pass+' passed, '+fail+' failed';

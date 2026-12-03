@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="56"><title>Multi-Engine OCR Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="57"><title>Multi-Engine OCR Tests</title>
 <link rel="stylesheet" href="../md-preview.css">
 <style>
 #results { font-family: monospace; padding: 16px; max-width: 960px; }
@@ -2092,6 +2092,52 @@ const DEEPSEEK_OCR_LIVE_20261115 = {
         label + " leaked one or more same-line adjacent wrapped PNGs: " + res.markdown);
       assert(res.markdown.includes("Lead text.") && res.markdown.includes("Tail figure 1847."),
         label + " lost surrounding prose around adjacent PNGs: " + res.markdown);
+    }
+  });
+
+  await test("r3-verify R1: preserves FY24 after inline-prefix truncated PNG, strips 24-char truncated PNG tail, and consumes newline-closing > before next image", async () => {
+    const png624 = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAB7HRFWHRDb21tZW50AHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHgvQ1jvAAAAP0lEQVR42gE0AMv/AAAlSm+Uud4DKE1ylwC84QYrUHWav+QJLlMAeJ3C5wwxVnugxeoPADRZfqPI7RI3XIGmyxmmFgkuaib2AAAAAElFTkSuQmCC";
+    // 1) Inline 4-char first chunk + 4x32-col wrapped lines + FY24/1847/quote
+    const inlinePrefDoc = [
+      "Fig. <data:image/png;base64," + png624.slice(0, 4),
+      ...png624.slice(4, 132).match(/.{1,32}/g),
+      "FY24",
+      "1847",
+      "> Verified by the editor.",
+    ].join("\n");
+    // 2) Truncated 152-char PNG (4x32 + 24-char 5th line) + FY24/1847/quote
+    const trunc24Tail = "2WQppeFgMtEN8WF6iGCQLg4I";
+    const trunc24Doc = [
+      "<data:image/png;base64,",
+      ...png624.slice(0, 128).match(/.{1,32}/g),
+      trunc24Tail,
+      "FY24",
+      "1847",
+      "> Verified by the editor.",
+    ].join("\n");
+    for (const [label, doc] of [["inline-prefix", inlinePrefDoc], ["trunc-24-tail", trunc24Doc]]) {
+      for (const [eng, res] of [
+        ["deepseek", pbpOcrParseResponse(200, JSON.stringify({ pages: [{ index: 0, text: doc }] }))],
+        ["mistral", pbpOcrParseResponse(200, JSON.stringify({ pages: [{ index: 0, markdown: doc }] }), { engine: "mistral" })],
+      ]) {
+        assert(res.ok && !res.markdown.includes("data:image/") && !res.markdown.includes("iVBORw0KGgo") && !res.markdown.includes(trunc24Tail),
+          `${label}/${eng} leaked image fragment: ${res.markdown}`);
+        assert(res.markdown.includes("FY24") && res.markdown.includes("1847") && res.markdown.includes("> Verified by the editor."),
+          `${label}/${eng} dropped FY24/1847/quote: ${res.markdown}`);
+      }
+    }
+    // 3) Advisory #2: newline before closing `>` followed by next `<data:image/...` must not leave stray `>` lines
+    const wrapped = png624.match(/.{1,32}/g).join("\n");
+    const nlImg = "<data:image/png;base64,\n" + wrapped + "\n>";
+    const nlAdjDoc = "Lead text.\n\n" + [nlImg, nlImg, nlImg].join(" ") + "\n\nTail figure 1847.";
+    for (const [eng, res] of [
+      ["deepseek", pbpOcrParseResponse(200, JSON.stringify({ pages: [{ index: 0, text: nlAdjDoc }] }))],
+      ["mistral", pbpOcrParseResponse(200, JSON.stringify({ pages: [{ index: 0, markdown: nlAdjDoc }] }), { engine: "mistral" })],
+    ]) {
+      assert(res.ok && !res.markdown.includes("data:image/") && !res.markdown.includes("iVBORw0KGgo") && !res.markdown.includes(">"),
+        `nl-adj/${eng} leaked image bytes or stray >: ${res.markdown}`);
+      assert(res.markdown.includes("Lead text.") && res.markdown.includes("Tail figure 1847."),
+        `nl-adj/${eng} lost surrounding prose: ${res.markdown}`);
     }
   });
 
