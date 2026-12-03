@@ -522,15 +522,21 @@ function _aiScrubAuthHeaders(text) {
   const keyRe = /\b(?:x-api-key|x-goog-api-key|authorization|api[_-]?key)\b/gi;
   let out = "";
   let cursor = 0;
+  let lineScanPos = 0;
+  let curLineStart = 0;
   let m;
   while ((m = keyRe.exec(s)) !== null) {
     if (m.index < cursor) continue;
+    while (lineScanPos < m.index) {
+      if (s[lineScanPos] === "\n") curLineStart = lineScanPos + 1;
+      lineScanPos++;
+    }
     let p = m.index + m[0].length;
     let keyBackslashes = 0;
     while (p < s.length && s[p] === "\\") { keyBackslashes++; p++; }
     const keyQuote = (p < s.length && (s[p] === '"' || s[p] === "'")) ? s[p++] : "";
     if (!keyQuote && keyBackslashes > 0) p -= keyBackslashes;
-    while (p < s.length && (s[p] === " " || s[p] === "\t")) p++;
+    while (p < s.length && (s[p] === " " || s[p] === "\t" || (keyQuote && (s[p] === "\r" || s[p] === "\n")))) p++;
     if (p >= s.length || (s[p] !== ":" && s[p] !== "=")) continue;
     const delim = s[p++];
     while (p < s.length && (s[p] === " " || s[p] === "\t" || s[p] === "\r" || s[p] === "\n")) p++;
@@ -550,7 +556,8 @@ function _aiScrubAuthHeaders(text) {
             while (j + run < s.length && s[j + run] === "\\") run++;
             if (j + run < s.length && (s[j + run] === '"' || s[j + run] === "'")) {
               const qc = s[j + run];
-              if (run === keyBackslashes) {
+              const isDelimQ = keyBackslashes === 1 ? (run % 4 === 1) : (run === keyBackslashes);
+              if (isDelimQ) {
                 if (!inQ) inQ = qc;
                 else if (inQ === qc) inQ = "";
               }
@@ -588,7 +595,7 @@ function _aiScrubAuthHeaders(text) {
       continue;
     }
 
-    // 2) Escaped JSON string value (`\"...\"`, handles inner `\\\"` and EOF/trailing-backslash truncation).
+    // 2) Escaped JSON string value (`\"...\"`, handles inner `\\\"`, trailing literal `\\`, and EOF truncation).
     if (keyQuote && keyBackslashes > 0 && s[p] === "\\") {
       let bCount = 0;
       let qPos = p;
@@ -603,7 +610,12 @@ function _aiScrubAuthHeaders(text) {
             let run = 0;
             while (j + run < s.length && s[j + run] === "\\") run++;
             if (j + run < s.length && s[j + run] === qChar) {
-              if (run === bCount) { closed = true; break; }
+              const isDelimQ = bCount === 1 ? (run % 4 === 1) : (run === bCount);
+              if (isDelimQ) {
+                j += run - bCount;
+                closed = true;
+                break;
+              }
               j += run + 1;
               continue;
             }
@@ -660,7 +672,7 @@ function _aiScrubAuthHeaders(text) {
           continue;
         }
         let consumed = false;
-        while (j < s.length && s[j] !== "\r" && s[j] !== "\n") {
+        while (j < s.length) {
           const kv = /^([A-Za-z0-9_./-]+\s*=\s*)/.exec(s.slice(j));
           if (!kv) break;
           consumed = true;
@@ -675,7 +687,7 @@ function _aiScrubAuthHeaders(text) {
           } else {
             while (j < s.length && !/[\s"',})\]]/.test(s[j])) j++;
           }
-          const sep = /^([ \t]*,[ \t]*)/.exec(s.slice(j));
+          const sep = /^([ \t]*,[ \t\r\n]*)/.exec(s.slice(j));
           if (sep) j += sep[0].length;
           else break;
         }
@@ -689,8 +701,7 @@ function _aiScrubAuthHeaders(text) {
     }
 
     // 5) Standalone comma-separated multi-value header line (`^Api-Key: v1, v2` / `^X-Api-Key: v1, v2`).
-    const lineStart = s.lastIndexOf("\n", m.index) + 1;
-    if (delim === ":" && !keyQuote && /^[ \t]*$/.test(s.slice(lineStart, m.index))) {
+    if (delim === ":" && !keyQuote && /^[ \t]*$/.test(s.slice(curLineStart, m.index))) {
       const nlIdx = s.indexOf("\n", p);
       const lineEnd = nlIdx < 0 ? s.length : nlIdx;
       const rawLineVal = s.slice(p, lineEnd).replace(/\r$/, "");
@@ -873,11 +884,11 @@ async function handleAIError(res, provider, ctx = null) {
             nestedClassifyText = typeof parsedRaw === "string" ? _aiSliceUtf8Bytes(parsedRaw, 8192) : "";
           }
         } catch (_) {
-          // swallow-ok: truncated/malformed JSON objects/arrays (`{...` / `[{...`)
+          // swallow-ok: truncated/malformed JSON objects/arrays (`{...` / `[400,...` / `[null,...`)
           // must never dump raw JSON keys (e.g. `supported_parameters`) into
           // `nestedClassifyText` without their sibling `error.param`; only genuine
           // plain-text diagnostics classify internally (never echoed raw).
-          if (!/^(?:\{|\[[\s\r\n]*[\[{"'])/.test(bounded)) nestedClassifyText = bounded;
+          if (!/^(?:\{|\[[\s\r\n]*(?:[\[{"'-]|true\b|false\b|null\b|\d))/.test(bounded)) nestedClassifyText = bounded;
         }
       }
     }

@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="165"><title>AI completion and required-thinking tests</title>
+<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="166"><title>AI completion and required-thinking tests</title>
 <div id="results"></div><div id="summary"></div>
 <script src="../i18n.js"></script><script src="../shared.js"></script><script src="../ai.js"></script>
 <script>
@@ -2755,6 +2755,37 @@ await test('r3-verify R2: quote-aware auth array scanner handles [QA], >4KiB arr
     try{await run({noThinking:true},orSettings);}catch(e){caught=e;}
     assert(caught&&caught.status===400&&calls.length===1&&!stored.pbpThinkReject,
       '8,193-byte structured metadata.raw falsely classified supported_parameters: calls='+calls.length+' memo='+JSON.stringify(stored.pbpThinkReject));
+  }
+});
+
+await test('r3-verify R3: scrubs JSON newline-before-colon, multiline Digest/AWS4, double-serialized trailing-backslash array, and rejects 8,193-byte numeric/null-headed JSON arrays',async()=>{
+  const orSettings={aiProvider:'openrouter',openrouterApiKey:'or-fixture',openrouterModel:'mistralai/mistral-large-4-0'};
+  // 1) Valid JSON with LF/CRLF before `:`, multiline indented Digest/AWS4, and double-serialized trailing-backslash array preserving trailing diagnostic
+  const nlArr='{"X-Api-Key"\n: ["tok-lf-1", "tok-lf-2"]}';
+  const nlSingle='{"X-Api-Key"\r\n: "tok-crlf-3"}';
+  const multiAws='Authorization: AWS4-HMAC-SHA256 Credential=AKIA123/aws4_request,\n  SignedHeaders=host;x-amz-date,\n  Signature=deadbeef0123456789abcdef0123456789abcdef0123456789abcdef01234567 rejected';
+  const multiDig='Authorization: Digest username="alice",\n  realm="api",\n  response="dig-multiline-444" failed';
+  const dblBackslash=JSON.stringify({msg:JSON.stringify({'X-Api-Key':['tok-bs-1\\','tok-bs-2'],diagnostic:'clock expired'})});
+  for(const msgText of [nlArr,nlSingle,multiAws,multiDig,dblBackslash]){
+    reset([reply({error:{message:'Provider returned error',code:400,metadata:{raw:{error:{message:msgText}}}}},400)]);
+    let caught=null;
+    try{await run({},orSettings);}catch(e){caught=e;}
+    assert(caught&&!caught.message.includes('tok-lf-1')&&!caught.message.includes('tok-lf-2')&&!caught.message.includes('tok-crlf-3')&&!caught.message.includes('deadbeef0123')&&!caught.message.includes('dig-multiline-444')&&!caught.message.includes('tok-bs-1')&&!caught.message.includes('tok-bs-2'),
+      'R3 auth scrubber leaked credential: '+caught?.message);
+    if(msgText===dblBackslash)assert(caught.message.includes('clock expired'),'Double-serialized trailing backslash ate trailing diagnostic: '+caught.message);
+  }
+  // 2) `[400, diagObj]` and `[null, diagObj]` at 8,193 bytes (native array + JSON string) must NOT misclassify supported_parameters
+  for(const head of [400,null]){
+    const arr=[head,{error:{message:'Unknown parameter: locale',param:'locale'},supported_parameters:['reasoning_effort'],pad:''}];
+    arr[1].pad='p'.repeat(8193-JSON.stringify(arr).length);
+    assert(JSON.stringify(arr).length===8193,'array fixture must be 8,193 bytes: '+JSON.stringify(arr).length);
+    for(const rawVal of [arr,JSON.stringify(arr)]){
+      reset([reply({error:{message:'Provider returned error',code:400,metadata:{raw:rawVal}}},400)]);
+      let caught=null;
+      try{await run({noThinking:true},orSettings);}catch(e){caught=e;}
+      assert(caught&&caught.status===400&&calls.length===1&&!stored.pbpThinkReject,
+        '8,193-byte ['+head+', ...] array falsely wrote memo: calls='+calls.length+' memo='+JSON.stringify(stored.pbpThinkReject));
+    }
   }
 });
 document.getElementById('summary').textContent=pass+' passed, '+fail+' failed';

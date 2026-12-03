@@ -6969,12 +6969,16 @@ function _pbpOcrStripAngleDataImages(text) {
       const nextAccLen = accLen + cont.length;
       const isCompleteImg = nextAccLen % 4 === 0 && _pbpOcrDataImageComplete(uriHeader, nextHead, nextTail, nextAccLen);
       const isWordPlusTrailingDigits = /^[A-Za-z]+\d+$/.test(cont);
-      const isAllThreeB64 = hasUpper && hasLower && hasDigit && !isWordPlusTrailingDigits;
+      const hasStrongB64Sym = cont.includes("=")
+        || (cont.length >= 8 && /[+/]/.test(cont))
+        || (/[+/]/.test(cont) && hasUpper && hasLower);
+      const isAllThreeB64 = cont.length >= 6 && hasUpper && hasLower && hasDigit && !isWordPlusTrailingDigits;
       const isDenseCamelB64 = cont.length >= 24 && (cont.match(/[a-z][A-Z]/g) || []).length >= 4;
       if (isFinalTail && !closeMatch) {
-        if (!isCompleteImg && !hasB64Sym && !isAllThreeB64 && !isDenseCamelB64) break;
+        if (!isCompleteImg && !hasStrongB64Sym && !isAllThreeB64 && !isDenseCamelB64) break;
       }
-      const hasMixedBase64 = cont.length >= 24 || hasB64Sym || isCompleteImg || isAllThreeB64
+      const isFullWrapLine = wrapWidth >= 16 && cont.length === wrapWidth && (hasInternalUpper || hasDigit || hasB64Sym);
+      const hasMixedBase64 = cont.length >= 24 || isFullWrapLine || hasStrongB64Sym || isCompleteImg || isAllThreeB64
         || (wrapWidth === 0 && /[A-Za-z]/.test(cont) && hasDigit && cont.length >= 16);
       if (!isIndented && !closeMatch && !hasMixedBase64) break;
       endIdx++;

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="58"><title>Multi-Engine OCR Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="59"><title>Multi-Engine OCR Tests</title>
 <link rel="stylesheet" href="../md-preview.css">
 <style>
 #results { font-family: monospace; padding: 16px; max-width: 960px; }
@@ -2170,6 +2170,43 @@ const DEEPSEEK_OCR_LIVE_20261115 = {
         `trunc7/${eng} leaked 7-char PNG tail: ${res.markdown}`);
       assert(res.markdown.includes("FY24") && res.markdown.includes("1847") && res.markdown.includes("> Verified by the editor."),
         `trunc7/${eng} dropped prose after 7-char tail: ${res.markdown}`);
+    }
+  });
+
+  await test("r3-verify R3: strips closed 16/20-col wrapped PNGs (including letter-only full chunks like SUhEUgAAABAAAAAQ) while preserving FY24/25, N/A, and CO2e after truncated PNG", async () => {
+    const png624 = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAB7HRFWHRDb21tZW50AHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHgvQ1jvAAAAP0lEQVR42gE0AMv/AAAlSm+Uud4DKE1ylwC84QYrUHWav+QJLlMAeJ3C5wwxVnugxeoPADRZfqPI7RI3XIGmyxmmFgkuaib2AAAAAElFTkSuQmCC";
+    // 1) Closed 16-col & 20-col wrapped PNGs (contains letter-only full-width chunk `SUhEUgAAAAQAAAAE`)
+    for (const width of [16, 20]) {
+      const wrapped = png624.match(new RegExp(`.{1,${width}}`, "g")).join("\n");
+      const doc = `Before ${width}.\n\n<data:image/png;base64,\n${wrapped}>\n\nAfter ${width}.`;
+      for (const [eng, res] of [
+        ["deepseek", pbpOcrParseResponse(200, JSON.stringify({ pages: [{ index: 0, text: doc }] }))],
+        ["mistral", pbpOcrParseResponse(200, JSON.stringify({ pages: [{ index: 0, markdown: doc }] }), { engine: "mistral" })],
+      ]) {
+        assert(res.ok && !res.markdown.includes("data:image/") && !res.markdown.includes("SUhEUg") && !res.markdown.includes("QmCC"),
+          `col${width}/${eng} leaked wrapped PNG chunks: ${res.markdown}`);
+        assert(res.markdown.includes(`Before ${width}.`) && res.markdown.includes(`After ${width}.`),
+          `col${width}/${eng} lost surrounding prose: ${res.markdown}`);
+      }
+    }
+    // 2) Short slash/unit prose tokens immediately after truncated 4x32 PNG must stay intact
+    const pngHead4 = [
+      "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQ",
+      "CAYAAAAf8/9hAAACKElEQVR4nIySW0hU",
+      "URSG/31uaTfoIerFFwsiIwgskvBtDBEq",
+      "IQmNGEipqIisQAkiIqhhCCzoZg89TBNh",
+    ];
+    for (const token of ["FY24/25", "N/A", "CO2e"]) {
+      const doc = ["<data:image/png;base64,", ...pngHead4, token, "FY24", "1847", "> Verified by the editor."].join("\n");
+      for (const [eng, res] of [
+        ["deepseek", pbpOcrParseResponse(200, JSON.stringify({ pages: [{ index: 0, text: doc }] }))],
+        ["mistral", pbpOcrParseResponse(200, JSON.stringify({ pages: [{ index: 0, markdown: doc }] }), { engine: "mistral" })],
+      ]) {
+        assert(res.ok && !res.markdown.includes("data:image/") && !res.markdown.includes("iVBORw0KGgo"),
+          `${token}/${eng} leaked truncated PNG: ${res.markdown}`);
+        assert(res.markdown.includes(token) && res.markdown.includes("FY24") && res.markdown.includes("1847") && res.markdown.includes("> Verified by the editor."),
+          `${token}/${eng} dropped short prose token: ${res.markdown}`);
+      }
     }
   });
 
