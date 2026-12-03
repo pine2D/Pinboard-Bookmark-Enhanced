@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="983"><title>md-convert Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="991"><title>md-convert Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -3802,6 +3802,66 @@ section("B2: mermaid language survives Defuddle (pre-normalize)");
   const mdDirectLang = htmlToMarkdown('<pre lang="  Mermaid ">graph TD\nD1-->D2</pre>');
   check("B4 preformattedCode direct fallback honors <pre lang='  Mermaid '>",
     /```mermaid\ngraph TD\nD1-->D2\n```/.test(mdDirectLang), mdDirectLang);
+
+  // R1 audit #3: GitHub enrichment variants (.render-viewer-wrapper, section data-json, direct hidden <pre>, sibling hidden + octicon-copy bar, real SVG + loader)
+  const ghVariants = [
+    '<section class="js-render-needs-enrichment" data-type="mermaid"><div class="render-viewer-wrapper"><div class="js-render-enrichment-target" data-json="' + JSON.stringify({ data: "graph TD\nV1-->V2" }).replace(/"/g, "&quot;") + '"></div></div><span class="js-render-enrichment-loader">Loading</span></section>',
+    '<section class="js-render-needs-enrichment" data-type="mermaid" data-json="' + JSON.stringify({ data: "graph TD\nV3-->V4" }).replace(/"/g, "&quot;") + '"><div class="js-render-enrichment-target"><iframe class="render-viewer"></iframe></div></section>',
+    '<section class="js-render-needs-enrichment" data-type="mermaid"><pre hidden lang="mermaid">graph TD\nV5-->V6</pre><span class="js-render-enrichment-loader">Loading</span></section>',
+    '<section class="js-render-needs-enrichment" data-type="mermaid"><div class="js-render-enrichment-target"><iframe class="render-viewer"></iframe></div><div class="render-plaintext-hidden" hidden><pre lang="mermaid">graph TD\nV7-->V8</pre></div><div class="js-render-bar"><button><svg class="octicon octicon-copy" viewBox="0 0 16 16"></svg></button></div></section>',
+  ];
+  const ghVarOk = ghVariants.every((frag, idx) => {
+    const d = mk(frag);
+    pbpPreDefuddleNormalize(d);
+    const out = htmlToMarkdown(new Defuddle(d).parse().content || "");
+    return /```mermaid\ngraph TD\nV[1357]-->V[2468]\n```/.test(out) && !/\bLoading\b/.test(out);
+  });
+  check("R1 #3 GitHub enrichment variants (wrapper, section data-json, direct hidden pre, octicon-copy bar) all yield mermaid without Loading", ghVarOk);
+
+  const docRealSvgLoader = mk('<section class="js-render-needs-enrichment" data-type="mermaid"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/></svg><span class="js-render-enrichment-loader">Loading</span></section>');
+  pbpPreDefuddleNormalize(docRealSvgLoader);
+  check("R1 #3 real SVG inside GitHub mermaid section survives while stray Loading loader is stripped",
+    !!docRealSvgLoader.querySelector("svg[viewBox]") && !docRealSvgLoader.body.textContent.includes("Loading"), docRealSvgLoader.body.innerHTML);
+
+  // R1 audit #5: nested span newline & <mark>-wrapped .line & <br><br>\n never add spurious blank lines
+  const nestedLineHtml = '<pre><code class="language-js"><span class="line">const s = `first</span><span class="line"><span class="tok">\nsecond`</span></span></code></pre>';
+  const markLineHtml = '<pre><code class="language-js"><mark><span class="line">first</span></mark>\n<span class="line">second</span></code></pre>';
+  const brDoubleHtml = '<pre><code>a<br><br>\nb</code></pre>';
+  const docMarkLine = mk(markLineHtml);
+  pbpPreDefuddleNormalize(docMarkLine);
+  const mdMarkDef = htmlToMarkdown(new Defuddle(docMarkLine).parse().content || "");
+  const mdNestedDir = htmlToMarkdown(nestedLineHtml);
+  const mdMarkDir = htmlToMarkdown(markLineHtml);
+  const mdBrDouble = htmlToMarkdown(brDoubleHtml);
+  const nestedDiv = document.createElement("div");
+  nestedDiv.innerHTML = nestedLineHtml;
+  const preservedNested = _pbpExtractPreservedText(nestedDiv.querySelector("code"));
+  check("R1 #5 nested .line/<mark>/<br> preserve exact newline counts without spurious blank lines",
+    mdNestedDir.includes("`first\nsecond`") && !mdNestedDir.includes("`first\n\nsecond`") &&
+    preservedNested === "const s = `first\nsecond`" &&
+    mdMarkDir.includes("first\nsecond") && !mdMarkDir.includes("first\n\nsecond") &&
+    mdMarkDef.includes("first\nsecond") && !mdMarkDef.includes("first\n\nsecond") &&
+    mdBrDouble.includes("a\n\nb") && !mdBrDouble.includes("a\n\n\nb"),
+    [mdNestedDir, preservedNested, mdMarkDir, mdMarkDef, mdBrDouble].join(" || "));
+
+  // R1 audit #6 + Adv #1: mixed-case language-MeRmAiD, parent/child python conflict, highlight-language-python
+  const docMixedCase = mk('<pre><code class="language-MeRmAiD">graph TD\nM1-->M2</code></pre>');
+  pbpPreDefuddleNormalize(docMixedCase);
+  const mdMixedCase = htmlToMarkdown(new Defuddle(docMixedCase).parse().content || "");
+  const mdMixedDirect = htmlToMarkdown('<pre><code class="language-MeRmAiD">graph TD\nM1-->M2</code></pre>');
+  check("R1 #6 mixed-case language-MeRmAiD normalizes to lowercase ```mermaid in both paths",
+    /```mermaid\ngraph TD\nM1-->M2\n```/.test(mdMixedCase) && /```mermaid\ngraph TD\nM1-->M2\n```/.test(mdMixedDirect), mdMixedCase + " || " + mdMixedDirect);
+
+  const docParentConflict = mk('<pre data-lang="mermaid"><code class="language-python">print(1)</code></pre>'
+    + '<section class="js-render-needs-enrichment" data-type="mermaid"><div class="js-render-enrichment-target"><pre lang="mermaid"><code class="language-python">print(2)</code></pre></div></section>');
+  pbpPreDefuddleNormalize(docParentConflict);
+  const mdParentConflict = htmlToMarkdown(new Defuddle(docParentConflict).parse().content || "");
+  check("R1 #6 explicit language-python inside mermaid parent/target stays ```python and never turns into mermaid",
+    /```python\nprint\(1\)\n```/.test(mdParentConflict) && /```python\nprint\(2\)\n```/.test(mdParentConflict) && !/```mermaid/.test(mdParentConflict), mdParentConflict);
+
+  const mdPrefixLang = htmlToMarkdown('<pre><code class="highlight-language-python">x = 1</code></pre>');
+  check("R1 Adv#1 highlight-language-python keeps backward-compatible ```python fence",
+    /```python\nx = 1\n```/.test(mdPrefixLang), mdPrefixLang);
 })();
 </script>
 
@@ -4674,6 +4734,34 @@ section("GitHub Discussions pilot: loaded thread fidelity and narrow dispatch");
     /> ```mermaid\n> graph TD\n> H1-->H2\n> ```/.test(diagMd) &&
     /> ```mermaid\n> flowchart LR\n> J1-->J2\n> ```/.test(diagMd) &&
     !diagMd.includes('Should stay hidden'), diagMd);
+
+  // R1 audit #2 & #4: repeated pbpPreDefuddleNormalize on nested prose+diagrams is idempotent; whole hidden draft section stays excluded
+  const nestedAndDraft = '<h1><span class="js-issue-title">Nested & draft</span></h1><div class="js-discussion">'
+    + '<div id="discussion-902"><div class="js-discussion-comment"><a class="author">Starter</a><div class="js-comment-body">'
+    + '<p>Public intro</p>'
+    + '<section hidden class="js-render-needs-enrichment" data-type="mermaid"><div class="js-render-enrichment-target"><template><pre lang="mermaid">graph TD\nDraftOnly-->OldVersion</pre></template></div></section>'
+    + '</div></div></div>'
+    + '<div id="discussioncomment-31"><div class="js-discussion-comment"><a class="author">Nested</a><div class="js-comment-body">'
+    + '<p>Before outer</p>'
+    + '<section class="js-render-needs-enrichment" data-type="mermaid"><div class="js-render-enrichment-target">'
+    + '<p>Inside top</p>'
+    + '<section class="js-render-needs-enrichment" data-type="mermaid"><div class="js-render-enrichment-target" data-plain="graph TD\nN1-->N2"></div></section>'
+    + '<p>Inside mid</p>'
+    + '<section class="js-render-needs-enrichment" data-type="mermaid"><div class="js-render-enrichment-target" data-plain="graph LR\nN3-->N4"></div></section>'
+    + '<p>Inside bottom</p>'
+    + '</div></section>'
+    + '<p>After outer</p>'
+    + '</div></div></div></div>';
+  const ndHit = applySiteRule(parse(nestedAndDraft), url);
+  const ndDiv = document.implementation.createHTMLDocument('').createElement('div');
+  ndDiv.innerHTML = ndHit?.contentHtml || '';
+  pbpPreDefuddleNormalize(ndDiv); // simulates popup.js/background.js second pass after applySiteRule
+  const ndMd = htmlToMarkdown(ndDiv.innerHTML);
+  check('R1 #2 second normalization pass preserves both nested diagrams and all five prose paragraphs',
+    ['Before outer', 'Inside top', 'Inside mid', 'Inside bottom', 'After outer'].every(s => ndMd.includes(s)) &&
+    ndMd.includes('N1-->N2') && ndMd.includes('N3-->N4') && (ndMd.match(/```mermaid/g) || []).length === 2, ndMd);
+  check('R1 #4 whole hidden mermaid draft section inside visible comment never leaks into body',
+    ndMd.includes('Public intro') && !ndMd.includes('DraftOnly-->OldVersion'), ndMd);
 }
 </script>
 

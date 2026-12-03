@@ -2728,7 +2728,11 @@ let _pbpAskFlashEl = null;
 // consecutive clicks restart the 1600ms window instead of racing it.
 function _pbpAskFlash(range, targetEl) {
   clearTimeout(_pbpAskFlashTimer);
-  if (typeof Highlight === "function" && typeof CSS !== "undefined" && "highlights" in CSS) {
+  // CSS Custom Highlight only paints text nodes; empty-text targets such as
+  // <figure class="pb-mermaid"><img> must fall through to the element flash.
+  const hasText = !!(range && String(range.toString() || "").trim());
+  if (hasText && typeof Highlight === "function" && typeof CSS !== "undefined" && "highlights" in CSS) {
+    if (_pbpAskFlashEl) { _pbpAskFlashEl.classList.remove("pb-flash-fallback"); _pbpAskFlashEl = null; }
     // R4 (md-reader.js) explicit priority contract: search=1, current
     // match=2, this jump flash=3 -- replaces the previous implicit
     // CSS.highlights Map-insertion-order tie-break.
@@ -2737,6 +2741,7 @@ function _pbpAskFlash(range, targetEl) {
     CSS.highlights.set("pbp-flash", flashHl);
     _pbpAskFlashTimer = setTimeout(() => { CSS.highlights.delete("pbp-flash"); }, 1600);
   } else {
+    if (typeof CSS !== "undefined" && "highlights" in CSS) CSS.highlights.delete("pbp-flash");
     if (_pbpAskFlashEl) _pbpAskFlashEl.classList.remove("pb-flash-fallback");
     _pbpAskFlashEl = targetEl;
     void targetEl.offsetWidth; // restart the CSS animation

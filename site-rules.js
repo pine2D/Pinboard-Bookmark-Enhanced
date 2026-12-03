@@ -1247,10 +1247,27 @@ function _pbpExplicitOtherLang(code) {
 function _pbpHasRealSvg(el) {
   if (!el || !el.querySelectorAll) return false;
   return Array.from(el.querySelectorAll("svg")).some((s) => {
-    if (s.closest && s.closest(".js-render-enrichment-loader")) return false;
+    if (s.closest && s.closest(".js-render-enrichment-loader, .js-render-bar, button, clipboard-copy")) return false;
     const cls = typeof s.className === "string" ? s.className : (s.getAttribute("class") || "");
-    return !/(?:^|\s)(?:octospinner|anim-rotate)(?:\s|$)/.test(cls);
+    return !/(?:^|\s)(?:octicon|octospinner|anim-rotate)(?:\s|$)/.test(cls);
   });
+}
+
+function _pbpIsExplicitMermaidPre(pre) {
+  if (!pre || pre.tagName !== "PRE") return false;
+  const code = pre.querySelector("code");
+  if (code && _pbpExplicitOtherLang(code)) return false;
+  if (code && (
+    _pbpHasMermaidClassToken(code) ||
+    _pbpIsMermaidToken(code.getAttribute("data-lang")) ||
+    _pbpIsMermaidToken(code.getAttribute("data-language"))
+  )) return true;
+  return (
+    _pbpHasMermaidClassToken(pre) ||
+    _pbpIsMermaidToken(pre.getAttribute("lang")) ||
+    _pbpIsMermaidToken(pre.getAttribute("data-lang")) ||
+    _pbpIsMermaidToken(pre.getAttribute("data-language"))
+  );
 }
 
 function _pbpExtractPreservedText(el) {
@@ -1258,30 +1275,43 @@ function _pbpExtractPreservedText(el) {
   if (!el.querySelector || !el.querySelector("br, .line")) return el.textContent || "";
   const doc = el.ownerDocument || document;
   const clone = el.cloneNode(true);
-  clone.querySelectorAll("br").forEach((br) => {
-    const next = br.nextSibling;
-    const nextStartsNl = next && next.nodeType === 3 && /^\r?\n/.test(next.nodeValue || "");
-    if (nextStartsNl) br.remove();
+  const brs = Array.from(clone.querySelectorAll("br"));
+  for (let i = 0; i < brs.length; i++) {
+    const br = brs[i];
+    const nextBr = brs[i + 1] || null;
+    const r = doc.createRange();
+    r.setStartAfter(br);
+    if (nextBr) r.setEndBefore(nextBr);
+    else r.setEnd(clone, clone.childNodes.length);
+    if (/^\r?\n/.test(r.toString())) br.remove();
     else br.replaceWith(doc.createTextNode("\n"));
-  });
-  const lines = Array.from(clone.querySelectorAll(".line"));
+  }
+  const lines = Array.from(clone.querySelectorAll(".line"))
+    .filter((ln) => !ln.parentElement || !ln.parentElement.closest(".line"));
   for (let i = 0; i < lines.length - 1; i++) {
     const cur = lines[i];
-    const next = cur.nextSibling;
+    const nextLine = lines[i + 1];
     const curEndsNl = /\r?\n$/.test(cur.textContent || "");
-    const nextStartsNl = next && next.nodeType === 3 && /^\r?\n/.test(next.nodeValue || "");
-    if (!curEndsNl && !nextStartsNl) cur.after(doc.createTextNode("\n"));
+    const nextStartsNl = /^\r?\n/.test(nextLine.textContent || "");
+    let betweenHasNl = false;
+    if (!curEndsNl && !nextStartsNl) {
+      const r = doc.createRange();
+      r.setStartAfter(cur);
+      r.setEndBefore(nextLine);
+      betweenHasNl = /\r?\n/.test(r.toString());
+    }
+    if (!curEndsNl && !nextStartsNl && !betweenHasNl) cur.after(doc.createTextNode("\n"));
   }
   return clone.textContent || "";
 }
 
-function _pbpReadGithubMermaidSource(target) {
-  if (!target) return "";
-  // 1) Authoritative plain-text attribute on GitHub's enrichment target.
-  const plain = target.getAttribute && target.getAttribute("data-plain");
+function _pbpReadGithubMermaidFromNode(node) {
+  if (!node) return "";
+  // 1) Authoritative plain-text attribute on GitHub's enrichment node.
+  const plain = node.getAttribute && node.getAttribute("data-plain");
   if (typeof plain === "string" && plain.trim()) return plain.replace(/\r\n?/g, "\n").trim();
-  // 2) JSON payload on GitHub's enrichment target (per-node try/catch).
-  const rawJson = target.getAttribute && target.getAttribute("data-json");
+  // 2) JSON payload on GitHub's enrichment node (per-node try/catch).
+  const rawJson = node.getAttribute && node.getAttribute("data-json");
   if (typeof rawJson === "string" && rawJson.trim()) {
     try {
       const parsed = JSON.parse(rawJson);
@@ -1290,19 +1320,17 @@ function _pbpReadGithubMermaidSource(target) {
       }
     } catch (_) { /* swallow-ok: malformed data-json falls through to raw <pre> or leaves original DOM */ }
   }
-  // 3) Explicit raw <pre lang="mermaid"> or <pre><code class="language-mermaid"> inside target (including <template>).
+  // 3) Explicit raw Mermaid <pre> inside node (including inside <template>), respecting explicit non-mermaid <code>.
   const findRawPre = (scope) => {
     if (!scope || !scope.querySelectorAll) return null;
     for (const pre of scope.querySelectorAll("pre")) {
-      if (_pbpIsMermaidToken(pre.getAttribute("lang")) || _pbpHasMermaidClassToken(pre)) return pre;
-      const code = pre.querySelector("code");
-      if (code && (_pbpHasMermaidClassToken(code) || _pbpIsMermaidToken(code.getAttribute("data-lang")))) return pre;
+      if (_pbpIsExplicitMermaidPre(pre)) return pre;
     }
     return null;
   };
-  let rawPre = findRawPre(target);
-  if (!rawPre && target.querySelectorAll) {
-    for (const tpl of target.querySelectorAll("template")) {
+  let rawPre = findRawPre(node);
+  if (!rawPre && node.querySelectorAll) {
+    for (const tpl of node.querySelectorAll("template")) {
       if (tpl.content) {
         rawPre = findRawPre(tpl.content);
         if (rawPre) break;
@@ -1316,36 +1344,64 @@ function _pbpReadGithubMermaidSource(target) {
   return "";
 }
 
-function _pbpIsGithubEnrichmentChrome(node) {
+function _pbpIsGithubChromeNode(node, preCounter) {
   if (!node) return true;
   if (node.nodeType === 3) return !/\S/.test(node.nodeValue || "");
   if (node.nodeType !== 1) return true;
   const tag = node.tagName;
-  if (tag === "IFRAME" || tag === "TEMPLATE" || tag === "SCRIPT" || tag === "STYLE") return true;
+  if (tag === "IFRAME" || tag === "TEMPLATE" || tag === "SCRIPT" || tag === "STYLE" || tag === "BUTTON" || tag === "CLIPBOARD-COPY" || tag === "TOOL-TIP") return true;
+  if (tag === "PRE") {
+    if (!_pbpIsExplicitMermaidPre(node)) return false;
+    preCounter.count += 1;
+    return preCounter.count <= 1;
+  }
   const cls = node.getAttribute("class") || "";
-  return /(?:^|\s)(?:js-render-enrichment-target|js-render-enrichment-loader|js-render-bar|render-viewer-wrapper|render-viewer|render-viewer-error|render-viewer-fatal|render-plaintext-hidden)(?:\s|$)/.test(cls);
+  if (/(?:^|\s)(?:js-render-enrichment-loader|js-render-bar|render-viewer|render-viewer-error|render-viewer-fatal)(?:\s|$)/.test(cls)) return true;
+  if (/(?:^|\s)(?:js-render-enrichment-target|render-viewer-wrapper|render-plaintext-hidden)(?:\s|$)/.test(cls)) {
+    return Array.from(node.childNodes || []).every((c) => _pbpIsGithubChromeNode(c, preCounter));
+  }
+  return false;
+}
+
+function _pbpContainerIsPureGithubChrome(container) {
+  const counter = { count: 0 };
+  return Array.from(container.childNodes || []).every((c) => _pbpIsGithubChromeNode(c, counter));
+}
+
+function _pbpStripConflictingPreMermaidAttrs(pre) {
+  if (_pbpIsMermaidToken(pre.getAttribute("data-lang"))) pre.removeAttribute("data-lang");
+  if (_pbpIsMermaidToken(pre.getAttribute("data-language"))) pre.removeAttribute("data-language");
+  if (_pbpIsMermaidToken(pre.getAttribute("lang"))) pre.removeAttribute("lang");
 }
 
 function pbpPreDefuddleNormalize(root) {
   if (!root || !root.querySelectorAll) return;
   try {
     // 1) GitHub dedicated Mermaid enrichment containers (<section data-type="mermaid">).
-    // Scoped strictly to GitHub enrichment containers (never generic arbitrary wrappers),
-    // skipping nested containers and containers holding a real rendered <svg>.
+    // Scoped strictly to visible GitHub enrichment containers (never hidden draft
+    // sections, generic prose wrappers, nested containers, or real rendered <svg>).
     Array.from(root.querySelectorAll('[data-type="mermaid"]')).forEach((sec) => {
       try {
         if (!sec.isConnected && !sec.parentNode) return;
+        if (sec.hasAttribute("hidden") || (sec.closest && sec.closest("[hidden], template"))) return;
         if (sec.querySelector('[data-type="mermaid"]')) return;
-        if (_pbpHasRealSvg(sec)) return;
         const secCls = sec.getAttribute("class") || "";
-        const directTarget = Array.from(sec.children || []).find((c) => {
-          const cCls = c.getAttribute ? (c.getAttribute("class") || "") : "";
-          return /(?:^|\s)js-render-enrichment-target(?:\s|$)/.test(cCls);
-        });
         const isGhSection = /(?:^|\s)(?:js-render-needs-enrichment|render-needs-enrichment|render-shell|render-container)(?:\s|$)/.test(secCls);
-        if (!isGhSection && !directTarget) return;
-        const target = directTarget || sec;
-        const src = _pbpReadGithubMermaidSource(target);
+        const ghTarget = Array.from(sec.querySelectorAll(".js-render-enrichment-target")).find((t) => {
+          const owner = t.closest('[data-type="mermaid"]');
+          return owner === sec;
+        }) || null;
+        if (!isGhSection && !ghTarget) return;
+        if (_pbpHasRealSvg(sec)) {
+          if (isGhSection) sec.querySelectorAll(".js-render-enrichment-loader").forEach((el) => el.remove());
+          return;
+        }
+        const secPure = _pbpContainerIsPureGithubChrome(sec);
+        const targetPure = !!(ghTarget && _pbpContainerIsPureGithubChrome(ghTarget));
+        if (!secPure && !targetPure) return;
+        let src = "";
+        if (ghTarget && targetPure) src = _pbpReadGithubMermaidFromNode(ghTarget);
+        if (!src && secPure) src = _pbpReadGithubMermaidFromNode(sec);
         if (!src) return;
         const doc = sec.ownerDocument || document;
         const pre = doc.createElement("pre");
@@ -1353,13 +1409,16 @@ function pbpPreDefuddleNormalize(root) {
         code.setAttribute("data-lang", "mermaid");
         code.textContent = src;
         pre.appendChild(code);
-        const onlyChrome = Array.from(sec.childNodes || []).every(_pbpIsGithubEnrichmentChrome);
-        if (onlyChrome) {
+        if (secPure) {
           sec.replaceWith(pre);
-        } else if (directTarget) {
-          directTarget.replaceWith(pre);
+        } else if (ghTarget && targetPure) {
+          ghTarget.replaceWith(pre);
           Array.from(sec.children || []).forEach((c) => {
-            if (c !== pre && _pbpIsGithubEnrichmentChrome(c)) c.remove();
+            if (c === pre) return;
+            const cCls = c.getAttribute ? (c.getAttribute("class") || "") : "";
+            if (c.tagName === "IFRAME" || /(?:^|\s)(?:js-render-enrichment-loader|js-render-bar|render-viewer-error|render-viewer-fatal)(?:\s|$)/.test(cCls)) {
+              c.remove();
+            }
           });
         }
       } catch (_) { /* swallow-ok: isolate per-diagram normalization failure so sibling diagrams still convert */ }
@@ -1371,21 +1430,17 @@ function pbpPreDefuddleNormalize(root) {
     Array.from(root.querySelectorAll("pre")).forEach((pre) => {
       try {
         const code = pre.querySelector("code");
-        if (code && _pbpExplicitOtherLang(code)) return;
-        const codeIsMermaid = !!(code && (
-          _pbpHasMermaidClassToken(code) ||
-          _pbpIsMermaidToken(code.getAttribute("data-lang")) ||
-          _pbpIsMermaidToken(code.getAttribute("data-language"))
-        ));
-        const preIsMermaid = (
-          _pbpHasMermaidClassToken(pre) ||
-          _pbpIsMermaidToken(pre.getAttribute("lang")) ||
-          _pbpIsMermaidToken(pre.getAttribute("data-lang")) ||
-          _pbpIsMermaidToken(pre.getAttribute("data-language"))
-        );
-        if (!codeIsMermaid && !preIsMermaid) return;
+        if (code && _pbpExplicitOtherLang(code)) {
+          _pbpStripConflictingPreMermaidAttrs(pre);
+          return;
+        }
+        if (!_pbpIsExplicitMermaidPre(pre)) return;
         if (code) {
           code.setAttribute("data-lang", "mermaid");
+          const cCls = code.getAttribute("class") || "";
+          if (/(?:^|\s)language-mermaid(?:\s|$)/i.test(cCls)) {
+            code.setAttribute("class", cCls.replace(/(^|\s)language-mermaid(?=\s|$)/gi, "$1language-mermaid"));
+          }
         } else {
           const doc = pre.ownerDocument || document;
           const wrap = doc.createElement("code");
@@ -1406,7 +1461,10 @@ function pbpPreDefuddleNormalize(root) {
         const doc = d.ownerDocument || document;
         if (d.tagName === "PRE") {
           const code = d.querySelector("code");
-          if (code && _pbpExplicitOtherLang(code)) return;
+          if (code && _pbpExplicitOtherLang(code)) {
+            _pbpStripConflictingPreMermaidAttrs(d);
+            return;
+          }
           if (!(d.textContent || "").trim()) return;
           if (code) {
             code.setAttribute("data-lang", "mermaid");
@@ -1419,6 +1477,7 @@ function pbpPreDefuddleNormalize(root) {
           d.setAttribute("data-lang", "mermaid");
           return;
         }
+        if (d.hasAttribute("hidden") || (d.closest && d.closest("[hidden], template"))) return;
         const text = _pbpExtractPreservedText(d).trim();
         if (!text) return;
         const pre = doc.createElement("pre");

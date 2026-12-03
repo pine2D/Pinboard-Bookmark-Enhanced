@@ -335,15 +335,18 @@ function _pbpGetTurndown() {
       let lang = "";
       if (code) {
         const cls = code.getAttribute("class") || "";
-        const m = cls.match(/(?:^|\s)language-(\S+)(?:\s|$)/i);
+        const m = cls.match(/language-(\S+)/i);
         lang = (m && m[1]) || code.getAttribute("data-lang") || code.getAttribute("data-language") || "";
       }
       if (!lang) {
         const pCls = node.getAttribute("class") || "";
-        const pm = pCls.match(/(?:^|\s)language-(\S+)(?:\s|$)/i);
+        const pm = pCls.match(/language-(\S+)/i);
         lang = node.getAttribute("data-language") || node.getAttribute("data-lang") || (pm && pm[1]) || "";
       }
       if (!lang && String(node.getAttribute("lang") || "").trim().toLowerCase() === "mermaid") {
+        lang = "mermaid";
+      }
+      if (lang && lang.trim().toLowerCase() === "mermaid") {
         lang = "mermaid";
       }
       const srcEl = code || node;
@@ -351,19 +354,32 @@ function _pbpGetTurndown() {
       if (srcEl.querySelector && srcEl.querySelector("br, .line")) {
         const doc = srcEl.ownerDocument || document;
         const clone = /** @type {Element} */ (srcEl.cloneNode(true));
-        clone.querySelectorAll("br").forEach((br) => {
-          const next = br.nextSibling;
-          const nextStartsNl = next && next.nodeType === 3 && /^\r?\n/.test(next.nodeValue || "");
-          if (nextStartsNl) br.remove();
+        const brs = Array.from(clone.querySelectorAll("br"));
+        for (let i = 0; i < brs.length; i++) {
+          const br = brs[i];
+          const nextBr = brs[i + 1] || null;
+          const r = doc.createRange();
+          r.setStartAfter(br);
+          if (nextBr) r.setEndBefore(nextBr);
+          else r.setEnd(clone, clone.childNodes.length);
+          if (/^\r?\n/.test(r.toString())) br.remove();
           else br.replaceWith(doc.createTextNode("\n"));
-        });
-        const lines = Array.from(clone.querySelectorAll(".line"));
+        }
+        const lines = Array.from(clone.querySelectorAll(".line"))
+          .filter((el) => !el.parentElement || !el.parentElement.closest(".line"));
         for (let i = 0; i < lines.length - 1; i++) {
           const cur = lines[i];
-          const next = cur.nextSibling;
+          const nextLine = lines[i + 1];
           const curEndsNl = /\r?\n$/.test(cur.textContent || "");
-          const nextStartsNl = next && next.nodeType === 3 && /^\r?\n/.test(next.nodeValue || "");
-          if (!curEndsNl && !nextStartsNl) cur.after(doc.createTextNode("\n"));
+          const nextStartsNl = /^\r?\n/.test(nextLine.textContent || "");
+          let betweenHasNl = false;
+          if (!curEndsNl && !nextStartsNl) {
+            const r = doc.createRange();
+            r.setStartAfter(cur);
+            r.setEndBefore(nextLine);
+            betweenHasNl = /\r?\n/.test(r.toString());
+          }
+          if (!curEndsNl && !nextStartsNl && !betweenHasNl) cur.after(doc.createTextNode("\n"));
         }
         text = clone.textContent || "";
       } else {

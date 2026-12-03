@@ -967,13 +967,7 @@ function _pbpTrSerializeForumView(mode) {
   // Mermaid enhancement keeps the hidden source <pre> alongside the rendered
   // <figure class="pb-mermaid">; restore the single canonical fence on the
   // clone so forum bilingual/fallback exports never emit duplicate diagrams.
-  clone.querySelectorAll("figure.pb-mermaid").forEach((fig) => {
-    const prev = fig.previousElementSibling;
-    if (prev && prev.tagName === "PRE" && prev.dataset && prev.dataset.pbpMermaid === "1") {
-      prev.hidden = false;
-      fig.remove();
-    }
-  });
+  if (typeof _pbpAiMermaidPrepass === "function") _pbpAiMermaidPrepass(clone);
   clone.querySelectorAll(".pb-tr-err").forEach((e) => e.remove());
   // Image-fix rows are UI, not content: this serializer walks the live DOM (not
   // canonical markdown), so without this their button text would land in the
@@ -981,6 +975,24 @@ function _pbpTrSerializeForumView(mode) {
   clone.querySelectorAll(".pbp-img-fix-ui").forEach((e) => e.remove());
   if (mode !== "bilingual") {
     clone.querySelectorAll("[data-pb-tr-done]").forEach((e) => e.remove());
+  } else {
+    // In bilingual forum view, translated .pb-tr blocks carry shielded verbatim
+    // copies of Mermaid fences already present in their preceding original
+    // comment body. Strip identical duplicate Mermaid fences from .pb-tr so
+    // bilingual Markdown, HTML, and EPUB each emit one diagram per comment.
+    clone.querySelectorAll(".pb-tr").forEach((tr) => {
+      const orig = tr.previousElementSibling;
+      if (!orig || !orig.hasAttribute("data-pb-tr-done")) return;
+      const seen = new Set(
+        Array.from(orig.querySelectorAll("pre > code.language-mermaid"))
+          .map((c) => (c.textContent || "").trim())
+          .filter(Boolean)
+      );
+      if (!seen.size) return;
+      tr.querySelectorAll("pre > code.language-mermaid").forEach((c) => {
+        if (seen.has((c.textContent || "").trim()) && c.parentElement) c.parentElement.remove();
+      });
+    });
   }
   return htmlToMarkdown(clone.innerHTML).trim();
 }

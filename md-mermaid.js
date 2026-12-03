@@ -123,16 +123,16 @@ async function pbpMermaidEnhance(root) {
   if (!blocks.length) return;
   for (const code of blocks) {
     const pre = code.parentElement;
-    if (!pre) continue;
+    if (!pre || pre.dataset.pbpMermaid === "1") continue;
     pre.dataset.pbpMermaid = "1";
     const src = (code.textContent || "").trim();
     let dark = pbpMermaidIsDark();
     let entry;
     try {
       entry = await _pbpMermaidRender(src, dark);
-      const latestDark = pbpMermaidIsDark();
-      if (latestDark !== dark) {
-        dark = latestDark;
+      let tries = 0;
+      while (pbpMermaidIsDark() !== dark && tries++ < 6) {
+        dark = pbpMermaidIsDark();
         entry = await _pbpMermaidRender(src, dark);
       }
     } catch (e) {
@@ -149,6 +149,9 @@ async function pbpMermaidEnhance(root) {
     fig.appendChild(img);
     pre.insertAdjacentElement("afterend", fig);
     pre.hidden = true;
+    if (pbpMermaidIsDark() !== dark) {
+      pbpMermaidRetheme(root).catch(() => { /* swallow-ok: follow-up retheme after mid-mount scheme flip */ });
+    }
   }
 }
 

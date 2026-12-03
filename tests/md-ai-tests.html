@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1218"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1219"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -18143,6 +18143,10 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       _pbpAskJump(chipOk);
       assert(window.scrollY > 0, "rendered off-screen Mermaid citation must scroll viewport (got scrollY=" + window.scrollY + ")");
       assertEq(document.activeElement, fig, "focus must move to visible figure.pb-mermaid");
+      assert(fig.classList.contains("pb-flash-fallback"), "R1 #7 empty-text figure.pb-mermaid must trigger visible .pb-flash-fallback element flash");
+      if (typeof CSS !== "undefined" && "highlights" in CSS) {
+        assert(!CSS.highlights.has("pbp-flash"), "R1 #7 CSS.highlights pbp-flash must not hold empty-text figure range");
+      }
 
       window.scrollTo(0, 0);
       const chipFail = document.createElement("button");
@@ -18150,6 +18154,7 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       _pbpAskJump(chipFail);
       assert(window.scrollY > 0, "failed Mermaid citation must still scroll to visible <pre>");
       assertEq(document.activeElement, preFail, "focus must land on visible failed <pre>");
+      assert(!fig.classList.contains("pb-flash-fallback"), "R1 #7 jumping back to text target clears previous element flash");
     } finally {
       window.pbpPrefersReducedMotion = oldReduced;
       view.remove();
@@ -18178,6 +18183,47 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       }
       assert(bi.includes("Original reply") && bi.includes("译文回复"), "bilingual keeps both texts");
       assert(!tr.includes("Original reply") && tr.includes("译文回复"), "translated-only drops original text");
+    } finally {
+      view.remove();
+    }
+  });
+
+  test("R1 #1: translated .pb-comment-body with enhanced Mermaid emits exactly 1 mermaid fence and 0 base64 duplicates in both bilingual and translated-only forum exports", () => {
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    const userImg = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPgPAAEDAQAIicLsAAAAASUVORK5CYII=";
+    view.innerHTML = '<blockquote><div class="pb-comment-body">'
+      + '<p>Architecture overview</p>'
+      + '<pre data-pbp-mermaid="1" hidden><code class="language-mermaid">flowchart TD\nA--&gt;B</code></pre>'
+      + '<figure class="pb-mermaid"><img alt="diagram" src="data:image/svg+xml;base64,PHN2ZyB2aWV3Qm94PSIwIDAgMTAgMTAiPjwvc3ZnPg=="></figure>'
+      + '<figure><img alt="Photo" src="' + userImg + '"></figure>'
+      + '</div></blockquote>';
+    document.body.appendChild(view);
+    try {
+      pbpAiIndexBlocks(view);
+      const comment = view.querySelector(".pb-comment-body");
+      const n = Number(comment.dataset.pb);
+      const srcMd = pbpAiMdOf(n);
+      assertEq((srcMd.match(/```mermaid/g) || []).length, 1, "pbpAiMdOf must emit exactly 1 mermaid fence: " + srcMd);
+      assert(!srcMd.includes("data:image/svg+xml"), "pbpAiMdOf must never serialize rendered base64 figure.pb-mermaid: " + srcMd);
+      const shielded = pbpAiShield(srcMd);
+      const translatedMd = pbpAiRestore(shielded.text.replace("Architecture overview", "架构概览"), shielded.slots);
+      const trDiv = document.createElement("div");
+      trDiv.className = "pb-tr";
+      trDiv.dataset.pbTr = String(n);
+      trDiv.innerHTML = renderMarkdown(translatedMd);
+      comment.dataset.pbTrDone = "1";
+      comment.insertAdjacentElement("afterend", trDiv);
+
+      const bi = _pbpTrSerializeForumView("bilingual");
+      const tr = _pbpTrSerializeForumView("translated");
+      for (const [label, md] of [["bilingual", bi], ["translated", tr]]) {
+        assertEq((md.match(/```mermaid/g) || []).length, 1, label + ": expected exactly 1 mermaid fence, got: " + md);
+        assert(!md.includes("data:image/svg+xml"), label + ": must not emit base64 mermaid image: " + md);
+        assert(md.includes(userImg), label + ": ordinary user image preserved");
+      }
+      assert(bi.includes("Architecture overview") && bi.includes("架构概览"), "bilingual keeps both original and translated prose");
+      assert(!tr.includes("Architecture overview") && tr.includes("架构概览"), "translated-only keeps translated prose");
     } finally {
       view.remove();
     }

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="17"><title>md-mermaid Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="19"><title>md-mermaid Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -158,19 +158,76 @@ _pbpMermaidLoad = Promise.resolve();
     const e = await _pbpMermaidRender(src, false);
     if (!e || !e.svg.includes("<svg") || e.w <= 0 || e.h <= 0) throw new Error("flowchart TD render failed");
   });
-  await atest("concurrency: simultaneous dark render and light export warm never cross-poison theme cache", async () => {
+  await atest("concurrency: simultaneous dark render and light export warm never cross-poison theme cache (ID-normalized)", async () => {
+    const normSvg = (s) => String(s || "").replace(/pbp-mermaid-\d+/g, "pbp-mermaid-ID");
     const src = "flowchart LR\nRaceA[Alpha]-->RaceB[Beta]";
-    const soloLight = await _pbpMermaidRender("flowchart LR\nSoloA[Alpha]-->SoloB[Beta]", false);
-    const soloDark = await _pbpMermaidRender("flowchart LR\nSoloA[Alpha]-->SoloB[Beta]", true);
-    if (soloLight.svg === soloDark.svg) throw new Error("baseline light/dark svgs must differ");
+    const soloLight = await _pbpMermaidRender(src, false);
+    const soloDark = await _pbpMermaidRender(src, true);
+    if (normSvg(soloLight.svg) === normSvg(soloDark.svg)) throw new Error("baseline light/dark palettes must differ after ID normalization");
+    _pbpMermaidCache.delete(pbpAiHash(src) + "|default");
+    _pbpMermaidCache.delete(pbpAiHash(src) + "|dark");
     const [darkEntry, lightEntry] = await Promise.all([
       _pbpMermaidRender(src, true),
       _pbpMermaidRender(src, false),
     ]);
-    if (darkEntry.dataUri === lightEntry.dataUri) throw new Error("concurrent dark and light renders produced identical SVG (theme race)");
+    if (normSvg(darkEntry.svg) === normSvg(lightEntry.svg)) throw new Error("concurrent dark and light renders produced same theme palette");
+    if (normSvg(darkEntry.svg) !== normSvg(soloDark.svg)) throw new Error("dark render palette diverged from solo dark render");
+    if (normSvg(lightEntry.svg) !== normSvg(soloLight.svg)) throw new Error("light render palette diverged from solo light render");
     const cachedDark = _pbpMermaidCache.get(pbpAiHash(src) + "|dark");
     const cachedLight = _pbpMermaidCache.get(pbpAiHash(src) + "|default");
-    if (!cachedDark || !cachedLight || cachedDark.dataUri === cachedLight.dataUri) throw new Error("cached theme entries poisoned");
+    if (!cachedDark || !cachedLight || normSvg(cachedDark.svg) !== normSvg(soloDark.svg) || normSvg(cachedLight.svg) !== normSvg(soloLight.svg)) {
+      throw new Error("cached theme entries poisoned");
+    }
+  });
+  await atest("R1 #8: double theme flip (light -> dark -> light) before first mount converges to final light SVG", async () => {
+    const normSvg = (s) => String(s || "").replace(/pbp-mermaid-\d+/g, "pbp-mermaid-ID");
+    const src = "flowchart LR\nFlipA[One]-->FlipB[Two]";
+    const soloLight = await _pbpMermaidRender(src, false);
+    const soloDark = await _pbpMermaidRender(src, true);
+    _pbpMermaidCache.delete(pbpAiHash(src) + "|default");
+    _pbpMermaidCache.delete(pbpAiHash(src) + "|dark");
+    const prevScheme = document.documentElement.style.colorScheme;
+    const origRender = mermaid.render.bind(mermaid);
+    let callNum = 0;
+    const gates = [];
+    mermaid.render = async (...args) => {
+      callNum++;
+      if (callNum <= 2) await new Promise((r) => gates.push(r));
+      return origRender(...args);
+    };
+    const fx = document.getElementById("fixture");
+    fx.innerHTML = '<pre><code class="language-mermaid">' + src + '</code></pre>';
+    try {
+      document.documentElement.style.colorScheme = "light";
+      const p = pbpMermaidEnhance(fx);
+      for (let i = 0; i < 40 && gates.length < 1; i++) await new Promise((r) => setTimeout(r, 10));
+      if (gates.length < 1) throw new Error("gate 1 never reached");
+      document.documentElement.style.colorScheme = "dark";
+      gates.shift()(); // finish initial light render -> starts dark re-render
+      for (let i = 0; i < 40 && gates.length < 1; i++) await new Promise((r) => setTimeout(r, 10));
+      if (gates.length < 1) throw new Error("gate 2 never reached");
+      document.documentElement.style.colorScheme = "light";
+      gates.shift()(); // finish dark re-render while page is back to light -> must converge to light
+      await p;
+      const img = fx.querySelector("figure.pb-mermaid img");
+      if (!img) throw new Error("figure not mounted");
+      const mountedSvg = decodeURIComponent(escape(atob(img.src.split(",")[1])));
+      if (normSvg(mountedSvg) !== normSvg(soloLight.svg) || normSvg(mountedSvg) === normSvg(soloDark.svg)) {
+        throw new Error("mounted figure stayed on stale dark theme after light->dark->light flip");
+      }
+    } finally {
+      mermaid.render = origRender;
+      document.documentElement.style.colorScheme = prevScheme;
+    }
+  });
+  await atest("R1 Adv#2: concurrent pbpMermaidEnhance on same root never mounts duplicate figures", async () => {
+    const fx = document.getElementById("fixture");
+    fx.innerHTML = '<pre><code class="language-mermaid">graph LR\nDupA1-->DupA2</code></pre>'
+      + '<pre><code class="language-mermaid">graph LR\nDupB1-->DupB2</code></pre>';
+    await Promise.all([pbpMermaidEnhance(fx), pbpMermaidEnhance(fx)]);
+    if (fx.querySelectorAll("figure.pb-mermaid").length !== 2) {
+      throw new Error("expected exactly 2 figures, got " + fx.querySelectorAll("figure.pb-mermaid").length);
+    }
   });
   await atest("size guard: oversized >50000-char mermaid degrades to code block without stalling queue", async () => {
     const fx = document.getElementById("fixture");
