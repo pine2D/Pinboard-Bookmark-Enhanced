@@ -335,13 +335,15 @@ function _pbpGetTurndown() {
       let lang = "";
       if (code) {
         const cls = code.getAttribute("class") || "";
-        const m = cls.match(/language-(\S+)/i);
-        lang = (m && m[1]) || code.getAttribute("data-lang") || code.getAttribute("data-language") || "";
+        const mExact = cls.match(/(?:^|\s)language-(\S+)/i);
+        const mLegacy = !mExact ? cls.match(/(?:^|\s)highlight-language-(\S+)/i) : null;
+        lang = (mExact && mExact[1]) || code.getAttribute("data-lang") || code.getAttribute("data-language") || (mLegacy && mLegacy[1]) || "";
       }
       if (!lang) {
         const pCls = node.getAttribute("class") || "";
-        const pm = pCls.match(/language-(\S+)/i);
-        lang = node.getAttribute("data-language") || node.getAttribute("data-lang") || (pm && pm[1]) || "";
+        const pmExact = pCls.match(/(?:^|\s)language-(\S+)/i);
+        const pmLegacy = !pmExact ? pCls.match(/(?:^|\s)highlight-language-(\S+)/i) : null;
+        lang = node.getAttribute("data-language") || node.getAttribute("data-lang") || (pmExact && pmExact[1]) || (pmLegacy && pmLegacy[1]) || "";
       }
       if (!lang && String(node.getAttribute("lang") || "").trim().toLowerCase() === "mermaid") {
         lang = "mermaid";
@@ -354,17 +356,11 @@ function _pbpGetTurndown() {
       if (srcEl.querySelector && srcEl.querySelector("br, .line")) {
         const doc = srcEl.ownerDocument || document;
         const clone = /** @type {Element} */ (srcEl.cloneNode(true));
-        const brs = Array.from(clone.querySelectorAll("br"));
-        for (let i = 0; i < brs.length; i++) {
-          const br = brs[i];
-          const nextBr = brs[i + 1] || null;
-          const r = doc.createRange();
-          r.setStartAfter(br);
-          if (nextBr) r.setEndBefore(nextBr);
-          else r.setEnd(clone, clone.childNodes.length);
-          if (/^\r?\n/.test(r.toString())) br.remove();
-          else br.replaceWith(doc.createTextNode("\n"));
-        }
+        // Inside HTML <pre>, every <br> renders an explicit line break independently
+        // of any literal \n text nodes, matching browser innerText and Defuddle.
+        clone.querySelectorAll("br").forEach((br) => {
+          br.replaceWith(doc.createTextNode("\n"));
+        });
         const lines = Array.from(clone.querySelectorAll(".line"))
           .filter((el) => !el.parentElement || !el.parentElement.closest(".line"));
         for (let i = 0; i < lines.length - 1; i++) {

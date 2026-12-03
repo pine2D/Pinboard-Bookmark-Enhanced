@@ -2771,8 +2771,12 @@ button.xp-dict-connect > .xp-dict-model:empty { display: none; }
    against every --hl-* and --hl-flash fill flattened over --bg) instead of keeping
    its own lower-contrast --link/--fg-secondary color under the tint. */
 ::highlight(pbp-flash) { background-color: var(--hl-flash); color: light-dark(currentColor, var(--fg)); }
-/* Fallback when CSS.highlights is unavailable: flash the whole block. */
+/* Fallback when CSS.highlights is unavailable or target has no text nodes: flash the whole block. */
 .pb-flash-fallback { animation: pbp-flash-fade 1.6s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  /* Keep jump localization visible without motion until JS removes the class after 1.6s. */
+  .pb-flash-fallback { animation: none; background-color: var(--hl-flash); }
+}
 @keyframes pbp-flash-fade {
   0%, 35% { background-color: var(--hl-flash); }
   100% { background-color: transparent; }

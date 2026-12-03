@@ -1247,7 +1247,7 @@ function _pbpExplicitOtherLang(code) {
 function _pbpHasRealSvg(el) {
   if (!el || !el.querySelectorAll) return false;
   return Array.from(el.querySelectorAll("svg")).some((s) => {
-    if (s.closest && s.closest(".js-render-enrichment-loader, .js-render-bar, button, clipboard-copy")) return false;
+    if (s.closest && s.closest(".js-render-enrichment-loader, .js-render-bar, clipboard-copy")) return false;
     const cls = typeof s.className === "string" ? s.className : (s.getAttribute("class") || "");
     return !/(?:^|\s)(?:octicon|octospinner|anim-rotate)(?:\s|$)/.test(cls);
   });
@@ -1275,17 +1275,9 @@ function _pbpExtractPreservedText(el) {
   if (!el.querySelector || !el.querySelector("br, .line")) return el.textContent || "";
   const doc = el.ownerDocument || document;
   const clone = el.cloneNode(true);
-  const brs = Array.from(clone.querySelectorAll("br"));
-  for (let i = 0; i < brs.length; i++) {
-    const br = brs[i];
-    const nextBr = brs[i + 1] || null;
-    const r = doc.createRange();
-    r.setStartAfter(br);
-    if (nextBr) r.setEndBefore(nextBr);
-    else r.setEnd(clone, clone.childNodes.length);
-    if (/^\r?\n/.test(r.toString())) br.remove();
-    else br.replaceWith(doc.createTextNode("\n"));
-  }
+  clone.querySelectorAll("br").forEach((br) => {
+    br.replaceWith(doc.createTextNode("\n"));
+  });
   const lines = Array.from(clone.querySelectorAll(".line"))
     .filter((ln) => !ln.parentElement || !ln.parentElement.closest(".line"));
   for (let i = 0; i < lines.length - 1; i++) {
@@ -1305,13 +1297,11 @@ function _pbpExtractPreservedText(el) {
   return clone.textContent || "";
 }
 
-function _pbpReadGithubMermaidFromNode(node) {
-  if (!node) return "";
-  // 1) Authoritative plain-text attribute on GitHub's enrichment node.
-  const plain = node.getAttribute && node.getAttribute("data-plain");
+function _pbpReadGithubMermaidAttrs(node) {
+  if (!node || !node.getAttribute) return "";
+  const plain = node.getAttribute("data-plain");
   if (typeof plain === "string" && plain.trim()) return plain.replace(/\r\n?/g, "\n").trim();
-  // 2) JSON payload on GitHub's enrichment node (per-node try/catch).
-  const rawJson = node.getAttribute && node.getAttribute("data-json");
+  const rawJson = node.getAttribute("data-json");
   if (typeof rawJson === "string" && rawJson.trim()) {
     try {
       const parsed = JSON.parse(rawJson);
@@ -1320,17 +1310,35 @@ function _pbpReadGithubMermaidFromNode(node) {
       }
     } catch (_) { /* swallow-ok: malformed data-json falls through to raw <pre> or leaves original DOM */ }
   }
-  // 3) Explicit raw Mermaid <pre> inside node (including inside <template>), respecting explicit non-mermaid <code>.
+  return "";
+}
+
+function _pbpInsideHiddenViewerWrapper(el, boundary) {
+  let cur = el;
+  while (cur && cur !== boundary) {
+    if (cur.nodeType === 1 && cur.hasAttribute("hidden")) {
+      const cls = cur.getAttribute("class") || "";
+      if (/(?:^|\s)(?:render-viewer-wrapper|js-render-enrichment-target)(?:\s|$)/.test(cls)) return true;
+    }
+    cur = cur.parentElement;
+  }
+  return false;
+}
+
+function _pbpReadGithubMermaidRawPre(node) {
+  if (!node || !node.querySelectorAll) return "";
   const findRawPre = (scope) => {
     if (!scope || !scope.querySelectorAll) return null;
     for (const pre of scope.querySelectorAll("pre")) {
+      if (scope === node && _pbpInsideHiddenViewerWrapper(pre, node)) continue;
       if (_pbpIsExplicitMermaidPre(pre)) return pre;
     }
     return null;
   };
   let rawPre = findRawPre(node);
-  if (!rawPre && node.querySelectorAll) {
+  if (!rawPre) {
     for (const tpl of node.querySelectorAll("template")) {
+      if (_pbpInsideHiddenViewerWrapper(tpl, node)) continue;
       if (tpl.content) {
         rawPre = findRawPre(tpl.content);
         if (rawPre) break;
@@ -1357,7 +1365,7 @@ function _pbpIsGithubChromeNode(node, preCounter) {
   }
   const cls = node.getAttribute("class") || "";
   if (/(?:^|\s)(?:js-render-enrichment-loader|js-render-bar|render-viewer|render-viewer-error|render-viewer-fatal)(?:\s|$)/.test(cls)) return true;
-  if (/(?:^|\s)(?:js-render-enrichment-target|render-viewer-wrapper|render-plaintext-hidden)(?:\s|$)/.test(cls)) {
+  if (tag === "DIV" || tag === "SPAN" || /(?:^|\s)(?:js-render-enrichment-target|render-viewer-wrapper|render-plaintext-hidden)(?:\s|$)/.test(cls)) {
     return Array.from(node.childNodes || []).every((c) => _pbpIsGithubChromeNode(c, preCounter));
   }
   return false;
@@ -1388,8 +1396,8 @@ function pbpPreDefuddleNormalize(root) {
         const secCls = sec.getAttribute("class") || "";
         const isGhSection = /(?:^|\s)(?:js-render-needs-enrichment|render-needs-enrichment|render-shell|render-container)(?:\s|$)/.test(secCls);
         const ghTarget = Array.from(sec.querySelectorAll(".js-render-enrichment-target")).find((t) => {
-          const owner = t.closest('[data-type="mermaid"]');
-          return owner === sec;
+          if (t.closest('[data-type="mermaid"]') !== sec) return false;
+          return !t.hasAttribute("hidden") && !(t.closest && t.closest("[hidden], template"));
         }) || null;
         if (!isGhSection && !ghTarget) return;
         if (_pbpHasRealSvg(sec)) {
@@ -1400,8 +1408,10 @@ function pbpPreDefuddleNormalize(root) {
         const targetPure = !!(ghTarget && _pbpContainerIsPureGithubChrome(ghTarget));
         if (!secPure && !targetPure) return;
         let src = "";
-        if (ghTarget && targetPure) src = _pbpReadGithubMermaidFromNode(ghTarget);
-        if (!src && secPure) src = _pbpReadGithubMermaidFromNode(sec);
+        if (ghTarget && targetPure) src = _pbpReadGithubMermaidAttrs(ghTarget);
+        if (!src && secPure) src = _pbpReadGithubMermaidAttrs(sec);
+        if (!src && ghTarget && targetPure) src = _pbpReadGithubMermaidRawPre(ghTarget);
+        if (!src && secPure) src = _pbpReadGithubMermaidRawPre(sec);
         if (!src) return;
         const doc = sec.ownerDocument || document;
         const pre = doc.createElement("pre");
