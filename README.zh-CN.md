@@ -20,7 +20,7 @@
 
 ### 保存
 - **保存到你选的服务**：Pinboard、Karakeep 或 linkding，标题、描述和选中文本自动填好。
-- **AI 标签与摘要**：自备 API Key 根据文章生成；配 DeepSeek Key 还支持 PDF/图片 OCR 与语音功能。
+- **AI 标签与摘要**：自备 Key 生成；DeepSeek 或 Mistral 支持 PDF/图片 OCR，DeepSeek 另支持语音。
 - **断网也能保存**：书签先存在本机，恢复联网后自动提交。
 
 ### 阅读

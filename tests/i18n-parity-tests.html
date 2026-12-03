@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="267"><title>i18n parity tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="268"><title>i18n parity tests</title>
 <style>.case{font-family:monospace;white-space:pre}.pass{color:#176}.fail{color:#b00}</style>
 </head><body>
 <div id="results"></div>
@@ -344,9 +344,20 @@ async function loadLocale(loc) {
     for (const token of (local.message || "").match(/\$[A-Za-z0-9_@]+\$/g) || []) {
       if (!declared.includes(token.slice(1, -1).toLowerCase())) phBroken.push(`${loc} ${key}: ${token} is not declared`);
     }
+    if (!key.endsWith("One")) {
+      for (const name of declared) {
+        const re = new RegExp(`\\$${name}\\$`, "i");
+        if (re.test(entry.message || "") && !re.test(local.message || "")) {
+          phBroken.push(`${loc} ${key}: drops $${name.toUpperCase()}$ rendered in en`);
+        }
+      }
+    }
   }
-  check("H0b every placeholder binds the same argument as en in every locale, and none is used undeclared",
+  check("H0b every placeholder binds the same argument as en in every locale, none is undeclared, and non-singular locales keep en-rendered tokens",
     phBroken.length === 0, phBroken.slice(0, 5).join("; "));
+  check("H0c mdOcrPaidNoticeMistral names the rolling mistral-ocr-latest model in every locale",
+    LOCALES.every((loc) => /\bmistral-ocr-latest\b/.test(msgs[loc].mdOcrPaidNoticeMistral?.message || "")),
+    "mdOcrPaidNoticeMistral omitted mistral-ocr-latest in at least one locale");
 
   // The ECDICT status line once reused dictPackEmpty, which names MDBG, CC BY-SA
   // 4.0 and .txt.gz -- all facts about the OTHER pack. Shown to a user standing

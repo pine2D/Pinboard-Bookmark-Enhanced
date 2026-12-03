@@ -803,7 +803,7 @@ function _aiClassifyVisionError(status, detail, errCode = "") {
   // Checked before 413/415 and material errors so "415: image_url must be a public URL"
   // or "Invalid image: base64 not supported" maps here, while "invalid/illegal base64 data" maps to material.
   if (/\b(?:base64|data[\s_-]*uri|data[\s_-]*url|inline[\s_-]*image)\b[^.\n]{0,80}\b(?:not\s+(?:supported|allowed|accepted)|unsupported|disallowed|forbidden|must\s+be\s+(?:a\s+)?(?:https?|public|remote)?\s*url|requires?\s+(?:a\s+)?(?:public|https?|remote)?\s*url)\b|\bimage_url\b[^.\n]{0,80}\b(?:must\s+be\s+(?:a\s+)?(?:https?|public|remote)\s*url|requires?\s+(?:a\s+)?(?:public|https?|remote)\s*url)\b|(?:does\s+not|doesn'?t|do\s+not|cannot|can'?t)\s+(?:support|accept|allow)\s+(?:direct\s+)?(?:base64|data[\s_-]*uri|data[\s_-]*url|inline[\s_-]*image)|only\s+(?:supports?|allows?|accepts?)\s+(?:https?|remote|public)\s+(?:image\s+)?urls?|\bonly\s+(?:https?|remote|public)\s+(?:image\s+)?urls?\s+(?:are|is)\s+(?:supported|allowed|accepted)\b|\b(?:https?|remote|public)\s+(?:image\s+)?urls?\s+only\b|no\s+endpoints?\s+found\s+that\s+support\s+base64|不支持\s*base64|仅支持.*图片\s*url/i.test(detail)) {
-    return { code: "vision_encoding_unsupported", message: _aiSafeT("visionEncodingUnsupported", "The current provider or route doesn't accept direct base64 image uploads.") };
+    return { code: "vision_encoding_unsupported", message: _aiSafeT("visionEncodingUnsupported", "This AI provider or endpoint doesn’t accept uploaded images. Switch to another one and try again.") };
   }
   // 2) Payload-too-large / unsupported-media HTTP statuses and material / format / decode errors
   if (status === 413 || status === 415) {

@@ -20,7 +20,7 @@
 
 ### 儲存
 - **儲存到你選的服務**：Pinboard、Karakeep 或 linkding，標題、描述與選取文字自動填妥。
-- **AI 標籤與摘要**：自備 API Key 依文章正文產生；配 DeepSeek Key 還支援 PDF/圖片 OCR 與語音功能。
+- **AI 標籤與摘要**：自備 Key 產生；DeepSeek 或 Mistral 支援 PDF/圖片 OCR，DeepSeek 另支援語音。
 - **離線也能儲存**：書籤先存在本機，重新連線後自動送出。
 
 ### 閱讀
