@@ -2699,10 +2699,12 @@ button.xp-dict-connect > .xp-dict-model:empty { display: none; }
    paragraph's mm:ss instead of a sequence number -- a little wider, and
    tabular so a column of them lines up as a chapter list. */
 .ask-chip--time { padding: 0 var(--sp-2); font-variant-numeric: tabular-nums; }
-/* Ask composer toggles (deep thinking + transcript near-moment scope): real
-   toggles in the project's aria-pressed vocabulary sharing one .row strip. */
+/* Ask composer transcript near-moment scope toggle: real toggle in the
+   project's aria-pressed vocabulary; hidden on non-video articles so the
+   composer keeps a clean seam directly above .ask-actions. */
 #ask-toggles { margin: 0 var(--sp-3); }
-#ask-scope-near, #ask-thinking { max-width: 100%; white-space: normal; text-align: start; font-size: 12px; }
+#ask-toggles[hidden] { display: none; }
+#ask-scope-near { max-width: 100%; white-space: normal; text-align: start; font-size: 12px; }
 #ask-scope-near[hidden] { display: none; }
 /* Text is --link-on-raised, not a flat link -- see the .toggle-
    btn.active comment (md-preview.css ~:265) for the measured numbers;
@@ -3620,11 +3622,11 @@ body.ask-open main { margin-right: calc(480px + var(--sp-4)); }
 .ask-voice-status[data-tone="error"],
 .ask-voice-status[data-tone="warn"] { color: var(--danger); }
 .ask-actions { display: flex; align-items: flex-end; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); }
-#ask-mic {
+#ask-thinking, #ask-mic {
   flex: none; width: 26px; height: 26px; padding: 0; justify-content: center;
 }
 #ask-mic[hidden] { display: none; }
-#ask-mic svg { width: 14px; height: 14px; flex-shrink: 0; }
+#ask-thinking svg, #ask-mic svg { width: 14px; height: 14px; flex-shrink: 0; }
 #ask-mic[data-voice-state="recording"] { border-color: var(--danger); color: var(--danger); }
 #ask-mic[data-voice-state="transcribing"] { border-color: var(--link); color: var(--link-on-raised); }
 #ask-send, #ask-stop {
@@ -5384,6 +5386,19 @@ body.raw-active #reader-bookmark-footer { display: none; }
 @media print { #reader-bookmark-footer, #reader-bookmark-editor { display: none; } }
 @media (forced-colors: active) {
   #ask-form:focus-within { outline-color: Highlight; }
+  /* Pressed Ask toggles need a non-color state cue in Windows High Contrast
+     while preserving an independent outer :focus-visible ring. */
+  #ask-scope-near[aria-pressed="true"],
+  #ask-thinking[aria-pressed="true"] {
+    border: 2px solid Highlight;
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  #ask-scope-near:focus-visible,
+  #ask-thinking:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
   .reader-check > input[type="checkbox"] { appearance: auto; }
   .reader-check > svg { display: none; }
   .reader-check > input:focus-visible,

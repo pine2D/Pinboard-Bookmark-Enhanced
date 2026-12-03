@@ -743,13 +743,13 @@ function _pbpAskBuildPanel() {
     '    <button type="button" id="ask-img-clear" class="ask-ic ask-img-clear" data-i18n-title="visionAskRemoveImage" data-i18n-aria="visionAskRemoveImage">' + PBP_ASK_CLOSE_SVG + '</button>',
     '  </div>',
     '  <textarea id="ask-input" rows="2" dir="auto" maxlength="4000" data-i18n-placeholder="askPlaceholder" data-i18n-aria="askTitle" aria-describedby="ask-input-hint"></textarea>',
-    '  <div id="ask-toggles" class="row">',
-    '    <button type="button" id="ask-thinking" class="action-btn" aria-pressed="false" data-i18n="askDeepThinking" data-i18n-title="askDeepThinkingHint" data-i18n-aria="askDeepThinking"></button>',
+    '  <div id="ask-toggles" class="row" hidden>',
     '    <button type="button" id="ask-scope-near" class="action-btn" aria-pressed="false" hidden data-i18n="askScopeNear" data-i18n-title="askScopeNearHint" data-i18n-aria="askScopeNear"></button>',
     '  </div>',
     '  <div id="ask-voice-status" class="ask-voice-status" role="status" aria-live="polite" hidden></div>',
     '  <div class="ask-actions">',
     '    <div id="ask-meta" aria-live="polite"></div>',
+    '    <button type="button" id="ask-thinking" class="action-btn" aria-pressed="false" data-i18n-title="askDeepThinkingHint" data-i18n-aria="askDeepThinking">' + (typeof PBP_ICONS !== "undefined" ? PBP_ICONS.lightbulb : "") + '</button>',
     '    <button type="button" id="ask-mic" class="action-btn" hidden aria-pressed="false" data-i18n-title="mdAsrMicStart" data-i18n-aria="mdAsrMicStart">' + (typeof PBP_ICONS !== "undefined" ? PBP_ICONS.mic : "") + '</button>',
     '    <button type="button" id="ask-stop" class="action-btn" hidden data-i18n-title="askStop" data-i18n-aria="askStop">' + (typeof PBP_ICONS !== "undefined" ? PBP_ICONS.stop : "") + '</button>',
     '    <button type="submit" id="ask-send" class="action-btn" data-i18n-title="askSend" data-i18n-aria="askSend">' + PBP_ASK_SEND_SVG + '</button>',
@@ -1501,6 +1501,8 @@ function _pbpAskRefreshScopeToggle() {
     && !!document.querySelector("#rendered-view > p[data-t]")
     && cur != null;
   btn.hidden = !usable;
+  const toggles = document.getElementById("ask-toggles");
+  if (toggles) toggles.hidden = !usable;
   if (!usable && _pbpAskState.scopeNear) {
     _pbpAskState.scopeNear = false;
     btn.setAttribute("aria-pressed", "false");
@@ -2755,12 +2757,14 @@ function pbpAskJumpTop(targetHeight, sheetTop, margin) {
 }
 
 // The bottom sheet's top edge in viewport px, or null when Ask is closed or
-// is the right-hand column (wide viewports: top 0, nothing below the article).
+// is the right-hand column (wide viewports: top 0 or Platinum floating window
+// inset at 12px, nothing below the article).
 function _pbpAskSheetTop() {
   const panel = document.getElementById("ask-panel");
   if (!panel || panel.hidden) return null;
   const r = panel.getBoundingClientRect();
   if (!(r.height > 0) || !(r.top > 0) || r.top >= window.innerHeight) return null;
+  if (r.top < window.innerHeight * 0.25 && _pbpAskLayoutShifts()) return null;
   return r.top;
 }
 

@@ -3289,7 +3289,7 @@ html[data-reader-theme="platinum"] .rail {
   box-shadow: var(--pt-window-shadow);
 }
 
-@media (min-width: 1001px) {
+@media screen and (min-width: 1001px) {
   html[data-reader-theme="platinum"] .rail {
     top: 12px;
     left: 12px;
@@ -3491,8 +3491,12 @@ html[data-reader-theme="platinum"] .hl-item-del:active {
   box-shadow: var(--pt-mini-pressed);
 }
 
-html[data-reader-theme="platinum"] main {
-  padding: 20px 24px 56px;
+@media screen {
+  html[data-reader-theme="platinum"] main {
+    /* 13px minus .doc-body's 1px outer outline aligns the document window's
+       top frame to 12px, matching the floating left rail and right Ask window. */
+    padding: 13px 24px 56px;
+  }
 }
 
 html[data-reader-theme="platinum"] .doc-body {
@@ -3609,7 +3613,7 @@ html[data-reader-theme="platinum"] .msg-bar:not(:where(#export-summary)):is(.err
   }
 }
 
-@media (max-width: 640px) {
+@media screen and (max-width: 640px) {
   html[data-reader-theme="platinum"] main {
     padding: 52px 10px 40px;
   }
@@ -3928,6 +3932,18 @@ html[data-reader-theme="platinum"] #ask-panel {
   box-shadow: var(--pt-window-shadow);
 }
 
+/* Mirror the floating left rail (left: 12px + width: 244px = 256px) on desktop
+   so all three Platinum Reader windows align at 12px from the viewport top
+   without shrinking .doc-body or shifting the 960px video container breakpoint. */
+@media screen and (min-width: 1281px) {
+  html[data-reader-theme="platinum"] #ask-panel {
+    top: 12px;
+    right: 12px;
+    bottom: 12px;
+    width: 468px;
+  }
+}
+
 html[data-reader-theme="platinum"] #ask-panel > .panel-head {
   margin: -16px -16px 4px;
   padding: 4px 8px;
@@ -4018,7 +4034,8 @@ html[data-reader-theme="platinum"] #ask-form .ask-actions {
 
 html[data-reader-theme="platinum"] #ask-send,
 html[data-reader-theme="platinum"] #ask-stop,
-html[data-reader-theme="platinum"] #ask-mic {
+html[data-reader-theme="platinum"] #ask-mic,
+html[data-reader-theme="platinum"] #ask-thinking {
   background: var(--pt-face);
   color: var(--pt-ink);
   font-weight: 700;
@@ -4033,7 +4050,8 @@ html[data-reader-theme="platinum"] #ask-send:enabled:not(:active) {
 
 html[data-reader-theme="platinum"] #ask-send:hover:not(:disabled, :active, [aria-pressed="true"]),
 html[data-reader-theme="platinum"] #ask-stop:hover:not(:disabled, :active, [aria-pressed="true"]),
-html[data-reader-theme="platinum"] #ask-mic:hover:not(:disabled, :active, [aria-pressed="true"]) {
+html[data-reader-theme="platinum"] #ask-mic:hover:not(:disabled, :active, [aria-pressed="true"]),
+html[data-reader-theme="platinum"] #ask-thinking:hover:not(:disabled, :active, [aria-pressed="true"]) {
   background: var(--pt-face-hover);
   color: var(--pt-ink);
   border-color: var(--pt-edge);
@@ -4041,7 +4059,8 @@ html[data-reader-theme="platinum"] #ask-mic:hover:not(:disabled, :active, [aria-
 
 html[data-reader-theme="platinum"] #ask-send:is(:active, [aria-pressed="true"]):not(:disabled, [aria-disabled="true"]),
 html[data-reader-theme="platinum"] #ask-stop:is(:active, [aria-pressed="true"]):not(:disabled, [aria-disabled="true"]),
-html[data-reader-theme="platinum"] #ask-mic:is(:active, [aria-pressed="true"]):not(:disabled, [aria-disabled="true"]) {
+html[data-reader-theme="platinum"] #ask-mic:is(:active, [aria-pressed="true"]):not(:disabled, [aria-disabled="true"]),
+html[data-reader-theme="platinum"] #ask-thinking:is(:active, [aria-pressed="true"]):not(:disabled, [aria-disabled="true"]) {
   background: var(--pt-pressed-bg);
   color: var(--pt-pressed-fg);
   border-color: var(--pt-edge);
@@ -4050,7 +4069,8 @@ html[data-reader-theme="platinum"] #ask-mic:is(:active, [aria-pressed="true"]):n
 
 html[data-reader-theme="platinum"] #ask-send:is(:disabled, [aria-disabled="true"]),
 html[data-reader-theme="platinum"] #ask-stop:is(:disabled, [aria-disabled="true"]),
-html[data-reader-theme="platinum"] #ask-mic:is(:disabled, [aria-disabled="true"]) {
+html[data-reader-theme="platinum"] #ask-mic:is(:disabled, [aria-disabled="true"]),
+html[data-reader-theme="platinum"] #ask-thinking:is(:disabled, [aria-disabled="true"]) {
   opacity: 1;
   background: var(--pt-win);
   color: var(--pt-ink-muted);

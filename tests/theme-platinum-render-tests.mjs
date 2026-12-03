@@ -1208,6 +1208,90 @@ try {
       `md-preview/${mode}: a.action-btn.es-quiet:active expected bg=${wantPressedBg} & >=4.5:1, got ${JSON.stringify(esActiveColors)}`,
     );
 
+    // Desktop 1440x900 Platinum 3-column 12px outer-frame top alignment & #ask-thinking icon button (OFF/ON)
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const desktopAskAudit = await page.evaluate(({ icons }) => {
+      window.scrollTo(0, 0);
+      document.body.classList.add("ask-open");
+      let askPanel = document.getElementById("ask-panel");
+      if (!askPanel) {
+        askPanel = document.createElement("aside");
+        askPanel.id = "ask-panel";
+        document.body.appendChild(askPanel);
+      }
+      askPanel.hidden = false;
+      askPanel.innerHTML = `
+        <header class="panel-head"><div class="reader-panel-tabs" role="tablist"><button type="button" class="toggle-btn active">Ask</button><button type="button" class="toggle-btn">Dict</button></div><button type="button" id="ask-close" class="ask-ic">${icons.cross}</button></header>
+        <div id="reader-ask-view">
+          <div id="ask-thread"></div>
+          <form id="ask-form">
+            <textarea id="ask-input" rows="2"></textarea>
+            <div id="ask-toggles" class="row" hidden><button type="button" id="ask-scope-near" class="action-btn" hidden>Near</button></div>
+            <div class="ask-actions">
+              <div id="ask-meta"><span class="ask-meta-estimate">~2863 tokens</span><span class="ask-meta-model">DeepSeek · deepseek-flash</span></div>
+              <button type="button" id="ask-thinking" class="action-btn" aria-pressed="false" title="Deep thinking" aria-label="Deep thinking">${icons.lightbulb}</button>
+              <button type="button" id="ask-mic" class="action-btn" aria-pressed="false" title="Voice" aria-label="Voice">${icons.mic}</button>
+              <button type="submit" id="ask-send" class="action-btn" title="Send" aria-label="Send">${icons.send}</button>
+            </div>
+          </form>
+        </div>`;
+      const railRect = document.querySelector(".rail").getBoundingClientRect();
+      const docEl = document.querySelector(".doc-body");
+      const docRect = docEl.getBoundingClientRect();
+      const docOutlineW = parseFloat(getComputedStyle(docEl).outlineWidth) || 0;
+      const docOuterTop = +(docRect.top - docOutlineW).toFixed(2);
+      const askRect = askPanel.getBoundingClientRect();
+      const askRightCss = parseFloat(getComputedStyle(askPanel).right) || 0;
+      const askRightClear = askRect.right <= document.documentElement.clientWidth - 12 + 0.5;
+      const btn = document.getElementById("ask-thinking");
+      const btnRect = btn.getBoundingClientRect();
+      const svgRect = btn.querySelector("svg").getBoundingClientRect();
+      const offCs = getComputedStyle(btn);
+      const offBg = offCs.backgroundColor;
+      const offFg = offCs.color;
+      btn.setAttribute("aria-pressed", "true");
+      const onCs = getComputedStyle(btn);
+      const onBg = onCs.backgroundColor;
+      const onFg = onCs.color;
+      const onShadow = onCs.boxShadow;
+      const togglesHidden = getComputedStyle(document.getElementById("ask-toggles")).display === "none";
+      document.body.classList.remove("ask-open");
+      askPanel.remove();
+      return {
+        railTop: +railRect.top.toFixed(2),
+        docOuterTop,
+        askTop: +askRect.top.toFixed(2),
+        askRightCss,
+        askRightClear,
+        askWidth: +askRect.width.toFixed(2),
+        docWidth: +docRect.width.toFixed(2),
+        btnW: +btnRect.width.toFixed(2),
+        btnH: +btnRect.height.toFixed(2),
+        svgW: +svgRect.width.toFixed(2),
+        svgH: +svgRect.height.toFixed(2),
+        dx: +(((svgRect.left + svgRect.right) / 2) - ((btnRect.left + btnRect.right) / 2)).toFixed(2),
+        dy: +(((svgRect.top + svgRect.bottom) / 2) - ((btnRect.top + btnRect.bottom) / 2)).toFixed(2),
+        offBg, offFg, onBg, onFg, onShadow, togglesHidden,
+      };
+    }, { icons: PBP_ICONS });
+    record(
+      Math.abs(desktopAskAudit.railTop - 12) <= 0.5 &&
+      Math.abs(desktopAskAudit.docOuterTop - 12) <= 0.5 &&
+      Math.abs(desktopAskAudit.askTop - 12) <= 0.5 &&
+      desktopAskAudit.askRightCss === 12 &&
+      desktopAskAudit.askRightClear &&
+      desktopAskAudit.askWidth === 468 &&
+      desktopAskAudit.btnW === 26 && desktopAskAudit.btnH === 26 &&
+      desktopAskAudit.svgW === 14 && desktopAskAudit.svgH === 14 &&
+      Math.abs(desktopAskAudit.dx) <= 0.5 && Math.abs(desktopAskAudit.dy) <= 0.5 &&
+      desktopAskAudit.onBg === wantPressedBg &&
+      rgbContrast(desktopAskAudit.offFg, desktopAskAudit.offBg) >= 4.5 &&
+      rgbContrast(desktopAskAudit.onFg, desktopAskAudit.onBg) >= 4.5 &&
+      desktopAskAudit.onShadow !== "none" &&
+      desktopAskAudit.togglesHidden,
+      `md-preview-desktop/${mode}: 3-column 12px alignment or #ask-thinking lightbulb geometry/contrast failed: ${JSON.stringify(desktopAskAudit)}`,
+    );
+
     // Narrow Reader (800x850): #rail-toggle fixed on scroll, tr-busy indicator separation, & .rail-ident static mount
     await page.setViewportSize({ width: 800, height: 850 });
     const narrowRailAudit = await page.evaluate(() => {

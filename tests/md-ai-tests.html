@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1215"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1216"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -10694,6 +10694,19 @@ suiteIf("Ask jump clears the bottom sheet (item 6)", "pbpAskJumpTop", () => {
       assertEq(into(), 1, "scrollIntoView once");
     });
   });
+  test("Platinum desktop floating side column (panel at top 12 on wide viewport) keeps plain centred scroll", () => {
+    const realMM = window.matchMedia;
+    window.matchMedia = (q) => ({ matches: q === "(max-width: 1280px)" ? false : false, media: q, addEventListener() {}, removeEventListener() {} });
+    try {
+      withPanel(12, { top: 900, height: 60 }, (target, calls, into) => {
+        _pbpAskScrollToTarget(target);
+        assertEq(calls.length, 0, "floating top:12 side column must not use bottom-sheet scrollBy");
+        assertEq(into(), 1, "floating top:12 side column must use centered scrollIntoView");
+      });
+    } finally {
+      window.matchMedia = realMM;
+    }
+  });
 });
 
 suiteIf("tr cache generation ledger (ZH-1a)", "pbpTrGensPush", () => {
@@ -16730,6 +16743,13 @@ suite("Reader Vision pure helpers (P1-C)", () => {
 
       const btn = document.getElementById("ask-thinking");
       assert(!!btn && btn.hidden === false, "#ask-thinking visible even for custom provider");
+      assert(!!btn.closest(".ask-actions"), "#ask-thinking lives inside .ask-actions footer beside mic/send");
+      assert(!btn.hasAttribute("data-i18n"), "#ask-thinking omits data-i18n so applyI18n never strips its SVG");
+      assert(btn.getAttribute("data-i18n-aria") === "askDeepThinking" && btn.getAttribute("data-i18n-title") === "askDeepThinkingHint",
+        "#ask-thinking keeps accessible aria-label and title bindings");
+      assert(!!btn.querySelector("svg"), "#ask-thinking renders inline Lucide lightbulb SVG");
+      const togglesRow = document.getElementById("ask-toggles");
+      assert(!!togglesRow && togglesRow.hidden === true, "#ask-toggles stays hidden on non-video articles");
       assertEq(btn.getAttribute("aria-pressed"), "false", "initial aria-pressed is false");
 
       // 1) Rapid double click serializes single-key patches (true then false) without leaking other keys
