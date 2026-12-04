@@ -4124,6 +4124,93 @@ async function _pbpVisionDecodeSvgDataUri(dataUri, signal) {
   };
 }
 
+function _pbpVisionIsPrivateHost(hostname) {
+  const host = String(hostname || "").trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+  if (!host) return true;
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) return true;
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (v4) {
+    const a = Number(v4[1]), b = Number(v4[2]), c = Number(v4[3]), d = Number(v4[4]);
+    if (a > 255 || b > 255 || c > 255 || d > 255) return true;
+    if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    return false;
+  }
+  if (host.includes(":")) {
+    if (host === "::1" || host === "::" || /^(?:0+:)+0*[01]$/.test(host)) return true;
+    if (/^(?:fe[89ab]|fc|fd)/i.test(host)) return true;
+    if (/^::ffff:/i.test(host) || /^64:ff9b:/i.test(host)) return true;
+  }
+  return false;
+}
+
+function pbpVisionIsSafeRedirectUrl(finalUrl, initialUrl) {
+  try {
+    const finText = String(finalUrl || "").trim();
+    const initText = String(initialUrl || "").trim();
+    if (!finText || !initText) return false;
+    if (/^https?:\/\/[^/?#]*@/i.test(finText)) return false;
+    const fin = new URL(finText);
+    const init = new URL(initText);
+    if (fin.username || fin.password) return false;
+    if (fin.origin === init.origin) return fin.protocol === init.protocol;
+    if (init.protocol !== "https:" || fin.protocol !== "https:") return false;
+    if (_pbpVisionIsPrivateHost(fin.hostname)) return false;
+    return true;
+  } catch (_) {
+    // swallow-ok: malformed redirect URL rejected fail-closed
+    return false;
+  }
+}
+
+async function _pbpVisionReadResponseBytes(resp, maxBytes, ctl) {
+  if (resp.body && typeof resp.body.getReader === "function") {
+    const reader = resp.body.getReader();
+    const chunks = [];
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || !value.length) continue;
+      if (size + value.length > maxBytes) {
+        if (ctl) ctl.abort();
+        return null;
+      }
+      size += value.length;
+      chunks.push(value);
+    }
+    const out = new Uint8Array(size);
+    let off = 0;
+    for (const c of chunks) { out.set(c, off); off += c.length; }
+    return out;
+  }
+  const buf = new Uint8Array(await resp.arrayBuffer());
+  return buf.byteLength <= maxBytes ? buf : null;
+}
+
+async function _pbpVisionRasterizeSvgXml(xml, signal) {
+  if (!xml || xml.length > 512 * 1024) return null;
+  let safeXml = xml;
+  if (typeof document !== "undefined" && typeof _pbpSanitizeSvgForImage === "function" && typeof _pbpSvgDims === "function") {
+    const doc = document.implementation.createHTMLDocument("");
+    const wrap = doc.createElement("div");
+    wrap.innerHTML = xml;
+    const svg = wrap.querySelector("svg");
+    if (!svg) return null;
+    const dims = _pbpSvgDims(svg) || { w: 800, h: 600 };
+    safeXml = _pbpSanitizeSvgForImage(svg, dims);
+    if (!safeXml) return null;
+  }
+  const b64 = typeof pbpB64Utf8 === "function"
+    ? pbpB64Utf8(safeXml)
+    : _pbpVisionBytesToBase64(new TextEncoder().encode(safeXml));
+  const decoded = await _pbpVisionDecodeSvgDataUri("data:image/svg+xml;base64," + b64, signal);
+  return _pbpVisionEncodeCanvas(decoded.source, decoded.width, decoded.height, "image/png", { fillBg: _pbpVisionCanvasBg() });
+}
+
 async function _pbpVisionTryFetchSvg(href, signal) {
   const ctl = new AbortController();
   const onParentAbort = () => ctl.abort();
@@ -4142,26 +4229,54 @@ async function _pbpVisionTryFetchSvg(href, signal) {
     if (!resp.ok) return null;
     const mime = (resp.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
     if (mime !== "image/svg+xml") return null;
-    const xml = await resp.text();
-    if (!xml || xml.length > 512 * 1024) return null;
-    let safeXml = xml;
-    if (typeof document !== "undefined" && typeof _pbpSanitizeSvgForImage === "function" && typeof _pbpSvgDims === "function") {
-      const doc = document.implementation.createHTMLDocument("");
-      const wrap = doc.createElement("div");
-      wrap.innerHTML = xml;
-      const svg = wrap.querySelector("svg");
-      if (!svg) return null;
-      const dims = _pbpSvgDims(svg) || { w: 800, h: 600 };
-      safeXml = _pbpSanitizeSvgForImage(svg, dims);
-      if (!safeXml) return null;
-    }
-    const b64 = typeof pbpB64Utf8 === "function"
-      ? pbpB64Utf8(safeXml)
-      : _pbpVisionBytesToBase64(new TextEncoder().encode(safeXml));
-    const decoded = await _pbpVisionDecodeSvgDataUri("data:image/svg+xml;base64," + b64, signal);
-    return _pbpVisionEncodeCanvas(decoded.source, decoded.width, decoded.height, "image/png", { fillBg: _pbpVisionCanvasBg() });
+    const bytes = await _pbpVisionReadResponseBytes(resp, 512 * 1024, ctl);
+    if (!bytes || !bytes.byteLength) return null;
+    return await _pbpVisionRasterizeSvgXml(new TextDecoder().decode(bytes), signal);
   } catch (e) {
     if (e && e.name === "AbortError" && signal && signal.aborted) throw e;
+    return null;
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener("abort", onParentAbort);
+  }
+}
+
+async function _pbpVisionFetchFollowingRedirect(href, maxFetchBytes, signal) {
+  const ctl = new AbortController();
+  const onParentAbort = () => ctl.abort();
+  if (signal) {
+    if (signal.aborted) _pbpVisionThrowIfAborted(signal);
+    signal.addEventListener("abort", onParentAbort, { once: true });
+  }
+  const timer = setTimeout(() => ctl.abort(), 15000);
+  try {
+    // Explicit user-initiated Vision fallback for redirecting image URLs
+    // (e.g. github.com/.../raw/... -> 302 -> raw.githubusercontent.com).
+    // credentials:"omit" prevents cookie leakage and lets CORS block ungranted
+    // private targets; pbpVisionIsSafeRedirectUrl rejects HTTP downgrades and
+    // private/loopback/link-local hosts fail-closed before reading any bytes.
+    const resp = await fetch(href, {
+      signal: ctl.signal,
+      credentials: "omit",
+      cache: "force-cache",
+      redirect: "follow"
+    });
+    if (!resp.ok) return null;
+    if (!pbpVisionIsSafeRedirectUrl(resp.url || href, href)) return null;
+    const mime = (resp.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    if (mime === "image/svg+xml") {
+      const bytes = await _pbpVisionReadResponseBytes(resp, 512 * 1024, ctl);
+      if (!bytes || !bytes.byteLength) return null;
+      const svgRaster = await _pbpVisionRasterizeSvgXml(new TextDecoder().decode(bytes), signal);
+      return svgRaster ? { svgRaster } : null;
+    }
+    if (!/^image\/(?:png|jpeg|webp|gif)$/.test(mime)) return null;
+    const bytes = await _pbpVisionReadResponseBytes(resp, maxFetchBytes, ctl);
+    if (!bytes || !bytes.byteLength) return null;
+    return { mime, bytes };
+  } catch (e) {
+    if (e && e.name === "AbortError" && signal && signal.aborted) throw e;
+    try { console.warn("[pbp-vision] redirected image fetch failed:", e && e.name, e && e.message); } catch (_) { /* swallow-ok: console guard */ }
     return null;
   } finally {
     clearTimeout(timer);
@@ -4309,19 +4424,32 @@ async function _pbpVisionLoadImage(imgEl, srcUrl, pageUrl, opts) {
       got = retryMap.get(u.href) || null;
     }
   } else {
-    const resp = await fetch(u.href, { credentials: "omit", redirect: "error", ...(signal ? { signal } : {}) });
-    if (resp.ok) {
-      const mime = (resp.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-      if (/^image\/(?:png|jpeg|webp|gif)$/.test(mime)) {
-        const buf = new Uint8Array(await resp.arrayBuffer());
-        if (buf.byteLength <= maxFetchBytes) got = { mime, bytes: buf };
+    try {
+      const resp = await fetch(u.href, { credentials: "omit", redirect: "error", ...(signal ? { signal } : {}) });
+      if (resp.ok) {
+        const mime = (resp.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+        if (/^image\/(?:png|jpeg|webp|gif)$/.test(mime)) {
+          const buf = await _pbpVisionReadResponseBytes(resp, maxFetchBytes, null);
+          if (buf && buf.byteLength) got = { mime, bytes: buf };
+        }
       }
+    } catch (e) {
+      if (e && e.name === "AbortError" && signal && signal.aborted) throw e;
     }
   }
   if (!got || !got.bytes || !got.bytes.byteLength) {
     const svgRaster = await _pbpVisionTryFetchSvg(u.href, signal);
     if (svgRaster) return svgRaster;
-    throw new Error(t("visionImageLoadFailed"));
+    const imgPaintedOk = !imgEl || (imgEl.complete && imgEl.naturalWidth > 0 && imgEl.naturalHeight > 0);
+    if (imgPaintedOk) {
+      const redir = await _pbpVisionFetchFollowingRedirect(u.href, maxFetchBytes, signal);
+      _pbpVisionThrowIfAborted(signal);
+      if (redir && redir.svgRaster) return redir.svgRaster;
+      if (redir && redir.bytes && redir.bytes.byteLength) got = redir;
+    }
+    if (!got || !got.bytes || !got.bytes.byteLength) {
+      throw new Error(t("visionImageLoadFailed"));
+    }
   }
   _pbpVisionThrowIfAborted(signal);
 

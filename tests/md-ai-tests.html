@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1222"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1225"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -16584,6 +16584,124 @@ suite("Reader Vision pure helpers (P1-C)", () => {
     } catch (e) { caught = e; }
     assert(!!caught, "broken SVG img must reject");
     assertEq(caught.message, t("visionImageLoadFailed"), "broken SVG img must surface localized visionImageLoadFailed rather than raw drawImage error");
+  });
+
+  test("pbpVisionIsSafeRedirectUrl allows public HTTPS redirects and blocks HTTP downgrade, credentials, loopback, and private/metadata hosts", () => {
+    const ghRaw = "https://github.com/skyline-e/Local-AI-Route/raw/main/docs/image.png";
+    assert(pbpVisionIsSafeRedirectUrl("https://raw.githubusercontent.com/skyline-e/Local-AI-Route/main/docs/image.png", ghRaw), "GitHub raw -> raw.githubusercontent.com allowed");
+    assert(pbpVisionIsSafeRedirectUrl("https://github.com/other/path.png", ghRaw), "same-origin HTTPS redirect allowed");
+    assert(pbpVisionIsSafeRedirectUrl("http://127.0.0.1:8080/b.png", "http://127.0.0.1:8080/a.png"), "same-origin loopback redirect allowed");
+    for (const bad of [
+      "http://raw.githubusercontent.com/skyline-e/Local-AI-Route/main/docs/image.png",
+      "https://user:pass@raw.githubusercontent.com/img.png",
+      "https://localhost/secret.png",
+      "https://localhost./secret.png",
+      "https://sub.localhost/secret.png",
+      "https://printer.local/secret.png",
+      "https://127.0.0.1/secret.png",
+      "https://0x7f000001/secret.png",
+      "https://169.254.169.254/latest/meta-data/",
+      "https://10.0.0.1/internal.png",
+      "https://172.16.0.5/internal.png",
+      "https://192.168.1.1/router.png",
+      "https://100.64.0.1/cgnat.png",
+      "https://[::1]/secret.png",
+      "https://[::ffff:127.0.0.1]/secret.png",
+      "https://[fe80::1]/secret.png",
+      "https://[fd00::1]/secret.png",
+      "file:///etc/passwd",
+    ]) {
+      assert(!pbpVisionIsSafeRedirectUrl(bad, ghRaw), "unsafe redirect must be rejected: " + bad);
+    }
+    assert(!pbpVisionIsSafeRedirectUrl("https://example.com/a.png", "http://127.0.0.1:8080/a.png"), "loopback must not cross-origin redirect");
+  });
+
+  await atest("_pbpVisionLoadImage follows safe HTTPS 302 redirect (GitHub raw -> raw.githubusercontent.com) for raster PNG and SVG after redirect:error fails", async () => {
+    const pngDataUrl = makePngDataUrl(24, 18);
+    const pngBytes = Uint8Array.from(atob(pngDataUrl.split(",")[1]), (ch) => ch.charCodeAt(0));
+    const svgXml = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30" viewBox="0 0 40 30"><rect width="40" height="30" fill="#2563eb"/></svg>';
+    const oldPerms = chrome.permissions;
+    const oldFetch = window.fetch;
+    const oldEmbed = window._pbpEmbedFetchOne;
+    chrome.permissions = { contains: async () => true };
+    const seenRedirects = [];
+    window._pbpEmbedFetchOne = async () => null; // simulates redirect:error failure in md-embed.js
+    window.fetch = async (url, opts) => {
+      seenRedirects.push(opts && opts.redirect);
+      if (opts && opts.redirect === "error") throw new TypeError("Failed to fetch");
+      if (String(url).endsWith(".svg")) {
+        const resp = new Response(svgXml, { status: 200, headers: { "content-type": "image/svg+xml" } });
+        Object.defineProperty(resp, "url", { value: "https://raw.githubusercontent.com/skyline-e/Local-AI-Route/main/docs/arch.svg" });
+        return resp;
+      }
+      const resp = new Response(pngBytes, { status: 200, headers: { "content-type": "image/png" } });
+      Object.defineProperty(resp, "url", { value: "https://raw.githubusercontent.com/skyline-e/Local-AI-Route/main/docs/image.png" });
+      return resp;
+    };
+    try {
+      const ghPng = "https://github.com/skyline-e/Local-AI-Route/raw/main/docs/image.png";
+      const outPng = await _pbpVisionLoadImage(null, ghPng, "https://github.com/skyline-e/Local-AI-Route");
+      assertEq(outPng.mimeType, "image/png", "redirected GitHub PNG decoded");
+      assert(outPng.base64.length > 20, "redirected GitHub PNG base64 non-empty");
+      assert(seenRedirects.includes("follow"), "redirect:follow fallback invoked");
+
+      const ghSvg = "https://github.com/skyline-e/Local-AI-Route/raw/main/docs/arch.svg";
+      const outSvg = await _pbpVisionLoadImage(null, ghSvg, "https://github.com/skyline-e/Local-AI-Route");
+      assertEq(outSvg.mimeType, "image/png", "redirected GitHub SVG rasterized to PNG");
+      assert(outSvg.base64.length > 20, "redirected GitHub SVG base64 non-empty");
+    } finally {
+      chrome.permissions = oldPerms;
+      window.fetch = oldFetch;
+      window._pbpEmbedFetchOne = oldEmbed;
+    }
+  });
+
+  await atest("_pbpVisionLoadImage rejects unsafe 302 redirect to HTTP downgrade or private/metadata host and skips redirect fallback for broken <img>", async () => {
+    const pngDataUrl = makePngDataUrl(24, 18);
+    const pngBytes = Uint8Array.from(atob(pngDataUrl.split(",")[1]), (ch) => ch.charCodeAt(0));
+    const oldPerms = chrome.permissions;
+    const oldFetch = window.fetch;
+    const oldEmbed = window._pbpEmbedFetchOne;
+    chrome.permissions = { contains: async () => true };
+    window._pbpEmbedFetchOne = async () => null;
+    let followCalls = 0;
+    try {
+      for (const badDest of [
+        "http://cdn.example.org/downgraded.png",
+        "https://169.254.169.254/latest/meta-data/iam",
+        "https://127.0.0.1/local.png",
+      ]) {
+        window.fetch = async (_url, opts) => {
+          if (opts && opts.redirect === "error") throw new TypeError("Failed to fetch");
+          followCalls++;
+          const resp = new Response(pngBytes, { status: 200, headers: { "content-type": "image/png" } });
+          Object.defineProperty(resp, "url", { value: badDest });
+          return resp;
+        };
+        let err = null;
+        try {
+          await _pbpVisionLoadImage(null, "https://github.com/org/repo/raw/main/evil.png", "https://github.com/org/repo");
+        } catch (e) { err = e; }
+        assert(!!err && err.message === t("visionImageLoadFailed"), "unsafe redirect rejected: " + badDest);
+      }
+
+      // Broken DOM <img> (complete && naturalWidth === 0) must not trigger redirect:follow fallback
+      followCalls = 0;
+      const brokenImg = document.createElement("img");
+      Object.defineProperty(brokenImg, "complete", { value: true });
+      Object.defineProperty(brokenImg, "naturalWidth", { value: 0 });
+      Object.defineProperty(brokenImg, "naturalHeight", { value: 0 });
+      let brokenErr = null;
+      try {
+        await _pbpVisionLoadImage(brokenImg, "https://github.com/org/repo/raw/main/missing.png", "https://github.com/org/repo");
+      } catch (e) { brokenErr = e; }
+      assert(!!brokenErr && brokenErr.message === t("visionImageLoadFailed"), "broken <img> fails cleanly");
+      assertEq(followCalls, 0, "broken <img> never invokes redirect:follow fallback");
+    } finally {
+      chrome.permissions = oldPerms;
+      window.fetch = oldFetch;
+      window._pbpEmbedFetchOne = oldEmbed;
+    }
   });
 
   await atest("stale _pbpVisionLoadImage failure on superseded popover run never overwrites newer image explanation", async () => {
