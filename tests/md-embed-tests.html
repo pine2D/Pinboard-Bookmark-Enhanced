@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="54"><title>md-embed runtime tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="58"><title>md-embed runtime tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -205,8 +205,27 @@ section("_pbpEmbedFetchOne redirect:error degrade");
   globalThis.fetch = tableFetch({
     "https://cdn.example.com/redirected.png": { networkThrow: new TypeError("Failed to fetch (redirect)") }
   });
-  const got = await _pbpEmbedFetchOne("https://cdn.example.com/redirected.png", pbpEmbedBudget(SHORT_LIMITS.totalBytes), SHORT_LIMITS);
-  assertEq(got, null, "a redirect-triggered fetch() rejection degrades to null, not a throw");
+  const warnCalls = [];
+  const origWarn = console.warn;
+  console.warn = (...args) => warnCalls.push(args);
+  try {
+    const got = await _pbpEmbedFetchOne("https://cdn.example.com/redirected.png", pbpEmbedBudget(SHORT_LIMITS.totalBytes), SHORT_LIMITS);
+    assertEq(got, null, "a redirect-triggered fetch() rejection degrades to null, not a throw");
+    assertEq(warnCalls.length, 1, "default _pbpEmbedFetchOne still logs one console.warn on failure");
+
+    warnCalls.length = 0;
+    let capturedErr = null;
+    const gotQuiet = await _pbpEmbedFetchOne(
+      "https://cdn.example.com/redirected.png",
+      pbpEmbedBudget(SHORT_LIMITS.totalBytes),
+      { ...SHORT_LIMITS, quietFail: true, onError: (err) => { capturedErr = err; } }
+    );
+    assertEq(gotQuiet, null, "quietFail fetch rejection still degrades to null");
+    assertEq(warnCalls.length, 0, "limits.quietFail suppresses intermediate [embed] console.warn");
+    assert(capturedErr instanceof TypeError, "limits.onError receives the underlying error for outer logging");
+  } finally {
+    console.warn = origWarn;
+  }
 }
 
 // ---- _pbpEmbedFetchOne: per-image byte cap (streamed, ignores Content-Length) ----

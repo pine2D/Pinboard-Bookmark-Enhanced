@@ -165,7 +165,15 @@ async function _pbpEmbedFetchOne(url, budget, limits = PBP_EMBED_LIMITS) {
     // null = "not embeddable, ship the remote URL instead". Leave the platform
     // error's shape behind (AbortError on timeout, TypeError on a refused
     // fetch/redirect, the FileReader's error) -- never the image URL.
-    console.warn("[embed] image fetch failed:", e && e.name, e && e.message);
+    // Callers with follow-up fallbacks (e.g. Vision safe 302 redirect) may pass
+    // limits.quietFail + limits.onError so intermediate probes stay out of
+    // chrome://extensions Errors while the outer boundary warns once on total failure.
+    if (limits && typeof limits.onError === "function") {
+      try { limits.onError(e); } catch (_) { /* swallow-ok: diagnostic hook guard */ }
+    }
+    if (!(limits && limits.quietFail)) {
+      console.warn("[embed] image fetch failed:", e && e.name, e && e.message);
+    }
     return null;
   } finally { clearTimeout(timer); if (!kept) budget.release(reserved); }
 }

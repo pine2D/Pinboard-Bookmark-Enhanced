@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1225"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1226"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -16701,6 +16701,67 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       chrome.permissions = oldPerms;
       window.fetch = oldFetch;
       window._pbpEmbedFetchOne = oldEmbed;
+    }
+  });
+
+  await atest("_pbpVisionLoadImage suppresses intermediate [embed] console.warn and skips Referer DNR on painted 302 redirect, warns once on total failure, and still falls back to Referer DNR on 403", async () => {
+    const pngDataUrl = makePngDataUrl(24, 18);
+    const pngBytes = Uint8Array.from(atob(pngDataUrl.split(",")[1]), (ch) => ch.charCodeAt(0));
+    const oldPerms = chrome.permissions;
+    const oldFetch = window.fetch;
+    const oldReferer = window.pbpImgFixWithReferer;
+    const oldWarn = console.warn;
+    chrome.permissions = { contains: async () => true };
+    const warns = [];
+    console.warn = (...args) => warns.push(args);
+    let refererCalls = 0;
+    try {
+      // 1. Successful 302 redirect through real _pbpEmbedFetchOne: 0 console.warn, 0 Referer DNR calls
+      window.pbpImgFixWithReferer = async () => { refererCalls++; return new Map(); };
+      window.fetch = async (_url, opts) => {
+        if (opts && opts.redirect === "error") throw new TypeError("Failed to fetch");
+        const resp = new Response(pngBytes, { status: 200, headers: { "content-type": "image/png" } });
+        Object.defineProperty(resp, "url", { value: "https://raw.githubusercontent.com/skyline-e/Local-AI-Route/main/docs/image.png" });
+        return resp;
+      };
+      const ghUrl = "https://github.com/skyline-e/Local-AI-Route/raw/main/docs/image.png";
+      const okOut = await _pbpVisionLoadImage(null, ghUrl, "https://github.com/skyline-e/Local-AI-Route");
+      assertEq(okOut.mimeType, "image/png", "302 redirect through real _pbpEmbedFetchOne decodes PNG");
+      assertEq(warns.length, 0, "successful 302 fallback emits zero console.warn");
+      assertEq(refererCalls, 0, "successful 302 fallback skips unnecessary Referer DNR round-trip");
+
+      // 2. Hotlink 403 still falls back to Referer DNR after redirect attempt fails, with 0 warns
+      warns.length = 0;
+      refererCalls = 0;
+      window.fetch = async () => new Response("", { status: 403, headers: { "content-type": "text/plain" } });
+      window.pbpImgFixWithReferer = async (urls, _pageUrl, limits) => {
+        refererCalls++;
+        assertEq(!!(limits && limits.quietFail), true, "Referer DNR fallback preserves quietFail");
+        return new Map([[urls[0], { mime: "image/png", bytes: pngBytes }]]);
+      };
+      const hotlinkOut = await _pbpVisionLoadImage(null, "https://cdn.example.org/hotlink.png", "https://blog.example.org/post");
+      assertEq(hotlinkOut.mimeType, "image/png", "Referer DNR fallback still recovers hotlink-blocked image");
+      assertEq(refererCalls, 1, "Referer DNR fallback runs when direct and redirect both fail");
+      assertEq(warns.length, 0, "successful Referer DNR recovery emits zero console.warn");
+
+      // 3. Total network failure across all paths logs exactly one [pbp-vision] warning without leaking URL
+      warns.length = 0;
+      window.pbpImgFixWithReferer = async () => new Map();
+      window.fetch = async () => { throw new TypeError("Network unreachable"); };
+      let failErr = null;
+      try {
+        await _pbpVisionLoadImage(null, "https://secret-host.example.org/private/secret.png", "https://secret-host.example.org/");
+      } catch (e) { failErr = e; }
+      assert(!!failErr && failErr.message === t("visionImageLoadFailed"), "total failure throws localized vision error");
+      assertEq(warns.length, 1, "total failure emits exactly one consolidated console.warn");
+      const warnText = warns[0].map((part) => String(part || "")).join(" ");
+      assert(warnText.includes("[pbp-vision]") && warnText.includes("TypeError"), "consolidated warning identifies vision path and error name");
+      assert(!warnText.includes("secret-host.example.org"), "consolidated warning never logs the image URL");
+    } finally {
+      chrome.permissions = oldPerms;
+      window.fetch = oldFetch;
+      window.pbpImgFixWithReferer = oldReferer;
+      console.warn = oldWarn;
     }
   });
 

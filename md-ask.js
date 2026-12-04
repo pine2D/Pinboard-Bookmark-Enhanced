@@ -4241,7 +4241,7 @@ async function _pbpVisionTryFetchSvg(href, signal) {
   }
 }
 
-async function _pbpVisionFetchFollowingRedirect(href, maxFetchBytes, signal) {
+async function _pbpVisionFetchFollowingRedirect(href, maxFetchBytes, signal, onError) {
   const ctl = new AbortController();
   const onParentAbort = () => ctl.abort();
   if (signal) {
@@ -4276,7 +4276,11 @@ async function _pbpVisionFetchFollowingRedirect(href, maxFetchBytes, signal) {
     return { mime, bytes };
   } catch (e) {
     if (e && e.name === "AbortError" && signal && signal.aborted) throw e;
-    try { console.warn("[pbp-vision] redirected image fetch failed:", e && e.name, e && e.message); } catch (_) { /* swallow-ok: console guard */ }
+    if (typeof onError === "function") {
+      try { onError(e); } catch (_) { /* swallow-ok: diagnostic hook guard */ }
+    } else {
+      try { console.warn("[pbp-vision] redirected image fetch failed:", e && e.name, e && e.message); } catch (_) { /* swallow-ok: console guard */ }
+    }
     return null;
   } finally {
     clearTimeout(timer);
@@ -4409,20 +4413,19 @@ async function _pbpVisionLoadImage(imgEl, srcUrl, pageUrl, opts) {
     }
   }
 
+  let lastFetchErr = null;
+  const recordFetchErr = (e) => { if (e) lastFetchErr = e; };
   const maxFetchBytes = PBP_VISION_MAX_BYTES * 3;
   const fetchLimits = {
     maxImages: 1, maxOrigins: 1, perImageBytes: maxFetchBytes, totalBytes: maxFetchBytes,
-    outputBytes: maxFetchBytes, timeoutMs: 15000, concurrency: 1, wantDataUri: false
+    outputBytes: maxFetchBytes, timeoutMs: 15000, concurrency: 1, wantDataUri: false,
+    quietFail: true, onError: recordFetchErr
   };
+  const imgPaintedOk = !imgEl || (imgEl.complete && imgEl.naturalWidth > 0 && imgEl.naturalHeight > 0);
   let got = null;
   if (typeof _pbpEmbedFetchOne === "function" && typeof pbpEmbedBudget === "function") {
     got = await _pbpEmbedFetchOne(u.href, pbpEmbedBudget(maxFetchBytes), fetchLimits);
     _pbpVisionThrowIfAborted(signal);
-    if (!got && typeof pbpImgFixWithReferer === "function" && pageUrl) {
-      const retryMap = await pbpImgFixWithReferer([u.href], pageUrl, fetchLimits, pbpEmbedBudget(maxFetchBytes));
-      _pbpVisionThrowIfAborted(signal);
-      got = retryMap.get(u.href) || null;
-    }
   } else {
     try {
       const resp = await fetch(u.href, { credentials: "omit", redirect: "error", ...(signal ? { signal } : {}) });
@@ -4435,19 +4438,29 @@ async function _pbpVisionLoadImage(imgEl, srcUrl, pageUrl, opts) {
       }
     } catch (e) {
       if (e && e.name === "AbortError" && signal && signal.aborted) throw e;
+      recordFetchErr(e);
     }
   }
   if (!got || !got.bytes || !got.bytes.byteLength) {
     const svgRaster = await _pbpVisionTryFetchSvg(u.href, signal);
     if (svgRaster) return svgRaster;
-    const imgPaintedOk = !imgEl || (imgEl.complete && imgEl.naturalWidth > 0 && imgEl.naturalHeight > 0);
     if (imgPaintedOk) {
-      const redir = await _pbpVisionFetchFollowingRedirect(u.href, maxFetchBytes, signal);
+      const redir = await _pbpVisionFetchFollowingRedirect(u.href, maxFetchBytes, signal, recordFetchErr);
       _pbpVisionThrowIfAborted(signal);
       if (redir && redir.svgRaster) return redir.svgRaster;
       if (redir && redir.bytes && redir.bytes.byteLength) got = redir;
     }
+    if ((!got || !got.bytes || !got.bytes.byteLength)
+        && typeof _pbpEmbedFetchOne === "function" && typeof pbpEmbedBudget === "function"
+        && typeof pbpImgFixWithReferer === "function" && pageUrl) {
+      const retryMap = await pbpImgFixWithReferer([u.href], pageUrl, fetchLimits, pbpEmbedBudget(maxFetchBytes));
+      _pbpVisionThrowIfAborted(signal);
+      got = retryMap.get(u.href) || null;
+    }
     if (!got || !got.bytes || !got.bytes.byteLength) {
+      if (lastFetchErr) {
+        try { console.warn("[pbp-vision] image fetch failed:", lastFetchErr.name, lastFetchErr.message); } catch (_) { /* swallow-ok: console guard */ }
+      }
       throw new Error(t("visionImageLoadFailed"));
     }
   }
