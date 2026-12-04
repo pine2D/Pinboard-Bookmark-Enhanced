@@ -51,6 +51,7 @@ docs/superpowers/ release/       # gitignored 本地产物（.qa-scan/ 仅 packa
 | 约定 | 说明 |
 |------|------|
 | 加载方式 | `chrome://extensions/` → 加载已解压的扩展，选择项目根目录 |
+| 分支与 worktree | 根工作区供 Chrome 直接加载，不在其中切分支；隔离施工请建外部 worktree 到 `~/.local/share/pbp-worktrees/` |
 | 无构建流程 | 直接编辑源文件、刷新扩展即生效（vendor/ 例外，走 update-vendor.sh） |
 | DOM 查询 | 用 shared.js 的 `$id(id)`（记忆化）；**例外**：md-preview.html 虽加载 shared.js（供 SETTINGS_DEFAULTS/deobfuscate* 使用），但 `md-preview.*` 与 `md-*.js` 一律用原生 `document.getElementById` |
 | 提示词模板变量 | `{{title}}`、`{{url}}`、`{{content}}`、`{{lang_instruction}}` |
