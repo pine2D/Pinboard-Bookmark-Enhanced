@@ -15,6 +15,13 @@
 > BytePlus ModelArk, OpenCode Zen and Command Code; custom AI endpoints are now a list
 > of OpenAI- or Anthropic-compatible entries. No field below names providers or counts
 > them, so this changes nothing to paste beyond the bookmark-service fields above.
+> Pending review and paste (2026-12-04, v3.6): built-in provider count is now 18
+> (Ollama Cloud added) with stateless Mistral OCR and reader Explain Image (floating
+> button trigger, safe public-HTTPS redirect fallback, and temporary Referer retry).
+> Updated fields to paste for v3.6: storage, Host permission, and
+> declarativeNetRequestWithHostAccess justifications (plus the 2026-10-28 fields above
+> if not yet synced on the dashboard). Remote code, Data usage checkboxes, and the
+> privacy-policy URL are unchanged.
 
 ## Single purpose description (909/1000)
 
@@ -28,9 +35,9 @@ Data is local-first. No developer servers, analytics, telemetry or sale of data.
 
 Read the active tab's URL and title to pre-fill the bookmark form when you open the popup, and to scope content extraction to the tab you are acting on.
 
-## storage justification (776/1000)
+## storage justification (864/1000)
 
-Persist settings, credentials and state for saving and reading: bookmark-service tokens, AI and export credentials, preferences, themes, bookmark and tag caches, tag-cleanup state, AI results, pending saves, popup drafts, reader handoffs, recent reader previews, highlights and notes, and the archive log. Reading data and its sync state also use IndexedDB. Vocabulary, highlights, notes, AI dictionary archives and Ask history share one personal library across bookmark services. Chrome storage is local by default. Ordinary settings use chrome.storage.sync only if settings sync is enabled on this device; obfuscated credentials join only with the separate credential-sync option. Page content and pending saves never enter Chrome Sync. Nothing is sent to developer servers.
+Persist settings, credentials and state for saving and reading: bookmark-service tokens, AI and export credentials, preferences, themes, bookmark and tag caches, tag-cleanup state, AI results, pending saves, popup drafts, reader handoffs, recent reader previews, highlights and notes, local image-round markers, and the archive log. Reading data, OCR document and pronunciation audio caches, and sync state also use IndexedDB. Vocabulary, highlights, notes, AI dictionary archives and Ask history share one personal library across bookmark services. Chrome storage is local by default. Ordinary settings use chrome.storage.sync only if settings sync is enabled on this device; obfuscated credentials join only with the separate credential-sync option. Page content, OCR/audio caches, and pending saves never enter Chrome Sync. Nothing is sent to developer servers.
 
 ## scripting justification (983/1000)
 
@@ -48,13 +55,13 @@ Show success, failure or queued feedback after quick saves, Read Later, Batch Sa
 
 Schedule background work: re-prime settings, expire bookmark-status caches, retry pending saves, refresh the Pinboard unread badge, optionally prewarm tags, and run Google Drive sync after connection. Alarms themselves send nothing. Tasks contact the selected bookmark service or Google Drive only while the required connection and permission remain valid.
 
-## Host permission justification (920/1000)
+## Host permission justification (948/1000)
 
-Static hosts api.pinboard.in and pinboard.in support Pinboard bookmarks, site themes, tag sorting and cookie-based Tab Sets. Other hosts are optional, requested from a direct user action for one exact origin: the configured Karakeep or linkding server, AI providers, Jina Reader, Wayback archiving, export destinations, selected Batch Save tabs, reopened recent previews, dictionaries and language evidence, Eudic, AnkiConnect, Google Drive, video subtitles and playback, embedded article frames, or image downloads and hotlink fixes. Karakeep and linkding work without a Pinboard account. Custom endpoints require HTTPS; HTTP is allowed only for localhost, 127.0.0.1 and [::1]. The https://*/* ceiling lets Chrome offer these exact-origin prompts; the extension never requests the wildcard. Automatic paths only check existing grants. URLs and content go to the selected service for its feature, never to the developer.
+Static hosts api.pinboard.in and pinboard.in support Pinboard bookmarks, site themes, tag sorting and cookie-based Tab Sets. Other hosts are optional, requested from a direct user action for one exact origin: the configured Karakeep or linkding server, AI providers, Jina Reader, online PDF/image OCR sources, Wayback archiving, export destinations, selected Batch Save tabs, reopened previews or saved Ask articles, dictionaries and language evidence, Eudic, AnkiConnect, Google Drive, video subtitles and playback, embedded article frames, or reader image AI fetches (with safe public-HTTPS redirects for rendered images), offline embeds and hotlink fixes. Karakeep and linkding need no Pinboard account. Custom endpoints require HTTPS; HTTP is limited to localhost, 127.0.0.1 and [::1]. The https://*/* ceiling lets Chrome offer exact-origin prompts; no wildcard is requested. Automatic paths only check grants. Data never goes to the developer.
 
-## declarativeNetRequestWithHostAccess justification (481/1000; field will appear on next submit)
+## declarativeNetRequestWithHostAccess justification (543/1000)
 
-Set the Referer header (to the article page's origin only) on the extension's own image re-fetches during two user actions in Markdown preview: the Fix button for hotlink-blocked images, and the Embed (offline) export retry. Implemented as a temporary session rule scoped to the granted image origins, the fetch request type, and that single preview tab; the rule is removed when the run finishes. It grants no page access by itself and never touches other tabs' or sites' traffic.
+Set the Referer header (to the article page's origin only) on the extension's own image re-fetches during three user actions in the reader: the Fix button for hotlink-blocked images, the Embed (offline) export retry, and the reader image AI retry (explain, translate, or Ask with image). Implemented as a temporary session rule scoped to the granted image origins, the fetch request type, and that single reader tab; the rule is removed when the run finishes. It grants no page access by itself and never touches other tabs' or sites' traffic.
 
 ## identity justification (840/1000)
 
