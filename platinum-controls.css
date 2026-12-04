@@ -356,6 +356,7 @@ html.motion-ready:is([data-theme="platinum-light"], [data-theme="platinum-dark"]
 html.motion-ready:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reader-theme="platinum"]) #explain-pop,
 html.motion-ready:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reader-theme="platinum"]) #typo-pop,
 html.motion-ready:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reader-theme="platinum"]) #pb-hl-bar,
+html.motion-ready:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reader-theme="platinum"]) #pb-img-explain-btn,
 html.motion-ready:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reader-theme="platinum"]) #search-pop,
 html.motion-ready:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reader-theme="platinum"]) #kbd-help-pop,
 html.motion-ready:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reader-theme="platinum"]) #pb-hl-card,

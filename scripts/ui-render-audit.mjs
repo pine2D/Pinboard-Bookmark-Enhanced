@@ -9147,6 +9147,27 @@ async function openReaderSurface(name) {
       await wait(300);
       return shown(document.querySelector(".confirm-popover"));
     }
+    case "explain-image-trigger": {
+      const p = document.querySelector("#rendered-view p");
+      if (!p || typeof _pbpExplainShowImgBtn !== "function") return false;
+      let img = document.getElementById("render-audit-vision-trigger-img");
+      if (!img) {
+        img = document.createElement("img");
+        img.id = "render-audit-vision-trigger-img";
+        img.alt = "Figure 1: Architecture diagram";
+        img.width = 240;
+        img.height = 140;
+        img.src = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+        p.appendChild(img);
+      }
+      if (typeof pbpExplainRefreshSettings === "function") {
+        pbpExplainRefreshSettings({ aiEnabled: true, aiProvider: "openai", openaiApiKey: "sk-audit", openaiModel: "gpt-5.4-nano" });
+      }
+      await wait(40);
+      _pbpExplainShowImgBtn(img);
+      await wait(120);
+      return shown(document.getElementById("pb-img-explain-btn"));
+    }
     case "explain-image": {
       const p = document.querySelector("#rendered-view p");
       if (!p || typeof _pbpExplainOpenPop !== "function") return false;
@@ -9227,6 +9248,11 @@ async function closeReaderSurface(name) {
     case "send-menu": { const c = document.getElementById("send-caret"); const m = document.getElementById("send-menu"); if (c && m && !m.hidden) c.click(); return; }
     case "confirm-popover": { document.querySelector(".confirm-popover .confirm-no")?.click(); return; }
     case "tr-ask": { if (typeof _pbpTrAskClose === "function") _pbpTrAskClose(); return; }
+    case "explain-image-trigger": {
+      if (typeof _pbpExplainHideImgBtn === "function") _pbpExplainHideImgBtn();
+      document.getElementById("render-audit-vision-trigger-img")?.remove();
+      return;
+    }
     case "explain-image": {
       const pop = document.getElementById("explain-pop");
       if (pop && typeof _pbpExplainClose === "function") _pbpExplainClose(pop);

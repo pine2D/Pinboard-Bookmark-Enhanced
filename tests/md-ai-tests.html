@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1220"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1222"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -16314,22 +16314,27 @@ suite("Reader Vision pure helpers (P1-C)", () => {
     }
   });
 
-  await atest("clicking a figure image opens #explain-pop[data-mode=image] and ignores linked/broken/1x1 images", async () => {
+  await atest("2B explicit trigger: clicking image bodies does not fire Vision; floating hover button opens #explain-pop on both plain and linked large images while skipping badges/broken/tiny", async () => {
     const view = document.createElement("article");
     view.id = "rendered-view";
-    const dataUrl = makePngDataUrl(24, 24);
+    const dataUrl = makePngDataUrl(120, 80);
+    const badgeUrl = makePngDataUrl(115, 20);
+    const avatarUrl = makePngDataUrl(40, 40);
     const tinyUrl = makePngDataUrl(1, 1);
     view.innerHTML =
       '<p data-pb="1">Intro paragraph before chart.</p>' +
       '<figure data-pb="2"><img id="vis-good" alt="System diagram" src="' + dataUrl + '"><figcaption>Figure 1</figcaption></figure>' +
-      '<p data-pb="3"><a href="https://example.com"><img id="vis-linked" alt="Linked" src="' + dataUrl + '"></a>' +
+      '<p data-pb="3"><a id="vis-link-a" href="https://github.com/org/repo/blob/main/docs/image.png"><img id="vis-linked" alt="Linked screenshot" src="' + dataUrl + '"></a>' +
+      '<a href="https://img.shields.io"><img id="vis-badge" alt="Build badge" src="' + badgeUrl + '"></a>' +
+      '<img id="vis-avatar" alt="Avatar" src="' + avatarUrl + '">' +
       '<img id="vis-broken" class="pbp-img-broken" alt="Broken" src="' + dataUrl + '">' +
       '<img id="vis-tiny" alt="Beacon" src="' + tinyUrl + '"></p>';
     document.body.appendChild(view);
     const oldStream = window.callAIStream;
     const oldSettings = _pbpExplainSettings;
     const oldAiOk = _pbpExplainAiOk;
-    const preventLinkNav = (ev) => { if (ev.target && ev.target.closest && ev.target.closest("a[href]")) ev.preventDefault(); };
+    let linkClicks = 0;
+    const preventLinkNav = (ev) => { if (ev.target && ev.target.closest && ev.target.closest("a[href]")) { linkClicks++; ev.preventDefault(); } };
     window.addEventListener("click", preventLinkNav);
     const calls = [];
     window.callAIStream = async (s, prompt, opts, onDelta) => {
@@ -16341,36 +16346,135 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       await new Promise((resolve) => setTimeout(resolve, 30));
       pbpAiIndexBlocks(view);
       pbpExplainRefreshSettings({ aiEnabled: true, aiProvider: "deepseek", deepseekApiKey: "sk-test", deepseekModel: "deepseek-flash" });
-      if (!_pbpExplainImgClickWired) {
-        _pbpExplainImgClickWired = true;
-        document.addEventListener("click", _pbpExplainOnImageClick);
-        document.addEventListener("keydown", _pbpExplainOnImageKeydown);
-        document.addEventListener("load", _pbpExplainOnImageAssetEvent, true);
-        document.addEventListener("error", _pbpExplainOnImageAssetEvent, true);
-      }
+      _pbpExplainWireImageTriggers();
       assert(document.body.classList.contains("vision-ready"), "vision-ready class set for deepseek-flash");
 
+      // 2B: direct clicks on image bodies NEVER fire Vision (linked image keeps native link click; plain image does nothing)
+      document.getElementById("vis-good").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
       document.getElementById("vis-linked").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
       document.getElementById("vis-broken").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
       document.getElementById("vis-tiny").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
-      assertEq(calls.length, 0, "linked, broken, and 1x1 images ignored");
+      assertEq(calls.length, 0, "2B direct body clicks on plain, linked, broken, and tiny images send 0 Vision calls");
+      assertEq(linkClicks, 1, "clicking linked image body preserves native <a> navigation");
 
-      document.getElementById("vis-good").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+      // Small/badge/broken images NEVER spawn the floating corner trigger on hover
+      for (const id of ["vis-badge", "vis-avatar", "vis-broken", "vis-tiny"]) {
+        document.getElementById(id).dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+        const btn = document.getElementById("pb-img-explain-btn");
+        assert(!btn || !btn.matches(":popover-open"), id + " must not show floating explain button");
+      }
+
+      // Hovering plain large figure shows #pb-img-explain-btn, clicking it opens Explain Image
+      document.getElementById("vis-good").dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+      const imgBtn = document.getElementById("pb-img-explain-btn");
+      assert(!!imgBtn && imgBtn.matches(":popover-open"), "hovering plain large image opens #pb-img-explain-btn");
+      assert(!view.contains(imgBtn), "#pb-img-explain-btn lives outside #rendered-view (zero DOM mutation)");
+      imgBtn.click();
       await new Promise((resolve) => setTimeout(resolve, 40));
-      assertEq(calls.length, 1, "valid figure image triggers explain stream");
+      assertEq(calls.length, 1, "clicking #pb-img-explain-btn on plain image triggers explain stream");
       assert(Array.isArray(calls[0].opts.images) && calls[0].opts.images.length === 1, "images payload passed to callAIStream");
       assertEq(calls[0].opts.images[0].mimeType, "image/png", "stream image mimeType");
       const pop = document.getElementById("explain-pop");
       assert(!!pop && pop.dataset.mode === "image", "explain-pop in image mode");
       assertEq(pop.querySelector('.xp-act[data-action="dict"]').hidden, true, "dict tab hidden in image mode");
       assertEq(pop.querySelector(".xp-save").hidden, true, "save-as-note hidden in image mode");
+      assert(!imgBtn.matches(":popover-open"), "clicking #pb-img-explain-btn hides it as explain-pop opens");
+
+      // Hovering linked large screenshot (GitHub README pattern) shows #pb-img-explain-btn and opens Explain without following link
+      document.getElementById("vis-linked").dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+      assert(imgBtn.matches(":popover-open"), "hovering linked large image opens #pb-img-explain-btn");
+      const clicksBefore = linkClicks;
+      imgBtn.click();
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      assertEq(calls.length, 2, "clicking #pb-img-explain-btn on linked large image triggers explain stream");
+      assertEq(linkClicks, clicksBefore, "clicking #pb-img-explain-btn does not trigger outer <a> navigation");
+      assertEq(pop.querySelector(".xp-term").textContent, "Linked screenshot", "linked image title shown in explain-pop");
     } finally {
       window.removeEventListener("click", preventLinkNav);
+      _pbpExplainHideImgBtn();
       if (_pbpExplainPopEl) {
         _pbpExplainClose(_pbpExplainPopEl);
         _pbpExplainPopEl.remove();
         _pbpExplainPopEl = null;
       }
+      _pbpExplainCap = null;
+      _pbpExplainCtx = null;
+      window.callAIStream = oldStream;
+      pbpExplainRefreshSettings(oldSettings || { aiEnabled: false });
+      _pbpExplainAiOk = oldAiOk;
+      view.remove();
+    }
+  });
+
+  await atest("2B floating trigger: tall scrolled image clamps button inside viewport and Escape dismisses trigger cleanly", async () => {
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    const tallPng = makePngDataUrl(400, 900);
+    view.innerHTML = '<div style="height:240px"></div><figure data-pb="1"><img id="vis-tall" alt="Tall architecture" src="' + tallPng + '" style="display:block;width:400px;height:900px"></figure><div style="height:1200px"></div>';
+    document.body.appendChild(view);
+    const prevScrollY = window.scrollY;
+    const oldSettings = _pbpExplainSettings;
+    const oldAiOk = _pbpExplainAiOk;
+    try {
+      await new Promise((r) => setTimeout(r, 30));
+      _pbpExplainWireImageTriggers();
+      pbpExplainRefreshSettings({ aiEnabled: true, aiProvider: "openai", openaiApiKey: "sk-test", openaiModel: "gpt-5.4-nano" });
+      const tallImg = document.getElementById("vis-tall");
+      const imgTopAbs = tallImg.getBoundingClientRect().top + window.scrollY;
+      window.scrollTo(0, Math.round(imgTopAbs + 300)); // scroll top of tall image 300px above viewport
+      tallImg.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+      const btn = document.getElementById("pb-img-explain-btn");
+      assert(!!btn && btn.matches(":popover-open"), "tall partially scrolled image opens trigger");
+      const placedTop = parseFloat(btn.style.top);
+      const placedLeft = parseFloat(btn.style.left);
+      assert(placedTop >= 6 && placedTop <= 20, "scrolled tall image clamps trigger near top of visible area (style.top=" + btn.style.top + ")");
+      assert(placedLeft >= 6 && placedLeft <= window.innerWidth - 6, "trigger stays inside viewport horizontally (style.left=" + btn.style.left + ")");
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      assert(!btn.matches(":popover-open"), "Escape dismisses #pb-img-explain-btn");
+    } finally {
+      _pbpExplainHideImgBtn();
+      window.scrollTo(0, prevScrollY);
+      pbpExplainRefreshSettings(oldSettings || { aiEnabled: false });
+      _pbpExplainAiOk = oldAiOk;
+      view.remove();
+    }
+  });
+
+  await atest("2B keyboard a11y on linked image: focusing <a><img></a> shows trigger, pressing 'e' opens Explain, and Escape restores focus to <a>", async () => {
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    const bigPng = makePngDataUrl(120, 80);
+    view.innerHTML = '<p data-pb="1"><a id="vis-kb-link-a" href="https://github.com/org/repo/blob/main/shot.png"><img id="vis-kb-link-img" alt="Linked chart" src="' + bigPng + '"></a></p>';
+    document.body.appendChild(view);
+    const oldStream = window.callAIStream;
+    const oldSettings = _pbpExplainSettings;
+    const oldAiOk = _pbpExplainAiOk;
+    window.callAIStream = async (_s, _p, _o, onDelta) => {
+      onDelta("Linked keyboard explanation.", "Linked keyboard explanation.");
+      return "Linked keyboard explanation.";
+    };
+    try {
+      await new Promise((r) => setTimeout(r, 30));
+      pbpAiIndexBlocks(view);
+      _pbpExplainWireImageTriggers();
+      pbpExplainRefreshSettings({ aiEnabled: true, aiProvider: "openai", openaiApiKey: "sk-test", openaiModel: "gpt-5.4-nano" });
+      const anchor = document.getElementById("vis-kb-link-a");
+      const linkedImg = document.getElementById("vis-kb-link-img");
+      assert(!linkedImg.hasAttribute("tabindex"), "linked <img> must not get nested tabindex inside <a>");
+      anchor.focus();
+      const btn = document.getElementById("pb-img-explain-btn");
+      assert(!!btn && btn.matches(":popover-open"), "focusing linked image <a> shows #pb-img-explain-btn");
+      anchor.dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true, cancelable: true }));
+      await new Promise((r) => setTimeout(r, 40));
+      const pop = document.getElementById("explain-pop");
+      assert(!!pop && pop.matches(":popover-open"), "pressing 'e' on focused linked image opens explain-pop");
+      assertEq(document.activeElement, pop.querySelector('.xp-act[data-action="explain"]'), "focus moved into Explain tab");
+      pop.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      assert(!pop.matches(":popover-open"), "Escape closed explain-pop");
+      assertEq(document.activeElement, anchor, "Escape restored focus to outer <a>");
+    } finally {
+      _pbpExplainHideImgBtn();
+      if (_pbpExplainPopEl) { _pbpExplainClose(_pbpExplainPopEl); _pbpExplainPopEl.remove(); _pbpExplainPopEl = null; }
       _pbpExplainCap = null;
       _pbpExplainCtx = null;
       window.callAIStream = oldStream;
@@ -16485,7 +16589,7 @@ suite("Reader Vision pure helpers (P1-C)", () => {
   await atest("stale _pbpVisionLoadImage failure on superseded popover run never overwrites newer image explanation", async () => {
     const view = document.createElement("article");
     view.id = "rendered-view";
-    const fastPng = makePngDataUrl(24, 24);
+    const fastPng = makePngDataUrl(120, 80);
     view.innerHTML =
       '<figure data-pb="1"><img id="vis-race-a" alt="Slow diagram" src="' + fastPng + '"></figure>' +
       '<figure data-pb="2"><img id="vis-race-b" alt="Fast diagram" src="' + fastPng + '"></figure>';
@@ -16512,9 +16616,12 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       await new Promise((r) => setTimeout(r, 25));
       pbpAiIndexBlocks(view);
       pbpExplainRefreshSettings({ aiProvider: "deepseek", deepseekApiKey: "sk-test", deepseekModel: "deepseek-flash" });
-      document.getElementById("vis-race-a").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+      _pbpExplainWireImageTriggers();
+      document.getElementById("vis-race-a").dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+      document.getElementById("pb-img-explain-btn").click();
       await new Promise((r) => setTimeout(r, 15));
-      document.getElementById("vis-race-b").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+      document.getElementById("vis-race-b").dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+      document.getElementById("pb-img-explain-btn").click();
       await new Promise((r) => setTimeout(r, 40));
       if (rejectSlow) rejectSlow();
       await new Promise((r) => setTimeout(r, 25));
@@ -16542,7 +16649,7 @@ suite("Reader Vision pure helpers (P1-C)", () => {
   await atest("keyboard Enter activates eligible #rendered-view img, focuses Explain tab, and Escape restores focus", async () => {
     const view = document.createElement("article");
     view.id = "rendered-view";
-    const dataUrl = makePngDataUrl(24, 24);
+    const dataUrl = makePngDataUrl(120, 80);
     const tinyUrl = makePngDataUrl(1, 1);
     view.innerHTML =
       '<figure data-pb="1"><img id="vis-kb-good" src="' + dataUrl + '"></figure>' +
@@ -16559,13 +16666,7 @@ suite("Reader Vision pure helpers (P1-C)", () => {
     try {
       await new Promise((r) => setTimeout(r, 30));
       pbpAiIndexBlocks(view);
-      if (!_pbpExplainImgClickWired) {
-        _pbpExplainImgClickWired = true;
-        document.addEventListener("click", _pbpExplainOnImageClick);
-        document.addEventListener("keydown", _pbpExplainOnImageKeydown);
-        document.addEventListener("load", _pbpExplainOnImageAssetEvent, true);
-        document.addEventListener("error", _pbpExplainOnImageAssetEvent, true);
-      }
+      _pbpExplainWireImageTriggers();
       pbpExplainRefreshSettings({ aiProvider: "openai", openaiApiKey: "sk-test", openaiModel: "gpt-5.4-nano" });
       const goodImg = document.getElementById("vis-kb-good");
       const linkedImg = document.getElementById("vis-kb-linked");
@@ -17097,7 +17198,7 @@ suite("Reader Vision pure helpers (P1-C)", () => {
     const hostB = { ...hostA, aiProvider: "custom-host02" };
     const view = document.createElement("article");
     view.id = "rendered-view";
-    const pngA = makePngDataUrl(24, 24);
+    const pngA = makePngDataUrl(120, 80);
     view.innerHTML = '<p data-pb="1">System topology overview.</p><figure data-pb="2"><img id="b2-img" alt="Topology" src="' + pngA + '"></figure>';
     const rail = document.createElement("aside");
     rail.id = "rail";
@@ -17193,10 +17294,7 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       assertEq(_pbpAskState.attachedImage, att3, "Ask attachment restored after beforeRequest switch");
 
       // 4) Explain: switch A -> B while image loads AND inside beforeRequest
-      if (!_pbpExplainImgClickWired) {
-        _pbpExplainImgClickWired = true;
-        document.addEventListener("click", _pbpExplainOnImageClick);
-      }
+      _pbpExplainWireImageTriggers();
       liveSettings = hostA;
       pbpExplainRefreshSettings(hostA);
       let releaseExplainImg = null;
@@ -17204,7 +17302,8 @@ suite("Reader Vision pure helpers (P1-C)", () => {
         releaseExplainImg = () => resolve({ mimeType: "image/png", base64: "iVBORw0KGgo=" });
       });
       window.callAIStream = origStreamSpy;
-      document.getElementById("b2-img").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+      document.getElementById("b2-img").dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+      document.getElementById("pb-img-explain-btn").click();
       await new Promise((r) => setTimeout(r, 15));
       liveSettings = hostB;
       pbpExplainRefreshSettings(hostB);
@@ -17220,7 +17319,8 @@ suite("Reader Vision pure helpers (P1-C)", () => {
         liveSettings = hostB;
         return origStreamSpy(s, p, opts, onDelta);
       };
-      document.getElementById("b2-img").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+      document.getElementById("b2-img").dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+      document.getElementById("pb-img-explain-btn").click();
       await new Promise((r) => setTimeout(r, 40));
       assertEq(sentTo.length, 0, "Explain beforeRequest switch sent 0 requests");
       const pop = document.getElementById("explain-pop");
@@ -17395,7 +17495,7 @@ suite("Reader Vision pure helpers (P1-C)", () => {
     const hostB = { ...hostA, aiProvider: "custom-r20002" };
     const view = document.createElement("article");
     view.id = "rendered-view";
-    const pngA = makePngDataUrl(24, 24);
+    const pngA = makePngDataUrl(120, 80);
     view.innerHTML = '<p data-pb="1">Telemetry metrics for round 2.</p><figure data-pb="2"><img id="r2-img" alt="Telemetry" src="' + pngA + '"></figure>';
     const rail = document.createElement("aside");
     rail.id = "rail";
@@ -17554,10 +17654,7 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       assertEq(sawBrokenCall, true, "F14 plain-text Ask reached callAIStream and surfaced endpoint_invalid error");
 
       // F5 + F2-c: Explain -> Translate switch while Explain beforeRequest pending keeps popover open; Explain permission Retry blocks A -> B
-      if (!_pbpExplainImgClickWired) {
-        _pbpExplainImgClickWired = true;
-        document.addEventListener("click", _pbpExplainOnImageClick);
-      }
+      _pbpExplainWireImageTriggers();
       storedSettings = hostA;
       pbpAiInvalidateSettingsCache();
       pbpExplainRefreshSettings(hostA);
@@ -17576,7 +17673,8 @@ suite("Reader Vision pure helpers (P1-C)", () => {
         onDelta("Translated image text.", "Translated image text.");
         return "Translated image text.";
       };
-      document.getElementById("r2-img").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+      document.getElementById("r2-img").dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+      document.getElementById("pb-img-explain-btn").click();
       await new Promise((r) => setTimeout(r, 20));
       const pop = document.getElementById("explain-pop");
       assert(!!pop && pop.matches(":popover-open"), "F5 popover opened");
@@ -17750,8 +17848,8 @@ suite("Reader Vision pure helpers (P1-C)", () => {
     const hostB = { ...hostA, aiProvider: "custom-r30002" };
     const view = document.createElement("article");
     view.id = "rendered-view";
-    const pngA = makePngDataUrl(24, 24);
-    const pngB = makePngDataUrl(26, 26);
+    const pngA = makePngDataUrl(120, 80);
+    const pngB = makePngDataUrl(128, 84);
     view.innerHTML = '<p data-pb="1">Round 3 verification metrics.</p>'
       + '<figure data-pb="2"><img id="r3-img-1" alt="First image" src="' + pngA + '"></figure>'
       + '<figure data-pb="3"><img id="r3-img-2" alt="Second image" src="' + pngB + '"></figure>';
@@ -17886,17 +17984,15 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       assertEq(ta.value, "Unrelated text question", "F3 new unrelated draft preserved");
       assertEq(_pbpAskState.attachedImage, null, "F3 old image NOT grafted onto new draft");
 
-      // F4: Explain old permission Retry superseded by clicking Image 2 NEVER submits Image 1 or overwrites Image 2 popover
-      if (!_pbpExplainImgClickWired) {
-        _pbpExplainImgClickWired = true;
-        document.addEventListener("click", _pbpExplainOnImageClick);
-      }
+      // F4: Explain old permission Retry superseded by triggering Image 2 NEVER submits Image 1 or overwrites Image 2 popover
+      _pbpExplainWireImageTriggers();
       storedSettings = hostA;
       pbpAiInvalidateSettingsCache();
       pbpExplainRefreshSettings(hostA);
       window._pbpVisionLoadImage = async (el) => ({ mimeType: "image/png", base64: el?.id === "r3-img-2" ? "BBBB" : "AAAA" });
       window.callAIStream = async () => { throw Object.assign(new Error("need grant"), { code: "host_permission" }); };
-      document.getElementById("r3-img-1").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+      document.getElementById("r3-img-1").dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+      document.getElementById("pb-img-explain-btn").click();
       await new Promise((r) => setTimeout(r, 30));
       const pop = document.getElementById("explain-pop");
       const xpRetry = pop.querySelector(".xp-retry");
@@ -17920,8 +18016,9 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       };
       xpRetry.click();
       await new Promise((r) => setTimeout(r, 15));
-      // User clicks Image 2 while Image 1's retry fresh read is pending
-      document.getElementById("r3-img-2").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+      // User triggers Image 2 while Image 1's retry fresh read is pending
+      document.getElementById("r3-img-2").dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+      document.getElementById("pb-img-explain-btn").click();
       await new Promise((r) => setTimeout(r, 30));
       releaseOldRetryRead();
       await new Promise((r) => setTimeout(r, 30));
@@ -18031,7 +18128,8 @@ suite("Reader Vision pure helpers (P1-C)", () => {
           return Promise.resolve(true);
         }
       };
-      document.getElementById("r3-img-1").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+      document.getElementById("r3-img-1").dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+      document.getElementById("pb-img-explain-btn").click();
       for (let i = 0; i < 20 && !releaseExpPerm; i++) await new Promise((r) => setTimeout(r, 10));
       assert(!!releaseExpPerm, "R3-1 Explain reached final chrome.permissions.contains");
       storedSettings = hostB;

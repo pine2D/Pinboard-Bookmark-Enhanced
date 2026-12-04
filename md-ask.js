@@ -3931,11 +3931,18 @@ function _pbpExplainOnShortcut(e) {
   pbpExplainInvoke(key === "d" ? "dict" : "explain");
 }
 
-// ---- Vision (Reader click-image multimodal, P1-C) ----
+// ---- Vision (Reader explicit-trigger image multimodal, P1-C / 2026-12-04 2B) ----
 const PBP_VISION_MAX_DIM = 2048;
 const PBP_VISION_MAX_BYTES = 4 * 1024 * 1024;
 const PBP_VISION_EST_TOKENS = 768;
+const PBP_VISION_MIN_IMG_SHORT = 48;
+const PBP_VISION_MIN_IMG_LONG = 64;
+const PBP_VISION_IMG_BTN_INSET = 8;
+const PBP_VISION_IMG_BTN_HIDE_MS = 180;
 let _pbpExplainImgClickWired = false;
+let _pbpExplainImgBtnEl = null;
+let _pbpExplainImgBtnTarget = null;
+let _pbpExplainImgBtnHideTimer = 0;
 let _pbpExplainLangWired = false;
 
 function pbpVisionScaleDims(width, height, maxDim = PBP_VISION_MAX_DIM) {
@@ -4344,10 +4351,162 @@ function _pbpExplainVisionReady(s) {
 
 function _pbpExplainEligibleImage(img) {
   if (!img || img.tagName !== "IMG") return false;
-  if (!img.closest("#rendered-view") || img.closest("a[href]") || img.classList.contains("pbp-img-broken")) return false;
-  if (img.complete && img.naturalWidth > 0 && img.naturalHeight > 0 && img.naturalWidth <= 2 && img.naturalHeight <= 2) return false;
+  if (!img.closest("#rendered-view") || img.classList.contains("pbp-img-broken")) return false;
+  if (img.complete && (img.naturalWidth === 0 || img.naturalHeight === 0)) return false;
   const rawSrc = String(img.currentSrc || img.getAttribute("src") || "").trim();
-  return !!rawSrc;
+  if (!rawSrc) return false;
+  const rect = typeof img.getBoundingClientRect === "function" ? img.getBoundingClientRect() : null;
+  const rw = rect ? rect.width : 0;
+  const rh = rect ? rect.height : 0;
+  if (img.isConnected) {
+    if (Math.min(rw, rh) < PBP_VISION_MIN_IMG_SHORT || Math.max(rw, rh) < PBP_VISION_MIN_IMG_LONG) return false;
+  } else if (img.complete) {
+    if (Math.min(img.naturalWidth, img.naturalHeight) < PBP_VISION_MIN_IMG_SHORT
+        || Math.max(img.naturalWidth, img.naturalHeight) < PBP_VISION_MIN_IMG_LONG) return false;
+  } else {
+    return false;
+  }
+  return true;
+}
+
+function _pbpExplainLinkedImageOf(anchor) {
+  if (!anchor || anchor.tagName !== "A" || !anchor.hasAttribute("href")) return null;
+  if (!anchor.closest("#rendered-view")) return null;
+  const imgs = anchor.querySelectorAll("img");
+  if (imgs.length !== 1) return null;
+  return _pbpExplainEligibleImage(imgs[0]) ? imgs[0] : null;
+}
+
+function _pbpExplainHideImgBtn() {
+  clearTimeout(_pbpExplainImgBtnHideTimer);
+  _pbpExplainImgBtnHideTimer = 0;
+  _pbpExplainImgBtnTarget = null;
+  if (_pbpExplainImgBtnEl && _pbpExplainImgBtnEl.matches && _pbpExplainImgBtnEl.matches(":popover-open")) {
+    try { _pbpExplainImgBtnEl.hidePopover(); } catch (_) { /* swallow-ok: popover state transition guard */ }
+  }
+}
+
+function _pbpExplainScheduleHideImgBtn() {
+  clearTimeout(_pbpExplainImgBtnHideTimer);
+  _pbpExplainImgBtnHideTimer = setTimeout(() => {
+    _pbpExplainImgBtnHideTimer = 0;
+    if (_pbpExplainImgBtnEl && document.activeElement === _pbpExplainImgBtnEl) return;
+    _pbpExplainHideImgBtn();
+  }, PBP_VISION_IMG_BTN_HIDE_MS);
+}
+
+function _pbpExplainPlaceImgBtn(hideIfOffscreen = false) {
+  const btn = _pbpExplainImgBtnEl;
+  const img = _pbpExplainImgBtnTarget;
+  if (!btn || !img || !btn.matches || !btn.matches(":popover-open")) return;
+  if (!img.isConnected || !_pbpExplainVisionReady(_pbpExplainSettings)
+      || (document.body && document.body.classList.contains("raw-active"))
+      || !_pbpExplainEligibleImage(img)) {
+    _pbpExplainHideImgBtn();
+    return;
+  }
+  const rect = img.getBoundingClientRect();
+  const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+  const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+  const inset = PBP_VISION_IMG_BTN_INSET;
+  if (hideIfOffscreen && (rect.bottom < 32 || rect.top > vh - 32 || rect.right < 32 || rect.left > vw - 32)) {
+    _pbpExplainHideImgBtn();
+    return;
+  }
+  const bw = btn.offsetWidth || 96;
+  const bh = btn.offsetHeight || 26;
+  const visTop = Math.max(inset, rect.top + inset);
+  const visBottom = Math.min(vh - bh - inset, rect.bottom - bh - inset);
+  const top = Math.round(visTop <= visBottom ? visTop : Math.max(inset, Math.min(rect.top + inset, vh - bh - inset)));
+  const rightEdge = Math.min(vw - inset, rect.right - inset);
+  const left = Math.round(Math.max(inset, Math.min(rightEdge - bw, vw - bw - inset)));
+  btn.style.left = left + "px";
+  btn.style.top = top + "px";
+}
+
+function _pbpExplainRepositionImgBtn() {
+  _pbpExplainPlaceImgBtn(true);
+}
+
+function _pbpExplainEnsureImgBtn() {
+  if (_pbpExplainImgBtnEl && _pbpExplainImgBtnEl.isConnected) return _pbpExplainImgBtnEl;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.id = "pb-img-explain-btn";
+  btn.className = "action-btn";
+  btn.setAttribute("popover", "manual");
+  btn.setAttribute("aria-haspopup", "dialog");
+  btn.innerHTML = PBP_EXPLAIN_PILL_SVG; // static shared Lucide constant
+  const lbl = document.createElement("span");
+  const label = t("visionActionExplain");
+  lbl.textContent = label;
+  btn.appendChild(lbl);
+  btn.title = label;
+  btn.setAttribute("aria-label", label);
+  btn.addEventListener("pointerenter", () => {
+    clearTimeout(_pbpExplainImgBtnHideTimer);
+    _pbpExplainImgBtnHideTimer = 0;
+  });
+  btn.addEventListener("pointerleave", (e) => {
+    if (e.relatedTarget === _pbpExplainImgBtnTarget) return;
+    if (document.activeElement === btn) return;
+    _pbpExplainScheduleHideImgBtn();
+  });
+  btn.addEventListener("focusout", (e) => {
+    const target = _pbpExplainImgBtnTarget;
+    const anchor = target && target.closest ? target.closest("a[href]") : null;
+    if (e.relatedTarget && (e.relatedTarget === target || e.relatedTarget === anchor || (anchor && anchor.contains(e.relatedTarget)))) return;
+    _pbpExplainScheduleHideImgBtn();
+  });
+  btn.addEventListener("beforetoggle", (e) => {
+    if (e.newState === "closed") {
+      clearTimeout(_pbpExplainImgBtnHideTimer);
+      _pbpExplainImgBtnHideTimer = 0;
+      _pbpExplainImgBtnTarget = null;
+    }
+  });
+  btn.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const target = _pbpExplainImgBtnTarget;
+    if (!target || !_pbpExplainVisionReady(_pbpExplainSettings)) {
+      _pbpExplainHideImgBtn();
+      return;
+    }
+    _pbpExplainHideImgBtn();
+    _pbpExplainActivateImage(target, e.detail === 0);
+  });
+  document.body.appendChild(btn);
+  _pbpExplainImgBtnEl = btn;
+  return btn;
+}
+
+function _pbpExplainShowImgBtn(img) {
+  if (!_pbpExplainVisionReady(_pbpExplainSettings)) return false;
+  if (document.body && document.body.classList.contains("raw-active")) return false;
+  if (!_pbpExplainEligibleImage(img)) return false;
+  const sel = typeof window.getSelection === "function" ? window.getSelection() : null;
+  if (sel && !sel.isCollapsed && String(sel.toString() || "").trim()) return false;
+  if (_pbpExplainPopEl && _pbpExplainPopEl.matches && _pbpExplainPopEl.matches(":popover-open")) {
+    if (_pbpExplainCap && _pbpExplainCap.image && _pbpExplainCap.image.el === img) return false;
+  }
+  const blockingPopover = Array.from(document.querySelectorAll(":popover-open"))
+    .some((el) => el !== _pbpExplainImgBtnEl && el !== _pbpExplainPopEl);
+  if (blockingPopover) return false;
+  clearTimeout(_pbpExplainImgBtnHideTimer);
+  _pbpExplainImgBtnHideTimer = 0;
+  const btn = _pbpExplainEnsureImgBtn();
+  const label = t("visionActionExplain");
+  const span = btn.querySelector("span");
+  if (span && span.textContent !== label) span.textContent = label;
+  btn.title = label;
+  btn.setAttribute("aria-label", label);
+  _pbpExplainImgBtnTarget = img;
+  if (!btn.matches(":popover-open")) {
+    try { btn.showPopover(); } catch (_) { /* swallow-ok: popover state transition guard */ return false; }
+  }
+  _pbpExplainPlaceImgBtn();
+  return btn.matches(":popover-open");
 }
 
 function _pbpExplainSyncImageA11y() {
@@ -4356,8 +4515,11 @@ function _pbpExplainSyncImageA11y() {
   if (!view) return;
   const active = _pbpExplainVisionReady(_pbpExplainSettings)
     && !(document.body && document.body.classList.contains("raw-active"));
+  if (!active) _pbpExplainHideImgBtn();
   for (const img of view.querySelectorAll("img")) {
-    const ok = active && _pbpExplainEligibleImage(img);
+    // Only unlinked eligible images receive tabindex="0"; linked <a><img></a>
+    // stay single-focus-stop on the outer <a> to avoid nested interactive controls.
+    const ok = active && !img.closest("a[href]") && _pbpExplainEligibleImage(img);
     if (ok) {
       if (!img.hasAttribute("tabindex")) {
         img.setAttribute("tabindex", "0");
@@ -4383,7 +4545,12 @@ function _pbpExplainSyncImageA11y() {
       }
     }
   }
+  if (_pbpExplainImgBtnTarget && !_pbpExplainEligibleImage(_pbpExplainImgBtnTarget)) {
+    _pbpExplainHideImgBtn();
+  }
 }
+
+window.pbpExplainSyncImageA11y = _pbpExplainSyncImageA11y;
 
 function _pbpExplainActivateImage(img, fromKeyboard = false) {
   if (!_pbpExplainEligibleImage(img)) return;
@@ -4403,10 +4570,12 @@ function _pbpExplainActivateImage(img, fromKeyboard = false) {
   const alt = String(img.getAttribute("alt") || "").trim();
   const label = pbpVisionImageLabel(alt, rawSrc, t("visionImageFallbackLabel"));
   const r = img.getBoundingClientRect();
+  const focusSource = img.closest("a[href]") || img;
   const cap = {
     text: label,
     rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height },
     n,
+    focusSource,
     image: { el: img, src: rawSrc, alt, label }
   };
   if (typeof _pbpExplainOpenPop === "function") {
@@ -4418,26 +4587,102 @@ function _pbpExplainActivateImage(img, fromKeyboard = false) {
   }
 }
 
-function _pbpExplainOnImageClick(e) {
+function _pbpExplainOnImagePointerOver(e) {
+  if (e && e.pointerType === "touch") return;
   if (!_pbpExplainVisionReady(_pbpExplainSettings)) return;
-  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  if (document.body.classList.contains("raw-active")) return;
-  const img = e.target && typeof e.target.closest === "function" ? e.target.closest("#rendered-view img") : null;
-  if (!_pbpExplainEligibleImage(img)) return;
-  const sel = typeof window.getSelection === "function" ? window.getSelection() : null;
-  if (sel && !sel.isCollapsed && String(sel.toString() || "").trim()) return;
-  _pbpExplainActivateImage(img, false);
+  if (document.body && document.body.classList.contains("raw-active")) return;
+  const img = e && e.target && typeof e.target.closest === "function" ? e.target.closest("#rendered-view img") : null;
+  if (!img) return;
+  _pbpExplainShowImgBtn(img);
+}
+
+function _pbpExplainOnImagePointerOut(e) {
+  if (!_pbpExplainImgBtnTarget) return;
+  const img = e && e.target && typeof e.target.closest === "function" ? e.target.closest("#rendered-view img") : null;
+  if (!img || img !== _pbpExplainImgBtnTarget) return;
+  const rel = e.relatedTarget;
+  if (rel && _pbpExplainImgBtnEl && (rel === _pbpExplainImgBtnEl || _pbpExplainImgBtnEl.contains(rel))) return;
+  if (_pbpExplainImgBtnEl && document.activeElement === _pbpExplainImgBtnEl) return;
+  _pbpExplainScheduleHideImgBtn();
+}
+
+function _pbpExplainOnImageFocusIn(e) {
+  if (!_pbpExplainVisionReady(_pbpExplainSettings)) return;
+  if (document.body && document.body.classList.contains("raw-active")) return;
+  const tEl = e && e.target;
+  if (!tEl) return;
+  if (tEl.tagName === "IMG" && !tEl.closest("a[href]") && _pbpExplainEligibleImage(tEl)) {
+    _pbpExplainShowImgBtn(tEl);
+    return;
+  }
+  const linkedImg = _pbpExplainLinkedImageOf(tEl);
+  if (linkedImg) _pbpExplainShowImgBtn(linkedImg);
+}
+
+function _pbpExplainOnImageFocusOut(e) {
+  if (!_pbpExplainImgBtnTarget) return;
+  const tEl = e && e.target;
+  const anchor = _pbpExplainImgBtnTarget.closest ? _pbpExplainImgBtnTarget.closest("a[href]") : null;
+  if (tEl !== _pbpExplainImgBtnTarget && tEl !== anchor) return;
+  const rel = e.relatedTarget;
+  if (rel && _pbpExplainImgBtnEl && (rel === _pbpExplainImgBtnEl || _pbpExplainImgBtnEl.contains(rel))) return;
+  _pbpExplainScheduleHideImgBtn();
 }
 
 function _pbpExplainOnImageKeydown(e) {
-  if (e.key !== "Enter" && e.key !== " ") return;
+  if (e.key === "Escape") {
+    if (_pbpExplainImgBtnEl && _pbpExplainImgBtnEl.matches && _pbpExplainImgBtnEl.matches(":popover-open")) {
+      const restoreTarget = _pbpExplainImgBtnTarget
+        ? (_pbpExplainImgBtnTarget.closest("a[href]") || _pbpExplainImgBtnTarget) : null;
+      const hadFocus = document.activeElement === _pbpExplainImgBtnEl;
+      e.preventDefault();
+      e.stopPropagation();
+      _pbpExplainHideImgBtn();
+      if (hadFocus && restoreTarget && restoreTarget.isConnected && typeof restoreTarget.focus === "function") {
+        try { restoreTarget.focus({ preventScroll: true }); } catch (_) { /* swallow-ok: focus guard */ }
+      }
+    }
+    return;
+  }
   if (!_pbpExplainVisionReady(_pbpExplainSettings)) return;
   if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  if (document.body.classList.contains("raw-active")) return;
-  const img = e.target && e.target.tagName === "IMG" ? e.target : null;
-  if (!_pbpExplainEligibleImage(img)) return;
-  e.preventDefault();
-  _pbpExplainActivateImage(img, true);
+  if (document.body && document.body.classList.contains("raw-active")) return;
+  if (e.key === "Enter" || e.key === " ") {
+    const img = e.target && e.target.tagName === "IMG" && !e.target.closest("a[href]") ? e.target : null;
+    if (!_pbpExplainEligibleImage(img)) return;
+    e.preventDefault();
+    _pbpExplainHideImgBtn();
+    _pbpExplainActivateImage(img, true);
+    return;
+  }
+  if (String(e.key || "").toLowerCase() === "e") {
+    const ae = document.activeElement;
+    if (typeof pbpTrSingleKeyAllowed === "function"
+        && !pbpTrSingleKeyAllowed(e, ae && ae.tagName, !!(ae && ae.isContentEditable),
+          document.body.classList.contains("raw-active"))) return;
+    if (_pbpExplainGetSelection()) return;
+    const targetImg = (_pbpExplainImgBtnEl && _pbpExplainImgBtnEl.matches && _pbpExplainImgBtnEl.matches(":popover-open") && _pbpExplainImgBtnTarget)
+      || (ae && ae.tagName === "IMG" && !ae.closest("a[href]") && _pbpExplainEligibleImage(ae) ? ae : null)
+      || _pbpExplainLinkedImageOf(ae);
+    if (!targetImg) return;
+    e.preventDefault();
+    _pbpExplainHideImgBtn();
+    _pbpExplainActivateImage(targetImg, true);
+  }
+}
+
+function _pbpExplainWireImageTriggers() {
+  if (_pbpExplainImgClickWired) return;
+  _pbpExplainImgClickWired = true;
+  document.addEventListener("pointerover", _pbpExplainOnImagePointerOver);
+  document.addEventListener("pointerout", _pbpExplainOnImagePointerOut);
+  document.addEventListener("focusin", _pbpExplainOnImageFocusIn);
+  document.addEventListener("focusout", _pbpExplainOnImageFocusOut);
+  document.addEventListener("keydown", _pbpExplainOnImageKeydown);
+  document.addEventListener("load", _pbpExplainOnImageAssetEvent, true);
+  document.addEventListener("error", _pbpExplainOnImageAssetEvent, true);
+  window.addEventListener("scroll", _pbpExplainRepositionImgBtn, { passive: true, capture: true });
+  window.addEventListener("resize", _pbpExplainRepositionImgBtn, { passive: true });
 }
 
 function _pbpExplainOnImageAssetEvent(e) {
@@ -4471,13 +4716,7 @@ function pbpExplainInit(detail) {
     // it. AI-less runs of explain/translate render their own not-configured
     // error; dict works fully without AI.
     pbpExplainRefreshSettings(s);
-    if (!_pbpExplainImgClickWired) {
-      _pbpExplainImgClickWired = true;
-      document.addEventListener("click", _pbpExplainOnImageClick);
-      document.addEventListener("keydown", _pbpExplainOnImageKeydown);
-      document.addEventListener("load", _pbpExplainOnImageAssetEvent, true);
-      document.addEventListener("error", _pbpExplainOnImageAssetEvent, true);
-    }
+    _pbpExplainWireImageTriggers();
 
     // Refresh the explain-translate target language live when the user
     // changes it in options (mirrors md-translate.js's pbpTrInit listener,
@@ -6082,7 +6321,8 @@ function _pbpExplainOpenPop(cap, initialAction) {
   delete pop.dataset.transferring;
   pop.querySelectorAll(':scope > .reader-dict-session[data-retired]').forEach(node => node.remove());
   const wasOpen = pop.matches(":popover-open");
-  if (!wasOpen) _pbpExplainFocusSource = document.activeElement;
+  if (!wasOpen) _pbpExplainFocusSource = (cap && cap.focusSource) || document.activeElement;
+  _pbpExplainHideImgBtn();
   pop.querySelector(".xp-term").textContent = cap.text; // ellipsized via CSS
   // Two explicit entry points (bar help-circle -> explain, bar book-open ->
   // dict) plus the card's explicit actions replaced the old term-based smart
@@ -6222,6 +6462,7 @@ function _pbpAskOnArticleWillReplace(detail) {
   // Explain / dict card: cap holds a Range into the DOM about to be discarded
   // and ctx the text packed from it, and the action buttons re-run straight off
   // both. Clear them before anything can re-enter with a detached selection.
+  _pbpExplainHideImgBtn();
   _pbpExplainCap = null;
   _pbpExplainCtx = null;
   _pbpExplainSaveTarget = null;

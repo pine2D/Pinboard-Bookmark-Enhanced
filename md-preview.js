@@ -4579,6 +4579,7 @@ const _pbpReaderBoot = (async function () {
     btnRaw.setAttribute("aria-pressed", "true");
     btnRendered.setAttribute("aria-pressed", "false");
     document.body.classList.add("raw-active");
+    if (typeof window.pbpExplainSyncImageA11y === "function") window.pbpExplainSyncImageA11y();
     if (frac !== null) {
       const top = rawView.getBoundingClientRect().top + window.scrollY;
       window.scrollTo(0, top + frac * rawView.scrollHeight);
@@ -4598,6 +4599,7 @@ const _pbpReaderBoot = (async function () {
     btnRendered.setAttribute("aria-pressed", "true");
     btnRaw.setAttribute("aria-pressed", "false");
     document.body.classList.remove("raw-active");
+    if (typeof window.pbpExplainSyncImageA11y === "function") window.pbpExplainSyncImageA11y();
     if (frac !== null) {
       const blocks = pbpScrollMapBlocks();
       if (blocks.length) {

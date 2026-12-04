@@ -1343,8 +1343,11 @@ try {
         const onBg = onCs.backgroundColor;
         fig.classList.remove("pb-flash-fallback");
         // Reduced-motion stylesheet sets `transition-duration: 0.01ms !important` on `*`;
-        // let that 0.01ms transition settle before reading the cleared background.
-        await new Promise((r) => setTimeout(r, 20));
+        // flush any pending 0.01ms transition deterministically before reading the cleared background.
+        getComputedStyle(fig).backgroundColor;
+        if (typeof fig.getAnimations === "function") {
+          fig.getAnimations().forEach((a) => a.finish());
+        }
         const offBg = getComputedStyle(fig).backgroundColor;
         fig.remove();
         return { onAnim, onBg, offBg };
@@ -1358,6 +1361,51 @@ try {
       reducedMotionFlashAudit.onBg !== "transparent" &&
       (reducedMotionFlashAudit.offBg === "rgba(0, 0, 0, 0)" || reducedMotionFlashAudit.offBg === "transparent"),
       `md-preview/${mode}: prefers-reduced-motion .pb-flash-fallback static fill failed: ${JSON.stringify(reducedMotionFlashAudit)}`,
+    );
+
+    // Floating Explain Image corner trigger (#pb-img-explain-btn): 26px Platinum bevel button, >= 4.5:1 contrast, hidden when closed
+    const imgTriggerAudit = await page.evaluate(({ icons }) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.id = "pb-img-explain-btn";
+      btn.className = "action-btn";
+      btn.setAttribute("popover", "manual");
+      btn.innerHTML = icons.messageSquareText;
+      const lbl = document.createElement("span");
+      lbl.textContent = "Explain image";
+      btn.appendChild(lbl);
+      document.body.appendChild(btn);
+      const closedDisplay = getComputedStyle(btn).display;
+      btn.showPopover();
+      btn.style.left = "200px";
+      btn.style.top = "120px";
+      const cs = getComputedStyle(btn);
+      const r = btn.getBoundingClientRect();
+      const svgRect = btn.querySelector("svg").getBoundingClientRect();
+      const res = {
+        closedDisplay,
+        openDisplay: cs.display,
+        h: Math.round(r.height),
+        svgW: Math.round(svgRect.width),
+        svgH: Math.round(svgRect.height),
+        radius: cs.borderTopLeftRadius,
+        shadow: cs.boxShadow,
+        fg: cs.color,
+        bg: cs.backgroundColor,
+      };
+      btn.hidePopover();
+      btn.remove();
+      return res;
+    }, { icons: PBP_ICONS });
+    record(
+      imgTriggerAudit.closedDisplay === "none" &&
+      imgTriggerAudit.openDisplay === "flex" &&
+      imgTriggerAudit.h === 26 &&
+      imgTriggerAudit.svgW === 14 && imgTriggerAudit.svgH === 14 &&
+      imgTriggerAudit.radius === "3px" &&
+      imgTriggerAudit.shadow !== "none" &&
+      rgbContrast(imgTriggerAudit.fg, imgTriggerAudit.bg) >= 4.5,
+      `md-preview/${mode}: #pb-img-explain-btn Platinum bevel/geometry/contrast failed: ${JSON.stringify(imgTriggerAudit)}`,
     );
 
     // Narrow Reader (800x850): #rail-toggle fixed on scroll, tr-busy indicator separation, & .rail-ident static mount
