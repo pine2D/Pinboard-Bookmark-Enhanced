@@ -13,11 +13,20 @@ export async function installAskHistoryFixture(page) {
     await pbpAskArchiveAppend({ ...input, replacesId: old.id, record: { ...record, ts: 1792800001000, a: 'Examples show the meaning **in use**, while definitions explain it directly. [P1]\n\nCompare the sentence with each definition and keep the one that fits the context.\n\nCITES：\nP1：「Context helps readers distinguish meanings.」' } });
     await pbpAskArchiveAppend({ ...input, record: { ...record, q: '如果母语和学习语言相反，也能这样做吗？', a: '可以。这个方法适用于不同语言方向；先确认要学习的词，再选择自己能读懂的释义语言。', cites: [], evidence: [], ts: 1792800002000 } });
     await pbpAskArchiveAppend({ ...input, sessionId: 'render-session-second', record: { ...record, q: 'A second conversation stays independent.', ts: 1792790000000 } });
-    window._auditAskHistory = { sessionId: input.sessionId };
+    _libAskLoad++;
+    _libAskSessions = [];
+    _libAskSelected = '';
+    document.getElementById('ask-library-list')?.replaceChildren();
+    window._auditAskHistory = { sessionId: input.sessionId, loadBeforeClick: _libAskLoad };
   });
   await page.locator('#lib-tab-ask').click();
-  await page.waitForSelector('#ask-library-list .ask-library-hit');
-  await page.waitForFunction(() => !document.getElementById('ask-library-status').textContent);
+  await page.waitForFunction(() =>
+    _libAskLoad > (window._auditAskHistory?.loadBeforeClick ?? 0)
+    && Array.isArray(_libAskSessions)
+    && _libAskSessions.some(row => row.id === 'render-session-main')
+    && !!document.querySelector('#ask-library-list .ask-library-hit[data-session="render-session-main"]')
+    && !document.getElementById('ask-library-status')?.textContent
+  );
 }
 export async function openAskHistoryState(page, state) {
   if (state === 'list') return true;
