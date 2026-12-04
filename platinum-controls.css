@@ -2405,7 +2405,7 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .header-bar
   padding: 3px 6px;
   background-color: var(--pt-win);
   background-image: var(--pt-pinstripe-hi-layer), var(--pt-pinstripe-lo-layer);
-  background-size: calc(100% - 10px) 12px, calc(100% - 10px) 12px;
+  background-size: calc(100% - 23px) 12px, calc(100% - 24px) 12px;
   background-position: 5px center, 6px center;
   background-repeat: no-repeat;
   border-bottom: 1px solid var(--pt-frame);
@@ -3790,13 +3790,13 @@ html[data-reader-theme="platinum"]
 }
 
 /* #explain-pop Lookup / Explain / Translate Floating Window:
-   Row 1 = 24px horizontal 12px 6-ridge pinstripe titlebar (centered title + 4 equal-height 20x20 bevel boxes)
+   Row 1 = 26px horizontal 12px 6-ridge pinstripe titlebar (centered title + 20x20 bevel boxes with equal 3px vertical cushion)
    Row 2 = clean dialog toolbar strip (.xp-act-group)
    Body  = sunken white Mac document well on .xp-body
    Foot  = bottom Mac .statusbar strip */
 html[data-reader-theme="platinum"] #explain-pop > .xp-head {
-  padding: 4px 6px 6px;
-  row-gap: 7px;
+  padding: 3px 6px 6px;
+  row-gap: 10px;
   column-gap: 4px;
   align-items: center;
   background-color: var(--pt-dialog);
@@ -3805,8 +3805,8 @@ html[data-reader-theme="platinum"] #explain-pop > .xp-head {
     var(--pt-pinstripe-hi-layer),
     var(--pt-pinstripe-lo-layer),
     linear-gradient(var(--pt-win), var(--pt-win));
-  background-position: 0 24px, 6px 6px, 7px 6px, 0 0;
-  background-size: 100% 1px, calc(100% - 12px) 12px, calc(100% - 12px) 12px, 100% 24px;
+  background-position: 0 26px, 6px 7px, 7px 7px, 0 0;
+  background-size: 100% 1px, calc(100% - 26px) 12px, calc(100% - 27px) 12px, 100% 26px;
   background-repeat: no-repeat;
   border-bottom: 1px solid var(--pt-frame);
 }
@@ -3918,7 +3918,7 @@ html[data-reader-theme="platinum"] #explain-pop > .reader-dict-session > .xp-bod
 
 html[data-reader-theme="platinum"] #explain-pop .xp-foot {
   margin: 0;
-  padding: 6px 8px;
+  padding: 6px;
   background: var(--pt-win);
   border-top: 1px solid var(--pt-frame);
   box-shadow: inset 1px 1px 0 var(--pt-glint);
@@ -3950,7 +3950,7 @@ html[data-reader-theme="platinum"] #ask-panel > .panel-head {
   min-height: 28px;
   background-color: var(--pt-win);
   background-image: var(--pt-pinstripe-hi-layer), var(--pt-pinstripe-lo-layer);
-  background-size: calc(100% - 12px) 12px, calc(100% - 12px) 12px;
+  background-size: calc(100% - 26px) 12px, calc(100% - 27px) 12px;
   background-position: 6px center, 7px center;
   background-repeat: no-repeat;
   border-bottom: 1px solid var(--pt-frame);

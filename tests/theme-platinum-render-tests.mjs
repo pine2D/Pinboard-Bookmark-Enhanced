@@ -506,6 +506,30 @@ try {
     const wantDisSurfaceBg = mode === "dark" ? "rgb(44, 44, 44)" : "rgb(204, 204, 204)";
     const wantDisFieldBg = mode === "dark" ? "rgb(59, 59, 59)" : "rgb(221, 221, 221)";
     const wantFocusHex = mode === "dark" ? [142, 192, 255] : [29, 68, 150];
+    const wantWinRgb = mode === "dark" ? [44, 44, 44] : [204, 204, 204];
+    const countRightPinstripeBleed = async (selector, stripWidth = 4) => {
+      const box = await page.locator(selector).boundingBox();
+      if (!box) return -1;
+      const clipPng = await page.screenshot({
+        clip: { x: box.x + box.width + 0.5, y: box.y + 1, width: stripWidth, height: Math.max(1, box.height - 2) },
+      });
+      return page.evaluate(async ([b64, winRgb]) => {
+        const img = new Image();
+        img.src = "data:image/png;base64," + b64;
+        await img.decode();
+        const c = document.createElement("canvas");
+        c.width = img.width;
+        c.height = img.height;
+        const ctx2 = c.getContext("2d");
+        ctx2.drawImage(img, 0, 0);
+        const d = ctx2.getImageData(0, 0, img.width, img.height).data;
+        let bad = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          if (Math.abs(d[i] - winRgb[0]) > 6 || Math.abs(d[i + 1] - winRgb[1]) > 6 || Math.abs(d[i + 2] - winRgb[2]) > 6) bad++;
+        }
+        return bad;
+      }, [clipPng.toString("base64"), wantWinRgb]);
+    };
 
     // ---- 1. Popup (460x680) ----
     await page.emulateMedia({ colorScheme: mode });
@@ -544,6 +568,11 @@ try {
     record(
       popupExtra.privBg === wantPressedBg && popupExtra.rlBg === wantPressedBg && popupExtra.rlDash === 2,
       `popup/${mode}: checkbox checked/indeterminate state mismatch: ${JSON.stringify(popupExtra)}`,
+    );
+    const popupHeaderBleed = await countRightPinstripeBleed("#main-section .header-bar > .header-icons", 3);
+    record(
+      popupHeaderBleed === 0,
+      `popup/${mode}: .header-bar right pinstripe bleed detected (${popupHeaderBleed} non-win px right of .header-icons)`,
     );
     if (SHOTS_DIR) await page.screenshot({ path: resolve(SHOTS_DIR, `popup-${mode}.png`) });
 
@@ -1048,6 +1077,10 @@ try {
           </div>
         </div>
         <div class="xp-body"><p>Dictionary body well.</p></div>
+        <div class="xp-foot">
+          <span style="flex:1"></span>
+          <button type="button" class="xp-ask" id="pt-xp-ask" aria-label="Ask">${icons.messageSquareText || icons.copy}</button>
+        </div>
         <div class="xp-resize-hit">
           <span class="xp-resize" data-edge="n"></span>
           <span class="xp-resize" data-edge="e"></span>
@@ -1152,10 +1185,24 @@ try {
       expSel.setAttribute("size", "0");
       const expZeroApp = getComputedStyle(expSel).appearance;
       expSel.removeAttribute("size");
+      const popRect = document.getElementById("explain-pop").getBoundingClientRect();
+      const popInnerRight = popRect.right - 1;
+      const popInnerTop = popRect.top + 1;
+      const closeRect = document.getElementById("pt-xp-close").getBoundingClientRect();
+      const actGroupRect = document.querySelector("#explain-pop .xp-act-group").getBoundingClientRect();
+      const bodyRect = document.querySelector("#explain-pop .xp-body").getBoundingClientRect();
+      const footAskRect = document.getElementById("pt-xp-ask").getBoundingClientRect();
       return {
         sizes: rects.map((r) => [Math.round(r.width), Math.round(r.height)]),
         overlap,
         stolen,
+        xpRightInsets: {
+          close: +(popInnerRight - closeRect.right).toFixed(2),
+          actGroup: +(popInnerRight - actGroupRect.right).toFixed(2),
+          body: +(popInnerRight - bodyRect.right).toFixed(2),
+          footAsk: +(popInnerRight - footAskRect.right).toFixed(2),
+        },
+        xpCloseTopInset: +(closeRect.top - popInnerTop).toFixed(2),
         fixPadL: parseFloat(fixBtnCs.paddingLeft) || 0,
         fixPadR: parseFloat(fixBtnCs.paddingRight) || 0,
         fixDeco: fixBtnCs.textDecorationLine,
@@ -1171,19 +1218,29 @@ try {
         expZeroApp,
       };
     });
+    const xpCloseBleed = await countRightPinstripeBleed("#pt-xp-close", 4);
+    const askCloseBleed = await countRightPinstripeBleed("#ask-close", 5);
     const readerInteractiveProbe = await page.evaluate(RESIDUAL_AND_GEOMETRY_PROBE);
     validateCommonProbe(`md-preview-interactive/${mode}`, readerInteractiveProbe);
+    const xpR = xpAudit.xpRightInsets;
     record(
       xpAudit.sizes.every(([w, h]) => w === 20 && h === 20) &&
       !xpAudit.overlap &&
       xpAudit.stolen.length === 0 &&
+      xpCloseBleed === 0 &&
+      askCloseBleed === 0 &&
+      xpAudit.xpCloseTopInset === 3 &&
+      Math.abs(xpR.close - 6) <= 0.5 &&
+      Math.abs(xpR.actGroup - xpR.close) <= 0.5 &&
+      Math.abs(xpR.body - xpR.close) <= 0.5 &&
+      Math.abs(xpR.footAsk - xpR.close) <= 0.5 &&
       xpAudit.fixPadL >= 6 && xpAudit.fixPadR >= 6 && xpAudit.fixDeco === "none" &&
       xpAudit.hlDisOp === "1" && rgbContrast(xpAudit.hlDisFg, xpAudit.hlListBg) >= 4.5 &&
       xpAudit.expMultiApp !== "base-select" && xpAudit.expMultiShadow !== "none" &&
       xpAudit.expMultiS1App !== "base-select" && xpAudit.expMultiS1Shadow !== "none" &&
       xpAudit.expLeadTwoApp !== "base-select" && xpAudit.expLeadTwoShadow !== "none" &&
       xpAudit.expZeroApp === "base-select",
-      `md-preview/${mode}: #explain-pop 20x20/24x24, .pbp-img-fix-btn, .hl-item-main:disabled, or #exp-image-policy select guard failed: ${JSON.stringify(xpAudit)}`,
+      `md-preview/${mode}: #explain-pop 20x20/24x24, titlebar bleed/alignment (xpCloseBleed=${xpCloseBleed}, askCloseBleed=${askCloseBleed}), .pbp-img-fix-btn, .hl-item-main:disabled, or #exp-image-policy select guard failed: ${JSON.stringify(xpAudit)}`,
     );
 
     // Hold mousedown on #rendered-view .empty-state a.action-btn.es-quiet and verify depressed fill + >= 4.5:1 active contrast
