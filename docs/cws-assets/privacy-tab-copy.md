@@ -3,25 +3,12 @@
 > Local copy for the Chrome Web Store developer-dashboard privacy tab.
 > Re-check it against docs/privacy.md whenever a release adds a data exit or permission.
 > Updating this file does not change the live dashboard.
-> Last synced: 2026-08-29 (provider count lowered to 13 after the GitHub Models
-> service retirement and provider removal in v2.107.6).
-> Pending review and paste (2026-10-28): Bookmark Enhanced now supports Pinboard,
-> Karakeep and linkding as primary bookmark services, with one shared personal library.
-> The copy below includes the new bookmark destinations and all four Drive datasets.
-> Review and paste the changed fields at the next submission, then update Last synced.
+> Last synced: 2026-12-04 (v3.6 submitted to CWS; synced storage, Host permission,
+> and declarativeNetRequestWithHostAccess justifications plus 9-locale store
+> descriptions; covers Pinboard/Karakeep/linkding, shared personal library with
+> Google Drive sync, 18 built-in AI providers including Ollama Cloud, stateless
+> Mistral OCR, and reader Explain Image with safe public-HTTPS redirects).
 > The existing extension ID and privacy-policy URL remain unchanged.
-> Pending review and paste (2026-10-29): built-in provider count raised to 17 (Ollama
-> included) with the Bailian rename to Alibaba Cloud Model Studio, Volcengine Ark /
-> BytePlus ModelArk, OpenCode Zen and Command Code; custom AI endpoints are now a list
-> of OpenAI- or Anthropic-compatible entries. No field below names providers or counts
-> them, so this changes nothing to paste beyond the bookmark-service fields above.
-> Pending review and paste (2026-12-04, v3.6): built-in provider count is now 18
-> (Ollama Cloud added) with stateless Mistral OCR and reader Explain Image (floating
-> button trigger, safe public-HTTPS redirect fallback, and temporary Referer retry).
-> Updated fields to paste for v3.6: storage, Host permission, and
-> declarativeNetRequestWithHostAccess justifications (plus the 2026-10-28 fields above
-> if not yet synced on the dashboard). Remote code, Data usage checkboxes, and the
-> privacy-policy URL are unchanged.
 
 ## Single purpose description (909/1000)
 
