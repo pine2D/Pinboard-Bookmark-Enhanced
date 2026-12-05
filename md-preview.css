@@ -3406,9 +3406,9 @@ html.pbp-tr-view-transition::view-transition-new(pbp-tr-article) { animation-nam
    instead of shrinking its x-height to ~83% of the CJK body), and Arabic Naskh
    scales up slightly to preserve legibility. */
 body.tr-bilingual #rendered-view .pb-tr:is(:lang(zh), :lang(ja), :lang(ko)) { font-size: 0.94em; }
-body.tr-bilingual #rendered-view:is(:lang(zh), :lang(ja), :lang(ko)) .pb-tr:not(:lang(zh)):not(:lang(ja)):not(:lang(ko)) { font-size: 1em; }
-body.tr-bilingual #rendered-view:is(:lang(zh), :lang(ja), :lang(ko)) .pb-tr:not(:lang(zh)):not(:lang(ja)):not(:lang(ko)) code { font-size: 0.875em; }
-body.tr-bilingual #rendered-view .pb-tr:is(:lang(ar), :lang(fa), :lang(ur)) { font-size: 1.04em; }
+body.tr-bilingual #rendered-view:is(:lang(zh), :lang(ja), :lang(ko)) .pb-tr:not(:lang(zh), :lang(ja), :lang(ko), :lang(ar), :lang(fa), :lang(ur)) { font-size: 1em; }
+body.tr-bilingual #rendered-view:is(:lang(zh), :lang(ja), :lang(ko)) .pb-tr:not(:lang(zh), :lang(ja), :lang(ko), :lang(ar), :lang(fa), :lang(ur)) code { font-size: 0.875em; }
+body.tr-bilingual #rendered-view:not(:lang(ar), :lang(fa), :lang(ur)) .pb-tr:is(:lang(ar), :lang(fa), :lang(ur)) { font-size: 1.04em; }
 /* Compound-shrink guard: inline code inside the 0.95em translation block
    would land at 0.95 x 0.875 = 0.83em -- past the 0.85 readable floor.
    0.92em here restores ~body-code absolute size (0.95 x 0.92 = 0.874). */

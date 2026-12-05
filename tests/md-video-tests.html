@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="627"><title>md-video Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="630"><title>md-video Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -2265,6 +2265,48 @@ window.pbpVideoFixture = {
   w.pbpVideoDoc = { kind: "video-fallback" };
   d.dispatchEvent(new w.CustomEvent("pbp:article-replaced"));
   check("ordinary video descriptions retain normal heading and quote hierarchy", w.getComputedStyle(heading).fontSize !== "13px" && w.getComputedStyle(source).borderLeftWidth !== "0px");
+
+  check("pbpVideoTrackLangAttr and pbpVideoIsRtlLang normalize YouTube and Bilibili track keys",
+    pbpVideoTrackLangAttr("yt:en-US:asr@.en#1") === "en-US"
+      && pbpVideoTrackLangAttr("yt:zh-TW") === "zh-Hant"
+      && pbpVideoTrackLangAttr("bili:ai-zh") === "zh-Hans"
+      && pbpVideoTrackLangAttr("bili:zh-HK#2") === "zh-Hant"
+      && pbpVideoTrackLangAttr("bili:fa#1") === "fa"
+      && pbpVideoTrackLangAttr("bili:und") === ""
+      && pbpVideoIsRtlLang("ar") && pbpVideoIsRtlLang("fa-IR") && pbpVideoIsRtlLang("ur")
+      && !pbpVideoIsRtlLang("zh-Hans") && !pbpVideoIsRtlLang("en"));
+
+  w.pbpVideoStudyView("timeline");
+  const rtlRow = d.querySelector(".pbv-row");
+  const rtlTime = rtlRow.querySelector(".pbv-time");
+  const rtlText = rtlRow.querySelector(".pbv-text");
+  rtlText.lang = "ar";
+  rtlText.dir = "rtl";
+  rtlText.textContent = "\u0645\u0631\u062d\u0628\u0627 \u0628\u0627\u0644\u0639\u0627\u0644\u0645";
+  const rtlTr = d.createElement("span");
+  rtlTr.className = "pbv-tr";
+  rtlTr.lang = "fa";
+  rtlTr.dir = "rtl";
+  rtlTr.textContent = "\u0633\u0644\u0627\u0645 \u062c\u0647\u0627\u0646";
+  rtlRow.classList.add("pbv-row--aux");
+  rtlRow.appendChild(rtlTr);
+  const timeBox = rtlTime.getBoundingClientRect();
+  const trBox = rtlTr.getBoundingClientRect();
+  const trPadLeft = parseFloat(w.getComputedStyle(rtlTr).paddingLeft);
+  check("RTL subtitle text and auxiliary line align start without colliding into left timestamp column",
+    w.getComputedStyle(rtlText).textAlign === "start"
+      && w.getComputedStyle(rtlTr).textAlign === "start"
+      && trPadLeft > 20
+      && trBox.left + trPadLeft >= timeBox.right - 2);
+
+  d.documentElement.dataset.readerFont = "serif";
+  const serifSubFam = w.getComputedStyle(rtlText).fontFamily;
+  const serifTrFam = w.getComputedStyle(rtlTr).fontFamily;
+  const timeFam = w.getComputedStyle(rtlTime).fontFamily;
+  delete d.documentElement.dataset.readerFont;
+  check("serif reader mode switches subtitle payload (.pbv-text / .pbv-tr) while keeping .pbv-time on UI chrome font",
+    /Charter/i.test(serifSubFam) && /Charter/i.test(serifTrFam) && !/Charter/i.test(timeFam));
+
   frame.remove();
 }
 

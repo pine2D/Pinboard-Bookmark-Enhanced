@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1226"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1231"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -18522,6 +18522,222 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       assert(!tr.includes("Architecture overview") && tr.includes("架构概览"), "translated-only keeps translated prose");
     } finally {
       view.remove();
+    }
+  });
+
+  await atest("reader-typography CSS: code grid survives CJK :lang(), nested CJK .pb-tr switches font stack, th/h6 preserve case, and bilingual optical scales hold", async () => {
+    const frame = document.createElement("iframe");
+    frame.style.cssText = "position:fixed;left:-9999px;width:960px;height:700px;border:0";
+    frame.srcdoc = '<!doctype html><html lang="zh-CN"><head><link rel="stylesheet" href="../md-preview.css"></head>'
+      + '<body class="tr-bilingual">'
+      + '<aside class="rail"><button type="button" class="action-btn" id="ui-btn">UI</button></aside>'
+      + '<main class="doc-body">'
+      + '<article id="rendered-view" lang="ja">'
+      + '<h1>\u898b\u51fa\u3057</h1>'
+      + '<h6>5 mW at pH 7.4 (Ma\u00df)</h6>'
+      + '<table><thead><tr><th>mW</th><th align="right">pH</th></tr></thead><tbody><tr><td>1</td><td align="right">7</td></tr></tbody></table>'
+      + '<pre><code class="hljs"><span class="hljs-keyword" id="tok-i">iiiiiiii</span><span class="hljs-string" id="tok-w">WWWWWWWW</span></code></pre>'
+      + '<p data-pb="1" data-pb-tr-done="1">Original Japanese line</p>'
+      + '<div class="pb-tr" id="tr-hant" lang="zh-Hant"><p>\u7e41\u9ad4\u8b6f\u6587 <q id="q-hant">\u5f15\u7528</q></p></div>'
+      + '<div class="pb-tr" id="tr-en" lang="en"><p>English gloss under CJK</p></div>'
+      + '<div class="pb-tr" id="tr-ar" lang="ar" dir="rtl"><p>\u062a\u0631\u062c\u0645\u0629 \u0639\u0631\u0628\u064a\u0629</p></div>'
+      + '</article></main></body></html>';
+    document.body.appendChild(frame);
+    await new Promise((resolve) => frame.addEventListener("load", resolve, { once: true }));
+    try {
+      const fw = frame.contentWindow, fd = frame.contentDocument;
+      const view = fd.getElementById("rendered-view");
+      const tokI = fd.getElementById("tok-i"), tokW = fd.getElementById("tok-w");
+      for (const serif of [false, true]) {
+        if (serif) fd.documentElement.dataset.readerFont = "serif";
+        else delete fd.documentElement.dataset.readerFont;
+        const wI = tokI.getBoundingClientRect().width, wW = tokW.getBoundingClientRect().width;
+        assert(wI > 0 && Math.abs(wI - wW) < 0.5, (serif ? "serif" : "sans") + ": .hljs spans inside :lang(ja) must stay monospace (" + wI + " vs " + wW + ")");
+        assert(/monospace/i.test(fw.getComputedStyle(tokI).fontFamily), ".hljs token keeps monospace stack");
+        const uiFam = fw.getComputedStyle(fd.getElementById("ui-btn")).fontFamily;
+        const proseFam = fw.getComputedStyle(view).fontFamily;
+        assert(!/Charter|Source Han Serif/i.test(uiFam), "UI chrome stays sans-serif in both modes: " + uiFam);
+        if (serif) assert(/Charter/i.test(proseFam), "serif mode switches prose stack: " + proseFam);
+      }
+      delete fd.documentElement.dataset.readerFont;
+      const jaFam = fw.getComputedStyle(view).fontFamily;
+      const hantFam = fw.getComputedStyle(fd.getElementById("tr-hant")).fontFamily;
+      assert(jaFam.indexOf("Hiragino") < jaFam.indexOf("PingFang TC"), "outer :lang(ja) prioritizes Japanese kana/kanji stack: " + jaFam);
+      assert(hantFam.indexOf("PingFang TC") < hantFam.indexOf("Hiragino"), "nested .pb-tr[lang=zh-Hant] switches back to Traditional Chinese stack: " + hantFam);
+      assertEq(fw.getComputedStyle(fd.getElementById("q-hant")).quotes.includes("\u300c"), true, "zh-Hant <q> uses corner brackets");
+      const ths = [...fd.querySelectorAll("th")];
+      assertEq(fw.getComputedStyle(ths[0]).textTransform, "none", "th preserves scientific case");
+      assertEq(fw.getComputedStyle(fd.querySelector("h6")).textTransform, "none", "h6 preserves author case");
+      assertEq(fw.getComputedStyle(ths[0]).textAlign, "start", "unaligned th uses logical start");
+      assert(/right/i.test(fw.getComputedStyle(ths[1]).textAlign), "GFM align=right preserved on th");
+      assertEq(fw.getComputedStyle(fd.querySelector("h1")).letterSpacing, "normal", "CJK heading suppresses negative tracking");
+
+      const basePx = parseFloat(fw.getComputedStyle(view).fontSize);
+      const enUnderCjkPx = parseFloat(fw.getComputedStyle(fd.getElementById("tr-en")).fontSize);
+      const arUnderCjkPx = parseFloat(fw.getComputedStyle(fd.getElementById("tr-ar")).fontSize);
+      assert(Math.abs(enUnderCjkPx / basePx - 1) < 0.02, "Latin .pb-tr under CJK original keeps 1em optical size: " + enUnderCjkPx + "/" + basePx);
+      assert(Math.abs(arUnderCjkPx / basePx - 1.04) < 0.02, "Arabic .pb-tr scales to 1.04em: " + arUnderCjkPx + "/" + basePx);
+
+      view.lang = "en";
+      const cjkUnderEnPx = parseFloat(fw.getComputedStyle(fd.getElementById("tr-hant")).fontSize);
+      assert(Math.abs(cjkUnderEnPx / basePx - 0.94) < 0.02, "CJK .pb-tr under Latin original scales down to 0.94em: " + cjkUnderEnPx + "/" + basePx);
+    } finally {
+      frame.remove();
+    }
+  });
+
+  test("reader-typography: _pbpTrSyncToc mirrors translated heading dir and restores original dir on view exit", () => {
+    const view = document.createElement("div");
+    view.id = "rendered-view";
+    const h = document.createElement("h2");
+    h.id = "sec-rtl";
+    h.textContent = "Overview";
+    view.appendChild(h);
+    const toc = document.createElement("div");
+    toc.id = "toc-list";
+    const link = document.createElement("a");
+    link.dataset.slug = "sec-rtl";
+    link.textContent = "Overview";
+    link.title = "Overview";
+    link.dir = "auto";
+    toc.appendChild(link);
+    document.body.append(view, toc);
+    pbpAiIndexBlocks(view);
+    document.body.classList.add("tr-only");
+    try {
+      const st = { mode: "translated", target: { code: "fa" }, trMd: {} };
+      _pbpTrFill(st, { n: 1, shielded: { slots: [] } }, "\u0645\u0631\u0648\u0631 \u06a9\u0644\u06cc");
+      assertEq(link.lang, "fa", "translated TOC link carries fa lang");
+      assertEq(link.dir, "rtl", "translated TOC link carries rtl dir");
+      _pbpTrSyncToc(st, "original");
+      assertEq(link.textContent, "Overview", "original heading text restored");
+      assert(!link.hasAttribute("lang"), "translated lang cleared");
+      assertEq(link.getAttribute("dir"), "auto", "original dir restored");
+    } finally {
+      document.body.classList.remove("tr-only");
+      view.remove();
+      toc.remove();
+    }
+  });
+
+  test("reader-typography: _pbpSkimStampLang sets rtl dir for RTL summaries and _pbpSkimShowError clears lang and dir", () => {
+    const sec = document.createElement("section");
+    const body = document.createElement("div");
+    body.id = "skim-body";
+    const status = document.createElement("span");
+    status.id = "skim-status";
+    sec.append(status, body);
+    document.body.appendChild(sec);
+    const saved = _pbpSkimState;
+    try {
+      _pbpSkimState = { s: { aiSummaryLang: "fa" } };
+      _pbpSkimStampLang(body, "- \u0646\u06a9\u062a\u0647 \u0627\u0648\u0644");
+      assertEq(body.getAttribute("lang"), "fa", "explicit fa summary lang");
+      assertEq(body.getAttribute("dir"), "rtl", "RTL summary gets dir=rtl");
+      _pbpSkimShowError(new Error("boom"));
+      assertEq(body.getAttribute("lang"), null, "error state clears summary lang");
+      assertEq(body.getAttribute("dir"), null, "error state clears summary dir");
+    } finally {
+      _pbpSkimState = saved;
+      sec.remove();
+    }
+  });
+
+  test("reader-typography: _pbpHlOpenCard stamps quote lang/dir and _pbpFnOpenPop mirrors article lang/dir", () => {
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    view.lang = "fa";
+    view.dir = "rtl";
+    const para = document.createElement("p");
+    para.textContent = "\u0646\u0642\u0644 \u0642\u0648\u0644";
+    const fnLi = document.createElement("li");
+    fnLi.id = "fn:1";
+    fnLi.innerHTML = '<p>\u067e\u0627\u0646\u0648\u06cc\u0633 <a href="#fnref:1">\u21a9</a></p>';
+    const anchor = document.createElement("a");
+    anchor.href = "#fn:1";
+    anchor.textContent = "1";
+    view.append(para, anchor, fnLi);
+    document.body.appendChild(view);
+    pbpAiIndexBlocks(view);
+    const savedState = _pbpHlState;
+    const savedCard = _pbpHlCard;
+    const savedFnPop = _pbpFnPop;
+    try {
+      _pbpFnPop = null;
+      _pbpFnOpenPop(fnLi, anchor);
+      const fnBody = _pbpFnPop.querySelector(".fn-pop-body");
+      assertEq(fnBody.getAttribute("lang"), "fa", "footnote popover body inherits article lang");
+      assertEq(fnBody.getAttribute("dir"), "rtl", "footnote popover body inherits article dir");
+      try { _pbpFnPop.hidePopover(); } catch (_) {}
+
+      _pbpHlCard = null;
+      _pbpHlState = {
+        url: "https://example.test/fa",
+        items: [
+          { id: "h1", n: 1, quote: "\u0646\u0642\u0644 \u0642\u0648\u0644", note: "", color: 1 },
+          { id: "h2", n: 1, side: "tr", lang: "zh-Hant", quote: "\u7e41\u9ad4\u6458\u9304", note: "", color: 2 },
+        ],
+        ranges: {},
+        degraded: {},
+        orphans: {},
+      };
+      _pbpHlOpenCard("h1");
+      const quoteEl = _pbpHlCard.querySelector(".hl-card-quote");
+      assertEq(quoteEl.getAttribute("lang"), "fa", "original highlight card quote takes article lang");
+      assertEq(quoteEl.getAttribute("dir"), "rtl", "RTL highlight card quote gets dir=rtl");
+
+      _pbpHlOpenCard("h2");
+      assertEq(quoteEl.getAttribute("lang"), "zh-Hant", "translated highlight card quote takes normalized translation lang");
+      assertEq(quoteEl.getAttribute("dir"), "auto", "LTR translated quote inside RTL article resets dir=auto");
+      try { _pbpHlCard.hidePopover(); } catch (_) {}
+    } finally {
+      if (_pbpFnPop) _pbpFnPop.remove();
+      if (_pbpHlCard) _pbpHlCard.remove();
+      _pbpFnPop = savedFnPop;
+      _pbpHlCard = savedCard;
+      _pbpHlState = savedState;
+      view.remove();
+    }
+  });
+
+  test("reader-typography: _pbpTypoSetFamily toggles html[data-reader-font], mirrors localStorage, and persists only on change", () => {
+    const realStorage = window.chrome.storage;
+    const writes = [];
+    window.chrome.storage = {
+      local: {
+        get: (d, cb) => { if (cb) cb(d); return Promise.resolve(d); },
+        set: (p) => { writes.push(p); return Promise.resolve(); },
+      },
+    };
+    const wasFam = _pbpTypoFamily;
+    const wasPop = _pbpTypoPopEl;
+    const prevMirror = localStorage.getItem("md-preview-font");
+    try {
+      _pbpTypoFamily = "sans";
+      _pbpTypoPopEl = null;
+      const pop = _pbpTypoEnsurePop();
+      _pbpTypoSyncPop();
+      const btns = [...pop.querySelectorAll(".typo-seg-btn[data-family]")];
+      assertEq(btns.map((b) => b.dataset.family + ":" + b.getAttribute("aria-pressed")).join(","),
+        "sans:true,serif:false", "sans active by default");
+      btns[1].click();
+      assertEq(document.documentElement.dataset.readerFont, "serif", "serif sets html[data-reader-font=serif]");
+      assertEq(localStorage.getItem("md-preview-font"), "serif", "serif mirrored to localStorage");
+      assertEq(JSON.stringify(writes), JSON.stringify([{ pbp_font_family: "serif" }]), "persists pbp_font_family");
+      btns[1].click();
+      assertEq(writes.length, 1, "re-clicking active family does not re-write storage");
+      btns[0].click();
+      assertEq("readerFont" in document.documentElement.dataset, false, "sans removes data-reader-font");
+      assertEq(localStorage.getItem("md-preview-font"), "sans", "sans mirrored to localStorage");
+      assertEq(JSON.stringify(writes[1]), JSON.stringify({ pbp_font_family: "sans" }), "switching back persists sans");
+    } finally {
+      if (_pbpTypoPopEl) _pbpTypoPopEl.remove();
+      _pbpTypoPopEl = wasPop;
+      _pbpTypoFamily = wasFam;
+      delete document.documentElement.dataset.readerFont;
+      if (prevMirror == null) localStorage.removeItem("md-preview-font");
+      else localStorage.setItem("md-preview-font", prevMirror);
+      window.chrome.storage = realStorage;
     }
   });
 })();

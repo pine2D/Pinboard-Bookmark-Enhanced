@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="998"><title>md-convert Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1004"><title>md-convert Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -4978,6 +4978,122 @@ section("Marked 18.2 CommonMark parity: nested image marks, tab-stop containers,
 </script>
 
 <script>
+section("reader-typography: standalone HTML & EPUB language, direction, and table invariants");
+window._pbpTypoExportDone = (async () => {
+  const frHtml = composeStyledHtml("# Bonjour\n\nTexte.", { title: "FR" }, { lang: "fr-CA", dir: "" });
+  const faHtml = composeStyledHtml("# \u0633\u0644\u0627\u0645\n\n\u0645\u062a\u0646.", { title: "FA" }, { lang: "fa", dir: "rtl" });
+  const urHtml = composeStyledHtml("# \u0627\u0631\u062f\u0648", { title: "UR", lang: "ur" }, {});
+  const undHtml = composeStyledHtml("# Plain", { title: "UND" }, { lang: "und" });
+  check("composeStyledHtml preserves regional/same-script lang (fr-CA, fa, ur) and honest und without fabricating en",
+    /<html lang="fr-CA">/.test(frHtml)
+      && /<html lang="fa" dir="rtl">/.test(faHtml)
+      && /<html lang="ur" dir="rtl">/.test(urHtml)
+      && /<html lang="und">/.test(undHtml),
+    [frHtml.slice(0, 60), faHtml.slice(0, 60), urHtml.slice(0, 60), undHtml.slice(0, 60)].join(" | "));
+
+  const tableMd = [
+    "###### 5 mW at pH 7.4 (Ma\u00df)",
+    "",
+    "| Power (mW) | Acidity (pH) | Ma\u00df |",
+    "| --- | :---: | ---: |",
+    "| 10 mW | pH 7 | 2 |",
+    "",
+    "```js",
+    "const x = 1 !== 2;",
+    "```"
+  ].join("\n");
+  const styledDocStr = composeStyledHtml(tableMd, { title: "Units" }, { lang: "de" });
+  const frame = document.createElement("iframe");
+  frame.style.cssText = "position:fixed;left:-9999px;width:800px;height:600px;border:0";
+  frame.srcdoc = styledDocStr;
+  document.body.appendChild(frame);
+  await new Promise((resolve) => frame.addEventListener("load", resolve, { once: true }));
+  try {
+    const fw = frame.contentWindow, fd = frame.contentDocument;
+    const ths = [...fd.querySelectorAll("th")];
+    const h6 = fd.querySelector("h6");
+    const code = fd.querySelector("pre code");
+    check("composeStyledHtml stylesheet preserves scientific case in th/h6, honors GFM align, and disables code ligatures/autospace",
+      ths.length === 3
+        && ths.every((th) => fw.getComputedStyle(th).textTransform === "none")
+        && (!h6 || fw.getComputedStyle(h6).textTransform === "none")
+        && fw.getComputedStyle(ths[0]).textAlign === "start"
+        && /center/i.test(fw.getComputedStyle(ths[1]).textAlign)
+        && /right/i.test(fw.getComputedStyle(ths[2]).textAlign)
+        && fw.getComputedStyle(code).fontVariantLigatures === "none"
+        && fw.getComputedStyle(code).textAutospace === "no-autospace");
+  } finally {
+    frame.remove();
+  }
+
+  const xmlParser = new DOMParser();
+  const navRtl = pbpEpubNavXhtml([{ id: "s1", text: "\u0645\u0642\u062f\u0645\u0647", level: 2 }], "FA", { lang: "fa", dir: "rtl" });
+  const navUnd = pbpEpubNavXhtml([{ id: "s1", text: "Intro", level: 2 }], "UND", { lang: "und" });
+  const navRtlDoc = xmlParser.parseFromString(navRtl, "application/xhtml+xml");
+  const navUndDoc = xmlParser.parseFromString(navUnd, "application/xhtml+xml");
+  check("pbpEpubNavXhtml stamps xml:lang, lang, and dir=rtl for RTL tags while omitting root lang on und",
+    !navRtlDoc.querySelector("parsererror")
+      && navRtlDoc.documentElement.getAttribute("lang") === "fa"
+      && navRtlDoc.documentElement.getAttribute("xml:lang") === "fa"
+      && navRtlDoc.documentElement.getAttribute("dir") === "rtl"
+      && !navUndDoc.querySelector("parsererror")
+      && !navUndDoc.documentElement.hasAttribute("lang")
+      && !navUndDoc.documentElement.hasAttribute("dir"),
+    navRtl.slice(0, 220));
+
+  const dec = new TextDecoder();
+  const epubFr = _pbpZipEntries(new Uint8Array(await pbpBuildEpub({
+    md: "## Section\n\nBonjour.",
+    meta: { title: "FR", url: "https://example.com/fr", clipped: "2026-12-05", lang: "fr-CA" },
+    images: new Map()
+  }).arrayBuffer()));
+  const frOpf = dec.decode(epubFr.find((e) => e.name === "OEBPS/content.opf").data);
+  const frContent = xmlParser.parseFromString(dec.decode(epubFr.find((e) => e.name === "OEBPS/content.xhtml").data), "application/xhtml+xml");
+  const frNav = xmlParser.parseFromString(dec.decode(epubFr.find((e) => e.name === "OEBPS/nav.xhtml").data), "application/xhtml+xml");
+  check("pbpBuildEpub propagates regional lang (fr-CA) onto content.xhtml and nav.xhtml with LTR spine",
+    frOpf.includes("<dc:language>fr-CA</dc:language>")
+      && !frOpf.includes('page-progression-direction="rtl"')
+      && !frContent.querySelector("parsererror")
+      && frContent.documentElement.getAttribute("lang") === "fr-CA"
+      && frContent.documentElement.getAttribute("xml:lang") === "fr-CA"
+      && !frContent.documentElement.hasAttribute("dir")
+      && frNav.documentElement.getAttribute("lang") === "fr-CA");
+
+  const epubFa = _pbpZipEntries(new Uint8Array(await pbpBuildEpub({
+    md: "## \u0628\u062e\u0634\n\n\u0645\u062a\u0646 \u0641\u0627\u0631\u0633\u06cc.",
+    meta: { title: "FA", url: "https://example.com/fa", clipped: "2026-12-05", lang: "fa", dir: "rtl" },
+    images: new Map()
+  }).arrayBuffer()));
+  const faOpf = dec.decode(epubFa.find((e) => e.name === "OEBPS/content.opf").data);
+  const faContent = xmlParser.parseFromString(dec.decode(epubFa.find((e) => e.name === "OEBPS/content.xhtml").data), "application/xhtml+xml");
+  const faNav = xmlParser.parseFromString(dec.decode(epubFa.find((e) => e.name === "OEBPS/nav.xhtml").data), "application/xhtml+xml");
+  check("pbpBuildEpub stamps dir=rtl on content.xhtml/nav.xhtml and page-progression-direction=rtl on spine for RTL languages",
+    faOpf.includes("<dc:language>fa</dc:language>")
+      && faOpf.includes('<spine page-progression-direction="rtl">')
+      && !faContent.querySelector("parsererror")
+      && faContent.documentElement.getAttribute("lang") === "fa"
+      && faContent.documentElement.getAttribute("dir") === "rtl"
+      && !faNav.querySelector("parsererror")
+      && faNav.documentElement.getAttribute("lang") === "fa"
+      && faNav.documentElement.getAttribute("dir") === "rtl");
+
+  const epubUnd = _pbpZipEntries(new Uint8Array(await pbpBuildEpub({
+    md: "## Section\n\nUntagged text.",
+    meta: { title: "UND", url: "https://example.com/und", clipped: "2026-12-05", lang: "und" },
+    images: new Map()
+  }).arrayBuffer()));
+  const undOpf = dec.decode(epubUnd.find((e) => e.name === "OEBPS/content.opf").data);
+  const undContent = xmlParser.parseFromString(dec.decode(epubUnd.find((e) => e.name === "OEBPS/content.xhtml").data), "application/xhtml+xml");
+  check("pbpBuildEpub keeps dc:language und while omitting root lang/dir on untagged exports",
+    undOpf.includes("<dc:language>und</dc:language>")
+      && !undContent.querySelector("parsererror")
+      && !undContent.documentElement.hasAttribute("lang")
+      && !undContent.documentElement.hasAttribute("xml:lang")
+      && !undContent.documentElement.hasAttribute("dir"));
+})();
+</script>
+
+<script>
 (async () => {
   if (window._pbpSiteEntryDone) await window._pbpSiteEntryDone;
   if (window._pbpExportFixDone) await window._pbpExportFixDone;
@@ -4985,6 +5101,7 @@ section("Marked 18.2 CommonMark parity: nested image marks, tab-stop containers,
   if (window._pbpEpubA8Done) await window._pbpEpubA8Done;
   if (window._pbpInertDocDone) await window._pbpInertDocDone;
   if (window._pbpHljsChunkedK14Done) await window._pbpHljsChunkedK14Done;
+  if (window._pbpTypoExportDone) await window._pbpTypoExportDone;
   document.getElementById("summary").textContent = `${pass} passed, ${fail} failed`;
   document.getElementById("summary").style.color = fail ? "#c00" : "#0a0";
 })();
