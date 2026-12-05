@@ -40,7 +40,8 @@
 .ask-library-answer pre { overflow-x: auto; padding: var(--lib-sp-3); background: var(--lib-code-bg); border-radius: var(--lib-radius-md); }
 .ask-library-answer code { font-family: "SF Mono", Consolas, Menlo, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "微软雅黑", "Source Han Sans SC", "WenQuanYi Micro Hei", monospace; font-size: 13px; }
 .ask-library-answer table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
-.ask-library-answer th, .ask-library-answer td { padding: var(--lib-sp-2); text-align: start; }
+.ask-library-answer th, .ask-library-answer td { padding: var(--lib-sp-2); }
+.ask-library-answer :is(th, td):not([align]) { text-align: start; }
 .ask-library-answer a, .ask-library-evidence a { color: var(--lib-link); }
 .ask-library-evidence { margin-top: var(--lib-sp-3); }
 .ask-library-evidence > summary { display: flex; justify-content: space-between; align-items: center; gap: var(--lib-sp-2); min-height: calc(var(--lib-control-h) - 4px); cursor: pointer; color: var(--lib-link); font-size: var(--lib-text-secondary); line-height: var(--lib-lh-secondary); list-style: none; }
@@ -1224,14 +1225,15 @@ html.motion-ready .notes-hit-btn { transition: background-color var(--motion-sta
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.notes-detail-source:not(:lang(zh)):not(:lang(ja)):not(:lang(ko)) { letter-spacing: -0.01em; }
+.notes-detail-source:not(.lib-cjk):not(:lang(zh)):not(:lang(ja)):not(:lang(ko)):not(:lang(ar)):not(:lang(fa)):not(:lang(ur)):not(:lang(he)) { letter-spacing: -0.01em; }
 /* A CJK title does not pull up, for the reason .vocab-detail-term:lang(zh)
    does not (V12: a CJK face's ascent + descent exceeds 1em; under the CI font
    the 4px pull-up put the ideographs' ink 1.3px above the pane's top). The
    title has no lang to match (S5: the record has no page language, and a
    guessed lang would change the CJK glyph choice), so library-notes.js marks
-   it by its text. (0,2,0) over .notes-detail-source. */
-.notes-detail-source.lib-cjk { margin-top: 0; }
+   it by its text. (0,2,0) over .notes-detail-source; also opts CJK titles out
+   of text-wrap: balance, which slices mid-word without space boundaries. */
+.notes-detail-source.lib-cjk { margin-top: 0; text-wrap: wrap; word-break: auto-phrase; }
 .notes-detail-link { color: var(--lib-fg); text-decoration: none; }
 .notes-detail-link:hover,
 .notes-detail-link:focus-visible { text-decoration: underline; }
@@ -1844,8 +1846,12 @@ html.motion-ready .vocab-note-save {
   color: var(--lib-fg);
   overflow-wrap: anywhere;
 }
-.vocab-detail-term:not(:lang(zh)):not(:lang(ja)):not(:lang(ko)),
-.lib-cover-title:not(:lang(zh)):not(:lang(ja)):not(:lang(ko)) { letter-spacing: -0.02em; }
+.vocab-detail-term:not(:lang(zh)):not(:lang(ja)):not(:lang(ko)):not(:lang(ar)):not(:lang(fa)):not(:lang(ur)):not(:lang(he)),
+.lib-cover-title:not(:lang(zh)):not(:lang(ja)):not(:lang(ko)):not(:lang(ar)):not(:lang(fa)):not(:lang(ur)):not(:lang(he)) { letter-spacing: -0.02em; }
+:is(.notes-detail-source, .lib-header h1, .lib-cover-title, .vocab-detail-term):is(:lang(zh), :lang(ja), :lang(ko)) {
+  text-wrap: wrap;
+  word-break: auto-phrase;
+}
 /* §6.5: a first line pulls up by at most its half-leading -- 0.075em at line
    height 1.15. More than that and the scroll box clips CJK ink. */
 .vocab-detail-term.lib-first-line,

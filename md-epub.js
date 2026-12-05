@@ -142,7 +142,8 @@ function pbpEpubNavXhtml(headings, fallbackTitle) {
 // structure (borders, cell padding, code scroll, image bounds) is what the
 // default rendering lacks.
 const PBP_EPUB_CSS = `table{border-collapse:collapse;width:100%;margin:1.5em 0}
-th,td{border:1px solid #999;padding:.4em .6em;text-align:left;overflow-wrap:anywhere}
+th,td{border:1px solid #999;padding:.4em .6em;overflow-wrap:anywhere}
+th:not([align]),td:not([align]){text-align:start}
 thead th,tr>th{font-weight:bold;background:#eee}
 pre{overflow-x:auto;white-space:pre-wrap}
 .katex-display{display:block;text-align:center;margin:1em 0}

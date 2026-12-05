@@ -269,12 +269,20 @@ body {
 }
 
 /* Per-script font selection. <html lang> = UI locale (rail/UI chrome); #rendered-view
-   lang = detected article language (reading content) — set in md-preview.js. :lang()
-   ((0,1,0), beats the `body` element default) picks the matching stack per subtree.
-   The body default above is TC-first, so zh-Hant needs no override. */
-:lang(zh-Hans) { font-family: var(--latin), var(--han-sc), var(--han-tc), var(--han-ja), var(--han-ko), var(--han-rest), sans-serif; }
-:lang(ja) { font-family: var(--latin), var(--han-ja), var(--han-tc), var(--han-sc), var(--han-ko), var(--han-rest), sans-serif; }
-:lang(ko) { font-family: var(--latin), var(--han-ko), var(--han-tc), var(--han-sc), var(--han-ja), var(--han-rest), sans-serif; }
+   lang = detected article language (reading content) — set in md-preview.js.
+   Scoped to language-boundary elements (body and explicit [lang] subtrees, never
+   plain descendant spans inside <code>) so syntax-highlighted .hljs token spans
+   inside CJK articles keep their inherited monospace stack instead of matching a
+   broad descendant :lang() rule. Region tags (zh-CN/SG, zh-TW/HK/MO) precede
+   explicit script subtags (zh-Hans, zh-Hant) so explicit script wins on compound
+   tags, and :lang(zh-Hant) is stated explicitly so a Traditional .pb-tr inside a
+   Japanese or Simplified article switches back to Traditional glyphs. */
+:where(body, [lang]):not(pre, code, kbd, samp):is(:lang(zh-CN), :lang(zh-SG)) { font-family: var(--latin), var(--han-sc), var(--han-tc), var(--han-ja), var(--han-ko), var(--han-rest), sans-serif; }
+:where(body, [lang]):not(pre, code, kbd, samp):is(:lang(zh-TW), :lang(zh-HK), :lang(zh-MO)) { font-family: var(--latin), var(--han-tc), var(--han-sc), var(--han-ja), var(--han-ko), var(--han-rest), sans-serif; }
+:where(body, [lang]):not(pre, code, kbd, samp):lang(zh-Hans) { font-family: var(--latin), var(--han-sc), var(--han-tc), var(--han-ja), var(--han-ko), var(--han-rest), sans-serif; }
+:where(body, [lang]):not(pre, code, kbd, samp):lang(zh-Hant) { font-family: var(--latin), var(--han-tc), var(--han-sc), var(--han-ja), var(--han-ko), var(--han-rest), sans-serif; }
+:where(body, [lang]):not(pre, code, kbd, samp):lang(ja) { font-family: var(--latin), var(--han-ja), var(--han-tc), var(--han-sc), var(--han-ko), var(--han-rest), sans-serif; }
+:where(body, [lang]):not(pre, code, kbd, samp):lang(ko) { font-family: var(--latin), var(--han-ko), var(--han-tc), var(--han-sc), var(--han-ja), var(--han-rest), sans-serif; }
 
 /* Form controls do NOT inherit font-family by default, so the <select> + buttons would
    render their CJK labels (保留/复制/Raw/发送到 Obsidian…) in the UA default (Arial) →
@@ -743,22 +751,26 @@ body.ask-open #zen-bar { right: calc(480px + 12px); }
 #rendered-view h1 {
   font-size: 2em;
   font-weight: 700;
-  letter-spacing: -0.025em;
   margin: 2em 0 0.6em;
   padding-bottom: 0.4em;
   border-bottom: 1px solid var(--border);
   line-height: 1.3;
+}
+#rendered-view h1:not(:lang(zh)):not(:lang(ja)):not(:lang(ko)):not(:lang(ar)):not(:lang(fa)):not(:lang(ur)):not(:lang(he)) {
+  letter-spacing: -0.025em;
 }
 #rendered-view h1:first-child { margin-top: 0; }
 
 #rendered-view h2 {
   font-size: 1.5em;
   font-weight: 600;
-  letter-spacing: -0.02em;
   margin: 1.8em 0 0.5em;
   padding-bottom: 0.3em;
   border-bottom: 1px solid var(--border-light);
   line-height: 1.35;
+}
+#rendered-view h2:not(:lang(zh)):not(:lang(ja)):not(:lang(ko)):not(:lang(ar)):not(:lang(fa)):not(:lang(ur)):not(:lang(he)) {
+  letter-spacing: -0.02em;
 }
 
 #rendered-view h3 {
@@ -793,8 +805,6 @@ body.ask-open #zen-bar { right: calc(480px + 12px); }
   font-weight: 600;
   margin: 1.2em 0 0.3em;
   color: var(--fg-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
   line-height: 1.75;
 }
 
@@ -1038,22 +1048,23 @@ body.tr-only #rendered-view blockquote blockquote > .pb-comment-body:first-child
 #rendered-view thead { background: var(--code-bg); }
 #rendered-view th {
   /* Inset policy, compensated: padding-em resolves against EACH cell's own
-     font size (th = 0.9375em x 0.8125em ~= 12.95px, td ~= 15.94px at the 17px
-     floor), so th needs larger em values to keep the SAME physical inset as
-     td (~10px/16px). A uniform em pair across th/td -- the design sheet's
-     proposal -- would render the header row 22% tighter than the body. */
-  padding: 0.77em 1.24em;
-  text-align: left;
+     font size (th = 0.9375em x 0.875em ~= 13.95px, td ~= 15.94px at the 17px
+     floor), so th keeps larger em values to match the physical inset of td
+     (~10px/16px). Preserves author case (never uppercase: "mW" != "MW",
+     "pH" != "PH", "Maß" != "MASS") and respects GFM align attributes. */
+  padding: 0.72em 1.14em;
   font-weight: 600;
-  font-size: 0.8125em;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-size: 0.875em;
   color: var(--fg-secondary);
   border-bottom: 1px solid var(--border);
 }
 #rendered-view td {
   padding: 0.63em 1em; /* ~= 10px 16px at the 17px floor; see the th note */
   border-bottom: 1px solid var(--border-light);
+}
+#rendered-view :is(th, td):not([align]),
+#ask-thread :is(th, td):not([align]) {
+  text-align: start;
 }
 #rendered-view tbody tr:last-child td { border-bottom: none; }
 #rendered-view tbody tr:nth-child(even) { background: var(--table-stripe); }
@@ -1283,7 +1294,8 @@ body.tr-only #rendered-view blockquote blockquote > .pb-comment-body:first-child
 .rail-ident[data-has-ocr="1"] > #rail-history-btn { grid-column: 3; }
 .rail-ident[data-has-ocr="1"] > #rail-settings-btn { grid-column: 4; }
 .rail-ident > a { grid-column: 1 / -1; }
-.rail-ident h1 { font-size: 14px; font-weight: 600; line-height: 1.35; letter-spacing: -0.01em; color: var(--fg); display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.rail-ident h1 { font-size: 14px; font-weight: 600; line-height: 1.35; color: var(--fg); display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.rail-ident h1:not(:lang(zh)):not(:lang(ja)):not(:lang(ko)):not(:lang(ar)):not(:lang(fa)):not(:lang(ur)):not(:lang(he)) { letter-spacing: -0.01em; }
 .rail-ident a { display: block; margin-top: var(--sp-1); font-size: 12px; color: var(--fg-muted); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rail-ident a:hover { color: var(--link); }
 .rail-ident a:not([href]):hover { color: var(--fg-muted); cursor: default; }
