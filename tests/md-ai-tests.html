@@ -11080,7 +11080,7 @@ suiteIf("tr stale retranslate (ZH-1b)", "_pbpTrRetranslate", () => {
       const seg = widthBtns[0].parentElement;
       assertEq(seg.getAttribute("role") + "|" + seg.getAttribute("aria-label"), "group|typoWidthLabel", "labelled group like the leading and appearance rows");
       const labels = [...pop.querySelectorAll(".typo-label")].map((l) => l.textContent).join(",");
-      assertEq(labels, "typoFontLabel,typoLeadingLabel,typoWidthLabel,typoSchemeLabel", "width sits with the typography rows, before appearance");
+      assertEq(labels, "typoFontLabel,typoFamilyLabel,typoLeadingLabel,typoWidthLabel,typoSchemeLabel", "typeface and width sit with the typography rows, before appearance");
       _pbpTypoSyncPop();
       const pressed = () => widthBtns.filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.dataset.width).join(",");
       assertEq(pressed(), "880", "the stored step is the pressed segment");

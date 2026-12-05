@@ -315,6 +315,13 @@ function _pbpFnOpenPop(li, anchorEl) {
   const pop = _pbpFnEnsurePop();
   _pbpFnApplyPopI18n(pop);
   const body = pop.querySelector(".fn-pop-body");
+  const view = document.getElementById("rendered-view");
+  const viewLang = (view && view.getAttribute("lang")) || "";
+  const viewDir = (view && view.getAttribute("dir")) || "";
+  if (viewLang) body.lang = viewLang;
+  else body.removeAttribute("lang");
+  if (viewDir) body.dir = viewDir;
+  else body.removeAttribute("dir");
   const clone = li.cloneNode(true);
   // Strip backref ("return to citation") links from the clone -- they
   // carry no id/class after the Turndown round-trip (spec sec.0 R3), so
@@ -1672,6 +1679,7 @@ function _pbpZenInit() {
 // reads. ----
 let _pbpTypoFont = 0;
 let _pbpTypoLeading = 0;
+let _pbpTypoFamily = "sans";
 let _pbpTypoTouched = false; // same stale-async-read guard as _pbpZenWidthTouched
 let _pbpTypoPopEl = null;
 let _pbpTypoInited = false;
@@ -1706,6 +1714,22 @@ function _pbpTypoSet(fontTier, leadingTier) {
   _pbpTypoPersist(patch);
 }
 
+function _pbpTypoSetFamily(rawFamily) {
+  _pbpTypoTouched = true;
+  const next = typeof pbpTypoFamilyNorm === "function" ? pbpTypoFamilyNorm(rawFamily) : (rawFamily === "serif" ? "serif" : "sans");
+  const anchor = _pbpZenCaptureAnchor();
+  if (typeof pbpTypoApplyFamily === "function") pbpTypoApplyFamily(next);
+  else if (typeof document !== "undefined" && document.documentElement && document.documentElement.dataset) {
+    if (next === "serif") document.documentElement.dataset.readerFont = "serif";
+    else delete document.documentElement.dataset.readerFont;
+  }
+  const changed = next !== _pbpTypoFamily;
+  _pbpTypoFamily = next;
+  _pbpTypoSyncPop();
+  _pbpZenSettleAnchor(anchor);
+  if (changed) _pbpTypoPersist({ pbp_font_family: next });
+}
+
 // Panel state -> DOM sync: percentage readout, stepper end-stops, leading
 // segment pressed states. aria-disabled, never the disabled attribute -- a
 // real disabled would drop focus to <body> the instant the boundary tier is
@@ -1733,6 +1757,7 @@ function _pbpTypoSyncPop() {
   _pbpTypoPopEl.querySelectorAll(".typo-seg-btn").forEach((b) => {
     const on = ("scheme" in b.dataset) ? b.dataset.scheme === scheme
       : ("width" in b.dataset) ? Number(b.dataset.width) === _pbpZenWidth
+      : ("family" in b.dataset) ? b.dataset.family === _pbpTypoFamily
       : Number(b.dataset.tier) === _pbpTypoLeading;
     b.setAttribute("aria-pressed", on ? "true" : "false");
   });
@@ -1790,6 +1815,28 @@ function _pbpTypoEnsurePop() {
   steps.appendChild(plus);
   fontRow.appendChild(steps);
   pop.appendChild(fontRow);
+
+  const familyRow = document.createElement("div");
+  familyRow.className = "typo-row";
+  const familyLabel = document.createElement("span");
+  familyLabel.className = "typo-label";
+  familyLabel.textContent = t("typoFamilyLabel");
+  familyRow.appendChild(familyLabel);
+  const familySeg = document.createElement("div");
+  familySeg.className = "typo-seg";
+  familySeg.setAttribute("role", "group");
+  familySeg.setAttribute("aria-label", t("typoFamilyLabel"));
+  [["sans", "typoFamilySans"], ["serif", "typoFamilySerif"]].forEach(([fam, key]) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "typo-seg-btn";
+    b.dataset.family = fam;
+    b.textContent = t(key);
+    b.addEventListener("click", () => _pbpTypoSetFamily(fam));
+    familySeg.appendChild(b);
+  });
+  familyRow.appendChild(familySeg);
+  pop.appendChild(familyRow);
 
   const leadRow = document.createElement("div");
   leadRow.className = "typo-row";
@@ -1915,15 +1962,21 @@ function _pbpTypoInit() {
     const t2 = pbpTypoSanitize(stored.font, stored.leading);
     _pbpTypoFont = t2.font;
     _pbpTypoLeading = t2.leading;
+    _pbpTypoFamily = typeof pbpTypoFamilyNorm === "function"
+      ? pbpTypoFamilyNorm(stored.family)
+      : (stored.family === "serif" ? "serif" : "sans");
   } else if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
     // Fallback (md-preview.js init died before its storage read): own async
     // load with the same touched-guard as _pbpZenLoadWidth.
     try {
-      chrome.storage.local.get({ pbp_font_tier: 0, pbp_leading_tier: 0 }, (res) => {
+      chrome.storage.local.get({ pbp_font_tier: 0, pbp_leading_tier: 0, pbp_font_family: "sans" }, (res) => {
         if (_pbpTypoTouched) return;
         const t2 = pbpTypoApplyVars(res && res.pbp_font_tier, res && res.pbp_leading_tier);
         _pbpTypoFont = t2.font;
         _pbpTypoLeading = t2.leading;
+        _pbpTypoFamily = typeof pbpTypoApplyFamily === "function"
+          ? pbpTypoApplyFamily(res && res.pbp_font_family)
+          : ((res && res.pbp_font_family) === "serif" ? "serif" : "sans");
         _pbpTypoSyncPop();
       });
     } catch (_) { /* swallow-ok: advisory local UI state/preference persistence degrades without interrupting reader */ }

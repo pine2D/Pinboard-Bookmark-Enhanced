@@ -33,6 +33,7 @@
   // applied on :root before first paint so .doc-body never paints at 720px and
   // jumps wider once deferred md-preview.js finishes its async storage reads.
   var WIDTH_KEY = "md-preview-width";
+  var FONT_KEY = "md-preview-font";
   // The opener marks video pages in the URL (popup.js / background.js
   // append video=1) so the video default can be honoured before the payload
   // is read; md-preview.js still decides video-mode from the payload itself.
@@ -72,6 +73,18 @@
     } catch (_) { /* swallow-ok: pre-paint width mirror is best-effort */ }
   }
 
+  function applyFont(rawFont) {
+    try {
+      var root = document.documentElement;
+      if (!root || !root.dataset) return;
+      if (rawFont === "serif") {
+        if (root.dataset.readerFont !== "serif") root.dataset.readerFont = "serif";
+      } else if ("readerFont" in root.dataset) {
+        delete root.dataset.readerFont;
+      }
+    } catch (_) { /* swallow-ok: pre-paint font mirror is best-effort */ }
+  }
+
   function apply(mode, chromeTheme) {
     try {
       var r = resolve(mode);
@@ -105,6 +118,7 @@
       )
     );
     applyWidth(localStorage.getItem(WIDTH_KEY));
+    applyFont(localStorage.getItem(FONT_KEY));
   } catch (_) { /* swallow-ok: localStorage FOUC mirror unavailable in restricted contexts */  /* localStorage unavailable (rare); CSS default (auto) already applies */ }
 
   // 2) Async source-of-truth read -- corrects the mirrors if stale, seeds them
@@ -126,6 +140,7 @@
   if (typeof chrome === "undefined" || !chrome.storage) return;
   var override = "auto";
   var zenWidth = 720;
+  var fontFamily = "sans";
   var _optSyncMirror = null;
   try { _optSyncMirror = localStorage.getItem("pp-sync-enabled"); } catch (_) { /* swallow-ok: localStorage FOUC mirror unavailable in restricted contexts */ }
 
@@ -133,25 +148,28 @@
   var _firstHop;
   if (_optSyncMirror === "0") {
     _firstHop = chrome.storage.local
-      .get({ pbp_color_scheme: "auto", pbp_zen_width: 720, optTheme: "auto", mdVideoDarkScheme: false, themePresetKey: "", optPopupFollowTheme: true })
+      .get({ pbp_color_scheme: "auto", pbp_zen_width: 720, pbp_font_family: "sans", optTheme: "auto", mdVideoDarkScheme: false, themePresetKey: "", optPopupFollowTheme: true })
       .then(function (l) {
         override = l.pbp_color_scheme || "auto";
         zenWidth = (l.pbp_zen_width === 880 || l.pbp_zen_width === 1080) ? l.pbp_zen_width : 720;
+        fontFamily = l.pbp_font_family === "serif" ? "serif" : "sans";
         return l;
       });
   } else if (_optSyncMirror === "1") {
     _firstHop = Promise.all([
-      chrome.storage.local.get({ pbp_color_scheme: "auto", pbp_zen_width: 720 }),
+      chrome.storage.local.get({ pbp_color_scheme: "auto", pbp_zen_width: 720, pbp_font_family: "sans" }),
       chrome.storage.sync.get(_settingsDefaults)
     ]).then(function (pair) {
       override = pair[0].pbp_color_scheme || "auto";
       zenWidth = (pair[0].pbp_zen_width === 880 || pair[0].pbp_zen_width === 1080) ? pair[0].pbp_zen_width : 720;
+      fontFamily = pair[0].pbp_font_family === "serif" ? "serif" : "sans";
       return pair[1];
     });
   } else {
-    _firstHop = chrome.storage.local.get({ optSyncEnabled: false, pbp_color_scheme: "auto", pbp_zen_width: 720 }).then(function (l) {
+    _firstHop = chrome.storage.local.get({ optSyncEnabled: false, pbp_color_scheme: "auto", pbp_zen_width: 720, pbp_font_family: "sans" }).then(function (l) {
       override = l.pbp_color_scheme || "auto";
       zenWidth = (l.pbp_zen_width === 880 || l.pbp_zen_width === 1080) ? l.pbp_zen_width : 720;
+      fontFamily = l.pbp_font_family === "serif" ? "serif" : "sans";
       return (l.optSyncEnabled ? chrome.storage.sync : chrome.storage.local).get(_settingsDefaults);
     });
   }
@@ -168,8 +186,10 @@
       localStorage.setItem(SHARED_PRESET_KEY, presetKey);
       localStorage.setItem(SHARED_FOLLOW_KEY, follow ? "1" : "0");
       localStorage.setItem(WIDTH_KEY, String(zenWidth));
+      localStorage.setItem(FONT_KEY, fontFamily);
     } catch (_) { /* swallow-ok: localStorage FOUC mirror unavailable in restricted contexts */ }
     apply(resolveReader(mode, override, videoDark), resolveChrome(presetKey, follow));
     applyWidth(zenWidth);
+    applyFont(fontFamily);
   }).catch(function () { /* swallow-ok: localStorage FOUC mirror unavailable in restricted contexts */  /* storage unavailable: localStorage mirrors already applied */ });
 })();

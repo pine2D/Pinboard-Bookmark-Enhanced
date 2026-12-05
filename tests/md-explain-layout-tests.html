@@ -344,15 +344,23 @@ function assertLayout(frame, locale) {
       // is the longest in de / fr / pl ("Automatisch" was clipped, README
       // shots 2026-10-20).
       const rows = [
+        ["typoFamilyLabel", ["typoFamilySans", "typoFamilySerif"]],
         ["typoLeadingLabel", ["typoLeadingCompact", "typoLeadingNormal", "typoLeadingRelaxed"]],
         ["typoWidthLabel", ["typoWidthNarrow", "typoWidthMedium", "typoWidthWide"]],
         ["typoSchemeLabel", ["typoSchemeAuto", "typoSchemeLight", "typoSchemeDark"]],
       ];
       const pop = doc.getElementById("typo-pop");
+      const seg = doc.querySelector(".typo-seg");
       for (const locale of LOCALES) {
         for (const [labelKey, keys] of rows) {
           doc.querySelector(".typo-label").textContent = messages[locale][labelKey].message;
-          doc.querySelectorAll(".typo-seg-btn").forEach((b, i) => { b.textContent = messages[locale][keys[i]].message; });
+          seg.replaceChildren(...keys.map((k, i) => {
+            const b = doc.createElement("button");
+            b.className = "typo-seg-btn";
+            if (i === 0) b.setAttribute("aria-pressed", "true");
+            b.textContent = messages[locale][k].message;
+            return b;
+          }));
           await new Promise((resolve) => frame.contentWindow.requestAnimationFrame(resolve));
           const label = doc.querySelector(".typo-label");
           assert(label.getBoundingClientRect().height <= 24, `${locale}: ${labelKey} wraps`);

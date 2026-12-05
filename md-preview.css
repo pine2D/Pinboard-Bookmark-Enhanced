@@ -205,7 +205,29 @@ html { scrollbar-gutter: stable; }
   --han-ja: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic", "YuGothic", "Meiryo", "Noto Sans JP", "Noto Sans CJK JP";
   --han-ko: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK KR";
   --han-rest: "Source Han Sans", "WenQuanYi Micro Hei";
+  --prose-latin: var(--latin);
+  --prose-han-tc: var(--han-tc);
+  --prose-han-sc: var(--han-sc);
+  --prose-han-ja: var(--han-ja);
+  --prose-han-ko: var(--han-ko);
+  --prose-generic: sans-serif;
   font-variant-emoji: text;
+}
+
+/* Optional editorial serif voice ("Aa" panel -> pbp_font_family = "serif").
+   Scoped strictly to reading payloads via --prose-* below; UI chrome, rail,
+   popovers, and code stay on their fast sans / monospace stacks. Each CJK
+   serif list ends with its fast sans counterpart (var(--han-*)) so Windows
+   machines without Source Han Serif / Noto Serif CJK fall back to Microsoft
+   YaHei / JhengHei / Yu Gothic / Malgun Gothic instead of bitmap SimSun or a
+   slow generic system font scan. */
+html[data-reader-font="serif"] {
+  --prose-latin: "Charter", "Bitstream Charter", "Iowan Old Style", "Sitka Text", Georgia, Cambria, "Liberation Serif";
+  --prose-han-tc: "Source Han Serif TC", "Noto Serif CJK TC", "Noto Serif TC", "Songti TC", "STSong", var(--han-tc);
+  --prose-han-sc: "Source Han Serif SC", "Noto Serif CJK SC", "Noto Serif SC", "Songti SC", "STSong", var(--han-sc);
+  --prose-han-ja: "Hiragino Mincho ProN", "Hiragino Mincho Pro", "Yu Mincho", "YuMincho", "Source Han Serif JP", "Noto Serif CJK JP", "Noto Serif JP", var(--han-ja);
+  --prose-han-ko: "AppleMyungjo", "Source Han Serif KR", "Noto Serif CJK KR", "Noto Serif KR", "Batang", var(--han-ko);
+  --prose-generic: serif;
 }
 
 /* ---- Reset & Base ---- */
@@ -283,6 +305,36 @@ body {
 :where(body, [lang]):not(pre, code, kbd, samp):lang(zh-Hant) { font-family: var(--latin), var(--han-tc), var(--han-sc), var(--han-ja), var(--han-ko), var(--han-rest), sans-serif; }
 :where(body, [lang]):not(pre, code, kbd, samp):lang(ja) { font-family: var(--latin), var(--han-ja), var(--han-tc), var(--han-sc), var(--han-ko), var(--han-rest), sans-serif; }
 :where(body, [lang]):not(pre, code, kbd, samp):lang(ko) { font-family: var(--latin), var(--han-ko), var(--han-tc), var(--han-sc), var(--han-ja), var(--han-rest), sans-serif; }
+
+/* Reading payload font stacks: follow --prose-* (sans by default, editorial
+   serif under html[data-reader-font="serif"]) while preserving per-script CJK
+   priority on every reading container and explicit [lang] block inside it. */
+:is(#article-title, #rendered-view, #skim-body, .ask-q, .ask-a, #explain-pop :is(.xp-term, .xp-excerpt, .xp-md), #fn-pop .fn-pop-body, #pb-hl-card .hl-card-quote, .pbv-text, .pbv-tr) {
+  font-family: var(--prose-latin), var(--prose-han-tc), var(--prose-han-sc), var(--prose-han-ja), var(--prose-han-ko), var(--han-rest), var(--prose-generic);
+}
+:is(#article-title, #rendered-view, #skim-body, .ask-q, .ask-a, #explain-pop :is(.xp-term, .xp-excerpt, .xp-md), #fn-pop .fn-pop-body, #pb-hl-card .hl-card-quote, .pbv-text, .pbv-tr, :is(#rendered-view, #skim-body, .ask-q, .ask-a, #explain-pop .xp-md, #fn-pop .fn-pop-body) [lang]):not(pre, code, kbd, samp):is(:lang(zh-CN), :lang(zh-SG)) {
+  font-family: var(--prose-latin), var(--prose-han-sc), var(--prose-han-tc), var(--prose-han-ja), var(--prose-han-ko), var(--han-rest), var(--prose-generic);
+}
+:is(#article-title, #rendered-view, #skim-body, .ask-q, .ask-a, #explain-pop :is(.xp-term, .xp-excerpt, .xp-md), #fn-pop .fn-pop-body, #pb-hl-card .hl-card-quote, .pbv-text, .pbv-tr, :is(#rendered-view, #skim-body, .ask-q, .ask-a, #explain-pop .xp-md, #fn-pop .fn-pop-body) [lang]):not(pre, code, kbd, samp):is(:lang(zh-TW), :lang(zh-HK), :lang(zh-MO)) {
+  font-family: var(--prose-latin), var(--prose-han-tc), var(--prose-han-sc), var(--prose-han-ja), var(--prose-han-ko), var(--han-rest), var(--prose-generic);
+}
+:is(#article-title, #rendered-view, #skim-body, .ask-q, .ask-a, #explain-pop :is(.xp-term, .xp-excerpt, .xp-md), #fn-pop .fn-pop-body, #pb-hl-card .hl-card-quote, .pbv-text, .pbv-tr, :is(#rendered-view, #skim-body, .ask-q, .ask-a, #explain-pop .xp-md, #fn-pop .fn-pop-body) [lang]):not(pre, code, kbd, samp):lang(zh-Hans) {
+  font-family: var(--prose-latin), var(--prose-han-sc), var(--prose-han-tc), var(--prose-han-ja), var(--prose-han-ko), var(--han-rest), var(--prose-generic);
+}
+:is(#article-title, #rendered-view, #skim-body, .ask-q, .ask-a, #explain-pop :is(.xp-term, .xp-excerpt, .xp-md), #fn-pop .fn-pop-body, #pb-hl-card .hl-card-quote, .pbv-text, .pbv-tr, :is(#rendered-view, #skim-body, .ask-q, .ask-a, #explain-pop .xp-md, #fn-pop .fn-pop-body) [lang]):not(pre, code, kbd, samp):lang(zh-Hant) {
+  font-family: var(--prose-latin), var(--prose-han-tc), var(--prose-han-sc), var(--prose-han-ja), var(--prose-han-ko), var(--han-rest), var(--prose-generic);
+}
+:is(#article-title, #rendered-view, #skim-body, .ask-q, .ask-a, #explain-pop :is(.xp-term, .xp-excerpt, .xp-md), #fn-pop .fn-pop-body, #pb-hl-card .hl-card-quote, .pbv-text, .pbv-tr, :is(#rendered-view, #skim-body, .ask-q, .ask-a, #explain-pop .xp-md, #fn-pop .fn-pop-body) [lang]):not(pre, code, kbd, samp):lang(ja) {
+  font-family: var(--prose-latin), var(--prose-han-ja), var(--prose-han-tc), var(--prose-han-sc), var(--prose-han-ko), var(--han-rest), var(--prose-generic);
+}
+:is(#article-title, #rendered-view, #skim-body, .ask-q, .ask-a, #explain-pop :is(.xp-term, .xp-excerpt, .xp-md), #fn-pop .fn-pop-body, #pb-hl-card .hl-card-quote, .pbv-text, .pbv-tr, :is(#rendered-view, #skim-body, .ask-q, .ask-a, #explain-pop .xp-md, #fn-pop .fn-pop-body) [lang]):not(pre, code, kbd, samp):lang(ko) {
+  font-family: var(--prose-latin), var(--prose-han-ko), var(--prose-han-tc), var(--prose-han-sc), var(--prose-han-ja), var(--han-rest), var(--prose-generic);
+}
+#rendered-view :is(.pb-copy-code, .pb-tr-err),
+#ask-thread :is(.ask-src-chip, .ask-err),
+#skim-body .skim-err {
+  font-family: var(--latin), var(--han-sc), var(--han-tc), var(--han-ja), var(--han-ko), var(--han-rest), sans-serif;
+}
 
 /* Language-specific quotation mark pairs (<q>) per CLDR / W3C typography. */
 :lang(en) { quotes: "\201c" "\201d" "\2018" "\2019"; }

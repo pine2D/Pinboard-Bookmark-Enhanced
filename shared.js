@@ -6603,6 +6603,22 @@ function pbpTypoApplyVars(fontTier, leadingTier) {
   else st.setProperty("--pbp-prose-leading", String(PBP_TYPO_LEADINGS[String(t2.leading)]));
   return t2;
 }
+function pbpTypoFamilyNorm(raw) {
+  return raw === "serif" ? "serif" : "sans";
+}
+function pbpTypoApplyFamily(raw) {
+  const fam = pbpTypoFamilyNorm(raw);
+  const root = typeof document !== "undefined" ? document.documentElement : null;
+  if (root && root.dataset) {
+    if (fam === "serif") {
+      if (root.dataset.readerFont !== "serif") root.dataset.readerFont = "serif";
+    } else if ("readerFont" in root.dataset) {
+      delete root.dataset.readerFont;
+    }
+  }
+  try { localStorage.setItem("md-preview-font", fam); } catch (_) { /* swallow-ok: pre-paint font mirror is best-effort */ }
+  return fam;
+}
 
 // ===================== Local OCR Document Identity & Store =====================
 // RFC 2606 reserved `.invalid` identity for locally imported PDFs and images

@@ -1786,10 +1786,11 @@ const _pbpReaderBoot = (async function () {
   }
   void _syncReaderDeepseekKey(true);
   void _syncReaderOcrConfig();
-  const data = await chrome.storage.local.get([MP_KEY, "pbp_font_tier", "pbp_leading_tier", "pbp_zen_width"]);
+  const data = await chrome.storage.local.get([MP_KEY, "pbp_font_tier", "pbp_leading_tier", "pbp_font_family", "pbp_zen_width"]);
   await Promise.all([_deepseekKeySyncPromise, _ocrConfigSyncPromise]);
-  window._pbpTypoStored = { font: data.pbp_font_tier, leading: data.pbp_leading_tier };
+  window._pbpTypoStored = { font: data.pbp_font_tier, leading: data.pbp_leading_tier, family: data.pbp_font_family };
   if (typeof pbpTypoApplyVars === "function") pbpTypoApplyVars(data.pbp_font_tier, data.pbp_leading_tier);
+  if (typeof pbpTypoApplyFamily === "function") pbpTypoApplyFamily(data.pbp_font_family);
   // Reading width (pbp_zen_width) rides this same read and is applied here for
   // the same reason as the tiers above: md-reader.js's _pbpZenInit only runs on
   // "pbp:rendered", long after the first paint, so a stored off-default step

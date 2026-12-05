@@ -230,7 +230,7 @@ A low-saturation neutral base with one blue voice, semantic status colors that a
 ## Typography
 
 **UI Font:** "Helvetica Neue", Verdana, followed by an explicit fast CJK stack (PingFang SC, Hiragino Sans GB, Microsoft YaHei, 微软雅黑, Noto Sans SC, Noto Sans CJK SC, Source Han Sans SC, WenQuanYi Micro Hei), then sans-serif.
-**Reader Font:** -apple-system / Segoe UI / Inter / Roboto Latin, with per-`:lang` Han stacks (zh-Hans, zh-Hant, ja, ko). `system-ui` is banned.
+**Reader Font:** -apple-system / Segoe UI / Inter / Roboto Latin by default, with an optional Charter / Source Han Serif / Hiragino Mincho / AppleMyungjo serif stack (`html[data-reader-font="serif"]`), and per-`:lang` Han stacks (zh-Hans, zh-Hant, ja, ko). `system-ui` is banned.
 **Mono Font:** "SF Mono", Consolas, Menlo, Liberation Mono, then the same CJK stack, then monospace.
 
 **Character:** A plain, legible grotesque that never draws attention to itself in the tools, and a roomier system serifless voice for long reading. The type carries hierarchy so that boxes do not have to.
@@ -242,7 +242,7 @@ A low-saturation neutral base with one blue voice, semantic status colors that a
 - **Body** (400, 14px/20px): Options and library body copy and control labels. Popup body is 12px with 11px labels, because 550px of width holds a dense form.
 - **Label** (400, 12px/18px): Helper text, meta, counts.
 - **Overline** (600, 11px, 0.5px tracking, uppercase): Sidebar group labels in options and section heads in the reader rail. Never used for body text.
-- **Prose** (400, 17px→22px fluid clamp, 1.75 leading): Reader body. Users can step the size (×0.9–1.2), leading (1.6 / 1.75 / 1.9), and measure (720 / 880 / 1080px; 720 is the default). Headings run h1 2em/700/−0.025em down to h6 .875em, and only headings use `text-wrap: balance`.
+- **Prose** (400, 17px→22px fluid clamp, 1.75 leading): Reader body. Users can step the size (×0.9–1.2), typeface (sans-serif / serif), leading (1.6 / 1.75 / 1.9), and measure (720 / 880 / 1080px; 720 is the default). Headings run h1 2em/700/−0.025em down to h6 .875em, and headings use `text-wrap: balance` while settled prose uses `text-wrap: pretty`.
 
 ### Named Rules
 **The Fast Fallback Rule.** Every UI font stack names fast CJK families before `sans-serif`, and every mono stack names a real mono font first and CJK before `monospace`. `button, input, select` always `font-family: inherit`. A fallback to a slow font freezes cold first paint on high-DPI Windows for 1–3s.
