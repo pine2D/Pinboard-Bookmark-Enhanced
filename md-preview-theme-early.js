@@ -34,10 +34,13 @@
   // jumps wider once deferred md-preview.js finishes its async storage reads.
   var WIDTH_KEY = "md-preview-width";
   var FONT_KEY = "md-preview-font";
+  var LEADING_KEY = "md-preview-leading";
+  var DEFAULT_ZEN_KEY = "md-preview-default-zen";
   // The opener marks video pages in the URL (popup.js / background.js
   // append video=1) so the video default can be honoured before the payload
   // is read; md-preview.js still decides video-mode from the payload itself.
   var videoMode = /(?:^|[?&])video=1(?:&|$)/.test(location.search);
+  var ocrImportMode = /(?:^|[?&])import=ocr(?:&|$)/.test(location.search);
 
   function resolve(mode) {
     if (mode === "dark") return { colorScheme: "dark", lightMedia: "not all", darkMedia: "all" };
@@ -85,6 +88,31 @@
     } catch (_) { /* swallow-ok: pre-paint font mirror is best-effort */ }
   }
 
+  function applyLeading(rawLeading) {
+    try {
+      var root = document.documentElement;
+      if (!root || !root.style || typeof root.style.setProperty !== "function") return;
+      var t = Number(rawLeading);
+      if (t === -1 || t === 1) {
+        root.style.setProperty("--pbp-prose-leading", t === -1 ? "1.6" : "1.9");
+      } else if (typeof root.style.removeProperty === "function") {
+        root.style.removeProperty("--pbp-prose-leading");
+      }
+    } catch (_) { /* swallow-ok: pre-paint leading mirror is best-effort */ }
+  }
+
+  function applyPreZen(on) {
+    try {
+      var root = document.documentElement;
+      if (!root || !root.dataset) return;
+      if (!videoMode && !ocrImportMode && on) {
+        root.dataset.readerPreZen = "1";
+      } else if ("readerPreZen" in root.dataset) {
+        delete root.dataset.readerPreZen;
+      }
+    } catch (_) { /* swallow-ok: pre-paint default-zen mirror is best-effort */ }
+  }
+
   function apply(mode, chromeTheme) {
     try {
       var r = resolve(mode);
@@ -119,6 +147,8 @@
     );
     applyWidth(localStorage.getItem(WIDTH_KEY));
     applyFont(localStorage.getItem(FONT_KEY));
+    applyLeading(localStorage.getItem(LEADING_KEY));
+    applyPreZen(localStorage.getItem(DEFAULT_ZEN_KEY) === "1");
   } catch (_) { /* swallow-ok: localStorage FOUC mirror unavailable in restricted contexts */  /* localStorage unavailable (rare); CSS default (auto) already applies */ }
 
   // 2) Async source-of-truth read -- corrects the mirrors if stale, seeds them
@@ -140,36 +170,49 @@
   if (typeof chrome === "undefined" || !chrome.storage) return;
   var override = "auto";
   var zenWidth = 720;
-  var fontFamily = "sans";
+  var localFont = "sans";
+  var localLeading = 0;
   var _optSyncMirror = null;
   try { _optSyncMirror = localStorage.getItem("pp-sync-enabled"); } catch (_) { /* swallow-ok: localStorage FOUC mirror unavailable in restricted contexts */ }
 
-  var _settingsDefaults = { optTheme: "auto", mdVideoDarkScheme: false, themePresetKey: "", optPopupFollowTheme: true };
+  var _settingsDefaults = {
+    optTheme: "auto", mdVideoDarkScheme: false, themePresetKey: "", optPopupFollowTheme: true,
+    mdFontFamily: null, mdLeadingTier: null, mdDefaultZen: false
+  };
   var _firstHop;
   if (_optSyncMirror === "0") {
     _firstHop = chrome.storage.local
-      .get({ pbp_color_scheme: "auto", pbp_zen_width: 720, pbp_font_family: "sans", optTheme: "auto", mdVideoDarkScheme: false, themePresetKey: "", optPopupFollowTheme: true })
+      .get({
+        pbp_color_scheme: "auto", pbp_zen_width: 720, pbp_font_family: "sans", pbp_leading_tier: 0,
+        optTheme: "auto", mdVideoDarkScheme: false, themePresetKey: "", optPopupFollowTheme: true,
+        mdFontFamily: null, mdLeadingTier: null, mdDefaultZen: false
+      })
       .then(function (l) {
         override = l.pbp_color_scheme || "auto";
         zenWidth = (l.pbp_zen_width === 880 || l.pbp_zen_width === 1080) ? l.pbp_zen_width : 720;
-        fontFamily = l.pbp_font_family === "serif" ? "serif" : "sans";
+        localFont = l.pbp_font_family === "serif" ? "serif" : "sans";
+        localLeading = (l.pbp_leading_tier === -1 || l.pbp_leading_tier === 1) ? l.pbp_leading_tier : 0;
         return l;
       });
   } else if (_optSyncMirror === "1") {
     _firstHop = Promise.all([
-      chrome.storage.local.get({ pbp_color_scheme: "auto", pbp_zen_width: 720, pbp_font_family: "sans" }),
+      chrome.storage.local.get({ pbp_color_scheme: "auto", pbp_zen_width: 720, pbp_font_family: "sans", pbp_leading_tier: 0 }),
       chrome.storage.sync.get(_settingsDefaults)
     ]).then(function (pair) {
       override = pair[0].pbp_color_scheme || "auto";
       zenWidth = (pair[0].pbp_zen_width === 880 || pair[0].pbp_zen_width === 1080) ? pair[0].pbp_zen_width : 720;
-      fontFamily = pair[0].pbp_font_family === "serif" ? "serif" : "sans";
+      localFont = pair[0].pbp_font_family === "serif" ? "serif" : "sans";
+      localLeading = (pair[0].pbp_leading_tier === -1 || pair[0].pbp_leading_tier === 1) ? pair[0].pbp_leading_tier : 0;
       return pair[1];
     });
   } else {
-    _firstHop = chrome.storage.local.get({ optSyncEnabled: false, pbp_color_scheme: "auto", pbp_zen_width: 720, pbp_font_family: "sans" }).then(function (l) {
+    _firstHop = chrome.storage.local.get({
+      optSyncEnabled: false, pbp_color_scheme: "auto", pbp_zen_width: 720, pbp_font_family: "sans", pbp_leading_tier: 0
+    }).then(function (l) {
       override = l.pbp_color_scheme || "auto";
       zenWidth = (l.pbp_zen_width === 880 || l.pbp_zen_width === 1080) ? l.pbp_zen_width : 720;
-      fontFamily = l.pbp_font_family === "serif" ? "serif" : "sans";
+      localFont = l.pbp_font_family === "serif" ? "serif" : "sans";
+      localLeading = (l.pbp_leading_tier === -1 || l.pbp_leading_tier === 1) ? l.pbp_leading_tier : 0;
       return (l.optSyncEnabled ? chrome.storage.sync : chrome.storage.local).get(_settingsDefaults);
     });
   }
@@ -179,6 +222,9 @@
     var videoDark = s.mdVideoDarkScheme === true;
     var presetKey = s.themePresetKey || "";
     var follow = s.optPopupFollowTheme !== false;
+    var fontFamily = (s.mdFontFamily === "sans" || s.mdFontFamily === "serif") ? s.mdFontFamily : localFont;
+    var leadingTier = (s.mdLeadingTier === -1 || s.mdLeadingTier === 0 || s.mdLeadingTier === 1) ? s.mdLeadingTier : localLeading;
+    var defaultZen = s.mdDefaultZen === true;
     try {
       localStorage.setItem(MIRROR_KEY, mode);
       localStorage.setItem(SCHEME_KEY, override);
@@ -187,9 +233,15 @@
       localStorage.setItem(SHARED_FOLLOW_KEY, follow ? "1" : "0");
       localStorage.setItem(WIDTH_KEY, String(zenWidth));
       localStorage.setItem(FONT_KEY, fontFamily);
+      localStorage.setItem(LEADING_KEY, String(leadingTier));
+      localStorage.setItem(DEFAULT_ZEN_KEY, defaultZen ? "1" : "0");
     } catch (_) { /* swallow-ok: localStorage FOUC mirror unavailable in restricted contexts */ }
     apply(resolveReader(mode, override, videoDark), resolveChrome(presetKey, follow));
     applyWidth(zenWidth);
     applyFont(fontFamily);
+    applyLeading(leadingTier);
+    if (typeof window === "undefined" || !window._pbpPreZenSettled) {
+      applyPreZen(defaultZen);
+    }
   }).catch(function () { /* swallow-ok: localStorage FOUC mirror unavailable in restricted contexts */  /* storage unavailable: localStorage mirrors already applied */ });
 })();

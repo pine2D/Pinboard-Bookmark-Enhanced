@@ -1032,6 +1032,9 @@ const SETTINGS_DEFAULTS = {
   selectionTrigger: "icon",
   readerVoiceInputEnabled: false,
   dictTtsVoice: "browser",
+  mdFontFamily: "sans",
+  mdLeadingTier: 0,
+  mdDefaultZen: false,
   // @generated:settings-schema end (settings-defaults-tail)
 };
 
@@ -3680,7 +3683,7 @@ async function pbpDrainOfflineQueue(queueIds, { getItem, sendItem, removeItem, o
 //   writes it; a primed [] on a fresh device would win last-writer-wins over
 //   the list the cloud already holds and erase every synced entry.
 // @generated:settings-schema start (prime-excluded-keys)
-const PRIME_EXCLUDED_KEYS = ["bgSaveMode", "dictAiAutoGenerate", "aiCustomProviders"];
+const PRIME_EXCLUDED_KEYS = ["bgSaveMode", "dictAiAutoGenerate", "aiCustomProviders", "mdFontFamily", "mdLeadingTier", "mdDefaultZen"];
 // @generated:settings-schema end (prime-excluded-keys)
 
 function pbpDictDefaultView(settings = {}) {
@@ -6597,10 +6600,18 @@ function pbpTypoSanitize(fontTier, leadingTier) {
 function pbpTypoApplyVars(fontTier, leadingTier) {
   const t2 = pbpTypoSanitize(fontTier, leadingTier);
   const st = document.body.style;
+  const rootSt = document.documentElement && document.documentElement.style;
   if (t2.font === 0) st.removeProperty("--pbp-font-scale");
   else st.setProperty("--pbp-font-scale", String(PBP_TYPO_FONT_SCALES[String(t2.font)]));
-  if (t2.leading === 0) st.removeProperty("--pbp-prose-leading");
-  else st.setProperty("--pbp-prose-leading", String(PBP_TYPO_LEADINGS[String(t2.leading)]));
+  if (t2.leading === 0) {
+    st.removeProperty("--pbp-prose-leading");
+    if (rootSt && typeof rootSt.removeProperty === "function") rootSt.removeProperty("--pbp-prose-leading");
+  } else {
+    const leadVal = String(PBP_TYPO_LEADINGS[String(t2.leading)]);
+    st.setProperty("--pbp-prose-leading", leadVal);
+    if (rootSt && typeof rootSt.setProperty === "function") rootSt.setProperty("--pbp-prose-leading", leadVal);
+  }
+  try { localStorage.setItem("md-preview-leading", String(t2.leading)); } catch (_) { /* swallow-ok: pre-paint leading mirror is best-effort */ }
   return t2;
 }
 function pbpTypoFamilyNorm(raw) {

@@ -5674,5 +5674,7 @@
   "mistralOcrCredentialsSection": {"message":"Учётные данные Mistral OCR"},
   "hintMistralOcrKey": {"message":"Сохраните API-ключ Mistral для OCR PDF и изображений (до 30 МБ, 1 000 страниц), не меняя текущего AI-провайдера."},
   "mdOcrChooseVariantTitle": {"message":"Выбор версии OCR"},
-  "mdOcrChooseVariantLead": {"message":"На этом устройстве сохранено несколько версий OCR этого документа. Выберите нужную для открытия."}
+  "mdOcrChooseVariantLead": {"message":"На этом устройстве сохранено несколько версий OCR этого документа. Выберите нужную для открытия."},
+  "secReaderView": {"message":"Режим просмотра"},
+  "optReaderDefaultZen": {"message":"Открывать статьи в режиме дзен"}
 }

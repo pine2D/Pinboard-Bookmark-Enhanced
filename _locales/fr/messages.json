@@ -5674,5 +5674,7 @@
   "mistralOcrCredentialsSection": {"message":"Identifiants Mistral OCR"},
   "hintMistralOcrKey": {"message":"Enregistrez une clé API Mistral pour l’OCR de PDF et d’images (jusqu’à 30 Mo, 1 000 pages) sans changer votre fournisseur d’IA actuel."},
   "mdOcrChooseVariantTitle": {"message":"Choisir la version OCR"},
-  "mdOcrChooseVariantLead": {"message":"Plusieurs versions OCR de ce document sont enregistrées sur cet appareil. Choisissez celle à ouvrir."}
+  "mdOcrChooseVariantLead": {"message":"Plusieurs versions OCR de ce document sont enregistrées sur cet appareil. Choisissez celle à ouvrir."},
+  "secReaderView": {"message":"Affichage des articles"},
+  "optReaderDefaultZen": {"message":"Ouvrir les articles en mode zen"}
 }

@@ -1666,6 +1666,13 @@ function _pbpZenInit() {
     // the "Aa" panel's measure row (_pbpTypoEnsurePop), next to size, spacing
     // and appearance.
   }
+  const ds = typeof document !== "undefined" && document.documentElement ? document.documentElement.dataset : null;
+  const startInZen = !!((ds && ds.readerPreZen === "1") || (typeof window !== "undefined" && window._pbpDefaultZen === true));
+  if (typeof window !== "undefined") window._pbpPreZenSettled = true;
+  if (ds && "readerPreZen" in ds) delete ds.readerPreZen;
+  if (startInZen && !document.body.classList.contains("video-mode")) {
+    _pbpZenEnter();
+  }
 }
 
 // ---- Reader typography runtime ("Aa" panel, plan B, Codex-adjudicated).
@@ -1692,6 +1699,15 @@ function _pbpTypoPersist(patch) {
   try { chrome.storage.local.set(patch).catch(() => { /* swallow-ok: advisory local storage read/write degrades to in-memory reader state */ }); } catch (_) { /* swallow-ok: advisory local storage read/write degrades to in-memory reader state */ }
 }
 
+function _pbpTypoPersistSynced(patch) {
+  if (!patch || !Object.keys(patch).length) return;
+  if (typeof persistSettings === "function" && typeof chrome !== "undefined" && chrome.storage && chrome.storage.sync) {
+    try { persistSettings(patch).catch(() => { /* swallow-ok: advisory settings write degrades to in-memory reader state */ }); } catch (_) { /* swallow-ok: advisory settings write degrades to in-memory reader state */ }
+    return;
+  }
+  _pbpTypoPersist(patch);
+}
+
 // Runtime tier change: capture the reading anchor, swap the vars, re-settle --
 // the same preserve-position contract width cycling honors (and via the
 // scrollY=0 guard in _pbpZenCaptureAnchor, a change at the top of the page
@@ -1704,14 +1720,16 @@ function _pbpTypoSet(fontTier, leadingTier) {
   _pbpTypoTouched = true;
   const anchor = _pbpZenCaptureAnchor();
   const t2 = pbpTypoApplyVars(fontTier, leadingTier);
-  const patch = {};
-  if (t2.font !== _pbpTypoFont) patch.pbp_font_tier = t2.font;
-  if (t2.leading !== _pbpTypoLeading) patch.pbp_leading_tier = t2.leading;
+  const localPatch = {};
+  const syncPatch = {};
+  if (t2.font !== _pbpTypoFont) localPatch.pbp_font_tier = t2.font;
+  if (t2.leading !== _pbpTypoLeading) syncPatch.mdLeadingTier = t2.leading;
   _pbpTypoFont = t2.font;
   _pbpTypoLeading = t2.leading;
   _pbpTypoSyncPop();
   _pbpZenSettleAnchor(anchor);
-  _pbpTypoPersist(patch);
+  _pbpTypoPersist(localPatch);
+  _pbpTypoPersistSynced(syncPatch);
 }
 
 function _pbpTypoSetFamily(rawFamily) {
@@ -1727,7 +1745,33 @@ function _pbpTypoSetFamily(rawFamily) {
   _pbpTypoFamily = next;
   _pbpTypoSyncPop();
   _pbpZenSettleAnchor(anchor);
-  if (changed) _pbpTypoPersist({ pbp_font_family: next });
+  if (changed) _pbpTypoPersistSynced({ mdFontFamily: next });
+}
+
+if (typeof window !== "undefined") {
+  window.pbpTypoSyncFromStorage = (incoming) => {
+    if (!incoming || typeof incoming !== "object") return;
+    const anchor = _pbpZenCaptureAnchor();
+    let changed = false;
+    if ("leading" in incoming) {
+      const t2 = pbpTypoApplyVars(_pbpTypoFont, incoming.leading);
+      if (t2.leading !== _pbpTypoLeading) {
+        _pbpTypoLeading = t2.leading;
+        changed = true;
+      }
+    }
+    if ("family" in incoming) {
+      const fam = typeof pbpTypoApplyFamily === "function"
+        ? pbpTypoApplyFamily(incoming.family)
+        : (incoming.family === "serif" ? "serif" : "sans");
+      if (fam !== _pbpTypoFamily) {
+        _pbpTypoFamily = fam;
+        changed = true;
+      }
+    }
+    _pbpTypoSyncPop();
+    if (changed) _pbpZenSettleAnchor(anchor);
+  };
 }
 
 // Panel state -> DOM sync: percentage readout, stepper end-stops, leading
@@ -1969,16 +2013,21 @@ function _pbpTypoInit() {
     // Fallback (md-preview.js init died before its storage read): own async
     // load with the same touched-guard as _pbpZenLoadWidth.
     try {
-      chrome.storage.local.get({ pbp_font_tier: 0, pbp_leading_tier: 0, pbp_font_family: "sans" }, (res) => {
+      const readFallback = async () => {
+        const s = typeof getSettingsStorage === "function"
+          ? await (await getSettingsStorage()).get({ mdLeadingTier: null, mdFontFamily: null })
+          : {};
+        const loc = await chrome.storage.local.get({ pbp_font_tier: 0, pbp_leading_tier: 0, pbp_font_family: "sans" });
         if (_pbpTypoTouched) return;
-        const t2 = pbpTypoApplyVars(res && res.pbp_font_tier, res && res.pbp_leading_tier);
+        const lead = (s.mdLeadingTier === -1 || s.mdLeadingTier === 0 || s.mdLeadingTier === 1) ? s.mdLeadingTier : loc.pbp_leading_tier;
+        const fam = (s.mdFontFamily === "sans" || s.mdFontFamily === "serif") ? s.mdFontFamily : loc.pbp_font_family;
+        const t2 = pbpTypoApplyVars(loc.pbp_font_tier, lead);
         _pbpTypoFont = t2.font;
         _pbpTypoLeading = t2.leading;
-        _pbpTypoFamily = typeof pbpTypoApplyFamily === "function"
-          ? pbpTypoApplyFamily(res && res.pbp_font_family)
-          : ((res && res.pbp_font_family) === "serif" ? "serif" : "sans");
+        _pbpTypoFamily = typeof pbpTypoApplyFamily === "function" ? pbpTypoApplyFamily(fam) : (fam === "serif" ? "serif" : "sans");
         _pbpTypoSyncPop();
-      });
+      };
+      void readFallback().catch(() => { /* swallow-ok: advisory local UI state/preference persistence degrades without interrupting reader */ });
     } catch (_) { /* swallow-ok: advisory local UI state/preference persistence degrades without interrupting reader */ }
   }
   const row = _pbpRailBottomRow();

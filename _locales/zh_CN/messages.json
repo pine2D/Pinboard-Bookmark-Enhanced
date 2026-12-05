@@ -5668,5 +5668,7 @@
   "mistralOcrCredentialsSection": {"message":"Mistral OCR 凭据"},
   "hintMistralOcrKey": {"message":"单独保存 Mistral API Key 用于 PDF 与图片 OCR（上限 30 MB、1,000 页），不影响当前 AI 服务商。"},
   "mdOcrChooseVariantTitle": {"message":"选择 OCR 版本"},
-  "mdOcrChooseVariantLead": {"message":"这份文档在本机存有多个 OCR 版本，请选择要打开的版本。"}
+  "mdOcrChooseVariantLead": {"message":"这份文档在本机存有多个 OCR 版本，请选择要打开的版本。"},
+  "secReaderView": {"message":"阅读视图"},
+  "optReaderDefaultZen": {"message":"打开文章时默认进入专注模式"}
 }

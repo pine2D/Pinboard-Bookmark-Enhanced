@@ -571,8 +571,10 @@ main {
    margin-left used to reserve for it; the width itself is the shared
    --pbp-width above -- zen no longer carries its own width state, so
    entering/exiting zen only moves the column (rail hide), never resizes
-   it. Zen ON/OFF itself is NEVER persisted (spec sec.1.1: always starts
-   normal on a fresh preview open); only the width step is (pbp_zen_width).
+   it. Per-page "z" toggles are transient, while the opt-in setting
+   mdDefaultZen (Options -> Reader, mirrored to md-preview-default-zen) starts
+   ordinary articles in zen without affecting video workspaces; width stays in
+   pbp_zen_width.
    ask-open's own `body.ask-open main { margin-right: 396px }` (below) is
    orthogonal -- margin-left and margin-right are independent properties,
    so a zen session opened while Ask is open keeps both simultaneously, no
@@ -632,6 +634,16 @@ body.zen .rail-toggle, body.zen .rail-scrim { display: none; }
    display:none either way, so the practical paint result is identical --
    this note only corrects the specificity math, not the behavior. */
 body.zen main { margin-left: 0; }
+/* Pre-paint zero-flash default zen (md-preview-theme-early.js -> readerPreZen,
+   handed off to body.zen in md-reader.js _pbpZenInit; video-mode is exempt). */
+html[data-reader-pre-zen="1"]:not(:has(body.video-mode)) #rail {
+  transform: translateX(-105%);
+  visibility: hidden;
+  transition: none;
+}
+html[data-reader-pre-zen="1"]:not(:has(body.video-mode)) .rail-toggle,
+html[data-reader-pre-zen="1"]:not(:has(body.video-mode)) .rail-scrim { display: none; }
+html[data-reader-pre-zen="1"]:not(:has(body.video-mode)) main { margin-left: 0; }
 /* Skim bullets are meta content ABOUT the article (like the rail's
    tr/ask/hl panels), not part of the article body (like highlights) --
    hidden in zen to preserve its distraction-free intent, mirroring how

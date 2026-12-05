@@ -5674,5 +5674,7 @@
   "mistralOcrCredentialsSection": {"message":"Mistral OCR 認証情報"},
   "hintMistralOcrKey": {"message":"現在の AI プロバイダーを変えずに、PDF・画像 OCR（最大 30 MB・1,000 ページ）用の Mistral API キーを保存します。"},
   "mdOcrChooseVariantTitle": {"message":"OCR バージョンを選択"},
-  "mdOcrChooseVariantLead": {"message":"この文書には複数の OCR バージョンが端末に保存されています。開くバージョンを選んでください。"}
+  "mdOcrChooseVariantLead": {"message":"この文書には複数の OCR バージョンが端末に保存されています。開くバージョンを選んでください。"},
+  "secReaderView": {"message":"読書ビュー"},
+  "optReaderDefaultZen": {"message":"記事を禅モードで開く"}
 }

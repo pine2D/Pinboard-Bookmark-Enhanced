@@ -5696,5 +5696,7 @@
   "mistralOcrCredentialsSection": {"message":"Mistral OCR Credentials"},
   "hintMistralOcrKey": {"message":"Save a Mistral API key for PDF and image OCR (up to 30 MB, 1,000 pages) without switching your AI provider."},
   "mdOcrChooseVariantTitle": {"message":"Choose OCR version"},
-  "mdOcrChooseVariantLead": {"message":"Multiple OCR versions are saved on this device. Choose one to open."}
+  "mdOcrChooseVariantLead": {"message":"Multiple OCR versions are saved on this device. Choose one to open."},
+  "secReaderView": {"message":"Reading View"},
+  "optReaderDefaultZen": {"message":"Open articles in zen mode"}
 }

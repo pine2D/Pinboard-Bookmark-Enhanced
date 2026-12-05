@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="630"><title>Settings Persistence Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="637"><title>Settings Persistence Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 900px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -8348,6 +8348,78 @@ async function run() {
       release(fresh); await pending;
       const shouldRefill = scenario === "rotation" || scenario === "logout";
       check("Pinboard refill: " + scenario, committed === shouldRefill && input.value === (shouldRefill ? fresh : scenario === "focused" ? "alice:old" : "alice:draft"));
+    }
+  }
+  {
+    check("Reader sync/zen schema: PRIME_EXCLUDED_KEYS excludes mdFontFamily, mdLeadingTier, and mdDefaultZen",
+      PRIME_EXCLUDED_KEYS.includes("mdFontFamily") &&
+      PRIME_EXCLUDED_KEYS.includes("mdLeadingTier") &&
+      PRIME_EXCLUDED_KEYS.includes("mdDefaultZen"));
+
+    const priorChrome = globalThis.chrome, priorCache = _settingsStorageCache, priorStorage = globalThis.__pbpTestStorage;
+    const localData = { optSyncEnabled: true };
+    const syncData = {};
+    const makeArea = (bag) => ({
+      get: async (q) => {
+        if (q === null || q === undefined) return { ...bag };
+        if (typeof q === "string") return q in bag ? { [q]: bag[q] } : {};
+        if (Array.isArray(q)) { const o = {}; for (const k of q) if (k in bag) o[k] = bag[k]; return o; }
+        const o = {};
+        for (const [k, v] of Object.entries(q)) o[k] = k in bag ? bag[k] : v;
+        return o;
+      },
+      set: async (patch) => { Object.assign(bag, patch); },
+      remove: async (keys) => { for (const k of (Array.isArray(keys) ? keys : [keys])) delete bag[k]; },
+    });
+    try {
+      delete globalThis.__pbpTestStorage;
+      _settingsStorageCache = null;
+      globalThis.chrome = {
+        runtime: { lastError: null },
+        storage: { local: makeArea(localData), sync: makeArea(syncData), onChanged: { addListener() {} } },
+      };
+      const rSync = await persistSettings({ mdFontFamily: "serif", mdLeadingTier: 1, mdDefaultZen: true });
+      check("Reader sync/zen persist: optSyncEnabled=true routes mdFontFamily, mdLeadingTier, mdDefaultZen to sync",
+        rSync.ok && syncData.mdFontFamily === "serif" && syncData.mdLeadingTier === 1 && syncData.mdDefaultZen === true &&
+        !("mdFontFamily" in localData) && !("mdLeadingTier" in localData) && !("mdDefaultZen" in localData));
+
+      localData.optSyncEnabled = false;
+      _settingsStorageCache = null;
+      const rLocal = await persistSettings({ mdFontFamily: "sans", mdLeadingTier: -1, mdDefaultZen: false });
+      check("Reader sync/zen persist: optSyncEnabled=false routes mdFontFamily, mdLeadingTier, mdDefaultZen to local",
+        rLocal.ok && localData.mdFontFamily === "sans" && localData.mdLeadingTier === -1 && localData.mdDefaultZen === false &&
+        syncData.mdFontFamily === "serif" && syncData.mdLeadingTier === 1 && syncData.mdDefaultZen === true);
+    } finally {
+      globalThis.chrome = priorChrome;
+      _settingsStorageCache = priorCache;
+      if (priorStorage === undefined) delete globalThis.__pbpTestStorage;
+      else globalThis.__pbpTestStorage = priorStorage;
+    }
+
+    const exportableKeys = Object.keys(SETTINGS_DEFAULTS).filter((k) => !API_KEY_FIELDS.includes(k) && k !== "personalLibraryAccount");
+    const validBackup = {
+      _schemaVersion: 3,
+      _backup: { createdAt: "2026-12-05T00:00:00.000Z", source: "manual", extensionVersion: "3.6" },
+      mdFontFamily: "serif",
+      mdLeadingTier: -1,
+      mdDefaultZen: true,
+    };
+    const pre = pbpPreflightBackupPayload(validBackup, exportableKeys);
+    check("Reader sync/zen backup: JSON v3 preflight accepts valid mdFontFamily, mdLeadingTier, and mdDefaultZen",
+      pre.safeData.mdFontFamily === "serif" && pre.safeData.mdLeadingTier === -1 && pre.safeData.mdDefaultZen === true);
+
+    for (const [label, badPatch] of [
+      ["invalid mdFontFamily enum", { mdFontFamily: "comic" }],
+      ["invalid mdLeadingTier enum", { mdLeadingTier: 2 }],
+      ["non-boolean mdDefaultZen", { mdDefaultZen: "1" }],
+    ]) {
+      let threw = false;
+      try {
+        pbpPreflightBackupPayload({ ...validBackup, ...badPatch }, exportableKeys);
+      } catch (_) {
+        threw = true;
+      }
+      check("Reader sync/zen backup: preflight rejects " + label, threw);
     }
   }
 

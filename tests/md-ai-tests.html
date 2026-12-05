@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1231"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1233"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -11275,7 +11275,7 @@ suiteIf("tr stale retranslate (ZH-1b)", "_pbpTrRetranslate", () => {
       assertEq(writes.join("|"), "pbp_font_tier", "font change must write only the font key");
       writes.length = 0;
       _pbpTypoSet(1, 1);
-      assertEq(writes.join("|"), "pbp_leading_tier", "leading change must write only the leading key");
+      assertEq(writes.join("|"), "mdLeadingTier", "leading change must write only the synced leading key");
       writes.length = 0;
       _pbpTypoSet(1, 1);
       assertEq(writes.length, 0, "no change, no write");
@@ -18723,13 +18723,13 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       btns[1].click();
       assertEq(document.documentElement.dataset.readerFont, "serif", "serif sets html[data-reader-font=serif]");
       assertEq(localStorage.getItem("md-preview-font"), "serif", "serif mirrored to localStorage");
-      assertEq(JSON.stringify(writes), JSON.stringify([{ pbp_font_family: "serif" }]), "persists pbp_font_family");
+      assertEq(JSON.stringify(writes), JSON.stringify([{ mdFontFamily: "serif" }]), "persists mdFontFamily");
       btns[1].click();
       assertEq(writes.length, 1, "re-clicking active family does not re-write storage");
       btns[0].click();
       assertEq("readerFont" in document.documentElement.dataset, false, "sans removes data-reader-font");
       assertEq(localStorage.getItem("md-preview-font"), "sans", "sans mirrored to localStorage");
-      assertEq(JSON.stringify(writes[1]), JSON.stringify({ pbp_font_family: "sans" }), "switching back persists sans");
+      assertEq(JSON.stringify(writes[1]), JSON.stringify({ mdFontFamily: "sans" }), "switching back persists sans");
     } finally {
       if (_pbpTypoPopEl) _pbpTypoPopEl.remove();
       _pbpTypoPopEl = wasPop;
@@ -18738,6 +18738,116 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       if (prevMirror == null) localStorage.removeItem("md-preview-font");
       else localStorage.setItem("md-preview-font", prevMirror);
       window.chrome.storage = realStorage;
+    }
+  });
+
+  await test("Aa synced typography routes mdFontFamily and mdLeadingTier via persistSettings while keeping pbp_font_tier local, and pbpTypoSyncFromStorage updates live without write loops", async () => {
+    const realStorage = window.chrome.storage;
+    const realPersist = window.persistSettings;
+    const localWrites = [];
+    const syncPatches = [];
+    window.chrome.storage = {
+      local: {
+        get: (d, cb) => { if (cb) cb(d); return Promise.resolve(d); },
+        set: (p) => { localWrites.push(p); return Promise.resolve(); },
+      },
+      sync: {
+        get: (d, cb) => { if (cb) cb(d); return Promise.resolve(d); },
+        set: () => Promise.resolve(),
+      },
+    };
+    window.persistSettings = (patch) => { syncPatches.push(patch); return Promise.resolve({ ok: true }); };
+    const was = { font: _pbpTypoFont, lead: _pbpTypoLeading, fam: _pbpTypoFamily, touched: _pbpTypoTouched, pop: _pbpTypoPopEl };
+    const prevFontMirror = localStorage.getItem("md-preview-font");
+    const prevLeadMirror = localStorage.getItem("md-preview-leading");
+    try {
+      _pbpTypoFont = 0; _pbpTypoLeading = 0; _pbpTypoFamily = "sans"; _pbpTypoPopEl = null;
+      const pop = _pbpTypoEnsurePop();
+      _pbpTypoSet(2, 1);
+      assertEq(JSON.stringify(localWrites), JSON.stringify([{ pbp_font_tier: 2 }]), "font scale stays device-local");
+      assertEq(JSON.stringify(syncPatches), JSON.stringify([{ mdLeadingTier: 1 }]), "leading tier routes through persistSettings");
+      assertEq(document.documentElement.style.getPropertyValue("--pbp-prose-leading"), "1.9", "root leading var set for pre-paint parity");
+      assertEq(localStorage.getItem("md-preview-leading"), "1", "leading tier mirrored to localStorage");
+
+      _pbpTypoSetFamily("serif");
+      assertEq(JSON.stringify(syncPatches[1]), JSON.stringify({ mdFontFamily: "serif" }), "font family routes through persistSettings");
+
+      localWrites.length = 0;
+      syncPatches.length = 0;
+      window.pbpTypoSyncFromStorage({ family: "sans", leading: -1 });
+      assertEq(_pbpTypoFamily + "|" + _pbpTypoLeading, "sans|-1", "live storage sync updates in-memory family and leading");
+      assertEq("readerFont" in document.documentElement.dataset, false, "live sync clears serif attribute");
+      assertEq(document.documentElement.style.getPropertyValue("--pbp-prose-leading"), "1.6", "live sync updates root leading var");
+      assertEq(pop.querySelector('.typo-seg-btn[data-family="sans"]').getAttribute("aria-pressed"), "true", "Aa popover reflects synced family");
+      assertEq(pop.querySelector('.typo-seg-btn[data-tier="-1"]').getAttribute("aria-pressed"), "true", "Aa popover reflects synced leading");
+      assertEq(localWrites.length + syncPatches.length, 0, "live sync from storage must not echo writes back");
+    } finally {
+      if (_pbpTypoPopEl) _pbpTypoPopEl.remove();
+      _pbpTypoPopEl = was.pop;
+      _pbpTypoFont = was.font; _pbpTypoLeading = was.lead; _pbpTypoFamily = was.fam; _pbpTypoTouched = was.touched;
+      pbpTypoApplyVars(was.font, was.lead);
+      pbpTypoApplyFamily(was.fam);
+      if (prevFontMirror == null) localStorage.removeItem("md-preview-font"); else localStorage.setItem("md-preview-font", prevFontMirror);
+      if (prevLeadMirror == null) localStorage.removeItem("md-preview-leading"); else localStorage.setItem("md-preview-leading", prevLeadMirror);
+      window.persistSettings = realPersist;
+      window.chrome.storage = realStorage;
+    }
+  });
+
+  test("_pbpZenInit honors mdDefaultZen on articles, exempts video-mode, and exits transiently without mutating settings", () => {
+    const realT = window.t;
+    const realPersist = window.persistSettings;
+    const syncWrites = [];
+    window.t = (k) => k;
+    window.persistSettings = (p) => { syncWrites.push(p); return Promise.resolve({ ok: true }); };
+    const rail = document.createElement("aside"); rail.id = "rail";
+    document.body.appendChild(rail);
+    const was = {
+      zenInited: _pbpZenInited, bar: _pbpZenBarEl, defaultZen: window._pbpDefaultZen,
+      settled: window._pbpPreZenSettled, hadZen: document.body.classList.contains("zen"),
+      hadVideo: document.body.classList.contains("video-mode"),
+    };
+    try {
+      // 1) Ordinary article with mdDefaultZen=true enters zen, clears readerPreZen, and exits transiently.
+      document.body.classList.remove("zen", "video-mode");
+      document.documentElement.dataset.readerPreZen = "1";
+      window._pbpDefaultZen = true;
+      window._pbpPreZenSettled = false;
+      _pbpZenInited = false; _pbpZenBarEl = null;
+      _pbpZenInit();
+      assertEq(document.body.classList.contains("zen"), true, "ordinary article starts in zen when mdDefaultZen=true");
+      assertEq("readerPreZen" in document.documentElement.dataset, false, "handoff clears pre-paint readerPreZen attribute");
+      assertEq(window._pbpPreZenSettled, true, "marks pre-zen settled so late async bootstrap cannot re-apply it");
+      const exitBtn = document.getElementById("zen-exit-btn");
+      assert(!!exitBtn, "zen exit button mounted");
+      exitBtn.click();
+      assertEq(document.body.classList.contains("zen"), false, "exit button leaves zen for the current tab");
+      assertEq(syncWrites.length, 0, "transient exit must not overwrite mdDefaultZen");
+
+      // 2) Video page with mdDefaultZen=true stays out of zen so player and transcript remain visible.
+      document.removeEventListener("keydown", _pbpZenOnKeyDown);
+      if (_pbpZenBarEl) { _pbpZenBarEl.remove(); _pbpZenBarEl = null; }
+      document.body.classList.add("video-mode");
+      document.documentElement.dataset.readerPreZen = "1";
+      window._pbpDefaultZen = true;
+      window._pbpPreZenSettled = false;
+      _pbpZenInited = false;
+      _pbpZenInit();
+      assertEq(document.body.classList.contains("zen"), false, "video-mode must bypass default zen");
+      assertEq("readerPreZen" in document.documentElement.dataset, false, "video-mode still clears readerPreZen");
+    } finally {
+      document.removeEventListener("keydown", _pbpZenOnKeyDown);
+      if (_pbpZenBarEl) _pbpZenBarEl.remove();
+      _pbpZenBarEl = was.bar;
+      _pbpZenInited = was.zenInited;
+      window._pbpDefaultZen = was.defaultZen;
+      window._pbpPreZenSettled = was.settled;
+      delete document.documentElement.dataset.readerPreZen;
+      document.body.classList.toggle("zen", was.hadZen);
+      document.body.classList.toggle("video-mode", was.hadVideo);
+      window.persistSettings = realPersist;
+      window.t = realT;
+      rail.remove();
     }
   });
 })();

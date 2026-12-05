@@ -5674,5 +5674,7 @@
   "mistralOcrCredentialsSection": {"message":"Dane dostępowe Mistral OCR"},
   "hintMistralOcrKey": {"message":"Zapisz klucz API Mistral do OCR plików PDF i obrazów (do 30 MB, 1 000 stron) bez zmiany obecnego dostawcy AI."},
   "mdOcrChooseVariantTitle": {"message":"Wybierz wersję OCR"},
-  "mdOcrChooseVariantLead": {"message":"Na tym urządzeniu zapisano kilka wersji OCR tego dokumentu. Wybierz, którą otworzyć."}
+  "mdOcrChooseVariantLead": {"message":"Na tym urządzeniu zapisano kilka wersji OCR tego dokumentu. Wybierz, którą otworzyć."},
+  "secReaderView": {"message":"Widok czytania"},
+  "optReaderDefaultZen": {"message":"Otwieraj artykuły w trybie zen"}
 }

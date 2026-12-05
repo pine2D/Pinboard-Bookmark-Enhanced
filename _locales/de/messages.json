@@ -5674,5 +5674,7 @@
   "mistralOcrCredentialsSection": {"message":"Mistral-OCR-Zugangsdaten"},
   "hintMistralOcrKey": {"message":"Speichere einen Mistral-API-Schlüssel für PDF- und Bild-OCR (bis 30 MB, 1.000 Seiten), ohne deinen aktuellen KI-Anbieter zu wechseln."},
   "mdOcrChooseVariantTitle": {"message":"OCR-Version wählen"},
-  "mdOcrChooseVariantLead": {"message":"Für dieses Dokument sind mehrere OCR-Versionen auf diesem Gerät gespeichert. Wähle eine zum Öffnen aus."}
+  "mdOcrChooseVariantLead": {"message":"Für dieses Dokument sind mehrere OCR-Versionen auf diesem Gerät gespeichert. Wähle eine zum Öffnen aus."},
+  "secReaderView": {"message":"Artikelansicht"},
+  "optReaderDefaultZen": {"message":"Artikel im Zen-Modus öffnen"}
 }

@@ -5126,7 +5126,7 @@ check(corrected.values.get("pp-theme") === "light" && corrected.values.get("pp-t
 // stated rules, not against the twin's own source (a self-referential
 // "diff the two copies" check would pass even if both sides drifted the
 // same way).
-function runReaderEarly({ optTheme = "auto", override = "auto", videoDark = false, search = "", preset = "", follow = true, width, syncMirror, chrome } = {}) {
+function runReaderEarly({ optTheme = "auto", override = "auto", videoDark = false, search = "", preset = "", follow = true, width, font, leading, defaultZen, syncMirror, chrome } = {}) {
   const styleProps = new Map();
   const root = {
     style: {
@@ -5152,6 +5152,9 @@ function runReaderEarly({ optTheme = "auto", override = "auto", videoDark = fals
     ["pp-theme-follow", follow === false ? "0" : "1"],
   ]);
   if (width !== undefined) values.set("md-preview-width", String(width));
+  if (font !== undefined) values.set("md-preview-font", String(font));
+  if (leading !== undefined) values.set("md-preview-leading", String(leading));
+  if (defaultZen !== undefined) values.set("md-preview-default-zen", defaultZen ? "1" : "0");
   // task-7/K5: only seeded when a test asks for it, so every pre-existing
   // caller above (no syncMirror) keeps exercising the two-hop fallback.
   if (syncMirror !== undefined) values.set("pp-sync-enabled", syncMirror);
@@ -6264,6 +6267,54 @@ for (const boot of [runPopupEarly, runOptionsEarly]) {
   await new Promise(resolve => setImmediate(resolve));
   check(localDual.count() === 2 && syncSpy.count() === 0,
     "md-preview-theme-early.js: a missing pp-sync-enabled mirror did not fall back to the original two-hop local-only chain");
+}
+
+// --- md-preview-theme-early.js: font/leading/default-zen pre-paint mirrors + legacy/sync priority ---
+{
+  const articleRun = runReaderEarly({ font: "serif", leading: 1, defaultZen: true, search: "" });
+  check(articleRun.root.dataset.readerFont === "serif" &&
+    articleRun.root.style.getPropertyValue("--pbp-prose-leading") === "1.9" &&
+    articleRun.root.dataset.readerPreZen === "1",
+    "md-preview-theme-early.js: pre-paint mirrors did not apply serif, 1.9 leading, and readerPreZen on an ordinary article URL");
+
+  const videoRun = runReaderEarly({ font: "serif", leading: -1, defaultZen: true, search: "?video=1" });
+  check(videoRun.root.style.getPropertyValue("--pbp-prose-leading") === "1.6" &&
+    !("readerPreZen" in videoRun.root.dataset),
+    "md-preview-theme-early.js: video=1 URL must exempt readerPreZen while preserving typography mirrors");
+
+  const ocrRun = runReaderEarly({ defaultZen: true, search: "?import=ocr" });
+  check(!("readerPreZen" in ocrRun.root.dataset),
+    "md-preview-theme-early.js: import=ocr URL must exempt readerPreZen before an article is extracted");
+
+  // Unset synced keys (null) adopt legacy local pbp_font_family / pbp_leading_tier in one concurrent hop.
+  const legacyLocal = countingArea({ pbp_color_scheme: "auto", pbp_zen_width: 880, pbp_font_family: "serif", pbp_leading_tier: -1 });
+  const unsetSync = countingArea({ optTheme: "auto", mdVideoDarkScheme: false, mdFontFamily: null, mdLeadingTier: null, mdDefaultZen: true });
+  const legacyRun = runReaderEarly({ syncMirror: "1", chrome: { storage: { local: legacyLocal, sync: unsetSync } } });
+  await new Promise(resolve => setImmediate(resolve));
+  check(legacyLocal.count() === 1 && unsetSync.count() === 1 &&
+    legacyRun.root.dataset.readerFont === "serif" &&
+    legacyRun.root.style.getPropertyValue("--pbp-prose-leading") === "1.6" &&
+    legacyRun.root.dataset.readerPreZen === "1" &&
+    legacyRun.values.get("md-preview-font") === "serif" &&
+    legacyRun.values.get("md-preview-leading") === "-1" &&
+    legacyRun.values.get("md-preview-default-zen") === "1",
+    "md-preview-theme-early.js: null synced typography keys did not fall back to legacy local values and seed mirrors");
+
+  // Explicit synced defaults ("sans" / 0 / false) override stale legacy local values.
+  const staleLocal = countingArea({ pbp_color_scheme: "auto", pbp_font_family: "serif", pbp_leading_tier: 1 });
+  const explicitSync = countingArea({ optTheme: "auto", mdVideoDarkScheme: false, mdFontFamily: "sans", mdLeadingTier: 0, mdDefaultZen: false });
+  const explicitRun = runReaderEarly({
+    font: "serif", leading: 1, defaultZen: true, syncMirror: "1",
+    chrome: { storage: { local: staleLocal, sync: explicitSync } },
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  check(!("readerFont" in explicitRun.root.dataset) &&
+    explicitRun.root.style.getPropertyValue("--pbp-prose-leading") === "" &&
+    !("readerPreZen" in explicitRun.root.dataset) &&
+    explicitRun.values.get("md-preview-font") === "sans" &&
+    explicitRun.values.get("md-preview-leading") === "0" &&
+    explicitRun.values.get("md-preview-default-zen") === "0",
+    "md-preview-theme-early.js: explicit synced defaults did not override stale legacy local values and mirrors");
 }
 
 const optionsHead = optionsHtml.slice(optionsHtml.indexOf("<head>"), optionsHtml.indexOf("</head>"));

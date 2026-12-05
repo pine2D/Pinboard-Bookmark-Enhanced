@@ -103,7 +103,15 @@ window._pbpReaderSyncEmptyOcrEntry = function _pbpReaderSyncEmptyOcrEntry() {
 
 // Render the styled empty state and hide the rail so the page reads as
 // intentional (not a half-rendered document). textContent only — no innerHTML.
+function _pbpClearPreZen() {
+  if (typeof window !== "undefined") window._pbpPreZenSettled = true;
+  if (typeof document !== "undefined" && document.documentElement?.dataset && "readerPreZen" in document.documentElement.dataset) {
+    delete document.documentElement.dataset.readerPreZen;
+  }
+}
+
 function renderEmptyState(message, actionKey) {
+  _pbpClearPreZen();
   const view = document.getElementById("rendered-view");
   if (view) {
     view.removeAttribute("aria-busy");
@@ -204,6 +212,7 @@ function pbpEngineErrText(r, engine) {
   return t("mdEngineExtractFailed");
 }
 function renderErrorState(message, retryFn, permissionRequired, alt, openUrl, primary) {
+  _pbpClearPreZen();
   const view = document.getElementById("rendered-view");
   if (view) {
     view.removeAttribute("aria-busy");
@@ -1057,6 +1066,7 @@ function _pbpBuildReaderHistoryRow(item, { isCurrent = false, onOpen, onRemove }
 }
 
 function renderHistoryEmptyState(initialItems, currentKey, opts) {
+  _pbpClearPreZen();
   const view = document.getElementById("rendered-view");
   document.body.classList.add("md-empty");
   if (!view) return;
@@ -1620,10 +1630,14 @@ const _pbpReaderBoot = (async function () {
   // taken only from the area this device routes its settings to
   // (pbpSettingsAreaName) so another device's synced theme cannot flip a
   // local-settings device (settings batch D3).
+  const _pbpSyncedTypo = { family: null, leading: null, defaultZen: false, resolved: false };
   try {
     const settingsArea = await getSettingsStorage();
     const [s, loc] = await Promise.all([
-      settingsArea.get({ optTheme: "auto", mdVideoDarkScheme: false, themePresetKey: "", optPopupFollowTheme: true }),
+      settingsArea.get({
+        optTheme: "auto", mdVideoDarkScheme: false, themePresetKey: "", optPopupFollowTheme: true,
+        mdFontFamily: null, mdLeadingTier: null, mdDefaultZen: false
+      }),
       chrome.storage.local.get({ pbp_color_scheme: "auto" })
     ]);
     _pbpScheme.optTheme = s.optTheme;
@@ -1631,13 +1645,24 @@ const _pbpReaderBoot = (async function () {
     _pbpScheme.presetKey = s.themePresetKey || "";
     _pbpScheme.follow = s.optPopupFollowTheme !== false;
     _pbpScheme.override = pbpReaderSchemeNorm(loc.pbp_color_scheme);
-    // Pre-paint mirror for the next video page (md-preview-theme-early.js
-    // reads it together with the opener's video=1 URL mark).
+    _pbpSyncedTypo.family = (s.mdFontFamily === "sans" || s.mdFontFamily === "serif") ? s.mdFontFamily : null;
+    _pbpSyncedTypo.leading = (s.mdLeadingTier === -1 || s.mdLeadingTier === 0 || s.mdLeadingTier === 1) ? s.mdLeadingTier : null;
+    _pbpSyncedTypo.defaultZen = s.mdDefaultZen === true;
+    _pbpSyncedTypo.resolved = true;
+    // Pre-paint mirrors for the next open (md-preview-theme-early.js).
     try {
       localStorage.setItem("md-preview-video-dark", _pbpScheme.videoDark ? "1" : "0");
       localStorage.setItem("pp-theme-preset", _pbpScheme.presetKey);
       localStorage.setItem("pp-theme-follow", _pbpScheme.follow ? "1" : "0");
+      localStorage.setItem("md-preview-default-zen", _pbpSyncedTypo.defaultZen ? "1" : "0");
     } catch (_) { /* swallow-ok: localStorage FOUC mirror unavailable in restricted contexts */ }
+    if (document.documentElement?.dataset && !window._pbpPreZenSettled) {
+      if (!_pbpSyncedTypo.defaultZen || document.body.classList.contains("video-mode") || _pbpScheme.videoHint) {
+        delete document.documentElement.dataset.readerPreZen;
+      } else if (!document.body.classList.contains("zen")) {
+        document.documentElement.dataset.readerPreZen = "1";
+      }
+    }
     pbpReaderSchemeApply();
   } catch (_) { /* swallow-ok: localStorage FOUC mirror unavailable in restricted contexts */  /* degrade: leave whatever md-preview-theme-early.js (or the CSS default) set */ }
   if (chrome.storage.onChanged) {
@@ -1652,10 +1677,12 @@ const _pbpReaderBoot = (async function () {
       // only keys and always count.
       const localOnly = area === "local" && !!(changes.pbp_color_scheme || changes.optSyncEnabled);
       const themed = !!(changes.optTheme || changes.mdVideoDarkScheme || changes.themePresetKey || changes.optPopupFollowTheme);
-      if (!localOnly && !themed) return;
+      const typoSynced = !!(changes.mdFontFamily || changes.mdLeadingTier || changes.mdDefaultZen);
+      if (!localOnly && !themed && !typoSynced) return;
       if (!localOnly && area !== await pbpSettingsAreaName()) return;
       const gen = ++schemeGen;
       let touched = false;
+      let nextTypo = null;
       if (area === "local" && changes.pbp_color_scheme) {
         _pbpScheme.override = pbpReaderSchemeNorm(changes.pbp_color_scheme.newValue);
         touched = true;
@@ -1666,25 +1693,69 @@ const _pbpReaderBoot = (async function () {
         // (shared.js's own listener has already dropped the routing cache).
         // A newer consumed event that landed while this read was in flight wins.
         try {
-          const s = await (await getSettingsStorage()).get({ optTheme: "auto", mdVideoDarkScheme: false, themePresetKey: "", optPopupFollowTheme: true });
+          const s = await (await getSettingsStorage()).get({
+            optTheme: "auto", mdVideoDarkScheme: false, themePresetKey: "", optPopupFollowTheme: true,
+            mdFontFamily: null, mdLeadingTier: null, mdDefaultZen: false
+          });
           if (gen !== schemeGen) return;
           _pbpScheme.optTheme = s.optTheme;
           _pbpScheme.videoDark = s.mdVideoDarkScheme === true;
           _pbpScheme.presetKey = s.themePresetKey || "";
           _pbpScheme.follow = s.optPopupFollowTheme !== false;
+          _pbpSyncedTypo.family = (s.mdFontFamily === "sans" || s.mdFontFamily === "serif") ? s.mdFontFamily : null;
+          _pbpSyncedTypo.leading = (s.mdLeadingTier === -1 || s.mdLeadingTier === 0 || s.mdLeadingTier === 1) ? s.mdLeadingTier : null;
+          _pbpSyncedTypo.defaultZen = s.mdDefaultZen === true;
+          window._pbpDefaultZen = _pbpSyncedTypo.defaultZen;
+          nextTypo = {
+            family: _pbpSyncedTypo.family !== null ? _pbpSyncedTypo.family : "sans",
+            leading: _pbpSyncedTypo.leading !== null ? _pbpSyncedTypo.leading : 0
+          };
           touched = true;
         } catch (_) { /* swallow-ok: settings storage read failure degrades to safe defaults or fail-closed guard */ }
-      } else if (themed) {
-        if (changes.optTheme) { _pbpScheme.optTheme = changes.optTheme.newValue; touched = true; }
-        if (changes.mdVideoDarkScheme) { _pbpScheme.videoDark = changes.mdVideoDarkScheme.newValue === true; touched = true; }
-        if (changes.themePresetKey) { _pbpScheme.presetKey = changes.themePresetKey.newValue || ""; touched = true; }
-        if (changes.optPopupFollowTheme) { _pbpScheme.follow = changes.optPopupFollowTheme.newValue !== false; touched = true; }
+      } else {
+        if (themed) {
+          if (changes.optTheme) { _pbpScheme.optTheme = changes.optTheme.newValue; touched = true; }
+          if (changes.mdVideoDarkScheme) { _pbpScheme.videoDark = changes.mdVideoDarkScheme.newValue === true; touched = true; }
+          if (changes.themePresetKey) { _pbpScheme.presetKey = changes.themePresetKey.newValue || ""; touched = true; }
+          if (changes.optPopupFollowTheme) { _pbpScheme.follow = changes.optPopupFollowTheme.newValue !== false; touched = true; }
+        }
+        if (typoSynced) {
+          if (changes.mdDefaultZen) {
+            _pbpSyncedTypo.defaultZen = changes.mdDefaultZen.newValue === true;
+            window._pbpDefaultZen = _pbpSyncedTypo.defaultZen;
+            try { localStorage.setItem("md-preview-default-zen", _pbpSyncedTypo.defaultZen ? "1" : "0"); } catch (_) { /* swallow-ok: localStorage FOUC mirror unavailable in restricted contexts */ }
+          }
+          if (changes.mdFontFamily || changes.mdLeadingTier) {
+            nextTypo = {};
+            if (changes.mdFontFamily) {
+              const nf = changes.mdFontFamily.newValue;
+              _pbpSyncedTypo.family = (nf === "sans" || nf === "serif") ? nf : "sans";
+              nextTypo.family = _pbpSyncedTypo.family;
+            }
+            if (changes.mdLeadingTier) {
+              const nl = changes.mdLeadingTier.newValue;
+              _pbpSyncedTypo.leading = (nl === -1 || nl === 0 || nl === 1) ? nl : 0;
+              nextTypo.leading = _pbpSyncedTypo.leading;
+            }
+          }
+        }
+      }
+      if (nextTypo) {
+        if (typeof window.pbpTypoSyncFromStorage === "function") window.pbpTypoSyncFromStorage(nextTypo);
+        else {
+          if ("family" in nextTypo && typeof pbpTypoApplyFamily === "function") pbpTypoApplyFamily(nextTypo.family);
+          if ("leading" in nextTypo && typeof pbpTypoApplyVars === "function") {
+            const curFont = (window._pbpTypoStored && window._pbpTypoStored.font) || 0;
+            pbpTypoApplyVars(curFont, nextTypo.leading);
+          }
+        }
       }
       if (!touched) return;
       try {
         localStorage.setItem("md-preview-video-dark", _pbpScheme.videoDark ? "1" : "0");
         localStorage.setItem("pp-theme-preset", _pbpScheme.presetKey);
         localStorage.setItem("pp-theme-follow", _pbpScheme.follow ? "1" : "0");
+        localStorage.setItem("md-preview-default-zen", _pbpSyncedTypo.defaultZen ? "1" : "0");
       } catch (_) { /* swallow-ok: localStorage FOUC mirror unavailable in restricted contexts */ }
       pbpReaderSchemeApply();
     });
@@ -1694,7 +1765,10 @@ const _pbpReaderBoot = (async function () {
   // "open video pages in dark" default lands the moment the mode is known
   // (the body is still empty then) instead of being wired into each site.
   try {
-    new MutationObserver(pbpReaderSchemeApply).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    new MutationObserver(() => {
+      if (document.body.classList.contains("video-mode")) _pbpClearPreZen();
+      pbpReaderSchemeApply();
+    }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
   } catch (_) { /* swallow-ok: body attribute observer guard in synthetic DOM fixtures */ }
 
   // Per-tab token key: the opener (popup / shortcut) minted ?k=<uuid> and wrote the
@@ -1788,9 +1862,32 @@ const _pbpReaderBoot = (async function () {
   void _syncReaderOcrConfig();
   const data = await chrome.storage.local.get([MP_KEY, "pbp_font_tier", "pbp_leading_tier", "pbp_font_family", "pbp_zen_width"]);
   await Promise.all([_deepseekKeySyncPromise, _ocrConfigSyncPromise]);
-  window._pbpTypoStored = { font: data.pbp_font_tier, leading: data.pbp_leading_tier, family: data.pbp_font_family };
-  if (typeof pbpTypoApplyVars === "function") pbpTypoApplyVars(data.pbp_font_tier, data.pbp_leading_tier);
-  if (typeof pbpTypoApplyFamily === "function") pbpTypoApplyFamily(data.pbp_font_family);
+  const effLeading = _pbpSyncedTypo.leading !== null ? _pbpSyncedTypo.leading : data.pbp_leading_tier;
+  const effFamily = _pbpSyncedTypo.family !== null ? _pbpSyncedTypo.family : data.pbp_font_family;
+  window._pbpTypoStored = { font: data.pbp_font_tier, leading: effLeading, family: effFamily };
+  window._pbpDefaultZen = _pbpSyncedTypo.defaultZen;
+  if (typeof pbpTypoApplyVars === "function") pbpTypoApplyVars(data.pbp_font_tier, effLeading);
+  if (typeof pbpTypoApplyFamily === "function") pbpTypoApplyFamily(effFamily);
+  // One-time carry-over of pre-sync local pbp_leading_tier / pbp_font_family
+  // into routed settings when mdLeadingTier / mdFontFamily are still unset
+  // (retire by 2027-02-10, .claude/expiring-items.md).
+  if (_pbpSyncedTypo.resolved && typeof persistSettings === "function") {
+    const legacySeed = {};
+    const legacyRemove = [];
+    if (_pbpSyncedTypo.leading === null && (data.pbp_leading_tier === -1 || data.pbp_leading_tier === 1)) {
+      legacySeed.mdLeadingTier = data.pbp_leading_tier;
+      legacyRemove.push("pbp_leading_tier");
+    }
+    if (_pbpSyncedTypo.family === null && data.pbp_font_family === "serif") {
+      legacySeed.mdFontFamily = "serif";
+      legacyRemove.push("pbp_font_family");
+    }
+    if (legacyRemove.length) {
+      persistSettings(legacySeed).then((res) => {
+        if (res && res.ok) chrome.storage.local.remove(legacyRemove).catch(() => { /* swallow-ok: best-effort legacy key cleanup */ });
+      }).catch(() => { /* swallow-ok: legacy reader typography seed degrades cleanly */ });
+    }
+  }
   // Reading width (pbp_zen_width) rides this same read and is applied here for
   // the same reason as the tiers above: md-reader.js's _pbpZenInit only runs on
   // "pbp:rendered", long after the first paint, so a stored off-default step
@@ -1839,6 +1936,7 @@ const _pbpReaderBoot = (async function () {
     document.body.classList.add("md-shell");
   }
   if (!info) {
+    _pbpClearPreZen();
     pbpReaderSchemeVideoSettled();
     let wantOcrImport = false;
     let urlIncognito = false;

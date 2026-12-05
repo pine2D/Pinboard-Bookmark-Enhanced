@@ -5674,5 +5674,7 @@
   "mistralOcrCredentialsSection": {"message":"Mistral OCR 憑證"},
   "hintMistralOcrKey": {"message":"單獨儲存 Mistral API 金鑰用於 PDF 與圖片 OCR（上限 30 MB、1,000 頁），不影響目前的 AI 服務商。"},
   "mdOcrChooseVariantTitle": {"message":"選擇 OCR 版本"},
-  "mdOcrChooseVariantLead": {"message":"這份文件在本機存有多個 OCR 版本，請選擇要開啟的版本。"}
+  "mdOcrChooseVariantLead": {"message":"這份文件在本機存有多個 OCR 版本，請選擇要開啟的版本。"},
+  "secReaderView": {"message":"閱讀檢視"},
+  "optReaderDefaultZen": {"message":"開啟文章時預設進入專注模式"}
 }

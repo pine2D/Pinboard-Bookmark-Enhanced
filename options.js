@@ -2257,6 +2257,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         "opt-md-video-pause-lookup": true,
         "opt-md-video-use-login": true,
         "opt-reader-voice-input": false,
+        "opt-md-default-zen": false,
       },
       after: () => {
         pbpResetPreviewModels(_previewModelReset, _previewModelMap, _previewModelEdits);
@@ -3777,6 +3778,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     "opt-tr-hotkey-confirm": s.trHotkeyConfirm !== false,
     "dict-echo-enabled": s.dictEchoEnabled === true,
     "opt-reader-voice-input": s.readerVoiceInputEnabled === true,
+    "opt-md-default-zen": s.mdDefaultZen === true,
     // @generated:settings-schema end (check-map)
   };
   for (const [id, val] of Object.entries(checkMap)) {
@@ -4253,6 +4255,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   let currentPresetKey = s.themePresetKey || "";
   applyOptionsPageTheme(currentPresetKey, s.optTheme);
   pbpStoreOptionsThemeMirror(s.optTheme, currentPresetKey, s.optPopupFollowTheme !== false);
+  try {
+    localStorage.setItem("md-preview-video-dark", s.mdVideoDarkScheme === true ? "1" : "0");
+    localStorage.setItem("md-preview-default-zen", s.mdDefaultZen === true ? "1" : "0");
+    if (s.mdFontFamily === "serif") localStorage.setItem("md-preview-font", "serif");
+    if (s.mdLeadingTier === -1 || s.mdLeadingTier === 1) localStorage.setItem("md-preview-leading", String(s.mdLeadingTier));
+  } catch (_) { /* swallow-ok: localStorage mirror write optional */ }
   document.documentElement.dataset.optionsReady = "1";
   _focusLearnerProfile();
   $id("opt-popup-follow-theme").addEventListener("change", () => {
@@ -4866,6 +4874,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       backupIncludeDict: $id("opt-backup-include-dict").checked,
       readerVoiceInputEnabled: $id("opt-reader-voice-input").checked,
       dictTtsVoice: $id("dict-tts-voice").value,
+      mdDefaultZen: $id("opt-md-default-zen").checked,
       // @generated:settings-schema end (collect-form-tail)
       // Bespoke / computed setting collectors (AST-verified against SETTINGS_SCHEMA)
       aiCacheDuration: (() => {
@@ -4967,6 +4976,9 @@ document.addEventListener("DOMContentLoaded", async () => {
           // md-preview-theme-early.js; same origin, so this page can seed it).
           if ("mdVideoDarkScheme" in settingsDelta) {
             try { localStorage.setItem("md-preview-video-dark", data.mdVideoDarkScheme ? "1" : "0"); } catch (_) { /* swallow-ok: localStorage mirror write optional */ }
+          }
+          if ("mdDefaultZen" in settingsDelta) {
+            try { localStorage.setItem("md-preview-default-zen", data.mdDefaultZen ? "1" : "0"); } catch (_) { /* swallow-ok: localStorage mirror write optional */ }
           }
           if ("deepseekApiKey" in settingsDelta) {
             _savedDeepseekKeyWriteSeq++;

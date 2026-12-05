@@ -2608,7 +2608,7 @@ async function driveReaderControls(context, worker, extId, rep) {
   const page = await context.newPage();
   const detach = rep.attach(page, s);
   const beforeAi = aiRequests.length;
-  const settingKeys = ["optLang", "pbp_font_tier", "pbp_leading_tier", "pbp_font_family", "pbp_color_scheme", "customModel"];
+  const settingKeys = ["optLang", "pbp_font_tier", "pbp_leading_tier", "pbp_font_family", "mdLeadingTier", "mdFontFamily", "mdDefaultZen", "pbp_color_scheme", "customModel"];
   const original = await worker.evaluate(keys => chrome.storage.local.get(keys), settingKeys);
   const locales = activeScenario?.step === "stop" ? ["zh_CN"] : activeScenario && AUDIT.filters.axes.locale
     ? AUDIT.filters.axes.locale : CONFIG.readerControlsRepresentative ? ["zh_CN", "de"] : ["zh_CN", "en", "de", "fr", "ja", "pl", "ru", "zh_TW", "zh_HK"];
