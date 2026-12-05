@@ -1,0 +1,9 @@
+{
+  "exclude": [
+    ".qa-scan/"
+  ],
+  "deprioritize": [
+    "docs/",
+    "scripts/"
+  ]
+}
