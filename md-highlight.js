@@ -2502,7 +2502,14 @@ function _pbpHlOpenCard(id) {
   }
   _pbpHlApplyCardI18n(card);
   _pbpHlCardItemId = id;
-  card.querySelector(".hl-card-quote").textContent = item.quote || ""; // textContent only (spec sec.6)
+  const quoteEl = card.querySelector(".hl-card-quote");
+  quoteEl.textContent = item.quote || ""; // textContent only (spec sec.6)
+  const quoteLang = item.side === "tr"
+    ? (typeof pbpTrTargetLangAttr === "function" ? pbpTrTargetLangAttr(item.lang) : "")
+    : ((document.getElementById("rendered-view") || {}).lang || "");
+  if (quoteLang) quoteEl.lang = quoteLang;
+  else quoteEl.removeAttribute("lang");
+  quoteEl.dir = /^(?:ar|he|fa|ur|ps|ckb|ku|sd|ug|yi)(?:-|$)/i.test(quoteLang) ? "rtl" : "auto";
   card.dataset.color = String(item.color);
   card.querySelectorAll(".hl-card-dot").forEach((dot) => {
     const active = Number(dot.dataset.color) === Number(item.color);

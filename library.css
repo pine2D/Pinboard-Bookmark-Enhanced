@@ -24,7 +24,8 @@
 .ask-library-snippet { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; color: var(--lib-fg-muted); font-size: var(--lib-text-secondary); line-height: var(--lib-lh-secondary); }
 .ask-library-hit[aria-current] :is(.ask-library-stamp, .ask-library-snippet) { color: var(--lib-row-current-fg-muted); }
 .ask-library-pane { min-width: 0; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: var(--lib-sp-2) var(--lib-page-pad) var(--lib-sp-9) var(--lib-sp-4); margin-block-start: calc(-1 * var(--lib-sp-2)); margin-inline-start: calc(-1 * var(--lib-sp-4)); }
-#ask-library-detail { max-width: 72ch; font-size: 15px; line-height: 25px; overflow-wrap: anywhere; }
+#ask-library-detail { max-width: 72ch; font-size: 15px; line-height: 25px; overflow-wrap: anywhere; text-autospace: normal; text-spacing-trim: trim-start; }
+.ask-library-answer :is(pre, code, kbd, samp) { text-autospace: no-autospace; text-spacing-trim: space-all; font-variant-ligatures: none; }
 .ask-library-title { font-size: 28px; line-height: 38px; margin: 0 0 var(--lib-sp-2); }
 .ask-library-source { display: block; margin-bottom: var(--lib-sp-4); color: var(--lib-link); font-size: var(--lib-text-secondary); line-height: var(--lib-lh-secondary); }
 .ask-library-actions, .notes-detail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lib-sp-2); }
@@ -1366,6 +1367,8 @@ html.motion-ready .notes-hit-btn { transition: background-color var(--motion-sta
 .vocab-export-choice:focus-visible { outline: 2px solid var(--lib-focus-bd); outline-offset: -2px; box-shadow: none; }
 
 /* Quotes: the current one is the loudest thing on the page by size alone. */
+.notes-excerpt-body, .vocab-detail-gloss, #vocab-ref-result { text-autospace: normal; text-spacing-trim: trim-start; }
+:is(.notes-excerpt-body, #vocab-ref-result) :is(pre, code, kbd, samp) { text-autospace: no-autospace; text-spacing-trim: space-all; font-variant-ligatures: none; }
 .notes-excerpt-body { min-width: 0; }
 .notes-excerpt-quote {
   display: block;

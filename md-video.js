@@ -824,6 +824,32 @@ function pbpVideoTrackKey(track, provider) {
   return "";
 }
 
+function pbpVideoNormLangAttr(raw) {
+  const tag = String(raw || "").trim().replace(/_/g, "-").replace(/^ai-/i, "");
+  if (!/^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i.test(tag)) return "";
+  const parts = tag.toLowerCase().split("-");
+  if (parts[0] === "und" || parts[0] === "mul" || parts[0] === "zxx" || parts[0] === "mis") return "";
+  if (parts[0] !== "zh") return tag;
+  if (parts.includes("hant")) return "zh-Hant";
+  if (parts.includes("hans")) return "zh-Hans";
+  return parts.some((p) => p === "tw" || p === "hk" || p === "mo") ? "zh-Hant" : "zh-Hans";
+}
+
+function pbpVideoTrackLangAttr(key) {
+  const s = String(key || "").replace(/#\d+$/, "");
+  if (s.startsWith("yt:")) {
+    return pbpVideoNormLangAttr(s.slice(3).replace(/@.*$/, "").replace(/:asr$/i, ""));
+  }
+  if (s.startsWith("bili:")) {
+    return pbpVideoNormLangAttr(s.slice(5));
+  }
+  return "";
+}
+
+function pbpVideoIsRtlLang(lang) {
+  return /^(?:ar|he|fa|ur|ps|ckb|ku|sd|ug|yi)(?:-|$)/i.test(String(lang || "").trim());
+}
+
 // Is a captured session about THIS video? md-preview.js runs the session
 // before it renders, so by the time the panel mounts the transcript is usually
 // already in hand -- reusing it is the difference between one capture
@@ -4016,6 +4042,11 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
     const time = el("button", "pbv-time", pbpVideoFmtTime(seg.from));
     time.type = "button";
     const text = el("span", "pbv-text", seg.content);
+    const viewEl = typeof document !== "undefined" ? document.getElementById("rendered-view") : null;
+    const rowLang = pbpVideoTrackLangAttr(_selectedTrackKey)
+      || pbpVideoNormLangAttr(viewEl && viewEl.getAttribute("lang"));
+    if (rowLang) text.lang = rowLang;
+    text.dir = pbpVideoIsRtlLang(rowLang) ? "rtl" : "auto";
     if (seekable) {
       // Precise (ms), not floored: a delegated click seeks HERE and marks
       // THIS row -- a floored value lands a hair before the row's start and
@@ -4196,7 +4227,7 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
         continue;
       }
       r.classList.remove("pbv-row--tr");
-      setRowLine(r, "pbv-row--aux", paired[i], "");
+      setRowLine(r, "pbv-row--aux", paired[i], pbpVideoTrackLangAttr(_auxSel && _auxSel.value));
       r.dataset.aux = "1";
     }
   }
@@ -4208,8 +4239,11 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
     let tr = row.querySelector(":scope > .pbv-tr");
     if (!tr) { tr = el("span", "pbv-tr", text); row.appendChild(tr); }
     else if (tr.textContent !== text) tr.textContent = text;
-    if (lang) { if (tr.getAttribute("lang") !== lang) tr.setAttribute("lang", lang); }
+    const normLang = pbpVideoNormLangAttr(lang);
+    if (normLang) { if (tr.getAttribute("lang") !== normLang) tr.setAttribute("lang", normLang); }
     else if (tr.hasAttribute("lang")) tr.removeAttribute("lang");
+    const wantDir = pbpVideoIsRtlLang(normLang) ? "rtl" : "auto";
+    if (tr.getAttribute("dir") !== wantDir) tr.setAttribute("dir", wantDir);
     row.classList.add(cls);
   }
   function clearRowLine(row, cls) {

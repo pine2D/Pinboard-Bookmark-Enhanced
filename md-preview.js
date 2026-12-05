@@ -3236,12 +3236,26 @@ const _pbpReaderBoot = (async function () {
     const includeHighlights = !askOnly && (expIncludeHl ? pbpExpTglOn(expIncludeHl) : !!exportSettings.mdExportIncludeHighlights);
     const highlightsReady = includeHighlights && typeof pbpHlExportItems === "function"
       ? pbpHlExportItems().then(items => ({ items }), error => ({ error })) : null;
+    let lang = "und";
+    let dir = "";
+    if (!askOnly) {
+      if (document.body.classList.contains("tr-only")) {
+        const rawTr = typeof window.pbpTrExportTargetLang === "function" ? window.pbpTrExportTargetLang() : "";
+        const trAttr = rawTr && typeof pbpTrTargetLangAttr === "function" ? pbpTrTargetLangAttr(rawTr) : rawTr;
+        const domTr = renderedView && renderedView.querySelector(".pb-tr[lang]");
+        lang = trAttr || (domTr && domTr.getAttribute("lang")) || rawTr || "und";
+        dir = pbpReaderIsRtlLang(lang) ? "rtl" : "";
+      } else {
+        const viewLang = (renderedView && renderedView.getAttribute("lang")) || "";
+        lang = viewLang || "und";
+        dir = (renderedView && renderedView.getAttribute("dir")) || (pbpReaderIsRtlLang(lang) ? "rtl" : "");
+      }
+    }
     return {
       libraryOwner, bookmarkAccount, revision: _articleRevision, askRevision: exportAskRevision,
       askOnly, includeAsk: askOnly || pbpExpTglOn(expIncludeAsk),
       md: askOnly ? "" : getViewMarkdown(), meta: structuredClone(buildMeta()), opts, highlightsReady,
-      lang: !askOnly && (document.body.classList.contains("tr-only") || document.body.classList.contains("tr-bilingual"))
-        && typeof window.pbpTrExportTargetLang === "function" ? window.pbpTrExportTargetLang() : "und"
+      lang, dir
     };
   }
   function exportJobCurrent(job) {
@@ -3281,6 +3295,12 @@ const _pbpReaderBoot = (async function () {
       job.opts.ask = await pbpAskExportSnapshot({ url, account: job.libraryOwner, title });
       requireExportJob(job);
       if (job.askOnly && !job.opts.ask.count) throw new Error("export-ask-empty");
+      if (job.askOnly && typeof pbpAiContentLang === "function") {
+        const sample = (job.opts.ask.rounds || []).map((r) => (r.q || "") + "\n" + (r.a || "")).join("\n");
+        const inferred = pbpAiContentLang(sample, []);
+        job.lang = inferred || "und";
+        job.dir = pbpReaderIsRtlLang(job.lang) ? "rtl" : "";
+      }
     }
   }
   const EXPORT_CONTEXT_CANCEL_CODES = new Set([
@@ -4393,10 +4413,13 @@ const _pbpReaderBoot = (async function () {
     // Traditional-first glyphs. No article lang: inherit the UI's.
     if (renderedView.lang) tocList.lang = renderedView.lang;
     else tocList.removeAttribute("lang");
+    if (renderedView.dir) tocList.dir = renderedView.dir;
+    else tocList.removeAttribute("dir");
     if (!headings.length) {
       tocNav.hidden = true; // #toc ships hidden, so this is a no-op on first render
       return;
     }
+    const autoDirLinks = !renderedView.dir && (!renderedView.lang || renderedView.lang === "und");
     const frag = document.createDocumentFragment();
     headings.forEach((h) => {
       const li = document.createElement("li");
@@ -4404,6 +4427,7 @@ const _pbpReaderBoot = (async function () {
       a.href = "#" + h.slug;
       a.textContent = h.text;
       a.title = h.text; // full heading text -- CSS ellipsis-truncates the visible line (~:13px density), title recovers it
+      if (autoDirLinks) a.dir = "auto";
       a.dataset.level = String(h.level);
       a.dataset.slug = h.slug;
       li.appendChild(a);
@@ -4669,7 +4693,7 @@ const _pbpReaderBoot = (async function () {
       const _copyOpts = job.opts;
       // Copy cannot embed: clamp like buildExportMarkdown above (Codex, plan A).
       if (typeof pbpMermaidWarmExport === "function") await pbpMermaidWarmExport(renderedView);
-      const doc = composeStyledHtml(job.md, job.meta, { ..._copyOpts, imagePolicy: _copyOpts.imagePolicy === "embed" ? "keep" : _copyOpts.imagePolicy, hljsCss, katexCss });
+      const doc = composeStyledHtml(job.md, job.meta, { ..._copyOpts, imagePolicy: _copyOpts.imagePolicy === "embed" ? "keep" : _copyOpts.imagePolicy, hljsCss, katexCss, lang: job.lang, dir: job.dir });
       await requireExportOwner(job);
       await copyToClipboard(doc, btn);
     } catch (err) {
@@ -4788,7 +4812,7 @@ const _pbpReaderBoot = (async function () {
       // composeStyledHtml turns frontmatter into a styled <header>. Passing the
       // YAML-prefixed buildExportMarkdown() rendered the YAML into the body as text.
       if (typeof pbpMermaidWarmExport === "function") await pbpMermaidWarmExport(renderedView);
-      const doc = composeStyledHtml(emb.md, meta, { ...opts, imagePolicy: opts.imagePolicy === "embed" ? "keep" : opts.imagePolicy, hljsCss, katexCss });
+      const doc = composeStyledHtml(emb.md, meta, { ...opts, imagePolicy: opts.imagePolicy === "embed" ? "keep" : opts.imagePolicy, hljsCss, katexCss, lang: job.lang, dir: job.dir });
       await requireExportOwner(job);
       downloadFile(safeTitle + (job.askOnly ? "-qa" : "") + ".html", doc, "text/html;charset=utf-8");
     } catch (e) {
@@ -4844,6 +4868,7 @@ const _pbpReaderBoot = (async function () {
       // Codex-C3: pbpEpubLang canonicalizes to BCP-47 (or "und") -- the translate
       // target can be a free-text label ("Classical Chinese") that isn't a legal tag.
       meta.lang = pbpEpubLang(job.lang || "und");
+      if (job.dir) meta.dir = job.dir;
       // Translations and saved Ask answers can add code absent from the live article.
       const codeBlockHint = /```|~~~|<pre\b|^[ >]*(?: {4}|\t)/im;
       const hasCode = (!job.askOnly && renderedView.querySelector("pre > code")) || codeBlockHint.test(md)

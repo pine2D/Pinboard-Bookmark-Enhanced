@@ -1785,7 +1785,8 @@ const READER_CSS = `
 @media (prefers-color-scheme:dark){:root{--x-fg:#CECDC3;--x-mut:#A6A49F;--x-bd:#403E3C;--x-bdl:#343331;--x-link:#6095C5;--x-code-bg:#282726;--x-code-fg:#C8C6BC;--x-bq-bd:#6095C5;--x-bq-bg:#242321;--x-bq-fg:#C8C6BC;--x-stripe:#22211F;--x-surface:#282726;--x-bg:#1C1B1A;--x-pre-bg:#161513}.export-doc pre .hljs-section{color:#6cb6ff}}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--x-bg)}
-.export-doc{max-width:760px;margin:0 auto;padding:48px 24px 96px;color:var(--x-fg);line-height:1.75;font-size:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,"Helvetica Neue","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;-webkit-font-smoothing:antialiased}
+.export-doc{max-width:760px;margin:0 auto;padding:48px 24px 96px;color:var(--x-fg);line-height:1.75;font-size:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,"Helvetica Neue","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;-webkit-font-smoothing:antialiased;text-autospace:normal;text-spacing-trim:trim-start}
+.export-doc :is(pre,code,kbd,samp){text-autospace:no-autospace;text-spacing-trim:space-all;font-variant-ligatures:none}
 .export-doc header{margin-bottom:32px;padding-bottom:16px;border-bottom:1px solid var(--x-bd)}
 .export-doc .doc-title{margin:0 0 6px;font-size:2em;font-weight:700;line-height:1.25}
 .export-doc .doc-meta{margin:0;color:var(--x-mut);font-size:.85em;word-break:break-word}
@@ -1797,14 +1798,14 @@ html,body{margin:0;background:var(--x-bg)}
 .export-doc code{font-family:"SFMono-Regular","Cascadia Code",Consolas,"PingFang SC","Microsoft YaHei",monospace;background:var(--x-code-bg);color:var(--x-code-fg);padding:2px 7px;border-radius:4px;font-size:.875em}
 .export-doc pre{background:var(--x-pre-bg);border:1px solid var(--x-bd);padding:20px 24px;border-radius:8px;overflow-x:auto;margin:1.5em 0;line-height:1.55}
 .export-doc pre code{background:none;padding:0;border-radius:0;font-size:13px}
-.export-doc blockquote{border-left:3px solid var(--x-bq-bd);background:var(--x-bq-bg);color:var(--x-bq-fg);padding:12px 20px;margin:1.5em 0;border-radius:0 6px 6px 0}
+.export-doc blockquote{border-inline-start:3px solid var(--x-bq-bd);background:var(--x-bq-bg);color:var(--x-bq-fg);padding:12px 20px;margin:1.5em 0;border-start-end-radius:6px;border-end-end-radius:6px}
 .export-doc blockquote p{margin:.4em 0}
 .export-doc blockquote>p:first-child>strong:first-child{color:var(--x-bq-bd)}
-.export-doc blockquote blockquote{position:relative;background:transparent;border-left:1px solid rgba(128,128,128,.4);padding:4px 0 4px 16px;margin:.4em 0;border-radius:0}
+.export-doc blockquote blockquote{position:relative;background:transparent;border-inline-start:1px solid rgba(128,128,128,.4);padding-block:4px;padding-inline:16px 0;margin:.4em 0;border-radius:0}
 .export-doc blockquote blockquote>p:first-child{position:relative}
-.export-doc blockquote blockquote>p:first-child::before{content:"";position:absolute;left:-16px;top:50%;width:14px;height:1px;background:rgba(128,128,128,.4);transform:translateY(-50%)}
+.export-doc blockquote blockquote>p:first-child::before{content:"";position:absolute;inset-inline-start:-16px;top:50%;width:14px;height:1px;background:rgba(128,128,128,.4);transform:translateY(-50%)}
 .export-doc img{max-width:100%;height:auto;border-radius:8px;margin:1.5em 0;border:1px solid var(--x-bd)}
-.export-doc ul,.export-doc ol{margin:1em 0;padding-left:1.75em}
+.export-doc ul,.export-doc ol{margin:1em 0;padding-inline-start:1.75em}
 .export-doc li{margin:.35em 0}
 .export-doc .pb-table-wrap{margin:1.5em 0;overflow-x:auto}
 .export-doc .pb-table-wrap>table{margin:0}
@@ -2208,8 +2209,15 @@ function composeStyledHtml(canonicalMd, meta, opts) {
   // of a hardcoded lang="en", so the standalone export matches the live preview's
   // #rendered-view lang/dir. detectArticleLang lives on the preview page (md-preview.js);
   // typeof-guarded so the file:// test harness (loads md-convert.js alone) degrades to "en".
-  const lang = (typeof detectArticleLang === "function" && detectArticleLang(canonicalMd || "")) || "en";
-  const dir = (lang === "ar" || lang === "he" || lang === "fa") ? ' dir="rtl"' : "";
+  const rawLang = String((opts && opts.lang) || (meta && meta.lang) || "").trim().replace(/_/g, "-");
+  const validExplicit = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i.test(rawLang) ? rawLang : "";
+  const detected = typeof detectArticleLang === "function" ? detectArticleLang(canonicalMd || "") : "";
+  const lang = (validExplicit && validExplicit.toLowerCase() !== "und")
+    ? validExplicit
+    : (detected || validExplicit || "en");
+  const rtl = (opts && opts.dir === "rtl") || (meta && meta.dir === "rtl")
+    || /^(?:ar|he|fa|ur|ps|ckb|ku|sd|ug|yi)(?:-|$)/i.test(lang);
+  const dir = rtl ? ' dir="rtl"' : "";
   return '<!DOCTYPE html>\n<html lang="' + lang + '"' + dir + '>\n<head>\n<meta charset="UTF-8">\n' +
     '<meta name="viewport" content="width=device-width, initial-scale=1.0">\n' +
     "<title>" + _xmlEscape(meta.title || "Document") + "</title>\n<style>\n" +

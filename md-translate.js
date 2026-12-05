@@ -821,7 +821,7 @@ const PBP_TR_LANG_NAMES = {
 // RTL scripts among the known target-language codes above (D9-1). Custom
 // free-text targets (e.g. "Classical Chinese") can't be statically judged
 // RTL/LTR, so _pbpTrFill falls back to dir="auto" for anything not in here.
-const PBP_TR_RTL_LANGS = new Set(["ar", "he", "fa", "ur"]);
+const PBP_TR_RTL_LANGS = new Set(["ar", "he", "fa", "ur", "ps", "ckb", "ku", "sd", "ug", "yi"]);
 
 // ---- Target-language skip detection (spec T3, 2026-07-03): a shielded block
 // already written in the TARGET SCRIPT needs no translation. Deliberately
@@ -3528,17 +3528,24 @@ function _pbpTrSyncToc(st, mode) {
       if (!sib || !sib.classList.contains("pb-tr")) return;
       const txt = sib.textContent.trim();
       if (!txt) return;
-      if (a.dataset.origText == null) a.dataset.origText = a.textContent;
+      if (a.dataset.origText == null) {
+        a.dataset.origText = a.textContent;
+        a.dataset.origDir = a.getAttribute("dir") || "";
+      }
       a.textContent = txt;
       a.title = txt;
-      // The translated heading wears the translation's lang (the list wears
-      // the article's, md-preview.js rebuildToc).
+      // The translated heading wears the translation's lang and dir (the list
+      // wears the article's, md-preview.js rebuildToc).
       if (sib.lang) a.lang = sib.lang;
       else a.removeAttribute("lang");
+      if (sib.dir) a.dir = sib.dir;
+      else a.removeAttribute("dir");
     } else if (a.dataset.origText != null) {
       a.textContent = a.dataset.origText;
       a.title = a.dataset.origText;
       a.removeAttribute("lang");
+      if (a.dataset.origDir) a.setAttribute("dir", a.dataset.origDir);
+      else a.removeAttribute("dir");
     }
   });
 }

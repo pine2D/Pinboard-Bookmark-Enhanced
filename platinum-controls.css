@@ -3752,7 +3752,7 @@ html[data-reader-theme="platinum"] #pb-hl-card .hl-card-quote {
   background: var(--pt-group-bg);
   color: var(--pt-ink);
   border: 1px solid var(--pt-group-bd);
-  border-left: 3px solid var(--hl-card-accent, var(--pt-frame));
+  border-inline-start: 3px solid var(--hl-card-accent, var(--pt-frame));
   border-radius: 0;
   box-shadow: var(--pt-group-shadow);
 }

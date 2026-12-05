@@ -370,7 +370,8 @@ function _pbpSkimStampLang(body, text) {
   let lang = "";
   if (setting !== "auto" && typeof pbpTrTargetLangAttr === "function") lang = pbpTrTargetLangAttr(setting);
   if (!lang) lang = pbpAiContentLang(text, [viewLang]);
-  pbpAiSetLang(body, lang);
+  const applied = pbpAiSetLang(body, lang);
+  body.dir = /^(?:ar|he|fa|ur|ps|ckb|ku|sd|ug|yi)(?:-|$)/i.test(applied) ? "rtl" : "auto";
 }
 
 function _pbpSkimRenderCached(r) {
@@ -563,6 +564,8 @@ function _pbpSkimShowError(error) {
   const body = document.getElementById("skim-body");
   if (!body) return;
   _pbpSkimSetStatus("");
+  body.removeAttribute("lang");
+  body.removeAttribute("dir");
   body.replaceChildren();
   const p = document.createElement("p");
   p.className = "skim-err";

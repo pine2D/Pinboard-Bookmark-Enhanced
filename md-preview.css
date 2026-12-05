@@ -284,6 +284,15 @@ body {
 :where(body, [lang]):not(pre, code, kbd, samp):lang(ja) { font-family: var(--latin), var(--han-ja), var(--han-tc), var(--han-sc), var(--han-ko), var(--han-rest), sans-serif; }
 :where(body, [lang]):not(pre, code, kbd, samp):lang(ko) { font-family: var(--latin), var(--han-ko), var(--han-tc), var(--han-sc), var(--han-ja), var(--han-rest), sans-serif; }
 
+/* Language-specific quotation mark pairs (<q>) per CLDR / W3C typography. */
+:lang(en) { quotes: "\201c" "\201d" "\2018" "\2019"; }
+:lang(de) { quotes: "\201e" "\201c" "\201a" "\2018"; }
+:lang(pl) { quotes: "\201e" "\201d" "\00ab" "\00bb"; }
+:lang(fr) { quotes: "\00ab\202f" "\202f\00bb" "\201c" "\201d"; }
+:lang(ru) { quotes: "\00ab" "\00bb" "\201e" "\201c"; }
+:is(:lang(zh-Hans), :lang(zh-CN), :lang(zh-SG)) { quotes: "\201c" "\201d" "\2018" "\2019"; }
+:is(:lang(zh-Hant), :lang(zh-TW), :lang(zh-HK), :lang(zh-MO), :lang(ja)) { quotes: "\300c" "\300d" "\300e" "\300f"; }
+
 /* Form controls do NOT inherit font-family by default, so the <select> + buttons would
    render their CJK labels (保留/复制/Raw/发送到 Obsidian…) in the UA default (Arial) →
    no CJK glyphs → fallback to the OS Standard font (often a slow/large CJK family like
@@ -693,6 +702,8 @@ body.ask-open #zen-bar { right: calc(480px + 12px); }
   font-weight: 700;
   overflow-wrap: anywhere;
   text-wrap: balance;
+  text-autospace: normal;
+  text-spacing-trim: trim-start;
 }
 .article-title:lang(zh), .article-title:lang(ja), .article-title:lang(ko) {
   text-wrap: wrap;
@@ -703,12 +714,28 @@ body.ask-open #zen-bar { right: calc(480px + 12px); }
   font-size: var(--prose-fs); /* 17px floor → ~22px on 4K; rem honors zoom (see :root) */
   line-height: var(--pbp-prose-leading, 1.75);
   overflow-wrap: break-word; /* lang-agnostic guard for long de/ru compounds */
+  font-kerning: normal;
+  font-variant-ligatures: common-ligatures contextual;
   /* Native CJK↔Latin inter-script spacing (盘古之白) -- insert-semantics only:
      adds visual spacing where no whitespace exists, never doubles up next to
      an author's manual space, never rewrites text (so a text search over the
      "spaced" look still matches the unspaced source -- native property
-     semantics). Chromium 147 verified; unknown-property fallback is a no-op. */
+     semantics). Chromium 147 verified; unknown-property fallback is a no-op.
+     text-spacing-trim: trim-start compresses adjacent fullwidth punctuation
+     pairs and trims leading half-em space on line-start opening brackets. */
   text-autospace: normal;
+  text-spacing-trim: trim-start;
+}
+/* Arabic/Persian/Urdu Naskh scripts sit optically smaller in the em-square and
+   carry tall ascenders/diacritics (W3C ALREQ / Material height tiers). */
+#rendered-view:is(:lang(ar), :lang(fa), :lang(ur)) {
+  font-size: calc(var(--prose-fs) * 1.08);
+}
+:is(#skim-section, #ask-thread, #explain-pop .xp-body, .pbv-list, #fn-pop .fn-pop-body, details#video-description .desc-body) {
+  font-kerning: normal;
+  font-variant-ligatures: common-ligatures contextual;
+  text-autospace: normal;
+  text-spacing-trim: trim-start;
 }
 /* Code keeps its character grid: with autospace inherited, `code` glyph runs
    measurably widen next to CJK (Chromium 147 probe: 20.81px → 22.44px).
@@ -716,6 +743,14 @@ body.ask-open #zen-bar { right: calc(480px + 12px); }
    text. Tables deliberately keep autospace (prose in cells benefits). */
 #rendered-view :is(pre, code, kbd, samp) {
   text-autospace: no-autospace;
+  text-spacing-trim: space-all;
+  font-variant-ligatures: none;
+}
+:is(#raw-view, #skim-section, #ask-thread, #explain-pop .xp-body, .pbv-list, #fn-pop .fn-pop-body, details#video-description .desc-body) :is(pre, code, kbd, samp),
+:is(#rendered-view, #skim-section, #ask-thread, #explain-pop .xp-body, #fn-pop .fn-pop-body) .katex {
+  text-autospace: no-autospace;
+  text-spacing-trim: space-all;
+  font-variant-ligatures: none;
 }
 
 /* Unified-width round: the old UX-d2 68ch text measure (normal mode capped
@@ -807,12 +842,68 @@ body.ask-open #zen-bar { right: calc(480px + 12px); }
   color: var(--fg-secondary);
   line-height: 1.75;
 }
+/* Adjacent subheadings with no intervening prose tighten their top gap so the
+   section hierarchy reads as one grouped opener rather than two isolated bars. */
+#rendered-view h1 + h2,
+#rendered-view h2 + h3,
+#rendered-view h3 + h4,
+#rendered-view h4 + h5,
+#rendered-view h5 + h6 {
+  margin-top: 0.75em;
+}
 
 /* Paragraphs */
 #rendered-view p {
   margin: 1em 0;
   line-height: var(--pbp-prose-leading, 1.75); /* follows the leading tier -- see the #rendered-view comment above */
 }
+/* Settled prose blocks avoid 1-word / 1-char+period trailing runts (Chromium 147
+   verified on both Latin and CJK). Streaming AI containers stay on greedy wrap
+   so live token arrivals never re-wrap the penultimate line. */
+#rendered-view :is(p, li, blockquote),
+#skim-body :is(p, li),
+#ask-thread .ask-a:not(.streaming) :is(p, li, blockquote),
+#explain-pop .xp-md :is(p, li) {
+  text-wrap: pretty;
+}
+/* Tall-diacritic and stacked-conjunct scripts keep a higher leading floor so
+   marks never collide even when the Compact (1.6) tier is selected. */
+:is(#rendered-view, #ask-thread, #skim-body) :is(p, li):is(:lang(ar), :lang(fa), :lang(ur), :lang(hi), :lang(bn), :lang(as), :lang(ta), :lang(ml), :lang(kn), :lang(th), :lang(my)) {
+  line-height: max(var(--pbp-prose-leading, 1.75), 1.85);
+}
+:is(#rendered-view, #ask-thread, #skim-body) :is(p, li):lang(te) {
+  line-height: max(var(--pbp-prose-leading, 1.75), 1.95);
+}
+/* Language-gated syllable hyphenation for compound/polysyllabic languages
+   (retaining overflow-wrap: break-word as fallback when OS dictionaries are
+   absent); headings, code, links and headwords never hyphenate. */
+:is(#rendered-view, #skim-body, #ask-thread .ask-a, #explain-pop .xp-md) :is(p, li, blockquote):is(
+  :lang(de), :lang(nl), :lang(fi), :lang(sv), :lang(da), :lang(no), :lang(nb), :lang(nn),
+  :lang(ru), :lang(uk), :lang(bg), :lang(pl), :lang(cs), :lang(hu), :lang(fr), :lang(es), :lang(it), :lang(pt)
+) {
+  hyphens: auto;
+  hyphenate-limit-chars: 7 4 4;
+}
+@media (max-width: 640px) {
+  #rendered-view :is(p, li, blockquote):lang(en) { hyphens: auto; hyphenate-limit-chars: 7 4 4; }
+}
+@media (min-width: 1281px) and (max-width: 1520px) {
+  body.ask-open #rendered-view :is(p, li, blockquote):lang(en) { hyphens: auto; hyphenate-limit-chars: 7 4 4; }
+}
+:is(#rendered-view, #skim-section, #ask-thread, #explain-pop) :is(h1, h2, h3, h4, h5, h6, pre, code, kbd, samp, a, .xp-term) {
+  hyphens: none;
+}
+/* Native HTML <sup>/<sub> positioned without vertical-align:super/sub so
+   chemical formulas, powers, and inline citations never inflate one line's height. */
+:is(#rendered-view, #ask-thread, #skim-section, #explain-pop .xp-body) :is(sup, sub) {
+  font-size: 0.75em;
+  line-height: 0;
+  position: relative;
+  vertical-align: baseline;
+}
+:is(#rendered-view, #ask-thread, #skim-section, #explain-pop .xp-body) sup { top: -0.45em; }
+:is(#rendered-view, #ask-thread, #skim-section, #explain-pop .xp-body) sub { bottom: -0.22em; }
+.katex :is(sup, sub) { font-size: revert; line-height: normal; position: static; }
 
 /* Links */
 /* Resting underline at low alpha (critique 2026-10-19): --link against body
@@ -1540,7 +1631,9 @@ body.tr-only #rendered-view blockquote blockquote > .pb-comment-body:first-child
 .toc-list li { margin: 0; }
 .toc-list a {
   display: block; padding: var(--sp-1) var(--sp-2); color: var(--fg-secondary); text-decoration: none;
-  border-left: 2px solid transparent; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; font-size: 13px; line-height: 1.45;
+  border-inline-start: 2px solid transparent;
+  border-radius: var(--radius-sm); border-start-start-radius: 0; border-end-start-radius: 0;
+  font-size: 13px; line-height: 1.45;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   transition: color var(--motion-state) ease, border-color var(--motion-state) ease, background var(--motion-state) ease;
 }
@@ -1549,12 +1642,12 @@ body.tr-only #rendered-view blockquote blockquote > .pb-comment-body:first-child
    on the <a> resolves against the <li>'s inherited size (the rail's prose
    scale, ~16px), not the link's own 13px -- so h3/h4 rows rendered LARGER
    than the h2 rows above them (user report 2026-09-16). */
-.toc-list a[data-level="2"] { padding-left: var(--sp-2); }
-.toc-list a[data-level="3"] { padding-left: var(--sp-4); font-size: 12.5px; }
-.toc-list a[data-level="4"] { padding-left: var(--sp-5); font-size: 12px; }
+.toc-list a[data-level="2"] { padding-inline-start: var(--sp-2); }
+.toc-list a[data-level="3"] { padding-inline-start: var(--sp-4); font-size: 12.5px; }
+.toc-list a[data-level="4"] { padding-inline-start: var(--sp-5); font-size: 12px; }
 /* No font-weight bump on .active: 600 was outside the transition list, so
    scroll-driven active handoff made the label (and its ellipsis point) jump. */
-.toc-list a.active { color: var(--link-on-raised); border-left-color: var(--link); background: var(--border-light); }
+.toc-list a.active { color: var(--link-on-raised); border-inline-start-color: var(--link); background: var(--border-light); }
 
 /* Soft focus ring for large hit-areas (full-width rows/headers/summaries):
    a hard 2px rectangle around a row-sized target reads like a debug box, so
@@ -3255,6 +3348,15 @@ html.pbp-tr-view-transition::view-transition-new(pbp-tr-article) { animation-nam
   font-size: 0.95em;
   margin: 0.35em 0 1em;
 }
+/* Cross-script optical pairing in bilingual view: CJK ideographs fill ~90% of
+   their em-box so 0.94em matches 1em Latin above; conversely, an alphabetic
+   translation under a CJK original stays at 1em (de-emphasized via --fg-secondary
+   instead of shrinking its x-height to ~83% of the CJK body), and Arabic Naskh
+   scales up slightly to preserve legibility. */
+body.tr-bilingual #rendered-view .pb-tr:is(:lang(zh), :lang(ja), :lang(ko)) { font-size: 0.94em; }
+body.tr-bilingual #rendered-view:is(:lang(zh), :lang(ja), :lang(ko)) .pb-tr:not(:lang(zh)):not(:lang(ja)):not(:lang(ko)) { font-size: 1em; }
+body.tr-bilingual #rendered-view:is(:lang(zh), :lang(ja), :lang(ko)) .pb-tr:not(:lang(zh)):not(:lang(ja)):not(:lang(ko)) code { font-size: 0.875em; }
+body.tr-bilingual #rendered-view .pb-tr:is(:lang(ar), :lang(fa), :lang(ur)) { font-size: 1.04em; }
 /* Compound-shrink guard: inline code inside the 0.95em translation block
    would land at 0.95 x 0.875 = 0.83em -- past the 0.85 readable floor.
    0.92em here restores ~body-code absolute size (0.95 x 0.92 = 0.874). */
@@ -3279,6 +3381,7 @@ body.tr-bilingual #rendered-view .pb-tr > h1 { font-size: 1.5em; }
 body.tr-bilingual #rendered-view .pb-tr > h2 { font-size: 1.2em; }
 body.tr-bilingual #rendered-view .pb-tr > h3 { font-size: 1.1em; }
 body.tr-only #rendered-view .pb-tr { color: var(--fg); font-size: 1em; margin: 0; }
+body.tr-only #rendered-view:not(:lang(ar)):not(:lang(fa)):not(:lang(ur)) .pb-tr:is(:lang(ar), :lang(fa), :lang(ur)) { font-size: 1.08em; }
 /* md-translate.js _pbpTrFill: a translated loose list keeps the source's
    item spacing -- the 1em a loose item's <p> would carry, collapsing to one
    1em between neighbours as it does in the original. */
@@ -3592,8 +3695,8 @@ body.ask-open main { margin-right: calc(480px + var(--sp-4)); }
   font-weight: 600; font-size: var(--panel-payload-fs); color: var(--fg); margin-top: var(--sp-2);
   /* Scan anchor: long threads need a landmark stronger than bold-vs-regular;
      a bar adds it without another type size. */
-  border-left: 2px solid var(--fg-muted);
-  padding-left: var(--sp-2);
+  border-inline-start: 2px solid var(--fg-muted);
+  padding-inline-start: var(--sp-2);
 }
 .ask-q:first-child { margin-top: 0; }
 .ask-a { font-size: var(--panel-payload-fs); line-height: 1.65; color: var(--fg); overflow-wrap: break-word; }
@@ -3861,8 +3964,10 @@ body.ask-open main { margin-right: calc(480px + var(--sp-4)); }
 .hl-card-quote {
   margin: 0;
   padding: var(--sp-1) var(--sp-2);
-  border-left: 3px solid var(--hl-card-accent, var(--fg-muted));
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  border-inline-start: 3px solid var(--hl-card-accent, var(--fg-muted));
+  border-radius: var(--radius-sm);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
   background: var(--bq-bg);
   color: var(--bq-fg);
   font-size: 12.5px;
@@ -4808,7 +4913,7 @@ body.zen #tr-ask { top: calc(12px + 36px + var(--sp-2)); }
 #skim-body { margin-top: var(--sp-2); }
 #skim-body > :first-child { margin-top: 0; }
 #skim-body > :last-child { margin-bottom: 0; }
-#skim-body ul { margin: 0; padding-left: 1.3em; }
+#skim-body ul { margin: 0; padding-inline-start: 1.3em; }
 #skim-body li { margin: var(--sp-1) 0; }
 .skim-err { font-size: 0.85em; color: var(--danger); margin: 0 0 var(--sp-2); overflow-wrap: break-word; }
 .skim-retry { padding: var(--sp-1) var(--sp-2); font-size: 12px; /* secondary md face in px, not the panel's prose scale */ }
@@ -5043,6 +5148,7 @@ html.motion-ready .pbv-ai-punct .pbv-ring circle { transition: stroke-dashoffset
 .pbv-row > .pbv-tr {
   display: none; flex-basis: 100%; padding-left: calc(3.4em + var(--sp-2));
   color: var(--fg-secondary); font-size: var(--panel-payload-fs); line-height: var(--pbp-prose-leading, 1.75);
+  text-align: start;
 }
 body.tr-bilingual .pbv-row--tr > .pbv-tr, body.tr-only .pbv-row--tr > .pbv-tr, .pbv-row--aux > .pbv-tr { display: block; }
 body.tr-only .pbv-row--tr > .pbv-text { display: none; }
@@ -5059,7 +5165,7 @@ body.tr-only .pbv-row--tr > .pbv-text { display: none; }
 @media (pointer: coarse) { .pbv-time { min-height: 44px; } } /* T7.8: height only -- a 44px-wide inline timestamp would balloon the row */
 .pbv-row--static .pbv-time { cursor: default; }
 .pbv-row--static .pbv-time:hover { background: transparent; opacity: 0.65; }
-.pbv-text { flex: 1; cursor: text; }
+.pbv-text { flex: 1; cursor: text; text-align: start; }
 /* The row the player is currently inside (Task 6, fed by the relay's position
    reports). Never a colour-only signal: the inset start border is the same
    box-shadow idiom the highlight mirrors use ([data-pb-hl-mirror] above), so

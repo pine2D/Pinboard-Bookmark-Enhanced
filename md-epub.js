@@ -77,6 +77,18 @@ function pbpEpubLang(candidate) {
   try { return Intl.getCanonicalLocales(candidate)[0] || "und"; } catch (_) { /* swallow-ok: free-form or unsupported BCP 47 tag falls back to raw label or und */  return "und"; }
 }
 
+function pbpEpubIsRtlLang(lang) {
+  return /^(?:ar|he|fa|ur|ps|ckb|ku|sd|ug|yi)(?:-|$)/i.test(String(lang || "").trim());
+}
+
+function _pbpEpubHtmlRootAttrs(lang, dir) {
+  const esc = pbpEpubXmlEscape;
+  const canon = lang ? pbpEpubLang(lang) : "und";
+  const langAttrs = canon && canon !== "und" ? ` xml:lang="${esc(canon)}" lang="${esc(canon)}"` : "";
+  const rtl = dir === "rtl" || pbpEpubIsRtlLang(canon);
+  return langAttrs + (rtl ? ' dir="rtl"' : "");
+}
+
 function pbpEpubContainerXml() {
   return '<?xml version="1.0" encoding="UTF-8"?>\n<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">\n  <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>\n</container>\n';
 }
@@ -86,6 +98,7 @@ function pbpEpubContentOpf(meta, items) {
   const ident = "urn:pbp:" + pbpCrc32(new TextEncoder().encode(meta.url || "")).toString(16).padStart(8, "0");
   const manifest = items.map(i =>
     `<item id="${esc(i.id)}" href="${esc(i.href)}" media-type="${esc(i.mediaType)}"${i.properties ? ` properties="${esc(i.properties)}"` : ""}/>`).join("\n    ");
+  const rtl = (meta && meta.dir === "rtl") || pbpEpubIsRtlLang(meta && meta.lang);
   return `<?xml version="1.0" encoding="UTF-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="pub-id">
   <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
@@ -100,15 +113,21 @@ function pbpEpubContentOpf(meta, items) {
   <manifest>
     ${manifest}
   </manifest>
-  <spine>
+  <spine${rtl ? ' page-progression-direction="rtl"' : ""}>
     <itemref idref="content"/>
   </spine>
 </package>
 `;
 }
 
-function pbpEpubNavXhtml(headings, fallbackTitle) {
+/**
+ * @param {readonly { id?: string, text?: string, level?: number }[] | null | undefined} headings
+ * @param {string | undefined} fallbackTitle
+ * @param {{ lang?: string, dir?: string }} [opts]
+ */
+function pbpEpubNavXhtml(headings, fallbackTitle, opts) {
   const esc = pbpEpubXmlEscape;
+  const rootAttrs = _pbpEpubHtmlRootAttrs(opts && opts.lang, opts && opts.dir);
   const entries = headings?.length ? headings : [{ text: fallbackTitle || "Content" }];
   let next = 0;
   // Each list consumes the descendants of its parent, even when a level was skipped.
@@ -127,7 +146,7 @@ function pbpEpubNavXhtml(headings, fallbackTitle) {
   }
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"${rootAttrs}>
   <head><title>${esc(fallbackTitle || "Contents")}</title></head>
   <body>
     <nav epub:type="toc">
@@ -153,7 +172,7 @@ figure.pb-mermaid{background:#fff;padding:8px;border-radius:8px}
 .pbp-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin:1.5em 0}
 .pbp-gallery figure{margin:0}
 .pbp-gallery figcaption{margin-top:.4em;font-size:.85em}
-blockquote{border-left:3px solid #999;margin:1em 0;padding:0 1em}`;
+blockquote{border-inline-start:3px solid #999;margin:1em 0;padding:0 1em}`;
 // ── end PURE SECTION ──
 // ── RUNTIME (DOM) ──
 // pbpBuildEpub({ md, meta, images, ask, math, hljsCss }) -> Blob. Caller contract (md-preview.js):
@@ -257,12 +276,13 @@ function pbpBuildEpub({ md, meta, images, ask, math = false, hljsCss = "" }) {
   const bodyXhtml = pbpEpubStripXmlInvalid(new XMLSerializer().serializeToString(host))
     .replace(/^<div[^>]*>/, "").replace(/<\/div>$/, "");
   const esc = pbpEpubXmlEscape;
-  const contentXhtml = `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml"><head><title>${esc(title)}</title><link rel="stylesheet" type="text/css" href="styles.css"/></head><body>\n${bodyXhtml}\n</body></html>\n`;
+  const rootAttrs = _pbpEpubHtmlRootAttrs(meta && meta.lang, meta && meta.dir);
+  const contentXhtml = `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml"${rootAttrs}><head><title>${esc(title)}</title><link rel="stylesheet" type="text/css" href="styles.css"/></head><body>\n${bodyXhtml}\n</body></html>\n`;
   const zip = pbpZipStore([
     { name: "mimetype", data: enc.encode("application/epub+zip") },   // 必须第一且 stored
     { name: "META-INF/container.xml", data: enc.encode(pbpEpubContainerXml()) },
     { name: "OEBPS/content.opf", data: enc.encode(pbpEpubContentOpf(meta, items)) },
-    { name: "OEBPS/nav.xhtml", data: enc.encode(pbpEpubNavXhtml(headings, meta.title)) },
+    { name: "OEBPS/nav.xhtml", data: enc.encode(pbpEpubNavXhtml(headings, meta.title, { lang: meta && meta.lang, dir: meta && meta.dir })) },
     { name: "OEBPS/styles.css", data: enc.encode(css) },
     { name: "OEBPS/content.xhtml", data: enc.encode(contentXhtml) },
     ...imgEntries,
