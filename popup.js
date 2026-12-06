@@ -2024,7 +2024,7 @@ async function extractLocalMarkdown(tabId) {
               if (typeof pbpNormalizeLazyImages === "function") pbpNormalizeLazyImages(div, location.href);
               if (typeof pbpUpgradeSrcsetImages === "function") pbpUpgradeSrcsetImages(div, location.href);
               if (typeof pbpPreDefuddleNormalize === "function") pbpPreDefuddleNormalize(div);
-              return { contentHtml: div.innerHTML, title: hit.title || document.title, url: location.href, math: !!hit.math, forum: !!hit.forum };
+              return { contentHtml: div.innerHTML, title: hit.title || document.title, url: location.href, math: !!hit.math, forum: !!hit.forum, lang: hit.lang || document.documentElement.lang || "" };
             }
           }
         } catch (_) { /* swallow-ok: site rule threw in page world; fall through to Defuddle */ }
@@ -2047,7 +2047,7 @@ async function extractLocalMarkdown(tabId) {
           window.__pp_urlShimInstalled = true;
         }
         try {
-          const clone = document.cloneNode(true);
+          const clone = typeof pbpCloneDocumentForExtract === "function" ? pbpCloneDocumentForExtract(document) : document.cloneNode(true);
           // E1: normalize lazy-load img placeholders on the CLONE before
           // Defuddle parses it -- the live DOM is never touched.
           if (typeof pbpNormalizeLazyImages === "function") pbpNormalizeLazyImages(clone, location.href);

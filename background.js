@@ -6302,7 +6302,7 @@ function extractPageForMarkdown() {
         if (typeof pbpNormalizeLazyImages === "function") pbpNormalizeLazyImages(div, location.href);
         if (typeof pbpUpgradeSrcsetImages === "function") pbpUpgradeSrcsetImages(div, location.href);
         if (typeof pbpPreDefuddleNormalize === "function") pbpPreDefuddleNormalize(div);
-        return { contentHtml: div.innerHTML, title: hit.title || document.title, url: location.href, math: !!hit.math, forum: !!hit.forum };
+        return { contentHtml: div.innerHTML, title: hit.title || document.title, url: location.href, math: !!hit.math, forum: !!hit.forum, lang: hit.lang || document.documentElement.lang || "" };
       }
     }
   } catch (_) { /* swallow-ok: broken site rule falls through to Defuddle */ }
@@ -6321,7 +6321,7 @@ function extractPageForMarkdown() {
     window.__pp_urlShimInstalled = true;
   }
   try {
-    const clone = document.cloneNode(true);
+    const clone = typeof pbpCloneDocumentForExtract === "function" ? pbpCloneDocumentForExtract(document) : document.cloneNode(true);
     // E1: normalize lazy-load img placeholders on the CLONE before Defuddle
     // parses it -- the live DOM is never touched.
     if (typeof pbpNormalizeLazyImages === "function") pbpNormalizeLazyImages(clone, location.href);
@@ -6417,7 +6417,7 @@ async function extractForPreview({ tabId, url, engine, sourceTabUrl, frame, fram
     return {
       source: "jina", markdown: r.markdown, contentHtml: "",
       title: r.title || "", url: r.url || url,
-      tokens: r.tokens || 0, hasApiKey: !!key, math: false,
+      tokens: r.tokens || 0, hasApiKey: !!key, math: !!r.math || (typeof pbpMarkdownHasMath === "function" && pbpMarkdownHasMath(r.markdown)),
       // X4: published is jina.js's best-effort field; author/site/image have no
       // Jina counterpart. site's hostname fallback happens at meta-build time in
       // buildMeta() (design spec 4.2), not here -- this layer only transports
@@ -6446,7 +6446,7 @@ async function extractForPreview({ tabId, url, engine, sourceTabUrl, frame, fram
     return {
       source: "deepseek", markdown: r.markdown, contentHtml: "",
       title: r.title || "", url: r.url || url,
-      tokens: 0, hasApiKey: !!key, math: false,
+      tokens: 0, hasApiKey: !!key, math: !!r.math || (typeof pbpMarkdownHasMath === "function" && pbpMarkdownHasMath(r.markdown)),
       published: r.published || ""
     };
   }

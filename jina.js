@@ -6,6 +6,23 @@ function _jinaSafeErrName(e) {
   return typeof pbpSafeErrorName === "function" ? pbpSafeErrorName(e) : "Error";
 }
 
+// Detect structured LaTeX delimiters in fetched Markdown outside fenced/inline
+// code so Jina Reader and DeepSeek Fetch articles load KaTeX in md-preview.
+function pbpMarkdownHasMath(md) {
+  if (typeof md !== "string" || (!md.includes("$") && !md.includes("\\(") && !md.includes("\\["))) return false;
+  const stripped = md
+    .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, " ")
+    .replace(/``[^`\n]+``|`[^`\n]+`/g, " ");
+  if (/\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)/.test(stripped)) return true;
+  const inlineMatches = stripped.match(/\$([^$\n]{1,400})\$/g) || [];
+  return inlineMatches.some((tok) => {
+    const inner = tok.slice(1, -1).trim();
+    if (!inner || /^\d+(?:[.,]\d+)?$/.test(inner)) return false;
+    if (/\s/.test(inner) && !/[\\^_{}=]/.test(inner)) return false;
+    return /[\\^_{}=+\-*/]|[A-Za-z]/.test(inner);
+  });
+}
+
 function _jinaDiagSurface(options) {
   try {
     let explicit;
@@ -52,7 +69,8 @@ async function fetchJinaMarkdown(url, options = {}) {
       if (cached && cached.result && typeof cached.timestamp === "number") {
         const dur = resolveCacheMs(cacheDuration);
         if (dur > 0 && Date.now() - cached.timestamp <= dur) {
-          return { ...cached.result, fromCache: true };
+          const hit = cached.result;
+          return { ...hit, math: hit.math !== undefined ? !!hit.math : pbpMarkdownHasMath(hit.markdown || ""), fromCache: true };
         }
       }
     } catch (e) {
@@ -89,7 +107,8 @@ async function fetchJinaMarkdown(url, options = {}) {
       // author/site/image counterpart -- Jina Reader doesn't expose them.
       // Entries cached before this field existed simply read back undefined
       // here -> "" downstream (degrade, no cache migration).
-      published: d.publishedTime || ""
+      published: d.publishedTime || "",
+      math: pbpMarkdownHasMath(d.content || "")
     };
 
     // Cache result
@@ -174,7 +193,8 @@ async function fetchDeepseekMarkdown(url, options = {}) {
       if (cached && cached.result && typeof cached.timestamp === "number") {
         const dur = resolveCacheMs(cacheDuration);
         if (dur > 0 && Date.now() - cached.timestamp <= dur) {
-          return { ...cached.result, fromCache: true };
+          const hit = cached.result;
+          return { ...hit, math: hit.math !== undefined ? !!hit.math : pbpMarkdownHasMath(hit.markdown || ""), fromCache: true };
         }
       }
     } catch (e) {
@@ -232,7 +252,8 @@ async function fetchDeepseekMarkdown(url, options = {}) {
         title: typeof d.title === "string" ? d.title : "",
         url: (typeof d.url === "string" && d.url) ? d.url : url,
         tokens: 0,
-        published: typeof d.publishedTime === "string" ? d.publishedTime : (typeof d.date === "string" ? d.date : "")
+        published: typeof d.publishedTime === "string" ? d.publishedTime : (typeof d.date === "string" ? d.date : ""),
+        math: pbpMarkdownHasMath(markdown)
       };
 
       if (result.markdown.trim() && resolveCacheMs(cacheDuration) > 0) {

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1004"><title>md-convert Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1016"><title>md-convert Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -5090,6 +5090,159 @@ window._pbpTypoExportDone = (async () => {
       && !undContent.documentElement.hasAttribute("lang")
       && !undContent.documentElement.hasAttribute("xml:lang")
       && !undContent.documentElement.hasAttribute("dir"));
+
+  // ---- P0/P1/P2 extraction & export fidelity regressions ----
+  const fnHtml = '<p>Claim<sup><a href="#fn:31">31</a></sup> and orphan<sup><a href="#fn:99">99</a></sup>.</p>'
+    + '<ol><li id="fn:31"><p>Source note <a href="#fnref:31">↩</a></p></li></ol>';
+  const fnMd = htmlToMarkdown(fnHtml, { baseUrl: "https://arxiv.org/html/2401.04088v1" });
+  check("htmlToMarkdown preserves paired #fn/#fnref fragments with baseUrl while absolutizing unpaired #fn links",
+    fnMd.includes("](#fn:31)") && fnMd.includes("](#fnref:31)") && fnMd.includes("](https://arxiv.org/html/2401.04088v1#fn:99)"),
+    fnMd);
+
+  const styledFnDoc = new DOMParser().parseFromString(
+    composeStyledHtml(fnMd, { title: "Fn", url: "https://arxiv.org/html/2401.04088v1" }, {}),
+    "text/html"
+  );
+  const styledRef = styledFnDoc.querySelector('a[href="#fn:31"], a[href="#pbp-fn-31"]');
+  const styledDefId = styledRef ? styledRef.getAttribute("href").slice(1) : "";
+  const styledBack = styledDefId ? styledFnDoc.getElementById(styledDefId)?.querySelector('a[href^="#"]') : null;
+  check("composeStyledHtml wires bidirectional in-document footnote IDs for standalone HTML export",
+    !!styledRef && !!styledDefId && !!styledFnDoc.getElementById(styledDefId)
+      && !!styledBack && !!styledFnDoc.getElementById(styledBack.getAttribute("href").slice(1)));
+
+  const epubFn = _pbpZipEntries(new Uint8Array(await pbpBuildEpub({
+    md: fnMd,
+    meta: { title: "EPUB Fn", url: "https://arxiv.org/html/2401.04088v1", clipped: "2026-12-06", lang: "en" },
+    images: new Map()
+  }).arrayBuffer()));
+  const epubFnDoc = xmlParser.parseFromString(dec.decode(epubFn.find((e) => e.name === "OEBPS/content.xhtml").data), "application/xhtml+xml");
+  check("pbpBuildEpub rewrites paired footnotes to NCName-valid pbp-fn-* IDs with zero XML parsererror",
+    !epubFnDoc.querySelector("parsererror")
+      && !!epubFnDoc.getElementById("pbp-fn-31")
+      && !!epubFnDoc.getElementById("pbp-fnref-31")
+      && !!epubFnDoc.querySelector('a[href="#pbp-fn-31"]'));
+
+  // MDN open Shadow DOM <mdn-code-example> clone projection
+  const mdnDoc = document.implementation.createHTMLDocument("MDN");
+  const mdnEx = mdnDoc.createElement("mdn-code-example");
+  mdnEx.setAttribute("class", "brush: js");
+  const sr = mdnEx.attachShadow({ mode: "open" });
+  sr.innerHTML = "<pre>const res = await fetch(url);</pre>";
+  mdnDoc.body.appendChild(mdnEx);
+  const mdnClone = pbpCloneDocumentForExtract(mdnDoc);
+  const mdnPre = mdnClone.querySelector("pre");
+  check("pbpCloneDocumentForExtract projects open-Shadow-DOM <mdn-code-example> onto clone without mutating live DOM",
+    !!mdnPre && mdnPre.textContent.includes("await fetch(url)")
+      && mdnPre.querySelector("code")?.classList.contains("language-js")
+      && mdnDoc.querySelectorAll("mdn-code-example").length === 1
+      && mdnDoc.querySelectorAll("pre").length === 0);
+
+  // Sphinx a.reference.internal, LaTeXML multi-panel figure, and GitHub React Issue comments
+  const normRoot = document.createElement("div");
+  normRoot.innerHTML = [
+    '<table><tr><td><a class="reference internal" href="#itertools.count"><code>count()</code></a></td>',
+    '<td><a class="footnote-reference brackets" href="#id2">1</a></td></tr></table>',
+    '<figure class="ltx_figure" id="S3.F4"><img src="https://arxiv.org/html/1/left.png" alt="L"><img src="https://arxiv.org/html/1/right.png" alt="R"><figcaption>Figure 4: Dual panels</figcaption></figure>',
+    '<div class="react-issue-comment"><div data-testid="comment-header" id="issuecomment-42"><a href="/org/repo/issues/1#issuecomment-42"><relative-time>on Mar 12, 2026</relative-time></a></div><div class="markdown-body"><p>Comment body</p></div></div>'
+  ].join("");
+  pbpPreDefuddleNormalize(normRoot);
+  const sphinxLink = normRoot.querySelector('a[href="#itertools.count"]');
+  const fnBracket = normRoot.querySelector('a[href="#id2"]');
+  const multiWrap = normRoot.querySelector(".ltx-multi-figure");
+  const ghRt = normRoot.querySelector("relative-time");
+  const ghPerm = normRoot.querySelector('.markdown-body a[href$="#issuecomment-42"]');
+  check("pbpPreDefuddleNormalize preserves Sphinx internal API links, unpacks multi-panel LaTeXML figures, and stamps GitHub Issue comment dates + permalinks",
+    !!sphinxLink && !sphinxLink.classList.contains("reference")
+      && !!fnBracket && fnBracket.classList.contains("footnote-reference")
+      && !!multiWrap && multiWrap.querySelectorAll("img").length === 2 && multiWrap.textContent.includes("Figure 4: Dual panels")
+      && !!ghRt && /^2026-03-1\dT/.test(ghRt.getAttribute("datetime") || "")
+      && !!ghPerm);
+
+  // _splitMergedComments lifts preserved #issuecomment-* permalink into .comment-metadata
+  const liftedMd = htmlToMarkdown(
+    '<blockquote><div class="comment"><div class="comment-metadata"><span class="comment-author"><strong>octocat</strong></span> · <span class="comment-date">2026-03-12</span></div><div class="comment-content"><p>Fixed now.</p><p><a href="/org/repo/issues/1#issuecomment-42">Permalink</a></p></div></div></blockquote>',
+    { baseUrl: "https://github.com/org/repo/issues/1" }
+  );
+  check("_splitMergedComments lifts GitHub Issue #issuecomment-* permalink onto comment header without trailing Permalink paragraph",
+    liftedMd.includes("[2026-03-12](https://github.com/org/repo/issues/1#issuecomment-42)")
+      && !liftedMd.includes("Permalink"),
+    liftedMd);
+
+  // Callout alert type normalization + task checkbox scoping
+  const calloutMd = htmlToMarkdown(
+    '<div data-callout="-secondary"><p>info</p><p>Keep details concise.</p></div>'
+    + '<ul><li><input id="comment_folder_c1" class="comment_folder_button" type="checkbox"><p>Forum comment</p></li>'
+    + '<li><input type="checkbox" checked> Real task</li></ul>'
+  );
+  check("calloutAlert normalizes Docusaurus -secondary/info to [!NOTE] without duplicate label and listItem ignores comment-folder checkboxes",
+    calloutMd.includes("> [!NOTE]\n> Keep details concise.")
+      && !calloutMd.includes("[!-SECONDARY]")
+      && !calloutMd.includes("[ ] Forum comment")
+      && calloutMd.includes("[x] Real task"),
+    calloutMd);
+
+  // Site rules: Zhihu math, HN modern author link, X card + quote + lang, arXiv HTML link + lang, Lobste.rs thread
+  const zhDoc = new DOMParser().parseFromString(
+    '<!doctype html><html lang="zh"><head><title>Zh</title></head><body>'
+    + '<script id="js-initialData" type="text/json">'
+    + JSON.stringify({ initialState: { entities: { articles: { "100": { title: "Math Post", content: '<p>Inline <img eeimg="1" alt="x^2 + y^2"> end.</p><p><img eeimg="1" alt="\\sum_{i=1}^n i \\\\"></p>' } } } } })
+    + '<\/script></body></html>',
+    "text/html"
+  );
+  const zhHit = applySiteRule(zhDoc, "https://zhuanlan.zhihu.com/p/100");
+  const zhMd = zhHit ? htmlToMarkdown(zhHit.contentHtml) : "";
+  check("Zhihu site rule converts eeimg=1 equations into inline/block LaTeX and sets math:true + lang",
+    !!zhHit && zhHit.math === true && zhHit.lang === "zh"
+      && zhMd.includes("$x^2 + y^2$") && zhMd.includes("$$\\\\sum\\_{i=1}^n i$$"),
+    zhMd);
+
+  const hnDoc = new DOMParser().parseFromString(
+    '<!doctype html><html lang="en"><body><table class="fatitem"><tr class="athing"><td class="title"><span class="titleline"><a href="https://example.org/post">Example</a></span></td></tr></table>'
+    + '<table class="comment-tree"><tr class="athing comtr" id="9001"><td class="ind" indent="0"></td><td class="default"><span class="comhead"><a href="user?id=pg">pg</a></span><div class="commtext">Great point.</div></td></tr></table></body></html>',
+    "text/html"
+  );
+  const hnHit = applySiteRule(hnDoc, "https://news.ycombinator.com/item?id=9000");
+  check("Hacker News site rule extracts author from .comhead a[href^='user?id='] when .hnuser is absent",
+    !!hnHit && hnHit.contentHtml.includes("<strong>pg</strong>") && !hnHit.contentHtml.includes("匿名") && hnHit.lang === "en");
+
+  const xDoc = new DOMParser().parseFromString(
+    '<!doctype html><html lang="und"><body><article><div data-testid="User-Name"><span>Ada</span><span>@ada</span></div>'
+    + '<a href="/ada/status/555"><time datetime="2026-12-06T10:00:00Z"></time></a>'
+    + '<div data-testid="tweetText" lang="en">Check this paper</div>'
+    + '<div data-testid="card.wrapper"><a href="https://arxiv.org/abs/2401.04088" aria-label="Mixtral of Experts">Mixtral</a></div>'
+    + '<div data-testid="quoteTweet"><div data-testid="User-Name"><span>Bob</span><span>@bob</span></div><a href="/bob/status/444"><time datetime="2026-12-05T09:00:00Z"></time></a><div data-testid="tweetText">Earlier note</div></div>'
+    + '</article></body></html>',
+    "text/html"
+  );
+  const xHit = applySiteRule(xDoc, "https://x.com/ada/status/555");
+  check("X status rule captures tweetText[lang], card.wrapper external link, and subordinate quoteTweet blockquote",
+    !!xHit && xHit.lang === "en"
+      && xHit.contentHtml.includes('href="https://arxiv.org/abs/2401.04088"')
+      && xHit.contentHtml.includes("<blockquote>") && xHit.contentHtml.includes("Earlier note"));
+
+  const axDoc = new DOMParser().parseFromString(
+    '<!doctype html><html><head><meta name="citation_title" content="Mixtral"><meta name="citation_author" content="Jiang, A."><meta name="citation_pdf_url" content="https://arxiv.org/pdf/2401.04088"></head>'
+    + '<body><blockquote class="abstract"><span>Abstract:</span> Sparse MoE $N=8$.</blockquote><a href="https://arxiv.org/html/2401.04088v1">HTML (experimental)</a></body></html>',
+    "text/html"
+  );
+  const axHit = applySiteRule(axDoc, "https://arxiv.org/abs/2401.04088v1");
+  check("arXiv /abs/ rule includes experimental HTML paper link when present and defaults lang to en",
+    !!axHit && axHit.lang === "en" && axHit.math === true && axHit.contentHtml.includes('>HTML</a>'));
+
+  const lobDoc = new DOMParser().parseFromString(
+    '<!doctype html><html lang="en"><body><div class="story"><a class="u-url" href="https://example.org/router">Router Story</a></div>'
+    + '<ol class="comments comments1"><li class="comments_subtree"><div class="comment" id="c_abc1"><div class="voters"><a class="upvoter">7</a></div><div class="details"><div class="byline"><a href="/~jcs">jcs</a> <a href="/c/abc1">2 hours ago</a></div><div class="comment_text"><p>Root comment</p></div></div></div>'
+    + '<ol class="comments"><li class="comments_subtree"><div class="comment" id="c_def2"><div class="voters"><a class="upvoter">2</a></div><div class="details"><div class="byline"><a href="/~alice">alice</a> <a href="/c/def2">1 hour ago</a></div><div class="comment_text"><p>Nested reply</p></div></div></div></li></ol></li></ol></body></html>',
+    "text/html"
+  );
+  const lobHit = applySiteRule(lobDoc, "https://lobste.rs/s/zr7ndo/router_story");
+  const lobParsed = lobHit ? new DOMParser().parseFromString(lobHit.contentHtml, "text/html") : null;
+  check("Lobste.rs site rule extracts story link, nested comments, scores, and /c/ permalinks",
+    !!lobHit && lobHit.forum === true
+      && lobHit.contentHtml.includes('href="https://lobste.rs/c/abc1"')
+      && lobHit.contentHtml.includes("7 points")
+      && !!lobParsed?.querySelector("blockquote blockquote"),
+    lobHit && lobHit.contentHtml);
 })();
 </script>
 

@@ -155,6 +155,7 @@
     "stackoverflow.com": "site-rule sample URL only; no background fetch",
     "v2ex.com": "site-rule sample URL only; no background fetch",
     "news.ycombinator.com": "site-rule sample and comment permalink; no background fetch",
+    "lobste.rs": "site-rule sample and comment permalink; no background fetch",
     "www.zhihu.com": "site-rule matcher string only",
     "arxiv.org": "site-rule matcher string only",
     "www.notion.so": "outbound link the user opens",

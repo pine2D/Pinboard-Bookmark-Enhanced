@@ -191,6 +191,7 @@ function pbpBuildEpub({ md, meta, images, ask, math = false, hljsCss = "" }) {
   if (math && typeof pbpLatexNormalize === "function") md = pbpLatexNormalize(md);
   host.innerHTML = renderMarkdown(md);            // 单点 sanitize：唯一入口
   if (ask && typeof pbpAskExportHtml === "function") host.insertAdjacentHTML("beforeend", pbpAskExportHtml(ask, { occupied: host.innerHTML }));
+  if (typeof pbpWireExportFootnoteIds === "function") pbpWireExportFootnoteIds(host, { xmlSafeColon: true });
   // Read labels before KaTeX adds its TeX annotation to each formula's textContent.
   const headingSelector = "h1, h2, h3, h4";
   const idOwners = new Map();

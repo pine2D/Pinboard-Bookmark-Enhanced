@@ -236,6 +236,64 @@
     return root;
   }
 
+  function normalizeRuleLang(raw) {
+    var v = String(raw == null ? "" : raw).trim();
+    if (!v || /^(?:und|zxx|mul)$/i.test(v)) return "";
+    return v;
+  }
+
+  function _zhihuExtractEquationTex(img) {
+    var tex = (img.getAttribute("data-formula") || img.getAttribute("alt") || "").trim();
+    if (!tex) {
+      var src = img.getAttribute("src") || "";
+      try {
+        var u = new URL(src, "https://www.zhihu.com");
+        tex = (u.searchParams.get("tex") || "").trim();
+      } catch (_) { /* swallow-ok: malformed equation URL degrades to keeping img */ }
+    }
+    return tex;
+  }
+
+  function _zhihuNodeIsStandaloneMath(el) {
+    var p = el.parentElement;
+    if (!p || !/^(?:P|DIV|FIGURE)$/i.test(p.tagName)) return false;
+    for (var n = p.firstChild; n; n = n.nextSibling) {
+      if (n === el) continue;
+      if (n.nodeType === 3) {
+        if ((n.nodeValue || "").replace(/[\s\u00A0]+/g, "")) return false;
+        continue;
+      }
+      if (n.nodeType === 1 && n.tagName === "BR") continue;
+      return false;
+    }
+    return true;
+  }
+
+  // Zhihu js-initialData stores equations as <img eeimg="1" alt="TeX" src=".../equation?tex=...">,
+  // while hydrated DOM cards use <span class="ztext-math" data-tex="TeX">. Convert both on the
+  // inert container to <math alttext="..."> so md-convert's mathml rule and KaTeX render native TeX.
+  function convertZhihuMath(root) {
+    if (!root || !root.querySelectorAll) return root;
+    var doc = root.ownerDocument;
+    if (!doc) return root;
+    root.querySelectorAll('img[eeimg="1"], img[src*="zhihu.com/equation"], span.ztext-math[data-tex]').forEach(function (el) {
+      var tex = el.tagName === "IMG" ? _zhihuExtractEquationTex(el) : (el.getAttribute("data-tex") || "").trim();
+      if (!tex) return;
+      var explicitBlock = /\\\\\s*$/.test(tex) || /^\\begin\{(?:align|aligned|equation|gather|multline|cases|p?matrix|bmatrix|vmatrix)/i.test(tex);
+      var isBlock = explicitBlock || _zhihuNodeIsStandaloneMath(el);
+      if (/\\\\\s*$/.test(tex) && !/\\begin\{/i.test(tex)) {
+        tex = tex.replace(/\s*\\\\\s*$/, "").trim();
+      }
+      if (!tex) return;
+      var math = doc.createElement("math");
+      math.setAttribute("alttext", tex);
+      if (isBlock) math.setAttribute("display", "block");
+      math.textContent = tex;
+      el.replaceWith(math);
+    });
+    return root;
+  }
+
   // Parse an HTML string into an inert-document div, fix lazy images, return
   // innerHTML. Takes no document: the source document is exactly what must
   // never own this scratch node (see inertDoc).
@@ -244,6 +302,15 @@
     var tmp = inertDoc().createElement("div");
     tmp.innerHTML = html;
     fixLazyImages(tmp);
+    return tmp.innerHTML;
+  }
+
+  function cleanZhihuBodyHtml(html) {
+    if (!html) return "";
+    var tmp = inertDoc().createElement("div");
+    tmp.innerHTML = html;
+    fixLazyImages(tmp);
+    convertZhihuMath(tmp);
     return tmp.innerHTML;
   }
 
@@ -318,7 +385,7 @@
       var tEl = doc.querySelector(".Post-Title") || doc.querySelector("h1");
       if (tEl) title = tEl.textContent.trim();
     }
-    var contentHtml = cleanBodyHtml(html);
+    var contentHtml = cleanZhihuBodyHtml(html);
     if (!contentHtml) return null;
     return { contentHtml: contentHtml, title: title || doc.title };
   }
@@ -340,7 +407,7 @@
                doc.querySelector(".QuestionHeader-detail");
       if (el) html = el.innerHTML;
     }
-    return cleanBodyHtml(html);
+    return cleanZhihuBodyHtml(html);
   }
 
   // ---- Zhihu: single answer permalink (/question/{q}/answer/{a}) ---------
@@ -375,7 +442,7 @@
       if (aEl) author = aEl.textContent.trim();
     }
     if (!voteup && card) voteup = domVoteup(card);
-    var body = cleanBodyHtml(bodyHtml);
+    var body = cleanZhihuBodyHtml(bodyHtml);
     if (!body) return null;
     var permalink = (qid && aid) ? "https://www.zhihu.com/question/" + qid + "/answer/" + aid : url;
     return { contentHtml: answerSection(author, voteup, permalink, body), title: questionTitle(doc, qid, ent) };
@@ -411,7 +478,7 @@
       if (seen[key]) return;
       seen[key] = 1;
       var permalink = (qid && aid) ? "https://www.zhihu.com/question/" + qid + "/answer/" + aid : "";
-      sections.push(answerSection(author, voteup, permalink, cleanBodyHtml(bodyHtml)));
+      sections.push(answerSection(author, voteup, permalink, cleanZhihuBodyHtml(bodyHtml)));
     }
 
     // Source 1: rendered DOM cards in display (sort) order, enriched by initialData.
@@ -637,7 +704,7 @@
       // Collapsed threads: HN stamps noshow on every hidden descendant, so
       // skipping the rows outright cannot orphan a visible child.
       if (row.classList.contains("noshow")) continue;
-      var userEl = row.querySelector(".hnuser");
+      var userEl = row.querySelector('.hnuser, .comhead a[href^="user?id="]');
       var author = userEl ? userEl.textContent.trim() : "";
       var bodyEl = row.querySelector(".commtext");
       // depth: td.ind[indent] (modern HN) or its spacer img width / 40 (legacy)
@@ -777,6 +844,7 @@
     }
     if (!article) return { error: "site_target_missing" };
     var textEl = Array.from(article.querySelectorAll('[data-testid="tweetText"]')).find(function (el) { return own(el, article); });
+    var tweetLang = normalizeRuleLang(textEl && textEl.getAttribute("lang"));
     var photos = Array.from(article.querySelectorAll('[data-testid="tweetPhoto"] img'))
       .filter(function (el) { return own(el, article); });
     var body = textEl ? cleanBodyHtml(textEl.innerHTML) : "";
@@ -787,6 +855,62 @@
       seen.add(src);
       body += '<p><img src="' + escapeHtml(src) + '" alt="' + escapeHtml(photo.getAttribute("alt") || "") + '"></p>';
     });
+
+    // External link card owned directly by the target status (X removes trailing
+    // card URLs from tweetText, so dropping card.wrapper outright loses the shared URL).
+    var cardLabelForTitle = "";
+    var cardWrap = Array.from(article.querySelectorAll('[data-testid="card.wrapper"]')).find(function (el) {
+      return el.closest("article") === article && !el.closest('[data-testid="quoteTweet"]');
+    });
+    if (cardWrap) {
+      var cardAnchor = Array.from(cardWrap.querySelectorAll("a[href]")).find(function (a) {
+        return !!safeSourceHref(a.getAttribute("href"), url);
+      });
+      var cardHref = cardAnchor ? safeSourceHref(cardAnchor.getAttribute("href"), url) : "";
+      if (cardHref && body.indexOf(escapeHtml(cardHref)) === -1 && body.indexOf(cardHref) === -1) {
+        var rawCardLabel = (cardAnchor.getAttribute("aria-label") || cardWrap.textContent || "").replace(/\s+/g, " ").trim();
+        cardLabelForTitle = rawCardLabel ? Array.from(rawCardLabel).slice(0, 140).join("") : cardHref;
+        body += '<p><a href="' + escapeHtml(cardHref) + '">' + escapeHtml(cardLabelForTitle) + "</a></p>";
+      }
+    }
+
+    // Direct quoted post inside the target status (rendered as a subordinate blockquote;
+    // identity check above still strictly forbids a quoted post's timestamp from matching).
+    var quoteTextForTitle = "";
+    var quoteBox = Array.from(article.querySelectorAll('[data-testid="quoteTweet"]')).find(function (el) {
+      return el.closest("article") === article;
+    }) || Array.from(article.querySelectorAll('div[role="link"]')).find(function (el) {
+      return el.closest("article") === article && !el.closest('[data-testid="card.wrapper"]') && !!el.querySelector('[data-testid="User-Name"]');
+    });
+    if (quoteBox) {
+      var qSpans = [];
+      var qUserEl = quoteBox.querySelector('[data-testid="User-Name"]');
+      if (qUserEl) {
+        qUserEl.querySelectorAll("span").forEach(function (s) {
+          var qt = (s.textContent || "").trim();
+          if (qt && qSpans.indexOf(qt) === -1) qSpans.push(qt);
+        });
+      }
+      var qAuthor = qSpans.slice(0, 2).join(" ");
+      var qTimeLink = Array.from(quoteBox.querySelectorAll('a[href*="/status/"]')).find(function (a) { return !!a.querySelector("time"); });
+      var qHref = qTimeLink ? safeSourceHref(qTimeLink.getAttribute("href"), url) : "";
+      var qTextEl = quoteBox.querySelector('[data-testid="tweetText"]');
+      var qBody = qTextEl ? cleanBodyHtml(qTextEl.innerHTML) : "";
+      if (qTextEl) quoteTextForTitle = pbpSiteRuleText(qTextEl.innerHTML).replace(/\s+/g, " ").trim();
+      var qSeen = new Set();
+      quoteBox.querySelectorAll('[data-testid="tweetPhoto"] img').forEach(function (qp) {
+        var qSrc = safeSourceHref(qp.getAttribute("src"), url);
+        if (!qSrc || qSeen.has(qSrc)) return;
+        qSeen.add(qSrc);
+        qBody += '<p><img src="' + escapeHtml(qSrc) + '" alt="' + escapeHtml(qp.getAttribute("alt") || "") + '"></p>';
+      });
+      if (qBody) {
+        var qHead = qAuthor ? ("<strong>" + escapeHtml(qAuthor) + "</strong>") : "<strong>Quoted post</strong>";
+        if (qHref) qHead = '<a href="' + escapeHtml(qHref) + '">' + qHead + "</a>";
+        body += "<blockquote><p>" + qHead + "</p>" + qBody + "</blockquote>";
+      }
+    }
+
     if (!body) return { error: "site_target_missing" };
 
     var spans = [];
@@ -799,14 +923,15 @@
     }
     var author = spans.slice(0, 2).join(" ");
     var when = timeEl ? ((timeEl.getAttribute("datetime") || timeEl.textContent || "").trim()) : "";
-    var titleText = (textEl ? pbpSiteRuleText(textEl.innerHTML) : "").replace(/\s+/g, " ").trim();
+    var titleText = (textEl ? pbpSiteRuleText(textEl.innerHTML) : "").replace(/\s+/g, " ").trim()
+      || cardLabelForTitle || quoteTextForTitle;
     // Truncate by code points, not UTF-16 units — string slice can split a
     // surrogate pair (emoji) at the boundary into a lone high surrogate.
     var titleChars = Array.from(titleText);
     var title = titleChars.length > 90 ? titleChars.slice(0, 87).join("") + "..." : titleText;
     var meta = author || when ? "<p><strong>" + escapeHtml(author || "X/Twitter") + "</strong>" +
       (when ? " · " + escapeHtml(when) : "") + "</p>" : "";
-    return { contentHtml: meta + '<div class="tweet-text">' + body + "</div>", title: title || doc.title };
+    return { contentHtml: meta + '<div class="tweet-text">' + body + "</div>", title: title || doc.title, lang: tweetLang };
   }
 
   // Decode TeX text-mode accents/ligatures in PROSE (e.g. Andr\'e -> André). Punctuation
@@ -897,11 +1022,98 @@
     else row("DOI", doi);
     if (rows) html += "<ul>" + rows + "</ul>";
     if (abs) html += "<h2>Abstract</h2><p>" + escapeHtml(abs) + "</p>"; // keeps $...$/$$...$$ → KaTeX
+    var htmlPaperUrl = "";
+    var baseId = id ? id.replace(/v\d+$/i, "") : "";
+    if (baseId) {
+      var htmlAnchors = doc.querySelectorAll('a[href*="/html/"]');
+      for (var hi = 0; hi < htmlAnchors.length; hi++) {
+        var candHref = safeSourceHref(htmlAnchors[hi].getAttribute("href"), url);
+        if (!candHref) continue;
+        try {
+          var hu = new URL(candHref);
+          if (hu.hostname === "arxiv.org" && hu.pathname.indexOf("/html/" + baseId) === 0) {
+            var rest = hu.pathname.slice(("/html/" + baseId).length);
+            if (!rest || /^\/?$/.test(rest) || /^v\d+\/?$/i.test(rest)) {
+              htmlPaperUrl = hu.href;
+              break;
+            }
+          }
+        } catch (_) { /* swallow-ok: malformed candidate HTML link ignored */ }
+      }
+    }
     var links = [];
     if (absUrl) links.push('<a href="' + escapeHtml(absUrl) + '">Abstract</a>');
+    if (htmlPaperUrl) links.push('<a href="' + escapeHtml(htmlPaperUrl) + '">HTML</a>');
     if (pdf) links.push('<a href="' + escapeHtml(pdf) + '">PDF</a>');
     if (links.length) html += "<p>" + links.join(" · ") + "</p>";
-    return { contentHtml: html, title: title, math: true };
+    var docLang = normalizeRuleLang(doc.documentElement && doc.documentElement.getAttribute("lang")) || "en";
+    return { contentHtml: html, title: title, math: true, lang: docLang };
+  }
+
+  // ---- Lobste.rs (story + nested comment tree) ---------------------------
+  function lobstersReplyHtml(node) {
+    var head = "<strong>" + escapeHtml(node.author || "Anonymous") + "</strong>";
+    if (node.url) head = '<a href="' + escapeHtml(node.url) + '">' + head + "</a>";
+    if (node.score > 0) head += escapeHtml(" · " + node.score + (node.score === 1 ? " point" : " points"));
+    return "<p>" + head + "</p>" + (node.bodyHtml || "");
+  }
+
+  function extractLobsters(doc, url) {
+    var title = pickText(doc, [".story a.u-url", "h2.link a.u-url", "h1 a.u-url", "h1"]) || doc.title;
+    var parts = [];
+    var storyLink = doc.querySelector(".story a.u-url, h2.link a.u-url, h1 a.u-url");
+    var storyHref = safeSourceHref(storyLink && storyLink.getAttribute("href"), url);
+    if (storyHref) {
+      try {
+        if (new URL(storyHref).pathname !== new URL(url).pathname) {
+          parts.push('<p><a href="' + escapeHtml(storyHref) + '">' + escapeHtml(storyHref) + "</a></p>");
+        }
+      } catch (_) { /* swallow-ok: malformed URL comparison skipped */ }
+    }
+    var storyText = doc.querySelector(".story .story_text, .story_text");
+    if (storyText && storyText.textContent.trim()) {
+      parts.push(cleanBodyHtml(storyText.innerHTML));
+    }
+    var commentEls = doc.querySelectorAll('.comments .comment[id^="c_"], ol.comments .comment[data-shortid]');
+    var replies = [], live = 0, capped = false, globalCap = cfg("HN_COMMENTS_GLOBAL", HN_COMMENTS_GLOBAL);
+    for (var i = 0; i < commentEls.length; i++) {
+      var c = commentEls[i];
+      if (c.closest(".comment_form_container")) continue;
+      var depth = 0, p = c.parentElement;
+      while (p) {
+        if (p.classList && p.classList.contains("comments_subtree")) depth++;
+        p = p.parentElement;
+      }
+      depth = Math.max(0, depth - 1);
+      var author = "";
+      var uLinks = c.querySelectorAll('.byline a[href^="/~"]');
+      for (var ui = 0; ui < uLinks.length; ui++) {
+        var ut = (uLinks[ui].textContent || "").trim();
+        if (ut) { author = ut; break; }
+      }
+      var bodyEl = c.querySelector(".details > .comment_text, .comment_text");
+      var bodyHtml = bodyEl ? cleanBodyHtml(bodyEl.innerHTML) : "";
+      if (!author && !bodyHtml) {
+        replies.push({ author: "[deleted]", bodyHtml: "", depth: depth, dead: true });
+        continue;
+      }
+      if (live >= globalCap) { capped = true; break; }
+      var cLink = c.querySelector('.byline a[href^="/c/"]');
+      var permalink = safeSourceHref(cLink && cLink.getAttribute("href"), url)
+        || (c.id ? safeSourceHref("#" + c.id, url) : "");
+      var score = parseInt(((c.querySelector(".voters .upvoter") || {}).textContent || "").trim(), 10) || 0;
+      var nd = { author: author, bodyHtml: bodyHtml, depth: depth, url: permalink, score: score > 0 ? score : 0 };
+      replies.push(nd);
+      live++;
+    }
+    if (live) {
+      parts.push("<h2>" + escapeHtml("Comments (" + live + (capped ? "+" : "") + ")") + "</h2>");
+      var tree = pruneDeadLeaves(buildDepthTree(replies));
+      parts.push(renderThreadHtml(tree, 0, { headFn: lobstersReplyHtml, maxDepth: cfg("HN_MAX_DEPTH", HN_MAX_DEPTH) }));
+    }
+    if (capped) parts.push("<blockquote><p>" + escapeHtml("Note: only the first " + globalCap + " comments were extracted.") + "</p></blockquote>");
+    if (!parts.join("")) return null;
+    return { contentHtml: parts.join("\n"), title: title };
   }
 
   // Flat reply list -> conversation tree by @mention (V2EX). replies in floor order:
@@ -1028,6 +1240,7 @@
     for (var k = 0; k < replies.length; k++) {
       var r0 = replies[k];
       var nd = { author: r0.author, bodyHtml: r0.bodyHtml, depth: r0.depth || 0, children: [] };
+      if (r0.score) nd.score = r0.score;
       if (r0.url) nd.url = r0.url;
       if (r0.dead) nd.dead = true; // HN placeholder rows; pruned later when childless
       var d = nd.depth;
@@ -1176,8 +1389,10 @@
        sampleUrl: "https://v2ex.com/t/1030069", match: { host: "v2ex.com", url: /\/t\/\d+/ }, extract: extractV2ex }
     ,{ id: "arxiv", source: "self", lastVerified: "2026-10-24", driftCheck: "auto",
        sampleUrl: "https://arxiv.org/abs/1706.03762v1", match: { host: "arxiv.org", url: /\/abs\// }, extract: extractArxiv }
-    ,{ id: "hackernews", source: "self", forum: true, lastVerified: "2026-10-24", driftCheck: "manual",
+    ,{ id: "hackernews", source: "self", forum: true, lastVerified: "2026-12-06", driftCheck: "manual",
        sampleUrl: "https://news.ycombinator.com/item?id=8863", match: { host: "news.ycombinator.com", url: /\/item\?id=\d+/ }, extract: extractHackerNews }
+    ,{ id: "lobsters", source: "self", forum: true, lastVerified: "2026-12-06", driftCheck: "manual",
+       sampleUrl: "https://lobste.rs/s/zr7ndo/my_second_hand_5g_router_came_with", match: { host: "lobste.rs", url: /\/s\/[a-z0-9]+/i }, extract: extractLobsters }
     ,{ id: "github-discussion", source: "self", forum: true, lastVerified: "2026-10-24", driftCheck: "auto",
        sampleUrl: "https://github.com/nextauthjs/next-auth/discussions/3940",
        match: { host: "github.com", url: /^https:\/\/github\.com\/[^/?#]+\/[^/?#]+\/discussions\/\d+\/?(?:[?#].*)?$/ }, extract: extractGithubDiscussion }
@@ -1195,7 +1410,16 @@
       try { out = rule.extract(doc, url); } catch (_) { /* swallow-ok: site-rule extractor error falls back to generic Defuddle extraction */  out = null; }
       if (out && out.error) return { id: rule.id, error: out.error, url: url };
       if (out && out.contentHtml) {
-        return { id: rule.id, contentHtml: out.contentHtml, title: out.title || doc.title || "", url: url, math: !!out.math || pbpContentHasMath(out.contentHtml), forum: !!rule.forum };
+        var docLang = normalizeRuleLang(doc && doc.documentElement && doc.documentElement.getAttribute("lang"));
+        return {
+          id: rule.id,
+          contentHtml: out.contentHtml,
+          title: out.title || doc.title || "",
+          url: url,
+          math: !!out.math || pbpContentHasMath(out.contentHtml),
+          forum: !!rule.forum,
+          lang: normalizeRuleLang(out.lang) || docLang
+        };
       }
       break; // matched site but produced nothing → fall back to Defuddle
     }
@@ -1526,5 +1750,126 @@ function pbpPreDefuddleNormalize(root) {
         d.replaceWith(pre);
       } catch (_) { /* swallow-ok: isolate per-mermaid container failure */ }
     });
+
+    // 4) Sphinx cross-references: Defuddle 0.19.4 strips `a[href^="#"][class*="ref" i]`
+    // to clean footnote links, which substring-matches Sphinx's `a.reference.internal`
+    // and deletes API names from summary tables and prose. Strip only the `reference`
+    // token on non-footnote internal links carrying visible text.
+    Array.from(root.querySelectorAll('a.reference.internal[href^="#"]')).forEach((a) => {
+      try {
+        if (a.classList.contains("footnote-reference") || a.classList.contains("fn-backref") || a.classList.contains("headerlink")) return;
+        if (a.closest && a.closest(".footnote, aside.footnote, [role='doc-footnote']")) return;
+        const href = a.getAttribute("href") || "";
+        if (href.length <= 1 || !(a.textContent || "").trim()) return;
+        a.classList.remove("reference");
+        if (!a.classList.length) a.removeAttribute("class");
+      } catch (_) { /* swallow-ok: isolate per-anchor Sphinx normalization failure */ }
+    });
+
+    // 5) LaTeXML multi-panel figures (arXiv HTML): Defuddle's figure cleaner keeps
+    // only the first <img> inside a <figure>, dropping side-by-side right/bottom
+    // subfigures while retaining the shared caption. Convert multi-image non-table
+    // LaTeXML figures to a plain <div> container so every panel survives in order.
+    Array.from(root.querySelectorAll("figure.ltx_figure")).forEach((fig) => {
+      try {
+        if (fig.querySelector("table, figure")) return;
+        const imgs = Array.from(fig.querySelectorAll("img"));
+        if (imgs.length < 2) return;
+        const doc = fig.ownerDocument || document;
+        const wrap = doc.createElement("div");
+        wrap.setAttribute("class", "ltx-multi-figure");
+        imgs.forEach((img) => {
+          const p = doc.createElement("p");
+          p.appendChild(img.cloneNode(true));
+          wrap.appendChild(p);
+        });
+        const cap = Array.from(fig.querySelectorAll("figcaption")).find((c) => c.closest("figure") === fig);
+        if (cap && (cap.textContent || "").trim()) {
+          const cp = doc.createElement("p");
+          const em = doc.createElement("em");
+          for (let cn = cap.firstChild; cn; cn = cn.nextSibling) em.appendChild(cn.cloneNode(true));
+          cp.appendChild(em);
+          wrap.appendChild(cp);
+        }
+        fig.replaceWith(wrap);
+      } catch (_) { /* swallow-ok: isolate per-figure LaTeXML normalization failure */ }
+    });
+
+    // 6) GitHub React Issue comments: populate missing `relative-time[datetime]` from
+    // rendered text (fixes dangling `author · ` headers) and preserve each comment's
+    // own `#issuecomment-<id>` permalink inside `.markdown-body` so per-comment links
+    // survive Defuddle's comment-tree builder.
+    Array.from(root.querySelectorAll(".react-issue-comment")).forEach((comment) => {
+      try {
+        const doc = comment.ownerDocument || document;
+        const rt = comment.querySelector("relative-time");
+        if (rt && !rt.getAttribute("datetime")) {
+          const rawDate = (rt.textContent || "").replace(/^\s*on\s+/i, "").trim();
+          const parsedMs = rawDate ? Date.parse(rawDate) : NaN;
+          if (Number.isFinite(parsedMs)) {
+            rt.setAttribute("datetime", new Date(parsedMs).toISOString());
+          }
+        }
+        const hdr = comment.querySelector('[data-testid="comment-header"], [id^="issuecomment-"]');
+        const ownId = hdr && /^issuecomment-\d+$/.test(hdr.id || "") ? hdr.id : "";
+        const linkScope = hdr || comment;
+        const permEl = Array.from(linkScope.querySelectorAll('a[href*="#issuecomment-"]')).find((a) => {
+          if (a.closest(".markdown-body")) return false;
+          const h = a.getAttribute("href") || "";
+          return ownId ? h.endsWith("#" + ownId) : /#issuecomment-\d+$/.test(h);
+        });
+        const permHref = permEl ? (permEl.getAttribute("href") || "").trim() : "";
+        const body = comment.querySelector(".markdown-body");
+        if (!permHref || !body) return;
+        const frag = (permHref.match(/#(issuecomment-\d+)$/) || [])[1];
+        if (frag && body.querySelector('a[href$="#' + frag + '"]')) return;
+        const p = doc.createElement("p");
+        const a = doc.createElement("a");
+        a.setAttribute("href", permHref);
+        a.textContent = "Permalink";
+        p.appendChild(a);
+        body.appendChild(p);
+      } catch (_) { /* swallow-ok: isolate per-comment GitHub Issue normalization failure */ }
+    });
   } catch (_) { /* swallow-ok: DOM code-block normalization step must never abort page extraction */  /* a normalize step must never fail extraction */ }
 }
+
+// Clone a live Document for Defuddle while projecting open-Shadow-DOM code
+// components (e.g. MDN's `<mdn-code-example class="brush: js">`, whose light DOM
+// is empty and whose `<pre>` lives inside `el.shadowRoot`) onto the CLONE only.
+// Never mutates the live document.
+function pbpCloneDocumentForExtract(doc) {
+  const clone = doc.cloneNode(true);
+  try {
+    const liveExamples = doc.querySelectorAll ? doc.querySelectorAll("mdn-code-example") : [];
+    if (liveExamples.length) {
+      const cloneExamples = clone.querySelectorAll("mdn-code-example");
+      if (liveExamples.length === cloneExamples.length) {
+        for (let i = 0; i < liveExamples.length; i++) {
+          const liveEl = liveExamples[i];
+          const cloneEl = cloneExamples[i];
+          if (!liveEl.shadowRoot || (cloneEl.textContent || "").trim()) continue;
+          const shadowPre = liveEl.shadowRoot.querySelector("pre");
+          const codeText = shadowPre ? (shadowPre.textContent || "") : "";
+          if (!codeText.trim()) continue;
+          const cls = liveEl.getAttribute("class") || "";
+          const mBrush = cls.match(/\bbrush:\s*([a-z0-9_+-]+)/i);
+          let lang = mBrush ? mBrush[1].toLowerCase() : "";
+          if (lang === "plain" || lang === "text") lang = "";
+          const pre = clone.createElement("pre");
+          const code = clone.createElement("code");
+          if (lang) {
+            code.setAttribute("class", "language-" + lang);
+            code.setAttribute("data-lang", lang);
+            pre.setAttribute("data-lang", lang);
+          }
+          code.textContent = codeText;
+          pre.appendChild(code);
+          cloneEl.replaceWith(pre);
+        }
+      }
+    }
+  } catch (_) { /* swallow-ok: Shadow DOM code projection failure degrades cleanly to standard clone */ }
+  return clone;
+}
+if (typeof globalThis !== "undefined") globalThis.pbpCloneDocumentForExtract = pbpCloneDocumentForExtract;

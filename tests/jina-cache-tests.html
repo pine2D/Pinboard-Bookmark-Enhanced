@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="47"><title>Jina &amp; DeepSeek Fetch Cache Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="48"><title>Jina &amp; DeepSeek Fetch Cache Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 900px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -554,6 +554,42 @@ async function buildSuggestSweepHarness(options) {
       } finally {
         pop.dispose();
       }
+    });
+
+    await acheck("pbpMarkdownHasMath detects LaTeX formulas while ignoring currency and code spans, and Jina/DeepSeek propagate math", async () => {
+      if (typeof pbpMarkdownHasMath !== "function") throw new Error("pbpMarkdownHasMath missing");
+      if (!pbpMarkdownHasMath("Inline formula $E = mc^2$ here.")) throw new Error("missed inline $...$");
+      if (!pbpMarkdownHasMath("Block:\n\n$$\\int_0^1 x^2\\,dx$$\n")) throw new Error("missed display $$...$$");
+      if (!pbpMarkdownHasMath("Paren \\(a_i + b_i\\) math.")) throw new Error("missed \\(...\\)");
+      if (pbpMarkdownHasMath("Prices moved from $50 to $100 today, or $25.99 solo.")) throw new Error("false positive on currency");
+      if (pbpMarkdownHasMath("Code `$x^2 + y^2$` and\n```tex\n$$a+b$$\n```")) throw new Error("false positive inside code");
+
+      const store = {
+        "jina_md_https://example.com/cached-math": {
+          result: { markdown: "Cached $$\\alpha + \\beta$$", title: "Cached", url: "https://example.com/cached-math", tokens: 12 },
+          timestamp: Date.now()
+        }
+      };
+      window.chrome = {
+        runtime: { id: "test-extension" },
+        storage: {
+          local: {
+            get: async (k) => (typeof k === "string" ? { [k]: store[k] } : store),
+            set: async (obj) => Object.assign(store, obj)
+          }
+        },
+        permissions: { contains: async () => true }
+      };
+      const cachedHit = await fetchJinaMarkdown("https://example.com/cached-math", { cacheDuration: 60 });
+      if (!cachedHit.fromCache || cachedHit.math !== true) throw new Error("cached Jina math not inferred: " + JSON.stringify(cachedHit));
+
+      window.fetch = async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ data: { content: "Plain prose costing $10 to $20.", title: "No Math", url: "https://example.com/no-math" } })
+      });
+      const freshNoMath = await fetchJinaMarkdown("https://example.com/no-math", { cacheDuration: 60 });
+      if (freshNoMath.math !== false) throw new Error("expected math:false on currency prose: " + JSON.stringify(freshNoMath));
     });
   } finally {
     window.chrome = realChrome;

@@ -25,6 +25,53 @@ function _splitMergedComments(html) {
   const root = doc.createElement("div");
   root.innerHTML = html;
   const isComment = (n) => n.tagName === "DIV" && n.classList.contains("comment");
+  // Lift preserved GitHub Issue `#issuecomment-*` permalinks (from site-rules's
+  // pre-Defuddle pass) onto Defuddle's `.comment-metadata` header so each
+  // comment carries a header `.comment-link` instead of a trailing "Permalink"
+  // paragraph, and clean up Defuddle's dangling ` · <span class="comment-date"></span>`
+  // when a source `relative-time` carried no parseable date.
+  root.querySelectorAll("div.comment").forEach((c) => {
+    const meta = c.querySelector(":scope > .comment-metadata");
+    const body = c.querySelector(":scope > .comment-content");
+    if (!meta) return;
+    const dateSpan = meta.querySelector(".comment-date");
+    let liftedHref = "";
+    if (!meta.querySelector("a.comment-link") && body) {
+      const lastEl = body.lastElementChild;
+      const firstChild = lastEl ? lastEl.firstElementChild : null;
+      if (lastEl && lastEl.tagName === "P" && lastEl.children.length === 1 && firstChild && firstChild.tagName === "A") {
+        const h = (firstChild.getAttribute("href") || "").trim();
+        if ((firstChild.textContent || "").trim() === "Permalink" && /#issuecomment-\d+$/i.test(h)) {
+          liftedHref = h;
+          lastEl.remove();
+        }
+      }
+    }
+    const dateText = dateSpan ? (dateSpan.textContent || "").trim() : "";
+    if (liftedHref) {
+      if (dateSpan && dateText) {
+        const link = doc.createElement("a");
+        link.className = "comment-link";
+        link.setAttribute("href", liftedHref);
+        link.textContent = dateText;
+        dateSpan.replaceWith(link);
+      } else {
+        const authorSpan = meta.querySelector(".comment-author");
+        if (authorSpan) {
+          const link = doc.createElement("a");
+          link.className = "comment-link";
+          link.setAttribute("href", liftedHref);
+          while (authorSpan.firstChild) link.appendChild(authorSpan.firstChild);
+          authorSpan.appendChild(link);
+        }
+      }
+    }
+    if (dateSpan && dateSpan.parentNode && !dateText) {
+      const prev = dateSpan.previousSibling;
+      if (prev && prev.nodeType === 3) prev.nodeValue = (prev.nodeValue || "").replace(/\s*·\s*$/, "");
+      dateSpan.remove();
+    }
+  });
   // Deepest-first (querySelectorAll is document order; reversed = children before
   // parents) so a nested reply's split happens before its ancestor is walked.
   const bqs = Array.from(root.querySelectorAll("blockquote")).reverse();
@@ -458,13 +505,26 @@ function _pbpGetTurndown() {
   td.addRule("calloutAlert", {
     filter: (n) => n.nodeName === "DIV" && (n.hasAttribute("data-callout") || (n.classList && n.classList.contains("callout"))),
     replacement: (content, node) => {
-      const type = (node.getAttribute("data-callout") || "note").trim().toUpperCase();
+      const rawAttr = (node.getAttribute("data-callout") || "note").trim().replace(/^[-_:\s]+|[-_:\s]+$/g, "").toLowerCase();
+      const CALLOUT_MAP = {
+        note: "NOTE", info: "NOTE", secondary: "NOTE", abstract: "NOTE", summary: "NOTE", tldr: "NOTE", todo: "NOTE", example: "NOTE", quote: "NOTE", cite: "NOTE",
+        tip: "TIP", hint: "TIP", success: "TIP", check: "TIP", done: "TIP",
+        important: "IMPORTANT", question: "IMPORTANT", help: "IMPORTANT", faq: "IMPORTANT", attention: "IMPORTANT",
+        warning: "WARNING", caution: "WARNING", warn: "WARNING",
+        danger: "CAUTION", error: "CAUTION", failure: "CAUTION", fail: "CAUTION", missing: "CAUTION", bug: "CAUTION"
+      };
+      const type = CALLOUT_MAP[rawAttr] || (/^[a-z]+$/i.test(rawAttr) ? rawAttr.toUpperCase() : "NOTE");
       const clone = /** @type {HTMLElement} */ (node.cloneNode(true));
       const titleEl = clone.querySelector(".callout-title");
       if (titleEl) titleEl.remove();
       let body;
       try { body = td.turndown(clone.innerHTML); } catch (_) { /* swallow-ok: Turndown conversion error falls back to plain textContent */  body = clone.textContent || ""; }
       body = body.replace(/^\n+/, "").replace(/\n+$/, "").trim();
+      const mDup = body.match(/^([^\n]{1,32})\n\n+([\s\S]+)$/);
+      if (mDup) {
+        const headWord = mDup[1].trim().replace(/^[*_]+|[*_]+$/g, "").trim().toLowerCase();
+        if (headWord === rawAttr || headWord === type.toLowerCase() || CALLOUT_MAP[headWord] === type) body = mDup[2].trim();
+      }
       const quoted = body ? body.split("\n").map((l) => (l.length ? "> " + l : ">")).join("\n") : ">";
       return "\n\n> [!" + type + "]\n" + quoted + "\n\n";
     }
@@ -511,8 +571,10 @@ function _pbpGetTurndown() {
         const index = Array.from(parent.children).indexOf(node);
         prefix = (start + index) + ". ";
       }
-      const cb = /** @type {HTMLInputElement | null} */ (node.querySelector("input[type=checkbox]"));
-      if (cb) {
+      const cb = /** @type {HTMLInputElement | null} */ (
+        node.querySelector(":scope > input[type=checkbox], :scope > p:first-child > input[type=checkbox]")
+      );
+      if (cb && !cb.classList.contains("comment_folder_button") && !/^comment_folder/i.test(cb.id || "")) {
         prefix += cb.checked ? "[x] " : "[ ] ";
         content = content.replace(/^\s*\[[ x]\]\s*/, "");
       }
@@ -588,10 +650,29 @@ function _pbpAbsolutizeLinks(html, baseUrl) {
       if (original && slug && survivingIds.has(slug) && !sourceIds.has(original)) sourceIds.set(original, slug);
     });
   }
+  // Paired Defuddle footnotes (#fn:<id> <-> #fnref:<id>[-k]): keep only IDs
+  // that exist on BOTH reference and definition-backref sides so md-reader's
+  // in-page #fn-pop popover works on live web URLs while stray unpaired #fn:*
+  // fragments still fall back to the source URL below.
+  const fnRefIds = new Set(), fnBackIds = new Set();
+  for (const a of links) {
+    const h = a.getAttribute("href") || "";
+    const mR = /^#fn:(.+)$/.exec(h);
+    if (mR && mR[1]) { fnRefIds.add(mR[1]); continue; }
+    const mB = /^#fnref:(.+)$/.exec(h);
+    if (mB && mB[1]) fnBackIds.add(mB[1].replace(/-\d+$/, ""));
+  }
+  const pairedFnIds = new Set();
+  fnRefIds.forEach((id) => { if (fnBackIds.has(id)) pairedFnIds.add(id); });
+
   links.forEach((a) => {
     const href = a.getAttribute("href") || "";
     if (!href || /^[a-z][a-z0-9+.-]*:/i.test(href)) return;
     if (href.startsWith("#")) {
+      const mFnRef = /^#fn:(.+)$/.exec(href);
+      if (mFnRef && pairedFnIds.has(mFnRef[1])) return;
+      const mFnBack = /^#fnref:(.+)$/.exec(href);
+      if (mFnBack && pairedFnIds.has(mFnBack[1].replace(/-\d+$/, ""))) return;
       let id = href.slice(1);
       try { id = decodeURIComponent(id); } catch (_) { /* swallow-ok: malformed percent-encoding keeps raw fragment identifier */ }
       if (sourceIds.has(id)) {
@@ -2123,6 +2204,69 @@ function _pbpConvertScratchDiv() {
   return _pbpConvertScratchDoc.createElement("div");
 }
 
+// Wire paired #fn:<id> <-> #fnref:<id> anchors on detached export DOMs
+// (standalone .html and .epub) where md-reader.js's live popover does not run.
+// When opts.xmlSafeColon is true (EPUB XHTML NCName IDs), rewrites both hrefs
+// and target IDs to colon-free `pbp-fn-<slug>` / `pbp-fnref-<slug>`.
+function pbpWireExportFootnoteIds(host, opts) {
+  if (!host || !host.querySelectorAll) return;
+  const xmlSafe = !!(opts && opts.xmlSafeColon);
+  const refs = [], backs = [];
+  const refSet = new Set(), backSet = new Set();
+  host.querySelectorAll('a[href^="#fn"]').forEach((a) => {
+    const h = a.getAttribute("href") || "";
+    const mR = /^#fn:(.+)$/.exec(h);
+    if (mR && mR[1]) { refs.push({ a, id: mR[1] }); refSet.add(mR[1]); return; }
+    const mB = /^#fnref:(.+)$/.exec(h);
+    if (mB && mB[1]) {
+      const base = mB[1].replace(/-\d+$/, "");
+      backs.push({ a, id: base });
+      backSet.add(base);
+    }
+  });
+  const paired = new Set();
+  refSet.forEach((id) => { if (backSet.has(id)) paired.add(id); });
+  if (!paired.size) return;
+
+  const occupied = new Set(Array.from(host.querySelectorAll("[id]"), (el) => el.id).filter(Boolean));
+  const idMap = new Map();
+  const uniqueId = (base) => {
+    let cand = base;
+    while (occupied.has(cand)) cand += "-x";
+    occupied.add(cand);
+    return cand;
+  };
+  paired.forEach((id) => {
+    const slug = id.replace(/[^A-Za-z0-9_-]/g, "-") || "n";
+    const defId = (!xmlSafe && /^[A-Za-z0-9_.:-]+$/.test(id) && !occupied.has("fn:" + id))
+      ? uniqueId("fn:" + id)
+      : uniqueId("pbp-fn-" + slug);
+    const refId = (!xmlSafe && /^[A-Za-z0-9_.:-]+$/.test(id) && !occupied.has("fnref:" + id))
+      ? uniqueId("fnref:" + id)
+      : uniqueId("pbp-fnref-" + slug);
+    idMap.set(id, { defId, refId, refAssigned: false });
+  });
+
+  refs.forEach(({ a, id }) => {
+    const entry = idMap.get(id);
+    if (!entry) return;
+    a.setAttribute("href", "#" + entry.defId);
+    if (!entry.refAssigned && !a.hasAttribute("id")) {
+      a.setAttribute("id", entry.refId);
+      entry.refAssigned = true;
+    }
+  });
+  backs.forEach(({ a, id }) => {
+    const entry = idMap.get(id);
+    if (!entry) return;
+    a.setAttribute("href", "#" + entry.refId);
+    const li = a.closest("li") || a.parentElement;
+    if (li && li !== host && !li.hasAttribute("id")) {
+      li.setAttribute("id", entry.defId);
+    }
+  });
+}
+
 // composeStyledHtml: canonical markdown -> a complete self-contained HTML doc.
 // Honors imagePolicy + includeToc via composeExport; frontmatter is rendered as a
 // VISIBLE header (never YAML). renderMarkdown + highlightCodeBlocks run on a
@@ -2180,6 +2324,12 @@ function composeStyledHtml(canonicalMd, meta, opts) {
     const tmp = _pbpConvertScratchDiv();
     tmp.innerHTML = article;
     try { pbpMermaidApplyCached(tmp); article = tmp.innerHTML; } catch (_) { /* swallow-ok: Mermaid render or retheme failure keeps existing fence or prior SVG */  /* fence stays */ }
+  }
+  if (typeof document !== "undefined" && article.indexOf("#fn:") !== -1) {
+    const tmp = _pbpConvertScratchDiv();
+    tmp.innerHTML = article;
+    pbpWireExportFootnoteIds(tmp, { xmlSafeColon: false });
+    article = tmp.innerHTML;
   }
   let header = "";
   if (opts.frontmatter) {
