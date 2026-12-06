@@ -3442,6 +3442,7 @@ function _pbpTrApplyMode(st, mode, anchor, focusHandoff) {
   if (mode !== "translated") {
     document.querySelectorAll("#rendered-view .pb-show-orig").forEach((el) => el.classList.remove("pb-show-orig"));
   }
+  document.querySelectorAll("#rendered-view .pb-tr[data-pb-show-tr]").forEach((el) => el.removeAttribute("data-pb-show-tr"));
   // The class switch makes the destination side visible; hand focus over
   // now, before Chromium drops it to body and the stale-focus guard refuses
   // the intended handoff.

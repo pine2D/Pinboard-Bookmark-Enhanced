@@ -1633,6 +1633,16 @@ function _pbpHlEnsureBar() {
     if (typeof pbpExplainInvoke === "function") pbpExplainInvoke("dict");
   });
   bar.appendChild(dictBtn);
+  const quoteBtn = document.createElement("button");
+  quoteBtn.type = "button";
+  quoteBtn.className = "pb-hl-quote-btn";
+  quoteBtn.title = t("hlCopyQuote");
+  quoteBtn.setAttribute("aria-label", t("hlCopyQuote"));
+  quoteBtn.setAttribute("aria-keyshortcuts", "y");
+  quoteBtn.innerHTML = (typeof PBP_ICONS === "object" && PBP_ICONS && PBP_ICONS.quote) || "";
+  quoteBtn.addEventListener("mousedown", (e) => e.preventDefault());
+  quoteBtn.addEventListener("click", () => _pbpHlCopyQuoteFromSelection(null, quoteBtn));
+  bar.appendChild(quoteBtn);
   // Timeline mode (research T2.2/T2.3): on a caption row the bar offers
   // lookup / explain / "play from here" and says where highlighting lives
   // -- rows are re-rendered by track switches and AI passes, so a row-level
@@ -1930,6 +1940,263 @@ async function _pbpHlCreateWithNote(btn) {
   }
 }
 
+function _pbpHlVerifiedPermalinkHref(rawHref, baseUrl) {
+  const raw = String(rawHref || "").trim();
+  if (!raw) return "";
+  let abs = "";
+  try {
+    abs = baseUrl ? new URL(raw, baseUrl).href : new URL(raw).href;
+  } catch (_) { /* swallow-ok: malformed permalink href ignored */
+    return "";
+  }
+  if (!/^https?:\/\//i.test(abs)) return "";
+  if (/#(?:discussion(?:comment)?-\d+|issuecomment-\d+|pullrequestreview-\d+|discussion_r\d+|r\d+|c_[A-Za-z0-9]+)$/i.test(abs)) {
+    return abs;
+  }
+  if (/^https?:\/\/news\.ycombinator\.com\/item\?id=\d+$/i.test(abs)) return abs;
+  if (/^https?:\/\/lobste\.rs\/c\/[A-Za-z0-9]+\/?$/i.test(abs)) return abs;
+  if (/^https?:\/\/(?:www\.)?(?:x|twitter)\.com\/[^/?#]+\/status\/\d+\/?$/i.test(abs)) return abs;
+  return "";
+}
+
+function _pbpHlResolveQuoteSourceUrl(range, host, baseUrl) {
+  const cleanBase = /^https?:\/\//i.test(String(baseUrl || "").trim()) ? String(baseUrl).trim() : "";
+  if (!cleanBase || !range) return "";
+  const isTimeline = typeof pbpStudyHostIsTimeline === "function" && pbpStudyHostIsTimeline(host);
+  if ((typeof document !== "undefined" && document.body && document.body.classList.contains("video-mode")) || isTimeline) {
+    const sec = (typeof window !== "undefined" && typeof window.pbpVideoTimeForNode === "function")
+      ? window.pbpVideoTimeForNode(range.startContainer)
+      : null;
+    if (sec != null && Number.isFinite(sec) && sec >= 0) {
+      const deep = (typeof window !== "undefined" && typeof window.pbpVideoDeepLinkAt === "function" && window.pbpVideoDeepLinkAt(sec))
+        || (typeof pbpVideoDeepLink === "function" ? pbpVideoDeepLink(cleanBase, sec) : "");
+      if (deep && /^https?:\/\//i.test(deep)) return deep;
+    }
+  }
+  let startEl = range.startContainer;
+  if (startEl && startEl.nodeType !== 1) startEl = startEl.parentElement;
+  if (!startEl || typeof startEl.closest !== "function") return cleanBase;
+
+  // Nested forum/Q&A/quoted-post blockquotes: walk innermost-first so a reply
+  // uses its own permalink rather than an outer thread parent's.
+  let bq = startEl.closest("blockquote");
+  while (bq && (!host || host.contains(bq))) {
+    const headP = bq.querySelector(":scope > p:first-child, :scope > .pb-comment-body:first-child > p:first-child");
+    if (headP) {
+      for (const a of headP.querySelectorAll("a[href]")) {
+        const hit = _pbpHlVerifiedPermalinkHref(a.getAttribute("href"), cleanBase);
+        if (hit) return hit;
+      }
+    }
+    const tailP = bq.querySelector(":scope > p:last-child, :scope > .pb-comment-body > p:last-child");
+    if (tailP && tailP.children.length === 1 && tailP.firstElementChild.tagName === "A") {
+      const hit = _pbpHlVerifiedPermalinkHref(tailP.firstElementChild.getAttribute("href"), cleanBase);
+      if (hit) return hit;
+    }
+    bq = bq.parentElement ? bq.parentElement.closest("blockquote") : null;
+  }
+
+  // Zhihu multi-answer question pages: each answer renders as <h2>Author</h2>
+  // followed by <p>N 赞同 · <a href=".../question/Q/answer/A">链接</a></p>.
+  if (/zhihu\.com\/question\/\d+(?:\/?(?:[?#].*)?)?$/i.test(cleanBase) && host && host.id === "rendered-view") {
+    let topBlock = startEl;
+    while (topBlock && topBlock.parentElement && topBlock.parentElement !== host) {
+      topBlock = topBlock.parentElement;
+    }
+    let cur = topBlock && topBlock.parentElement === host ? topBlock : null;
+    while (cur) {
+      if (cur.tagName === "P") {
+        const prev = cur.previousElementSibling;
+        if (prev && prev.tagName === "H2") {
+          for (const a of cur.querySelectorAll('a[href*="/question/"][href*="/answer/"]')) {
+            const href = a.getAttribute("href") || "";
+            try {
+              const abs = new URL(href, cleanBase).href;
+              if (/^https?:\/\/(?:www\.)?zhihu\.com\/question\/\d+\/answer\/\d+$/i.test(abs)) return abs;
+            } catch (_) { /* swallow-ok: malformed Zhihu answer link ignored */ }
+          }
+        }
+      }
+      if (cur.tagName === "H2" || cur.tagName === "H1") break;
+      cur = cur.previousElementSibling;
+    }
+  }
+  return cleanBase;
+}
+
+function _pbpHlDetectQuoteTrLang(range) {
+  let startEl = range && range.startContainer;
+  let endEl = range && range.endContainer;
+  if (startEl && startEl.nodeType !== 1) startEl = startEl.parentElement;
+  if (endEl && endEl.nodeType !== 1) endEl = endEl.parentElement;
+  if (!startEl || !endEl || typeof startEl.closest !== "function" || typeof endEl.closest !== "function") return null;
+  const sTr = startEl.closest(".pb-tr[data-pb-tr]");
+  const eTr = endEl.closest(".pb-tr[data-pb-tr]");
+  if (sTr && eTr) {
+    return (sTr.dataset && sTr.dataset.pbTrLang) || sTr.getAttribute("lang") || "";
+  }
+  const sVTr = startEl.closest(".pbv-row--tr > .pbv-tr");
+  const eVTr = endEl.closest(".pbv-row--tr > .pbv-tr");
+  if (sVTr && eVTr) {
+    return sVTr.getAttribute("lang") || "";
+  }
+  return null;
+}
+
+function _pbpHlSelectionToMarkdown(range, host, baseUrl) {
+  if (!range || range.collapsed) return "";
+  let startEl = range.startContainer;
+  let endEl = range.endContainer;
+  if (startEl && startEl.nodeType !== 1) startEl = startEl.parentElement;
+  if (endEl && endEl.nodeType !== 1) endEl = endEl.parentElement;
+  const startPre = startEl && startEl.closest ? startEl.closest("pre") : null;
+  const endPre = endEl && endEl.closest ? endEl.closest("pre") : null;
+
+  const box = document.createElement("div");
+  box.appendChild(range.cloneContents());
+  box.querySelectorAll(".pb-copy-code, .pbp-img-fix-ui, .pb-tr-err, [hidden]").forEach((el) => el.remove());
+
+  const body = document.body;
+  const bilingual = !!(body && body.classList.contains("tr-bilingual"));
+  const trOnly = !!(body && body.classList.contains("tr-only"));
+  if (!bilingual && !trOnly) {
+    box.querySelectorAll(".pb-tr:not([data-pb-show-tr]), .pbv-row--tr > .pbv-tr").forEach((el) => el.remove());
+  } else if (trOnly) {
+    box.querySelectorAll("[data-pb-tr-done]:not(.pb-show-orig), .pbv-row--tr > .pbv-text").forEach((el) => el.remove());
+  }
+  box.querySelectorAll("details:not([open])").forEach((det) => {
+    let keptSummary = false;
+    Array.from(det.children).forEach((ch) => {
+      if (!keptSummary && ch.tagName === "SUMMARY") { keptSummary = true; return; }
+      ch.remove();
+    });
+  });
+
+  if (typeof _pbpAiKatexPrepass === "function") _pbpAiKatexPrepass(box);
+  if (typeof _pbpAiMermaidPrepass === "function") _pbpAiMermaidPrepass(box);
+
+  if (startPre && startPre === endPre && !box.querySelector("pre")) {
+    const rawCode = (box.textContent || "").replace(/^\n+|\n+$/g, "");
+    if (!rawCode.trim()) return "";
+    const codeEl = startPre.querySelector("code");
+    const cls = (codeEl && codeEl.getAttribute("class")) || "";
+    const mLang = cls.match(/(?:^|\s)(?:language|lang)-([A-Za-z0-9_+-]+)/i);
+    const lang = (mLang && mLang[1])
+      || (codeEl && (codeEl.getAttribute("data-lang") || codeEl.getAttribute("data-language")))
+      || startPre.getAttribute("data-lang")
+      || "";
+    const fence = rawCode.indexOf("```") !== -1 ? "~~~~" : "```";
+    return fence + (lang ? String(lang).trim() : "") + "\n" + rawCode + "\n" + fence;
+  }
+
+  let md = "";
+  if (typeof htmlToMarkdown === "function") {
+    try {
+      md = htmlToMarkdown(box.innerHTML, baseUrl ? { baseUrl } : undefined).trim();
+    } catch (_) { /* swallow-ok: selection Turndown conversion falls back to plain text */ }
+  }
+  if (!md) md = (box.textContent || range.toString() || "").trim();
+  return md;
+}
+
+function pbpHlBuildSelectionQuote(range, opts) {
+  if (!range || range.collapsed) return "";
+  let workingRange = range;
+  let host = (opts && opts.host) || null;
+  if (!host && typeof pbpClampRangeToStudyHost === "function") {
+    const clamped = pbpClampRangeToStudyHost(range);
+    if (clamped) {
+      host = clamped.host;
+      workingRange = clamped.range;
+    }
+  }
+  const rawUrl = String(
+    (opts && opts.url !== undefined ? opts.url : (_pbpHlState && _pbpHlState.url))
+    || (typeof _pbpExplainPage === "object" && _pbpExplainPage && _pbpExplainPage.url)
+    || ""
+  ).trim();
+  const rawTitle = String(
+    (opts && opts.title !== undefined ? opts.title : (_pbpHlState && _pbpHlState.title))
+    || (typeof _pbpExplainPage === "object" && _pbpExplainPage && _pbpExplainPage.title)
+    || (typeof document !== "undefined" ? document.title : "")
+    || ""
+  ).replace(/[\r\n]+/g, " ").trim();
+
+  const cleanBase = /^https?:\/\//i.test(rawUrl) ? rawUrl : "";
+  const preciseUrl = _pbpHlResolveQuoteSourceUrl(workingRange, host, cleanBase);
+  const bodyMd = _pbpHlSelectionToMarkdown(workingRange, host, cleanBase);
+  if (!bodyMd) return "";
+
+  const quotedBody = _pbpHlQuoteLines(bodyMd);
+  const trLang = _pbpHlDetectQuoteTrLang(workingRange);
+  const trTag = trLang === null ? "" : (trLang ? " [tr:" + trLang + "]" : " [tr]");
+  let sourcePart = "";
+  if (preciseUrl) {
+    const safeTitle = rawTitle ? rawTitle.replace(/([[\]])/g, "\\$1") : preciseUrl;
+    const safeHref = preciseUrl.replace(/\)/g, "%29");
+    sourcePart = "[" + safeTitle + "](" + safeHref + ")";
+  } else if (rawTitle) {
+    sourcePart = rawTitle;
+  }
+  if (!sourcePart && !trTag) return quotedBody;
+  return quotedBody + "\n>\n> \u2014 " + (sourcePart || "").trim() + trTag;
+}
+
+function _pbpHlFlashQuoteBtn(btn, ok) {
+  const msg = ok ? t("hlQuoteCopied") : t("mdPreviewFailed");
+  const statusEl = document.getElementById("copy-status");
+  if (statusEl) statusEl.textContent = msg;
+  if (!btn) return;
+  if (btn._quoteOrigHtml == null) {
+    btn._quoteOrigHtml = btn.innerHTML;
+    btn._quoteOrigTitle = btn.title;
+  }
+  btn.innerHTML = (typeof PBP_ICONS === "object" && PBP_ICONS && PBP_ICONS[ok ? "check" : "warning"]) || btn._quoteOrigHtml;
+  btn.title = msg;
+  clearTimeout(btn._quoteTimer);
+  btn._quoteTimer = setTimeout(() => {
+    btn.innerHTML = btn._quoteOrigHtml;
+    btn.title = btn._quoteOrigTitle;
+    btn._quoteOrigHtml = null;
+    btn._quoteOrigTitle = null;
+    if (statusEl && statusEl.textContent === msg) statusEl.textContent = "";
+  }, 1200);
+}
+
+async function _pbpHlCopyQuoteFromSelection(rangeOverride, btnOverride) {
+  let rawRange = rangeOverride || _pbpHlBarRange;
+  if (!rawRange) {
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed && sel.rangeCount > 0) rawRange = sel.getRangeAt(0);
+  }
+  if (!rawRange || rawRange.collapsed) return false;
+  let host = null;
+  let workingRange = rawRange;
+  if (typeof pbpClampRangeToStudyHost === "function") {
+    const clamped = pbpClampRangeToStudyHost(rawRange);
+    if (!clamped) return false;
+    host = clamped.host;
+    workingRange = clamped.range;
+  }
+  const md = pbpHlBuildSelectionQuote(workingRange, { host });
+  if (!md) return false;
+  const bar = _pbpHlEnsureBar();
+  const btn = btnOverride || bar.querySelector(".pb-hl-quote-btn");
+  if (!bar.matches(":popover-open")) {
+    const timeline = typeof pbpStudyHostIsTimeline === "function" && pbpStudyHostIsTimeline(host);
+    try { _pbpHlShowBar(workingRange, timeline); } catch (_) { /* swallow-ok: popover state guard on headless or detached test fixtures */ }
+  }
+  try {
+    await navigator.clipboard.writeText(md);
+    _pbpHlFlashQuoteBtn(btn, true);
+    return true;
+  } catch (_diagErr) {
+    console.warn("[md-highlight] quote copy failed:", typeof pbpSafeErrorName === "function" ? pbpSafeErrorName(_diagErr) : "Error");
+    _pbpHlFlashQuoteBtn(btn, false);
+    return false;
+  }
+}
+
 // ---- Interaction binder: mouseup (show bar) + keydown (H/N/1-5 hotkeys) +
 // scroll/selection-collapse hide. The native popover owns light-dismiss;
 // Escape also cancels an opening that is still queued. ----
@@ -1955,13 +2222,22 @@ function _pbpHlOnMouseUp(e) {
     const current = live.getRangeAt(0);
     if (current.startContainer !== range.startContainer || current.startOffset !== range.startOffset ||
         current.endContainer !== range.endContainer || current.endOffset !== range.endOffset) return;
-    const hostOf = (node) => typeof pbpStudyHost === "function" ? pbpStudyHost(node)
-      : (document.getElementById("rendered-view")?.contains(node) ? document.getElementById("rendered-view") : null);
-    const host = hostOf(range.startContainer);
-    if (!host || host !== hostOf(range.endContainer)) { _pbpHlHideBar(); return; }
+    let host = null;
+    let barRange = range;
+    if (typeof pbpClampRangeToStudyHost === "function") {
+      const clamped = pbpClampRangeToStudyHost(range);
+      if (!clamped) { _pbpHlHideBar(); return; }
+      host = clamped.host;
+      barRange = clamped.range;
+    } else {
+      const hostOf = (node) => typeof pbpStudyHost === "function" ? pbpStudyHost(node)
+        : (document.getElementById("rendered-view")?.contains(node) ? document.getElementById("rendered-view") : null);
+      host = hostOf(range.startContainer);
+      if (!host || host !== hostOf(range.endContainer)) { _pbpHlHideBar(); return; }
+    }
     const timeline = typeof pbpStudyHostIsTimeline === "function" && pbpStudyHostIsTimeline(host);
-    if (!timeline && !_pbpHlSelectionSegments(range).length) { _pbpHlHideBar(); return; }
-    _pbpHlShowBar(range, timeline);
+    if (!timeline && !_pbpHlSelectionSegments(barRange).length) { _pbpHlHideBar(); return; }
+    _pbpHlShowBar(barRange, timeline);
   }, 0);
 }
 
@@ -1977,17 +2253,34 @@ function _pbpHlOnMouseUp(e) {
 // which only a mouseup can raise) -- so without n a keyboard reader can make
 // highlights but can never write a note of their own on one.
 function _pbpHlOnKeyDown(e) {
-  if (e.key !== "h" && e.key !== "H" && e.key !== "n" && e.key !== "N" && !/^[1-5]$/.test(e.key)) return;
+  const isQuoteKey = e.key === "y" || e.key === "Y";
+  if (!isQuoteKey && e.key !== "h" && e.key !== "H" && e.key !== "n" && e.key !== "N" && !/^[1-5]$/.test(e.key)) return;
   const ae = document.activeElement;
   if (!pbpTrSingleKeyAllowed(e, ae && ae.tagName, !!(ae && ae.isContentEditable),
     document.body.classList.contains("raw-active"))) return;
   const sel = window.getSelection();
   if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
-  const range = sel.getRangeAt(0);
-  const host = (typeof pbpStudyHost === "function") ? pbpStudyHost(range.commonAncestorContainer)
-    : (document.getElementById("rendered-view") && document.getElementById("rendered-view").contains(range.commonAncestorContainer)
-      ? document.getElementById("rendered-view") : null);
-  if (!host) return;
+  const rawRange = sel.getRangeAt(0);
+  let host = null;
+  let range = rawRange;
+  if (typeof pbpClampRangeToStudyHost === "function") {
+    const clamped = pbpClampRangeToStudyHost(rawRange);
+    if (!clamped) return;
+    host = clamped.host;
+    range = clamped.range;
+  } else {
+    host = (typeof pbpStudyHost === "function") ? pbpStudyHost(rawRange.commonAncestorContainer)
+      : (document.getElementById("rendered-view") && document.getElementById("rendered-view").contains(rawRange.commonAncestorContainer)
+        ? document.getElementById("rendered-view") : null);
+    if (!host) return;
+  }
+  if (isQuoteKey) {
+    const timeline = typeof pbpStudyHostIsTimeline === "function" && pbpStudyHostIsTimeline(host);
+    if (!timeline && !_pbpHlSelectionSegments(range).length) return;
+    e.preventDefault();
+    void _pbpHlCopyQuoteFromSelection(range, null);
+    return;
+  }
   if (typeof pbpStudyHostIsTimeline === "function" && pbpStudyHostIsTimeline(host)) {
     // (research T2.3) h / n / 1-5 on a caption row: say where highlighting
     // works instead of doing nothing -- the timeline bar carries the hint.
@@ -2352,11 +2645,25 @@ function _pbpHlEnsureCard() {
   card.appendChild(foot);
 
   if (typeof pbpBindPopoverFocusReturn === "function") {
-    pbpBindPopoverFocusReturn(card, () => [
-      _pbpHlCardOpener,
-      document.getElementById("rendered-view"),
-      document.getElementById("skip-link"),
-    ]);
+    pbpBindPopoverFocusReturn(card, () => {
+      let opener = _pbpHlCardOpener;
+      if ((!opener || !opener.isConnected) && _pbpHlCardOpenerRowId && _pbpHlCardOpenerClass) {
+        const list = document.getElementById("hl-list");
+        if (list) {
+          for (const row of list.querySelectorAll("li.hl-item")) {
+            if (row.dataset.hlId === _pbpHlCardOpenerRowId) {
+              opener = row.querySelector("." + _pbpHlCardOpenerClass) || opener;
+              break;
+            }
+          }
+        }
+      }
+      return [
+        opener,
+        document.getElementById("rendered-view"),
+        document.getElementById("skip-link"),
+      ];
+    });
   }
   card.addEventListener("toggle", (e) => {
     if (e.newState === "closed") {
@@ -2366,6 +2673,8 @@ function _pbpHlEnsureCard() {
       }
       _pbpHlCardItemId = null;
       _pbpHlCardOpener = null;
+      _pbpHlCardOpenerRowId = "";
+      _pbpHlCardOpenerClass = "";
     }
   });
   document.body.appendChild(card);
@@ -2389,14 +2698,29 @@ function _pbpHlEnsureCard() {
 // degraded, else the host block's rect. Returns null when the block can't be
 // found (e.g. a stale item.n after re-extraction) so callers can bail
 // silently instead of opening at a garbage position.
+function _pbpHlTargetBlockEl(item) {
+  if (!item) return null;
+  const effN = _pbpHlEffN(item);
+  if (item.side === "tr") {
+    const trEl = document.querySelector('#rendered-view .pb-tr[data-pb-tr="' + effN + '"]');
+    if (trEl && (trEl.offsetParent !== null || trEl.getClientRects().length > 0)) return trEl;
+  }
+  const origEl = pbpAiBlockEl(effN);
+  if (!origEl) return null;
+  return typeof trOnlyScrollTarget === "function" ? trOnlyScrollTarget(origEl) : origEl;
+}
+
 function _pbpHlItemRect(item) {
-  const blockEl = pbpAiBlockEl(_pbpHlEffN(item)); // effN: relocated items rect against the block they painted in
+  const blockEl = _pbpHlTargetBlockEl(item);
   if (!blockEl) return null;
   let rect = blockEl.getBoundingClientRect();
   const degraded = !!(_pbpHlState && _pbpHlState.degraded[item.id]);
   if (!degraded) {
     const entry = _pbpHlState && _pbpHlState.ranges[item.id];
-    if (entry && entry.range) rect = entry.range.getBoundingClientRect();
+    if (entry && entry.range) {
+      const rr = entry.range.getBoundingClientRect();
+      if (rr.width || rr.height || (!rect.width && !rect.height)) rect = rr;
+    }
   }
   return rect;
 }
@@ -2475,7 +2799,7 @@ function _pbpHlApplyCardI18n(card) {
 // note-button ("用上次色创建 + 直接打开卡片聚焦 textarea" -- spec sec.4). Re-derives
 // position/rect from the item's id every time, so it never depends on the caller
 // already having a live Range in hand.
-function _pbpHlOpenCard(id) {
+function _pbpHlOpenCard(id, anchorOverride) {
   if (!_pbpHlState) return;
   const item = _pbpHlState.items.find((it) => it.id === id);
   if (!item) return;
@@ -2486,14 +2810,22 @@ function _pbpHlOpenCard(id) {
   // notebook row: disabled; create flow: never orphan) already agree; this
   // guard makes it a hard invariant rather than an emergent one.
   if (_pbpHlState.orphans[item.id]) return;
-  const blockEl = pbpAiBlockEl(_pbpHlEffN(item));
+  const blockEl = _pbpHlTargetBlockEl(item);
   if (!blockEl) return;
 
   const degraded = !!_pbpHlState.degraded[item.id];
   let rect = blockEl.getBoundingClientRect();
-  if (!degraded) {
-    const entry = _pbpHlState.ranges[id];
-    if (entry && entry.range) rect = entry.range.getBoundingClientRect();
+  const entry = _pbpHlState.ranges[id];
+  if (!degraded && entry && entry.range) {
+    const rr = entry.range.getBoundingClientRect();
+    if (rr.width || rr.height || (!rect.width && !rect.height)) rect = rr;
+  }
+  if (anchorOverride && typeof anchorOverride.getBoundingClientRect === "function") {
+    const hiddenSide = (item.side === "tr" && (!entry || !entry.range)) || (!rect.width && !rect.height);
+    if (hiddenSide) {
+      const ar = anchorOverride.getBoundingClientRect();
+      if (ar.width || ar.height) rect = ar;
+    }
   }
 
   const card = _pbpHlEnsureCard();
@@ -2525,9 +2857,17 @@ function _pbpHlOpenCard(id) {
   _pbpHlCardBaseNote = draftEntry ? draftEntry.baseNote : noteEl.value;
   _pbpHlNoteDirty = Boolean(draftEntry && draftEntry.dirty);
 
-  const prevAe = document.activeElement;
+  const prevAe = anchorOverride || document.activeElement;
   if (prevAe && prevAe !== document.body && !card.contains(prevAe) && (!_pbpHlBarEl || !_pbpHlBarEl.contains(prevAe))) {
     _pbpHlCardOpener = prevAe;
+    const rowEl = prevAe.closest ? prevAe.closest("#hl-list > li.hl-item") : null;
+    if (rowEl && rowEl.dataset.hlId) {
+      _pbpHlCardOpenerRowId = rowEl.dataset.hlId;
+      _pbpHlCardOpenerClass = prevAe.classList.contains("hl-item-edit") ? "hl-item-edit" : "hl-item-main";
+    } else {
+      _pbpHlCardOpenerRowId = "";
+      _pbpHlCardOpenerClass = "";
+    }
   }
   if (typeof window.pbpExplainDismissIfUnpinned === "function") window.pbpExplainDismissIfUnpinned();
   if (!card.matches(":popover-open")) card.showPopover();
@@ -2544,6 +2884,8 @@ function _pbpHlOpenCard(id) {
 // settling on first open) can re-place it against the same highlight.
 let _pbpHlCardAnchor = null;
 let _pbpHlCardOpener = null;
+let _pbpHlCardOpenerRowId = "";
+let _pbpHlCardOpenerClass = "";
 function _pbpHlPlaceCard(card) {
   const rect = _pbpHlCardAnchor;
   if (!rect) return;
@@ -3108,6 +3450,20 @@ function _pbpHlBuildItemEl(m) {
   }
   li.appendChild(main);
 
+  if (full && full.id != null && blockEl && !orphan) {
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "hl-item-edit";
+    const editLabel = t("hlEditNote");
+    edit.title = editLabel;
+    edit.setAttribute("aria-label", editLabel);
+    edit.innerHTML = (typeof PBP_ICONS === "object" && PBP_ICONS && PBP_ICONS.pencil) || "";
+    edit.addEventListener("click", () => {
+      if (typeof window._pbpHlOpenCard === "function") window._pbpHlOpenCard(full.id, edit);
+    });
+    li.appendChild(edit);
+  }
+
   const del = document.createElement("button");
   del.type = "button";
   del.className = "hl-item-del";
@@ -3132,20 +3488,26 @@ function _pbpHlBuildItemEl(m) {
 // mechanism (spec 2.1). Re-checks tr-only visibility at click time (not just
 // at last render) so a stale dim-class never causes an incorrect jump.
 function _pbpHlNotebookJump(item) {
-  if (item && item.side === "tr") {
-    const trEl = document.querySelector('.pb-tr[data-pb-tr="' + item.n + '"]');
-    if (!trEl) return;
-    // .pb-tr is display:none in the pure original view -> silent no-op (spec 1.4).
-    if (!document.body.classList.contains("tr-bilingual") && !document.body.classList.contains("tr-only")) return;
-    pbpFocusArticleTarget(trEl);
-    pbpScrollIntoView(trEl, { block: "center", behavior: "smooth" });
-    const entry = _pbpHlState.ranges[item.id];
-    const range = (entry && entry.range) || (() => { const r = document.createRange(); r.selectNode(trEl); return r; })();
-    _pbpAskFlash(range, trEl);
-    return;
+  if (!item) return;
+  const effN = _pbpHlEffN(item);
+  if (item.side === "tr") {
+    const trEl = document.querySelector('#rendered-view .pb-tr[data-pb-tr="' + effN + '"]');
+    if (trEl) {
+      try { document.dispatchEvent(new CustomEvent("pbp:ensure-article-visible")); } catch (_) { /* swallow-ok: cross-module CustomEvent listener isolation */ }
+      if (!document.body.classList.contains("tr-bilingual") && !document.body.classList.contains("tr-only")) {
+        trEl.setAttribute("data-pb-show-tr", "1");
+      }
+      pbpFocusArticleTarget(trEl);
+      pbpScrollIntoView(trEl, { block: "center", behavior: "smooth" });
+      const entry = _pbpHlState.ranges[item.id];
+      const range = (entry && entry.range) || (() => { const r = document.createRange(); r.selectNode(trEl); return r; })();
+      _pbpAskFlash(range, trEl);
+      return;
+    }
   }
-  const blockEl = pbpAiBlockEl(_pbpHlEffN(item)); // effN: jump to where the highlight actually painted
+  const blockEl = pbpAiBlockEl(effN); // effN: jump to where the highlight actually painted
   if (!blockEl) return;
+  try { document.dispatchEvent(new CustomEvent("pbp:ensure-article-visible")); } catch (_) { /* swallow-ok: cross-module CustomEvent listener isolation */ }
   // Was a silent no-op (spec 2.3): the row looked dead (2026-10-19 reader
   // critique). Open the original in place -- the same .pb-show-orig peek a
   // click on its translation toggles (md-translate.js _pbpTrPeekToggle) --

@@ -5676,5 +5676,9 @@
   "mdOcrChooseVariantTitle": {"message":"Wybierz wersję OCR"},
   "mdOcrChooseVariantLead": {"message":"Na tym urządzeniu zapisano kilka wersji OCR tego dokumentu. Wybierz, którą otworzyć."},
   "secReaderView": {"message":"Widok czytania"},
-  "optReaderDefaultZen": {"message":"Otwieraj artykuły w trybie zen"}
+  "optReaderDefaultZen": {"message":"Otwieraj artykuły w trybie zen"},
+  "hlEditNote": {"message":"Edytuj notatkę"},
+  "hlCopyQuote": {"message":"Kopiuj cytat ze źródłem"},
+  "hlQuoteCopied": {"message":"Skopiowano cytat"},
+  "kbdHelpCopyQuote": {"message":"Kopiuj bieżące zaznaczenie jako cytat ze źródłem"}
 }

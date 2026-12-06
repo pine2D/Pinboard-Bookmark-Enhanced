@@ -2816,6 +2816,7 @@ function _pbpAskJump(chip) {
   const orig = pbpAiBlockEl(p);
   if (!orig) return;
   _pbpAskTipHide();
+  try { document.dispatchEvent(new CustomEvent("pbp:ensure-article-visible")); } catch (_) { /* swallow-ok: cross-module CustomEvent listener isolation */ }
   // Three-view interplay: in translated-only view a filled original is
   // hidden (body.tr-only + [data-pb-tr-done]) -> jump to its .pb-tr
   // nextElementSibling instead. Bilingual view keeps originals visible,
@@ -3883,16 +3884,23 @@ const PBP_EXPLAIN_PILL_SVG = typeof PBP_ICONS !== "undefined" ? PBP_ICONS.messag
 function _pbpExplainGetSelection() {
   const sel = window.getSelection();
   if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null;
-  const range = sel.getRangeAt(0);
+  const rawRange = sel.getRangeAt(0);
   // (research T2.2) both ends in the SAME study host -- the article or the
-  // visible timeline list -- so d/e work on caption rows too, while a drag
-  // across surfaces is still rejected.
-  const hostOf = (n) => (typeof pbpStudyHost === "function") ? pbpStudyHost(n)
-    : ((document.getElementById("rendered-view") && document.getElementById("rendered-view").contains(n))
-      ? document.getElementById("rendered-view") : null);
-  const host = hostOf(range.startContainer);
-  if (!host || host !== hostOf(range.endContainer)) return null;
-  const text = sel.toString();
+  // visible timeline list -- with small single-end main-column overshoots
+  // (#reader-bookmark-footer / .doc-body) clamped cleanly back into that host.
+  let range = rawRange;
+  if (typeof pbpClampRangeToStudyHost === "function") {
+    const clamped = pbpClampRangeToStudyHost(rawRange);
+    if (!clamped) return null;
+    range = clamped.range;
+  } else {
+    const hostOf = (n) => (typeof pbpStudyHost === "function") ? pbpStudyHost(n)
+      : ((document.getElementById("rendered-view") && document.getElementById("rendered-view").contains(n))
+        ? document.getElementById("rendered-view") : null);
+    const host = hostOf(rawRange.startContainer);
+    if (!host || host !== hostOf(rawRange.endContainer)) return null;
+  }
+  const text = range.toString();
   if (!pbpExplainSelectionValid(text)) return null;
   return { range, text: text.trim() };
 }
@@ -4466,6 +4474,14 @@ async function _pbpVisionLoadImage(imgEl, srcUrl, pageUrl, opts) {
   }
   _pbpVisionThrowIfAborted(signal);
 
+  if (got.mime === "image/svg+xml") {
+    let svgText = "";
+    try { svgText = new TextDecoder("utf-8", { fatal: true }).decode(got.bytes); }
+    catch (_) { /* swallow-ok: invalid UTF-8 in SVG fails cleanly */ throw new Error(t("visionImageLoadFailed")); }
+    const svgDecoded = await _pbpVisionDecodeSvgDataUri("data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgText), signal);
+    return _pbpVisionEncodeCanvas(svgDecoded.source, svgDecoded.width, svgDecoded.height, "image/png", { fillBg: _pbpVisionCanvasBg() });
+  }
+
   const magicMime = _pbpVisionDetectMagicMime(got.bytes);
   const decoded = await _pbpVisionDecodeBlob(new Blob([got.bytes], { type: magicMime || got.mime })).catch((err) => {
     if (err && err.name === "AbortError") throw err;
@@ -4473,8 +4489,10 @@ async function _pbpVisionLoadImage(imgEl, srcUrl, pageUrl, opts) {
   });
   try {
     _pbpVisionThrowIfAborted(signal);
-    const needsTranscode = got.mime === "image/gif" || !magicMime || magicMime !== got.mime;
-    const targetMime = (got.mime === "image/gif" || magicMime === "image/gif") ? "image/png" : (magicMime || got.mime);
+    const rawTargetMime = (got.mime === "image/gif" || magicMime === "image/gif") ? "image/png" : (magicMime || got.mime);
+    const visionSupported = /^image\/(?:png|jpeg|webp)$/.test(rawTargetMime);
+    const targetMime = visionSupported ? rawTargetMime : "image/png";
+    const needsTranscode = !visionSupported || got.mime === "image/gif" || !magicMime || magicMime !== got.mime;
     if (!needsTranscode && decoded.width <= PBP_VISION_MAX_DIM && decoded.height <= PBP_VISION_MAX_DIM && got.bytes.byteLength <= PBP_VISION_MAX_BYTES) {
       return { mimeType: got.mime, base64: _pbpVisionBytesToBase64(got.bytes) };
     }

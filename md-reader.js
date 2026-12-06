@@ -165,6 +165,42 @@ function pbpSearchFilterNotes(items, query, isRegex) {
   return out;
 }
 
+// Strip leading shell prompts (`$ cmd`) when every non-empty line in a copied
+// code block is either a `$ <cmd>` command line or an immediate `\`-continued
+// line of one. Mixed command+output blocks and `$var` identifiers without
+// whitespace after `$` stay untouched so copied output is never executed.
+function pbpCleanCopiedCode(rawText) {
+  const text = typeof rawText === "string" ? rawText : "";
+  if (!text || text.indexOf("$") === -1) return text;
+  const lines = text.split("\n");
+  const promptRe = /^[ \t]*\$[ \t]+\S/;
+  let sawPrompt = false;
+  let continuing = false;
+  for (let i = 0; i < lines.length; i++) {
+    const trimmedRight = lines[i].replace(/\r$/, "");
+    if (!trimmedRight.trim()) {
+      continuing = false;
+      continue;
+    }
+    if (promptRe.test(trimmedRight)) {
+      sawPrompt = true;
+      continuing = /\\\s*$/.test(trimmedRight);
+      continue;
+    }
+    if (continuing) {
+      continuing = /\\\s*$/.test(trimmedRight);
+      continue;
+    }
+    return text;
+  }
+  if (!sawPrompt) return text;
+  return lines.map((line) => {
+    const body = line.replace(/\r$/, "");
+    const cr = line.endsWith("\r") ? "\r" : "";
+    return promptRe.test(body) ? body.replace(/^[ \t]*\$[ \t]+/, "") + cr : line;
+  }).join("\n");
+}
+
 // ---- DOM wiring ----
 
 // View-mode-aware visibility check for R3 (spec sec.3, reusing R4's exact
@@ -179,6 +215,7 @@ function pbpSearchFilterNotes(items, query, isRegex) {
 function _pbpFnIsHidden(el) {
   const trHost = el.closest(".pb-tr");
   if (trHost) {
+    if (trHost.hasAttribute("data-pb-show-tr")) return false;
     const body = document.body;
     return !body.classList.contains("tr-bilingual") && !body.classList.contains("tr-only");
   }
@@ -431,15 +468,34 @@ let _pbpSearchLastIdx = 0;
 // forum comment body) is replaced by NUL of equal length, so offsets still
 // line up with _pbpAskRangeFromOffsets and no hit can land in the chrome.
 const _PBP_SEARCH_UI_SEL = ".pbp-img-fix-ui, .pb-tr-err";
+function _pbpSearchInClosedDetails(p, boundaryEl) {
+  let cur = p;
+  let child = null;
+  const stop = boundaryEl ? boundaryEl.parentElement : null;
+  while (cur && cur !== stop) {
+    if (cur.tagName === "DETAILS" && !cur.open) {
+      let firstSummary = null;
+      for (const c of cur.children) {
+        if (c.tagName === "SUMMARY") { firstSummary = c; break; }
+      }
+      if (!child || child !== firstSummary) return true;
+    }
+    child = cur;
+    cur = cur.parentElement;
+  }
+  return false;
+}
 function _pbpSearchTextOf(el) {
-  if (!el.querySelector(_PBP_SEARCH_UI_SEL)) return el.textContent;
+  const hasClosedDetails = (el.tagName === "DETAILS" && !el.open) || !!el.querySelector("details:not([open])");
+  if (!hasClosedDetails && !el.querySelector(_PBP_SEARCH_UI_SEL)) return el.textContent;
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   let out = "";
   let node;
   while ((node = walker.nextNode())) {
     const t = node.nodeValue;
     const p = node.parentElement;
-    out += p && p.closest(_PBP_SEARCH_UI_SEL) ? "\0".repeat(t.length) : t;
+    const masked = p && (p.closest(_PBP_SEARCH_UI_SEL) || (hasClosedDetails && _pbpSearchInClosedDetails(p, el)));
+    out += masked ? "\0".repeat(t.length) : t;
   }
   return out;
 }
@@ -491,7 +547,7 @@ function _pbpSearchVisibleCandidates(view) {
     // md-dict.js's PBP_DICT_SAMPLE_EXCLUDE leaves out of sampling.
     if (el.matches(".pbp-img-fix-ui, .pb-tr-err")) continue;
     if (el.classList.contains("pb-tr")) {
-      if (!bilingual && !trOnly) continue;
+      if (!bilingual && !trOnly && !el.hasAttribute("data-pb-show-tr")) continue;
     } else if (trOnly && el.hasAttribute("data-pb-tr-done") && !el.classList.contains("pb-show-orig")) {
       continue;
     }
@@ -559,32 +615,47 @@ function _pbpSearchElFromRangeStart(range) {
 //      whose highlight was never painted) drops the correction.
 // Vertical only: a hit hidden inside `.pb-table-wrap`'s horizontal overflow
 // needs that wrapper's own scroller, which is explicitly out of scope.
+function _pbpSearchHorizontalScroller(range, rootEl) {
+  let cur = range && range.startContainer;
+  if (cur && cur.nodeType !== 1) cur = cur.parentElement;
+  const stop = rootEl ? rootEl.parentElement : null;
+  while (cur && cur !== stop) {
+    if (cur.tagName === "PRE" || (cur.classList && cur.classList.contains("pb-table-wrap"))) {
+      if (cur.scrollWidth > cur.clientWidth + 1) {
+        const ox = typeof getComputedStyle === "function" ? getComputedStyle(cur).overflowX : "auto";
+        if (ox === "auto" || ox === "scroll") return cur;
+      }
+    }
+    cur = cur.parentElement;
+  }
+  return null;
+}
+
 function _pbpSearchCalibrateToHit(el, range) {
   const view = document.getElementById("rendered-view");
   if (!el || !range || !view || el.parentElement !== view) return; // gate 1
   const vh = window.innerHeight;
   if (!vh) return;
-  // md-preview.css gives every top-level block `content-visibility: auto` with
-  // `contain-intrinsic-size: auto 200px`. While the subtree is skipped the
-  // Range inside it measures 0x0 AND the block itself measures the placeholder
-  // estimate -- both readings would defeat the gates below, and the preceding
-  // scrollIntoView() does not un-skip it synchronously (the relevance flip
-  // rides an intersection update, not the forced layout). So override it
-  // inline for the whole measurement, including the block-height gate, then put
-  // the PREVIOUS inline value back -- restoring to "" would silently drop an
-  // inline override the element already carried.
   const prevCv = el.style.contentVisibility;
   el.style.contentVisibility = "visible";
   try {
-    if (el.getBoundingClientRect().height <= vh) return; // gate 2: short block, nothing to correct
+    const elRect = el.getBoundingClientRect();
     const rect = range.getBoundingClientRect();
     if (!rect.width && !rect.height) return; // gate 3: no geometry -- do not guess an offset
     const EDGE = 8; // px of breathing room; a hit flush against either edge reads as clipped
-    if (rect.top >= EDGE && rect.bottom <= vh - EDGE) return; // already comfortably in view
-    // Explicit "instant": scrollBy's default `auto` follows CSS scroll-behavior
-    // (deliberately absent today, per md-preview.css), and this correction must
-    // stay welded to the instant contract of the jump it is correcting.
-    window.scrollBy({ top: rect.top - vh / 2 + rect.height / 2, behavior: "instant" });
+    if (elRect.height > vh && (rect.top < EDGE || rect.bottom > vh - EDGE)) {
+      window.scrollBy({ top: rect.top - vh / 2 + rect.height / 2, behavior: "instant" });
+    }
+    const hScroller = _pbpSearchHorizontalScroller(range, el);
+    if (hScroller) {
+      const sRect = hScroller.getBoundingClientRect();
+      const hRect = range.getBoundingClientRect();
+      if (hRect.left < sRect.left + EDGE || hRect.right > sRect.right - EDGE) {
+        const targetCenter = hScroller.scrollLeft + (hRect.left - sRect.left) + hRect.width / 2;
+        const maxLeft = Math.max(0, hScroller.scrollWidth - hScroller.clientWidth);
+        hScroller.scrollLeft = Math.round(Math.max(0, Math.min(maxLeft, targetCenter - hScroller.clientWidth / 2)));
+      }
+    }
   } finally {
     el.style.contentVisibility = prevCv;
   }
@@ -845,7 +916,7 @@ function _pbpSearchArmObserver() {
   });
   const content = { childList: true, subtree: true, characterData: true,
     attributes: true, attributeOldValue: true,
-    attributeFilter: ["hidden", "class", "data-pb-tr-done", "open"] };
+    attributeFilter: ["hidden", "class", "data-pb-tr-done", "data-pb-show-tr", "open"] };
   _pbpSearchMo.observe(view, content);
   _pbpSearchMo.observe(document.body, { attributes: true, attributeOldValue: true, attributeFilter: ["class"] });
   // The timeline list is a search candidate source too (video pages); a
@@ -1113,6 +1184,7 @@ const PBP_KBD_HELP_ROWS = [
   { chips: ["e"], key: "kbdHelpExplain" },
   { chips: ["h", "1-5"], key: "kbdHelpHighlight" },
   { chips: ["n"], key: "kbdHelpHighlightNote" },
+  { chips: ["y"], key: "kbdHelpCopyQuote" },
   { chips: ["a"], key: "kbdHelpAsk" },
   { chips: ["s"], key: "kbdHelpSave" },
   { chips: ["l"], key: "kbdHelpReadLater" },
@@ -2080,8 +2152,9 @@ function _pbpCopyCodeInject() {
     btn.appendChild(label);
     btn.addEventListener("click", () => {
       // copyToClipboard (md-preview.js) flashes the label and announces via
-      // #copy-status; reading textContent here keeps hljs spans out.
-      copyToClipboard(code.textContent, btn);
+      // #copy-status; reading textContent here keeps hljs spans out, while
+      // pbpCleanCopiedCode strips leading `$ ` on pure shell command blocks.
+      copyToClipboard(pbpCleanCopiedCode(code.textContent), btn);
     });
     pre.appendChild(btn);
   }

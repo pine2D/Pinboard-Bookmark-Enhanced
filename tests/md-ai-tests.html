@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1233"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1239"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -18848,6 +18848,234 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       window.persistSettings = realPersist;
       window.t = realT;
       rail.remove();
+    }
+  });
+
+  test("pbpAiShield shields contiguous footnote citation clusters atomically while keeping prose links translatable", () => {
+    const dense = 'Claims [[1]](https://en.wikipedia.org/wiki/T#cite_note-1) [[2]](https://en.wikipedia.org/wiki/T#cite_note-2) and [3](#fn:3) [4](#fn:4) rely on [sparse routing](https://arxiv.org/abs/2401.04088).';
+    const sh = pbpAiShield(dense);
+    assertEq(sh.slots.length, 3, "two citation clusters + one prose link URL = 3 L-slots: " + JSON.stringify(sh));
+    assert(sh.text.includes("[sparse routing](⟦L3⟧)"), "prose link label remains visible to translation");
+    assert(!sh.text.includes("[[1]]"), "bracketed footnote cluster is shielded as a single atomic placeholder");
+    assertEq(pbpAiRestore(sh.text, sh.slots), dense, "pbpAiRestore round-trips citation clusters byte-for-byte");
+  });
+
+  test("pbpCleanCopiedCode strips leading $ prompts on pure/continued shell blocks without touching output or $vars", () => {
+    assertEq(pbpCleanCopiedCode("$ npm install\n$ npm test"), "npm install\nnpm test", "multi-line shell commands stripped");
+    assertEq(pbpCleanCopiedCode("  $ curl -fsSL https://example.com \\\n    -o out.tar.gz\n  $ tar -xzf out.tar.gz"),
+      "curl -fsSL https://example.com \\\n    -o out.tar.gz\ntar -xzf out.tar.gz",
+      "backslash-continued shell commands keep continuation indentation while stripping $ prompts");
+    const mixed = "$ echo hello\nhello";
+    assertEq(pbpCleanCopiedCode(mixed), mixed, "mixed command + output block stays untouched");
+    const php = "$a = 1;\n$b = 2;";
+    assertEq(pbpCleanCopiedCode(php), php, "PHP/variable $identifiers without whitespace stay untouched");
+  });
+
+  test("search masks closed <details> body while keeping <summary> searchable and calibrates horizontal scrollLeft", () => {
+    const view = document.createElement("div");
+    view.id = "rendered-view";
+    view.innerHTML = [
+      '<details id="d1"><summary>Summary token alpha</summary><p>Hidden secret alpha</p></details>',
+      '<pre id="wide-pre" style="width:160px;overflow-x:auto;white-space:pre;font-family:monospace">'
+        + "x".repeat(120) + ' targetomega end</pre>'
+    ].join("");
+    document.body.insertBefore(view, document.body.firstChild);
+    const savedLastQ = _pbpSearchLastQuery, savedLastIdx = _pbpSearchLastIdx;
+    try {
+      _pbpSearchOpen();
+      _pbpSearchRun("alpha");
+      assertEq(_pbpSearchState.matches.length, 1, "closed <details> counts only the visible <summary> match");
+      const det = view.querySelector("#d1");
+      det.open = true;
+      _pbpSearchRun("alpha");
+      assertEq(_pbpSearchState.matches.length, 2, "opening <details> exposes body text to search");
+
+      const pre = view.querySelector("#wide-pre");
+      assertEq(pre.scrollLeft, 0, "pre starts scrolled left");
+      _pbpSearchRun("targetomega");
+      assertEq(_pbpSearchState.matches.length, 1, "found match inside wide pre");
+      assert(pre.scrollLeft > 0, "horizontal scrollLeft calibrated onto off-screen code match: " + pre.scrollLeft);
+    } finally {
+      try { _pbpSearchTeardown(); } catch (_) {}
+      const pop = document.getElementById("search-pop");
+      if (pop && pop.matches(":popover-open")) pop.hidePopover();
+      _pbpSearchLastQuery = savedLastQ;
+      _pbpSearchLastIdx = savedLastIdx;
+      view.remove();
+    }
+  });
+
+  test("video/article visibility event fires on _pbpAskJump and _pbpHlNotebookJump, and tr rows peek open in original view", () => {
+    const view = document.createElement("div");
+    view.id = "rendered-view";
+    view.innerHTML = '<p>Original text</p><div class="pb-tr" data-pb-tr="1" data-pb-tr-lang="zh-CN"><p>译文内容</p></div>';
+    document.body.insertBefore(view, document.body.firstChild);
+    pbpAiIndexBlocks(view);
+    const realFocus = window.pbpFocusArticleTarget, realScroll = window.pbpScrollIntoView, realFlash = window._pbpAskFlash;
+    const savedState = _pbpHlState;
+    let ensureEvents = 0;
+    const onEnsure = () => { ensureEvents++; };
+    document.addEventListener("pbp:ensure-article-visible", onEnsure);
+    window.pbpFocusArticleTarget = () => {};
+    window.pbpScrollIntoView = () => {};
+    window._pbpAskFlash = () => {};
+    _pbpHlState = { url: "https://example.com/v", items: [], ranges: {}, degraded: {}, orphans: {}, resolvedN: {} };
+    try {
+      const chip = document.createElement("button");
+      chip.dataset.p = "1";
+      _pbpAskJump(chip);
+      assertEq(ensureEvents, 1, "_pbpAskJump dispatches pbp:ensure-article-visible");
+
+      _pbpHlNotebookJump({ id: "tr1", n: 1, side: "tr", lang: "zh-CN" });
+      assertEq(ensureEvents, 2, "_pbpHlNotebookJump dispatches pbp:ensure-article-visible");
+      const trEl = view.querySelector(".pb-tr");
+      assertEq(trEl.getAttribute("data-pb-show-tr"), "1", "clicking tr highlight in original view peeks its .pb-tr open");
+    } finally {
+      document.removeEventListener("pbp:ensure-article-visible", onEnsure);
+      window.pbpFocusArticleTarget = realFocus;
+      window.pbpScrollIntoView = realScroll;
+      window._pbpAskFlash = realFlash;
+      _pbpHlState = savedState;
+      view.remove();
+    }
+  });
+
+  test("pbpClampRangeToStudyHost, tr-side _pbpHlItemRect, and .hl-item-edit Notebook button work end-to-end", () => {
+    const main = document.createElement("main");
+    const view = document.createElement("div");
+    view.id = "rendered-view";
+    view.innerHTML = '<p id="p1" data-pb-tr-done="1">First paragraph</p><div class="pb-tr" data-pb-tr="1" data-pb-tr-lang="zh-CN" style="display:block"><p>第一段译文</p></div>';
+    const footer = document.createElement("footer");
+    footer.id = "reader-bookmark-footer";
+    footer.textContent = "Save footer";
+    main.append(view, footer);
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.textContent = "Rail chrome";
+    document.body.insertBefore(main, document.body.firstChild);
+    document.body.insertBefore(rail, main);
+    pbpAiIndexBlocks(view);
+
+    const savedState = _pbpHlState, savedCard = _pbpHlCard, savedEls = _pbpHlNbEls;
+    const realT = window.t;
+    window.t = (k) => k;
+    try {
+      // 1) Clamp selection spilling from #rendered-view into #reader-bookmark-footer, reject #rail drag
+      const spill = document.createRange();
+      spill.setStart(view.querySelector("#p1").firstChild, 0);
+      spill.setEnd(footer.firstChild, 4);
+      const clamped = pbpClampRangeToStudyHost(spill);
+      assert(!!clamped && clamped.host === view && clamped.range.toString().includes("First paragraph") && !clamped.range.toString().includes("Save"),
+        "main-column footer overshoot is clamped cleanly to #rendered-view");
+
+      const crossRail = document.createRange();
+      crossRail.setStart(rail.firstChild, 0);
+      crossRail.setEnd(view.querySelector("#p1").firstChild, 5);
+      assertEq(pbpClampRangeToStudyHost(crossRail), null, "cross-surface drag from #rail is rejected");
+
+      // 2) tr-only degraded highlight rect uses visible .pb-tr rather than 0x0 hidden original
+      document.body.classList.add("tr-only");
+      view.querySelector("#p1").style.display = "none";
+      _pbpHlState = {
+        url: "https://example.com/tr",
+        title: "TR Doc",
+        items: [
+          { id: "tr-ok", n: 1, side: "tr", lang: "zh-CN", quote: "第一段译文", note: "Existing note", color: 2, ts: 1 },
+          { id: "orph-1", n: 1, quote: "Gone", note: "", color: 1, ts: 2 }
+        ],
+        ranges: {},
+        degraded: { "tr-ok": true },
+        orphans: { "orph-1": true },
+        resolvedN: {}
+      };
+      const trRect = _pbpHlItemRect(_pbpHlState.items[0]);
+      assert(!!trRect && trRect.height > 0, "tr-only degraded _pbpHlItemRect resolves non-zero visible .pb-tr rect");
+
+      // 3) #hl-list renders .hl-item-edit on non-orphan rows only, and clicking it opens #pb-hl-card
+      _pbpHlNbEls = null;
+      _pbpHlCard = null;
+      _pbpHlNotebookRender();
+      const editBtns = rail.querySelectorAll(".hl-item-edit");
+      assertEq(editBtns.length, 1, "non-orphan row gets .hl-item-edit while orphan row omits it");
+      editBtns[0].click();
+      assert(!!_pbpHlCard && _pbpHlCard.matches(":popover-open"), "clicking .hl-item-edit opens #pb-hl-card");
+      assertEq(_pbpHlCard.querySelector(".hl-card-note").value, "Existing note", "#pb-hl-card loads the item's note");
+      try { _pbpHlCard.hidePopover(); } catch (_) {}
+    } finally {
+      document.body.classList.remove("tr-only");
+      if (_pbpHlCard) _pbpHlCard.remove();
+      _pbpHlCard = savedCard;
+      _pbpHlState = savedState;
+      _pbpHlNbEls = savedEls;
+      window.t = realT;
+      rail.remove();
+      main.remove();
+    }
+  });
+
+  test("pbpHlBuildSelectionQuote formats Markdown quotes with precise comment, video, math, code, translated, and local sources", () => {
+    const main = document.createElement("main");
+    const view = document.createElement("div");
+    view.id = "rendered-view";
+    view.innerHTML = [
+      '<p id="qp-math">Energy <span class="katex"><span class="katex-mathml"><math><semantics><annotation encoding="application/x-tex">E=mc^2</annotation></semantics></math></span><span class="katex-html">E=mc2</span></span> holds.</p>',
+      '<pre id="qp-pre"><code class="language-python">def add(a, b):\n    return a + b</code><button class="pb-copy-code">Copy</button></pre>',
+      '<div class="pb-tr" id="qp-tr" data-pb-tr="1" data-pb-tr-lang="zh-CN"><p>能量守恒定律</p></div>',
+      '<blockquote><p><a href="https://news.ycombinator.com/item?id=777"><strong>pg</strong></a></p><blockquote><p><a href="https://news.ycombinator.com/item?id=888"><strong>dang</strong></a></p><p id="qp-reply">Nested HN insight.</p></blockquote></blockquote>',
+      '<p id="qp-vid" data-t="125">Transcript moment.</p>'
+    ].join("");
+    main.appendChild(view);
+    document.body.insertBefore(main, document.body.firstChild);
+    pbpAiIndexBlocks(view);
+    try {
+      // 1) KaTeX formula cleanly restored to $E=mc^2$ + article link with bracket-escaped title
+      const rMath = document.createRange();
+      rMath.selectNodeContents(view.querySelector("#qp-math"));
+      const qMath = pbpHlBuildSelectionQuote(rMath, { host: view, title: "[RFC] Physics", url: "https://example.com/physics" });
+      assert(qMath.includes("$E=mc") && !qMath.includes("E=mc2") && qMath.includes("\u2014 [\\[RFC\\] Physics](https://example.com/physics)"),
+        "KaTeX quote restores TeX and escapes brackets in title: " + qMath);
+
+      // 2) Intra-<pre> selection preserves fenced code block and excludes .pb-copy-code
+      const rCode = document.createRange();
+      rCode.selectNodeContents(view.querySelector("#qp-pre code"));
+      const qCode = pbpHlBuildSelectionQuote(rCode, { host: view, title: "Py Guide", url: "https://docs.python.org/3/" });
+      assert(qCode.includes("> ```python\n> def add(a, b):\n>     return a + b\n> ```") && !qCode.includes("Copy"),
+        "code selection keeps language fence and indentation: " + qCode);
+
+      // 3) Translated block appends [tr:zh-CN]
+      document.body.classList.add("tr-bilingual");
+      const rTr = document.createRange();
+      rTr.selectNodeContents(view.querySelector("#qp-tr"));
+      const qTr = pbpHlBuildSelectionQuote(rTr, { host: view, title: "Physics", url: "https://example.com/physics" });
+      assert(qTr.endsWith("\u2014 [Physics](https://example.com/physics) [tr:zh-CN]"), "translated quote appends [tr:lang]: " + qTr);
+      document.body.classList.remove("tr-bilingual");
+
+      // 4) Nested forum reply uses innermost comment permalink
+      const rReply = document.createRange();
+      rReply.selectNodeContents(view.querySelector("#qp-reply"));
+      const qReply = pbpHlBuildSelectionQuote(rReply, { host: view, title: "HN Thread", url: "https://news.ycombinator.com/item?id=700" });
+      assert(qReply.includes("(https://news.ycombinator.com/item?id=888)"), "nested comment uses innermost reply permalink: " + qReply);
+
+      // 5) Video mode upgrades source link to timestamp deep link
+      document.body.classList.add("video-mode");
+      const rVid = document.createRange();
+      rVid.selectNodeContents(view.querySelector("#qp-vid"));
+      const qVid = pbpHlBuildSelectionQuote(rVid, { host: view, title: "Demo Talk", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" });
+      assert(qVid.includes("(https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=125s)"), "video paragraph quote uses exact ?t= deep link: " + qVid);
+      document.body.classList.remove("video-mode");
+
+      // 6) Local / non-http OCR document omits empty/non-http link
+      const qLocal = pbpHlBuildSelectionQuote(rVid, { host: view, title: "paper.pdf", url: "file:///tmp/paper.pdf" });
+      assertEq(qLocal, "> Transcript moment.\n>\n> \u2014 paper.pdf", "non-http source emits plain title without URL");
+
+      // 7) Keyboard help lists 'y' and #pb-hl-bar mounts .pb-hl-quote-btn
+      assert(PBP_KBD_HELP_ROWS.some((r) => r.chips.includes("y") && r.key === "kbdHelpCopyQuote"), "PBP_KBD_HELP_ROWS includes y -> kbdHelpCopyQuote");
+      const bar = _pbpHlEnsureBar();
+      const qBtn = bar.querySelector(".pb-hl-quote-btn");
+      assert(!!qBtn && qBtn.getAttribute("aria-keyshortcuts") === "y", "#pb-hl-bar includes .pb-hl-quote-btn with aria-keyshortcuts=y");
+    } finally {
+      document.body.classList.remove("tr-bilingual", "video-mode");
+      main.remove();
     }
   });
 })();

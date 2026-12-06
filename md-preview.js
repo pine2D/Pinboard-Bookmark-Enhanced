@@ -4731,6 +4731,17 @@ const _pbpReaderBoot = (async function () {
       }
     }
   });
+  document.addEventListener("pbp:ensure-article-visible", () => {
+    if (!document.body.classList.contains("raw-active")) return;
+    renderedView.classList.remove("hidden");
+    rawView.classList.add("hidden");
+    btnRendered.classList.add("active");
+    btnRaw.classList.remove("active");
+    btnRendered.setAttribute("aria-pressed", "true");
+    btnRaw.setAttribute("aria-pressed", "false");
+    document.body.classList.remove("raw-active");
+    if (typeof window.pbpExplainSyncImageA11y === "function") window.pbpExplainSyncImageA11y();
+  });
 
   // Give the article one layout pass. Video retries its own view after the
   // final transcript batch and on first entry if it opened in the other view.

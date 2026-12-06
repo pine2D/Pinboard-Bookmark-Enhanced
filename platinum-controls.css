@@ -3468,6 +3468,29 @@ html[data-reader-theme="platinum"] #rail .hl-item-dot {
   border: 1px solid var(--pt-edge);
 }
 
+html[data-reader-theme="platinum"] .hl-item-edit {
+  background: transparent;
+  color: var(--pt-ink-muted);
+  border: 1px solid transparent;
+  border-radius: 2px;
+  box-shadow: none;
+  transition: none;
+}
+
+html[data-reader-theme="platinum"] .hl-item-edit:is(:hover, :focus-visible):not(:active) {
+  background: var(--pt-face-hover);
+  color: var(--pt-ink);
+  border-color: var(--pt-edge);
+  box-shadow: var(--pt-mini-bevel);
+}
+
+html[data-reader-theme="platinum"] .hl-item-edit:active {
+  background: var(--pt-pressed-bg);
+  color: var(--pt-pressed-fg);
+  border-color: var(--pt-edge);
+  box-shadow: var(--pt-mini-pressed);
+}
+
 html[data-reader-theme="platinum"] .hl-item-del {
   background: transparent;
   color: var(--pt-ink-muted);
@@ -3769,20 +3792,20 @@ html[data-reader-theme="platinum"]
 }
 
 html[data-reader-theme="platinum"]
-  #pb-hl-bar :is(.pb-hl-note-btn, .pb-hl-explain-btn, .pb-hl-dict-btn, .pb-hl-seek-btn) {
+  #pb-hl-bar :is(.pb-hl-note-btn, .pb-hl-quote-btn, .pb-hl-explain-btn, .pb-hl-dict-btn, .pb-hl-seek-btn) {
   border-radius: 2px;
   color: var(--pt-ink);
 }
 
 html[data-reader-theme="platinum"]
-  #pb-hl-bar :is(.pb-hl-note-btn, .pb-hl-explain-btn, .pb-hl-dict-btn, .pb-hl-seek-btn):hover {
+  #pb-hl-bar :is(.pb-hl-note-btn, .pb-hl-quote-btn, .pb-hl-explain-btn, .pb-hl-dict-btn, .pb-hl-seek-btn):hover {
   background: var(--pt-face-hover);
   border-color: var(--pt-edge);
   box-shadow: var(--pt-mini-bevel);
 }
 
 html[data-reader-theme="platinum"]
-  #pb-hl-bar :is(.pb-hl-note-btn, .pb-hl-explain-btn, .pb-hl-dict-btn, .pb-hl-seek-btn):active {
+  #pb-hl-bar :is(.pb-hl-note-btn, .pb-hl-quote-btn, .pb-hl-explain-btn, .pb-hl-dict-btn, .pb-hl-seek-btn):active {
   background: var(--pt-pressed-bg);
   color: var(--pt-pressed-fg);
   border-color: var(--pt-edge);

@@ -5698,5 +5698,9 @@
   "mdOcrChooseVariantTitle": {"message":"Choose OCR version"},
   "mdOcrChooseVariantLead": {"message":"Multiple OCR versions are saved on this device. Choose one to open."},
   "secReaderView": {"message":"Reading View"},
-  "optReaderDefaultZen": {"message":"Open articles in zen mode"}
+  "optReaderDefaultZen": {"message":"Open articles in zen mode"},
+  "hlEditNote": {"message":"Edit note"},
+  "hlCopyQuote": {"message":"Copy quote with source"},
+  "hlQuoteCopied": {"message":"Quote copied"},
+  "kbdHelpCopyQuote": {"message":"Copy the current selection as a quote with source"}
 }

@@ -5504,10 +5504,9 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
     if (flipped && _viewScroll[mode] == null) void window.pbpReaderScroll?.restore(mode);
   }
 
-  // Ask/skim citation jumps into the transcript need the reading view on
-  // screen even when the reader is parked on the timeline segment. No
-  // dispatch site exists yet (that wiring is optional follow-up for md-ask.js
-  // / md-skim.js); the contract is live from here on regardless.
+  // Ask/skim citation and Notebook highlight jumps into the transcript surface
+  // the reading view even when the reader is parked on the timeline segment
+  // (dispatched by pbpFocusArticleTarget, _pbpAskJump, and _pbpHlNotebookJump).
   function ensureReadingView() { setStudyView("reading"); }
   document.addEventListener("pbp:ensure-article-visible", ensureReadingView);
 

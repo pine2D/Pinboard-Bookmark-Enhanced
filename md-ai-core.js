@@ -101,6 +101,53 @@ function pbpStudyHostIsTimeline(host) {
   return !!(host && host.classList && host.classList.contains("pbv-list"));
 }
 
+function _pbpIsAllowedSelectionSpill(node) {
+  if (!node) return false;
+  const el = node.nodeType === 3 ? node.parentElement : node;
+  if (!el || typeof el.closest !== "function") return false;
+  if (el.closest("#rail, #ask-panel, [popover], #skim-section, #video-panel")) return false;
+  return el === document.body || el.closest("main") !== null;
+}
+
+// Clamp a user drag-selection Range whose active text starts or ends inside a
+// visible study host (#rendered-view or .pbv-list) while the opposite endpoint
+// overshot slightly into adjacent main-column chrome (#reader-bookmark-footer,
+// .doc-body, main). Cross-panel drags from #rail / #ask-panel / popovers still
+// return null.
+function pbpClampRangeToStudyHost(range) {
+  if (!range || range.collapsed) return null;
+  const hostOf = (n) => {
+    if (typeof pbpStudyHost === "function") return pbpStudyHost(n);
+    const view = typeof document !== "undefined" ? document.getElementById("rendered-view") : null;
+    return (view && view.contains(n)) ? view : null;
+  };
+  const startHost = hostOf(range.startContainer);
+  const endHost = hostOf(range.endContainer);
+  if (startHost && startHost === endHost) {
+    return { host: startHost, range: range.cloneRange() };
+  }
+  if (startHost && endHost && startHost !== endHost) return null;
+  const host = startHost || endHost;
+  if (!host) return null;
+  const spillNode = startHost ? range.endContainer : range.startContainer;
+  if (!_pbpIsAllowedSelectionSpill(spillNode)) return null;
+  try {
+    const clamped = range.cloneRange();
+    const bounds = document.createRange();
+    bounds.selectNodeContents(host);
+    if (clamped.compareBoundaryPoints(Range.START_TO_START, bounds) < 0) {
+      clamped.setStart(bounds.startContainer, bounds.startOffset);
+    }
+    if (clamped.compareBoundaryPoints(Range.END_TO_END, bounds) > 0) {
+      clamped.setEnd(bounds.endContainer, bounds.endOffset);
+    }
+    if (clamped.collapsed || !clamped.toString().trim()) return null;
+    return { host, range: clamped };
+  } catch (_) { /* swallow-ok: detached or cross-document Range boundary guard */
+    return null;
+  }
+}
+
 function pbpAiTextOf(n) {
   const key = String(n);
   if (key in _pbpAiTextCache) return _pbpAiTextCache[key];
@@ -368,6 +415,14 @@ function pbpAiShield(md) {
     return take("M", m);
   });
   text = text.replace(/!\[[^\]\n]*\]\([^)\n]*\)/g, (m) => take("I", m));
+  // Shield contiguous numeric/symbol footnote citation runs (e.g. `[1](#fn:1) [2](#fn:2)`
+  // or `[[1]](<url>#fn:1) [[2]](<url>#fn:2)`) as a single atomic L-slot so
+  // dense academic/Wikipedia sentences do not expose untranslatable `[[n]](⟦Lk⟧)` bracket
+  // runs that LLMs drop when reordering clauses, while keeping prose anchor labels
+  // (`[machine learning](url)`) unshielded for translation.
+  const citeAtom = "(?:\\[\\s*\\\\?\\[\\s*(?:\\d+(?:[-–,]\\d+)*|[*†‡§¶]+)\\s*\\\\?\\]\\s*\\]\\([^)\\n]+\\)|\\[\\s*\\^?(?:\\d+(?:[-–,]\\d+)*|[*†‡§¶]+)\\s*\\]\\((?:#fn:|#cite|#bib|https?:\\/\\/[^)\\n]*#(?:fn:|cite|bib))[^)\\n]*\\))";
+  const citeClusterRe = new RegExp(citeAtom + "(?:[ \\t]*" + citeAtom + ")*", "g");
+  text = text.replace(citeClusterRe, (m) => take("L", m));
   text = text.replace(/(\[[^\]\n]*\]\()([^)\n]+)(\))/g,
     (m, pre, url, post) => pre + take("L", url) + post);
   text = text.replace(/https?:\/\/[^\s<>()⟦⟧]+/g, (m) => take("L", m));

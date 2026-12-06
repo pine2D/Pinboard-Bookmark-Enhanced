@@ -5676,5 +5676,9 @@
   "mdOcrChooseVariantTitle": {"message":"選擇 OCR 版本"},
   "mdOcrChooseVariantLead": {"message":"這份文件在本機存有多個 OCR 版本，請選擇要開啟的版本。"},
   "secReaderView": {"message":"閱讀檢視"},
-  "optReaderDefaultZen": {"message":"開啟文章時預設進入專注模式"}
+  "optReaderDefaultZen": {"message":"開啟文章時預設進入專注模式"},
+  "hlEditNote": {"message":"編輯筆記"},
+  "hlCopyQuote": {"message":"複製含來源的引言"},
+  "hlQuoteCopied": {"message":"引言已複製"},
+  "kbdHelpCopyQuote": {"message":"將目前選取的內容複製為含來源的引言"}
 }

@@ -5676,5 +5676,9 @@
   "mdOcrChooseVariantTitle": {"message":"Choisir la version OCR"},
   "mdOcrChooseVariantLead": {"message":"Plusieurs versions OCR de ce document sont enregistrées sur cet appareil. Choisissez celle à ouvrir."},
   "secReaderView": {"message":"Affichage des articles"},
-  "optReaderDefaultZen": {"message":"Ouvrir les articles en mode zen"}
+  "optReaderDefaultZen": {"message":"Ouvrir les articles en mode zen"},
+  "hlEditNote": {"message":"Modifier la note"},
+  "hlCopyQuote": {"message":"Copier la citation avec la source"},
+  "hlQuoteCopied": {"message":"Citation copiée"},
+  "kbdHelpCopyQuote": {"message":"Copier la sélection actuelle en citation avec la source"}
 }

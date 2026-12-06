@@ -5516,7 +5516,7 @@ for (const boot of [runPopupEarly, runOptionsEarly]) {
   // 3) Icon-only button symmetric padding & non-polluted border gate:
   //    Icon-only toolbar/popover buttons must not use asymmetric horizontal padding or
   //    single-side border-left/border-right group dividers on the button element itself.
-  const ICON_BTN_SEL_RE = /(?:\.pb-hl-(?:note|explain|dict|seek)-btn|\.header-ic|\.ask-ic|\.skim-ic|\.action-btn\.icon-only|\.xp-(?:resize-grip|dock|pin|close))(?![A-Za-z0-9_-])/;
+  const ICON_BTN_SEL_RE = /(?:\.pb-hl-(?:note|quote|explain|dict|seek)-btn|\.header-ic|\.ask-ic|\.skim-ic|\.action-btn\.icon-only|\.xp-(?:resize-grip|dock|pin|close))(?![A-Za-z0-9_-])/;
   const scanIconButtonTraps = (sheets) => {
     const hits = [];
     for (const [file, css] of sheets) {

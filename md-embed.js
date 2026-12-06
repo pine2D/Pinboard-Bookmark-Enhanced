@@ -1,7 +1,37 @@
 // md-embed.js — export image embedding (spec 2026-07-12 §2).
 // ── SCAN/REWRITE SECTION (no chrome/fetch; md-convert.js + marked are shared) ──
 const PBP_EMBED_LIMITS = { maxImages: 50, maxOrigins: 10, perImageBytes: 3 * 1024 * 1024, totalBytes: 25 * 1024 * 1024, outputBytes: 40 * 1024 * 1024, timeoutMs: 10000, concurrency: 4, wantDataUri: true };
-const PBP_EMBED_MIME_EXT = { "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp" };
+const PBP_EMBED_MIME_EXT = { "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp", "image/avif": "avif", "image/svg+xml": "svg" };
+const PBP_EMBED_SVG_MAX_BYTES = 300000;
+
+function _pbpSanitizeFetchedSvgBytes(rawBytes) {
+  if (!rawBytes || rawBytes.length === 0 || rawBytes.length > PBP_EMBED_SVG_MAX_BYTES) return null;
+  if (typeof DOMParser === "undefined" || typeof XMLSerializer === "undefined") return null;
+  let xmlText = "";
+  try { xmlText = new TextDecoder("utf-8", { fatal: true }).decode(rawBytes); } catch (_) { /* swallow-ok: invalid UTF-8 in remote SVG rejected */ return null; }
+  let doc;
+  try { doc = new DOMParser().parseFromString(xmlText, "image/svg+xml"); } catch (_) { /* swallow-ok: unparseable SVG XML rejected */ return null; }
+  const root = doc && doc.documentElement;
+  if (!root || root.localName !== "svg" || doc.querySelector("parsererror")) return null;
+  if (!root.children.length && !(root.textContent || "").trim()) return null;
+  root.querySelectorAll("script, foreignObject").forEach((el) => el.remove());
+  [root, ...Array.from(root.querySelectorAll("*"))].forEach((el) => {
+    Array.from(el.attributes).forEach((attr) => {
+      const name = attr.name.toLowerCase();
+      const val = String(attr.value || "").trim();
+      if (name.startsWith("on")) { el.removeAttribute(attr.name); return; }
+      if ((name === "href" || name === "xlink:href") && val && val[0] !== "#" && !/^data:image\//i.test(val)) {
+        el.removeAttribute(attr.name);
+        return;
+      }
+      if (/^(?:javascript|vbscript):/i.test(val)) el.removeAttribute(attr.name);
+    });
+  });
+  let cleanXml = "";
+  try { cleanXml = new XMLSerializer().serializeToString(root); } catch (_) { /* swallow-ok: XML serialization failure rejects SVG */ return null; }
+  if (!cleanXml || cleanXml.length > PBP_EMBED_SVG_MAX_BYTES) return null;
+  return new TextEncoder().encode(cleanXml);
+}
 function pbpEmbedScan(md, baseUrl) {
   const seen = new Set(), candidates = [], blobs = [], kept = [], origins = [];
   pbpMapExportImages(String(md || "").replace(/\x00/g, ""), image => {
@@ -150,17 +180,32 @@ async function _pbpEmbedFetchOne(url, budget, limits = PBP_EMBED_LIMITS) {
     }
     const bytes = new Uint8Array(size);
     let off = 0; for (const c of chunks) { bytes.set(c, off); off += c.length; }
+    let finalBytes = bytes;
+    if (mime === "image/svg+xml") {
+      const cleanSvg = _pbpSanitizeFetchedSvgBytes(bytes);
+      if (!cleanSvg) return null;
+      if (cleanSvg.length > bytes.length) {
+        const extra = cleanSvg.length - bytes.length;
+        if (cleanSvg.length > limits.perImageBytes || !budget.reserve(extra)) return null;
+        reserved += extra;
+      } else if (cleanSvg.length < bytes.length) {
+        const saved = bytes.length - cleanSvg.length;
+        budget.release(saved);
+        reserved -= saved;
+      }
+      finalBytes = cleanSvg;
+    }
     // Codex-C4: EPUB (keepUrls) only needs {mime, bytes} — the data URI is never
     // referenced, but building it doubles peak memory (base64 string ~4/3x bytes)
     // for nothing. limits.wantDataUri === false skips the FileReader round-trip.
-    if (limits.wantDataUri === false) { kept = true; return { mime, bytes }; }
+    if (limits.wantDataUri === false) { kept = true; return { mime, bytes: finalBytes }; }
     const dataUri = await new Promise((res, rej) => {
       const fr = new FileReader();
       fr.onload = () => res(fr.result); fr.onerror = () => rej(fr.error);
-      fr.readAsDataURL(new Blob([bytes], { type: mime }));
+      fr.readAsDataURL(new Blob([finalBytes], { type: mime }));
     });
     kept = true;
-    return { dataUri, mime, bytes };
+    return { dataUri, mime, bytes: finalBytes };
   } catch (e) {
     // null = "not embeddable, ship the remote URL instead". Leave the platform
     // error's shape behind (AbortError on timeout, TypeError on a refused

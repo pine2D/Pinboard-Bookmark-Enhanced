@@ -5676,5 +5676,9 @@
   "mdOcrChooseVariantTitle": {"message":"OCR バージョンを選択"},
   "mdOcrChooseVariantLead": {"message":"この文書には複数の OCR バージョンが端末に保存されています。開くバージョンを選んでください。"},
   "secReaderView": {"message":"読書ビュー"},
-  "optReaderDefaultZen": {"message":"記事を禅モードで開く"}
+  "optReaderDefaultZen": {"message":"記事を禅モードで開く"},
+  "hlEditNote": {"message":"メモを編集"},
+  "hlCopyQuote": {"message":"出典付きで引用をコピー"},
+  "hlQuoteCopied": {"message":"引用をコピーしました"},
+  "kbdHelpCopyQuote": {"message":"選択範囲を出典付きの引用としてコピー"}
 }

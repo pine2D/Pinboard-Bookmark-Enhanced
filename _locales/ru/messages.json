@@ -5676,5 +5676,9 @@
   "mdOcrChooseVariantTitle": {"message":"Выбор версии OCR"},
   "mdOcrChooseVariantLead": {"message":"На этом устройстве сохранено несколько версий OCR этого документа. Выберите нужную для открытия."},
   "secReaderView": {"message":"Режим просмотра"},
-  "optReaderDefaultZen": {"message":"Открывать статьи в режиме дзен"}
+  "optReaderDefaultZen": {"message":"Открывать статьи в режиме дзен"},
+  "hlEditNote": {"message":"Изменить заметку"},
+  "hlCopyQuote": {"message":"Копировать цитату с источником"},
+  "hlQuoteCopied": {"message":"Цитата скопирована"},
+  "kbdHelpCopyQuote": {"message":"Копировать текущий фрагмент как цитату с источником"}
 }
