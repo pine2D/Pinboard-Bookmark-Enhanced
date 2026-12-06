@@ -1959,7 +1959,17 @@ function _pbpHlVerifiedPermalinkHref(rawHref, baseUrl) {
   return "";
 }
 
-function _pbpHlResolveQuoteSourceUrl(range, host, baseUrl) {
+function _pbpHlSamePageCommentPermalink(absHref, baseHref) {
+  try {
+    const uHit = new URL(absHref);
+    const uBase = new URL(baseHref);
+    return uHit.origin === uBase.origin && uHit.pathname === uBase.pathname;
+  } catch (_) { /* swallow-ok: invalid URL pair fails same-page check */
+    return false;
+  }
+}
+
+function _pbpHlResolveQuoteSourceUrl(range, host, baseUrl, opts) {
   const cleanBase = /^https?:\/\//i.test(String(baseUrl || "").trim()) ? String(baseUrl).trim() : "";
   if (!cleanBase || !range) return "";
   const isTimeline = typeof pbpStudyHostIsTimeline === "function" && pbpStudyHostIsTimeline(host);
@@ -1977,21 +1987,38 @@ function _pbpHlResolveQuoteSourceUrl(range, host, baseUrl) {
   if (startEl && startEl.nodeType !== 1) startEl = startEl.parentElement;
   if (!startEl || typeof startEl.closest !== "function") return cleanBase;
 
+  const isForumContext = Boolean(
+    (typeof document !== "undefined" && document.body && document.body.classList.contains("forum"))
+    || (opts && opts.forum)
+    || /^https?:\/\/(?:github\.com\/[^/]+\/[^/]+\/(?:issues|pull|discussions)\/\d+|news\.ycombinator\.com\/item\b|lobste\.rs\/s\/)/i.test(cleanBase)
+  );
+  const isXStatusContext = /^https?:\/\/(?:www\.)?(?:x|twitter)\.com\/[^/?#]+\/status\/\d+/i.test(cleanBase);
+
   // Nested forum/Q&A/quoted-post blockquotes: walk innermost-first so a reply
-  // uses its own permalink rather than an outer thread parent's.
+  // uses its own permalink rather than an outer thread parent's, while ordinary
+  // prose blockquotes never hijack attribution from inline reference links.
   let bq = startEl.closest("blockquote");
   while (bq && (!host || host.contains(bq))) {
+    const isQuotedPost = !!(bq.classList && bq.classList.contains("quoted-post"));
     const headP = bq.querySelector(":scope > p:first-child, :scope > .pb-comment-body:first-child > p:first-child");
-    if (headP) {
+    if (isForumContext && headP && headP.querySelector("strong")) {
       for (const a of headP.querySelectorAll("a[href]")) {
         const hit = _pbpHlVerifiedPermalinkHref(a.getAttribute("href"), cleanBase);
-        if (hit) return hit;
+        if (!hit) continue;
+        if (hit.includes("#") && !_pbpHlSamePageCommentPermalink(hit, cleanBase)) continue;
+        return hit;
       }
     }
-    const tailP = bq.querySelector(":scope > p:last-child, :scope > .pb-comment-body > p:last-child");
-    if (tailP && tailP.children.length === 1 && tailP.firstElementChild.tagName === "A") {
-      const hit = _pbpHlVerifiedPermalinkHref(tailP.firstElementChild.getAttribute("href"), cleanBase);
-      if (hit) return hit;
+    if ((isXStatusContext || isQuotedPost) && headP && headP.children.length === 1 && headP.firstElementChild.tagName === "A" && headP.firstElementChild.querySelector("strong")) {
+      const qHit = _pbpHlVerifiedPermalinkHref(headP.firstElementChild.getAttribute("href"), cleanBase);
+      if (qHit && /^https?:\/\/(?:www\.)?(?:x|twitter)\.com\/[^/?#]+\/status\/\d+\/?$/i.test(qHit)) return qHit;
+    }
+    if (isXStatusContext || isQuotedPost) {
+      const tailP = bq.querySelector(":scope > p:last-child, :scope > .pb-comment-body > p:last-child");
+      if (tailP && tailP.children.length === 1 && tailP.firstElementChild.tagName === "A") {
+        const hit = _pbpHlVerifiedPermalinkHref(tailP.firstElementChild.getAttribute("href"), cleanBase);
+        if (hit && /^https?:\/\/(?:www\.)?(?:x|twitter)\.com\/[^/?#]+\/status\/\d+\/?$/i.test(hit)) return hit;
+      }
     }
     bq = bq.parentElement ? bq.parentElement.closest("blockquote") : null;
   }
@@ -2043,17 +2070,57 @@ function _pbpHlDetectQuoteTrLang(range) {
   return null;
 }
 
+function _pbpHlSnapRangeForKatex(range) {
+  if (!range || range.collapsed || typeof document === "undefined") return range;
+  const sNode = range.startContainer;
+  const eNode = range.endContainer;
+  const sEl = sNode && sNode.nodeType !== 1 ? sNode.parentElement : sNode;
+  const eEl = eNode && eNode.nodeType !== 1 ? eNode.parentElement : eNode;
+  const sKatex = sEl && typeof sEl.closest === "function" ? sEl.closest(".katex") : null;
+  const eKatex = eEl && typeof eEl.closest === "function" ? eEl.closest(".katex") : null;
+  if (!sKatex && !eKatex) return range;
+  const out = range.cloneRange();
+  if (sKatex) {
+    const kHtml = sKatex.querySelector(".katex-html");
+    if (!kHtml || !kHtml.contains(sNode)) {
+      out.setStartBefore(sKatex.closest(".katex-display") || sKatex);
+    } else {
+      const before = document.createRange();
+      before.selectNodeContents(kHtml);
+      before.setEnd(sNode, range.startOffset);
+      if (!before.toString().trim()) {
+        out.setStartBefore(sKatex.closest(".katex-display") || sKatex);
+      }
+    }
+  }
+  if (eKatex) {
+    const kHtml = eKatex.querySelector(".katex-html");
+    if (!kHtml || !kHtml.contains(eNode)) {
+      out.setEndAfter(eKatex.closest(".katex-display") || eKatex);
+    } else {
+      const after = document.createRange();
+      after.selectNodeContents(kHtml);
+      after.setStart(eNode, range.endOffset);
+      if (!after.toString().trim()) {
+        out.setEndAfter(eKatex.closest(".katex-display") || eKatex);
+      }
+    }
+  }
+  return out;
+}
+
 function _pbpHlSelectionToMarkdown(range, host, baseUrl) {
   if (!range || range.collapsed) return "";
-  let startEl = range.startContainer;
-  let endEl = range.endContainer;
+  const snappedRange = _pbpHlSnapRangeForKatex(range);
+  let startEl = snappedRange.startContainer;
+  let endEl = snappedRange.endContainer;
   if (startEl && startEl.nodeType !== 1) startEl = startEl.parentElement;
   if (endEl && endEl.nodeType !== 1) endEl = endEl.parentElement;
   const startPre = startEl && startEl.closest ? startEl.closest("pre") : null;
   const endPre = endEl && endEl.closest ? endEl.closest("pre") : null;
 
   const box = document.createElement("div");
-  box.appendChild(range.cloneContents());
+  box.appendChild(snappedRange.cloneContents());
   box.querySelectorAll(".pb-copy-code, .pbp-img-fix-ui, .pb-tr-err, [hidden]").forEach((el) => el.remove());
 
   const body = document.body;
@@ -2072,7 +2139,21 @@ function _pbpHlSelectionToMarkdown(range, host, baseUrl) {
     });
   });
 
-  if (typeof _pbpAiKatexPrepass === "function") _pbpAiKatexPrepass(box);
+  const katexStash = [];
+  box.querySelectorAll(".katex-display").forEach((disp) => {
+    const ann = disp.querySelector('.katex-mathml annotation[encoding="application/x-tex"]');
+    const src = ann ? (ann.textContent || "").trim() : (disp.textContent || "").trim();
+    const tok = "⟦PBPKTX" + katexStash.length + "⟧";
+    katexStash.push("$$" + src + "$$");
+    disp.replaceWith(document.createTextNode(tok));
+  });
+  box.querySelectorAll(".katex").forEach((k) => {
+    const ann = k.querySelector('.katex-mathml annotation[encoding="application/x-tex"]');
+    const src = ann ? (ann.textContent || "").trim() : (k.textContent || "").trim();
+    const tok = "⟦PBPKTX" + katexStash.length + "⟧";
+    katexStash.push("$" + src + "$");
+    k.replaceWith(document.createTextNode(tok));
+  });
   if (typeof _pbpAiMermaidPrepass === "function") _pbpAiMermaidPrepass(box);
 
   if (startPre && startPre === endPre && !box.querySelector("pre")) {
@@ -2095,7 +2176,10 @@ function _pbpHlSelectionToMarkdown(range, host, baseUrl) {
       md = htmlToMarkdown(box.innerHTML, baseUrl ? { baseUrl } : undefined).trim();
     } catch (_) { /* swallow-ok: selection Turndown conversion falls back to plain text */ }
   }
-  if (!md) md = (box.textContent || range.toString() || "").trim();
+  if (!md) md = (box.textContent || snappedRange.toString() || "").trim();
+  if (katexStash.length) {
+    md = md.replace(/⟦PBPKTX(\d+)⟧/g, (mm, idx) => (katexStash[+idx] !== undefined ? katexStash[+idx] : mm));
+  }
   return md;
 }
 
@@ -2123,7 +2207,10 @@ function pbpHlBuildSelectionQuote(range, opts) {
   ).replace(/[\r\n]+/g, " ").trim();
 
   const cleanBase = /^https?:\/\//i.test(rawUrl) ? rawUrl : "";
-  const preciseUrl = _pbpHlResolveQuoteSourceUrl(workingRange, host, cleanBase);
+  const resolvedUrl = _pbpHlResolveQuoteSourceUrl(workingRange, host, cleanBase, opts);
+  const preciseUrl = (resolvedUrl && typeof pbpSanitizeExportUrl === "function")
+    ? pbpSanitizeExportUrl(resolvedUrl)
+    : resolvedUrl;
   const bodyMd = _pbpHlSelectionToMarkdown(workingRange, host, cleanBase);
   if (!bodyMd) return "";
 

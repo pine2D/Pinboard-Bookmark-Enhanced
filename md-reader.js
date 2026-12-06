@@ -637,10 +637,15 @@ function _pbpSearchCalibrateToHit(el, range) {
   const vh = window.innerHeight;
   if (!vh) return;
   const prevCv = el.style.contentVisibility;
-  el.style.contentVisibility = "visible";
+  let forcedCv = false;
+  let rect = range.getBoundingClientRect();
+  if (!rect.width && !rect.height) {
+    el.style.contentVisibility = "visible";
+    forcedCv = true;
+    rect = range.getBoundingClientRect();
+  }
   try {
     const elRect = el.getBoundingClientRect();
-    const rect = range.getBoundingClientRect();
     if (!rect.width && !rect.height) return; // gate 3: no geometry -- do not guess an offset
     const EDGE = 8; // px of breathing room; a hit flush against either edge reads as clipped
     if (elRect.height > vh && (rect.top < EDGE || rect.bottom > vh - EDGE)) {
@@ -657,7 +662,7 @@ function _pbpSearchCalibrateToHit(el, range) {
       }
     }
   } finally {
-    el.style.contentVisibility = prevCv;
+    if (forcedCv) el.style.contentVisibility = prevCv;
   }
 }
 

@@ -867,10 +867,50 @@
         return !!safeSourceHref(a.getAttribute("href"), url);
       });
       var cardHref = cardAnchor ? safeSourceHref(cardAnchor.getAttribute("href"), url) : "";
+      var detailRoot = cardWrap.querySelector('[data-testid^="card.layout"]') || cardWrap;
+      var cardLines = [];
+      Array.from(detailRoot.children || []).forEach(function (ch) {
+        var line = (ch.textContent || "").replace(/\s+/g, " ").trim();
+        if (line && cardLines.indexOf(line) === -1) cardLines.push(line);
+      });
+      var rawCardLabel = (
+        (cardAnchor && cardAnchor.getAttribute("aria-label"))
+        || (cardLines.length >= 2 ? cardLines[1] + " (" + cardLines[0] + ")" : cardLines.join(" — "))
+        || cardWrap.textContent
+        || ""
+      ).replace(/\s+/g, " ").trim();
+      if (!cardHref && sid) {
+        var metaText = "";
+        var oembedEl = doc.querySelector('link[type="application/json+oembed"][href]');
+        if (oembedEl && (oembedEl.getAttribute("href") || "").indexOf("/status/" + sid) !== -1) {
+          metaText = oembedEl.getAttribute("title") || "";
+        }
+        if (!metaText) {
+          var canonEl = doc.querySelector('link[rel="canonical"][href]');
+          var ogTitleEl = doc.querySelector('meta[property="og:title"][content]');
+          if (canonEl && ogTitleEl && new RegExp("/status/" + sid + "(?:[/?#]|$)").test(canonEl.getAttribute("href") || "")) {
+            metaText = ogTitleEl.getAttribute("content") || "";
+          }
+        }
+        if (metaText) {
+          var tcoMatches = metaText.match(/https:\/\/t\.co\/[A-Za-z0-9]+/g) || [];
+          var uniqueTco = [];
+          tcoMatches.forEach(function (uStr) {
+            if (uniqueTco.indexOf(uStr) !== -1) return;
+            if (body.indexOf(escapeHtml(uStr)) !== -1 || body.indexOf(uStr) !== -1) return;
+            uniqueTco.push(uStr);
+          });
+          if (uniqueTco.length === 1) cardHref = safeSourceHref(uniqueTco[0], url);
+        }
+      }
       if (cardHref && body.indexOf(escapeHtml(cardHref)) === -1 && body.indexOf(cardHref) === -1) {
-        var rawCardLabel = (cardAnchor.getAttribute("aria-label") || cardWrap.textContent || "").replace(/\s+/g, " ").trim();
         cardLabelForTitle = rawCardLabel ? Array.from(rawCardLabel).slice(0, 140).join("") : cardHref;
         body += '<p><a href="' + escapeHtml(cardHref) + '">' + escapeHtml(cardLabelForTitle) + "</a></p>";
+      } else if (!cardHref && rawCardLabel) {
+        cardLabelForTitle = Array.from(rawCardLabel).slice(0, 140).join("");
+        if (body.indexOf(escapeHtml(cardLabelForTitle)) === -1) {
+          body += "<p>" + escapeHtml(cardLabelForTitle) + "</p>";
+        }
       }
     }
 
@@ -1433,6 +1473,7 @@
   g.applySiteRule = applySiteRule;
   g.pbpSiteRuleText = pbpSiteRuleText;
   g.pbpContentHasMath = pbpContentHasMath;
+  g.pbpNormalizeRuleLang = normalizeRuleLang;
   g.pbpNormalizeLazyImages = pbpNormalizeLazyImages;
   g.pbpUpgradeSrcsetImages = pbpUpgradeSrcsetImages;
   g.buildReplyTree = buildReplyTree;
@@ -1766,22 +1807,36 @@ function pbpPreDefuddleNormalize(root) {
       } catch (_) { /* swallow-ok: isolate per-anchor Sphinx normalization failure */ }
     });
 
-    // 5) LaTeXML multi-panel figures (arXiv HTML): Defuddle's figure cleaner keeps
-    // only the first <img> inside a <figure>, dropping side-by-side right/bottom
-    // subfigures while retaining the shared caption. Convert multi-image non-table
-    // LaTeXML figures to a plain <div> container so every panel survives in order.
+    // 5) LaTeXML figures (arXiv HTML): promote `<object type="image/svg+xml" data="...">`
+    // diagrams to `<img>` so SVG figures survive Defuddle/Turndown, and wrap each
+    // panel of a multi-image non-table `figure.ltx_figure` in its own `<figure>` so
+    // neither Defuddle's intra-figure deduplicator nor its consecutive same-alt
+    // deduplicator (`alt="Refer to caption"`) drops side-by-side right/bottom panels.
+    Array.from(root.querySelectorAll('figure.ltx_figure object[type="image/svg+xml"][data]')).forEach((obj) => {
+      try {
+        if (obj.querySelector("img")) return;
+        const dataAttr = (obj.getAttribute("data") || "").trim();
+        if (!dataAttr || /^(?:javascript|vbscript|data|blob):/i.test(dataAttr)) return;
+        const doc = obj.ownerDocument || document;
+        const img = doc.createElement("img");
+        img.setAttribute("src", dataAttr);
+        img.setAttribute("alt", (obj.getAttribute("title") || obj.textContent || "Refer to caption").replace(/\s+/g, " ").trim() || "Refer to caption");
+        obj.replaceWith(img);
+      } catch (_) { /* swallow-ok: isolate per-object LaTeXML SVG promotion failure */ }
+    });
     Array.from(root.querySelectorAll("figure.ltx_figure")).forEach((fig) => {
       try {
-        if (fig.querySelector("table, figure")) return;
+        if (fig.parentElement && fig.parentElement.closest && fig.parentElement.closest("figure.ltx_figure")) return;
+        if (fig.querySelector("table")) return;
         const imgs = Array.from(fig.querySelectorAll("img"));
         if (imgs.length < 2) return;
         const doc = fig.ownerDocument || document;
         const wrap = doc.createElement("div");
         wrap.setAttribute("class", "ltx-multi-figure");
         imgs.forEach((img) => {
-          const p = doc.createElement("p");
-          p.appendChild(img.cloneNode(true));
-          wrap.appendChild(p);
+          const panelFig = doc.createElement("figure");
+          panelFig.appendChild(img.cloneNode(true));
+          wrap.appendChild(panelFig);
         });
         const cap = Array.from(fig.querySelectorAll("figcaption")).find((c) => c.closest("figure") === fig);
         if (cap && (cap.textContent || "").trim()) {
@@ -1796,8 +1851,9 @@ function pbpPreDefuddleNormalize(root) {
     });
 
     // 6) GitHub React Issue comments: populate missing `relative-time[datetime]` from
-    // rendered text (fixes dangling `author · ` headers) and preserve each comment's
-    // own `#issuecomment-<id>` permalink inside `.markdown-body` so per-comment links
+    // rendered text using calendar-UTC midnight for date-only values (preventing local
+    // timezone day rollback in UTC+ zones) and preserve each comment's own
+    // `#issuecomment-<id>` permalink inside `.markdown-body` so per-comment links
     // survive Defuddle's comment-tree builder.
     Array.from(root.querySelectorAll(".react-issue-comment")).forEach((comment) => {
       try {
@@ -1805,9 +1861,14 @@ function pbpPreDefuddleNormalize(root) {
         const rt = comment.querySelector("relative-time");
         if (rt && !rt.getAttribute("datetime")) {
           const rawDate = (rt.textContent || "").replace(/^\s*on\s+/i, "").trim();
-          const parsedMs = rawDate ? Date.parse(rawDate) : NaN;
-          if (Number.isFinite(parsedMs)) {
-            rt.setAttribute("datetime", new Date(parsedMs).toISOString());
+          if (/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+            rt.setAttribute("datetime", rawDate + "T00:00:00.000Z");
+          } else if (/\b\d{4}\b/.test(rawDate)) {
+            const parseInput = /\d:\d/.test(rawDate) ? rawDate : (rawDate + " UTC");
+            const parsedMs = Date.parse(parseInput);
+            if (Number.isFinite(parsedMs)) {
+              rt.setAttribute("datetime", new Date(parsedMs).toISOString());
+            }
           }
         }
         const hdr = comment.querySelector('[data-testid="comment-header"], [id^="issuecomment-"]');

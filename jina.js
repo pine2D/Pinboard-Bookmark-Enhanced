@@ -6,6 +6,14 @@ function _jinaSafeErrName(e) {
   return typeof pbpSafeErrorName === "function" ? pbpSafeErrorName(e) : "Error";
 }
 
+function _pbpIsBracketDisplayMath(body) {
+  const inner = String(body || "").trim();
+  if (!inner) return false;
+  if (/\n/.test(body)) return /[\\^_{}=<>+\-*/]|[A-Za-z0-9]/.test(inner);
+  if (!/^[A-Za-z0-9\s,.;:'"!?-]+$/.test(inner)) return true;
+  return /(?:^|\s)[+\-*/](?:\s|$)|\d\s*[+\-*/]\s*\d/.test(inner);
+}
+
 // Detect structured LaTeX delimiters in fetched Markdown outside fenced/inline
 // code so Jina Reader and DeepSeek Fetch articles load KaTeX in md-preview.
 function pbpMarkdownHasMath(md) {
@@ -13,7 +21,16 @@ function pbpMarkdownHasMath(md) {
   const stripped = md
     .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, " ")
     .replace(/``[^`\n]+``|`[^`\n]+`/g, " ");
-  if (/\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)/.test(stripped)) return true;
+  if (/\$\$[\s\S]+?\$\$/.test(stripped)) return true;
+  let m;
+  const parenRe = /\\\(([^\n]+?)\\\)(?!\()/g;
+  while ((m = parenRe.exec(stripped))) {
+    if (/[A-Za-z0-9\\^_{}=<>+\-*/]/.test(m[1].trim())) return true;
+  }
+  const bracketRe = /\\\[([\s\S]+?)\\\](?!\()/g;
+  while ((m = bracketRe.exec(stripped))) {
+    if (_pbpIsBracketDisplayMath(m[1])) return true;
+  }
   const inlineMatches = stripped.match(/\$([^$\n]{1,400})\$/g) || [];
   return inlineMatches.some((tok) => {
     const inner = tok.slice(1, -1).trim();

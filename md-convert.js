@@ -510,8 +510,8 @@ function _pbpGetTurndown() {
         note: "NOTE", info: "NOTE", secondary: "NOTE", abstract: "NOTE", summary: "NOTE", tldr: "NOTE", todo: "NOTE", example: "NOTE", quote: "NOTE", cite: "NOTE",
         tip: "TIP", hint: "TIP", success: "TIP", check: "TIP", done: "TIP",
         important: "IMPORTANT", question: "IMPORTANT", help: "IMPORTANT", faq: "IMPORTANT", attention: "IMPORTANT",
-        warning: "WARNING", caution: "WARNING", warn: "WARNING",
-        danger: "CAUTION", error: "CAUTION", failure: "CAUTION", fail: "CAUTION", missing: "CAUTION", bug: "CAUTION"
+        warning: "WARNING", warn: "WARNING",
+        caution: "CAUTION", danger: "CAUTION", error: "CAUTION", failure: "CAUTION", fail: "CAUTION", missing: "CAUTION", bug: "CAUTION"
       };
       const type = CALLOUT_MAP[rawAttr] || (/^[a-z]+$/i.test(rawAttr) ? rawAttr.toUpperCase() : "NOTE");
       const clone = /** @type {HTMLElement} */ (node.cloneNode(true));
@@ -2106,12 +2106,48 @@ function _pbpTexMaskMultilineSpans(md, stash) {
 // once at the very end. The stash markers ("\x00T<n>\x00") contain no $, \,
 // or backtick themselves, so they are inert against every regex the later
 // passes use, and are never re-scanned by a second masking pass.
+function _pbpTexConvertBracketDelims(md) {
+  if (md.indexOf("\\(") === -1 && md.indexOf("\\[") === -1) return md;
+  const lines = md.split("\n");
+  const out = [];
+  const inFence = _pbpFenceTracker();
+  let buf = [];
+  const isBracketMath = (body) => {
+    const inner = String(body || "").trim();
+    if (!inner) return false;
+    if (/\n/.test(body)) return /[\\^_{}=<>+\-*/]|[A-Za-z0-9]/.test(inner);
+    if (!/^[A-Za-z0-9\s,.;:'"!?-]+$/.test(inner)) return true;
+    return /(?:^|\s)[+\-*/](?:\s|$)|\d\s*[+\-*/]\s*\d/.test(inner);
+  };
+  const flush = () => {
+    if (!buf.length) return;
+    let chunk = buf.join("\n");
+    chunk = chunk.replace(/\\\[([\s\S]+?)\\\](?!\()/g, (m, body) => {
+      if (!isBracketMath(body)) return m;
+      return /\n/.test(body) ? ("$$\n" + body.replace(/^\n+|\n+$/g, "") + "\n$$") : ("$$" + body.trim() + "$$");
+    });
+    chunk = chunk.replace(/\\\(([^\n]+?)\\\)(?!\()/g, (m, body) => {
+      const inner = body.trim();
+      if (!inner || !/[A-Za-z0-9\\^_{}=<>+\-*/]/.test(inner)) return m;
+      return "$" + inner + "$";
+    });
+    out.push(chunk);
+    buf = [];
+  };
+  for (const line of lines) {
+    if (inFence(line)) { flush(); out.push(line); continue; }
+    buf.push(line);
+  }
+  flush();
+  return out.join("\n");
+}
+
 function pbpLatexNormalize(md) {
   if (md == null) return "";
   md = String(md);
   if (md.indexOf("\\") === -1 && md.indexOf("$") === -1) return md;
   const stash = [];
-  const masked = _pbpTexMaskMultilineSpans(md, stash);
+  const masked = _pbpTexConvertBracketDelims(_pbpTexMaskMultilineSpans(md, stash));
   const fixed = [];
   const inFence = _pbpFenceTracker();
   for (const line of masked.split("\n")) {

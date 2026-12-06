@@ -2024,7 +2024,7 @@ async function extractLocalMarkdown(tabId) {
               if (typeof pbpNormalizeLazyImages === "function") pbpNormalizeLazyImages(div, location.href);
               if (typeof pbpUpgradeSrcsetImages === "function") pbpUpgradeSrcsetImages(div, location.href);
               if (typeof pbpPreDefuddleNormalize === "function") pbpPreDefuddleNormalize(div);
-              return { contentHtml: div.innerHTML, title: hit.title || document.title, url: location.href, math: !!hit.math, forum: !!hit.forum, lang: hit.lang || document.documentElement.lang || "" };
+              return { contentHtml: div.innerHTML, title: hit.title || document.title, url: location.href, math: !!hit.math, forum: !!hit.forum, lang: typeof hit.lang === "string" ? hit.lang : "" };
             }
           }
         } catch (_) { /* swallow-ok: site rule threw in page world; fall through to Defuddle */ }

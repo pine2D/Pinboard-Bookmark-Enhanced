@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1016"><title>md-convert Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1021"><title>md-convert Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -5137,26 +5137,41 @@ window._pbpTypoExportDone = (async () => {
       && mdnDoc.querySelectorAll("mdn-code-example").length === 1
       && mdnDoc.querySelectorAll("pre").length === 0);
 
-  // Sphinx a.reference.internal, LaTeXML multi-panel figure, and GitHub React Issue comments
-  const normRoot = document.createElement("div");
-  normRoot.innerHTML = [
+  // Sphinx a.reference.internal, LaTeXML multi-panel + SVG object figure (through real Defuddle.parse()), and GitHub React Issue comments
+  const normDoc = new DOMParser().parseFromString([
+    '<!doctype html><html><head><title>Arxiv Norm</title></head><body><article>',
+    '<p>Introductory paragraph with sufficient prose length so Defuddle retains the article body and figures cleanly during full parsing.</p>',
     '<table><tr><td><a class="reference internal" href="#itertools.count"><code>count()</code></a></td>',
     '<td><a class="footnote-reference brackets" href="#id2">1</a></td></tr></table>',
-    '<figure class="ltx_figure" id="S3.F4"><img src="https://arxiv.org/html/1/left.png" alt="L"><img src="https://arxiv.org/html/1/right.png" alt="R"><figcaption>Figure 4: Dual panels</figcaption></figure>',
-    '<div class="react-issue-comment"><div data-testid="comment-header" id="issuecomment-42"><a href="/org/repo/issues/1#issuecomment-42"><relative-time>on Mar 12, 2026</relative-time></a></div><div class="markdown-body"><p>Comment body</p></div></div>'
-  ].join("");
-  pbpPreDefuddleNormalize(normRoot);
-  const sphinxLink = normRoot.querySelector('a[href="#itertools.count"]');
-  const fnBracket = normRoot.querySelector('a[href="#id2"]');
-  const multiWrap = normRoot.querySelector(".ltx-multi-figure");
-  const ghRt = normRoot.querySelector("relative-time");
-  const ghPerm = normRoot.querySelector('.markdown-body a[href$="#issuecomment-42"]');
-  check("pbpPreDefuddleNormalize preserves Sphinx internal API links, unpacks multi-panel LaTeXML figures, and stamps GitHub Issue comment dates + permalinks",
+    '<figure class="ltx_figure" id="S3.F4"><div class="ltx_flex_figure"><div class="ltx_flex_cell"><img src="https://arxiv.org/html/1/passkey.png" alt="Refer to caption"></div><div class="ltx_flex_cell"><img src="https://arxiv.org/html/1/perplexity.png" alt="Refer to caption"></div></div><figcaption>Figure 4: Dual panels</figcaption></figure>',
+    '<figure class="ltx_figure" id="S5.F7"><object type="image/svg+xml" data="https://arxiv.org/html/1/routing.svg"></object><figcaption>Figure 7: Routing SVG</figcaption></figure>',
+    '<div class="react-issue-comment"><div data-testid="comment-header" id="issuecomment-42"><a href="/org/repo/issues/1#issuecomment-42"><relative-time>on Sep 11, 2018</relative-time></a></div><div class="markdown-body"><p>Comment body</p></div></div>',
+    '</article></body></html>'
+  ].join(""), "text/html");
+  pbpPreDefuddleNormalize(normDoc);
+  const sphinxLink = normDoc.querySelector('a[href="#itertools.count"]');
+  const fnBracket = normDoc.querySelector('a[href="#id2"]');
+  const multiWrap = normDoc.querySelector(".ltx-multi-figure");
+  const ghRt = normDoc.querySelector("relative-time");
+  const ghPerm = normDoc.querySelector('.markdown-body a[href$="#issuecomment-42"]');
+  const defuddleOut = new Defuddle(normDoc.cloneNode(true), { url: "https://arxiv.org/html/1" }).parse();
+  const defuddleMd = htmlToMarkdown(defuddleOut.content || "", { baseUrl: "https://arxiv.org/html/1" });
+  check("pbpPreDefuddleNormalize preserves Sphinx API links, survives Defuddle same-alt deduplication on LaTeXML dual panels + SVG objects, and stamps calendar-UTC GitHub comment dates",
     !!sphinxLink && !sphinxLink.classList.contains("reference")
       && !!fnBracket && fnBracket.classList.contains("footnote-reference")
-      && !!multiWrap && multiWrap.querySelectorAll("img").length === 2 && multiWrap.textContent.includes("Figure 4: Dual panels")
-      && !!ghRt && /^2026-03-1\dT/.test(ghRt.getAttribute("datetime") || "")
-      && !!ghPerm);
+      && !!multiWrap && multiWrap.querySelectorAll("figure > img").length === 2
+      && defuddleMd.includes("https://arxiv.org/html/1/passkey.png")
+      && defuddleMd.includes("https://arxiv.org/html/1/perplexity.png")
+      && defuddleMd.includes("https://arxiv.org/html/1/routing.svg")
+      && !!ghRt && ghRt.getAttribute("datetime") === "2018-09-11T00:00:00.000Z"
+      && !!ghPerm,
+    defuddleMd);
+
+  const ghNoYearRoot = document.createElement("div");
+  ghNoYearRoot.innerHTML = '<div class="react-issue-comment"><div data-testid="comment-header" id="issuecomment-43"><a href="/org/repo/issues/1#issuecomment-43"><relative-time>on Sep 11</relative-time></a></div><div class="markdown-body"><p>No year</p></div></div>';
+  pbpPreDefuddleNormalize(ghNoYearRoot);
+  check("GitHub relative-time fallback skips yearless strings rather than inventing a date",
+    !ghNoYearRoot.querySelector("relative-time")?.hasAttribute("datetime"));
 
   // _splitMergedComments lifts preserved #issuecomment-* permalink into .comment-metadata
   const liftedMd = htmlToMarkdown(
@@ -5180,6 +5195,27 @@ window._pbpTypoExportDone = (async () => {
       && !calloutMd.includes("[ ] Forum comment")
       && calloutMd.includes("[x] Real task"),
     calloutMd);
+
+  const gfmCautionMd = htmlToMarkdown(
+    '<div data-callout="caution" class="callout"><div class="callout-title">Caution</div><p>Destructive action.</p></div>'
+    + '<div data-callout="danger" class="callout"><p>Danger alias.</p></div>'
+    + '<div data-callout="warning" class="callout"><p>Warning stays warning.</p></div>'
+  );
+  check("calloutAlert preserves canonical GFM [!CAUTION] while mapping danger->CAUTION and warning->WARNING",
+    gfmCautionMd.includes("> [!CAUTION]\n> Destructive action.")
+      && gfmCautionMd.includes("> [!CAUTION]\n> Danger alias.")
+      && gfmCautionMd.includes("> [!WARNING]\n> Warning stays warning."),
+    gfmCautionMd);
+
+  const normDelims = pbpLatexNormalize("Inline $x^2$ and \\(y^2\\) plus \\[z^2\\], keeping `\\(code\\)` and \\[1\\] / \\[Spec\\](https://example.com) intact.");
+  check("pbpLatexNormalize converts \\(...\\) and \\[...\\] to $/$$ while leaving code spans and escaped brackets untouched",
+    normDelims.includes("$x^2$")
+      && normDelims.includes("$y^2$")
+      && normDelims.includes("$$z^2$$")
+      && normDelims.includes("`\\(code\\)`")
+      && normDelims.includes("\\[1\\]")
+      && normDelims.includes("\\[Spec\\](https://example.com)"),
+    normDelims);
 
   // Site rules: Zhihu math, HN modern author link, X card + quote + lang, arXiv HTML link + lang, Lobste.rs thread
   const zhDoc = new DOMParser().parseFromString(
@@ -5219,6 +5255,35 @@ window._pbpTypoExportDone = (async () => {
     !!xHit && xHit.lang === "en"
       && xHit.contentHtml.includes('href="https://arxiv.org/abs/2401.04088"')
       && xHit.contentHtml.includes("<blockquote>") && xHit.contentHtml.includes("Earlier note"));
+
+  const xBtnCardDoc = new DOMParser().parseFromString(
+    '<!doctype html><html lang="en"><head>'
+    + '<link rel="alternate" type="application/json+oembed" href="https://publish.x.com/oembed?url=https://x.com/simonw/status/777" title="Simon: Watch Datasette Agent https://t.co/nmmKzS32rn">'
+    + '</head><body><article><div data-testid="User-Name"><span>Simon</span><span>@simonw</span></div>'
+    + '<a href="/simonw/status/777"><time datetime="2026-12-06T00:08:15Z"></time></a>'
+    + '<div data-testid="tweetText" lang="en">Watch Datasette Agent</div>'
+    + '<div data-testid="card.wrapper"><button type="button"><div data-testid="card.layoutSmall.detail"><div>youtube.com</div><div>Datasette Agent video</div></div></button></div>'
+    + '</article>'
+    + '<article><div data-testid="User-Name"><span>Reply</span><span>@reply</span></div>'
+    + '<a href="/reply/status/778"><time datetime="2026-12-06T01:00:00Z"></time></a>'
+    + '<div data-testid="tweetText" lang="en">Reply with button card</div>'
+    + '<div data-testid="card.wrapper"><button type="button"><div data-testid="card.layoutSmall.detail"><div>example.com</div><div>Unlinked card title</div></div></button></div>'
+    + '</article></body></html>',
+    "text/html"
+  );
+  const xBtnMain = applySiteRule(xBtnCardDoc, "https://x.com/simonw/status/777");
+  const xBtnReply = applySiteRule(xBtnCardDoc, "https://x.com/reply/status/778");
+  check("X button-only card.wrapper links unique verified oEmbed t.co URL for matching status and preserves plain card title without cross-post URL theft",
+    !!xBtnMain && xBtnMain.contentHtml.includes('href="https://t.co/nmmKzS32rn"') && xBtnMain.contentHtml.includes("Datasette Agent video (youtube.com)")
+      && !!xBtnReply && !xBtnReply.contentHtml.includes("nmmKzS32rn") && xBtnReply.contentHtml.includes("Unlinked card title (example.com)"));
+
+  const hnBadLangs = ["und", "zxx", "mul"].map((tag) => {
+    const d = hnDoc.cloneNode(true);
+    d.documentElement.setAttribute("lang", tag);
+    return applySiteRule(d, "https://news.ycombinator.com/item?id=9000")?.lang;
+  });
+  check("Site-rule language normalization strips und/zxx/mul to empty string without leaking non-linguistic tags",
+    hnBadLangs.every((l) => l === "") && pbpNormalizeRuleLang("zxx") === "" && pbpNormalizeRuleLang("fr-CA") === "fr-CA");
 
   const axDoc = new DOMParser().parseFromString(
     '<!doctype html><html><head><meta name="citation_title" content="Mixtral"><meta name="citation_author" content="Jiang, A."><meta name="citation_pdf_url" content="https://arxiv.org/pdf/2401.04088"></head>'

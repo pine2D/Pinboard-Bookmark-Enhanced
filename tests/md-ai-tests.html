@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1239"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1240"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -19075,6 +19075,77 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       assert(!!qBtn && qBtn.getAttribute("aria-keyshortcuts") === "y", "#pb-hl-bar includes .pb-hl-quote-btn with aria-keyshortcuts=y");
     } finally {
       document.body.classList.remove("tr-bilingual", "video-mode");
+      main.remove();
+    }
+  });
+
+  test("pbpHlBuildSelectionQuote sanitizes presigned URLs, isolates ordinary blockquote links, and restores intra-.katex-html mouse selections", () => {
+    const main = document.createElement("main");
+    const view = document.createElement("div");
+    view.id = "rendered-view";
+    view.innerHTML = [
+      '<p id="qp-presigned">Clean shareable excerpt.</p>',
+      '<blockquote id="qp-blog-bq"><p>See <a href="https://github.com/microsoft/TypeScript/issues/27024#issuecomment-420227672"><strong>prior comment</strong></a> for context.</p><p id="qp-blog-own">Author prose after reference.</p></blockquote>',
+      '<blockquote><p><a href="https://github.com/org/repo/issues/9#issuecomment-777888"><strong>alice</strong></a> · 2026-12-06</p><blockquote><p>Quoting <a href="https://github.com/other/repo/issues/1#issuecomment-99"><strong>bob</strong></a></p><p id="qp-gh-inner">Reply inside issue 9.</p></blockquote></blockquote>',
+      '<p id="qp-katex-drag"><span class="katex"><span class="katex-mathml"><math><semantics><annotation encoding="application/x-tex">a^2+b^2=c^2</annotation></semantics></math></span><span class="katex-html"><span class="mord mathnormal">a</span><span class="msupsub">2</span><span class="mbin">+</span><span class="mord mathnormal">b</span><span class="msupsub">2</span><span class="mrel">=</span><span class="mord mathnormal">c</span><span class="msupsub">2</span></span></span> and <span class="katex"><span class="katex-mathml"><math><semantics><annotation encoding="application/x-tex">x_1+x_2</annotation></semantics></math></span><span class="katex-html"><span class="mord">x</span><span class="msupsub">1</span><span class="mbin">+</span><span class="mord">x</span><span class="msupsub">2</span></span></span></p>'
+    ].join("");
+    main.appendChild(view);
+    document.body.insertBefore(main, document.body.firstChild);
+    try {
+      // 1) Presigned URL params stripped while ordinary ?chapter=2 remains
+      const rPre = document.createRange();
+      rPre.selectNodeContents(view.querySelector("#qp-presigned"));
+      const qPre = pbpHlBuildSelectionQuote(rPre, {
+        host: view,
+        title: "Cloud Spec",
+        url: "https://files.example.com/spec.pdf?chapter=2&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=TESTCREDENTIALPLACEHOLDER&X-Amz-Signature=deadbeef"
+      });
+      assert(qPre.includes("(https://files.example.com/spec.pdf?chapter=2)") && !qPre.includes("X-Amz-"),
+        "presigned query params must be stripped from copied quote URL: " + qPre);
+
+      // 2) Ordinary blog blockquote does not hijack attribution to a cited #issuecomment-* link
+      const rBlog = document.createRange();
+      rBlog.selectNodeContents(view.querySelector("#qp-blog-own"));
+      const qBlog = pbpHlBuildSelectionQuote(rBlog, {
+        host: view,
+        title: "My Essay",
+        url: "https://blog.example.com/posts/typescript-notes"
+      });
+      assert(qBlog.endsWith("\u2014 [My Essay](https://blog.example.com/posts/typescript-notes)"),
+        "ordinary article blockquote must keep article URL: " + qBlog);
+
+      // 3) Cross-repo #issuecomment-* inside an issue comment blockquote falls back to enclosing same-issue comment permalink
+      document.body.classList.add("forum");
+      const rGh = document.createRange();
+      rGh.selectNodeContents(view.querySelector("#qp-gh-inner"));
+      const qGh = pbpHlBuildSelectionQuote(rGh, {
+        host: view,
+        title: "Issue #9",
+        url: "https://github.com/org/repo/issues/9"
+      });
+      assert(qGh.includes("(https://github.com/org/repo/issues/9#issuecomment-777888)"),
+        "cross-repo quoted comment must not hijack enclosing issue comment permalink: " + qGh);
+      document.body.classList.remove("forum");
+
+      // 4) Mouse selection whose start/end sit directly on glyph text nodes inside .katex-html
+      const kHtmls = view.querySelectorAll("#qp-katex-drag .katex-html");
+      const firstText = kHtmls[0].firstElementChild.firstChild;
+      const lastText = kHtmls[0].lastElementChild.firstChild;
+      const rDrag1 = document.createRange();
+      rDrag1.setStart(firstText, 0);
+      rDrag1.setEnd(lastText, lastText.nodeValue.length);
+      const qDrag1 = pbpHlBuildSelectionQuote(rDrag1, { host: view, title: "Math", url: "https://example.com/m" });
+      assert(qDrag1.startsWith("> $a^2+b^2=c^2$\n"), "mouse selection across .katex-html restores full TeX exponents: " + qDrag1);
+
+      const subFirst = kHtmls[1].firstElementChild.firstChild;
+      const subLast = kHtmls[1].lastElementChild.firstChild;
+      const rDrag2 = document.createRange();
+      rDrag2.setStart(subFirst, 0);
+      rDrag2.setEnd(subLast, subLast.nodeValue.length);
+      const qDrag2 = pbpHlBuildSelectionQuote(rDrag2, { host: view, title: "Math", url: "https://example.com/m" });
+      assert(qDrag2.startsWith("> $x_1+x_2$\n"), "mouse selection across .katex-html keeps raw subscripts unescaped: " + qDrag2);
+    } finally {
+      document.body.classList.remove("forum");
       main.remove();
     }
   });

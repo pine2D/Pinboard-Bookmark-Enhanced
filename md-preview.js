@@ -449,7 +449,9 @@ function pbpReaderFallbackLang(text, declared) {
 // A plain BCP 47 tag from the source page's declaration, or "".
 function pbpReaderDeclaredLang(declared) {
   const tag = String(declared || "").trim().replace(/_/g, "-");
-  return /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i.test(tag) ? tag : "";
+  if (!/^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i.test(tag)) return "";
+  if (/^(?:und|zxx|mul|mis)(?:-|$)/i.test(tag)) return "";
+  return tag;
 }
 
 // The article's lang. Glyphs decide when they can (they pick the CJK font
