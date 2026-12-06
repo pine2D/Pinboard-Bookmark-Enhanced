@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1021"><title>md-convert Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1023"><title>md-convert Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -5207,15 +5207,28 @@ window._pbpTypoExportDone = (async () => {
       && gfmCautionMd.includes("> [!WARNING]\n> Warning stays warning."),
     gfmCautionMd);
 
-  const normDelims = pbpLatexNormalize("Inline $x^2$ and \\(y^2\\) plus \\[z^2\\], keeping `\\(code\\)` and \\[1\\] / \\[Spec\\](https://example.com) intact.");
-  check("pbpLatexNormalize converts \\(...\\) and \\[...\\] to $/$$ while leaving code spans and escaped brackets untouched",
+  const normDelims = pbpLatexNormalize([
+    "Inline $x^2$ and \\(y^2\\) plus \\[z^2\\], keeping `\\(code\\)` and \\[1\\] / \\[附录\\] / \\[王，2020\\] intact.",
+    "Link: [Function](https://en.wikipedia.org/wiki/Function_\\(mathematics\\)) and \\[Spec\\](https://example.com) ... \\[1\\].",
+    "",
+    "    print('\\(x^2\\)')"
+  ].join("\n"));
+  const renderedDelims = renderMarkdown(normDelims);
+  check("pbpLatexNormalize converts \\(...\\) and \\[...\\] to $/$$ while preserving link URLs, indented code, CJK citations, and non-spanning brackets",
     normDelims.includes("$x^2$")
       && normDelims.includes("$y^2$")
       && normDelims.includes("$$z^2$$")
       && normDelims.includes("`\\(code\\)`")
-      && normDelims.includes("\\[1\\]")
-      && normDelims.includes("\\[Spec\\](https://example.com)"),
+      && normDelims.includes("\\[附录\\]")
+      && normDelims.includes("\\[王，2020\\]")
+      && normDelims.includes("https://en.wikipedia.org/wiki/Function_\\(mathematics\\)")
+      && renderedDelims.includes('href="https://en.wikipedia.org/wiki/Function_(mathematics)"')
+      && normDelims.includes("    print('\\(x^2\\)')")
+      && !normDelims.includes("$$Spec]"),
     normDelims);
+
+  check("composeStyledHtml includes .katex-display overflow-x BFC rule",
+    composeStyledHtml("$$z^2$$", { title: "T" }, { math: true }).includes(".export-doc .katex-display{overflow-x:auto;overflow-y:hidden}"));
 
   // Site rules: Zhihu math, HN modern author link, X card + quote + lang, arXiv HTML link + lang, Lobste.rs thread
   const zhDoc = new DOMParser().parseFromString(
@@ -5276,6 +5289,30 @@ window._pbpTypoExportDone = (async () => {
   check("X button-only card.wrapper links unique verified oEmbed t.co URL for matching status and preserves plain card title without cross-post URL theft",
     !!xBtnMain && xBtnMain.contentHtml.includes('href="https://t.co/nmmKzS32rn"') && xBtnMain.contentHtml.includes("Datasette Agent video (youtube.com)")
       && !!xBtnReply && !xBtnReply.contentHtml.includes("nmmKzS32rn") && xBtnReply.contentHtml.includes("Unlinked card title (example.com)"));
+
+  const xRoleQuoteCardDoc = new DOMParser().parseFromString(
+    '<!doctype html><html lang="en"><head>'
+    + '<link rel="alternate" type="application/json+oembed" href="https://publish.x.com/oembed?url=https://x.com/outer/status/7770" title="Outer quoting child https://t.co/quotelink99">'
+    + '</head><body><article><div data-testid="User-Name"><span>Outer</span><span>@outer</span></div>'
+    + '<a href="/outer/status/777"><time datetime="2026-12-06T00:00:00Z"></time></a>'
+    + '<div data-testid="tweetText" lang="en">Prefix ID test</div>'
+    + '<div data-testid="card.wrapper"><button type="button"><div data-testid="card.layoutSmall.detail"><div>site.example</div><div>Outer button card</div></div></button></div>'
+    + '</article>'
+    + '<article><div data-testid="User-Name"><span>Host</span><span>@host</span></div>'
+    + '<a href="/host/status/7770"><time datetime="2026-12-06T02:00:00Z"></time></a>'
+    + '<div data-testid="tweetText" lang="en">Check this quoted video</div>'
+    + '<div role="link"><div data-testid="User-Name"><span>Child</span><span>@child</span></div><a href="/child/status/666"><time datetime="2026-12-05T20:00:00Z"></time></a><div data-testid="tweetText">Child commentary</div><div data-testid="card.wrapper"><button type="button"><div data-testid="card.layoutSmall.detail"><div>youtube.com</div><div>Child video</div></div></button></div></div>'
+    + '</article></body></html>',
+    "text/html"
+  );
+  const xPrefixHit = applySiteRule(xRoleQuoteCardDoc, "https://x.com/outer/status/777");
+  const xRoleQuoteHit = applySiteRule(xRoleQuoteCardDoc, "https://x.com/host/status/7770");
+  const xRoleQuoteDom = xRoleQuoteHit ? new DOMParser().parseFromString(xRoleQuoteHit.contentHtml, "text/html") : null;
+  check("X div[role=link] quoted-post button card stays inside subordinate blockquote without stealing parent t.co link, and oEmbed enforces status ID boundary",
+    !!xPrefixHit && !xPrefixHit.contentHtml.includes("quotelink99") && xPrefixHit.contentHtml.includes("Outer button card (site.example)")
+      && !!xRoleQuoteDom && !xRoleQuoteHit.contentHtml.includes("quotelink99")
+      && (xRoleQuoteDom.querySelector("blockquote")?.textContent || "").includes("Child video (youtube.com)")
+      && !Array.from(xRoleQuoteDom.body.children).some((el) => el.tagName === "P" && (el.textContent || "").includes("Child video")));
 
   const hnBadLangs = ["und", "zxx", "mul"].map((tag) => {
     const d = hnDoc.cloneNode(true);

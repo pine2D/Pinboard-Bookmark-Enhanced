@@ -856,39 +856,53 @@
       body += '<p><img src="' + escapeHtml(src) + '" alt="' + escapeHtml(photo.getAttribute("alt") || "") + '"></p>';
     });
 
+    function readXCardLabel(cw, anchorEl) {
+      var detailRoot = cw.querySelector('[data-testid^="card.layout"]') || cw;
+      var cardLines = [];
+      Array.from(detailRoot.children || []).forEach(function (ch) {
+        var line = (ch.textContent || "").replace(/\s+/g, " ").trim();
+        if (line && cardLines.indexOf(line) === -1) cardLines.push(line);
+      });
+      return (
+        (anchorEl && anchorEl.getAttribute("aria-label"))
+        || (cardLines.length >= 2 ? cardLines[1] + " (" + cardLines[0] + ")" : cardLines.join(" — "))
+        || cw.textContent
+        || ""
+      ).replace(/\s+/g, " ").trim();
+    }
+
+    // Resolve any subordinate quoted-post container FIRST (`[data-testid="quoteTweet"]`
+    // or `div[role="link"]` carrying its own `[data-testid="User-Name"]`) so a card
+    // inside a quoted post is never misattributed to the outer post.
+    var quoteBox = Array.from(article.querySelectorAll('[data-testid="quoteTweet"]')).find(function (el) {
+      return el.closest("article") === article;
+    }) || Array.from(article.querySelectorAll('div[role="link"]')).find(function (el) {
+      return el.closest("article") === article && !el.closest('[data-testid="card.wrapper"]') && !!el.querySelector('[data-testid="User-Name"]');
+    });
+
     // External link card owned directly by the target status (X removes trailing
     // card URLs from tweetText, so dropping card.wrapper outright loses the shared URL).
     var cardLabelForTitle = "";
     var cardWrap = Array.from(article.querySelectorAll('[data-testid="card.wrapper"]')).find(function (el) {
-      return el.closest("article") === article && !el.closest('[data-testid="quoteTweet"]');
+      return el.closest("article") === article && !el.closest('[data-testid="quoteTweet"]') && !(quoteBox && quoteBox.contains(el));
     });
     if (cardWrap) {
       var cardAnchor = Array.from(cardWrap.querySelectorAll("a[href]")).find(function (a) {
         return !!safeSourceHref(a.getAttribute("href"), url);
       });
       var cardHref = cardAnchor ? safeSourceHref(cardAnchor.getAttribute("href"), url) : "";
-      var detailRoot = cardWrap.querySelector('[data-testid^="card.layout"]') || cardWrap;
-      var cardLines = [];
-      Array.from(detailRoot.children || []).forEach(function (ch) {
-        var line = (ch.textContent || "").replace(/\s+/g, " ").trim();
-        if (line && cardLines.indexOf(line) === -1) cardLines.push(line);
-      });
-      var rawCardLabel = (
-        (cardAnchor && cardAnchor.getAttribute("aria-label"))
-        || (cardLines.length >= 2 ? cardLines[1] + " (" + cardLines[0] + ")" : cardLines.join(" — "))
-        || cardWrap.textContent
-        || ""
-      ).replace(/\s+/g, " ").trim();
+      var rawCardLabel = readXCardLabel(cardWrap, cardAnchor);
       if (!cardHref && sid) {
+        var sidBoundRe = new RegExp("/status/" + sid + "(?:[/?#&]|$|%2F|%3F)", "i");
         var metaText = "";
         var oembedEl = doc.querySelector('link[type="application/json+oembed"][href]');
-        if (oembedEl && (oembedEl.getAttribute("href") || "").indexOf("/status/" + sid) !== -1) {
+        if (oembedEl && sidBoundRe.test(oembedEl.getAttribute("href") || "")) {
           metaText = oembedEl.getAttribute("title") || "";
         }
         if (!metaText) {
           var canonEl = doc.querySelector('link[rel="canonical"][href]');
           var ogTitleEl = doc.querySelector('meta[property="og:title"][content]');
-          if (canonEl && ogTitleEl && new RegExp("/status/" + sid + "(?:[/?#]|$)").test(canonEl.getAttribute("href") || "")) {
+          if (canonEl && ogTitleEl && sidBoundRe.test(canonEl.getAttribute("href") || "")) {
             metaText = ogTitleEl.getAttribute("content") || "";
           }
         }
@@ -917,11 +931,6 @@
     // Direct quoted post inside the target status (rendered as a subordinate blockquote;
     // identity check above still strictly forbids a quoted post's timestamp from matching).
     var quoteTextForTitle = "";
-    var quoteBox = Array.from(article.querySelectorAll('[data-testid="quoteTweet"]')).find(function (el) {
-      return el.closest("article") === article;
-    }) || Array.from(article.querySelectorAll('div[role="link"]')).find(function (el) {
-      return el.closest("article") === article && !el.closest('[data-testid="card.wrapper"]') && !!el.querySelector('[data-testid="User-Name"]');
-    });
     if (quoteBox) {
       var qSpans = [];
       var qUserEl = quoteBox.querySelector('[data-testid="User-Name"]');
@@ -944,6 +953,23 @@
         qSeen.add(qSrc);
         qBody += '<p><img src="' + escapeHtml(qSrc) + '" alt="' + escapeHtml(qp.getAttribute("alt") || "") + '"></p>';
       });
+      var qCardWrap = Array.from(quoteBox.querySelectorAll('[data-testid="card.wrapper"]')).find(function (el) {
+        return quoteBox.contains(el);
+      });
+      if (qCardWrap) {
+        var qCardAnchor = Array.from(qCardWrap.querySelectorAll("a[href]")).find(function (a) {
+          return !!safeSourceHref(a.getAttribute("href"), url);
+        });
+        var qCardHref = qCardAnchor ? safeSourceHref(qCardAnchor.getAttribute("href"), url) : "";
+        var qCardRaw = readXCardLabel(qCardWrap, qCardAnchor);
+        var qCardLabel = qCardRaw ? Array.from(qCardRaw).slice(0, 140).join("") : qCardHref;
+        if (qCardHref && qBody.indexOf(escapeHtml(qCardHref)) === -1 && qBody.indexOf(qCardHref) === -1) {
+          qBody += '<p><a href="' + escapeHtml(qCardHref) + '">' + escapeHtml(qCardLabel) + "</a></p>";
+        } else if (!qCardHref && qCardLabel && qBody.indexOf(escapeHtml(qCardLabel)) === -1) {
+          qBody += "<p>" + escapeHtml(qCardLabel) + "</p>";
+        }
+        if (!quoteTextForTitle && qCardLabel) quoteTextForTitle = qCardLabel;
+      }
       if (qBody) {
         var qHead = qAuthor ? ("<strong>" + escapeHtml(qAuthor) + "</strong>") : "<strong>Quoted post</strong>";
         if (qHref) qHead = '<a href="' + escapeHtml(qHref) + '">' + qHead + "</a>";

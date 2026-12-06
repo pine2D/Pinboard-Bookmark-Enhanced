@@ -1897,6 +1897,7 @@ html,body{margin:0;background:var(--x-bg)}
 .export-doc tbody tr:nth-child(even){background:var(--x-stripe)}
 .export-doc figure.pb-mermaid{margin:1.5em 0;text-align:center;background:#fff;border:1px solid var(--x-bd);border-radius:8px;padding:8px}
 .export-doc figure.pb-mermaid img{border:none;margin:0}
+.export-doc .katex-display{overflow-x:auto;overflow-y:hidden}
 .export-doc .pbp-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin:1.5em 0}
 .export-doc .pbp-gallery figure{margin:0;text-align:center}
 .export-doc .pbp-gallery img{margin:0;border-radius:6px}
@@ -2106,37 +2107,71 @@ function _pbpTexMaskMultilineSpans(md, stash) {
 // once at the very end. The stash markers ("\x00T<n>\x00") contain no $, \,
 // or backtick themselves, so they are inert against every regex the later
 // passes use, and are never re-scanned by a second masking pass.
-function _pbpTexConvertBracketDelims(md) {
+function _pbpHasExplicitBracketMathSignal(body) {
+  const inner = String(body || "").trim();
+  if (!inner || /https?:\/\//i.test(inner)) return false;
+  return /\\[A-Za-z]+|[{}_^=<>≤≥≠≈±×÷∈∑∫∞→↦]|(?:[A-Za-z0-9)\]])\s*[+*/]\s*(?:[A-Za-z0-9(\\]|\d)|(?:[A-Za-z0-9)\]])\s+-\s+(?:[A-Za-z0-9(\\]|\d)/.test(inner);
+}
+
+function _pbpTexConvertBracketDelims(md, stash) {
   if (md.indexOf("\\(") === -1 && md.indexOf("\\[") === -1) return md;
   const lines = md.split("\n");
   const out = [];
   const inFence = _pbpFenceTracker();
   let buf = [];
-  const isBracketMath = (body) => {
-    const inner = String(body || "").trim();
-    if (!inner) return false;
-    if (/\n/.test(body)) return /[\\^_{}=<>+\-*/]|[A-Za-z0-9]/.test(inner);
-    if (!/^[A-Za-z0-9\s,.;:'"!?-]+$/.test(inner)) return true;
-    return /(?:^|\s)[+\-*/](?:\s|$)|\d\s*[+\-*/]\s*\d/.test(inner);
+  let prevBlank = true;
+  let inIndentedCode = false;
+  const maskUrlPart = (prefix, body) => {
+    stash.push(body);
+    return prefix + "\x00T" + (stash.length - 1) + "\x00";
   };
   const flush = () => {
     if (!buf.length) return;
     let chunk = buf.join("\n");
-    chunk = chunk.replace(/\\\[([\s\S]+?)\\\](?!\()/g, (m, body) => {
-      if (!isBracketMath(body)) return m;
+    // Shield Markdown link/image destinations (e.g. Wikipedia URLs carrying
+    // escaped `\(mathematics\)`), reference link definitions, and autolinks.
+    chunk = chunk.replace(/(?<!\\)\](\((?:[^()\s\\]|\\.|(\([^()\n]*\)))*(?:\s+(?:"[^"]*"|'[^']*'))?\))/g, (m, dest) => maskUrlPart("]", dest));
+    chunk = chunk.replace(/(^|\n)([ \t]{0,3}\[[^\]\r\n]+\]:[ \t]*\S+)/g, (m, pre, def) => maskUrlPart(pre, def));
+    chunk = chunk.replace(/<(?:https?:\/\/|mailto:)[^>\s]+>/gi, (m) => maskUrlPart("", m));
+
+    chunk = chunk.replace(/\\\[((?:(?!\\\[|\\\]).)+)\\\](?!\()/gs, (m, body) => {
+      if (!_pbpHasExplicitBracketMathSignal(body)) return m;
       return /\n/.test(body) ? ("$$\n" + body.replace(/^\n+|\n+$/g, "") + "\n$$") : ("$$" + body.trim() + "$$");
     });
-    chunk = chunk.replace(/\\\(([^\n]+?)\\\)(?!\()/g, (m, body) => {
+    chunk = chunk.replace(/\\\(((?:(?!\\\(|\\\))[^\r\n])+)\\\)(?!\()/g, (m, body) => {
       const inner = body.trim();
-      if (!inner || !/[A-Za-z0-9\\^_{}=<>+\-*/]/.test(inner)) return m;
+      if (!inner || /https?:\/\//i.test(inner) || !/[A-Za-z0-9\\^_{}=<>+\-*/]/.test(inner)) return m;
       return "$" + inner + "$";
     });
     out.push(chunk);
     buf = [];
   };
   for (const line of lines) {
-    if (inFence(line)) { flush(); out.push(line); continue; }
+    if (inFence(line)) {
+      flush();
+      out.push(line);
+      prevBlank = false;
+      inIndentedCode = false;
+      continue;
+    }
+    const isBlank = !line.trim();
+    const isIndented = /^(?: {4}|\t)/.test(line);
+    if (inIndentedCode) {
+      if (isIndented || isBlank) {
+        out.push(line);
+        prevBlank = isBlank;
+        continue;
+      }
+      inIndentedCode = false;
+    } else if (prevBlank && isIndented) {
+      flush();
+      inIndentedCode = true;
+      out.push(line);
+      prevBlank = false;
+      continue;
+    }
     buf.push(line);
+    prevBlank = isBlank;
   }
   flush();
   return out.join("\n");
@@ -2147,7 +2182,7 @@ function pbpLatexNormalize(md) {
   md = String(md);
   if (md.indexOf("\\") === -1 && md.indexOf("$") === -1) return md;
   const stash = [];
-  const masked = _pbpTexConvertBracketDelims(_pbpTexMaskMultilineSpans(md, stash));
+  const masked = _pbpTexConvertBracketDelims(_pbpTexMaskMultilineSpans(md, stash), stash);
   const fixed = [];
   const inFence = _pbpFenceTracker();
   for (const line of masked.split("\n")) {

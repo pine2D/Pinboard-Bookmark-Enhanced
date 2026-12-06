@@ -8,26 +8,52 @@ function _jinaSafeErrName(e) {
 
 function _pbpIsBracketDisplayMath(body) {
   const inner = String(body || "").trim();
-  if (!inner) return false;
-  if (/\n/.test(body)) return /[\\^_{}=<>+\-*/]|[A-Za-z0-9]/.test(inner);
-  if (!/^[A-Za-z0-9\s,.;:'"!?-]+$/.test(inner)) return true;
-  return /(?:^|\s)[+\-*/](?:\s|$)|\d\s*[+\-*/]\s*\d/.test(inner);
+  if (!inner || /https?:\/\//i.test(inner)) return false;
+  return /\\[A-Za-z]+|[{}_^=<>≤≥≠≈±×÷∈∑∫∞→↦]|(?:[A-Za-z0-9)\]])\s*[+*/]\s*(?:[A-Za-z0-9(\\]|\d)|(?:[A-Za-z0-9)\]])\s+-\s+(?:[A-Za-z0-9(\\]|\d)/.test(inner);
 }
 
-// Detect structured LaTeX delimiters in fetched Markdown outside fenced/inline
-// code so Jina Reader and DeepSeek Fetch articles load KaTeX in md-preview.
+function _pbpStripNonProseForMathDetect(md) {
+  const noCode = md
+    .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, "\n")
+    .replace(/(`+)[\s\S]*?\1/g, " ");
+  const lines = noCode.split("\n");
+  const kept = [];
+  let prevBlank = true;
+  let inIndented = false;
+  for (const line of lines) {
+    const isBlank = !line.trim();
+    const isIndented = /^(?: {4}|\t)/.test(line);
+    if (inIndented) {
+      if (isIndented || isBlank) { prevBlank = isBlank; continue; }
+      inIndented = false;
+    } else if (prevBlank && isIndented) {
+      inIndented = true;
+      prevBlank = false;
+      continue;
+    }
+    kept.push(line);
+    prevBlank = isBlank;
+  }
+  return kept.join("\n")
+    .replace(/(?<!\\)\]\((?:[^()\s\\]|\\.|(\([^()\n]*\)))*(?:\s+(?:"[^"]*"|'[^']*'))?\)/g, "] ")
+    .replace(/(^|\n)[ \t]{0,3}\[[^\]\r\n]+\]:[ \t]*\S+/g, "$1 ")
+    .replace(/<(?:https?:\/\/|mailto:)[^>\s]+>/gi, " ");
+}
+
+// Detect structured LaTeX delimiters in fetched Markdown outside fenced/inline/
+// indented code and link destinations so Jina Reader and DeepSeek Fetch articles
+// load KaTeX in md-preview without false-matching ordinary citations or URLs.
 function pbpMarkdownHasMath(md) {
   if (typeof md !== "string" || (!md.includes("$") && !md.includes("\\(") && !md.includes("\\["))) return false;
-  const stripped = md
-    .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, " ")
-    .replace(/``[^`\n]+``|`[^`\n]+`/g, " ");
+  const stripped = _pbpStripNonProseForMathDetect(md);
   if (/\$\$[\s\S]+?\$\$/.test(stripped)) return true;
   let m;
-  const parenRe = /\\\(([^\n]+?)\\\)(?!\()/g;
+  const parenRe = /\\\(((?:(?!\\\(|\\\))[^\r\n])+)\\\)(?!\()/g;
   while ((m = parenRe.exec(stripped))) {
-    if (/[A-Za-z0-9\\^_{}=<>+\-*/]/.test(m[1].trim())) return true;
+    const inner = m[1].trim();
+    if (inner && !/https?:\/\//i.test(inner) && /[A-Za-z0-9\\^_{}=<>+\-*/]/.test(inner)) return true;
   }
-  const bracketRe = /\\\[([\s\S]+?)\\\](?!\()/g;
+  const bracketRe = /\\\[((?:(?!\\\[|\\\]).)+)\\\](?!\()/gs;
   while ((m = bracketRe.exec(stripped))) {
     if (_pbpIsBracketDisplayMath(m[1])) return true;
   }

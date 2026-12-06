@@ -1269,6 +1269,11 @@ body.tr-only #rendered-view blockquote blockquote > .pb-comment-body:first-child
 #rendered-view figure.pb-mermaid { margin: 1.5em 0; text-align: center; }
 #rendered-view figure.pb-mermaid img { max-width: 100%; height: auto; }
 
+/* KaTeX display equations: establish an independent block formatting context
+   so wide equations scroll horizontally in place and Chromium 147's inline/
+   pretty line-breaker never loops on block-in-inline .katex-display spans. */
+.katex-display { overflow-x: auto; overflow-y: hidden; }
+
 /* Horizontal rule */
 #rendered-view hr {
   border: none;
