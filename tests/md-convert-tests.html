@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1023"><title>md-convert Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1024"><title>md-convert Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -5229,6 +5229,33 @@ window._pbpTypoExportDone = (async () => {
 
   check("composeStyledHtml includes .katex-display overflow-x BFC rule",
     composeStyledHtml("$$z^2$$", { title: "T" }, { math: true }).includes(".export-doc .katex-display{overflow-x:auto;overflow-y:hidden}"));
+
+  const r3MixedMd = pbpLatexNormalize([
+    "> Example from the manual:",
+    ">",
+    ">     print('\\(x^2\\)')",
+    "",
+    "1. Compute the loss.",
+    "",
+    "    The residual is \\(x^2\\).",
+    "",
+    "Use [`readFrame()`] or [CLI](https://docs.example.invalid/cli \"Use `--help`\") for bounds \\(q^2\\).",
+    "",
+    "[`readFrame()`]: https://docs.example.invalid/api/readFrame",
+    "",
+    "\\[",
+    "(52-17)-(13-4)",
+    "\\]"
+  ].join("\n"));
+  const r3Html = renderMarkdown(r3MixedMd);
+  check("pbpLatexNormalize preserves blockquote indented code, converts list-continuation math, keeps code-styled reference links + titles free of stash bytes, and normalizes multiline subtraction",
+    r3MixedMd.includes(">     print('\\(x^2\\)')")
+      && r3MixedMd.includes("    The residual is $x^2$.")
+      && !r3MixedMd.includes("\x00")
+      && r3Html.includes('href="https://docs.example.invalid/api/readFrame"')
+      && r3Html.includes('title="Use `--help`"')
+      && r3MixedMd.includes("$$\n(52-17)-(13-4)\n$$"),
+    r3MixedMd);
 
   // Site rules: Zhihu math, HN modern author link, X card + quote + lang, arXiv HTML link + lang, Lobste.rs thread
   const zhDoc = new DOMParser().parseFromString(

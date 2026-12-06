@@ -562,8 +562,10 @@ async function buildSuggestSweepHarness(options) {
       if (!pbpMarkdownHasMath("Block:\n\n$$\\int_0^1 x^2\\,dx$$\n")) throw new Error("missed display $$...$$");
       if (!pbpMarkdownHasMath("Paren \\(a_i + b_i\\) math.")) throw new Error("missed \\(...\\)");
       if (!pbpMarkdownHasMath("Bracket \\[z^2\\] display math.")) throw new Error("missed \\[...\\]");
-      if (pbpMarkdownHasMath("Escaped \\[1\\] citation, \\[附录\\], \\[王，2020\\], and \\[Spec\\](https://example.com) ... \\[2\\].")) throw new Error("false positive on escaped brackets / CJK citations");
-      if (pbpMarkdownHasMath("Wiki [Fn](https://en.wikipedia.org/wiki/Function_\\(mathematics\\)) and\n\n    print('\\(x^2\\)')\n")) throw new Error("false positive on escaped link parens or indented code");
+      if (!pbpMarkdownHasMath("1. Compute the loss.\n\n    The residual is \\(x^2\\).\n")) throw new Error("missed list continuation \\(...\\)");
+      if (!pbpMarkdownHasMath("Difference:\n\\[\n(52-17)-(13-4)\n\\]\n")) throw new Error("missed multiline display subtraction");
+      if (pbpMarkdownHasMath("Escaped \\[1\\] citation, \\[附录\\], \\[王，2020\\], \\[2020-2024\\], and \\[Spec\\](https://example.com) ... \\[2\\].")) throw new Error("false positive on escaped brackets / CJK citations");
+      if (pbpMarkdownHasMath("Wiki [Fn](https://en.wikipedia.org/wiki/Function_\\(mathematics\\)) and\n\n    print('\\(x^2\\)')\n\n> Quote:\n>\n>     print('\\(y^2\\)')\n")) throw new Error("false positive on escaped link parens or blockquote/top indented code");
       if (pbpMarkdownHasMath("Prices moved from $50 to $100 today, or $25.99 solo.")) throw new Error("false positive on currency");
       if (pbpMarkdownHasMath("Code `$x^2 + y^2$` and\n```tex\n$$a+b$$\n```")) throw new Error("false positive inside code");
 

@@ -9,7 +9,20 @@ function _jinaSafeErrName(e) {
 function _pbpIsBracketDisplayMath(body) {
   const inner = String(body || "").trim();
   if (!inner || /https?:\/\//i.test(inner)) return false;
-  return /\\[A-Za-z]+|[{}_^=<>≤≥≠≈±×÷∈∑∫∞→↦]|(?:[A-Za-z0-9)\]])\s*[+*/]\s*(?:[A-Za-z0-9(\\]|\d)|(?:[A-Za-z0-9)\]])\s+-\s+(?:[A-Za-z0-9(\\]|\d)/.test(inner);
+  if (/\\[A-Za-z]+|[{}_^=<>≤≥≠≈±×÷∈∑∫∞→↦]/.test(inner)) return true;
+  if (/(?:[A-Za-z0-9)\]])\s*[+*/]\s*(?:[A-Za-z0-9(\\]|\d)/.test(inner)) return true;
+  if (/(?:[A-Za-z0-9)\]])\s+-\s+(?:[A-Za-z0-9(\\]|\d)/.test(inner)) return true;
+  if (/\)[ \t]*-[ \t]*\(?|\)?[ \t]*-[ \t]*\(/.test(inner)) return true;
+  if (/\n/.test(body) && /^\s*[-+(]?\d+(?:\.\d+)?(?:\s*[-+*/]\s*[-+(]?\d+(?:\.\d+)?)+[\s)]*$/m.test(inner)) return true;
+  return false;
+}
+
+function _pbpJinaColWidth(str) {
+  let col = 0;
+  for (let i = 0; i < str.length; i++) {
+    col += str[i] === "\t" ? (4 - (col % 4)) : 1;
+  }
+  return col;
 }
 
 function _pbpStripNonProseForMathDetect(md) {
@@ -18,25 +31,56 @@ function _pbpStripNonProseForMathDetect(md) {
     .replace(/(`+)[\s\S]*?\1/g, " ");
   const lines = noCode.split("\n");
   const kept = [];
+  let prevBqDepth = 0;
   let prevBlank = true;
   let inIndented = false;
+  let listStack = [];
   for (const line of lines) {
-    const isBlank = !line.trim();
-    const isIndented = /^(?: {4}|\t)/.test(line);
-    if (inIndented) {
-      if (isIndented || isBlank) { prevBlank = isBlank; continue; }
+    let rest = line;
+    let bqDepth = 0;
+    while (true) {
+      const mBq = /^[ \t]{0,3}> ?/.exec(rest);
+      if (!mBq) break;
+      bqDepth++;
+      rest = rest.slice(mBq[0].length);
+    }
+    if (bqDepth !== prevBqDepth) {
+      prevBqDepth = bqDepth;
+      prevBlank = true;
       inIndented = false;
-    } else if (prevBlank && isIndented) {
+      listStack = [];
+    }
+    const isBlank = !rest.trim();
+    const leadMatch = /^[ \t]*/.exec(rest);
+    const leadCols = _pbpJinaColWidth(leadMatch ? leadMatch[0] : "");
+    let listIndent = listStack.length ? listStack[listStack.length - 1] : 0;
+    if (inIndented) {
+      if (isBlank || leadCols >= listIndent + 4) { prevBlank = isBlank; continue; }
+      inIndented = false;
+    }
+    while (!isBlank && listStack.length && leadCols < listStack[listStack.length - 1]) {
+      listStack.pop();
+    }
+    listIndent = listStack.length ? listStack[listStack.length - 1] : 0;
+    if (!isBlank && prevBlank && leadCols >= listIndent + 4) {
       inIndented = true;
       prevBlank = false;
       continue;
+    }
+    if (!isBlank) {
+      const mList = /^([ \t]*(?:[-+*]|\d{1,9}[.)]))([ \t]+)/.exec(rest);
+      if (mList && leadCols < listIndent + 4) {
+        const markerCols = _pbpJinaColWidth(mList[1]);
+        const afterCols = _pbpJinaColWidth(mList[1] + mList[2]) - markerCols;
+        listStack.push(markerCols + (afterCols >= 5 ? 1 : afterCols));
+      }
     }
     kept.push(line);
     prevBlank = isBlank;
   }
   return kept.join("\n")
-    .replace(/(?<!\\)\]\((?:[^()\s\\]|\\.|(\([^()\n]*\)))*(?:\s+(?:"[^"]*"|'[^']*'))?\)/g, "] ")
-    .replace(/(^|\n)[ \t]{0,3}\[[^\]\r\n]+\]:[ \t]*\S+/g, "$1 ")
+    .replace(/(?<!\\)\]\([ \t]*(?:<(?:[^>\r\n\\]|\\.)*>|(?:[^()\s\\]|\\.|(\([^()\n]*\)))+)((?:[ \t]+(?:"[^"]*"|'[^']*'))?[ \t]*\))/g, "]$2")
+    .replace(/(^|\n)([ \t]{0,3}\[[^\]\r\n]+\]:[ \t]*)\S+/g, "$1$2")
     .replace(/<(?:https?:\/\/|mailto:)[^>\s]+>/gi, " ");
 }
 

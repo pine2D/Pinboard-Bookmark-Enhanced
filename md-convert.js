@@ -2110,7 +2110,73 @@ function _pbpTexMaskMultilineSpans(md, stash) {
 function _pbpHasExplicitBracketMathSignal(body) {
   const inner = String(body || "").trim();
   if (!inner || /https?:\/\//i.test(inner)) return false;
-  return /\\[A-Za-z]+|[{}_^=<>≤≥≠≈±×÷∈∑∫∞→↦]|(?:[A-Za-z0-9)\]])\s*[+*/]\s*(?:[A-Za-z0-9(\\]|\d)|(?:[A-Za-z0-9)\]])\s+-\s+(?:[A-Za-z0-9(\\]|\d)/.test(inner);
+  if (/\\[A-Za-z]+|[{}_^=<>≤≥≠≈±×÷∈∑∫∞→↦]/.test(inner)) return true;
+  if (/(?:[A-Za-z0-9)\]])\s*[+*/]\s*(?:[A-Za-z0-9(\\]|\d)/.test(inner)) return true;
+  if (/(?:[A-Za-z0-9)\]])\s+-\s+(?:[A-Za-z0-9(\\]|\d)/.test(inner)) return true;
+  if (/\)[ \t]*-[ \t]*\(?|\)?[ \t]*-[ \t]*\(/.test(inner)) return true;
+  if (/\n/.test(body) && /^\s*[-+(]?\d+(?:\.\d+)?(?:\s*[-+*/]\s*[-+(]?\d+(?:\.\d+)?)+[\s)]*$/m.test(inner)) return true;
+  return false;
+}
+
+function _pbpColWidth(str) {
+  let col = 0;
+  for (let i = 0; i < str.length; i++) {
+    col += str[i] === "\t" ? (4 - (col % 4)) : 1;
+  }
+  return col;
+}
+
+function _pbpIndentedCodeLineTracker() {
+  let prevBqDepth = 0;
+  let prevBlank = true;
+  let inIndentedCode = false;
+  let listStack = [];
+  return (line) => {
+    let rest = line;
+    let bqDepth = 0;
+    while (true) {
+      const mBq = /^[ \t]{0,3}> ?/.exec(rest);
+      if (!mBq) break;
+      bqDepth++;
+      rest = rest.slice(mBq[0].length);
+    }
+    if (bqDepth !== prevBqDepth) {
+      prevBqDepth = bqDepth;
+      prevBlank = true;
+      inIndentedCode = false;
+      listStack = [];
+    }
+    const isBlank = !rest.trim();
+    const leadMatch = /^[ \t]*/.exec(rest);
+    const leadCols = _pbpColWidth(leadMatch ? leadMatch[0] : "");
+    let listIndent = listStack.length ? listStack[listStack.length - 1] : 0;
+    if (inIndentedCode) {
+      if (isBlank || leadCols >= listIndent + 4) {
+        prevBlank = isBlank;
+        return true;
+      }
+      inIndentedCode = false;
+    }
+    while (!isBlank && listStack.length && leadCols < listStack[listStack.length - 1]) {
+      listStack.pop();
+    }
+    listIndent = listStack.length ? listStack[listStack.length - 1] : 0;
+    if (!isBlank && prevBlank && leadCols >= listIndent + 4) {
+      inIndentedCode = true;
+      prevBlank = false;
+      return true;
+    }
+    if (!isBlank) {
+      const mList = /^([ \t]*(?:[-+*]|\d{1,9}[.)]))([ \t]+)/.exec(rest);
+      if (mList && leadCols < listIndent + 4) {
+        const markerCols = _pbpColWidth(mList[1]);
+        const afterCols = _pbpColWidth(mList[1] + mList[2]) - markerCols;
+        listStack.push(markerCols + (afterCols >= 5 ? 1 : afterCols));
+      }
+    }
+    prevBlank = isBlank;
+    return false;
+  };
 }
 
 function _pbpTexConvertBracketDelims(md, stash) {
@@ -2118,21 +2184,22 @@ function _pbpTexConvertBracketDelims(md, stash) {
   const lines = md.split("\n");
   const out = [];
   const inFence = _pbpFenceTracker();
+  const isIndentedCodeLine = _pbpIndentedCodeLineTracker();
   let buf = [];
-  let prevBlank = true;
-  let inIndentedCode = false;
-  const maskUrlPart = (prefix, body) => {
-    stash.push(body);
-    return prefix + "\x00T" + (stash.length - 1) + "\x00";
+  const maskUrlOnly = (urlPart) => {
+    stash.push(urlPart);
+    return "\x00T" + (stash.length - 1) + "\x00";
   };
   const flush = () => {
     if (!buf.length) return;
     let chunk = buf.join("\n");
-    // Shield Markdown link/image destinations (e.g. Wikipedia URLs carrying
-    // escaped `\(mathematics\)`), reference link definitions, and autolinks.
-    chunk = chunk.replace(/(?<!\\)\](\((?:[^()\s\\]|\\.|(\([^()\n]*\)))*(?:\s+(?:"[^"]*"|'[^']*'))?\))/g, (m, dest) => maskUrlPart("]", dest));
-    chunk = chunk.replace(/(^|\n)([ \t]{0,3}\[[^\]\r\n]+\]:[ \t]*\S+)/g, (m, pre, def) => maskUrlPart(pre, def));
-    chunk = chunk.replace(/<(?:https?:\/\/|mailto:)[^>\s]+>/gi, (m) => maskUrlPart("", m));
+    // Shield ONLY the URL destination token (never [label] or "title", which
+    // may already hold \x00T<n>\x00 code-span markers).
+    chunk = chunk.replace(/(?<!\\)\]\(([ \t]*)(<(?:[^>\r\n\\]|\\.)*>|(?:[^()\s\\]|\\.|(\([^()\n]*\)))+)((?:[ \t]+(?:"[^"]*"|'[^']*'))?[ \t]*\))/g,
+      (m, sp, urlPart, _inner, tail) => "](" + sp + maskUrlOnly(urlPart) + tail);
+    chunk = chunk.replace(/(^|\n)([ \t]{0,3}\[[^\]\r\n]+\]:[ \t]*)(\S+)/g,
+      (m, pre, head, urlPart) => pre + head + maskUrlOnly(urlPart));
+    chunk = chunk.replace(/<(?:https?:\/\/|mailto:)[^>\s]+>/gi, (m) => maskUrlOnly(m));
 
     chunk = chunk.replace(/\\\[((?:(?!\\\[|\\\]).)+)\\\](?!\()/gs, (m, body) => {
       if (!_pbpHasExplicitBracketMathSignal(body)) return m;
@@ -2150,28 +2217,14 @@ function _pbpTexConvertBracketDelims(md, stash) {
     if (inFence(line)) {
       flush();
       out.push(line);
-      prevBlank = false;
-      inIndentedCode = false;
       continue;
     }
-    const isBlank = !line.trim();
-    const isIndented = /^(?: {4}|\t)/.test(line);
-    if (inIndentedCode) {
-      if (isIndented || isBlank) {
-        out.push(line);
-        prevBlank = isBlank;
-        continue;
-      }
-      inIndentedCode = false;
-    } else if (prevBlank && isIndented) {
+    if (isIndentedCodeLine(line)) {
       flush();
-      inIndentedCode = true;
       out.push(line);
-      prevBlank = false;
       continue;
     }
     buf.push(line);
-    prevBlank = isBlank;
   }
   flush();
   return out.join("\n");
@@ -2190,8 +2243,11 @@ function pbpLatexNormalize(md) {
     fixed.push(_pbpTexFixDollarRuns(line));
   }
   const wrapped = _pbpTexWrapBareEnvs(fixed.join("\n"));
-  const transformed = _pbpTexTransformSegments(wrapped);
-  return transformed.replace(/\x00T(\d+)\x00/g, (mm, k) => stash[+k] !== undefined ? stash[+k] : mm);
+  let res = _pbpTexTransformSegments(wrapped);
+  for (let pass = 0; pass < 3 && /\x00T\d+\x00/.test(res); pass++) {
+    res = res.replace(/\x00T(\d+)\x00/g, (mm, k) => stash[+k] !== undefined ? stash[+k] : mm);
+  }
+  return res;
 }
 
 // pbpMarkdownMathAsTex: reader markdown -> Markdown for external renderers.
