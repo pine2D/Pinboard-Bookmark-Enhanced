@@ -5680,5 +5680,13 @@
   "hlEditNote": {"message":"編輯筆記"},
   "hlCopyQuote": {"message":"複製含來源的引言"},
   "hlQuoteCopied": {"message":"引言已複製"},
-  "kbdHelpCopyQuote": {"message":"將目前選取的內容複製為含來源的引言"}
+  "kbdHelpCopyQuote": {"message":"將目前選取的內容複製為含來源的引言"},
+  "lightboxLabel": {"message":"圖片檢視器"},
+  "lightboxClose": {"message":"關閉"},
+  "lightboxPrev": {"message":"上一張"},
+  "lightboxNext": {"message":"下一張"},
+  "lightboxZoomIn": {"message":"放大"},
+  "lightboxZoomOut": {"message":"縮小"},
+  "lightboxZoomReset": {"message":"重設縮放"},
+  "lightboxOpenNewTab": {"message":"在新分頁中開啟"}
 }

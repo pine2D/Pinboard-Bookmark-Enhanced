@@ -5680,5 +5680,13 @@
   "hlEditNote": {"message":"Notiz bearbeiten"},
   "hlCopyQuote": {"message":"Zitat mit Quelle kopieren"},
   "hlQuoteCopied": {"message":"Zitat kopiert"},
-  "kbdHelpCopyQuote": {"message":"Die aktuelle Auswahl als Zitat mit Quelle kopieren"}
+  "kbdHelpCopyQuote": {"message":"Die aktuelle Auswahl als Zitat mit Quelle kopieren"},
+  "lightboxLabel": {"message":"Bildansicht"},
+  "lightboxClose": {"message":"Schließen"},
+  "lightboxPrev": {"message":"Vorheriges Bild"},
+  "lightboxNext": {"message":"Nächstes Bild"},
+  "lightboxZoomIn": {"message":"Vergrößern"},
+  "lightboxZoomOut": {"message":"Verkleinern"},
+  "lightboxZoomReset": {"message":"Zoom zurücksetzen"},
+  "lightboxOpenNewTab": {"message":"In neuem Tab öffnen"}
 }

@@ -2719,19 +2719,31 @@ function _pbpAskRangeFromOffsets(blockEl, start, end) {
   return null; // offsets beyond the block's current text
 }
 
+const PBP_FLASH_DWELL_MS = 2500;
+const PBP_FLASH_SCROLL_WINDOW_MS = 1200;
+
 let _pbpAskFlashTimer = null;
 let _pbpAskFlashEl = null;
+let _pbpAskFlashScrollCleanup = null;
 
 // Flash the jump target. Primary: CSS Custom Highlight API (zero DOM
 // mutation). Fallback (no CSS.highlights): keyframed background class on
-// the whole target element. Removal is clearTimeout-guarded so rapid
-// consecutive clicks restart the 1600ms window instead of racing it.
+// the whole target element. Activates immediately at t=0 so targets arrive
+// already lit (and sync tests observe it), while scroll/scrollend events
+// within the bounded smooth-scroll travel window reset the 2500ms dwell so
+// long jumps never lose half their visible highlight during scrolling.
 function _pbpAskFlash(range, targetEl) {
   clearTimeout(_pbpAskFlashTimer);
+  _pbpAskFlashTimer = null;
+  if (_pbpAskFlashScrollCleanup) {
+    _pbpAskFlashScrollCleanup();
+    _pbpAskFlashScrollCleanup = null;
+  }
   // CSS Custom Highlight only paints text nodes; empty-text targets such as
   // <figure class="pb-mermaid"><img> must fall through to the element flash.
   const hasText = !!(range && String(range.toString() || "").trim());
-  if (hasText && typeof Highlight === "function" && typeof CSS !== "undefined" && "highlights" in CSS) {
+  const useCustom = hasText && typeof Highlight === "function" && typeof CSS !== "undefined" && "highlights" in CSS;
+  if (useCustom) {
     if (_pbpAskFlashEl) { _pbpAskFlashEl.classList.remove("pb-flash-fallback"); _pbpAskFlashEl = null; }
     // R4 (md-reader.js) explicit priority contract: search=1, current
     // match=2, this jump flash=3 -- replaces the previous implicit
@@ -2739,14 +2751,65 @@ function _pbpAskFlash(range, targetEl) {
     const flashHl = new Highlight(range);
     flashHl.priority = 3;
     CSS.highlights.set("pbp-flash", flashHl);
-    _pbpAskFlashTimer = setTimeout(() => { CSS.highlights.delete("pbp-flash"); }, 1600);
   } else {
     if (typeof CSS !== "undefined" && "highlights" in CSS) CSS.highlights.delete("pbp-flash");
     if (_pbpAskFlashEl) _pbpAskFlashEl.classList.remove("pb-flash-fallback");
-    _pbpAskFlashEl = targetEl;
-    void targetEl.offsetWidth; // restart the CSS animation
-    targetEl.classList.add("pb-flash-fallback");
-    _pbpAskFlashTimer = setTimeout(() => { targetEl.classList.remove("pb-flash-fallback"); _pbpAskFlashEl = null; }, 1600);
+    _pbpAskFlashEl = targetEl || null;
+    if (targetEl) {
+      void targetEl.offsetWidth; // restart the CSS animation
+      targetEl.classList.add("pb-flash-fallback");
+    }
+  }
+
+  const clearFlash = () => {
+    _pbpAskFlashTimer = null;
+    if (_pbpAskFlashScrollCleanup) {
+      _pbpAskFlashScrollCleanup();
+      _pbpAskFlashScrollCleanup = null;
+    }
+    if (useCustom) {
+      if (typeof CSS !== "undefined" && "highlights" in CSS) CSS.highlights.delete("pbp-flash");
+    } else if (targetEl) {
+      targetEl.classList.remove("pb-flash-fallback");
+      if (_pbpAskFlashEl === targetEl) _pbpAskFlashEl = null;
+    }
+  };
+  const armClear = (ms = PBP_FLASH_DWELL_MS) => {
+    clearTimeout(_pbpAskFlashTimer);
+    _pbpAskFlashTimer = setTimeout(clearFlash, ms);
+  };
+  armClear(PBP_FLASH_DWELL_MS);
+
+  const reduced = typeof pbpPrefersReducedMotion === "function" && pbpPrefersReducedMotion();
+  if (!reduced && typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    const startedAt = Date.now();
+    let travelCapTimer = 0;
+    const detach = () => {
+      if (travelCapTimer) { clearTimeout(travelCapTimer); travelCapTimer = 0; }
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("scrollend", onScrollEnd, true);
+      if (_pbpAskFlashScrollCleanup === detach) _pbpAskFlashScrollCleanup = null;
+    };
+    const onScroll = () => {
+      if (Date.now() - startedAt <= PBP_FLASH_SCROLL_WINDOW_MS) {
+        armClear(PBP_FLASH_DWELL_MS);
+      } else {
+        detach();
+      }
+    };
+    const onScrollEnd = () => {
+      detach();
+      if (!useCustom && targetEl && _pbpAskFlashEl === targetEl && targetEl.classList.contains("pb-flash-fallback")) {
+        targetEl.classList.remove("pb-flash-fallback");
+        void targetEl.offsetWidth;
+        targetEl.classList.add("pb-flash-fallback");
+      }
+      armClear(PBP_FLASH_DWELL_MS);
+    };
+    window.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    window.addEventListener("scrollend", onScrollEnd, { capture: true, passive: true });
+    travelCapTimer = setTimeout(detach, PBP_FLASH_SCROLL_WINDOW_MS);
+    _pbpAskFlashScrollCleanup = detach;
   }
 }
 
@@ -4697,14 +4760,16 @@ function _pbpExplainSyncImageA11y() {
         img.dataset.pbpVisionLabel = "1";
       }
     } else {
-      if (img.dataset.pbpVisionTab === "1") {
+      if (img.dataset.pbpVisionTab === "1" && img.dataset.pbpZoom !== "1") {
         img.removeAttribute("tabindex");
         delete img.dataset.pbpVisionTab;
+      } else if (img.dataset.pbpVisionTab === "1") {
+        delete img.dataset.pbpVisionTab;
       }
-      if (img.getAttribute("aria-haspopup") === "dialog") {
+      if (img.getAttribute("aria-haspopup") === "dialog" && img.dataset.pbpZoom !== "1") {
         img.removeAttribute("aria-haspopup");
       }
-      if (img.dataset.pbpVisionLabel === "1") {
+      if (img.dataset.pbpVisionLabel === "1" && img.dataset.pbpLbLabel !== "1") {
         img.removeAttribute("aria-label");
         delete img.dataset.pbpVisionLabel;
       }
@@ -4716,6 +4781,8 @@ function _pbpExplainSyncImageA11y() {
 }
 
 window.pbpExplainSyncImageA11y = _pbpExplainSyncImageA11y;
+window.pbpExplainVisionAvailable = () => _pbpExplainVisionReady(_pbpExplainSettings);
+window.pbpExplainImageFromLightbox = (img, fromKeyboard = false) => _pbpExplainActivateImage(img, fromKeyboard);
 
 function _pbpExplainActivateImage(img, fromKeyboard = false) {
   if (!_pbpExplainEligibleImage(img)) return;
@@ -4817,7 +4884,11 @@ function _pbpExplainOnImageKeydown(e) {
     if (!_pbpExplainEligibleImage(img)) return;
     e.preventDefault();
     _pbpExplainHideImgBtn();
-    _pbpExplainActivateImage(img, true);
+    if (typeof window.pbpLightboxOpen === "function") {
+      window.pbpLightboxOpen(img, { fromKeyboard: true });
+    } else {
+      _pbpExplainActivateImage(img, true);
+    }
     return;
   }
   if (String(e.key || "").toLowerCase() === "e") {

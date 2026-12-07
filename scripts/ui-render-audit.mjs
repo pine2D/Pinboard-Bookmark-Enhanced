@@ -9168,6 +9168,24 @@ async function openReaderSurface(name) {
       await wait(120);
       return shown(document.getElementById("pb-img-explain-btn"));
     }
+    case "image-lightbox": {
+      const p = document.querySelector("#rendered-view p");
+      if (!p || typeof window.pbpLightboxOpen !== "function") return false;
+      let img = document.getElementById("render-audit-lightbox-img");
+      if (!img) {
+        img = document.createElement("img");
+        img.id = "render-audit-lightbox-img";
+        img.alt = "Figure 2: Lightbox architecture diagram";
+        img.width = 240;
+        img.height = 140;
+        img.src = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+        p.appendChild(img);
+      }
+      await wait(40);
+      window.pbpLightboxOpen(img);
+      await wait(120);
+      return shown(document.getElementById("pb-lightbox"));
+    }
     case "explain-image": {
       const p = document.querySelector("#rendered-view p");
       if (!p || typeof _pbpExplainOpenPop !== "function") return false;
@@ -9251,6 +9269,11 @@ async function closeReaderSurface(name) {
     case "explain-image-trigger": {
       if (typeof _pbpExplainHideImgBtn === "function") _pbpExplainHideImgBtn();
       document.getElementById("render-audit-vision-trigger-img")?.remove();
+      return;
+    }
+    case "image-lightbox": {
+      if (typeof window.pbpLightboxClose === "function") window.pbpLightboxClose({ suppressFocusReturn: true });
+      document.getElementById("render-audit-lightbox-img")?.remove();
       return;
     }
     case "explain-image": {

@@ -5674,5 +5674,13 @@
   "hlEditNote": {"message":"编辑笔记"},
   "hlCopyQuote": {"message":"复制带出处的引用"},
   "hlQuoteCopied": {"message":"引用已复制"},
-  "kbdHelpCopyQuote": {"message":"将当前选中内容复制为带出处的引用"}
+  "kbdHelpCopyQuote": {"message":"将当前选中内容复制为带出处的引用"},
+  "lightboxLabel": {"message":"图片查看器"},
+  "lightboxClose": {"message":"关闭"},
+  "lightboxPrev": {"message":"上一张"},
+  "lightboxNext": {"message":"下一张"},
+  "lightboxZoomIn": {"message":"放大"},
+  "lightboxZoomOut": {"message":"缩小"},
+  "lightboxZoomReset": {"message":"重置缩放"},
+  "lightboxOpenNewTab": {"message":"在新标签页中打开"}
 }

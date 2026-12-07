@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1247"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1251"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -16952,7 +16952,7 @@ suite("Reader Vision pure helpers (P1-C)", () => {
     }
   });
 
-  await atest("keyboard Enter activates eligible #rendered-view img, focuses Explain tab, and Escape restores focus", async () => {
+  await atest("keyboard Enter opens #pb-lightbox on eligible #rendered-view img, while 'e' opens Explain tab and Escape restores focus", async () => {
     const view = document.createElement("article");
     view.id = "rendered-view";
     const dataUrl = makePngDataUrl(120, 80);
@@ -16985,15 +16985,23 @@ suite("Reader Vision pure helpers (P1-C)", () => {
 
       goodImg.focus();
       goodImg.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      const lb = document.getElementById("pb-lightbox");
+      assert(!!lb && lb.matches(":popover-open"), "Enter opened #pb-lightbox");
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      assert(!lb.matches(":popover-open"), "Escape closed #pb-lightbox");
+      assertEq(document.activeElement, goodImg, "Escape from lightbox restored focus to image");
+
+      goodImg.dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true, cancelable: true }));
       await new Promise((r) => setTimeout(r, 40));
       const pop = document.getElementById("explain-pop");
-      assert(!!pop && pop.matches(":popover-open"), "Enter opened explain-pop");
+      assert(!!pop && pop.matches(":popover-open"), "'e' opened explain-pop");
       assertEq(document.activeElement, pop.querySelector('.xp-act[data-action="explain"]'), "focus moved into Explain tab");
 
       pop.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
       assert(!pop.matches(":popover-open"), "Escape closed explain-pop");
       assertEq(document.activeElement, goodImg, "Escape restored focus to image");
     } finally {
+      if (typeof window.pbpLightboxClose === "function") window.pbpLightboxClose({ suppressFocusReturn: true });
       if (_pbpExplainPopEl) {
         _pbpExplainClose(_pbpExplainPopEl);
         _pbpExplainPopEl.remove();
@@ -19332,6 +19340,235 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       _pbpExplainAiOk = savedAiOk;
       _pbpExplainSettings = savedSettings;
       if (_pbpFnPop && _pbpFnPop.matches(":popover-open")) { try { _pbpFnPop.hidePopover(); } catch (_) {} }
+      view.remove();
+    }
+  });
+
+  test("_pbpAskFlash: lights immediately at t=0 and re-arms 2500ms dwell on scroll/scrollend", () => {
+    const p = document.createElement("p");
+    p.textContent = "Footnote jump target";
+    document.body.appendChild(p);
+    const realSetTimeout = window.setTimeout;
+    const realClearTimeout = window.clearTimeout;
+    const realReduced = window.pbpPrefersReducedMotion;
+    const scheduled = [];
+    let nextId = 10000;
+    const cleared = new Set();
+    window.pbpPrefersReducedMotion = () => false;
+    window.setTimeout = (fn, ms) => {
+      const id = ++nextId;
+      scheduled.push({ id, fn, ms });
+      return id;
+    };
+    window.clearTimeout = (id) => { cleared.add(id); };
+    try {
+      const r = document.createRange();
+      r.selectNodeContents(p);
+      _pbpAskFlash(r, p);
+      if (typeof CSS !== "undefined" && "highlights" in CSS) {
+        assert(CSS.highlights.has("pbp-flash"), "pbp-flash is set synchronously at t=0");
+      }
+      const dwellCalls0 = scheduled.filter((t) => t.ms === 2500);
+      const capCalls0 = scheduled.filter((t) => t.ms === 1200);
+      assertEq(dwellCalls0.length, 1, "initial 2500ms dwell timer armed");
+      assertEq(capCalls0.length, 1, "1200ms scroll travel cap timer armed");
+
+      // Programmatic smooth scroll ticks re-arm the 2500ms dwell timer
+      window.dispatchEvent(new Event("scroll"));
+      const dwellCalls1 = scheduled.filter((t) => t.ms === 2500);
+      assertEq(dwellCalls1.length, 2, "scroll event re-armed 2500ms dwell timer");
+      assert(cleared.has(dwellCalls0[0].id), "previous dwell timer cleared on scroll");
+
+      // scrollend resets the 2500ms dwell timer once more and detaches listeners
+      window.dispatchEvent(new Event("scrollend"));
+      const dwellCalls2 = scheduled.filter((t) => t.ms === 2500);
+      assertEq(dwellCalls2.length, 3, "scrollend re-armed final 2500ms dwell timer");
+      assert(cleared.has(capCalls0[0].id), "scrollend cleared travel cap timer");
+
+      // Subsequent scroll after scrollend does not keep re-arming
+      window.dispatchEvent(new Event("scroll"));
+      assertEq(scheduled.filter((t) => t.ms === 2500).length, 3, "post-scrollend scroll does not re-arm");
+
+      // Executing the final dwell callback clears pbp-flash
+      dwellCalls2[2].fn();
+      if (typeof CSS !== "undefined" && "highlights" in CSS) {
+        assert(!CSS.highlights.has("pbp-flash"), "final dwell callback clears pbp-flash");
+      }
+    } finally {
+      if (_pbpAskFlashScrollCleanup) _pbpAskFlashScrollCleanup();
+      window.setTimeout = realSetTimeout;
+      window.clearTimeout = realClearTimeout;
+      window.pbpPrefersReducedMotion = realReduced;
+      if (typeof CSS !== "undefined" && "highlights" in CSS) CSS.highlights.delete("pbp-flash");
+      p.remove();
+    }
+  });
+
+  test("pbpLightboxClassifyUrl: intercepts image-viewing wrappers and keeps external web links native", () => {
+    const mw = pbpLightboxClassifyUrl("https://en.wikipedia.org/wiki/File:Synaptic_Package_Manager.png");
+    assertEq(mw.intercept, true, "MediaWiki /wiki/File: intercepts");
+    assertEq(mw.highResSrc, "", "MediaWiki File: page URL is HTML, not treated as direct highResSrc");
+
+    const mwSp = pbpLightboxClassifyUrl("https://commons.wikimedia.org/wiki/Special:FilePath/Diagram.svg");
+    assertEq(mwSp.intercept, true, "MediaWiki Special:FilePath intercepts");
+    assertEq(mwSp.highResSrc, "", "Special:FilePath defers to thumb high-res resolver");
+
+    const gh = pbpLightboxClassifyUrl("https://github.com/org/repo/blob/main/docs/arch.png");
+    assertEq(gh.intercept, true, "GitHub /blob/ image intercepts");
+    assertEq(gh.highResSrc, "https://github.com/org/repo/raw/main/docs/arch.png", "GitHub /blob/ rewrites to same-origin /raw/");
+
+    const ghMd = pbpLightboxClassifyUrl("https://github.com/org/repo/blob/main/README.md");
+    assertEq(ghMd.intercept, false, "GitHub non-image /blob/ link stays native");
+
+    const ghAsset = pbpLightboxClassifyUrl("https://user-images.githubusercontent.com/12345/abc-def");
+    assertEq(ghAsset.intercept, true, "GitHub user-images CDN intercepts");
+
+    const direct = pbpLightboxClassifyUrl("https://cdn.example.com/photos/hero.webp?v=2");
+    assertEq(direct.intercept, true, "Direct .webp link intercepts");
+    assertEq(direct.highResSrc, "https://cdn.example.com/photos/hero.webp?v=2", "Direct image uses href as highResSrc");
+
+    for (const url of [
+      "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      "https://example.com/pricing",
+      "https://img.shields.io",
+      "#section-2",
+      "javascript:alert(1)"
+    ]) {
+      assertEq(pbpLightboxClassifyUrl(url).intercept, false, "external/non-image link stays native: " + url);
+    }
+  });
+
+  test("pbpLightboxHighResCandidates: derives MediaWiki svg/png/jpg/tif upgrades and srcset/anchor candidates", () => {
+    const svgCands = pbpLightboxHighResCandidates(
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/Logo.svg/250px-Logo.svg.png?utm_source=en.wikipedia.org",
+      "", "", ""
+    );
+    assertEq(svgCands[0], "https://upload.wikimedia.org/wikipedia/commons/a/ab/Logo.svg", "SVG thumb upgrades to upload.wikimedia.org original SVG");
+
+    const pngCands = pbpLightboxHighResCandidates(
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/95/Apt.png/500px-Apt.png?utm_source=en.wikipedia.org",
+      "", "", ""
+    );
+    assertEq(pngCands[0], "https://upload.wikimedia.org/wikipedia/commons/9/95/Apt.png", "PNG thumb tries original lossless PNG first");
+    assert(pngCands[1] && pngCands[1].includes("/1920px-Apt.png"), "PNG thumb keeps 1920px step as fallback");
+
+    const jpgCands = pbpLightboxHighResCandidates(
+      "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/12/Photo.jpg/500px-Photo.jpg",
+      "", "", ""
+    );
+    assert(jpgCands[0] && jpgCands[0].includes("/1920px-Photo.jpg"), "JPG thumb tries 1920px step first to avoid multi-tens-of-MB originals");
+    assertEq(jpgCands[1], "https://upload.wikimedia.org/wikipedia/commons/1/12/Photo.jpg", "JPG falls back to original if 1920px unavailable");
+
+    const tifCands = pbpLightboxHighResCandidates(
+      "https://upload.wikimedia.org/wikipedia/commons/thumb/2/23/Scan.tif/400px-Scan.tif.jpg",
+      "", "", ""
+    );
+    assertEq(tifCands.length, 1, "TIF master only upgrades to rasterized 1920px thumb");
+    assert(tifCands[0].includes("/1920px-Scan.tif.jpg"), "TIF uses 1920px-Scan.tif.jpg");
+
+    const srcsetCands = pbpLightboxHighResCandidates(
+      "https://cdn.example.com/a-400.png",
+      "https://cdn.example.com/a-400.png 400w, https://cdn.example.com/a-1600.png 1600w",
+      "https://cdn.example.com/a-full.png",
+      ""
+    );
+    assertEq(srcsetCands[0], "https://cdn.example.com/a-full.png", "anchor highResSrc takes priority");
+    assertEq(srcsetCands[1], "https://cdn.example.com/a-1600.png", "largest srcset candidate included second");
+  });
+
+  await atest("#pb-lightbox: click routing, zoom/nav, bilingual dedup, Explain handoff, and Escape focus return", async () => {
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    const imgA = makePngDataUrl(160, 100);
+    const imgB = makePngDataUrl(180, 120);
+    const imgC = makePngDataUrl(150, 90);
+    view.innerHTML =
+      '<figure data-pb="1"><img id="lb-t-1" alt="First diagram" src="' + imgA + '"><figcaption>Caption one</figcaption></figure>' +
+      '<div class="pb-tr"><figure><img id="lb-t-1-tr" alt="First diagram" src="' + imgA + '"><figcaption>译文图注</figcaption></figure></div>' +
+      '<p data-pb="2"><a id="lb-t-gh-a" href="https://github.com/org/repo/blob/main/shot.png"><img id="lb-t-2" alt="GitHub shot" src="' + imgB + '"></a></p>' +
+      '<p data-pb="3"><a id="lb-t-ext-a" href="https://www.youtube.com/watch?v=abc123"><img id="lb-t-3" alt="Video poster" src="' + imgC + '"></a></p>';
+    document.body.appendChild(view);
+    const oldStream = window.callAIStream;
+    const oldSettings = _pbpExplainSettings;
+    const oldAiOk = _pbpExplainAiOk;
+    const hadBilingual = document.body.classList.contains("tr-bilingual");
+    let nativeLinkClicks = 0;
+    const onWinClick = (ev) => {
+      if (ev.target && ev.target.closest && ev.target.closest("a[href]") && !ev.defaultPrevented) {
+        nativeLinkClicks++;
+        ev.preventDefault();
+      }
+    };
+    window.addEventListener("click", onWinClick);
+    window.callAIStream = async (_s, _p, _o, onDelta) => {
+      onDelta("Explained from lightbox.", "Explained from lightbox.");
+      return "Explained from lightbox.";
+    };
+    try {
+      await new Promise((r) => setTimeout(r, 30));
+      document.body.classList.add("tr-bilingual");
+      pbpAiIndexBlocks(view);
+      _pbpExplainWireImageTriggers();
+      pbpExplainRefreshSettings({ aiEnabled: true, aiProvider: "openai", openaiApiKey: "sk-test", openaiModel: "gpt-5.4-nano" });
+      _pbpLightboxInit();
+
+      // 1) External webpage link stays native (does NOT open lightbox)
+      document.getElementById("lb-t-3").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+      let lb = document.getElementById("pb-lightbox");
+      assert(!lb || !lb.matches(":popover-open"), "external YouTube link does not open lightbox");
+      assertEq(nativeLinkClicks, 1, "external link preserved native click");
+
+      // 2) Ctrl+click on GitHub image link keeps native open
+      document.getElementById("lb-t-2").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ctrlKey: true }));
+      lb = document.getElementById("pb-lightbox");
+      assert(!lb || !lb.matches(":popover-open"), "Ctrl+click bypasses lightbox");
+      assertEq(nativeLinkClicks, 2, "Ctrl+click preserved native link click");
+
+      // 3) Normal click on GitHub blob image intercepts into lightbox (and deduplicates .pb-tr clone in bilingual mode -> 3 items, not 4)
+      document.getElementById("lb-t-2").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+      lb = document.getElementById("pb-lightbox");
+      assert(!!lb && lb.matches(":popover-open"), "GitHub /blob/ image click opens #pb-lightbox");
+      assertEq(nativeLinkClicks, 2, "intercepted GitHub link did not trigger native navigation");
+      assertEq(lb.querySelector(".lb-count").textContent, "2 / 3", "bilingual mode deduplicates .pb-tr duplicate image");
+      assert(!lb.querySelector("#pb-lb-open").hidden, "Open in new tab shown for http(s) GitHub link");
+      assert(!lb.querySelector("#pb-lb-explain").hidden, "Explain image button shown when vision-ready");
+
+      // 4) ArrowLeft navigates to first figure and shows its figcaption; zoom controls update scale
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+      assertEq(lb.querySelector(".lb-count").textContent, "1 / 3", "ArrowLeft stepped to 1 / 3");
+      assertEq(lb.querySelector(".lb-caption").textContent, "Caption one", "figcaption rendered in lightbox footer");
+      assert(lb.querySelector("#pb-lb-open").hidden, "Open in new tab hidden for pure data: URI without http link");
+      lb.querySelector("#pb-lb-zoom-in").click();
+      assertEq(lb.querySelector("#pb-lb-zoom-reset").textContent, "125%", "Zoom in bumped scale to 125%");
+      lb.querySelector("#pb-lb-zoom-reset").click();
+      assertEq(lb.querySelector("#pb-lb-zoom-reset").textContent, "100%", "Reset restored scale to 100%");
+
+      // 5) Explain handoff closes lightbox and opens #explain-pop on current image
+      lb.querySelector("#pb-lb-explain").click();
+      await new Promise((r) => setTimeout(r, 40));
+      assert(!lb.matches(":popover-open"), "Explain handoff closed #pb-lightbox");
+      const pop = document.getElementById("explain-pop");
+      assert(!!pop && pop.matches(":popover-open") && pop.dataset.mode === "image", "Explain handoff opened #explain-pop in image mode");
+      _pbpExplainClose(pop);
+
+      // 6) Escape closes lightbox and restores focus to source image
+      const img1 = document.getElementById("lb-t-1");
+      img1.focus();
+      img1.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
+      assert(lb.matches(":popover-open"), "Space key opened #pb-lightbox");
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      assert(!lb.matches(":popover-open"), "Escape closed #pb-lightbox");
+      assertEq(document.activeElement, img1, "Escape restored focus to source image");
+    } finally {
+      window.removeEventListener("click", onWinClick);
+      if (typeof window.pbpLightboxClose === "function") window.pbpLightboxClose({ suppressFocusReturn: true });
+      if (_pbpExplainPopEl) { _pbpExplainClose(_pbpExplainPopEl); _pbpExplainPopEl.remove(); _pbpExplainPopEl = null; }
+      _pbpExplainCap = null;
+      _pbpExplainCtx = null;
+      if (!hadBilingual) document.body.classList.remove("tr-bilingual");
+      window.callAIStream = oldStream;
+      pbpExplainRefreshSettings(oldSettings || { aiEnabled: false });
+      _pbpExplainAiOk = oldAiOk;
       view.remove();
     }
   });

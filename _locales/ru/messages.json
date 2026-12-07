@@ -5680,5 +5680,13 @@
   "hlEditNote": {"message":"Изменить заметку"},
   "hlCopyQuote": {"message":"Копировать цитату с источником"},
   "hlQuoteCopied": {"message":"Цитата скопирована"},
-  "kbdHelpCopyQuote": {"message":"Копировать текущий фрагмент как цитату с источником"}
+  "kbdHelpCopyQuote": {"message":"Копировать текущий фрагмент как цитату с источником"},
+  "lightboxLabel": {"message":"Просмотр изображения"},
+  "lightboxClose": {"message":"Закрыть"},
+  "lightboxPrev": {"message":"Предыдущее изображение"},
+  "lightboxNext": {"message":"Следующее изображение"},
+  "lightboxZoomIn": {"message":"Увеличить"},
+  "lightboxZoomOut": {"message":"Уменьшить"},
+  "lightboxZoomReset": {"message":"Сбросить масштаб"},
+  "lightboxOpenNewTab": {"message":"Открыть в новой вкладке"}
 }

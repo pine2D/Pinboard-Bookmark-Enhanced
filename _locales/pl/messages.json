@@ -5680,5 +5680,13 @@
   "hlEditNote": {"message":"Edytuj notatkę"},
   "hlCopyQuote": {"message":"Kopiuj cytat ze źródłem"},
   "hlQuoteCopied": {"message":"Skopiowano cytat"},
-  "kbdHelpCopyQuote": {"message":"Kopiuj bieżące zaznaczenie jako cytat ze źródłem"}
+  "kbdHelpCopyQuote": {"message":"Kopiuj bieżące zaznaczenie jako cytat ze źródłem"},
+  "lightboxLabel": {"message":"Podgląd obrazu"},
+  "lightboxClose": {"message":"Zamknij"},
+  "lightboxPrev": {"message":"Poprzedni obraz"},
+  "lightboxNext": {"message":"Następny obraz"},
+  "lightboxZoomIn": {"message":"Powiększ"},
+  "lightboxZoomOut": {"message":"Pomniejsz"},
+  "lightboxZoomReset": {"message":"Resetuj powiększenie"},
+  "lightboxOpenNewTab": {"message":"Otwórz w nowej karcie"}
 }

@@ -2269,9 +2269,12 @@ html.motion-ready .msg-bar[data-state="busy"] { animation: msg-bar-busy-pulse 1.
   min-width: 88px; min-height: 56px;
   background: var(--surface);
 }
-body.vision-ready:not(.raw-active) #rendered-view img[tabindex="0"]:focus-visible {
+body:not(.raw-active) #rendered-view img[tabindex="0"]:focus-visible {
   outline: 2px solid var(--link);
   outline-offset: 2px;
+}
+body:not(.raw-active) #rendered-view :is(img[data-pbp-zoom="1"], a[data-pbp-zoom="1"], a[data-pbp-zoom="1"] img) {
+  cursor: zoom-in;
 }
 
 /* Floating corner trigger for Explain Image (md-ask.js, 2026-12-04 2B ruling).
@@ -3054,13 +3057,13 @@ button.xp-dict-connect > .xp-dict-model:empty { display: none; }
    its own lower-contrast --link/--fg-secondary color under the tint. */
 ::highlight(pbp-flash) { background-color: var(--hl-flash); color: light-dark(currentColor, var(--fg)); }
 /* Fallback when CSS.highlights is unavailable or target has no text nodes: flash the whole block. */
-.pb-flash-fallback { animation: pbp-flash-fade 1.6s ease-out; }
+.pb-flash-fallback { animation: pbp-flash-fade 2.5s ease-out; }
 @media (prefers-reduced-motion: reduce) {
-  /* Keep jump localization visible without motion until JS removes the class after 1.6s. */
+  /* Keep jump localization visible without motion until JS removes the class after 2.5s. */
   .pb-flash-fallback { animation: none; background-color: var(--hl-flash); }
 }
 @keyframes pbp-flash-fade {
-  0%, 35% { background-color: var(--hl-flash); }
+  0%, 55% { background-color: var(--hl-flash); }
   100% { background-color: transparent; }
 }
 
@@ -4987,9 +4990,130 @@ html.motion-ready :is(#search-pop, #kbd-help-pop, #pb-hl-card):popover-open {
    popover open put UI chrome on paper: Codex acceptance caught #typo-pop,
    live probing confirmed #kbd-help-pop leaked identically, and
    #explain-pop/#pb-hl-bar/#pb-hl-card had no print rule at all. */
+/* ---- Image lightbox (md-reader.js, R6) ---- */
+#pb-lightbox {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: var(--sp-3);
+  border: none;
+  background: rgba(16, 15, 15, 0.84);
+  color: var(--fg);
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  overflow: hidden;
+  z-index: 80;
+}
+#pb-lightbox:popover-open { display: flex; }
+html.motion-ready #pb-lightbox {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-pop-out) var(--ease-out),
+              display var(--motion-pop-out) allow-discrete,
+              overlay var(--motion-pop-out) allow-discrete;
+}
+html.motion-ready #pb-lightbox:popover-open {
+  opacity: 1;
+  pointer-events: auto;
+  transition-duration: var(--motion-pop);
+  @starting-style { opacity: 0; }
+}
+.lb-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: 0 8px 30px rgba(28, 27, 26, 0.22);
+  flex-shrink: 0;
+  max-width: calc(100vw - 2 * var(--sp-3));
+}
+.lb-count {
+  font-size: 12px;
+  color: var(--fg-secondary);
+  font-variant-numeric: tabular-nums;
+  padding: 0 var(--sp-1);
+}
+.lb-zoom, .lb-explain, .lb-open, .lb-close, .lb-nav {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+#pb-lb-zoom-reset { min-width: 52px; justify-content: center; }
+#pb-lightbox .action-btn[hidden],
+#pb-lightbox .lb-count[hidden],
+#pb-lightbox .lb-foot[hidden] { display: none; }
+#pb-lightbox .action-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.lb-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.lb-img {
+  display: block;
+  max-width: calc(100% - 2 * var(--sp-6));
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 8px 30px rgba(28, 27, 26, 0.22);
+  transform-origin: center center;
+  cursor: zoom-in;
+  user-select: none;
+  touch-action: none;
+}
+.lb-img[data-zoomed="1"] { cursor: grab; }
+.lb-img[data-zoomed="1"]:active { cursor: grabbing; }
+.lb-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+}
+#pb-lb-prev { left: var(--sp-2); }
+#pb-lb-next { right: var(--sp-2); }
+.lb-foot {
+  max-width: min(72ch, calc(100vw - 2 * var(--sp-3)));
+  max-height: 22dvh;
+  overflow-y: auto;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: 0 8px 30px rgba(28, 27, 26, 0.22);
+  flex-shrink: 0;
+}
+.lb-caption {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--fg);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
 @media print {
   #explain-pop:popover-open, #pb-hl-bar:popover-open, #pb-hl-card:popover-open,
-  #pb-img-explain-btn:popover-open,
+  #pb-img-explain-btn:popover-open, #pb-lightbox, #pb-lightbox:popover-open,
   #fn-pop:popover-open, #search-pop:popover-open, #kbd-help-pop:popover-open,
   #rail-history-pop:popover-open, #ocr-drop-pop:popover-open,
   #typo-pop, #typo-pop:popover-open { display: none; }
@@ -5776,5 +5900,7 @@ body.raw-active #reader-bookmark-footer { display: none; }
   .reader-check > input:focus-visible,
   #reader-bookmark-editor input:focus-visible,
   #reader-bookmark-editor textarea:focus-visible,
-  body.vision-ready:not(.raw-active) #rendered-view img[tabindex="0"]:focus-visible { outline-color: Highlight; }
+  body:not(.raw-active) #rendered-view img[tabindex="0"]:focus-visible { outline-color: Highlight; }
+  #pb-lightbox:popover-open .lb-head,
+  #pb-lightbox:popover-open .lb-foot { border-color: CanvasText; }
 }

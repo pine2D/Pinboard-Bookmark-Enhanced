@@ -5680,5 +5680,13 @@
   "hlEditNote": {"message":"メモを編集"},
   "hlCopyQuote": {"message":"出典付きで引用をコピー"},
   "hlQuoteCopied": {"message":"引用をコピーしました"},
-  "kbdHelpCopyQuote": {"message":"選択範囲を出典付きの引用としてコピー"}
+  "kbdHelpCopyQuote": {"message":"選択範囲を出典付きの引用としてコピー"},
+  "lightboxLabel": {"message":"画像ビューアー"},
+  "lightboxClose": {"message":"閉じる"},
+  "lightboxPrev": {"message":"前の画像"},
+  "lightboxNext": {"message":"次の画像"},
+  "lightboxZoomIn": {"message":"拡大"},
+  "lightboxZoomOut": {"message":"縮小"},
+  "lightboxZoomReset": {"message":"ズームをリセット"},
+  "lightboxOpenNewTab": {"message":"新しいタブで開く"}
 }

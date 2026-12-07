@@ -201,6 +201,154 @@ function pbpCleanCopiedCode(rawText) {
   }).join("\n");
 }
 
+// ---- Image lightbox pure helpers (R6): URL wrapper classification & high-res derivation ----
+const PBP_LB_MIN_SHORT = 48;
+const PBP_LB_MIN_LONG = 64;
+const PBP_LB_MIN_SCALE = 0.5;
+const PBP_LB_MAX_SCALE = 4;
+
+// Classify an <a href> wrapping an image: intercept image-viewing wrappers
+// (MediaWiki File: pages, GitHub /blob/ images, direct image extensions,
+// GitHub image asset CDNs) into the reader lightbox, while leaving genuine
+// external webpage/video navigation links untouched.
+function pbpLightboxClassifyUrl(rawHref, baseUrl) {
+  const none = { intercept: false, openHref: "", highResSrc: "" };
+  const s = String(rawHref || "").trim();
+  if (!s || s.startsWith("#")) return none;
+  const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(s) || s.startsWith("//");
+  if (!hasScheme && !baseUrl) return none;
+  let u;
+  try { u = new URL(s, baseUrl || undefined); } catch (_) { /* swallow-ok: malformed anchor href skipped by lightbox classifier */ return none; }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return none;
+
+  // 1) MediaWiki file description / Special:FilePath wrappers (checked BEFORE
+  //    extension matching because /wiki/File:Foo.png ends in .png yet serves HTML).
+  if (/\/wiki\/(?:[^:/]+:)?File:[^/]+/i.test(u.pathname)
+      || /\/wiki\/Special:(?:FilePath|Redirect\/file)\//i.test(u.pathname)
+      || /[?&]title=File:/i.test(u.search)) {
+    return { intercept: true, openHref: u.href, highResSrc: "" };
+  }
+
+  // 2) GitHub /blob/ image wrappers (README / Issue screenshots) -> same-origin /raw/ URL.
+  if (u.hostname.toLowerCase() === "github.com") {
+    const ghBlob = /^\/([^/]+)\/([^/]+)\/blob\/(.+\.(?:png|jpe?g|webp|gif|avif|svg|bmp|ico))$/i.exec(u.pathname);
+    if (ghBlob) {
+      return {
+        intercept: true,
+        openHref: u.href,
+        highResSrc: u.origin + "/" + ghBlob[1] + "/" + ghBlob[2] + "/raw/" + ghBlob[3]
+      };
+    }
+  }
+
+  // 3) Direct image file links.
+  if (/\.(?:png|jpe?g|webp|gif|avif|svg|bmp|ico)$/i.test(u.pathname)) {
+    return { intercept: true, openHref: u.href, highResSrc: u.href };
+  }
+
+  // 4) GitHub image asset CDNs.
+  if (/^(?:(?:private-)?user-images|camo|raw)\.githubusercontent\.com$/i.test(u.hostname)) {
+    return { intercept: true, openHref: u.href, highResSrc: u.href };
+  }
+
+  return none;
+}
+
+function _pbpLightboxBestSrcsetUrl(srcset, baseUrl) {
+  const toks = String(srcset || "").trim().split(/\s+/);
+  let pending = null;
+  let bestW = null;
+  let bestX = null;
+  const recW = (url, w) => { if (url && w > 0 && (!bestW || w > bestW.v)) bestW = { url, v: w }; };
+  const recX = (url, x) => { if (url && x > 1 && (!bestX || x > bestX.v)) bestX = { url, v: x }; };
+  for (let i = 0; i < toks.length; i++) {
+    const tok = toks[i].replace(/^,+|,+$/g, "");
+    if (!tok) continue;
+    const wm = /^([\d.]+)w$/i.exec(tok);
+    if (wm) { recW(pending, parseFloat(wm[1])); pending = null; continue; }
+    const xm = /^([\d.]+)x$/i.exec(tok);
+    if (xm) { recX(pending, parseFloat(xm[1])); pending = null; continue; }
+    if (/^[\d.]+h$/i.test(tok)) { pending = null; continue; }
+    const fw = /^([\d.]+)w,(.+)$/i.exec(tok);
+    if (fw) { recW(pending, parseFloat(fw[1])); pending = fw[2]; continue; }
+    const fx = /^([\d.]+)x,(.+)$/i.exec(tok);
+    if (fx) { recX(pending, parseFloat(fx[1])); pending = fx[2]; continue; }
+    const fh = /^[\d.]+h,(.+)$/i.exec(tok);
+    if (fh) { pending = fh[1]; continue; }
+    pending = tok;
+  }
+  const win = bestW || bestX;
+  if (!win) return "";
+  try {
+    const u = new URL(win.url, baseUrl || undefined);
+    return (u.protocol === "http:" || u.protocol === "https:") ? u.href : "";
+  } catch (_) { /* swallow-ok: malformed srcset candidate ignored */ return ""; }
+}
+
+// Derive ordered on-demand high-resolution candidates for an image opened in
+// the lightbox. Reading flow stays on lightweight 2x thumbs; lightbox preloads
+// these silently and falls back to the current image on any failure.
+function pbpLightboxHighResCandidates(src, srcset, anchorHighRes, baseUrl) {
+  const rawSrc = String(src || "").trim();
+  const out = [];
+  const seen = new Set();
+  if (rawSrc) seen.add(rawSrc);
+  const pushHttp = (cand) => {
+    const c = String(cand || "").trim();
+    if (!c) return;
+    try {
+      const u = new URL(c, baseUrl || undefined);
+      if (u.protocol !== "http:" && u.protocol !== "https:") return;
+      if (seen.has(u.href)) return;
+      seen.add(u.href);
+      out.push(u.href);
+    } catch (_) { /* swallow-ok: malformed high-res candidate URL ignored */ }
+  };
+
+  let resolvedSrc = null;
+  if (rawSrc && !/^(?:data|blob):/i.test(rawSrc)) {
+    try {
+      const u = new URL(rawSrc, baseUrl || undefined);
+      if (u.protocol === "http:" || u.protocol === "https:") {
+        resolvedSrc = u;
+        seen.add(u.href);
+      }
+    } catch (_) { /* swallow-ok: non-URL src handled as opaque */ }
+  }
+
+  if (anchorHighRes) pushHttp(anchorHighRes);
+  if (srcset) {
+    const best = _pbpLightboxBestSrcsetUrl(srcset, baseUrl);
+    if (best) pushHttp(best);
+  }
+
+  if (resolvedSrc) {
+    const m = /^(.*)\/thumb\/((?:archive\/)?[^/]+\/[^/]+\/([^/]+))\/(\d+)px-([^/]+)$/i.exec(resolvedSrc.pathname);
+    if (m) {
+      const origHost = resolvedSrc.hostname.toLowerCase() === "thumb.wikimedia.org"
+        ? "upload.wikimedia.org" : resolvedSrc.host;
+      const origUrl = resolvedSrc.protocol + "//" + origHost + m[1] + "/" + m[2];
+      const step1920Url = resolvedSrc.protocol + "//" + resolvedSrc.host + m[1] + "/thumb/" + m[2] + "/1920px-" + m[5] + resolvedSrc.search;
+      const curPx = parseInt(m[4], 10) || 0;
+      let decodedName = m[3];
+      try { decodedName = decodeURIComponent(m[3]); } catch (_) { /* swallow-ok: malformed percent-encoding keeps raw filename */ }
+      const ext = ((decodedName.match(/\.([a-z0-9]+)$/i) || ["", ""])[1] || "").toLowerCase();
+      if (ext === "svg") {
+        pushHttp(origUrl);
+      } else if (ext === "png" || ext === "webp" || ext === "gif") {
+        pushHttp(origUrl);
+        if (curPx < 1920) pushHttp(step1920Url);
+      } else if (ext === "jpg" || ext === "jpeg") {
+        if (curPx < 1920) pushHttp(step1920Url);
+        pushHttp(origUrl);
+      } else if (ext === "tif" || ext === "tiff" || ext === "pdf" || ext === "djvu" || ext === "xcf" || ext === "ogv" || ext === "webm") {
+        if (curPx < 1920) pushHttp(step1920Url);
+      }
+    }
+  }
+  return out;
+}
+
 // ---- DOM wiring ----
 
 // View-mode-aware visibility check for R3 (spec sec.3, reusing R4's exact
@@ -2215,6 +2363,662 @@ function _pbpCopyCodeInit() {
   document.addEventListener("pbp:rendered", _pbpCopyCodeInject);
 }
 
+// ---- R6: Reader image lightbox (#pb-lightbox) ----
+// Top-layer popover="manual" viewer mounted on document.body (zero DOM mutation
+// inside #rendered-view). Opens on unmodified click or Enter/Space on eligible
+// images (and image-wrapper <a> links), keeps true external web links native,
+// progressively upgrades MediaWiki/srcset/GitHub images on demand, and bridges
+// directly into Explain Image when a vision-capable model is active.
+let _pbpLbEl = null;
+let _pbpLbItems = [];
+let _pbpLbIndex = 0;
+let _pbpLbStartImg = null;
+let _pbpLbReturnFocus = null;
+let _pbpLbScale = 1;
+let _pbpLbTx = 0;
+let _pbpLbTy = 0;
+let _pbpLbReqId = 0;
+let _pbpLbProbe = null;
+let _pbpLbOpenUrl = "";
+let _pbpLbDragged = false;
+let _pbpLbDragState = null;
+let _pbpLbKeyWired = false;
+let _pbpLbViewWired = false;
+
+function pbpLightboxEligibleImage(img) {
+  if (!img || img.tagName !== "IMG") return false;
+  if (!img.closest || !img.closest("#rendered-view")) return false;
+  if (img.classList && img.classList.contains("pbp-img-broken")) return false;
+  const rawSrc = String(img.currentSrc || img.getAttribute("src") || "").trim();
+  if (!rawSrc) return false;
+  if (img.complete && (img.naturalWidth === 0 || img.naturalHeight === 0)) return false;
+  const rect = typeof img.getBoundingClientRect === "function" ? img.getBoundingClientRect() : null;
+  const rw = rect ? rect.width : 0;
+  const rh = rect ? rect.height : 0;
+  if (rw > 0 && rh > 0) {
+    return Math.min(rw, rh) >= PBP_LB_MIN_SHORT && Math.max(rw, rh) >= PBP_LB_MIN_LONG;
+  }
+  if (img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
+    return Math.min(img.naturalWidth, img.naturalHeight) >= PBP_LB_MIN_SHORT
+      && Math.max(img.naturalWidth, img.naturalHeight) >= PBP_LB_MIN_LONG;
+  }
+  const aw = parseInt(img.getAttribute("width") || "0", 10);
+  const ah = parseInt(img.getAttribute("height") || "0", 10);
+  return Math.min(aw, ah) >= PBP_LB_MIN_SHORT && Math.max(aw, ah) >= PBP_LB_MIN_LONG;
+}
+
+function _pbpLightboxClassifyImgAnchor(img) {
+  const none = { intercept: false, openHref: "", highResSrc: "" };
+  const anchor = img && img.closest ? img.closest("a[href]") : null;
+  if (!anchor) return none;
+  if (anchor.querySelectorAll("img").length !== 1) return none;
+  if ((anchor.textContent || "").trim()) return none;
+  const base = (typeof location !== "undefined" && /^https?:$/i.test(location.protocol)) ? location.href : "";
+  return pbpLightboxClassifyUrl(anchor.getAttribute("href") || "", base);
+}
+
+function pbpLightboxImageCaption(img) {
+  if (!img) return "";
+  const fig = img.closest ? img.closest("figure") : null;
+  if (fig) {
+    const fc = fig.querySelector("figcaption");
+    const fcText = fc ? (fc.textContent || "").replace(/\s+/g, " ").trim() : "";
+    if (fcText) return fcText;
+  }
+  const infoTd = img.closest ? img.closest("table.pbp-infobox td") : null;
+  if (infoTd) {
+    const p = infoTd.querySelector("p");
+    const pText = p ? (p.textContent || "").replace(/\s+/g, " ").trim() : "";
+    if (pText) return pText;
+  }
+  const parentP = img.closest ? img.closest("p") : null;
+  if (parentP && parentP.querySelectorAll("img").length === 1) {
+    const em = parentP.querySelector("em");
+    const emText = em ? (em.textContent || "").replace(/\s+/g, " ").trim() : "";
+    const pText = (parentP.textContent || "").replace(/\s+/g, " ").trim();
+    if (emText && pText === emText) return emText;
+  }
+  const alt = String(img.getAttribute("alt") || "").replace(/\s+/g, " ").trim();
+  if (alt && !/^(?:diagram|image|refer to caption)$/i.test(alt)) return alt;
+  return "";
+}
+
+function _pbpLightboxSyncA11y() {
+  if (typeof document === "undefined") return;
+  const view = document.getElementById("rendered-view");
+  if (!view) return;
+  const rawActive = !!(document.body && document.body.classList.contains("raw-active"));
+  for (const a of view.querySelectorAll('a[data-pbp-zoom="1"]')) {
+    delete a.dataset.pbpZoom;
+  }
+  for (const img of view.querySelectorAll("img")) {
+    const eligible = !rawActive && pbpLightboxEligibleImage(img);
+    const anchor = img.closest("a[href]");
+    if (eligible && !anchor) {
+      img.dataset.pbpZoom = "1";
+      if (!img.hasAttribute("tabindex")) {
+        img.setAttribute("tabindex", "0");
+        img.dataset.pbpLbTab = "1";
+      }
+      img.setAttribute("aria-haspopup", "dialog");
+      if (!String(img.getAttribute("alt") || "").trim() && !img.hasAttribute("aria-label")) {
+        const src = String(img.currentSrc || img.getAttribute("src") || "").trim();
+        const fallback = (typeof pbpVisionImageLabel === "function")
+          ? pbpVisionImageLabel("", src, t("lightboxLabel"))
+          : t("lightboxLabel");
+        img.setAttribute("aria-label", fallback);
+        img.dataset.pbpLbLabel = "1";
+      }
+    } else if (eligible && anchor) {
+      const cls = _pbpLightboxClassifyImgAnchor(img);
+      if (cls.intercept) {
+        img.dataset.pbpZoom = "1";
+        anchor.dataset.pbpZoom = "1";
+      } else {
+        delete img.dataset.pbpZoom;
+      }
+      if (img.dataset.pbpLbTab === "1") {
+        img.removeAttribute("tabindex");
+        delete img.dataset.pbpLbTab;
+      }
+      if (img.dataset.pbpLbLabel === "1") {
+        img.removeAttribute("aria-label");
+        delete img.dataset.pbpLbLabel;
+      }
+    } else {
+      delete img.dataset.pbpZoom;
+      if (img.dataset.pbpLbTab === "1") {
+        img.removeAttribute("tabindex");
+        delete img.dataset.pbpLbTab;
+      }
+      if (img.getAttribute("aria-haspopup") === "dialog" && img.dataset.pbpVisionTab !== "1") {
+        img.removeAttribute("aria-haspopup");
+      }
+      if (img.dataset.pbpLbLabel === "1") {
+        img.removeAttribute("aria-label");
+        delete img.dataset.pbpLbLabel;
+      }
+    }
+  }
+}
+
+function _pbpLightboxCollectImages(activeImg) {
+  const view = document.getElementById("rendered-view");
+  if (!view) return activeImg ? [activeImg] : [];
+  const bilingual = !!(document.body && document.body.classList.contains("tr-bilingual"));
+  const preferTr = !!(activeImg && activeImg.closest && activeImg.closest(".pb-tr"));
+  const list = [];
+  for (const img of view.querySelectorAll("img")) {
+    if (!pbpLightboxEligibleImage(img)) continue;
+    if (_pbpFnIsHidden(img)) continue;
+    if (bilingual) {
+      const inTr = !!(img.closest && img.closest(".pb-tr"));
+      if (inTr !== preferTr) {
+        const host = inTr ? img.closest(".pb-tr") : img.closest("[data-pb]");
+        const counterpart = inTr
+          ? (host && host.previousElementSibling && host.previousElementSibling.hasAttribute("data-pb") ? host.previousElementSibling : null)
+          : (host && host.nextElementSibling && host.nextElementSibling.classList && host.nextElementSibling.classList.contains("pb-tr") ? host.nextElementSibling : null);
+        if (counterpart && counterpart.querySelector("img")) continue;
+      }
+    }
+    list.push(img);
+  }
+  if (activeImg && !list.includes(activeImg)) list.push(activeImg);
+  return list;
+}
+
+function _pbpLightboxApplyI18n(lb) {
+  lb.setAttribute("aria-label", t("lightboxLabel"));
+  const setTip = (id, key) => {
+    const el = lb.querySelector("#" + id);
+    if (!el) return;
+    const label = t(key);
+    el.title = label;
+    el.setAttribute("aria-label", label);
+  };
+  setTip("pb-lb-zoom-out", "lightboxZoomOut");
+  setTip("pb-lb-zoom-in", "lightboxZoomIn");
+  setTip("pb-lb-zoom-reset", "lightboxZoomReset");
+  setTip("pb-lb-open", "lightboxOpenNewTab");
+  setTip("pb-lb-close", "lightboxClose");
+  setTip("pb-lb-prev", "lightboxPrev");
+  setTip("pb-lb-next", "lightboxNext");
+  const exBtn = lb.querySelector("#pb-lb-explain");
+  if (exBtn) {
+    const exLabel = t("visionActionExplain");
+    exBtn.title = exLabel;
+    exBtn.setAttribute("aria-label", exLabel);
+    const sp = exBtn.querySelector("span");
+    if (sp) sp.textContent = exLabel;
+  }
+}
+
+function _pbpLightboxApplyTransform() {
+  if (!_pbpLbEl) return;
+  const imgEl = _pbpLbEl.querySelector("#pb-lb-img");
+  if (!imgEl) return;
+  if (_pbpLbScale <= 1) {
+    _pbpLbTx = 0;
+    _pbpLbTy = 0;
+  }
+  imgEl.style.transform = "translate3d(" + Math.round(_pbpLbTx) + "px, " + Math.round(_pbpLbTy) + "px, 0) scale(" + _pbpLbScale.toFixed(3) + ")";
+  imgEl.dataset.zoomed = _pbpLbScale > 1.01 ? "1" : "0";
+  const resetBtn = _pbpLbEl.querySelector("#pb-lb-zoom-reset");
+  if (resetBtn) resetBtn.textContent = Math.round(_pbpLbScale * 100) + "%";
+  const outBtn = _pbpLbEl.querySelector("#pb-lb-zoom-out");
+  if (outBtn) outBtn.disabled = _pbpLbScale <= PBP_LB_MIN_SCALE + 0.01;
+  const inBtn = _pbpLbEl.querySelector("#pb-lb-zoom-in");
+  if (inBtn) inBtn.disabled = _pbpLbScale >= PBP_LB_MAX_SCALE - 0.01;
+}
+
+function _pbpLightboxSetScale(nextScale, resetPan = false) {
+  _pbpLbScale = Math.max(PBP_LB_MIN_SCALE, Math.min(PBP_LB_MAX_SCALE, nextScale));
+  if (resetPan || _pbpLbScale <= 1) {
+    _pbpLbTx = 0;
+    _pbpLbTy = 0;
+  }
+  _pbpLightboxApplyTransform();
+}
+
+function _pbpLightboxCancelProbe() {
+  _pbpLbReqId++;
+  if (_pbpLbProbe) {
+    _pbpLbProbe.onload = null;
+    _pbpLbProbe.onerror = null;
+    try { _pbpLbProbe.src = ""; } catch (_) { /* swallow-ok: probe cleanup guard */ }
+    _pbpLbProbe = null;
+  }
+}
+
+function _pbpLightboxStartHighRes(candidates, explicitOpenHref) {
+  _pbpLightboxCancelProbe();
+  if (!candidates.length || !_pbpLbEl) return;
+  const reqId = _pbpLbReqId;
+  let idx = 0;
+  const tryNext = () => {
+    if (reqId !== _pbpLbReqId || !_pbpLbEl || !_pbpLbEl.matches(":popover-open")) return;
+    if (idx >= candidates.length) return;
+    const cand = candidates[idx++];
+    const probe = new Image();
+    probe.referrerPolicy = "no-referrer";
+    _pbpLbProbe = probe;
+    probe.onload = () => {
+      if (reqId !== _pbpLbReqId || !_pbpLbEl || !_pbpLbEl.matches(":popover-open")) return;
+      if (probe.naturalWidth > 0 && probe.naturalHeight > 0) {
+        const imgEl = _pbpLbEl.querySelector("#pb-lb-img");
+        if (imgEl) imgEl.src = cand;
+        if (!explicitOpenHref) {
+          _pbpLbOpenUrl = cand;
+          const openBtn = _pbpLbEl.querySelector("#pb-lb-open");
+          if (openBtn) openBtn.hidden = false;
+        }
+        _pbpLbProbe = null;
+        return;
+      }
+      tryNext();
+    };
+    probe.onerror = () => {
+      if (reqId !== _pbpLbReqId) return;
+      tryNext();
+    };
+    probe.src = cand;
+  };
+  tryNext();
+}
+
+function _pbpLightboxRender() {
+  if (!_pbpLbEl || !_pbpLbItems.length) return;
+  _pbpLbIndex = Math.max(0, Math.min(_pbpLbItems.length - 1, _pbpLbIndex));
+  const srcImg = _pbpLbItems[_pbpLbIndex];
+  const lbImg = _pbpLbEl.querySelector("#pb-lb-img");
+  const curSrc = String(srcImg.currentSrc || srcImg.getAttribute("src") || "").trim();
+  const anchorCls = _pbpLightboxClassifyImgAnchor(srcImg);
+  const base = (typeof location !== "undefined" && /^https?:$/i.test(location.protocol)) ? location.href : "";
+
+  _pbpLightboxCancelProbe();
+  _pbpLbScale = 1;
+  _pbpLbTx = 0;
+  _pbpLbTy = 0;
+  _pbpLbDragged = false;
+  if (lbImg) {
+    lbImg.alt = srcImg.getAttribute("alt") || "";
+    lbImg.src = curSrc;
+  }
+  _pbpLightboxApplyTransform();
+
+  const total = _pbpLbItems.length;
+  const countEl = _pbpLbEl.querySelector(".lb-count");
+  if (countEl) {
+    countEl.textContent = (_pbpLbIndex + 1) + " / " + total;
+    countEl.hidden = total <= 1;
+  }
+  const prevBtn = _pbpLbEl.querySelector("#pb-lb-prev");
+  const nextBtn = _pbpLbEl.querySelector("#pb-lb-next");
+  if (prevBtn) { prevBtn.hidden = total <= 1; prevBtn.disabled = _pbpLbIndex <= 0; }
+  if (nextBtn) { nextBtn.hidden = total <= 1; nextBtn.disabled = _pbpLbIndex >= total - 1; }
+
+  const httpSrc = /^https?:\/\//i.test(curSrc) ? curSrc : "";
+  _pbpLbOpenUrl = anchorCls.openHref || httpSrc || "";
+  const openBtn = _pbpLbEl.querySelector("#pb-lb-open");
+  if (openBtn) openBtn.hidden = !/^https?:\/\//i.test(_pbpLbOpenUrl);
+
+  const exBtn = _pbpLbEl.querySelector("#pb-lb-explain");
+  if (exBtn) {
+    const canExplain = typeof window.pbpExplainVisionAvailable === "function" && window.pbpExplainVisionAvailable();
+    exBtn.hidden = !canExplain;
+  }
+
+  const caption = pbpLightboxImageCaption(srcImg);
+  const foot = _pbpLbEl.querySelector(".lb-foot");
+  const capEl = _pbpLbEl.querySelector(".lb-caption");
+  if (capEl) capEl.textContent = caption;
+  if (foot) foot.hidden = !caption;
+
+  const candidates = pbpLightboxHighResCandidates(
+    curSrc,
+    srcImg.getAttribute("srcset") || "",
+    anchorCls.highResSrc || "",
+    base
+  );
+  if (candidates.length) _pbpLightboxStartHighRes(candidates, anchorCls.openHref || "");
+}
+
+function _pbpLightboxStep(delta) {
+  if (!_pbpLbItems.length) return;
+  const next = _pbpLbIndex + delta;
+  if (next < 0 || next >= _pbpLbItems.length) return;
+  _pbpLbIndex = next;
+  _pbpLightboxRender();
+}
+
+function _pbpLightboxTriggerExplain(fromKeyboard = false) {
+  const targetImg = _pbpLbItems[_pbpLbIndex] || null;
+  if (!targetImg) return;
+  if (typeof window.pbpExplainVisionAvailable !== "function" || !window.pbpExplainVisionAvailable()) return;
+  if (typeof window.pbpExplainImageFromLightbox !== "function") return;
+  pbpLightboxClose({ suppressFocusReturn: true });
+  window.pbpExplainImageFromLightbox(targetImg, fromKeyboard);
+}
+
+function _pbpLightboxEnsure() {
+  if (_pbpLbEl && _pbpLbEl.isConnected) return _pbpLbEl;
+  const lb = document.createElement("div");
+  lb.id = "pb-lightbox";
+  lb.setAttribute("popover", "manual");
+  lb.setAttribute("role", "dialog");
+  lb.setAttribute("aria-modal", "true");
+
+  const head = document.createElement("div");
+  head.className = "lb-head";
+
+  const count = document.createElement("span");
+  count.className = "lb-count";
+  head.appendChild(count);
+
+  const zoomOut = document.createElement("button");
+  zoomOut.type = "button";
+  zoomOut.id = "pb-lb-zoom-out";
+  zoomOut.className = "action-btn icon-only lb-zoom";
+  zoomOut.innerHTML = (typeof PBP_ICONS === "object" && PBP_ICONS && PBP_ICONS.minus) || "";
+  zoomOut.addEventListener("click", () => _pbpLightboxSetScale(_pbpLbScale / 1.25));
+  head.appendChild(zoomOut);
+
+  const zoomReset = document.createElement("button");
+  zoomReset.type = "button";
+  zoomReset.id = "pb-lb-zoom-reset";
+  zoomReset.className = "action-btn lb-zoom";
+  zoomReset.textContent = "100%";
+  zoomReset.addEventListener("click", () => {
+    if (Math.abs(_pbpLbScale - 1) > 0.01 || _pbpLbTx || _pbpLbTy) _pbpLightboxSetScale(1, true);
+    else _pbpLightboxSetScale(2, true);
+  });
+  head.appendChild(zoomReset);
+
+  const zoomIn = document.createElement("button");
+  zoomIn.type = "button";
+  zoomIn.id = "pb-lb-zoom-in";
+  zoomIn.className = "action-btn icon-only lb-zoom";
+  zoomIn.innerHTML = (typeof PBP_ICONS === "object" && PBP_ICONS && PBP_ICONS.plus) || "";
+  zoomIn.addEventListener("click", () => _pbpLightboxSetScale(_pbpLbScale * 1.25));
+  head.appendChild(zoomIn);
+
+  const exBtn = document.createElement("button");
+  exBtn.type = "button";
+  exBtn.id = "pb-lb-explain";
+  exBtn.className = "action-btn lb-explain";
+  exBtn.hidden = true;
+  exBtn.innerHTML = (typeof PBP_ICONS === "object" && PBP_ICONS && PBP_ICONS.messageSquareText) || "";
+  const exSpan = document.createElement("span");
+  exBtn.appendChild(exSpan);
+  exBtn.addEventListener("click", (e) => _pbpLightboxTriggerExplain(e.detail === 0));
+  head.appendChild(exBtn);
+
+  const openBtn = document.createElement("button");
+  openBtn.type = "button";
+  openBtn.id = "pb-lb-open";
+  openBtn.className = "action-btn icon-only lb-open";
+  openBtn.hidden = true;
+  openBtn.innerHTML = (typeof PBP_ICONS === "object" && PBP_ICONS && PBP_ICONS.extOpen) || "";
+  openBtn.addEventListener("click", () => {
+    if (/^https?:\/\//i.test(_pbpLbOpenUrl)) {
+      window.open(_pbpLbOpenUrl, "_blank", "noopener,noreferrer");
+    }
+  });
+  head.appendChild(openBtn);
+
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.id = "pb-lb-close";
+  closeBtn.className = "action-btn icon-only lb-close";
+  closeBtn.innerHTML = (typeof PBP_ICONS === "object" && PBP_ICONS && PBP_ICONS.cross) || "";
+  closeBtn.addEventListener("click", () => pbpLightboxClose());
+  head.appendChild(closeBtn);
+  lb.appendChild(head);
+
+  const stage = document.createElement("div");
+  stage.className = "lb-stage";
+
+  const prevBtn = document.createElement("button");
+  prevBtn.type = "button";
+  prevBtn.id = "pb-lb-prev";
+  prevBtn.className = "action-btn icon-only lb-nav";
+  prevBtn.innerHTML = (typeof PBP_ICONS === "object" && PBP_ICONS && PBP_ICONS.chevronLeft) || "";
+  prevBtn.addEventListener("click", (e) => { e.stopPropagation(); _pbpLightboxStep(-1); });
+  stage.appendChild(prevBtn);
+
+  const imgEl = document.createElement("img");
+  imgEl.id = "pb-lb-img";
+  imgEl.className = "lb-img";
+  imgEl.setAttribute("referrerpolicy", "no-referrer");
+  imgEl.draggable = false;
+  imgEl.addEventListener("dblclick", (e) => {
+    e.stopPropagation();
+    if (Math.abs(_pbpLbScale - 1) > 0.01 || _pbpLbTx || _pbpLbTy) _pbpLightboxSetScale(1, true);
+    else _pbpLightboxSetScale(2, true);
+  });
+  imgEl.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || _pbpLbScale <= 1.01) return;
+    _pbpLbDragged = false;
+    _pbpLbDragState = { id: e.pointerId, startX: e.clientX, startY: e.clientY, baseTx: _pbpLbTx, baseTy: _pbpLbTy };
+    if (typeof imgEl.setPointerCapture === "function") {
+      try { imgEl.setPointerCapture(e.pointerId); } catch (_) { /* swallow-ok: synthetic pointer event has no active capture id */ }
+    }
+    e.preventDefault();
+  });
+  imgEl.addEventListener("pointermove", (e) => {
+    if (!_pbpLbDragState || e.pointerId !== _pbpLbDragState.id) return;
+    const dx = e.clientX - _pbpLbDragState.startX;
+    const dy = e.clientY - _pbpLbDragState.startY;
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) _pbpLbDragged = true;
+    _pbpLbTx = _pbpLbDragState.baseTx + dx;
+    _pbpLbTy = _pbpLbDragState.baseTy + dy;
+    _pbpLightboxApplyTransform();
+  });
+  const endDrag = (e) => {
+    if (!_pbpLbDragState || (e && e.pointerId !== _pbpLbDragState.id)) return;
+    _pbpLbDragState = null;
+    if (typeof imgEl.releasePointerCapture === "function") {
+      try { imgEl.releasePointerCapture(e.pointerId); } catch (_) { /* swallow-ok: pointer already released */ }
+    }
+  };
+  imgEl.addEventListener("pointerup", endDrag);
+  imgEl.addEventListener("pointercancel", endDrag);
+  stage.appendChild(imgEl);
+
+  const nextBtn = document.createElement("button");
+  nextBtn.type = "button";
+  nextBtn.id = "pb-lb-next";
+  nextBtn.className = "action-btn icon-only lb-nav";
+  nextBtn.innerHTML = (typeof PBP_ICONS === "object" && PBP_ICONS && PBP_ICONS.chevronRight) || "";
+  nextBtn.addEventListener("click", (e) => { e.stopPropagation(); _pbpLightboxStep(1); });
+  stage.appendChild(nextBtn);
+
+  stage.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.15 : (1 / 1.15);
+    _pbpLightboxSetScale(_pbpLbScale * factor);
+  }, { passive: false });
+  stage.addEventListener("click", (e) => {
+    if (_pbpLbDragged) { _pbpLbDragged = false; return; }
+    if (e.target === stage) pbpLightboxClose();
+  });
+  lb.appendChild(stage);
+
+  const foot = document.createElement("div");
+  foot.className = "lb-foot";
+  foot.hidden = true;
+  const caption = document.createElement("div");
+  caption.className = "lb-caption";
+  foot.appendChild(caption);
+  lb.appendChild(foot);
+
+  document.body.appendChild(lb);
+  _pbpLbEl = lb;
+  return lb;
+}
+
+function _pbpLightboxFocusables(lb) {
+  return Array.from(lb.querySelectorAll("button")).filter((b) => !b.hidden && !b.disabled);
+}
+
+function _pbpLightboxOnKeydown(e) {
+  const lb = _pbpLbEl;
+  const open = !!(lb && lb.isConnected && lb.matches && lb.matches(":popover-open"));
+  if (open) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      pbpLightboxClose();
+      return;
+    }
+    if (e.key === "Tab") {
+      const f = _pbpLightboxFocusables(lb);
+      if (f.length) {
+        const cur = document.activeElement;
+        const idx = f.indexOf(cur);
+        const nextIdx = e.shiftKey ? (idx <= 0 ? f.length - 1 : idx - 1) : (idx < 0 || idx >= f.length - 1 ? 0 : idx + 1);
+        e.preventDefault();
+        f[nextIdx].focus({ preventScroll: true });
+      }
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "ArrowLeft") { e.preventDefault(); e.stopPropagation(); _pbpLightboxStep(-1); return; }
+    if (e.key === "ArrowRight") { e.preventDefault(); e.stopPropagation(); _pbpLightboxStep(1); return; }
+    if (e.key === "+" || e.key === "=") { e.preventDefault(); e.stopPropagation(); _pbpLightboxSetScale(_pbpLbScale * 1.25); return; }
+    if (e.key === "-" || e.key === "_") { e.preventDefault(); e.stopPropagation(); _pbpLightboxSetScale(_pbpLbScale / 1.25); return; }
+    if (e.key === "0") { e.preventDefault(); e.stopPropagation(); _pbpLightboxSetScale(1, true); return; }
+    if (String(e.key || "").toLowerCase() === "e" && !e.shiftKey) {
+      if (typeof window.pbpExplainVisionAvailable === "function" && window.pbpExplainVisionAvailable()) {
+        e.preventDefault();
+        e.stopPropagation();
+        _pbpLightboxTriggerExplain(true);
+      }
+    }
+    return;
+  }
+
+  if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  if (document.body && document.body.classList.contains("raw-active")) return;
+  if (e.key === "Enter" || e.key === " ") {
+    const img = e.target && e.target.tagName === "IMG" && !e.target.closest("a[href]") ? e.target : null;
+    if (!img || !pbpLightboxEligibleImage(img)) return;
+    e.preventDefault();
+    if (typeof _pbpExplainHideImgBtn === "function") _pbpExplainHideImgBtn();
+    pbpLightboxOpen(img, { fromKeyboard: true });
+  }
+}
+
+function _pbpLightboxWireKeydown() {
+  if (_pbpLbKeyWired || typeof document === "undefined") return;
+  _pbpLbKeyWired = true;
+  document.addEventListener("keydown", _pbpLightboxOnKeydown, true);
+}
+
+function pbpLightboxOpen(img, opts = null) {
+  if (!img || !pbpLightboxEligibleImage(img)) return false;
+  if (document.body && document.body.classList.contains("raw-active")) return false;
+  _pbpLightboxWireKeydown();
+  const lb = _pbpLightboxEnsure();
+  _pbpLightboxApplyI18n(lb);
+  _pbpLbStartImg = img;
+  _pbpLbItems = _pbpLightboxCollectImages(img);
+  _pbpLbIndex = Math.max(0, _pbpLbItems.indexOf(img));
+  const ae = document.activeElement;
+  _pbpLbReturnFocus = (ae && ae !== document.body && !lb.contains(ae))
+    ? ae
+    : (img.closest("a[href]") || img);
+
+  _pbpReaderHideOtherPopovers(lb);
+  if (typeof _pbpExplainHideImgBtn === "function") _pbpExplainHideImgBtn();
+  if (!lb.matches(":popover-open")) {
+    try { lb.showPopover(); } catch (_) { /* swallow-ok: popover state transition guard */ return false; }
+  }
+  _pbpLightboxRender();
+  const closeBtn = lb.querySelector("#pb-lb-close");
+  if (closeBtn) {
+    try { closeBtn.focus({ preventScroll: true }); } catch (_) { /* swallow-ok: focus guard */ }
+  }
+  return lb.matches(":popover-open");
+}
+
+function pbpLightboxClose(opts = null) {
+  _pbpLightboxCancelProbe();
+  _pbpLbDragState = null;
+  _pbpLbDragged = false;
+  const lb = _pbpLbEl;
+  const wasOpen = !!(lb && lb.isConnected && lb.matches && lb.matches(":popover-open"));
+  if (wasOpen) {
+    try { lb.hidePopover(); } catch (_) { /* swallow-ok: popover state transition guard */ }
+  }
+  const curImg = _pbpLbItems[_pbpLbIndex] || null;
+  const navigated = !!(curImg && _pbpLbStartImg && curImg !== _pbpLbStartImg);
+  const ret = _pbpLbReturnFocus;
+  _pbpLbItems = [];
+  _pbpLbIndex = 0;
+  _pbpLbStartImg = null;
+  _pbpLbReturnFocus = null;
+  if (!wasOpen || (opts && opts.suppressFocusReturn)) return;
+  let target = navigated && curImg && curImg.isConnected
+    ? (curImg.closest("a[href]") || curImg)
+    : ((ret && ret.isConnected) ? ret : (curImg && curImg.isConnected ? (curImg.closest("a[href]") || curImg) : null));
+  if (target && target.isConnected) {
+    if (navigated && typeof target.getBoundingClientRect === "function") {
+      const r = target.getBoundingClientRect();
+      if (r.bottom < 0 || r.top > window.innerHeight) {
+        pbpScrollIntoView(target, { block: "center", behavior: "instant" });
+      }
+    }
+    if (typeof target.focus === "function") {
+      try { target.focus({ preventScroll: true }); } catch (_) { /* swallow-ok: focus guard */ }
+    }
+  }
+}
+
+function _pbpLightboxOnClick(e) {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  if (document.body && document.body.classList.contains("raw-active")) return;
+  const sel = typeof window.getSelection === "function" ? window.getSelection() : null;
+  if (sel && !sel.isCollapsed && String(sel.toString() || "").trim()) return;
+  const img = e.target && typeof e.target.closest === "function" ? e.target.closest("img") : null;
+  if (!img || !pbpLightboxEligibleImage(img)) return;
+  const anchor = img.closest("a[href]");
+  if (anchor) {
+    const cls = _pbpLightboxClassifyImgAnchor(img);
+    if (!cls.intercept) return;
+  }
+  e.preventDefault();
+  pbpLightboxOpen(img, { fromKeyboard: false });
+}
+
+function _pbpLightboxInit() {
+  const view = document.getElementById("rendered-view");
+  if (!view) return;
+  _pbpLightboxWireKeydown();
+  if (!view.dataset.pbpLbBound) {
+    view.dataset.pbpLbBound = "1";
+    view.addEventListener("click", _pbpLightboxOnClick);
+  }
+  if (!_pbpLbViewWired) {
+    _pbpLbViewWired = true;
+    const onAsset = (e) => {
+      const tEl = e && e.target;
+      if (tEl && tEl.tagName === "IMG" && tEl.closest && tEl.closest("#rendered-view")) {
+        _pbpLightboxSyncA11y();
+      }
+    };
+    document.addEventListener("load", onAsset, true);
+    document.addEventListener("error", onAsset, true);
+    document.addEventListener("pbp:rendered", _pbpLightboxSyncA11y);
+  }
+  _pbpLightboxSyncA11y();
+}
+
+if (typeof window !== "undefined") {
+  window.pbpLightboxOpen = pbpLightboxOpen;
+  window.pbpLightboxClose = pbpLightboxClose;
+}
+
 // ---- In-place article replacement (video track switch / AI punctuation /
 // first-authorization promotion). md-preview.js replaces #rendered-view's
 // CHILDREN and brackets the swap with pbp:article-will-replace /
@@ -2227,6 +3031,7 @@ function _pbpCopyCodeInit() {
 // replaced), and the search observer already treats a root-level child swap as
 // its rescan trigger. Only two things in here are per-ARTICLE.
 function _pbpReaderOnArticleWillReplace() {
+  try { pbpLightboxClose({ suppressFocusReturn: true }); } catch (_) { /* swallow-ok: popover state transition guard */ }
   if (!_pbpFnPop) return;
   // The popover body is a CLONE of a definition <li> from the article being
   // replaced, and its jump button scrolls to _pbpFnCurrentLi -- about to be a
@@ -2242,6 +3047,7 @@ function _pbpReaderOnArticleReplaced() {
   // .pb-copy-code), which is what makes this safe to call after a swap that
   // completed, half-completed, or threw.
   try { _pbpCopyCodeInject(); } catch (_) { /* swallow-ok: optional cross-module UI sync or DOM restore guard during article/view transitions */ }
+  try { _pbpLightboxSyncA11y(); } catch (_) { /* swallow-ok: optional cross-module UI sync guard during article replacement */ }
 }
 
 if (typeof document !== "undefined") {
@@ -2252,6 +3058,7 @@ if (typeof document !== "undefined") {
     try { _pbpZenInit(); } catch (_diagErr) { console.warn("[md-reader] zen init failed:", typeof pbpSafeErrorName === "function" ? pbpSafeErrorName(_diagErr) : "Error"); }
     try { _pbpTypoInit(); } catch (_diagErr) { console.warn("[md-reader] typography init failed:", typeof pbpSafeErrorName === "function" ? pbpSafeErrorName(_diagErr) : "Error"); }
     try { _pbpCopyCodeInit(); } catch (_diagErr) { console.warn("[md-reader] copy-code init failed:", typeof pbpSafeErrorName === "function" ? pbpSafeErrorName(_diagErr) : "Error"); }
+    try { _pbpLightboxInit(); } catch (_diagErr) { console.warn("[md-reader] lightbox init failed:", typeof pbpSafeErrorName === "function" ? pbpSafeErrorName(_diagErr) : "Error"); }
   }, { once: true });
   // Deliberately NOT {once:true}: one page life can see any number of
   // replacements (track switch, AI punctuation, promotion).

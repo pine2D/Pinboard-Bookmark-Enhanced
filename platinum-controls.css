@@ -357,6 +357,7 @@ html.motion-ready:is([data-theme="platinum-light"], [data-theme="platinum-dark"]
 html.motion-ready:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reader-theme="platinum"]) #typo-pop,
 html.motion-ready:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reader-theme="platinum"]) #pb-hl-bar,
 html.motion-ready:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reader-theme="platinum"]) #pb-img-explain-btn,
+html.motion-ready:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reader-theme="platinum"]) #pb-lightbox,
 html.motion-ready:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reader-theme="platinum"]) #search-pop,
 html.motion-ready:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reader-theme="platinum"]) #kbd-help-pop,
 html.motion-ready:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reader-theme="platinum"]) #pb-hl-card,
@@ -3696,9 +3697,26 @@ html[data-reader-theme="platinum"] #fn-pop,
 html[data-reader-theme="platinum"] #pb-hl-bar,
 html[data-reader-theme="platinum"] #pb-hl-card,
 html[data-reader-theme="platinum"] #ocr-drop-pop,
-html[data-reader-theme="platinum"] #reader-bookmark-editor {
+html[data-reader-theme="platinum"] #reader-bookmark-editor,
+html[data-reader-theme="platinum"] #pb-lightbox .lb-head,
+html[data-reader-theme="platinum"] #pb-lightbox .lb-foot {
   background: var(--pt-dialog);
   color: var(--pt-ink);
+  border: 1px solid var(--pt-frame);
+  border-radius: 0;
+  box-shadow: var(--pt-window-shadow);
+}
+
+html[data-reader-theme="platinum"] #pb-lightbox .lb-count {
+  color: var(--pt-ink-muted);
+}
+
+html[data-reader-theme="platinum"] #pb-lightbox .lb-caption {
+  color: var(--pt-ink);
+}
+
+html[data-reader-theme="platinum"] #pb-lightbox .lb-img {
+  background: var(--pt-paper);
   border: 1px solid var(--pt-frame);
   border-radius: 0;
   box-shadow: var(--pt-window-shadow);
