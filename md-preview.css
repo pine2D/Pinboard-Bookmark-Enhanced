@@ -5732,6 +5732,17 @@ details#video-description .desc-body a { color: var(--link); }
   border: 1px solid var(--border);
   border-bottom: none;
   border-radius: var(--radius-md) var(--radius-md) 0 0;
+  overflow-wrap: anywhere;
+}
+#rendered-view table.pbp-infobox :is(th, td) {
+  max-width: 0;
+  overflow-x: auto;
+  overflow-wrap: anywhere;
+}
+#rendered-view table.pbp-infobox :is(td, th) pre {
+  max-width: 100%;
+  overflow-x: auto;
+  box-sizing: border-box;
 }
 #rendered-view table.pbp-infobox:has(> caption) {
   border-top-left-radius: 0;

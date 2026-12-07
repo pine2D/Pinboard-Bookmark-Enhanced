@@ -1909,7 +1909,9 @@ html,body{margin:0;background:var(--x-bg)}
 .export-doc table :is(td,th) img{margin:.25em 0;vertical-align:middle}
 .export-doc table.pbp-infobox{display:table;width:100%;max-width:min(28em,100%);box-sizing:border-box;margin:1.25em 0 1.5em;font-size:.875em}
 .export-doc table.pbp-infobox :is(caption,th[colspan]){text-align:center;background:var(--x-code-bg);color:var(--x-fg);font-weight:650;padding:.55em .9em}
-.export-doc table.pbp-infobox caption{border:1px solid var(--x-bd);border-bottom:none;border-radius:8px 8px 0 0}
+.export-doc table.pbp-infobox caption{border:1px solid var(--x-bd);border-bottom:none;border-radius:8px 8px 0 0;overflow-wrap:anywhere}
+.export-doc table.pbp-infobox :is(th,td){max-width:0;overflow-x:auto;overflow-wrap:anywhere}
+.export-doc table.pbp-infobox :is(td,th) pre{max-width:100%;overflow-x:auto;box-sizing:border-box}
 .export-doc table.pbp-infobox td[colspan]{text-align:center;padding:.65em .9em;color:var(--x-mut)}
 .export-doc table.pbp-infobox td[colspan] img{display:block;margin:0 auto .4em}
 .export-doc table.pbp-infobox td[colspan] img:last-child{margin-bottom:0}

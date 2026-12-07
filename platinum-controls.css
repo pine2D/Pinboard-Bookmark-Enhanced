@@ -3643,6 +3643,7 @@ html[data-reader-theme="platinum"] #rendered-view table.pbp-infobox caption {
   border: 1px solid var(--pt-frame);
   border-bottom: none;
   border-radius: 0;
+  overflow-wrap: anywhere;
 }
 
 html[data-reader-theme="platinum"] #skim-section {

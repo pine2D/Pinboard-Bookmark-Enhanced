@@ -221,19 +221,37 @@ function pbpLightboxClassifyUrl(rawHref, baseUrl) {
   try { u = new URL(s, baseUrl || undefined); } catch (_) { /* swallow-ok: malformed anchor href skipped by lightbox classifier */ return none; }
   if (u.protocol !== "http:" && u.protocol !== "https:") return none;
 
-  // 1) MediaWiki file description / Special:FilePath wrappers (checked BEFORE
-  //    extension matching because /wiki/File:Foo.png ends in .png yet serves HTML).
-  const isMwIndexFile = (() => {
-    if (!/(?:^|\/)index\.php$/i.test(u.pathname)) return false;
+  // 1) MediaWiki routes (/wiki/... with Namespace:Title or .../index.php):
+  //    intercept ONLY normal file-view pages; early-return `none` on history/diff/edit
+  //    actions and talk/other namespaces (e.g. /wiki/File_talk:Map.jpg) so they do
+  //    not fall through to Rule 3's image-extension check.
+  const mwAction = (u.searchParams.get("action") || "").toLowerCase();
+  const hasMwPageOp = (!!mwAction && mwAction !== "view")
+    || u.searchParams.has("diff")
+    || u.searchParams.has("oldid")
+    || u.searchParams.has("direction")
+    || u.searchParams.has("veaction")
+    || u.searchParams.has("redlink");
+  if (/(?:^|\/)index\.php$/i.test(u.pathname)) {
     const title = u.searchParams.get("title") || "";
-    if (!/^(?:[^:/]+:)?(?:File|Image):.+$/i.test(title)) return false;
-    const action = (u.searchParams.get("action") || "").toLowerCase();
-    return !action || action === "view";
-  })();
-  if (/\/wiki\/(?:[^:/]+:)?(?:File|Image):[^/]+/i.test(u.pathname)
-      || /\/wiki\/Special:(?:FilePath|Redirect\/file)\//i.test(u.pathname)
-      || isMwIndexFile) {
-    return { intercept: true, openHref: u.href, highResSrc: "" };
+    if (!hasMwPageOp && /^(?:[a-z]{2,3}:)?(?:File|Image):.+$/i.test(title)) {
+      return { intercept: true, openHref: u.href, highResSrc: "" };
+    }
+    return none;
+  }
+  const wikiMatch = /\/wiki\/(.+)$/i.exec(u.pathname);
+  if (wikiMatch) {
+    let wikiRest = wikiMatch[1];
+    try { wikiRest = decodeURIComponent(wikiRest); } catch (_) { /* swallow-ok: malformed percent-encoding keeps raw path tail */ }
+    if (/^Special:(?:FilePath|Redirect\/file)\/.+$/i.test(wikiRest)) {
+      return hasMwPageOp ? none : { intercept: true, openHref: u.href, highResSrc: "" };
+    }
+    if (/^(?:[a-z]{2,3}:)?(?:File|Image):[^/]+$/i.test(wikiRest)) {
+      return hasMwPageOp ? none : { intercept: true, openHref: u.href, highResSrc: "" };
+    }
+    if (/^[a-z_][a-z0-9_]*:.+/i.test(wikiRest)) {
+      return none;
+    }
   }
 
   // 2) GitHub /blob/ image wrappers (README / Issue screenshots) -> same-origin /raw/ URL.
@@ -348,10 +366,14 @@ function pbpLightboxHighResCandidates(src, srcset, anchorHighRes, baseUrl) {
     mwExt = ((decodedName.match(/\.([a-z0-9]+)$/i) || ["", ""])[1] || "").toLowerCase();
   }
 
-  if ((mwExt === "jpg" || mwExt === "jpeg") && mwCurPx < 1920 && resolvedAnchor && resolvedAnchor === mwOrigUrl) {
+  const resolvedAnchorNoHash = resolvedAnchor ? resolvedAnchor.replace(/#.*$/, "") : "";
+  if ((mwExt === "jpg" || mwExt === "jpeg") && mwCurPx < 1920 && resolvedAnchorNoHash && resolvedAnchorNoHash === mwOrigUrl) {
     pushHttp(mwStep1920Url);
   }
-  if (anchorHighRes) pushHttp(anchorHighRes);
+  if (anchorHighRes) {
+    pushHttp(anchorHighRes);
+    if (resolvedAnchorNoHash && resolvedAnchorNoHash === mwOrigUrl) seen.add(mwOrigUrl);
+  }
   if (srcset) {
     const best = _pbpLightboxBestSrcsetUrl(srcset, baseUrl);
     if (best) pushHttp(best);

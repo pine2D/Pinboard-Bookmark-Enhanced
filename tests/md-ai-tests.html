@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1258"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1259"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -19675,6 +19675,14 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       "Wikimedia index.php action=history stays native");
     assertEq(pbpLightboxClassifyUrl("https://commons.wikimedia.org/w/index.php?title=File:Map.jpg&action=edit").intercept, false,
       "Wikimedia index.php action=edit stays native");
+    assertEq(pbpLightboxClassifyUrl("https://commons.wikimedia.org/w/index.php?title=File:Map.jpg&diff=123&oldid=98").intercept, false,
+      "Wikimedia index.php diff/oldid stays native");
+    assertEq(pbpLightboxClassifyUrl("https://commons.wikimedia.org/wiki/File:Map.jpg?action=history").intercept, false,
+      "Wikimedia /wiki/File: action=history stays native (does not fall through to .jpg)");
+    assertEq(pbpLightboxClassifyUrl("https://commons.wikimedia.org/wiki/File_talk:Map.jpg").intercept, false,
+      "Wikimedia /wiki/File_talk: stays native (N1)");
+    assertEq(pbpLightboxClassifyUrl("https://commons.wikimedia.org/wiki/Special:WhatLinksHere/File:Map.jpg").intercept, false,
+      "Wikimedia Special:WhatLinksHere stays native");
     assertEq(pbpLightboxClassifyUrl("https://commons.wikimedia.org/w/index.php?title=File:Map.jpg").intercept, true,
       "Wikimedia index.php File view intercepts");
     assertEq(pbpLightboxClassifyUrl("https://commons.wikimedia.org/w/index.php?title=File:Map.jpg&action=view").intercept, true,
@@ -19688,6 +19696,15 @@ suite("Reader Vision pure helpers (P1-C)", () => {
     );
     assert(cands[0] && cands[0].includes("/1920px-Photo.jpg"), "JPEG thumb with direct orig anchor tries 1920px first: " + JSON.stringify(cands));
     assertEq(cands[1], "https://upload.wikimedia.org/wikipedia/commons/a/ab/Photo.jpg", "direct JPEG orig remains second fallback");
+
+    const hashCands = pbpLightboxHighResCandidates(
+      "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Photo.jpg/640px-Photo.jpg",
+      "",
+      "https://upload.wikimedia.org/wikipedia/commons/a/ab/Photo.jpg#original",
+      ""
+    );
+    assert(hashCands[0] && hashCands[0].includes("/1920px-Photo.jpg"), "JPEG thumb with #fragment orig anchor still tries 1920px first: " + JSON.stringify(hashCands));
+    assertEq(hashCands.length, 2, "fragment orig anchor does not duplicate base orig URL");
   });
 
   await atest("B7: widening #rendered-view syncs lightbox tabindex/data-pbp-zoom via ResizeObserver", async () => {
@@ -19798,6 +19815,54 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       assert(wPt > 300 && wPt <= 450, "Platinum theme .pbp-infobox fills card width up to 28em: " + wPt);
     } finally {
       frame.remove();
+    }
+  });
+
+  await atest("REG-3: narrow 360px viewport infobox with 64-hex <pre> and long unbroken caption never widens reader or exported HTML", async () => {
+    const cssBase = new URL("../md-preview.css", location.href).href;
+    const cssPt = new URL("../platinum-controls.css", location.href).href;
+    const hex64 = "abcdef0123456789".repeat(4);
+    const longCap = "Nicotinamide_adenine_dinucleotide_phosphate_dehydrogenase";
+    const ibHtml = '<table class="pbp-infobox" id="ib-wide"><caption>' + longCap + '</caption><tbody>'
+      + '<tr><th colspan="2">Advanced Package Tool</th></tr>'
+      + '<tr><th scope="row">SHA-256</th><td><pre>' + hex64 + '</pre></td></tr>'
+      + '</tbody></table>';
+    const frame = document.createElement("iframe");
+    frame.setAttribute("style", "position:fixed;left:-9999px;top:0;width:360px;height:500px;border:0");
+    document.body.appendChild(frame);
+    const expFrame = document.createElement("iframe");
+    expFrame.setAttribute("style", "position:fixed;left:-9999px;top:0;width:360px;height:500px;border:0");
+    document.body.appendChild(expFrame);
+    try {
+      await new Promise((resolve) => {
+        frame.onload = resolve;
+        frame.srcdoc = '<!doctype html><html><head>'
+          + '<link rel="stylesheet" href="' + cssBase + '">'
+          + '<link rel="stylesheet" href="' + cssPt + '">'
+          + '</head><body style="margin:0;padding:0 46px;font-size:16px"><main id="rendered-view" style="width:268px">'
+          + ibHtml + '</main></body></html>';
+      });
+      const fdoc = frame.contentDocument;
+      const viewEl = fdoc.getElementById("rendered-view");
+      const thEl = fdoc.querySelector("#ib-wide tbody tr:last-child th");
+      assert(viewEl.scrollWidth <= 269, "default reader column scrollWidth stays clamped: " + viewEl.scrollWidth);
+      assert(fdoc.documentElement.scrollWidth <= 360, "default reader doc scrollWidth stays <= 360: " + fdoc.documentElement.scrollWidth);
+      assert(thEl.getBoundingClientRect().width < 110, "default reader keeps ~34% label column instead of 50%: " + thEl.getBoundingClientRect().width);
+
+      fdoc.documentElement.setAttribute("data-reader-theme", "platinum");
+      assert(viewEl.scrollWidth <= 269, "Platinum reader column scrollWidth stays clamped: " + viewEl.scrollWidth);
+      assert(fdoc.documentElement.scrollWidth <= 360, "Platinum reader doc scrollWidth stays <= 360: " + fdoc.documentElement.scrollWidth);
+
+      const expDocHtml = composeStyledHtml(ibHtml, { title: "Infobox Test", url: "https://en.wikipedia.org/wiki/Test" });
+      await new Promise((resolve) => {
+        expFrame.onload = resolve;
+        expFrame.srcdoc = expDocHtml;
+      });
+      const edoc = expFrame.contentDocument;
+      assert(edoc.documentElement.scrollWidth <= 360, "exported standalone HTML doc scrollWidth stays <= 360: " + edoc.documentElement.scrollWidth);
+    } finally {
+      frame.remove();
+      expFrame.remove();
     }
   });
 })();

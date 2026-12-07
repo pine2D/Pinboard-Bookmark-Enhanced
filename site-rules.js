@@ -2422,10 +2422,7 @@ function _pbpBakeLiveSvgStyles(doc, clone) {
     ellipse: ["cx", "cy", "rx", "ry"],
     image: ["x", "y", "width", "height"],
     foreignobject: ["x", "y", "width", "height"],
-    use: ["x", "y", "width", "height"],
-    mask: ["x", "y", "width", "height"],
-    pattern: ["x", "y", "width", "height"],
-    filter: ["x", "y", "width", "height"]
+    use: ["x", "y", "width", "height"]
   };
 
   let colorCtx = null;
@@ -2504,13 +2501,9 @@ function _pbpBakeLiveSvgStyles(doc, clone) {
       }
       cur = cur.parentElement;
     }
-    const rawScheme = String(
-      win.getComputedStyle(liveSvg).colorScheme
-      || (doc.documentElement && win.getComputedStyle(doc.documentElement).colorScheme)
-      || ""
-    ).trim().toLowerCase();
-    const hasDark = /\bdark\b/.test(rawScheme);
-    const hasLight = /\blight\b/.test(rawScheme);
+    const rootScheme = String((doc.documentElement && win.getComputedStyle(doc.documentElement).colorScheme) || "").trim().toLowerCase();
+    const hasDark = /\bdark\b/.test(rootScheme);
+    const hasLight = /\blight\b/.test(rootScheme);
     const prefersDark = !!(win.matchMedia && win.matchMedia("(prefers-color-scheme: dark)").matches);
     const isDarkCanvas = hasDark && (!hasLight || prefersDark);
     let r = isDarkCanvas ? 18 : 255;
@@ -2530,6 +2523,68 @@ function _pbpBakeLiveSvgStyles(doc, clone) {
     if (/mono|consolas|menlo|courier/i.test(s)) return '"SFMono-Regular","Cascadia Code",Consolas,Menlo,"PingFang SC","Microsoft YaHei",monospace';
     if (/(?:^|[\s,"'])serif(?:$|[\s,"'])/i.test(s) && !/sans-serif/i.test(s)) return 'Georgia,"Times New Roman",serif';
     return '-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif';
+  };
+
+  /** @type {{ rules: Array<any>, hasOpaqueSheet: boolean } | null} */
+  let sheetInfo = null;
+  const getSheetInfo = () => {
+    if (sheetInfo) return sheetInfo;
+    /** @type {Array<any>} */
+    const rules = [];
+    let hasOpaqueSheet = false;
+    const walkList = (list) => {
+      if (!list) return;
+      for (let k = 0; k < list.length; k++) {
+        const rule = list[k];
+        if (!rule) continue;
+        const rAny = /** @type {any} */ (rule);
+        if (typeof rAny.selectorText === "string" && rAny.style) {
+          rules.push(rAny);
+        } else if (rAny.cssRules) {
+          if (rule.type === 4 && rAny.media && win.matchMedia) {
+            if (!win.matchMedia(rAny.media.mediaText || "").matches) continue;
+          }
+          if (rule.type === 12 && rAny.conditionText && win.CSS && typeof win.CSS.supports === "function") {
+            if (!win.CSS.supports(rAny.conditionText)) continue;
+          }
+          walkList(rAny.cssRules);
+        }
+      }
+    };
+    const sheets = doc.styleSheets ? Array.from(doc.styleSheets) : [];
+    for (let sIdx = 0; sIdx < sheets.length; sIdx++) {
+      try {
+        walkList(sheets[sIdx].cssRules);
+      } catch (_) {
+        /* swallow-ok: cross-origin CSSStyleSheet cssRules throws SecurityError */
+        hasOpaqueSheet = true;
+      }
+    }
+    sheetInfo = { rules, hasOpaqueSheet };
+    return sheetInfo;
+  };
+  const authoredCssProp = (el, elStyle, prop) => {
+    const inlineVal = String((elStyle && elStyle.getPropertyValue && elStyle.getPropertyValue(prop)) || "").trim();
+    if (inlineVal) return { declared: true, value: inlineVal, opaqueClass: false };
+    const info = getSheetInfo();
+    let matched = "";
+    let found = false;
+    for (let rIdx = 0; rIdx < info.rules.length; rIdx++) {
+      const rule = info.rules[rIdx];
+      const val = String(rule.style.getPropertyValue(prop) || "").trim();
+      if (!val) continue;
+      try {
+        if (el.matches(rule.selectorText)) {
+          found = true;
+          matched = val;
+        }
+      } catch (_) { /* swallow-ok: ignore unsupported pseudo selector in matches() */ }
+    }
+    if (found) return { declared: true, value: matched, opaqueClass: false };
+    if (el.hasAttribute(prop)) {
+      return { declared: true, value: String(el.getAttribute(prop) || "").trim(), opaqueClass: false };
+    }
+    return { declared: false, value: "", opaqueClass: info.hasOpaqueSheet && el.hasAttribute("class") };
   };
 
   for (let i = 0; i < liveSvgs.length; i++) {
@@ -2577,59 +2632,78 @@ function _pbpBakeLiveSvgStyles(doc, clone) {
         return false;
       };
 
-      const bakePaint = (cEl, cs, includeFill, includeStroke = true) => {
+      const bakePaint = (cEl, cs, includeFill, includeStroke = true, keepCurrentFill = false, keepCurrentStroke = false) => {
         if (includeFill) {
-          const rawFill = String(cs.fill || "").trim();
-          if (!rawFill || rawFill === "none") {
-            cEl.setAttribute("fill", "none");
-            cEl.removeAttribute("fill-opacity");
-          } else if (/url\(/i.test(rawFill)) {
-            const ref = localUrlRef(rawFill);
-            if (ref) cEl.setAttribute("fill", ref);
-          } else {
-            const fc = parseColor(rawFill);
+          if (keepCurrentFill) {
+            cEl.setAttribute("fill", "currentColor");
             const fop = parseFloat(cs.fillOpacity);
-            const effA = (fc ? fc.a : 1) * (Number.isFinite(fop) ? fop : 1);
-            if (fc && !fc.raw && effA <= 0.001) {
+            if (Number.isFinite(fop) && fop < 0.999) cEl.setAttribute("fill-opacity", String(Math.round(fop * 1000) / 1000));
+            else cEl.removeAttribute("fill-opacity");
+          } else {
+            const rawFill = String(cs.fill || "").trim();
+            if (!rawFill || rawFill === "none") {
               cEl.setAttribute("fill", "none");
               cEl.removeAttribute("fill-opacity");
+            } else if (/url\(/i.test(rawFill)) {
+              const ref = localUrlRef(rawFill);
+              if (ref) cEl.setAttribute("fill", ref);
             } else {
-              cEl.setAttribute("fill", fc ? (fc.hex || fc.raw) : rawFill);
-              if (effA < 0.999) cEl.setAttribute("fill-opacity", String(Math.round(effA * 1000) / 1000));
-              else cEl.removeAttribute("fill-opacity");
+              const fc = parseColor(rawFill);
+              const fop = parseFloat(cs.fillOpacity);
+              const effA = (fc ? fc.a : 1) * (Number.isFinite(fop) ? fop : 1);
+              if (fc && !fc.raw && effA <= 0.001) {
+                cEl.setAttribute("fill", "none");
+                cEl.removeAttribute("fill-opacity");
+              } else {
+                cEl.setAttribute("fill", fc ? (fc.hex || fc.raw) : rawFill);
+                if (effA < 0.999) cEl.setAttribute("fill-opacity", String(Math.round(effA * 1000) / 1000));
+                else cEl.removeAttribute("fill-opacity");
+              }
             }
           }
           if (cs.fillRule === "evenodd") cEl.setAttribute("fill-rule", "evenodd");
         }
 
         if (includeStroke) {
-          const rawStroke = String(cs.stroke || "").trim();
           const sw = parseFloat(cs.strokeWidth);
-          if (!rawStroke || rawStroke === "none" || !(sw > 0)) {
-            if (cEl.hasAttribute("stroke") || sw === 0) cEl.setAttribute("stroke", "none");
-            cEl.removeAttribute("stroke-opacity");
-          } else if (/url\(/i.test(rawStroke)) {
-            const ref = localUrlRef(rawStroke);
-            if (ref) {
-              cEl.setAttribute("stroke", ref);
-              cEl.setAttribute("stroke-width", cs.strokeWidth);
-            }
-          } else {
-            const sc = parseColor(rawStroke);
+          if (keepCurrentStroke && sw > 0) {
+            cEl.setAttribute("stroke", "currentColor");
             const sop = parseFloat(cs.strokeOpacity);
-            const effSA = (sc ? sc.a : 1) * (Number.isFinite(sop) ? sop : 1);
-            if (sc && !sc.raw && effSA <= 0.001) {
-              cEl.setAttribute("stroke", "none");
+            if (Number.isFinite(sop) && sop < 0.999) cEl.setAttribute("stroke-opacity", String(Math.round(sop * 1000) / 1000));
+            else cEl.removeAttribute("stroke-opacity");
+            cEl.setAttribute("stroke-width", cs.strokeWidth);
+            if (cs.strokeDasharray && cs.strokeDasharray !== "none") cEl.setAttribute("stroke-dasharray", cs.strokeDasharray);
+            if (cs.strokeDashoffset && cs.strokeDashoffset !== "0px" && cs.strokeDashoffset !== "0") cEl.setAttribute("stroke-dashoffset", cs.strokeDashoffset);
+            if (cs.strokeLinecap && cs.strokeLinecap !== "butt") cEl.setAttribute("stroke-linecap", cs.strokeLinecap);
+            if (cs.strokeLinejoin && cs.strokeLinejoin !== "miter") cEl.setAttribute("stroke-linejoin", cs.strokeLinejoin);
+          } else {
+            const rawStroke = String(cs.stroke || "").trim();
+            if (!rawStroke || rawStroke === "none" || !(sw > 0)) {
+              if (cEl.hasAttribute("stroke") || sw === 0) cEl.setAttribute("stroke", "none");
               cEl.removeAttribute("stroke-opacity");
+            } else if (/url\(/i.test(rawStroke)) {
+              const ref = localUrlRef(rawStroke);
+              if (ref) {
+                cEl.setAttribute("stroke", ref);
+                cEl.setAttribute("stroke-width", cs.strokeWidth);
+              }
             } else {
-              cEl.setAttribute("stroke", sc ? (sc.hex || sc.raw) : rawStroke);
-              if (effSA < 0.999) cEl.setAttribute("stroke-opacity", String(Math.round(effSA * 1000) / 1000));
-              else cEl.removeAttribute("stroke-opacity");
-              cEl.setAttribute("stroke-width", cs.strokeWidth);
-              if (cs.strokeDasharray && cs.strokeDasharray !== "none") cEl.setAttribute("stroke-dasharray", cs.strokeDasharray);
-              if (cs.strokeDashoffset && cs.strokeDashoffset !== "0px" && cs.strokeDashoffset !== "0") cEl.setAttribute("stroke-dashoffset", cs.strokeDashoffset);
-              if (cs.strokeLinecap && cs.strokeLinecap !== "butt") cEl.setAttribute("stroke-linecap", cs.strokeLinecap);
-              if (cs.strokeLinejoin && cs.strokeLinejoin !== "miter") cEl.setAttribute("stroke-linejoin", cs.strokeLinejoin);
+              const sc = parseColor(rawStroke);
+              const sop = parseFloat(cs.strokeOpacity);
+              const effSA = (sc ? sc.a : 1) * (Number.isFinite(sop) ? sop : 1);
+              if (sc && !sc.raw && effSA <= 0.001) {
+                cEl.setAttribute("stroke", "none");
+                cEl.removeAttribute("stroke-opacity");
+              } else {
+                cEl.setAttribute("stroke", sc ? (sc.hex || sc.raw) : rawStroke);
+                if (effSA < 0.999) cEl.setAttribute("stroke-opacity", String(Math.round(effSA * 1000) / 1000));
+                else cEl.removeAttribute("stroke-opacity");
+                cEl.setAttribute("stroke-width", cs.strokeWidth);
+                if (cs.strokeDasharray && cs.strokeDasharray !== "none") cEl.setAttribute("stroke-dasharray", cs.strokeDasharray);
+                if (cs.strokeDashoffset && cs.strokeDashoffset !== "0px" && cs.strokeDashoffset !== "0") cEl.setAttribute("stroke-dashoffset", cs.strokeDashoffset);
+                if (cs.strokeLinecap && cs.strokeLinecap !== "butt") cEl.setAttribute("stroke-linecap", cs.strokeLinecap);
+                if (cs.strokeLinejoin && cs.strokeLinejoin !== "miter") cEl.setAttribute("stroke-linejoin", cs.strokeLinejoin);
+              }
             }
           }
         }
@@ -2657,17 +2731,25 @@ function _pbpBakeLiveSvgStyles(doc, clone) {
         if (geomKeys) {
           for (let gIdx = 0; gIdx < geomKeys.length; gIdx++) {
             const gp = geomKeys[gIdx];
-            if (!cEl.hasAttribute(gp)) {
-              const gv = String(csAny[gp] || "").trim();
-              if (gv && gv !== "auto" && gv !== "none" && gv !== "0px" && gv !== "0") {
+            const gv = String(csAny[gp] || "").trim();
+            if (gv && gv !== "auto" && gv !== "none") {
+              const isZeroLen = gv === "0px" || gv === "0";
+              if (cEl.hasAttribute(gp) || !isZeroLen) {
                 cEl.setAttribute(gp, /^-?[\d.]+px$/i.test(gv) ? gv.slice(0, -2) : gv);
               }
             }
           }
         }
-        if (tag === "path" && !cEl.hasAttribute("d") && csAny.d) {
-          const dm = /^path\(\s*["']([^"']+)["']\s*\)$/i.exec(String(csAny.d).trim());
-          if (dm) cEl.setAttribute("d", dm[1]);
+        if (tag === "path" && csAny.d) {
+          const rawD = String(csAny.d).trim();
+          const dAuth = cEl.hasAttribute("d") ? authoredCssProp(lEl, lStyle, "d") : null;
+          const cssOverrodeD = !cEl.hasAttribute("d")
+            || !!(dAuth && dAuth.declared && dAuth.value !== String(lEl.getAttribute("d") || "").trim());
+          if (cssOverrodeD) {
+            const dm = /^path\(\s*["']([^"']*)["']\s*\)$/i.exec(rawD);
+            if (dm) cEl.setAttribute("d", dm[1]);
+            else if (rawD === "none") cEl.removeAttribute("d");
+          }
         }
 
         cEl.removeAttribute("class");
@@ -2711,16 +2793,41 @@ function _pbpBakeLiveSvgStyles(doc, clone) {
 
         const inUseTpl = isUseTemplate(lEl);
         const parentCs = (lEl !== liveSvg && lEl.parentElement) ? win.getComputedStyle(lEl.parentElement) : null;
-        const hasOwnFill = lEl.hasAttribute("fill") || !!(lStyle && lStyle.fill)
-          || (parentCs ? (cs.fill !== parentCs.fill || cs.fillOpacity !== parentCs.fillOpacity) : (String(cs.fill || "").trim() !== "rgb(0, 0, 0)"));
-        const hasOwnStroke = lEl.hasAttribute("stroke") || !!(lStyle && lStyle.stroke)
-          || (parentCs ? (cs.stroke !== parentCs.stroke || cs.strokeOpacity !== parentCs.strokeOpacity || cs.strokeWidth !== parentCs.strokeWidth) : (String(cs.stroke || "").trim() !== "none"));
+        let hasOwnFill = true;
+        let hasOwnStroke = true;
+        let keepCurrentFill = false;
+        let keepCurrentStroke = false;
+        if (inUseTpl || tag === "use" || tag === "svg") {
+          const fillAuth = authoredCssProp(lEl, lStyle, "fill");
+          const strokeAuth = authoredCssProp(lEl, lStyle, "stroke");
+          const fillIsInherit = /^inherit$/i.test(fillAuth.value);
+          const strokeIsInherit = /^inherit$/i.test(strokeAuth.value);
+          hasOwnFill = (!fillIsInherit && fillAuth.declared) || fillAuth.opaqueClass
+            || (parentCs ? (cs.fill !== parentCs.fill || cs.fillOpacity !== parentCs.fillOpacity) : (String(cs.fill || "").trim() !== "rgb(0, 0, 0)"));
+          hasOwnStroke = (!strokeIsInherit && strokeAuth.declared) || strokeAuth.opaqueClass
+            || (parentCs ? (cs.stroke !== parentCs.stroke || cs.strokeOpacity !== parentCs.strokeOpacity || cs.strokeWidth !== parentCs.strokeWidth) : (String(cs.stroke || "").trim() !== "none"));
+          if (inUseTpl) {
+            keepCurrentFill = /\bcurrentcolor\b/i.test(fillAuth.value);
+            keepCurrentStroke = /\bcurrentcolor\b/i.test(strokeAuth.value);
+          }
+          const colorAuth = authoredCssProp(lEl, lStyle, "color");
+          const hasOwnColor = (!/^inherit$/i.test(colorAuth.value) && colorAuth.declared)
+            || (tag === "use" && parentCs && cs.color !== parentCs.color);
+          if (hasOwnColor) {
+            if (inUseTpl && /\bcurrentcolor\b/i.test(colorAuth.value)) {
+              cEl.setAttribute("color", "currentColor");
+            } else {
+              const cc = parseColor(cs.color);
+              if (cc) cEl.setAttribute("color", cc.hex || cc.raw);
+            }
+          }
+        }
 
         if (SHAPE_TAGS.has(tag)) {
           if (inUseTpl || tag === "use") {
-            bakePaint(cEl, cs, tag !== "line" && hasOwnFill, hasOwnStroke);
+            bakePaint(cEl, cs, tag !== "line" && hasOwnFill, hasOwnStroke, keepCurrentFill, keepCurrentStroke);
           } else {
-            bakePaint(cEl, cs, tag !== "line", true);
+            bakePaint(cEl, cs, tag !== "line", true, false, false);
           }
           if (MARKER_TAGS.has(tag)) {
             if (!cEl.hasAttribute("marker-start") && cs.markerStart && cs.markerStart !== "none") {
@@ -2737,7 +2844,11 @@ function _pbpBakeLiveSvgStyles(doc, clone) {
             }
           }
         } else if (TEXT_TAGS.has(tag)) {
-          bakePaint(cEl, cs, true, true);
+          if (inUseTpl) {
+            bakePaint(cEl, cs, hasOwnFill, hasOwnStroke, keepCurrentFill, keepCurrentStroke);
+          } else {
+            bakePaint(cEl, cs, true, true, false, false);
+          }
           if (cs.fontSize) cEl.setAttribute("font-size", cs.fontSize);
           if (cs.fontWeight && cs.fontWeight !== "400" && cs.fontWeight !== "normal") cEl.setAttribute("font-weight", cs.fontWeight);
           if (cs.fontStyle && cs.fontStyle !== "normal") cEl.setAttribute("font-style", cs.fontStyle);
@@ -2755,7 +2866,7 @@ function _pbpBakeLiveSvgStyles(doc, clone) {
             else cEl.removeAttribute("stop-opacity");
           }
         } else if ((tag === "svg" || (inUseTpl && (tag === "g" || tag === "symbol" || tag === "defs" || tag === "a"))) && (hasOwnFill || hasOwnStroke)) {
-          bakePaint(cEl, cs, hasOwnFill, hasOwnStroke);
+          bakePaint(cEl, cs, hasOwnFill, hasOwnStroke, keepCurrentFill, keepCurrentStroke);
         }
       }
       toRemove.forEach((n) => { if (n.parentNode) n.remove(); });

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1047"><title>md-convert Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1052"><title>md-convert Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -5911,6 +5911,89 @@ window._pbpSvgBakeAuditDone = (async () => {
       && lightRes.pixels.length === 2
       && lightRes.pixels[1][0] > 240 && lightRes.pixels[1][1] > 240 && lightRes.pixels[1][2] > 240,
     JSON.stringify({ dark: darkRes.pixels, light: lightRes.pixels }));
+
+  // B3-1d (R2): CSS overrides existing XML geometry (including 0 -> non-zero and non-zero -> 0).
+  const geomOverRes = await extractAndSampleSvg(
+    '<!doctype html><html><body style="margin:0;background:#fff"><article>' + prose
+    + '<svg width="120" height="80" viewBox="0 0 120 80">'
+    + '<rect width="0" height="80" style="width:120px;fill:red"/>'
+    + '<rect width="120" height="80" style="width:0px;fill:blue"/>'
+    + '</svg>' + prose + '</article></body></html>',
+    120, 80, [[25, 40], [90, 40]]
+  );
+  check("B3-1d: CSS width overrides existing XML width (0->120px and 120->0px)",
+    geomOverRes.pixels.length === 2
+      && geomOverRes.pixels.every(([r, g, b, a]) => r > 200 && g < 30 && b < 30 && a > 240),
+    JSON.stringify(geomOverRes.pixels));
+
+  // B3-1e (R2): CSS d:path(...) overrides existing XML d attribute on <path>.
+  const pathOverRes = await extractAndSampleSvg(
+    '<!doctype html><html><body style="margin:0;background:#fff"><article>' + prose
+    + '<svg width="120" height="80" viewBox="0 0 120 80">'
+    + '<path d="M0 0" style="d:path(\'M0 0H120V80H0Z\');fill:red"/>'
+    + '</svg>' + prose + '</article></body></html>',
+    120, 80, [[25, 40], [90, 40]]
+  );
+  check("B3-1e: CSS d:path(...) overrides existing XML d attribute",
+    pathOverRes.pixels.length === 2
+      && pathOverRes.pixels.every(([r, g, b, a]) => r > 200 && g < 30 && b < 30 && a > 240),
+    JSON.stringify(pathOverRes.pixels));
+
+  // B3-2b (R2): <defs> template using fill=currentColor and <defs><text> preserve <use> colors.
+  const curColRes = await extractAndSampleSvg(
+    '<!doctype html><html><body style="margin:0;background:#fff"><article>' + prose
+    + '<svg width="120" height="80" viewBox="0 0 120 80">'
+    + '<defs><path id="tile" fill="currentColor" d="M0 0H60V80H0Z"/></defs>'
+    + '<use href="#tile" color="red"/><use href="#tile" x="60" color="blue"/></svg>'
+    + prose + '</article></body></html>',
+    120, 80, [[25, 40], [90, 40]]
+  );
+  const txtTplRes = await extractAndSampleSvg(
+    '<!doctype html><html><body style="margin:0;background:#fff"><article>' + prose
+    + '<svg width="120" height="80" viewBox="0 0 120 80">'
+    + '<defs><text id="lbl" x="5" y="65" font-size="60" font-weight="700">\u2588</text></defs>'
+    + '<use href="#lbl" fill="red"/><use href="#lbl" x="60" fill="blue"/></svg>'
+    + prose + '</article></body></html>',
+    120, 80, [[25, 45], [85, 45]]
+  );
+  check("B3-2b: <defs> fill=currentColor and <defs><text> inherit <use> color/fill",
+    curColRes.pixels.length === 2
+      && curColRes.pixels[0][0] > 200 && curColRes.pixels[0][1] < 30 && curColRes.pixels[0][2] < 30
+      && curColRes.pixels[1][0] < 30 && curColRes.pixels[1][1] < 30 && curColRes.pixels[1][2] > 200
+      && txtTplRes.pixels.length === 2
+      && txtTplRes.pixels[0][0] > 180 && txtTplRes.pixels[0][2] < 50
+      && txtTplRes.pixels[1][2] > 180 && txtTplRes.pixels[1][0] < 50,
+    JSON.stringify({ curCol: curColRes.pixels, txtTpl: txtTplRes.pixels }));
+
+  // REG-1 (R2): explicit CSS fill:black on <defs> template is preserved against <use fill="white">.
+  const reg1Res = await extractAndSampleSvg(
+    '<!doctype html><html><body style="margin:0;background:#fff"><article>' + prose
+    + '<svg width="120" height="80" viewBox="0 0 120 80">'
+    + '<style>.ink{fill:black}</style>'
+    + '<defs><path id="tile" class="ink" d="M0 0H60V80H0Z"/></defs>'
+    + '<use href="#tile" fill="white"/></svg>'
+    + prose + '</article></body></html>',
+    120, 80, [[25, 40], [90, 40]]
+  );
+  check("REG-1: explicit CSS .ink{fill:black} on <defs> template is not erased by <use fill=white>",
+    reg1Res.pixels.length === 2
+      && reg1Res.pixels[0][0] < 30 && reg1Res.pixels[0][1] < 30 && reg1Res.pixels[0][2] < 30
+      && reg1Res.pixels[1][0] > 240 && reg1Res.pixels[1][1] > 240 && reg1Res.pixels[1][2] > 240,
+    JSON.stringify(reg1Res.pixels));
+
+  // REG-2 (R2): local figure{color-scheme:light} with transparent bg still uses html{color-scheme:dark} canvas.
+  const reg2Res = await extractAndSampleSvg(
+    '<!doctype html><html style="color-scheme:dark"><body style="margin:0;background:transparent"><article>' + prose
+    + '<figure style="color-scheme:light;background:transparent"><svg width="100" height="100" viewBox="0 0 100 100">'
+    + '<rect x="0" y="0" width="50" height="100" fill="#ffffff"/></svg></figure>'
+    + prose + '</article></body></html>',
+    100, 100, [[25, 40], [75, 40]], { prefersDark: false }
+  );
+  check("REG-2: transparent figure{color-scheme:light} under html{color-scheme:dark} keeps dark document canvas (#121212)",
+    reg2Res.pixels.length === 2
+      && reg2Res.pixels[0][0] > 240 && reg2Res.pixels[0][1] > 240 && reg2Res.pixels[0][2] > 240
+      && reg2Res.pixels[1][0] < 30 && reg2Res.pixels[1][1] < 30 && reg2Res.pixels[1][2] < 30,
+    JSON.stringify(reg2Res.pixels));
 })();
 
 (async () => {
