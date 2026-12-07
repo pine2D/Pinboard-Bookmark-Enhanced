@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1241"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1247"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -915,6 +915,35 @@ suite("pbpAiShield", () => {
   test("bare URL shielded", () => {
     const r = pbpAiShield("visit https://x.test/page now");
     assert(r.text === "visit ⟦L1⟧ now", "got: " + r.text);
+  });
+  test("link URLs with Turndown-escaped or balanced parens shield cleanly without stray closing paren", () => {
+    const escaped = "see [CUDA](https://en.wikipedia.org/wiki/CUDA_\\(platform\\)) and (also [CUDA](https://en.wikipedia.org/wiki/CUDA_\\(platform\\)))";
+    const re = pbpAiShield(escaped);
+    assertEq(re.text, "see [CUDA](⟦L1⟧) and (also [CUDA](⟦L2⟧))", "escaped parens shielded cleanly");
+    assertEq(pbpAiRestore(re.text, re.slots), escaped, "escaped parens round trip");
+
+    const balanced = "see [CUDA](https://en.wikipedia.org/wiki/CUDA_(platform)) and (also [CUDA](https://en.wikipedia.org/wiki/CUDA_(platform)))";
+    const rb = pbpAiShield(balanced);
+    assertEq(rb.text, "see [CUDA](⟦L1⟧) and (also [CUDA](⟦L2⟧))", "balanced parens shielded cleanly");
+    assertEq(pbpAiRestore(rb.text, rb.slots), balanced, "balanced parens round trip");
+  });
+  test("link and image titles containing parentheses do not leak into prose", () => {
+    const md = 'Read [Risky Business](https://stratechery.com/2026/foo/ "Nvidia (NVDA) notes") and ![Chart](https://stratechery.com/c.png "Q4 (2026)") here.';
+    const r = pbpAiShield(md);
+    assertEq(r.text, "Read [Risky Business](⟦L1⟧) and ⟦I1⟧ here.", "titles shielded inside slots: " + r.text);
+    assertEq(pbpAiRestore(r.text, r.slots), md, "titles round trip byte-for-byte");
+  });
+  test("escaped and balanced brackets in link/image labels plus angle-bracketed destinations shield cleanly", () => {
+    const md = 'See [Nvidia \\[NVDA\\]](https://example.com/a), ![Chart \\[2026\\]](https://stratechery.com/img_\\(1\\).png), and ![Chart [1]](<https://stratechery.com/my img (1).png> "Caption (2026)").';
+    const r = pbpAiShield(md);
+    assertEq(r.text, "See [Nvidia \\[NVDA\\]](⟦L1⟧), ⟦I1⟧, and ⟦I2⟧.", "brackets and angle-bracketed URLs shielded: " + r.text);
+    assertEq(pbpAiRestore(r.text, r.slots), md, "brackets and angle-bracketed URLs round trip");
+  });
+  test("citation clusters with parenthesized Wikipedia URLs shield atomically", () => {
+    const md = "Claims [[1]](https://en.wikipedia.org/wiki/CUDA_\\(platform\\)#cite_note-1) [[2]](https://en.wikipedia.org/wiki/CUDA_(platform)#cite_note-2) hold.";
+    const r = pbpAiShield(md);
+    assertEq(r.text, "Claims ⟦L1⟧ hold.", "citation cluster with parens shielded atomically: " + r.text);
+    assertEq(pbpAiRestore(r.text, r.slots), md, "parenthesized citation cluster round trips");
   });
   test("display and inline math shielded as M", () => {
     const r = pbpAiShield("eq $$x+y$$ and $E=mc^2$ done");
@@ -2095,17 +2124,20 @@ suiteIf("_pbpTrIs429 / _pbpTrMissingIds", "_pbpTrIs429", () => {
     ok(r.done === 3 && r.failed.length === 0, "downgrade filled: " + JSON.stringify(r));
   });
 
-  await atest("K95: missing id logs one truncation observation, no batch text in payload", async () => {
+  await atestNetSerial("K95: missing id logs one scalar info downgrade observation, never console.warn or source text", async () => {
     // Deliberately digit-free source words (unlike segs()'s "block " + id) so a
-    // stray numeral in the payload (missing: 1, chars: NN) can't false-positive
+    // stray numeral in the line (missing=1, chars=NN) can't false-positive
     // the leak check below.
     const batch = [
       { id: 1, text: "alpha bravo charlie delta echo foxtrot" },
       { id: 2, text: "golf hotel india juliet kilo lima" },
       { id: 3, text: "mike november oscar papa quebec romeo" }
     ];
+    const infoCalls = [];
     const warnCalls = [];
+    const realInfo = console.info;
     const realWarn = console.warn;
+    console.info = (...args) => { infoCalls.push(args); };
     console.warn = (...args) => { warnCalls.push(args); };
     try {
       const r = await pbpTrRunQueue({
@@ -2119,22 +2151,59 @@ suiteIf("_pbpTrIs429 / _pbpTrMissingIds", "_pbpTrIs429", () => {
         onFill: () => {}, onBlockFail: () => { throw new Error("no fail"); }, onProgress: () => {}
       });
       ok(r.done === 3 && r.failed.length === 0, "downgrade still fills: " + JSON.stringify(r));
-      ok(warnCalls.length === 1, "exactly one console.warn call for the whole batch, saw " + warnCalls.length);
-      const [prefix, payload] = warnCalls[0];
-      ok(prefix === "[pbp-tr] batch truncated:", "warn prefix: " + prefix);
-      ok(payload && typeof payload === "object", "payload is an object");
-      ok(Object.keys(payload).sort().join(",") === "chars,cjkShare,missing,target", "payload keys: " + Object.keys(payload).join(","));
-      ok(typeof payload.chars === "number" && payload.chars > 0, "chars is a positive number: " + payload.chars);
-      ok(typeof payload.cjkShare === "number", "cjkShare is a number: " + payload.cjkShare);
-      ok(payload.missing === 1, "missing count is 1: " + payload.missing);
-      ok(payload.target === "en", "target language code preserved: " + payload.target);
-      const serialized = JSON.stringify(payload);
+      ok(warnCalls.length === 0, "must not call console.warn on handled downgrade, saw " + warnCalls.length);
+      ok(infoCalls.length === 1, "exactly one console.info call for the whole batch, saw " + infoCalls.length);
+      ok(infoCalls[0].length === 1 && typeof infoCalls[0][0] === "string", "single formatted string arg, got " + JSON.stringify(infoCalls[0]));
+      const line = infoCalls[0][0];
+      ok(line.startsWith("[pbp-tr] batch downgrade: "), "info prefix: " + line);
+      ok(!line.includes("[object Object]"), "no [object Object]: " + line);
+      ok(/chars=[1-9]\d*/.test(line), "positive chars in line: " + line);
+      ok(/cjkShare=0(?:\.0+)?\b/.test(line), "cjkShare in line: " + line);
+      ok(line.includes("missing=1 omitted=1 placeholder=0 ratio=0 truncated=0 target=en"), "counters and target: " + line);
       const sourceWords = batch.map((s) => s.text).join(" ").split(/\s+/).filter(Boolean);
-      for (const word of sourceWords) ok(serialized.indexOf(word) === -1, "payload leaked source word: " + word);
+      for (const word of sourceWords) ok(line.indexOf(word) === -1, "line leaked source word: " + word);
     } finally {
+      console.info = realInfo;
       console.warn = realWarn;
     }
-  });
+  }, report);
+
+  await atestNetSerial("K95: batch downgrade distinguishes omitted, placeholder, ratio, truncation, and redacts custom targets", async () => {
+    const batch = [
+      { id: 1, text: "keep link [site](⟦L1⟧) intact here" },
+      { id: 2, text: "short source segment" },
+      { id: 3, text: "omitted tail segment" }
+    ];
+    const infoCalls = [];
+    const warnCalls = [];
+    const realInfo = console.info;
+    const realWarn = console.warn;
+    console.info = (...args) => { infoCalls.push(args); };
+    console.warn = (...args) => { warnCalls.push(args); };
+    try {
+      const r = await pbpTrRunQueue({
+        targetCode: "Classical Chinese prose",
+        batches: [batch],
+        requestBatch: async (segments, onItem) => {
+          onItem({ id: 1, text: "dropped placeholder link text" }); // fails pbpTrPlaceholdersConserved
+          onItem({ id: 2, text: "x".repeat(200) });                 // fails pbpTrLengthRatioOk
+          // id 3 omitted
+          return { seenIds: new Set([1, 2]), truncated: true };
+        },
+        requestSingle: async (seg) => seg.id === 1 ? "保留 [站点](⟦L1⟧) 完整" : "T:" + seg.text,
+        onFill: () => {}, onBlockFail: () => { throw new Error("no fail"); }, onProgress: () => {}
+      });
+      ok(r.done === 3 && r.failed.length === 0, "all three recovered by single downgrade: " + JSON.stringify(r));
+      ok(warnCalls.length === 0, "must not call console.warn");
+      ok(infoCalls.length === 1, "one console.info line, saw " + infoCalls.length);
+      const line = infoCalls[0][0];
+      ok(line.includes("missing=3 omitted=1 placeholder=1 ratio=1 truncated=1 target=custom"), "breakdown: " + line);
+      ok(!line.includes("Classical"), "custom free-text target redacted: " + line);
+    } finally {
+      console.info = realInfo;
+      console.warn = realWarn;
+    }
+  }, report);
 
   await atest("ratio-failed item goes to downgrade; failed single -> onBlockFail", async () => {
     const failedIds = [];
@@ -13516,6 +13585,64 @@ window._t4AsyncDone = (async function () {
     } finally {
       _pbpTrState = saved;
       window.callAIStream = savedStream;
+      sec.remove();
+    }
+  });
+
+  await atest("_pbpTrStart wires callAIStream opts.onTruncated into the batch downgrade info log", async () => {
+    const saved = _pbpTrState;
+    const savedStream = window.callAIStream;
+    const savedSummary = window.getAICache;
+    const savedConn = window.pbpReadBookmarkConnection;
+    const savedTrSet = window.pbpTrCacheSet;
+    const savedViewSet = window.pbpTrViewSet;
+    const realInfo = console.info;
+    const realWarn = console.warn;
+    const infoCalls = [], warnCalls = [];
+    const sec = document.createElement("div"); sec.id = "tr-section"; document.body.appendChild(sec);
+    const view = _t4View("<p>first alpha block</p><p>second beta block</p>");
+    const st = _t4TrState("https://example.test/t4-truncated-" + Date.now());
+    st.work = [_t4Work(1, "first alpha block", 0), _t4Work(2, "second beta block", 0)];
+    _pbpTrState = st;
+    let callIdx = 0;
+    window.getAICache = async () => "";
+    window.pbpReadBookmarkConnection = async () => ({ account: "" });
+    window.pbpTrCacheSet = async () => {};
+    window.pbpTrViewSet = async () => {};
+    window.callAIStream = async (settings, prompt, opts, onDelta) => {
+      callIdx++;
+      if (callIdx === 1) {
+        assert(typeof opts.onTruncated === "function", "batch request wires opts.onTruncated");
+        opts.onTruncated();
+        const partial = '{"translations":[{"id":1,"text":"第一段译文"},{"id":2,"text":"截断';
+        if (onDelta) onDelta(partial, partial);
+        return partial;
+      }
+      const single = '{"translations":[{"id":2,"text":"第二段译文"}]}';
+      if (onDelta) onDelta(single, single);
+      return single;
+    };
+    console.info = (...args) => { infoCalls.push(args); };
+    console.warn = (...args) => { warnCalls.push(args); };
+    try {
+      await _pbpTrStart(st);
+      assertEq(callIdx, 2, "batch plus one single-block downgrade retry");
+      assertEq(warnCalls.length, 0, "no console.warn emitted on truncated batch downgrade: " + JSON.stringify(warnCalls));
+      const trInfo = infoCalls.map((a) => String(a[0] || "")).filter((s) => s.startsWith("[pbp-tr] batch downgrade:"));
+      assertEq(trInfo.length, 1, "one batch downgrade info log: " + JSON.stringify(trInfo));
+      assert(trInfo[0].includes("missing=1 omitted=1 placeholder=0 ratio=0 truncated=1"), "truncated=1 reported: " + trInfo[0]);
+      assertEq(st.trMd[1], "第一段译文", "first block filled from batch");
+      assertEq(st.trMd[2], "第二段译文", "second block recovered via downgrade");
+    } finally {
+      console.info = realInfo;
+      console.warn = realWarn;
+      _pbpTrState = saved;
+      window.callAIStream = savedStream;
+      window.getAICache = savedSummary;
+      window.pbpReadBookmarkConnection = savedConn;
+      window.pbpTrCacheSet = savedTrSet;
+      window.pbpTrViewSet = savedViewSet;
+      view.remove();
       sec.remove();
     }
   });

@@ -7691,6 +7691,16 @@ function stripJsComments(input) {
     "md-video.js: a rescue-tier trace line reports at warn (it lands in the chrome://extensions Errors list); expected info");
 }
 
+// Handled translation batch-to-single downgrades are recovery breadcrumbs, not
+// unhandled faults: chrome://extensions collects console.warn into its Errors
+// panel and stringifies object arguments to "[object Object]".
+{
+  check(mdTranslateJs.includes('"[pbp-tr] batch downgrade: chars="') &&
+    /console\.info\(\s*"\[pbp-tr\] batch downgrade:/.test(mdTranslateJs) &&
+    !/console\.warn\([^\n]*\[pbp-tr\]\s*batch/.test(mdTranslateJs),
+    "md-translate.js: batch downgrade breadcrumb must log via console.info with a scalar string, never console.warn");
+}
+
 // The reader's page-wide `[hidden] { display: none !important; }` fallback is
 // an AUTHOR important declaration: it beats every normal display rule in the
 // file no matter how specific. Two contracts follow from that, and both were

@@ -124,6 +124,10 @@ export default [
           selector: "CallExpression[callee.property.name='postMessage'] > Literal[value='*']",
           message: 'postMessage targetOrigin must not be the literal "*" — target the exact origin.',
         },
+        {
+          selector: "CallExpression[callee.property.name=/^(warn|error)$/][callee.object.name='console'] > :matches(ObjectExpression, ArrayExpression), CallExpression[callee.property.name=/^(warn|error)$/][callee.object.property.name='console'] > :matches(ObjectExpression, ArrayExpression)",
+          message: "Do not pass raw object/array literals to console.warn/error — chrome://extensions Errors stringifies them as [object Object]; format scalar fields into a string.",
+        },
       ],
     },
   },

@@ -475,17 +475,26 @@ function pbpAiShield(md) {
     if (/\s/.test(inner) && !/[\\^_{}=]/.test(inner)) return m;
     return take("M", m);
   });
-  text = text.replace(/!\[[^\]\n]*\]\([^)\n]*\)/g, (m) => take("I", m));
+  // Single-line Markdown link/image/citation matchers that tolerate Turndown
+  // backslash escapes (\[, \], \(, \), \"), one level of balanced [...] in
+  // labels and (...) in URLs, <...> destinations, and optional titles.
+  const labelBody = "(?:[^\\[\\]\\\\\\n]|\\\\.|\\[(?:[^\\[\\]\\\\\\n]|\\\\.)*\\])*";
+  const destCore = "(?!<)(?:[^()\\s\"\\\\\\n]|\\\\.|\\((?:[^()\\\\\\n]|\\\\.)*\\))+";
+  const destTitle = "(?:[ \\t]+(?:\"(?:[^\"\\\\\\n]|\\\\.)*\"|'(?:[^'\\\\\\n]|\\\\.)*'|\\((?:[^()\\\\\\n]|\\\\.)*\\)))?";
+  const destBody = "[ \\t]*(?:<(?:[^<>\\\\\\n]|\\\\.)*>|" + destCore + ")" + destTitle + "[ \\t]*";
+  const imgRe = new RegExp("!\\[" + labelBody + "\\]\\((?:" + destBody + "|[ \\t]*)\\)", "g");
+  text = text.replace(imgRe, (m) => take("I", m));
   // Shield contiguous numeric/symbol footnote citation runs (e.g. `[1](#fn:1) [2](#fn:2)`
   // or `[[1]](<url>#fn:1) [[2]](<url>#fn:2)`) as a single atomic L-slot so
   // dense academic/Wikipedia sentences do not expose untranslatable `[[n]](⟦Lk⟧)` bracket
   // runs that LLMs drop when reordering clauses, while keeping prose anchor labels
   // (`[machine learning](url)`) unshielded for translation.
-  const citeAtom = "(?:\\[\\s*\\\\?\\[\\s*(?:\\d+(?:[-–,]\\d+)*|[*†‡§¶]+)\\s*\\\\?\\]\\s*\\]\\([^)\\n]+\\)|\\[\\s*\\^?(?:\\d+(?:[-–,]\\d+)*|[*†‡§¶]+)\\s*\\]\\((?:#fn:|#cite|#bib|https?:\\/\\/[^)\\n]*#(?:fn:|cite|bib))[^)\\n]*\\))";
+  const citeFragTail = "(?:[^()\\\\\\n]|\\\\.|\\((?:[^()\\\\\\n]|\\\\.)*\\))*";
+  const citeAtom = "(?:\\[\\s*\\\\?\\[\\s*(?:\\d+(?:[-–,]\\d+)*|[*†‡§¶]+)\\s*\\\\?\\]\\s*\\]\\(" + destBody + "\\)|\\[\\s*\\^?(?:\\d+(?:[-–,]\\d+)*|[*†‡§¶]+)\\s*\\]\\((?:#fn:|#cite|#bib|https?:\\/\\/" + citeFragTail + "#(?:fn:|cite|bib))" + citeFragTail + "\\))";
   const citeClusterRe = new RegExp(citeAtom + "(?:[ \\t]*" + citeAtom + ")*", "g");
   text = text.replace(citeClusterRe, (m) => take("L", m));
-  text = text.replace(/(\[[^\]\n]*\]\()([^)\n]+)(\))/g,
-    (m, pre, url, post) => pre + take("L", url) + post);
+  const linkRe = new RegExp("(\\[" + labelBody + "\\]\\()(" + destBody + ")(\\))", "g");
+  text = text.replace(linkRe, (m, pre, url, post) => pre + take("L", url) + post);
   text = text.replace(/https?:\/\/[^\s<>()⟦⟧]+/g, (m) => take("L", m));
   return { text, slots };
 }

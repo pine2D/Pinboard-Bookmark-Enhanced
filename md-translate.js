@@ -556,7 +556,7 @@ function pbpTrWait(ms, signal, sleep) {
 // pbpTrRunQueue(plan) -> Promise<{done, total, failed:[{id,message}], stopped}>
 //   plan: {
 //     batches:      [[{id, text}]]            (pbpTrPackBatches output; text = SHIELDED md)
-//     requestBatch: async (segments, onItem) -> {seenIds:Set}
+//     requestBatch: async (segments, onItem) -> {seenIds:Set, truncated?:boolean}
 //                   (streams; calls onItem({id,text}) per closed item; resolves
 //                    with the finish() diff set; rejects with handleAIError /
 //                    timeout / AbortError semantics)
@@ -647,17 +647,22 @@ async function pbpTrRunQueue(plan) {
 
   async function runBatch(batch) {
     const byId = new Map(batch.map((s) => [s.id, s]));
+    const rejectedReason = new Map();
     const onItem = (item) => {
       const seg = byId.get(item.id);
       if (!seg || filled.has(item.id)) return;            // out-of-batch / dup id: skip
-      if (pbpTrPlaceholdersConserved(seg.text, item.text) && pbpTrLengthRatioOk(seg.text, item.text, targetCode)) fill(item.id, item.text);
-      // ratio-failed items stay unfilled -> picked up by the missing diff below
+      if (!pbpTrPlaceholdersConserved(seg.text, item.text)) { rejectedReason.set(item.id, "placeholder"); return; }
+      if (!pbpTrLengthRatioOk(seg.text, item.text, targetCode)) { rejectedReason.set(item.id, "ratio"); return; }
+      rejectedReason.delete(item.id);
+      fill(item.id, item.text);
+      // gate-failed items stay unfilled -> picked up by the missing diff below
     };
+    let batchRes = null;
     for (let attempt = 0; ; attempt++) {
       if (halted()) return;
       phase(batch, "translating");
       try {
-        await plan.requestBatch(batch, onItem);
+        batchRes = await plan.requestBatch(batch, onItem);
         break; // stream completed; missing-id diff below
       } catch (e) {
         if (aborted()) return;
@@ -682,18 +687,41 @@ async function pbpTrRunQueue(plan) {
         return;
       }
     }
-    // stream OK: ids missing from the answer (or ratio-rejected) -> downgrade
+    // stream OK: ids missing from the answer (or gate-rejected) -> downgrade
     const missingIds = _pbpTrMissingIds(batch, filled);
-    // K95 observation only: no logic change here. Logs once per batch (not per
-    // missing id) so real-machine testing can tell whether the 8000-char pack
-    // cap vs. the 8192 output cap actually collides in practice before anyone
-    // touches pbpTrPackBatches. No article/source text in the payload.
+    // K95 observation: downgrade is an expected, handled recovery step (each
+    // unfilled segment is retried individually below), so log via console.info
+    // with a plain scalar string -- console.warn surfaces in chrome://extensions
+    // Errors as a false alarm, and passing an object renders as "[object Object]"
+    // there. Distinguishes provider stream truncation from model id omission,
+    // placeholder-conservation rejection, and length-ratio rejection. No source
+    // or translated text in the line.
     if (missingIds.length) {
       try {
         const chars = batch.reduce((n, s) => n + String((s && s.text) || "").length, 0);
         const cjkShare = Math.round(pbpTrCjkShare(batch.map((s) => (s && s.text) || "").join("")) * 100) / 100;
-        console.warn("[pbp-tr] batch truncated:", { chars, cjkShare, missing: missingIds.length, target: targetCode });
-      } catch (_) { /* swallow-ok: console.warn guard in restricted test contexts */ }
+        let omitted = 0, placeholder = 0, ratio = 0;
+        for (const id of missingIds) {
+          const reason = rejectedReason.get(id);
+          if (reason === "placeholder") placeholder += 1;
+          else if (reason === "ratio") ratio += 1;
+          else omitted += 1;
+        }
+        const truncated = batchRes && batchRes.truncated ? 1 : 0;
+        const safeTarget = /^[a-z]{2,3}(?:[-_][a-z0-9]{2,8})*$/i.test(String(targetCode || "").trim())
+          ? String(targetCode).trim()
+          : (targetCode ? "custom" : "");
+        console.info(
+          "[pbp-tr] batch downgrade: chars=" + chars
+          + " cjkShare=" + cjkShare
+          + " missing=" + missingIds.length
+          + " omitted=" + omitted
+          + " placeholder=" + placeholder
+          + " ratio=" + ratio
+          + " truncated=" + truncated
+          + " target=" + safeTarget
+        );
+      } catch (_) { /* swallow-ok: console.info guard in restricted test contexts */ }
     }
     for (const id of missingIds) downgrade.push(byId.get(id));
   }
@@ -2364,10 +2392,17 @@ async function _pbpTrStart(st) {
     opts.system = system;
     const u = { got: false };            // T4: did the provider report real usage for this batch?
     opts.onUsage = (usage) => { if (st.rev !== runRev) return; u.got = true; st.usage.inTok += usage.inTok; st.usage.outTok += usage.outTok; };
+    let streamTruncated = false;
+    opts.onTruncated = () => { streamTruncated = true; };
     const key = "tr:" + st.modelKey + ":" + st.target.code + ":" + runRev + ":" + segments.map((x) => x.id).join(",");
     return getOrCreateInflight(key, () =>
-      callAIStream(st.s, prompt, opts, (d, acc) => parser.push(acc))
-    ).then((full) => { if (st.rev !== runRev) return; _pbpTrUsageFallback(st, u.got, sentText, full); return parser.finish(full); });
+      callAIStream(st.s, prompt, opts, (d, acc) => parser.push(acc)).then((full) => ({ full, truncated: streamTruncated }))
+    ).then(({ full, truncated }) => {
+      if (st.rev !== runRev) return;
+      _pbpTrUsageFallback(st, u.got, sentText, full);
+      const fin = parser.finish(full);
+      return { seenIds: fin.seenIds, truncated };
+    });
   };
   const requestSingle = async (seg) => {
     const glossary = pbpTrMatchGlossary(st.glossary, [seg]);
