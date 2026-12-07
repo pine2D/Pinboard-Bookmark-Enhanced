@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1240"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1241"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -19147,6 +19147,65 @@ suite("Reader Vision pure helpers (P1-C)", () => {
     } finally {
       document.body.classList.remove("forum");
       main.remove();
+    }
+  });
+
+  test("scroll-container regressions: #fn-pop strips .pb-copy-code, #pb-img-explain-btn clips to .pb-table-wrap, and search horizontal scroller covers raw table & .katex-display", () => {
+    const view = document.createElement("div");
+    view.id = "rendered-view";
+    view.innerHTML = [
+      '<p>Footnote ref <a id="fnref-code" href="#fn:code">1</a></p>',
+      '<div class="pb-table-wrap" id="img-tw" style="width:220px;overflow-x:auto">',
+        '<div style="width:760px;display:flex;align-items:flex-start">',
+          '<img id="tw-img" src="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%22240%22 height=%22160%22></svg>" style="width:240px;height:160px;display:block;flex:none">',
+          '<div style="width:520px;height:20px;flex:none"></div>',
+        '</div>',
+      '</div>',
+      '<table id="raw-wide-tbl" style="display:block;width:160px;overflow-x:auto;white-space:nowrap"><tr><td>' + "a".repeat(100) + ' tblhit</td></tr></table>',
+      '<span class="katex-display" id="wide-katex" style="display:block;width:160px;overflow-x:auto;white-space:nowrap">' + "x+".repeat(80) + 'kthit</span>',
+      '<ol><li id="fn:code"><pre><code>const keep = 1;</code></pre><a href="#fnref:code">back</a></li></ol>'
+    ].join("");
+    document.body.insertBefore(view, document.body.firstChild);
+    const savedAiOk = _pbpExplainAiOk;
+    const savedSettings = _pbpExplainSettings;
+    try {
+      // 1) Footnote popover clone strips injected .pb-copy-code
+      _pbpCopyCodeInject();
+      assertEq(view.querySelectorAll('#fn\\:code .pb-copy-code').length, 1, "control: footnote <pre> inside #rendered-view gets .pb-copy-code");
+      _pbpFnOpenPop(view.querySelector('#fn\\:code'), view.querySelector("#fnref-code"));
+      assertEq(_pbpFnPop.querySelectorAll(".pb-copy-code").length, 0, "#fn-pop clone must strip injected .pb-copy-code");
+      assertEq(_pbpFnPop.querySelector("code").textContent, "const keep = 1;", "#fn-pop keeps footnote code content");
+      try { _pbpFnPop.hidePopover(); } catch (_) {}
+
+      // 2) #pb-img-explain-btn clips to .pb-table-wrap and hides when scrolled completely out of the table
+      _pbpExplainAiOk = true;
+      _pbpExplainSettings = { aiProvider: "openai", openaiApiKey: "sk-test", openaiModel: "gpt-4o" };
+      const tw = view.querySelector("#img-tw");
+      const img = view.querySelector("#tw-img");
+      assert(_pbpExplainShowImgBtn(img), "#pb-img-explain-btn opens for visible image inside .pb-table-wrap");
+      const btn = document.getElementById("pb-img-explain-btn");
+      const twRect = tw.getBoundingClientRect();
+      const placedLeft = parseFloat(btn.style.left);
+      const placedRight = placedLeft + (btn.offsetWidth || 96);
+      assert(placedLeft >= twRect.left && placedRight <= twRect.right + 1,
+        "clipped coords stay inside .pb-table-wrap: left=" + placedLeft + " right=" + placedRight + " tw=[" + twRect.left + "," + twRect.right + "]");
+      tw.scrollLeft = 400;
+      _pbpExplainPlaceImgBtn(true);
+      assert(!btn.matches(":popover-open"), "#pb-img-explain-btn hides when image scrolls horizontally out of .pb-table-wrap");
+
+      // 3) _pbpSearchHorizontalScroller recognizes raw <table> and .katex-display
+      const rTbl = document.createRange();
+      rTbl.selectNodeContents(view.querySelector("#raw-wide-tbl td"));
+      assertEq(_pbpSearchHorizontalScroller(rTbl, view), view.querySelector("#raw-wide-tbl"), "raw scrollable <table> is detected");
+      const rKtx = document.createRange();
+      rKtx.selectNodeContents(view.querySelector("#wide-katex"));
+      assertEq(_pbpSearchHorizontalScroller(rKtx, view), view.querySelector("#wide-katex"), "scrollable .katex-display is detected");
+    } finally {
+      _pbpExplainHideImgBtn();
+      _pbpExplainAiOk = savedAiOk;
+      _pbpExplainSettings = savedSettings;
+      if (_pbpFnPop && _pbpFnPop.matches(":popover-open")) { try { _pbpFnPop.hidePopover(); } catch (_) {} }
+      view.remove();
     }
   });
 })();

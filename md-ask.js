@@ -4564,21 +4564,27 @@ function _pbpExplainPlaceImgBtn(hideIfOffscreen = false) {
     _pbpExplainHideImgBtn();
     return;
   }
-  const rect = img.getBoundingClientRect();
+  const rawRect = img.getBoundingClientRect();
+  const view = document.getElementById("rendered-view");
+  const vis = typeof pbpClipRectToAncestors === "function"
+    ? pbpClipRectToAncestors(rawRect, img, view && view.parentElement)
+    : { left: rawRect.left, top: rawRect.top, right: rawRect.right, bottom: rawRect.bottom, width: rawRect.width, height: rawRect.height, clippedOut: false };
   const vw = window.innerWidth || document.documentElement.clientWidth || 0;
   const vh = window.innerHeight || document.documentElement.clientHeight || 0;
   const inset = PBP_VISION_IMG_BTN_INSET;
-  if (hideIfOffscreen && (rect.bottom < 32 || rect.top > vh - 32 || rect.right < 32 || rect.left > vw - 32)) {
+  if (vis.clippedOut || vis.width < 28 || vis.height < 24
+      || (hideIfOffscreen && (vis.bottom < 32 || vis.top > vh - 32 || vis.right < 32 || vis.left > vw - 32))) {
     _pbpExplainHideImgBtn();
     return;
   }
   const bw = btn.offsetWidth || 96;
   const bh = btn.offsetHeight || 26;
-  const visTop = Math.max(inset, rect.top + inset);
-  const visBottom = Math.min(vh - bh - inset, rect.bottom - bh - inset);
-  const top = Math.round(visTop <= visBottom ? visTop : Math.max(inset, Math.min(rect.top + inset, vh - bh - inset)));
-  const rightEdge = Math.min(vw - inset, rect.right - inset);
-  const left = Math.round(Math.max(inset, Math.min(rightEdge - bw, vw - bw - inset)));
+  const visTop = Math.max(inset, vis.top + inset);
+  const visBottom = Math.min(vh - bh - inset, vis.bottom - bh - inset);
+  const top = Math.round(visTop <= visBottom ? visTop : Math.max(inset, Math.min(vis.top + inset, vh - bh - inset)));
+  const minLeft = Math.max(inset, vis.left + inset);
+  const rightEdge = Math.min(vw - inset, vis.right - inset);
+  const left = Math.round(Math.max(inset, Math.min(Math.max(minLeft, rightEdge - bw), vw - bw - inset)));
   btn.style.left = left + "px";
   btn.style.top = top + "px";
 }

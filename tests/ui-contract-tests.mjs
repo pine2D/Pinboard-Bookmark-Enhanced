@@ -10785,9 +10785,9 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
     "md-dict.js / md-preview.css / library.css: the AI-written matching-sense line must opt out of the notes' text-wrap: balance on both surfaces");
   check(declarationValueMap(libraryCss, ".listbox-help").get("text-wrap") === "balance",
     "library.css: the meaning choice list's help must balance its lines like the reader's .xp-dict-choice-help");
-  // Print hides both narrow back buttons, so it hides both page-fill bands
-  // stuck under them (task 3d: the notes twin was missing).
-  for (const pane of ["#vocab-detail-pane", "#notes-detail-pane"]) {
+  // Print hides narrow back buttons, so it hides all three page-fill bands
+  // stuck under them.
+  for (const pane of ["#vocab-detail-pane", "#notes-detail-pane", "#ask-library-detail-pane"]) {
     check(declarationValueMap(libraryCss, `${pane}::before`, { context: ["@media print"] }).get("content") === "none",
       `library.css: @media print must drop ${pane}::before, the narrow back bar's band, with its back button`);
   }

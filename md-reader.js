@@ -338,9 +338,60 @@ function _pbpFnEnsurePop() {
   if (typeof pbpBindPopoverFocusReturn === "function") {
     pbpBindPopoverFocusReturn(pop, () => [_pbpFnAnchorEl, document.getElementById("rendered-view"), document.getElementById("skip-link")]);
   }
+  let repositionRaf = 0;
+  const scheduleReposition = (hideIfOffscreen) => {
+    if (repositionRaf || !pop.matches(":popover-open")) return;
+    repositionRaf = requestAnimationFrame(() => {
+      repositionRaf = 0;
+      if (pop.matches(":popover-open")) _pbpFnPlacePop(pop, hideIfOffscreen);
+    });
+  };
+  const onScroll = (e) => {
+    if (e && e.target && pop.contains(e.target)) return;
+    scheduleReposition(true);
+  };
+  const onResize = () => scheduleReposition(false);
+  pop.addEventListener("toggle", (e) => {
+    if (e.newState === "open") {
+      window.addEventListener("scroll", onScroll, { capture: true, passive: true });
+      window.addEventListener("resize", onResize, { passive: true });
+    } else {
+      if (repositionRaf) { cancelAnimationFrame(repositionRaf); repositionRaf = 0; }
+      window.removeEventListener("scroll", onScroll, { capture: true });
+      window.removeEventListener("resize", onResize);
+    }
+  });
   document.body.appendChild(pop);
   _pbpFnPop = pop;
   return pop;
+}
+
+function _pbpFnPlacePop(pop, hideIfOffscreen = false) {
+  const anchorEl = _pbpFnAnchorEl;
+  if (!pop || !anchorEl || !anchorEl.isConnected) {
+    if (hideIfOffscreen && pop && pop.matches(":popover-open")) {
+      try { pop.hidePopover(); } catch (_) { /* swallow-ok: popover state transition guard */ }
+    }
+    return;
+  }
+  const rawRect = anchorEl.getBoundingClientRect();
+  const view = document.getElementById("rendered-view");
+  const vis = typeof pbpClipRectToAncestors === "function"
+    ? pbpClipRectToAncestors(rawRect, anchorEl, view && view.parentElement)
+    : { left: rawRect.left, top: rawRect.top, right: rawRect.right, bottom: rawRect.bottom, clippedOut: false, boundsLeft: -Infinity, boundsRight: Infinity };
+  if (hideIfOffscreen && (vis.clippedOut || vis.bottom < 0 || vis.top > window.innerHeight || vis.right < 0 || vis.left > window.innerWidth)) {
+    try { pop.hidePopover(); } catch (_) { /* swallow-ok: popover state transition guard */ }
+    return;
+  }
+  const minLeft = Math.max(8, Number.isFinite(vis.boundsLeft) ? vis.boundsLeft : 8);
+  const maxRight = Math.min(window.innerWidth, Number.isFinite(vis.boundsRight) ? vis.boundsRight : window.innerWidth);
+  const maxLeft = Math.max(minLeft, maxRight - pop.offsetWidth - 8);
+  const placedLeft = Math.max(8, Math.min(Math.max(minLeft, Math.min(vis.left, maxLeft)), window.innerWidth - pop.offsetWidth - 8));
+  pop.style.left = placedLeft + "px";
+  const pos = (typeof pbpTrPeekPopPos === "function")
+    ? pbpTrPeekPopPos(vis, pop.offsetHeight, window.innerHeight)
+    : { top: vis.bottom + 8 };
+  pop.style.top = pos.top + "px";
 }
 
 // Opens (or repositions, if already open) the singleton popover for a
@@ -360,11 +411,9 @@ function _pbpFnOpenPop(li, anchorEl) {
   if (viewDir) body.dir = viewDir;
   else body.removeAttribute("dir");
   const clone = li.cloneNode(true);
-  // Strip backref ("return to citation") links from the clone -- they
-  // carry no id/class after the Turndown round-trip (spec sec.0 R3), so
-  // href-shape is the only way to find them, same as the click parser
-  // above.
-  clone.querySelectorAll('a[href^="#fnref:"]').forEach((a) => a.remove());
+  // Strip backref ("return to citation") links and reader-injected runtime chrome
+  // (e.g. .pb-copy-code buttons whose listeners are not cloned) from the clone.
+  clone.querySelectorAll('a[href^="#fnref:"], .pb-copy-code, .pbp-img-fix-ui, .pb-tr-err').forEach((el) => el.remove());
   body.replaceChildren(clone);
   _pbpFnCurrentLi = li;
 
@@ -373,14 +422,9 @@ function _pbpFnOpenPop(li, anchorEl) {
   // use).
   _pbpReaderHideOtherPopovers(pop);
 
-  const rect = anchorEl.getBoundingClientRect();
   if (!pop.matches(":popover-open")) pop.showPopover();
   // Measure-then-place two-step, same as _pbpHlOpenCard.
-  pop.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - pop.offsetWidth - 8)) + "px";
-  const pos = (typeof pbpTrPeekPopPos === "function")
-    ? pbpTrPeekPopPos(rect, pop.offsetHeight, window.innerHeight)
-    : { top: rect.bottom + 8 };
-  pop.style.top = pos.top + "px";
+  _pbpFnPlacePop(pop, false);
 }
 
 function _pbpFnOnRefClick(a, id) {
@@ -620,7 +664,8 @@ function _pbpSearchHorizontalScroller(range, rootEl) {
   if (cur && cur.nodeType !== 1) cur = cur.parentElement;
   const stop = rootEl ? rootEl.parentElement : null;
   while (cur && cur !== stop) {
-    if (cur.tagName === "PRE" || (cur.classList && cur.classList.contains("pb-table-wrap"))) {
+    if (cur.tagName === "PRE" || cur.tagName === "TABLE"
+        || (cur.classList && (cur.classList.contains("pb-table-wrap") || cur.classList.contains("katex-display")))) {
       if (cur.scrollWidth > cur.clientWidth + 1) {
         const ox = typeof getComputedStyle === "function" ? getComputedStyle(cur).overflowX : "auto";
         if (ox === "auto" || ox === "scroll") return cur;

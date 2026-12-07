@@ -1794,10 +1794,21 @@ function _pbpHlShowBar(range, timeline) {
   try { bar.hidePopover(); } catch (_) { /* swallow-ok: popover state transition or selector guard on detached/closed element */ } // re-invoke while open: reset first (mirrors _pbpExplainOpenPop)
   _pbpHlOrderLookup(bar, range);
   bar.showPopover();
-  const rect = range.getBoundingClientRect();
-  const pos = pbpTrPeekPopPos(rect, bar.offsetHeight, window.innerHeight);
+  const rawRect = range.getBoundingClientRect();
+  const view = document.getElementById("rendered-view");
+  const vis = typeof pbpClipRectToAncestors === "function"
+    ? pbpClipRectToAncestors(rawRect, range.startContainer, view && view.parentElement)
+    : { left: rawRect.left, top: rawRect.top, right: rawRect.right, bottom: rawRect.bottom, clippedOut: false, boundsLeft: -Infinity, boundsRight: Infinity };
+  if (vis.clippedOut) {
+    _pbpHlHideBar();
+    return;
+  }
+  const pos = pbpTrPeekPopPos(vis, bar.offsetHeight, window.innerHeight);
   const bw = bar.offsetWidth;
-  const x = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - bw - 8));
+  const minX = Math.max(8, Number.isFinite(vis.boundsLeft) ? vis.boundsLeft : 8);
+  const maxRight = Math.min(window.innerWidth, Number.isFinite(vis.boundsRight) ? vis.boundsRight : window.innerWidth);
+  const maxX = Math.max(minX, maxRight - bw - 8);
+  const x = Math.min(Math.max(8, Math.min(Math.max(minX, vis.left), maxX)), Math.max(8, window.innerWidth - bw - 8));
   bar.style.left = x + "px";
   bar.style.top = pos.top + "px";
 }
@@ -2960,7 +2971,12 @@ function _pbpHlOpenCard(id, anchorOverride) {
   if (!card.matches(":popover-open")) card.showPopover();
   // Position AFTER showPopover so offsetHeight is real (measure-then-place
   // two-step, same as the ask subsystem's #explain-pop pattern).
-  _pbpHlCardAnchor = { left: rect.left, top: rect.top, bottom: rect.bottom };
+  const view = document.getElementById("rendered-view");
+  const anchorNode = (!degraded && entry && entry.range) ? entry.range.startContainer : blockEl;
+  const vis = typeof pbpClipRectToAncestors === "function"
+    ? pbpClipRectToAncestors(rect, anchorNode, view && view.parentElement)
+    : { left: rect.left, top: rect.top, bottom: rect.bottom, boundsLeft: -Infinity, boundsRight: Infinity };
+  _pbpHlCardAnchor = { left: vis.left, top: vis.top, bottom: vis.bottom, boundsLeft: vis.boundsLeft, boundsRight: vis.boundsRight };
   _pbpHlPlaceCard(card);
   noteEl.focus();
   noteEl.setSelectionRange(noteEl.value.length, noteEl.value.length); // caret at end, no accidental select-all
@@ -2976,7 +2992,14 @@ let _pbpHlCardOpenerClass = "";
 function _pbpHlPlaceCard(card) {
   const rect = _pbpHlCardAnchor;
   if (!rect) return;
-  card.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - card.offsetWidth - 8)) + "px";
+  const cw = card.offsetWidth;
+  const hasClipBounds = Number.isFinite(rect.boundsLeft) && Number.isFinite(rect.boundsRight)
+    && (rect.boundsRight - rect.boundsLeft) >= cw;
+  const minX = hasClipBounds ? Math.max(8, rect.boundsLeft) : 8;
+  const maxX = hasClipBounds
+    ? Math.max(minX, Math.min(rect.boundsRight, window.innerWidth) - cw - 8)
+    : Math.max(8, window.innerWidth - cw - 8);
+  card.style.left = Math.max(minX, Math.min(rect.left, maxX)) + "px";
   const pos = pbpTrPeekPopPos(rect, card.offsetHeight, window.innerHeight);
   card.style.top = pos.top + "px";
 }

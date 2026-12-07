@@ -148,6 +148,67 @@ function pbpClampRangeToStudyHost(range) {
   }
 }
 
+// Intersect a viewport-coordinate DOMRect with every ancestor overflow clip
+// container (e.g. .pb-table-wrap, <pre>, #rail) up to stopEl. Zero-sized
+// ancestors are skipped so detached/no-layout unit-test fixtures are never
+// falsely clipped.
+function pbpClipRectToAncestors(rawRect, node, stopEl) {
+  let left = Number(rawRect && rawRect.left) || 0;
+  let top = Number(rawRect && rawRect.top) || 0;
+  let right = rawRect && Number.isFinite(rawRect.right) ? rawRect.right : left + (Number(rawRect && rawRect.width) || 0);
+  let bottom = rawRect && Number.isFinite(rawRect.bottom) ? rawRect.bottom : top + (Number(rawRect && rawRect.height) || 0);
+  let boundsLeft = -Infinity;
+  let boundsRight = Infinity;
+  let boundsTop = -Infinity;
+  let boundsBottom = Infinity;
+  let clipped = false;
+  const startEl = node ? (node.nodeType === 1 ? node : node.parentElement) : null;
+  let cur = startEl ? startEl.parentElement : null;
+  const isClip = (v) => v === "auto" || v === "scroll" || v === "hidden" || v === "clip";
+  while (cur && cur !== stopEl && cur !== document.body && cur !== document.documentElement) {
+    const cs = typeof getComputedStyle === "function" ? getComputedStyle(cur) : null;
+    const ox = cs ? cs.overflowX : "visible";
+    const oy = cs ? cs.overflowY : "visible";
+    if (isClip(ox) || isClip(oy)) {
+      const cr = typeof cur.getBoundingClientRect === "function" ? cur.getBoundingClientRect() : null;
+      if (cr && (cr.width > 0 || cr.height > 0)) {
+        if (isClip(ox) && cr.width > 0) {
+          const clipL = cr.left + (cur.clientLeft || 0);
+          const clipR = cur.clientWidth > 0 ? clipL + cur.clientWidth : cr.right;
+          left = Math.max(left, clipL);
+          right = Math.min(right, clipR);
+          boundsLeft = Math.max(boundsLeft, clipL);
+          boundsRight = Math.min(boundsRight, clipR);
+          clipped = true;
+        }
+        if (isClip(oy) && cr.height > 0) {
+          const clipT = cr.top + (cur.clientTop || 0);
+          const clipB = cur.clientHeight > 0 ? clipT + cur.clientHeight : cr.bottom;
+          top = Math.max(top, clipT);
+          bottom = Math.min(bottom, clipB);
+          boundsTop = Math.max(boundsTop, clipT);
+          boundsBottom = Math.min(boundsBottom, clipB);
+          clipped = true;
+        }
+      }
+    }
+    cur = cur.parentElement;
+  }
+  return {
+    left,
+    top,
+    right,
+    bottom,
+    width: Math.max(0, right - left),
+    height: Math.max(0, bottom - top),
+    clippedOut: clipped && (right <= left || bottom <= top),
+    boundsLeft,
+    boundsRight,
+    boundsTop,
+    boundsBottom,
+  };
+}
+
 function pbpAiTextOf(n) {
   const key = String(n);
   if (key in _pbpAiTextCache) return _pbpAiTextCache[key];

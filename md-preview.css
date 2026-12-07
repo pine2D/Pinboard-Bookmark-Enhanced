@@ -1023,6 +1023,8 @@ body.ask-open #zen-bar { right: calc(480px + 12px); }
   overflow-x: auto;
   margin: 1.5em 0;
   line-height: 1.55;
+  direction: ltr;
+  text-align: left;
 }
 #rendered-view pre code {
   background: none;
@@ -1156,17 +1158,45 @@ body.tr-only #rendered-view blockquote blockquote > .pb-comment-body:first-child
 #rendered-view li::marker { color: var(--fg-muted); }
 
 /* Code-block copy button: persistent (never hover-revealed), quiet until
-   pointed at. Lives inside the pre, absolutely positioned; excluded from
-   print, and exports never see it (they re-render from markdown). */
+   pointed at. Lives inside the pre; single-cell grid + sticky keeps it pinned
+   to the visible top-right corner during horizontal scroll without wrapping
+   <pre> (preserving block-index / Mermaid / highlight DOM contracts). */
 #rendered-view pre { position: relative; }
-.pb-copy-code {
+#rendered-view pre:not([hidden]):has(> code):has(> .pb-copy-code) {
+  display: grid;
+  padding: 0;
+}
+#rendered-view pre:not([hidden]):has(> code):has(> .pb-copy-code) > code {
+  grid-area: 1 / 1;
+  display: block;
+  box-sizing: border-box;
+  min-width: max-content;
+  /* code is 0.8em of pre: 1.5/3.4375/1.75 * 0.8 = 1.2em 2.75em 1.2em 1.4em */
+  padding: 1.5em 3.4375em 1.5em 1.75em;
+}
+#rendered-view pre > .pb-copy-code {
   position: absolute;
   top: 6px;
   right: 6px;
+}
+#rendered-view pre:not([hidden]):has(> code):has(> .pb-copy-code) > .pb-copy-code {
+  grid-area: 1 / 1;
+  justify-self: end;
+  align-self: start;
+  position: sticky;
+  top: auto;
+  right: 6px;
+  margin: 6px 6px 0 0;
+  z-index: 1;
+}
+.pb-copy-code {
+  position: relative;
+  box-sizing: border-box;
+  min-height: 20px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 6px;
+  padding: 3px 5px;
   border: 1px solid var(--btn-border);
   border-radius: var(--radius-md);
   background: var(--btn-bg);
@@ -1176,6 +1206,12 @@ body.tr-only #rendered-view blockquote blockquote > .pb-comment-body:first-child
   opacity: 0.65;
   user-select: none; /* drag-selecting code must not grab the button text */
   transition: opacity var(--motion-state) ease, background-color var(--motion-state) ease;
+}
+.pb-copy-code::before {
+  box-sizing: border-box;
+  content: "";
+  position: absolute;
+  inset: -3px;
 }
 .pb-copy-code:hover, .pb-copy-code:focus-visible { opacity: 1; background: var(--btn-hover); }
 .pb-copy-code svg { width: 12px; height: 12px; }
@@ -1386,6 +1422,47 @@ body.tr-only #rendered-view blockquote blockquote > .pb-comment-body:first-child
   font-size: 0.8em;
   font-weight: 400;
 }
+/* Secondary Markdown containers (Ask, Explain, Skim, Footnote pop, Video desc):
+   contain wide <pre> and <table> locally so they never force horizontal scroll
+   on the enclosing pane or document column. */
+:is(#ask-thread .ask-a, #explain-pop .xp-md, #skim-body, #fn-pop .fn-pop-body, details#video-description .desc-body) pre {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: var(--sp-2) 0;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--pre-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  line-height: 1.5;
+  direction: ltr;
+  text-align: left;
+}
+:is(#ask-thread .ask-a, #explain-pop .xp-md, #skim-body, #fn-pop .fn-pop-body, details#video-description .desc-body) pre code,
+:is(#ask-thread .ask-a, #explain-pop .xp-md, #skim-body, #fn-pop .fn-pop-body, details#video-description .desc-body) pre code.hljs {
+  display: block;
+  background: transparent;
+  padding: 0;
+  overflow-x: visible;
+  border-radius: 0;
+  font-family: var(--mono-latin), var(--han-tc), var(--han-sc), var(--han-ja), var(--han-ko), var(--han-rest), monospace;
+  font-size: 0.85em;
+  color: var(--code-fg);
+  font-weight: 400;
+}
+:is(#ask-thread .ask-a, #explain-pop .xp-md, #skim-body, #fn-pop .fn-pop-body, details#video-description .desc-body) .pb-table-wrap {
+  max-width: 100%;
+  margin: var(--sp-2) 0;
+  overflow-x: auto;
+}
+:is(#ask-thread .ask-a, #explain-pop .xp-md, #skim-body, #fn-pop .fn-pop-body, details#video-description .desc-body) .pb-table-wrap > table {
+  margin: 0;
+}
+:is(#ask-thread .ask-a, #explain-pop .xp-md, #skim-body, #fn-pop .fn-pop-body, details#video-description .desc-body) table:not(.pb-table-wrap > table) {
+  display: block;
+  max-width: 100%;
+  margin: var(--sp-2) 0;
+  overflow-x: auto;
+}
 /* M4: hljs-github-dark's .hljs-section (markdown headings inside a
    highlighted code block) is #1f6feb -- tuned against that theme's own
    #0d1117, only 3.94:1 on this palette's --pre-bg (#161513). Same
@@ -1394,7 +1471,7 @@ body.tr-only #rendered-view blockquote blockquote > .pb-comment-body:first-child
    regardless of <link> load order). Light branch re-states the vendor
    light sheet's own #005cc5 verbatim so light mode renders byte-identical
    to not having this rule at all. */
-#rendered-view pre .hljs-section { color: light-dark(#005cc5, #6cb6ff); }
+:is(#rendered-view, #ask-thread .ask-a, #explain-pop .xp-md, #skim-body, #fn-pop .fn-pop-body, details#video-description .desc-body) pre .hljs-section { color: light-dark(#005cc5, #6cb6ff); }
 /* Same trick for the light sheet's four token inks that miss 4.5:1 on the
    warm --pre-bg (#F7F5EA) -- they were tuned for GitHub's white: keyword
    #d73a49 4.18, built-in #e36209 3.19, comment #6a737d 4.40, tag name /
@@ -1402,11 +1479,11 @@ body.tr-only #rendered-view blockquote blockquote > .pb-comment-body:first-child
    same hue moved just far enough darker (fgToAAMulti against --pre-bg and
    the two diff-line fills); the dark branch restates the vendor dark
    sheet's own values verbatim, so dark mode renders byte-identical. */
-#rendered-view pre :is(.hljs-doctag, .hljs-keyword, .hljs-template-tag, .hljs-template-variable, .hljs-type, .hljs-variable.language_) { color: light-dark(#d22b3b, #ff7b72); }
-#rendered-view pre :is(.hljs-built_in, .hljs-symbol) { color: light-dark(#b24d07, #ffa657); }
-#rendered-view pre :is(.hljs-code, .hljs-comment, .hljs-formula) { color: light-dark(#656e77, #8b949e); }
-#rendered-view pre :is(.hljs-name, .hljs-quote, .hljs-selector-pseudo, .hljs-selector-tag) { color: light-dark(#207e36, #7ee787); }
-#rendered-view pre .hljs-addition { color: light-dark(#207e36, #aff5b4); }
+:is(#rendered-view, #ask-thread .ask-a, #explain-pop .xp-md, #skim-body, #fn-pop .fn-pop-body, details#video-description .desc-body) pre :is(.hljs-doctag, .hljs-keyword, .hljs-template-tag, .hljs-template-variable, .hljs-type, .hljs-variable.language_) { color: light-dark(#d22b3b, #ff7b72); }
+:is(#rendered-view, #ask-thread .ask-a, #explain-pop .xp-md, #skim-body, #fn-pop .fn-pop-body, details#video-description .desc-body) pre :is(.hljs-built_in, .hljs-symbol) { color: light-dark(#b24d07, #ffa657); }
+:is(#rendered-view, #ask-thread .ask-a, #explain-pop .xp-md, #skim-body, #fn-pop .fn-pop-body, details#video-description .desc-body) pre :is(.hljs-code, .hljs-comment, .hljs-formula) { color: light-dark(#656e77, #8b949e); }
+:is(#rendered-view, #ask-thread .ask-a, #explain-pop .xp-md, #skim-body, #fn-pop .fn-pop-body, details#video-description .desc-body) pre :is(.hljs-name, .hljs-quote, .hljs-selector-pseudo, .hljs-selector-tag) { color: light-dark(#207e36, #7ee787); }
+:is(#rendered-view, #ask-thread .ask-a, #explain-pop .xp-md, #skim-body, #fn-pop .fn-pop-body, details#video-description .desc-body) pre .hljs-addition { color: light-dark(#207e36, #aff5b4); }
 
 /* ---- Left control rail ---- */
 /* transition here (transition-round) is the house pattern zen's

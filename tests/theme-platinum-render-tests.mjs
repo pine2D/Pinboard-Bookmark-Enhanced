@@ -997,6 +997,24 @@ try {
       const wrap = document.querySelector(".pb-table-wrap");
       const docBefore = getComputedStyle(document.querySelector(".doc-body"), "::before");
       const railBefore = getComputedStyle(document.querySelector(".rail"), "::before");
+      // Verify .pb-copy-code stays pinned to the visible top-right corner of <pre> across horizontal scroll and label growth
+      const codeEl = pre.querySelector("code");
+      const origCodeText = codeEl.textContent;
+      const lblEl = copyBtn.querySelector(".btn-label");
+      const origLblText = lblEl.textContent;
+      codeEl.textContent = "sudo apt-get install -y " + "libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf ".repeat(5);
+      pre.scrollLeft = 0;
+      const gap0 = Math.round(pre.getBoundingClientRect().right - copyBtn.getBoundingClientRect().right);
+      const top0 = Math.round(copyBtn.getBoundingClientRect().top - pre.getBoundingClientRect().top);
+      pre.scrollLeft = 140;
+      const scrolledLeft = pre.scrollLeft;
+      const gapScroll = Math.round(pre.getBoundingClientRect().right - copyBtn.getBoundingClientRect().right);
+      const topScroll = Math.round(copyBtn.getBoundingClientRect().top - pre.getBoundingClientRect().top);
+      lblEl.textContent = "Copied!";
+      const gapCopied = Math.round(pre.getBoundingClientRect().right - copyBtn.getBoundingClientRect().right);
+      codeEl.textContent = origCodeText;
+      lblEl.textContent = origLblText;
+      pre.scrollLeft = 0;
       return {
         playRadius: parseFloat(getComputedStyle(play).borderTopLeftRadius) || 0,
         playShadow: getComputedStyle(play).boxShadow,
@@ -1006,6 +1024,12 @@ try {
         tableAnim: getComputedStyle(wrap).animationName,
         docPinstripe: docBefore.backgroundSize,
         railPinstripe: railBefore.backgroundSize,
+        scrolledLeft,
+        gap0,
+        gapScroll,
+        gapCopied,
+        top0,
+        topScroll,
       };
     }, { mode, icons: PBP_ICONS });
     await page.evaluate(() => document.fonts.ready);
@@ -1019,8 +1043,13 @@ try {
       readerExtra.copyOpacity === "1" &&
       readerExtra.tableAnim === "none" &&
       readerExtra.docPinstripe.includes("12px") &&
-      readerExtra.railPinstripe.includes("12px"),
-      `md-preview/${mode}: Reader prose/video/pinstripe invariant failed: ${JSON.stringify(readerExtra)}`,
+      readerExtra.railPinstripe.includes("12px") &&
+      readerExtra.scrolledLeft > 0 &&
+      readerExtra.gap0 >= 6 &&
+      Math.abs(readerExtra.gapScroll - readerExtra.gap0) <= 1 &&
+      Math.abs(readerExtra.gapCopied - readerExtra.gap0) <= 1 &&
+      Math.abs(readerExtra.topScroll - readerExtra.top0) <= 1,
+      `md-preview/${mode}: Reader prose/video/pinstripe/copy-code sticky invariant failed: ${JSON.stringify(readerExtra)}`,
     );
     if (SHOTS_DIR) {
       await page.screenshot({ path: resolve(SHOTS_DIR, `md-preview-${mode}.png`) });
@@ -1487,6 +1516,16 @@ try {
       ident.appendChild(rt);
       const openRect = rt.getBoundingClientRect();
       const openPos = getComputedStyle(rt).position;
+      const railPadTop = getComputedStyle(document.querySelector(".rail")).paddingTop;
+      const kbdPop = document.createElement("div");
+      kbdPop.id = "kbd-help-pop";
+      kbdPop.className = "pop-panel";
+      kbdPop.setAttribute("popover", "auto");
+      document.body.appendChild(kbdPop);
+      kbdPop.showPopover();
+      const kbdBeforePos = getComputedStyle(kbdPop, "::before").position;
+      kbdPop.hidePopover();
+      kbdPop.remove();
       document.body.classList.remove("rail-open");
       origParent.insertBefore(rt, origNext);
       window.scrollTo(0, 0);
@@ -1502,6 +1541,8 @@ try {
         openW: Math.round(openRect.width),
         openH: Math.round(openRect.height),
         openPos,
+        railPadTop,
+        kbdBeforePos,
       };
     });
     record(
@@ -1515,8 +1556,10 @@ try {
       narrowRailAudit.busyAfterRadius === 0 &&
       narrowRailAudit.openW === 24 &&
       narrowRailAudit.openH === 24 &&
-      narrowRailAudit.openPos === "static",
-      `md-preview-narrow/${mode}: #rail-toggle scroll/tr-busy/.rail-ident failed: ${JSON.stringify(narrowRailAudit)}`,
+      narrowRailAudit.openPos === "static" &&
+      narrowRailAudit.railPadTop === "0px" &&
+      narrowRailAudit.kbdBeforePos === "sticky",
+      `md-preview-narrow/${mode}: #rail-toggle/railPadTop/#kbd-help-pop sticky failed: ${JSON.stringify(narrowRailAudit)}`,
     );
 
     if (SHOTS_DIR) {

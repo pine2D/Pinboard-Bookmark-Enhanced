@@ -3201,7 +3201,9 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .ask-librar
   html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
     body.lib-narrow-detail .vocab-detail-pane::before,
   html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
-    body.lib-narrow-notes .notes-detail-pane::before {
+    body.lib-narrow-notes .notes-detail-pane::before,
+  html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
+    body.lib-narrow-ask .ask-library-pane::before {
     background-color: var(--pt-win);
     background-image: var(--pt-pinstripe-hi-layer), var(--pt-pinstripe-lo-layer);
     background-size: calc(100% - 12px) 12px, calc(100% - 12px) 12px;
@@ -3283,6 +3285,8 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .notes-hit-
    ========================================================================== */
 
 html[data-reader-theme="platinum"] .rail {
+  padding-top: 0;
+  scroll-padding-top: 24px;
   background: var(--pt-dialog);
   color: var(--pt-ink);
   border: 1px solid var(--pt-frame);
@@ -3295,7 +3299,6 @@ html[data-reader-theme="platinum"] .rail {
     left: 12px;
     bottom: 12px;
     width: 244px;
-    padding-top: 0;
   }
   html[data-reader-theme="platinum"] body.zen #rail {
     transform: translateX(calc(-100% - 20px));
@@ -3560,6 +3563,17 @@ html[data-reader-theme="platinum"] #rendered-view pre {
   box-shadow: var(--pt-well-shadow);
 }
 
+html[data-reader-theme="platinum"] #ask-thread .ask-a pre,
+html[data-reader-theme="platinum"] #explain-pop .xp-md pre,
+html[data-reader-theme="platinum"] #skim-body pre,
+html[data-reader-theme="platinum"] #fn-pop .fn-pop-body pre,
+html[data-reader-theme="platinum"] details#video-description .desc-body pre {
+  background: var(--pt-code-bg);
+  border: 1px solid var(--pt-field-edge);
+  border-radius: 0;
+  box-shadow: var(--pt-well-shadow);
+}
+
 html[data-reader-theme="platinum"] .pb-copy-code {
   opacity: 1;
 }
@@ -3748,6 +3762,11 @@ html[data-reader-theme="platinum"] #pb-hl-card .hl-card-dot:focus-visible {
   outline-offset: 3px;
 }
 
+html[data-reader-theme="platinum"] #kbd-help-pop {
+  padding-top: 0;
+  scroll-padding-top: 24px;
+}
+
 html[data-reader-theme="platinum"] #pb-hl-card::before,
 html[data-reader-theme="platinum"] #kbd-help-pop::before {
   content: "";
@@ -3768,7 +3787,10 @@ html[data-reader-theme="platinum"] #pb-hl-card::before {
 }
 
 html[data-reader-theme="platinum"] #kbd-help-pop::before {
-  margin: -16px -16px 0;
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  margin: 0 -16px 4px;
 }
 
 html[data-reader-theme="platinum"] #pb-hl-card .hl-card-quote {

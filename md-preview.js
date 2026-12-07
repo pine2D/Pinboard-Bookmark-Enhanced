@@ -1231,8 +1231,42 @@ function _pbpRailHistoryEnsurePop(anchorBtn) {
   pop.setAttribute("role", "dialog");
   pop.setAttribute("aria-label", t("readerHistoryTitle"));
   pbpBindReaderHistoryDismiss(pop, anchorBtn);
+  let repositionRaf = 0;
+  const scheduleReposition = (hideIfOffscreen) => {
+    if (repositionRaf || !pop.matches(":popover-open")) return;
+    repositionRaf = requestAnimationFrame(() => {
+      repositionRaf = 0;
+      if (!pop.matches(":popover-open")) return;
+      if (hideIfOffscreen && anchorBtn) {
+        const rail = document.getElementById("rail");
+        const br = anchorBtn.getBoundingClientRect();
+        const rr = rail && rail.getBoundingClientRect();
+        const outOfRail = rr && (rr.width > 0 || rr.height > 0)
+          && (br.bottom <= rr.top || br.top >= rr.bottom || br.right <= rr.left || br.left >= rr.right);
+        if (!anchorBtn.isConnected || outOfRail || br.bottom <= 0 || br.top >= window.innerHeight) {
+          try { pop.hidePopover(); } catch (_) { /* swallow-ok: popover may already be closed */ }
+          return;
+        }
+      }
+      _pbpRailHistoryPosition(pop, anchorBtn);
+    });
+  };
+  const onScroll = (e) => {
+    if (e && e.target && pop.contains(e.target)) return;
+    scheduleReposition(true);
+  };
+  const onResize = () => scheduleReposition(false);
   pop.addEventListener("toggle", (e) => {
-    if (anchorBtn) anchorBtn.setAttribute("aria-expanded", e.newState === "open" ? "true" : "false");
+    const open = e.newState === "open";
+    if (anchorBtn) anchorBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) {
+      window.addEventListener("scroll", onScroll, { capture: true, passive: true });
+      window.addEventListener("resize", onResize, { passive: true });
+    } else {
+      if (repositionRaf) { cancelAnimationFrame(repositionRaf); repositionRaf = 0; }
+      window.removeEventListener("scroll", onScroll, { capture: true });
+      window.removeEventListener("resize", onResize);
+    }
   });
   document.body.appendChild(pop);
   _pbpRailHistoryPopEl = pop;

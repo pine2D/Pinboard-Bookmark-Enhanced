@@ -23,7 +23,7 @@
 .ask-library-hit .ask-library-question { font-size: var(--lib-text-row-title); line-height: var(--lib-lh-row-title); font-weight: bold; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .ask-library-snippet { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; color: var(--lib-fg-muted); font-size: var(--lib-text-secondary); line-height: var(--lib-lh-secondary); }
 .ask-library-hit[aria-current] :is(.ask-library-stamp, .ask-library-snippet) { color: var(--lib-row-current-fg-muted); }
-.ask-library-pane { min-width: 0; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: var(--lib-sp-2) var(--lib-page-pad) var(--lib-sp-9) var(--lib-sp-4); margin-block-start: calc(-1 * var(--lib-sp-2)); margin-inline-start: calc(-1 * var(--lib-sp-4)); }
+.ask-library-pane { min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; overflow-y: auto; scrollbar-gutter: stable; padding: var(--lib-sp-2) var(--lib-page-pad) var(--lib-sp-9) var(--lib-sp-4); margin-block-start: calc(-1 * var(--lib-sp-2)); margin-inline-start: calc(-1 * var(--lib-sp-4)); }
 #ask-library-detail { max-width: 72ch; font-size: 15px; line-height: 25px; overflow-wrap: anywhere; text-autospace: normal; text-spacing-trim: trim-start; }
 .ask-library-answer :is(pre, code, kbd, samp) { text-autospace: no-autospace; text-spacing-trim: space-all; font-variant-ligatures: none; }
 .ask-library-title { font-size: 28px; line-height: 38px; margin: 0 0 var(--lib-sp-2); }
@@ -53,6 +53,7 @@
 .ask-library-evidence blockquote { margin: var(--lib-sp-3) 0 var(--lib-sp-1); white-space: pre-wrap; overflow-wrap: anywhere; }
 .ask-library-delete { margin-top: var(--lib-sp-6); }
 .ask-library-back { display: none; }
+.btn.ghost.ask-library-back { background: var(--lib-bg); }
 .lib-keys[data-view="ask"] [data-keys-for="selection"], .lib-keys[data-view="ask"] [data-keys-for="notes"], .lib-keys[data-view="ask"] [data-keys-for="vocab"] { display: none; }
 .lib-keys:not([data-view="ask"]) [data-keys-for="ask"] { display: none; }
 @media (max-width: 860px) {
@@ -60,7 +61,16 @@
   .ask-library-index { margin-inline-end: var(--lib-page-pad); }
   body.lib-narrow-ask .ask-library-index { display: none; }
   body:not(.lib-narrow-ask) .ask-library-pane { display: none; }
-  .ask-library-back { display: inline-flex; margin-bottom: var(--lib-sp-4); }
+  .ask-library-pane { scroll-padding-top: calc(var(--lib-control-h) - 4px + 2 * var(--lib-sp-2)); }
+  .ask-library-back { display: inline-flex; position: sticky; top: 0; z-index: var(--lib-z-sticky); justify-self: start; margin-bottom: var(--lib-sp-4); }
+  body.lib-narrow-ask .ask-library-pane::before {
+    content: ""; box-sizing: border-box; grid-area: 1 / 1; align-self: start;
+    position: sticky; top: calc(-1 * var(--lib-sp-2)); z-index: calc(var(--lib-z-sticky) - 1);
+    block-size: calc(var(--lib-control-h) - 4px + 2 * var(--lib-sp-2));
+    margin-inline: calc(-1 * var(--lib-sp-4)) calc(-1 * var(--lib-page-pad));
+    background: var(--lib-bg);
+  }
+  body.lib-narrow-ask .ask-library-pane > #ask-library-detail { grid-area: 1 / 1; }
 }
 @media (forced-colors: active) {
   .ask-library-hit[aria-current] { outline: 1px solid Highlight; outline-offset: -1px; }
@@ -2194,7 +2204,7 @@ html.motion-ready .vocab-note-save {
 /* Only hide a reading already displayed in the open word's heading. A
    newly installed dictionary can supply an IPA the saved word never had. */
 #vocab-ref-result [data-repeated-ipa] { display: none; }
-#vocab-ref-result .xp-dict-forms { margin-top: var(--lib-sp-1); font-size: 12px; line-height: 16px; color: var(--lib-fg-muted); }
+#vocab-ref-result .xp-dict-forms { margin-top: var(--lib-sp-1); font-size: 12px; line-height: 16px; color: var(--lib-fg-muted); overflow-wrap: anywhere; }
 /* Numbered senses: a 24px number column drawn by a counter, the text in the
    rest. Absolute ::before, not a grid: md-dict writes each sense as mixed
    inline content (tag span, text, lemma button), which a grid would split
@@ -2210,6 +2220,7 @@ html.motion-ready .vocab-note-save {
   font-size: 15px;
   line-height: 25px;
   color: var(--lib-fg);
+  overflow-wrap: anywhere;
   text-wrap: pretty;
 }
 #vocab-ref-result .xp-dict-senses > li + li { margin-top: var(--lib-sp-2); }
@@ -2227,7 +2238,7 @@ html.motion-ready .vocab-note-save {
 #vocab-ref-result .xp-dict-sense-tag { margin-inline-end: var(--lib-sp-1); font-size: 12px; line-height: 18px; color: var(--lib-fg-muted); }
 /* Source sentence in body ink, its translation the muted aid (library has no
    separate secondary text role; --lib-fg-muted is it). */
-#vocab-ref-result .xp-dict-example { font-size: 14px; line-height: 22px; color: var(--lib-fg); }
+#vocab-ref-result .xp-dict-example { font-size: 14px; line-height: 22px; color: var(--lib-fg); overflow-wrap: anywhere; }
 #vocab-ref-result .xp-dict-example-pair { margin-top: var(--lib-sp-1); }
 #vocab-ref-result .xp-dict-example-translation { font-size: 13px; line-height: 21px; color: var(--lib-fg-muted); }
 #vocab-ref-result .xp-dict-subsense { margin-top: var(--lib-sp-1); padding-inline-start: var(--lib-sp-4); font-size: 14px; line-height: 23px; }
@@ -2256,7 +2267,7 @@ html.motion-ready .vocab-note-save {
 }
 #vocab-ref-result .xp-dict-more:hover { background: var(--lib-btn-hover); }
 #vocab-ref-result .xp-dict-more:focus-visible { outline: 1px solid var(--lib-accent); outline-offset: 2px; box-shadow: var(--lib-focus-ring); }
-#vocab-ref-result .xp-dict-src { margin-top: var(--lib-sp-4); font-size: 12px; line-height: 18px; color: var(--lib-fg-muted); }
+#vocab-ref-result .xp-dict-src { margin-top: var(--lib-sp-4); font-size: 12px; line-height: 18px; color: var(--lib-fg-muted); overflow-wrap: anywhere; }
 #vocab-ref-result .xp-dict-src a { color: inherit; text-decoration: underline; }
 /* A message (no entry, cooling down, a failure and why) is the section's
    whole answer, so it is in body ink; its Wiktionary exit follows at sp-2
@@ -3405,15 +3416,15 @@ body { display: flex; flex-direction: column; }
    id selectors outrank the narrow-mode `body:not(.lib-narrow-*) .*-detail-pane`
    hide, which a print page width can trigger. ---- */
 @media print {
-  html, body, .lib-main, .lib-view:not([hidden]), .vocab-workbench, .notes-workbench { height: auto; display: block; }
-  .vocab-list-region, .notes-list-region { overflow: visible; }
-  .lib-header, .vocab-list-pane, .notes-list-pane, #vocab-lookup-bar, .vocab-detail-back, .notes-detail-back,
-  #vocab-detail-pane .btn, #notes-detail-pane .btn, .vocab-dict-notice,
+  html, body, .lib-main, .lib-view:not([hidden]), .vocab-workbench, .notes-workbench, .ask-library-workbench { height: auto; display: block; }
+  .vocab-list-region, .notes-list-region, .ask-library-scroll { overflow: visible; }
+  .lib-header, .vocab-list-pane, .notes-list-pane, .ask-library-index, #vocab-lookup-bar, .vocab-detail-back, .notes-detail-back, .ask-library-back,
+  #vocab-detail-pane .btn, #notes-detail-pane .btn, #ask-library-detail-pane .btn, .vocab-dict-notice,
   #vocab-ref-result .vocab-ref-foot, #vocab-ref-result .vocab-ref-idle, .vocab-edit-groups, .vocab-group-editor,
   .vocab-detail-status, .vocab-detail-speak, #vocab-detail-tail { display: none; }
-  #vocab-detail-pane, #notes-detail-pane { display: block; overflow: visible; margin: 0; padding: 0; }
+  #vocab-detail-pane, #notes-detail-pane, #ask-library-detail-pane { display: block; overflow: visible; margin: 0; padding: 0; }
   /* The narrow-mode bands under the back buttons hide with the buttons. */
-  #vocab-detail-pane::before, #notes-detail-pane::before { content: none; }
+  #vocab-detail-pane::before, #notes-detail-pane::before, #ask-library-detail-pane::before { content: none; }
 }
 /* ---- Listbox (library redesign T6, spec §8.2 / §8.4): listbox.js draws
    select[data-listbox] as a button + a popover list. Geometry only: the
