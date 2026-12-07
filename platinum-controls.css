@@ -3597,7 +3597,7 @@ html[data-reader-theme="platinum"] #ask-thread table {
   border-radius: 0;
 }
 
-html[data-reader-theme="platinum"] #rendered-view table:not(.pb-table-wrap > table) {
+html[data-reader-theme="platinum"] #rendered-view table:not(.pb-table-wrap > table, .pbp-infobox) {
   width: max-content;
   max-width: 100%;
 }
@@ -3626,7 +3626,8 @@ html[data-reader-theme="platinum"] #ask-thread thead th {
 html[data-reader-theme="platinum"] #rendered-view table.pbp-infobox {
   display: table;
   width: 100%;
-  max-width: 28em;
+  max-width: min(28em, 100%);
+  box-sizing: border-box;
 }
 
 html[data-reader-theme="platinum"] #rendered-view table.pbp-infobox :is(caption, th[colspan]) {

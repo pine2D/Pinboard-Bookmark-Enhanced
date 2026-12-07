@@ -346,6 +346,53 @@ function pbpTrPlaceholdersConserved(orig, translated) {
   return true;
 }
 
+const _PBP_TR_V1_CITE_ATOM = "(?:\\[\\s*\\\\?\\[\\s*(?:\\d+(?:[-–,]\\d+)*|[*†‡§¶]+)\\s*\\\\?\\]\\s*\\]\\([^)\\n]+\\)|\\[\\s*\\^?(?:\\d+(?:[-–,]\\d+)*|[*†‡§¶]+)\\s*\\]\\((?:#fn:|#cite|#bib|https?:\\/\\/[^)\\n]*#(?:fn:|cite|bib))[^)\\n]*\\))";
+const _PBP_TR_V1_CITE_CLUSTER_RE = new RegExp(_PBP_TR_V1_CITE_ATOM + "(?:[ \\t]*" + _PBP_TR_V1_CITE_ATOM + ")*", "g");
+
+function _pbpTrShieldLegacyV1(md) {
+  const slots = [];
+  const counters = { C: 0, L: 0, I: 0, M: 0, T: 0 };
+  function take(kind, orig) {
+    counters[kind] += 1;
+    const ph = "⟦" + kind + counters[kind] + "⟧";
+    slots.push({ ph, orig });
+    return ph;
+  }
+  let text = String(md == null ? "" : md);
+  text = text.replace(/⟦([CLIMT])\d+⟧/g, (m, kind) => take(kind, m));
+  if (/^\s*<table[\s>]/i.test(text)) {
+    text = text.replace(/<\/?[a-zA-Z](?:"[^"]*"|'[^']*'|[^>"'])*>/g, (m) => take("T", m));
+  }
+  text = text.replace(/``[^`]+``|`[^`\n]+`/g, (m) => take("C", m));
+  text = text.replace(/\$\$[^$]+\$\$/g, (m) => take("M", m));
+  text = text.replace(/\$([^$\n]+)\$/g, (m, inner) => {
+    if (/\s/.test(inner) && !/[\\^_{}=]/.test(inner)) return m;
+    return take("M", m);
+  });
+  text = text.replace(/!\[[^\]\n]*\]\([^)\n]*\)/g, (m) => take("I", m));
+  _PBP_TR_V1_CITE_CLUSTER_RE.lastIndex = 0;
+  text = text.replace(_PBP_TR_V1_CITE_CLUSTER_RE, (m) => take("L", m));
+  text = text.replace(/(\[[^\]\n]*\]\()([^)\n]+)(\))/g, (m, pre, url, post) => pre + take("L", url) + post);
+  text = text.replace(/https?:\/\/[^\s<>()⟦⟧]+/g, (m) => take("L", m));
+  return { text, slots };
+}
+
+// Preserve legacy pbpAiHash(md) for every block whose shielding is byte-identical
+// to pre-9b8ce9a1 (keeping existing paid caches & golden hashes intact), and salt
+// with the shielded structure whenever 9b8ce9a1's link/image/citation rules alter
+// either shielded.text or slot boundaries (including single-slot A_(unit) URLs).
+function pbpTrBlockHash(md, shielded) {
+  const s = String(md == null ? "" : md);
+  const sh = shielded || pbpAiShield(s);
+  if (s.indexOf("[") === -1) return pbpAiHash(s);
+  const v1 = _pbpTrShieldLegacyV1(s);
+  if (v1.text === sh.text && v1.slots.length === sh.slots.length
+      && v1.slots.every((x, idx) => x.ph === sh.slots[idx].ph && x.orig === sh.slots[idx].orig)) {
+    return pbpAiHash(s);
+  }
+  return pbpAiHash(s + "\0s2\0" + sh.text + "\0" + sh.slots.map((x) => x.ph + "=" + x.orig).join("\0"));
+}
+
 // True if the shielded block text has anything worth translating (any letter,
 // including CJK). A block that is only ⟦...⟧ placeholders + whitespace/
 // punctuation -- an image wall, a badge row, an avatar/logo grid -- has no text
@@ -1152,9 +1199,15 @@ let _pbpTrPeekTimer = 0;
 function _pbpTrPeekOnClick(e) {
   clearTimeout(_pbpTrPeekTimer);
   _pbpTrPeekTimer = 0;
-  if (e.detail > 1) return;
+  if (e.defaultPrevented || e.detail > 1) return;
   const target = e.target;
-  _pbpTrPeekTimer = setTimeout(() => { _pbpTrPeekTimer = 0; _pbpTrPeekToggle(target); }, PBP_TR_PEEK_DELAY_MS);
+  _pbpTrPeekTimer = setTimeout(() => {
+    _pbpTrPeekTimer = 0;
+    if (e.defaultPrevented) return;
+    const lb = document.getElementById("pb-lightbox");
+    if (lb && lb.matches && lb.matches(":popover-open")) return;
+    _pbpTrPeekToggle(target);
+  }, PBP_TR_PEEK_DELAY_MS);
 }
 
 
@@ -1355,7 +1408,7 @@ function _pbpTrBuildWork(st, cand) {
         if (!md.trim()) continue;
         const shielded = pbpAiShield(md);
         if (!_pbpTrHasText(shielded.text)) continue;   // image/badge/logo wall: nothing to translate
-        st.work.push({ n: b.n, md, hash: pbpAiHash(md), shielded, rev });
+        st.work.push({ n: b.n, md, hash: pbpTrBlockHash(md, shielded), shielded, rev });
       }
       if (i < cand.length) raf(step); else resolve();
     };
@@ -1384,7 +1437,10 @@ async function _pbpTrProbeCache(st) {
       const workHashes = new Set(st.work.map((w) => w.hash));
       for (const w of st.work) {
         const ttext = cached.blocks[w.hash];
-        if (typeof ttext === "string") { _pbpTrFill(st, w, ttext); hits++; }
+        if (typeof ttext === "string" && pbpTrPlaceholdersConserved(w.shielded.text, ttext)) {
+          _pbpTrFill(st, w, ttext);
+          hits++;
+        }
       }
       if (hits === 0) {
         // Every stored block missed the current article (content revised, or

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1251"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1258"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -19570,6 +19570,234 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       pbpExplainRefreshSettings(oldSettings || { aiEnabled: false });
       _pbpExplainAiOk = oldAiOk;
       view.remove();
+    }
+  });
+
+  await atest("B1: pbpTrBlockHash isolates 9b8ce9a1 shield changes while keeping unaffected caches and enforcing placeholder conservation", async () => {
+    const plainMd = htmlToMarkdown(
+      '<h2>Title</h2><p>see <strong>bold</strong> and <a href="https://x.test/">link</a></p>'
+      + '<pre><code class="language-js">const a = 1;</code></pre>'
+      + '<table><tr><th>h</th></tr><tr><td>c</td></tr></table>'
+    );
+    assertEq(pbpTrBlockHash(plainMd, pbpAiShield(plainMd)), "79e9f8fd", "unaffected block keeps legacy golden hash");
+
+    const citeMd = "See [[1]](https://en.wikipedia.org/wiki/A_(unit)#cite_note-1)[[2]](https://en.wikipedia.org/wiki/A_(unit)#cite_note-2) and [manual](https://example.invalid/manual).";
+    const citeSh = pbpAiShield(citeMd);
+    const citeLegacyHash = pbpAiHash(citeMd);
+    const citeNewHash = pbpTrBlockHash(citeMd, citeSh);
+    assert(citeNewHash !== citeLegacyHash, "parenthesized footnote cluster gets distinct block hash");
+
+    const unitMd = "Read [unit](https://en.wikipedia.org/wiki/A_(unit)).";
+    const unitSh = pbpAiShield(unitMd);
+    const unitLegacyHash = pbpAiHash(unitMd);
+    const unitNewHash = pbpTrBlockHash(unitMd, unitSh);
+    assert(unitNewHash !== unitLegacyHash, "single-slot balanced-paren URL gets distinct block hash");
+
+    const url = "https://pbp-test/b1-cache-" + Date.now();
+    const key = _pbpTrCacheKey(url, "zh-Hans", "p:m", "acct");
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    view.innerHTML = '<p data-pb="1">x</p><p data-pb="2">y</p><p data-pb="3">z</p>';
+    document.body.appendChild(view);
+    const corruptMd = "Check [docs](https://example.invalid/docs).";
+    const corruptSh = pbpAiShield(corruptMd);
+    const corruptHash = pbpTrBlockHash(corruptMd, corruptSh);
+    await pbpTrCacheSet(url, "zh-Hans", "p:m", {
+      [citeLegacyHash]: "参阅 [[1]](⟦L1⟧)[[2]](⟦L2⟧) 及[手册](⟦L3⟧)。",
+      [unitLegacyHash]: "阅读 [单位](⟦L1⟧))。",
+      [corruptHash]: "查看文档（缺失占位符）。"
+    }, "acct", { pg: PBP_TR_PROMPT_GEN, gf: "", sm: 0 });
+    const st = {
+      url, account: "acct", modelKey: "p:m", target: { code: "zh-Hans", name: "中文" },
+      rev: 0, status: "idle", mode: "original", trMd: Object.create(null), staleVerdict: null, replaceRun: false,
+      work: [
+        { n: 1, md: citeMd, hash: citeNewHash, shielded: citeSh, rev: 0 },
+        { n: 2, md: unitMd, hash: unitNewHash, shielded: unitSh, rev: 0 },
+        { n: 3, md: corruptMd, hash: corruptHash, shielded: corruptSh, rev: 0 }
+      ]
+    };
+    try {
+      await _pbpTrProbeCache(st);
+      assert(!(1 in st.trMd), "legacy cite-cluster cache misses cleanly instead of leaking ⟦L3⟧");
+      assert(!(2 in st.trMd), "legacy single-slot A_(unit) cache misses cleanly instead of doubling )");
+      assert(!(3 in st.trMd), "placeholder-corrupted cache entry is rejected by conservation gate");
+      assertEq(st.status, "idle", "no partial/done transition when all entries miss or fail validation");
+    } finally {
+      view.remove();
+      await pbpAiCacheDelete(key);
+      await pbpAiCacheDelete(_pbpTrViewKey(url, "acct"));
+    }
+  });
+
+  await atest("B2: open #pb-lightbox blocks bare reader shortcuts (t, v, /) while keeping button Enter/Space and Ctrl combos", async () => {
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    const imgA = makePngDataUrl(160, 100);
+    const imgB = makePngDataUrl(180, 120);
+    view.innerHTML = '<p><img id="b2-1" src="' + imgA + '"><img id="b2-2" src="' + imgB + '"></p>';
+    document.body.appendChild(view);
+    const leaked = [];
+    const onDocKey = (ev) => { leaked.push((ev.ctrlKey ? "Ctrl+" : "") + ev.key); };
+    document.addEventListener("keydown", onDocKey);
+    try {
+      await new Promise((r) => setTimeout(r, 20));
+      _pbpLightboxInit();
+      assert(pbpLightboxOpen(document.getElementById("b2-1"), { fromKeyboard: true }), "lightbox opened");
+      const lb = document.getElementById("pb-lightbox");
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+      assert(lb.contains(document.activeElement), "Tab keeps focus inside lightbox");
+      for (const k of ["t", "v", "/"]) {
+        const ev = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true });
+        document.activeElement.dispatchEvent(ev);
+        assert(ev.defaultPrevented, "bare key " + k + " prevented while lightbox open");
+      }
+      assert(lb.matches(":popover-open"), "lightbox stays open after t/v//");
+      assert(lb.contains(document.activeElement), "focus stays inside lightbox after /");
+      const nextBtn = lb.querySelector("#pb-lb-next");
+      nextBtn.focus();
+      const enterEv = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+      nextBtn.dispatchEvent(enterEv);
+      assert(!enterEv.defaultPrevented, "Enter on focused lightbox button keeps native activation");
+      const ctrlEv = new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true });
+      nextBtn.dispatchEvent(ctrlEv);
+      assertEq(leaked.join(","), "Ctrl+k", "only modifier combo reached document bubble listener (no t/v///Enter/Tab)");
+    } finally {
+      document.removeEventListener("keydown", onDocKey);
+      if (typeof window.pbpLightboxClose === "function") window.pbpLightboxClose({ suppressFocusReturn: true });
+      view.remove();
+    }
+  });
+
+  test("B4-2 & B5: pbpLightboxClassifyUrl scopes title=File: to MediaWiki index.php view; pbpLightboxHighResCandidates prefers 1920px before direct JPEG orig", () => {
+    assertEq(pbpLightboxClassifyUrl("https://github.com/o/r/issues/new?title=File:Layout").intercept, false,
+      "GitHub issue URL with ?title=File: stays native");
+    assertEq(pbpLightboxClassifyUrl("https://commons.wikimedia.org/w/index.php?title=File:Map.jpg&action=history").intercept, false,
+      "Wikimedia index.php action=history stays native");
+    assertEq(pbpLightboxClassifyUrl("https://commons.wikimedia.org/w/index.php?title=File:Map.jpg&action=edit").intercept, false,
+      "Wikimedia index.php action=edit stays native");
+    assertEq(pbpLightboxClassifyUrl("https://commons.wikimedia.org/w/index.php?title=File:Map.jpg").intercept, true,
+      "Wikimedia index.php File view intercepts");
+    assertEq(pbpLightboxClassifyUrl("https://commons.wikimedia.org/w/index.php?title=File:Map.jpg&action=view").intercept, true,
+      "Wikimedia index.php action=view intercepts");
+
+    const cands = pbpLightboxHighResCandidates(
+      "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Photo.jpg/640px-Photo.jpg",
+      "",
+      "https://upload.wikimedia.org/wikipedia/commons/a/ab/Photo.jpg",
+      ""
+    );
+    assert(cands[0] && cands[0].includes("/1920px-Photo.jpg"), "JPEG thumb with direct orig anchor tries 1920px first: " + JSON.stringify(cands));
+    assertEq(cands[1], "https://upload.wikimedia.org/wikipedia/commons/a/ab/Photo.jpg", "direct JPEG orig remains second fallback");
+  });
+
+  await atest("B7: widening #rendered-view syncs lightbox tabindex/data-pbp-zoom via ResizeObserver", async () => {
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    view.style.width = "320px";
+    const bannerSvg = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="80" viewBox="0 0 800 80"><rect width="800" height="80" fill="#468"/></svg>');
+    view.innerHTML = '<p><img id="b7-banner" src="' + bannerSvg + '" style="max-width:100%;height:auto;display:block"></p>';
+    document.body.appendChild(view);
+    try {
+      await new Promise((r) => setTimeout(r, 30));
+      _pbpLightboxInit();
+      const img = document.getElementById("b7-banner");
+      assert(!img.hasAttribute("tabindex") && !img.dataset.pbpZoom, "320x32 narrow banner starts without tabindex/zoom");
+      view.style.width = "820px";
+      await new Promise((r) => setTimeout(r, 80));
+      assertEq(img.getAttribute("tabindex"), "0", "widened 800x80 banner receives tabindex=0");
+      assertEq(img.dataset.pbpZoom, "1", "widened 800x80 banner receives data-pbp-zoom=1");
+    } finally {
+      view.remove();
+    }
+  });
+
+  test("A1: #pb-img-explain-btn hides when horizontal scroll container exposes less than pill width", () => {
+    const view = document.createElement("div");
+    view.id = "rendered-view";
+    view.innerHTML =
+      '<div class="pb-table-wrap" id="a1-tw" style="width:200px;overflow-x:auto">'
+      + '<div style="width:400px;display:flex;align-items:flex-start">'
+      + '<div style="width:164px;height:20px;flex:none"></div>'
+      + '<img id="a1-img" src="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%22160%22 height=%22100%22></svg>" style="width:160px;height:100px;display:block;flex:none">'
+      + '</div></div>';
+    document.body.insertBefore(view, document.body.firstChild);
+    const savedAiOk = _pbpExplainAiOk;
+    const savedSettings = _pbpExplainSettings;
+    try {
+      _pbpExplainAiOk = true;
+      _pbpExplainSettings = { aiProvider: "openai", openaiApiKey: "sk-test", openaiModel: "gpt-4o" };
+      const tw = document.getElementById("a1-tw");
+      const img = document.getElementById("a1-img");
+      _pbpExplainShowImgBtn(img);
+      const btn = document.getElementById("pb-img-explain-btn");
+      assert(!btn.matches(":popover-open"), "only 36px visible hides #pb-img-explain-btn instead of overflowing scroll box");
+      tw.scrollLeft = 140;
+      assert(_pbpExplainShowImgBtn(img) && btn.matches(":popover-open"), "once fully visible in scroll box, #pb-img-explain-btn shows");
+    } finally {
+      _pbpExplainHideImgBtn();
+      _pbpExplainAiOk = savedAiOk;
+      _pbpExplainSettings = savedSettings;
+      view.remove();
+    }
+  });
+
+  await atest("A2: clicking eligible image in tr-only mode opens lightbox without flipping pb-show-orig on underlying original", async () => {
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    const imgA = makePngDataUrl(160, 100);
+    view.innerHTML =
+      '<p id="a2-orig" data-pb="1" data-pb-tr-done="1">Original block</p>'
+      + '<div class="pb-tr" data-pb-tr="1"><p><img id="a2-tr-img" src="' + imgA + '"></p></div>';
+    document.body.appendChild(view);
+    const hadTrOnly = document.body.classList.contains("tr-only");
+    document.body.classList.add("tr-only");
+    view.addEventListener("click", _pbpTrPeekOnClick);
+    try {
+      await new Promise((r) => setTimeout(r, 20));
+      _pbpLightboxInit();
+      document.getElementById("a2-tr-img").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+      const lb = document.getElementById("pb-lightbox");
+      assert(!!lb && lb.matches(":popover-open"), "lightbox opened from .pb-tr image");
+      await new Promise((r) => setTimeout(r, 360));
+      assert(!document.getElementById("a2-orig").classList.contains("pb-show-orig"),
+        "underlying original block must not gain .pb-show-orig after lightbox click");
+    } finally {
+      view.removeEventListener("click", _pbpTrPeekOnClick);
+      if (typeof window.pbpLightboxClose === "function") window.pbpLightboxClose({ suppressFocusReturn: true });
+      if (!hadTrOnly) document.body.classList.remove("tr-only");
+      view.remove();
+    }
+  });
+
+  await atest("A3: #rendered-view table.pbp-infobox computes display:table and capped width in both default and Platinum themes", async () => {
+    const cssBase = new URL("../md-preview.css", location.href).href;
+    const cssPt = new URL("../platinum-controls.css", location.href).href;
+    const frame = document.createElement("iframe");
+    frame.setAttribute("style", "position:fixed;left:-9999px;top:0;width:700px;height:400px;border:0");
+    document.body.appendChild(frame);
+    try {
+      await new Promise((resolve) => {
+        frame.onload = resolve;
+        frame.srcdoc = '<!doctype html><html><head>'
+          + '<link rel="stylesheet" href="' + cssBase + '">'
+          + '<link rel="stylesheet" href="' + cssPt + '">'
+          + '</head><body><main id="rendered-view" style="width:600px;font-size:16px">'
+          + '<table class="pbp-infobox" id="ib"><caption>ACME</caption><tbody><tr><th>Key</th><td>Value</td></tr></tbody></table>'
+          + '</main></body></html>';
+      });
+      const fdoc = frame.contentDocument;
+      const tbl = fdoc.getElementById("ib");
+      const csDef = frame.contentWindow.getComputedStyle(tbl);
+      const wDef = tbl.getBoundingClientRect().width;
+      assertEq(csDef.display, "table", "default theme .pbp-infobox computes display:table (not overridden to block)");
+      assert(wDef > 300 && wDef <= 450, "default theme .pbp-infobox fills card width up to 28em: " + wDef);
+      fdoc.documentElement.setAttribute("data-reader-theme", "platinum");
+      const csPt = frame.contentWindow.getComputedStyle(tbl);
+      const wPt = tbl.getBoundingClientRect().width;
+      assertEq(csPt.display, "table", "Platinum theme .pbp-infobox computes display:table");
+      assert(wPt > 300 && wPt <= 450, "Platinum theme .pbp-infobox fills card width up to 28em: " + wPt);
+    } finally {
+      frame.remove();
     }
   });
 })();

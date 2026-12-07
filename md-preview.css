@@ -1297,7 +1297,7 @@ body.tr-only #rendered-view blockquote blockquote > .pb-comment-body:first-child
    block, in a blockquote/list, wherever -- while a table that IS wrapped
    (.pb-table-wrap > table) is excluded so it keeps using the wrap's own
    scroll container instead of double-containing. */
-#rendered-view table:not(.pb-table-wrap > table) { display: block; overflow-x: auto; }
+#rendered-view table:not(.pb-table-wrap > table, .pbp-infobox) { display: block; overflow-x: auto; }
 
 /* Mermaid figures (md-mermaid.js): the rendered data-URI diagram that
    replaces its hidden source fence. Background stays transparent — the SVG
@@ -5715,7 +5715,8 @@ details#video-description .desc-body a { color: var(--link); }
 #rendered-view table.pbp-infobox {
   display: table;
   width: 100%;
-  max-width: 28em;
+  max-width: min(28em, 100%);
+  box-sizing: border-box;
   margin: 1.25em 0 1.5em;
   font-size: 0.875em;
 }

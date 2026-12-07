@@ -223,9 +223,16 @@ function pbpLightboxClassifyUrl(rawHref, baseUrl) {
 
   // 1) MediaWiki file description / Special:FilePath wrappers (checked BEFORE
   //    extension matching because /wiki/File:Foo.png ends in .png yet serves HTML).
-  if (/\/wiki\/(?:[^:/]+:)?File:[^/]+/i.test(u.pathname)
+  const isMwIndexFile = (() => {
+    if (!/(?:^|\/)index\.php$/i.test(u.pathname)) return false;
+    const title = u.searchParams.get("title") || "";
+    if (!/^(?:[^:/]+:)?(?:File|Image):.+$/i.test(title)) return false;
+    const action = (u.searchParams.get("action") || "").toLowerCase();
+    return !action || action === "view";
+  })();
+  if (/\/wiki\/(?:[^:/]+:)?(?:File|Image):[^/]+/i.test(u.pathname)
       || /\/wiki\/Special:(?:FilePath|Redirect\/file)\//i.test(u.pathname)
-      || /[?&]title=File:/i.test(u.search)) {
+      || isMwIndexFile) {
     return { intercept: true, openHref: u.href, highResSrc: "" };
   }
 
@@ -316,34 +323,51 @@ function pbpLightboxHighResCandidates(src, srcset, anchorHighRes, baseUrl) {
     } catch (_) { /* swallow-ok: non-URL src handled as opaque */ }
   }
 
+  let resolvedAnchor = "";
+  if (anchorHighRes) {
+    try {
+      const au = new URL(String(anchorHighRes).trim(), baseUrl || undefined);
+      if (au.protocol === "http:" || au.protocol === "https:") resolvedAnchor = au.href;
+    } catch (_) { /* swallow-ok: malformed anchor high-res URL ignored */ }
+  }
+  const mwThumb = resolvedSrc
+    ? /^(.*)\/thumb\/((?:archive\/)?[^/]+\/[^/]+\/([^/]+))\/(\d+)px-([^/]+)$/i.exec(resolvedSrc.pathname)
+    : null;
+  let mwOrigUrl = "";
+  let mwStep1920Url = "";
+  let mwCurPx = 0;
+  let mwExt = "";
+  if (resolvedSrc && mwThumb) {
+    const origHost = resolvedSrc.hostname.toLowerCase() === "thumb.wikimedia.org"
+      ? "upload.wikimedia.org" : resolvedSrc.host;
+    mwOrigUrl = resolvedSrc.protocol + "//" + origHost + mwThumb[1] + "/" + mwThumb[2];
+    mwStep1920Url = resolvedSrc.protocol + "//" + resolvedSrc.host + mwThumb[1] + "/thumb/" + mwThumb[2] + "/1920px-" + mwThumb[5] + resolvedSrc.search;
+    mwCurPx = parseInt(mwThumb[4], 10) || 0;
+    let decodedName = mwThumb[3];
+    try { decodedName = decodeURIComponent(mwThumb[3]); } catch (_) { /* swallow-ok: malformed percent-encoding keeps raw filename */ }
+    mwExt = ((decodedName.match(/\.([a-z0-9]+)$/i) || ["", ""])[1] || "").toLowerCase();
+  }
+
+  if ((mwExt === "jpg" || mwExt === "jpeg") && mwCurPx < 1920 && resolvedAnchor && resolvedAnchor === mwOrigUrl) {
+    pushHttp(mwStep1920Url);
+  }
   if (anchorHighRes) pushHttp(anchorHighRes);
   if (srcset) {
     const best = _pbpLightboxBestSrcsetUrl(srcset, baseUrl);
     if (best) pushHttp(best);
   }
 
-  if (resolvedSrc) {
-    const m = /^(.*)\/thumb\/((?:archive\/)?[^/]+\/[^/]+\/([^/]+))\/(\d+)px-([^/]+)$/i.exec(resolvedSrc.pathname);
-    if (m) {
-      const origHost = resolvedSrc.hostname.toLowerCase() === "thumb.wikimedia.org"
-        ? "upload.wikimedia.org" : resolvedSrc.host;
-      const origUrl = resolvedSrc.protocol + "//" + origHost + m[1] + "/" + m[2];
-      const step1920Url = resolvedSrc.protocol + "//" + resolvedSrc.host + m[1] + "/thumb/" + m[2] + "/1920px-" + m[5] + resolvedSrc.search;
-      const curPx = parseInt(m[4], 10) || 0;
-      let decodedName = m[3];
-      try { decodedName = decodeURIComponent(m[3]); } catch (_) { /* swallow-ok: malformed percent-encoding keeps raw filename */ }
-      const ext = ((decodedName.match(/\.([a-z0-9]+)$/i) || ["", ""])[1] || "").toLowerCase();
-      if (ext === "svg") {
-        pushHttp(origUrl);
-      } else if (ext === "png" || ext === "webp" || ext === "gif") {
-        pushHttp(origUrl);
-        if (curPx < 1920) pushHttp(step1920Url);
-      } else if (ext === "jpg" || ext === "jpeg") {
-        if (curPx < 1920) pushHttp(step1920Url);
-        pushHttp(origUrl);
-      } else if (ext === "tif" || ext === "tiff" || ext === "pdf" || ext === "djvu" || ext === "xcf" || ext === "ogv" || ext === "webm") {
-        if (curPx < 1920) pushHttp(step1920Url);
-      }
+  if (resolvedSrc && mwThumb) {
+    if (mwExt === "svg") {
+      pushHttp(mwOrigUrl);
+    } else if (mwExt === "png" || mwExt === "webp" || mwExt === "gif") {
+      pushHttp(mwOrigUrl);
+      if (mwCurPx < 1920) pushHttp(mwStep1920Url);
+    } else if (mwExt === "jpg" || mwExt === "jpeg") {
+      if (mwCurPx < 1920) pushHttp(mwStep1920Url);
+      pushHttp(mwOrigUrl);
+    } else if (mwExt === "tif" || mwExt === "tiff" || mwExt === "pdf" || mwExt === "djvu" || mwExt === "xcf" || mwExt === "ogv" || mwExt === "webm") {
+      if (mwCurPx < 1920) pushHttp(mwStep1920Url);
     }
   }
   return out;
@@ -2384,6 +2408,10 @@ let _pbpLbDragged = false;
 let _pbpLbDragState = null;
 let _pbpLbKeyWired = false;
 let _pbpLbViewWired = false;
+let _pbpLbResizeObs = null;
+let _pbpLbObservedView = null;
+let _pbpLbObservedWidth = 0;
+let _pbpLbResizeRaf = 0;
 
 function pbpLightboxEligibleImage(img) {
   if (!img || img.tagName !== "IMG") return false;
@@ -2880,6 +2908,7 @@ function _pbpLightboxOnKeydown(e) {
         e.preventDefault();
         f[nextIdx].focus({ preventScroll: true });
       }
+      e.stopPropagation();
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -2893,8 +2922,15 @@ function _pbpLightboxOnKeydown(e) {
         e.preventDefault();
         e.stopPropagation();
         _pbpLightboxTriggerExplain(true);
+        return;
       }
     }
+    if ((e.key === "Enter" || e.key === " ") && e.target && lb.contains(e.target)) {
+      e.stopPropagation();
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
     return;
   }
 
@@ -3010,6 +3046,37 @@ function _pbpLightboxInit() {
     document.addEventListener("load", onAsset, true);
     document.addEventListener("error", onAsset, true);
     document.addEventListener("pbp:rendered", _pbpLightboxSyncA11y);
+    if (typeof ResizeObserver !== "function" && typeof window !== "undefined") {
+      window.addEventListener("resize", () => {
+        if (_pbpLbResizeRaf) return;
+        const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (fn) => setTimeout(fn, 16);
+        _pbpLbResizeRaf = raf(() => {
+          _pbpLbResizeRaf = 0;
+          _pbpLightboxSyncA11y();
+        });
+      });
+    }
+  }
+  if (typeof ResizeObserver === "function" && view !== _pbpLbObservedView) {
+    if (_pbpLbResizeObs) {
+      try { _pbpLbResizeObs.disconnect(); } catch (_) { /* swallow-ok: ResizeObserver disconnect guard */ }
+    }
+    _pbpLbObservedView = view;
+    _pbpLbObservedWidth = Math.round(view.clientWidth || 0);
+    _pbpLbResizeObs = new ResizeObserver(() => {
+      const curView = document.getElementById("rendered-view");
+      if (!curView) return;
+      const w = Math.round(curView.clientWidth || 0);
+      if (w === _pbpLbObservedWidth) return;
+      _pbpLbObservedWidth = w;
+      if (_pbpLbResizeRaf) return;
+      const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (fn) => setTimeout(fn, 16);
+      _pbpLbResizeRaf = raf(() => {
+        _pbpLbResizeRaf = 0;
+        _pbpLightboxSyncA11y();
+      });
+    });
+    _pbpLbResizeObs.observe(view);
   }
   _pbpLightboxSyncA11y();
 }

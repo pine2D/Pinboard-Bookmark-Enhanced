@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1039"><title>md-convert Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1047"><title>md-convert Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -5739,6 +5739,49 @@ section("SVG computed-style baking & MediaWiki pre-normalization");
       && wIbImgs.some((im) => (im.getAttribute("src") || "").includes("flag.png") && !(im.getAttribute("src") || "").includes("flag-2x.png") && im.getAttribute("width") === "44" && im.getAttribute("height") === "36"),
     wIb ? wIb.outerHTML : "missing infobox");
 
+  // B4-1: substantive infobox image keeps its Wikimedia File: anchor while tiny (<48px) icons unwrap.
+  const aptIbImg = wIbImgs.find((im) => (im.getAttribute("src") || "").includes("500px-Apt_screen.png"));
+  const aptIbLink = aptIbImg && aptIbImg.closest("a[href]");
+  check("B4-1: MediaWiki infobox main image preserves absolutized File: description link",
+    !!aptIbLink && aptIbLink.getAttribute("href") === "https://en.wikipedia.org/wiki/File:Apt_screen.png",
+    aptIbLink ? aptIbLink.outerHTML : "missing anchor");
+
+  const tinyIconDoc = new DOMParser().parseFromString(
+    '<!doctype html><html><head><meta name="generator" content="MediaWiki 1.44"></head><body class="mediawiki"><div id="mw-content-text"><div class="mw-parser-output">'
+    + '<table class="infobox"><tbody>'
+    + '<tr><th colspan="2">Tiny Icon Box</th></tr>'
+    + '<tr><th scope="row">Status</th><td>Active <span typeof="mw:File"><a class="mw-file-description" href="/wiki/File:Tiny_check.png"><img src="//upload.wikimedia.org/check.png" width="40" height="36" alt="ok"></a></span></td></tr>'
+    + '</tbody></table><p>' + "MediaWiki body prose to keep Defuddle extraction happy. ".repeat(10) + '</p></div></div></body></html>',
+    "text/html"
+  );
+  const tinyClone = pbpCloneDocumentForExtract(tinyIconDoc);
+  pbpPreDefuddleNormalize(tinyClone, wikiUrl);
+  const tinyDef = new Defuddle(tinyClone, { url: wikiUrl }).parse();
+  const tinyOut = new DOMParser().parseFromString(renderMarkdown(htmlToMarkdown(tinyDef.content || "", { baseUrl: wikiUrl })), "text/html");
+  const tinyImg = tinyOut.querySelector("table.pbp-infobox img");
+  check("B4-1: tiny (<48px) infobox icon still unwraps its File: anchor",
+    !!tinyImg && !tinyImg.closest("a[href]"),
+    tinyOut.body.innerHTML);
+
+  // B6: already-rendered table.pbp-infobox re-converted for translation stays table.pbp-infobox (not GFM thead).
+  const reIbMd = htmlToMarkdown(
+    '<table class="pbp-infobox"><caption>ACME Series</caption><tbody>'
+    + '<tr><th scope="row">Color</th><td>Blue</td></tr>'
+    + '<tr><th scope="row">Size</th><td>Large</td></tr>'
+    + '</tbody></table>',
+    { baseUrl: "https://en.wikipedia.org/wiki/ACME" }
+  );
+  const reIbDom = new DOMParser().parseFromString(renderMarkdown(reIbMd), "text/html");
+  const reIbTbl = reIbDom.querySelector("table.pbp-infobox");
+  const reIbRows = reIbTbl ? Array.from(reIbTbl.querySelectorAll("tr")) : [];
+  check("B6: rendered table.pbp-infobox round-trips through htmlToMarkdown without promoting first row to GFM thead",
+    !!reIbTbl && !reIbTbl.querySelector("thead")
+      && (reIbTbl.querySelector("caption") && reIbTbl.querySelector("caption").textContent.trim() === "ACME Series")
+      && reIbRows.length === 2
+      && reIbRows[0].querySelector("th") && reIbRows[0].querySelector("th").textContent.trim() === "Color"
+      && reIbRows[0].querySelector("td") && reIbRows[0].querySelector("td").textContent.trim() === "Blue",
+    reIbMd);
+
   check("MediaWiki footnotes 1-3 in infobox pair in-page with bottom definitions (#fn:1..3 <-> #fnref:1..3)",
     [1, 2, 3, 4].every((n) => !!wOut.querySelector('a[href="#fn:' + n + '"]') && !!wOut.querySelector('a[href="#fnref:' + n + '"]'))
       && !wMd.includes("en.wikipedia.org/wiki/APT_(software)#fnref:1"),
@@ -5761,6 +5804,115 @@ section("SVG computed-style baking & MediaWiki pre-normalization");
 </script>
 
 <script>
+window._pbpSvgBakeAuditDone = (async () => {
+  async function extractAndSampleSvg(html, w, h, pts, opts) {
+    const frame = document.createElement("iframe");
+    frame.setAttribute("style", "position:fixed;left:-9999px;top:0;width:800px;height:600px;border:0");
+    document.body.appendChild(frame);
+    try {
+      const fdoc = frame.contentDocument;
+      fdoc.open();
+      fdoc.write(html);
+      fdoc.close();
+      if (opts && typeof opts.prefersDark === "boolean") {
+        frame.contentWindow.matchMedia = (q) => ({ matches: opts.prefersDark && /prefers-color-scheme:\s*dark/i.test(q) });
+      }
+      const clone = pbpCloneDocumentForExtract(fdoc);
+      pbpPreDefuddleNormalize(clone, "https://example.test/svg");
+      const def = new Defuddle(clone, { url: "https://example.test/svg" }).parse();
+      const md = htmlToMarkdown(def.content || "", { baseUrl: "https://example.test/svg" });
+      const outDoc = new DOMParser().parseFromString(renderMarkdown(md), "text/html");
+      const imgEl = outDoc.querySelector("img");
+      const src = imgEl ? (imgEl.getAttribute("src") || "") : "";
+      if (!src.startsWith("data:image/svg+xml;base64,")) return { src, pixels: [] };
+      const loaded = await new Promise((resolve, reject) => {
+        const im = new Image();
+        im.onload = () => resolve(im);
+        im.onerror = () => reject(new Error("svg img decode failed"));
+        im.src = src;
+      });
+      const cvs = document.createElement("canvas");
+      cvs.width = w;
+      cvs.height = h;
+      const ctx = cvs.getContext("2d", { willReadFrequently: true });
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(loaded, 0, 0, w, h);
+      const pixels = pts.map(([x, y]) => Array.from(ctx.getImageData(x, y, 1, 1).data));
+      return { src, pixels };
+    } finally {
+      frame.remove();
+    }
+  }
+  const prose = "<p>" + "Diagram explanation text so Defuddle keeps the article body intact. ".repeat(14) + "</p>";
+
+  // B3-1a: CSS geometry properties (width/height on rect) survive baking.
+  const geomRes = await extractAndSampleSvg(
+    '<!doctype html><html><body style="margin:0;background:#fff"><article>' + prose
+    + '<svg width="120" height="80" viewBox="0 0 120 80"><rect style="width:120px;height:80px;fill:red"/></svg>'
+    + prose + '</article></body></html>',
+    120, 80, [[25, 40], [90, 40]]
+  );
+  check("B3-1a: CSS width/height geometry on <rect> survives SVG baking without turning blank",
+    geomRes.pixels.length === 2
+      && geomRes.pixels.every(([r, g, b, a]) => r > 200 && g < 30 && b < 30 && a > 240),
+    JSON.stringify(geomRes.pixels));
+
+  // B3-1b: CSS transform + non-zero transform-origin survives baking.
+  const rotRes = await extractAndSampleSvg(
+    '<!doctype html><html><body style="margin:0;background:#fff"><article>' + prose
+    + '<svg width="120" height="80" viewBox="0 0 120 80"><rect width="60" height="80" fill="red" style="transform:rotate(180deg);transform-origin:60px 40px"/></svg>'
+    + prose + '</article></body></html>',
+    120, 80, [[25, 40], [90, 40]]
+  );
+  check("B3-1b: CSS transform-origin stays centered so rotated rect paints right half instead of clipping out",
+    rotRes.pixels.length === 2
+      && rotRes.pixels[0][0] > 240 && rotRes.pixels[0][1] > 240 && rotRes.pixels[0][2] > 240
+      && rotRes.pixels[1][0] > 200 && rotRes.pixels[1][1] < 30 && rotRes.pixels[1][2] < 30,
+    JSON.stringify(rotRes.pixels));
+
+  // B3-1c: CSS transform-box: fill-box + % transform-origin survives baking.
+  const fbRes = await extractAndSampleSvg(
+    '<!doctype html><html><body style="margin:0;background:#fff"><article>' + prose
+    + '<svg width="120" height="80" viewBox="0 0 120 80"><rect x="60" width="60" height="80" fill="red" style="transform:rotate(180deg);transform-box:fill-box;transform-origin:50% 50%"/></svg>'
+    + prose + '</article></body></html>',
+    120, 80, [[25, 40], [90, 40]]
+  );
+  check("B3-1c: CSS transform-box:fill-box with percentage transform-origin stays in place",
+    fbRes.pixels.length === 2
+      && fbRes.pixels[0][0] > 240 && fbRes.pixels[0][1] > 240 && fbRes.pixels[0][2] > 240
+      && fbRes.pixels[1][0] > 200 && fbRes.pixels[1][1] < 30 && fbRes.pixels[1][2] < 30,
+    JSON.stringify(fbRes.pixels));
+
+  // B3-2: <defs> template without explicit fill preserves <use fill="..."> inheritance (href and xlink:href).
+  const useRes = await extractAndSampleSvg(
+    '<!doctype html><html><body style="margin:0;background:#fff"><article>' + prose
+    + '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="120" height="80" viewBox="0 0 120 80">'
+    + '<defs><path id="tile" d="M0 0H60V80H0Z"/></defs>'
+    + '<use href="#tile" fill="red"/><use xlink:href="#tile" x="60" fill="blue"/></svg>'
+    + prose + '</article></body></html>',
+    120, 80, [[25, 40], [90, 40]]
+  );
+  check("B3-2: <defs> template preserves <use> fill inheritance for href and xlink:href",
+    useRes.pixels.length === 2
+      && useRes.pixels[0][0] > 200 && useRes.pixels[0][1] < 30 && useRes.pixels[0][2] < 30
+      && useRes.pixels[1][0] < 30 && useRes.pixels[1][1] < 30 && useRes.pixels[1][2] > 200,
+    JSON.stringify(useRes.pixels));
+
+  // B3-3: color-scheme: light dark respects prefers-color-scheme: dark on transparent canvas.
+  const darkHtml = '<!doctype html><html style="color-scheme:light dark"><body style="margin:0;background:transparent"><article>' + prose
+    + '<svg width="100" height="100" viewBox="0 0 100 100"><rect x="0" y="0" width="50" height="100" fill="#ffffff"/></svg>'
+    + prose + '</article></body></html>';
+  const darkRes = await extractAndSampleSvg(darkHtml, 100, 100, [[25, 40], [75, 40]], { prefersDark: true });
+  const lightRes = await extractAndSampleSvg(darkHtml, 100, 100, [[25, 40], [75, 40]], { prefersDark: false });
+  check("B3-3: color-scheme:light dark picks dark canvas (#121212) under OS dark mode and light (#ffffff) under OS light mode",
+    darkRes.pixels.length === 2
+      && darkRes.pixels[0][0] > 240 && darkRes.pixels[0][1] > 240 && darkRes.pixels[0][2] > 240
+      && darkRes.pixels[1][0] < 30 && darkRes.pixels[1][1] < 30 && darkRes.pixels[1][2] < 30
+      && lightRes.pixels.length === 2
+      && lightRes.pixels[1][0] > 240 && lightRes.pixels[1][1] > 240 && lightRes.pixels[1][2] > 240,
+    JSON.stringify({ dark: darkRes.pixels, light: lightRes.pixels }));
+})();
+
 (async () => {
   if (window._pbpSiteEntryDone) await window._pbpSiteEntryDone;
   if (window._pbpExportFixDone) await window._pbpExportFixDone;
@@ -5769,6 +5921,7 @@ section("SVG computed-style baking & MediaWiki pre-normalization");
   if (window._pbpInertDocDone) await window._pbpInertDocDone;
   if (window._pbpHljsChunkedK14Done) await window._pbpHljsChunkedK14Done;
   if (window._pbpTypoExportDone) await window._pbpTypoExportDone;
+  if (window._pbpSvgBakeAuditDone) await window._pbpSvgBakeAuditDone;
   document.getElementById("summary").textContent = `${pass} passed, ${fail} failed`;
   document.getElementById("summary").style.color = fail ? "#c00" : "#0a0";
 })();

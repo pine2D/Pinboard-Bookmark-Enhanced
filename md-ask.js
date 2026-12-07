@@ -4635,13 +4635,17 @@ function _pbpExplainPlaceImgBtn(hideIfOffscreen = false) {
   const vw = window.innerWidth || document.documentElement.clientWidth || 0;
   const vh = window.innerHeight || document.documentElement.clientHeight || 0;
   const inset = PBP_VISION_IMG_BTN_INSET;
+  const bw = btn.offsetWidth || 96;
+  const bh = btn.offsetHeight || 26;
+  const clippedX = vis.width < rawRect.width - 1;
+  const clippedY = vis.height < rawRect.height - 1;
   if (vis.clippedOut || vis.width < 28 || vis.height < 24
+      || (clippedX && vis.width < bw + inset * 2)
+      || (clippedY && vis.height < bh + inset * 2)
       || (hideIfOffscreen && (vis.bottom < 32 || vis.top > vh - 32 || vis.right < 32 || vis.left > vw - 32))) {
     _pbpExplainHideImgBtn();
     return;
   }
-  const bw = btn.offsetWidth || 96;
-  const bh = btn.offsetHeight || 26;
   const visTop = Math.max(inset, vis.top + inset);
   const visBottom = Math.min(vh - bh - inset, vis.bottom - bh - inset);
   const top = Math.round(visTop <= visBottom ? visTop : Math.max(inset, Math.min(vis.top + inset, vh - bh - inset)));
