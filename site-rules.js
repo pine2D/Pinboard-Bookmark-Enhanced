@@ -2525,12 +2525,13 @@ function _pbpBakeLiveSvgStyles(doc, clone) {
     return '-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif';
   };
 
-  /** @type {{ rules: Array<any>, hasOpaqueSheet: boolean } | null} */
+  const TRACKED_PROPS = ["fill", "stroke", "color", "d"];
+  /** @type {{ byProp: Record<string, Array<{ selector: string, value: string }>>, hasOpaqueSheet: boolean } | null} */
   let sheetInfo = null;
   const getSheetInfo = () => {
     if (sheetInfo) return sheetInfo;
-    /** @type {Array<any>} */
-    const rules = [];
+    /** @type {Record<string, Array<{ selector: string, value: string }>>} */
+    const byProp = { fill: [], stroke: [], color: [], d: [] };
     let hasOpaqueSheet = false;
     const walkList = (list) => {
       if (!list) return;
@@ -2539,10 +2540,15 @@ function _pbpBakeLiveSvgStyles(doc, clone) {
         if (!rule) continue;
         const rAny = /** @type {any} */ (rule);
         if (typeof rAny.selectorText === "string" && rAny.style) {
-          rules.push(rAny);
+          for (let pIdx = 0; pIdx < TRACKED_PROPS.length; pIdx++) {
+            const p = TRACKED_PROPS[pIdx];
+            const v = String(rAny.style.getPropertyValue(p) || "").trim();
+            if (v) byProp[p].push({ selector: rAny.selectorText, value: v });
+          }
         } else if (rAny.cssRules) {
           if (rule.type === 4 && rAny.media && win.matchMedia) {
-            if (!win.matchMedia(rAny.media.mediaText || "").matches) continue;
+            const mText = String(rAny.media.mediaText || "").trim();
+            if (mText && !win.matchMedia(mText).matches) continue;
           }
           if (rule.type === 12 && rAny.conditionText && win.CSS && typeof win.CSS.supports === "function") {
             if (!win.CSS.supports(rAny.conditionText)) continue;
@@ -2553,38 +2559,87 @@ function _pbpBakeLiveSvgStyles(doc, clone) {
     };
     const sheets = doc.styleSheets ? Array.from(doc.styleSheets) : [];
     for (let sIdx = 0; sIdx < sheets.length; sIdx++) {
+      const sheet = sheets[sIdx];
+      if (!sheet || sheet.disabled) continue;
+      const sMedia = sheet.media && String(sheet.media.mediaText || "").trim();
+      if (sMedia && win.matchMedia && !win.matchMedia(sMedia).matches) continue;
       try {
-        walkList(sheets[sIdx].cssRules);
+        walkList(sheet.cssRules);
       } catch (_) {
         /* swallow-ok: cross-origin CSSStyleSheet cssRules throws SecurityError */
         hasOpaqueSheet = true;
       }
     }
-    sheetInfo = { rules, hasOpaqueSheet };
+    sheetInfo = { byProp, hasOpaqueSheet };
     return sheetInfo;
   };
   const authoredCssProp = (el, elStyle, prop) => {
     const inlineVal = String((elStyle && elStyle.getPropertyValue && elStyle.getPropertyValue(prop)) || "").trim();
-    if (inlineVal) return { declared: true, value: inlineVal, opaqueClass: false };
+    if (inlineVal) {
+      const exactCur = /^currentcolor$/i.test(inlineVal);
+      return {
+        declared: true,
+        value: inlineVal,
+        hasExactCurrent: exactCur,
+        nonCurrentValues: exactCur ? [] : [inlineVal],
+        opaqueClass: false
+      };
+    }
     const info = getSheetInfo();
-    let matched = "";
-    let found = false;
-    for (let rIdx = 0; rIdx < info.rules.length; rIdx++) {
-      const rule = info.rules[rIdx];
-      const val = String(rule.style.getPropertyValue(prop) || "").trim();
-      if (!val) continue;
-      try {
-        if (el.matches(rule.selectorText)) {
-          found = true;
-          matched = val;
-        }
-      } catch (_) { /* swallow-ok: ignore unsupported pseudo selector in matches() */ }
+    const bucket = info.byProp[prop] || [];
+    if (bucket.length) {
+      let matched = "";
+      let found = false;
+      let hasExactCurrent = false;
+      /** @type {string[]} */
+      const nonCurrentValues = [];
+      for (let rIdx = 0; rIdx < bucket.length; rIdx++) {
+        const entry = bucket[rIdx];
+        try {
+          if (el.matches(entry.selector)) {
+            found = true;
+            matched = entry.value;
+            if (/^currentcolor$/i.test(entry.value)) hasExactCurrent = true;
+            else nonCurrentValues.push(entry.value);
+          }
+        } catch (_) { /* swallow-ok: ignore unsupported pseudo selector in matches() */ }
+      }
+      if (found) {
+        return { declared: true, value: matched, hasExactCurrent, nonCurrentValues, opaqueClass: false };
+      }
     }
-    if (found) return { declared: true, value: matched, opaqueClass: false };
     if (el.hasAttribute(prop)) {
-      return { declared: true, value: String(el.getAttribute(prop) || "").trim(), opaqueClass: false };
+      const attrVal = String(el.getAttribute(prop) || "").trim();
+      const exactCur = /^currentcolor$/i.test(attrVal);
+      return {
+        declared: true,
+        value: attrVal,
+        hasExactCurrent: exactCur,
+        nonCurrentValues: exactCur ? [] : [attrVal],
+        opaqueClass: false
+      };
     }
-    return { declared: false, value: "", opaqueClass: info.hasOpaqueSheet && el.hasAttribute("class") };
+    return {
+      declared: false,
+      value: "",
+      hasExactCurrent: false,
+      nonCurrentValues: [],
+      opaqueClass: info.hasOpaqueSheet && el.hasAttribute("class")
+    };
+  };
+  const shouldKeepCurrentColor = (auth, computedPaint, computedColor) => {
+    if (!auth.hasExactCurrent) return false;
+    const pc = parseColor(computedPaint);
+    const cc = parseColor(computedColor);
+    if (!pc || !cc) return auth.nonCurrentValues.length === 0;
+    const pKey = (pc.hex || pc.raw) + ":" + pc.a;
+    const cKey = (cc.hex || cc.raw) + ":" + cc.a;
+    if (pKey !== cKey) return false;
+    for (let k = 0; k < auth.nonCurrentValues.length; k++) {
+      const oc = parseColor(auth.nonCurrentValues[k]);
+      if (!oc || ((oc.hex || oc.raw) + ":" + oc.a) === cKey) return false;
+    }
+    return true;
   };
 
   for (let i = 0; i < liveSvgs.length; i++) {
@@ -2742,9 +2797,12 @@ function _pbpBakeLiveSvgStyles(doc, clone) {
         }
         if (tag === "path" && csAny.d) {
           const rawD = String(csAny.d).trim();
-          const dAuth = cEl.hasAttribute("d") ? authoredCssProp(lEl, lStyle, "d") : null;
-          const cssOverrodeD = !cEl.hasAttribute("d")
-            || !!(dAuth && dAuth.declared && dAuth.value !== String(lEl.getAttribute("d") || "").trim());
+          const hasAttrD = cEl.hasAttribute("d");
+          let cssOverrodeD = !hasAttrD;
+          if (hasAttrD && ((lStyle && lStyle.d) || getSheetInfo().byProp.d.length > 0)) {
+            const dAuth = authoredCssProp(lEl, lStyle, "d");
+            cssOverrodeD = !!(dAuth && dAuth.declared && dAuth.value !== String(lEl.getAttribute("d") || "").trim());
+          }
           if (cssOverrodeD) {
             const dm = /^path\(\s*["']([^"']*)["']\s*\)$/i.exec(rawD);
             if (dm) cEl.setAttribute("d", dm[1]);
@@ -2807,18 +2865,31 @@ function _pbpBakeLiveSvgStyles(doc, clone) {
           hasOwnStroke = (!strokeIsInherit && strokeAuth.declared) || strokeAuth.opaqueClass
             || (parentCs ? (cs.stroke !== parentCs.stroke || cs.strokeOpacity !== parentCs.strokeOpacity || cs.strokeWidth !== parentCs.strokeWidth) : (String(cs.stroke || "").trim() !== "none"));
           if (inUseTpl) {
-            keepCurrentFill = /\bcurrentcolor\b/i.test(fillAuth.value);
-            keepCurrentStroke = /\bcurrentcolor\b/i.test(strokeAuth.value);
+            keepCurrentFill = shouldKeepCurrentColor(fillAuth, cs.fill, cs.color);
+            keepCurrentStroke = shouldKeepCurrentColor(strokeAuth, cs.stroke, cs.color);
           }
-          const colorAuth = authoredCssProp(lEl, lStyle, "color");
-          const hasOwnColor = (!/^inherit$/i.test(colorAuth.value) && colorAuth.declared)
-            || (tag === "use" && parentCs && cs.color !== parentCs.color);
-          if (hasOwnColor) {
-            if (inUseTpl && /\bcurrentcolor\b/i.test(colorAuth.value)) {
-              cEl.setAttribute("color", "currentColor");
-            } else {
+          if (tag === "svg") {
+            const rootCc = parseColor(rootCs.color);
+            if (rootCc && rootCc.hex !== "#000000") {
+              cloneSvg.setAttribute("color", rootCc.hex || rootCc.raw);
+            }
+          } else if (tag === "use" && !inUseTpl) {
+            const colorAuth = authoredCssProp(lEl, lStyle, "color");
+            const hasUseColor = (!/^inherit$/i.test(colorAuth.value) && colorAuth.declared)
+              || cs.color !== rootCs.color;
+            if (hasUseColor) {
               const cc = parseColor(cs.color);
               if (cc) cEl.setAttribute("color", cc.hex || cc.raw);
+            }
+          } else if (inUseTpl) {
+            const colorAuth = authoredCssProp(lEl, lStyle, "color");
+            if (!/^inherit$/i.test(colorAuth.value) && colorAuth.declared) {
+              if (shouldKeepCurrentColor(colorAuth, cs.color, parentCs ? parentCs.color : rootCs.color)) {
+                cEl.setAttribute("color", "currentColor");
+              } else {
+                const cc = parseColor(cs.color);
+                if (cc) cEl.setAttribute("color", cc.hex || cc.raw);
+              }
             }
           }
         }

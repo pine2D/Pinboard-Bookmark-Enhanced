@@ -3630,7 +3630,9 @@ html[data-reader-theme="platinum"] #rendered-view table.pbp-infobox {
   box-sizing: border-box;
 }
 
-html[data-reader-theme="platinum"] #rendered-view table.pbp-infobox :is(caption, th[colspan]) {
+html[data-reader-theme="platinum"] #rendered-view table.pbp-infobox > caption,
+html[data-reader-theme="platinum"] #rendered-view table.pbp-infobox > :is(thead, tbody, tfoot) > tr > th[colspan],
+html[data-reader-theme="platinum"] #rendered-view table.pbp-infobox > tr > th[colspan] {
   background: var(--pt-face);
   color: var(--pt-ink);
   border-bottom: 1px solid var(--pt-frame);
@@ -3639,7 +3641,7 @@ html[data-reader-theme="platinum"] #rendered-view table.pbp-infobox :is(caption,
   text-align: center;
 }
 
-html[data-reader-theme="platinum"] #rendered-view table.pbp-infobox caption {
+html[data-reader-theme="platinum"] #rendered-view table.pbp-infobox > caption {
   border: 1px solid var(--pt-frame);
   border-bottom: none;
   border-radius: 0;

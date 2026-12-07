@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1259"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1260"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -19681,6 +19681,12 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       "Wikimedia /wiki/File: action=history stays native (does not fall through to .jpg)");
     assertEq(pbpLightboxClassifyUrl("https://commons.wikimedia.org/wiki/File_talk:Map.jpg").intercept, false,
       "Wikimedia /wiki/File_talk: stays native (N1)");
+    assertEq(pbpLightboxClassifyUrl("https://commons.wikimedia.org/wiki/File%20talk:Map.jpg").intercept, false,
+      "Wikimedia /wiki/File%20talk: stays native (N1 space)");
+    assertEq(pbpLightboxClassifyUrl("https://zh.wikipedia.org/wiki/%E6%96%87%E4%BB%B6:Map.jpg?action=history").intercept, false,
+      "Chinese Wikipedia localized File: action=history stays native (B4-2)");
+    assertEq(pbpLightboxClassifyUrl("https://zh.wikipedia.org/wiki/%E6%96%87%E4%BB%B6%E8%AE%A8%E8%AE%BA:Map.jpg").intercept, false,
+      "Chinese Wikipedia localized File_talk: stays native (N1)");
     assertEq(pbpLightboxClassifyUrl("https://commons.wikimedia.org/wiki/Special:WhatLinksHere/File:Map.jpg").intercept, false,
       "Wikimedia Special:WhatLinksHere stays native");
     assertEq(pbpLightboxClassifyUrl("https://commons.wikimedia.org/w/index.php?title=File:Map.jpg").intercept, true,
@@ -19860,6 +19866,55 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       });
       const edoc = expFrame.contentDocument;
       assert(edoc.documentElement.scrollWidth <= 360, "exported standalone HTML doc scrollWidth stays <= 360: " + edoc.documentElement.scrollWidth);
+    } finally {
+      frame.remove();
+      expFrame.remove();
+    }
+  });
+
+  await atest("G3: nested child table inside table.pbp-infobox keeps normal horizontal header widths in default, Platinum, and exported HTML", async () => {
+    const cssBase = new URL("../md-preview.css", location.href).href;
+    const cssPt = new URL("../platinum-controls.css", location.href).href;
+    const nestedIbHtml = '<table class="pbp-infobox" id="ib-nested"><tbody>'
+      + '<tr><th scope="row">Medals</th><td>'
+      + '<table id="inner-medals"><thead><tr><th>Gold</th><th>Silver</th><th>Bronze</th></tr></thead>'
+      + '<tbody><tr><td>12</td><td>11</td><td>10</td></tr></tbody></table>'
+      + '</td></tr></tbody></table>';
+    const frame = document.createElement("iframe");
+    frame.setAttribute("style", "position:fixed;left:-9999px;top:0;width:1000px;height:500px;border:0");
+    document.body.appendChild(frame);
+    const expFrame = document.createElement("iframe");
+    expFrame.setAttribute("style", "position:fixed;left:-9999px;top:0;width:1000px;height:500px;border:0");
+    document.body.appendChild(expFrame);
+    try {
+      await new Promise((resolve) => {
+        frame.onload = resolve;
+        frame.srcdoc = '<!doctype html><html><head>'
+          + '<link rel="stylesheet" href="' + cssBase + '">'
+          + '<link rel="stylesheet" href="' + cssPt + '">'
+          + '</head><body style="margin:0;padding:24px;font-size:16px"><main id="rendered-view" style="width:720px">'
+          + nestedIbHtml + '</main></body></html>';
+      });
+      const fdoc = frame.contentDocument;
+      const checkInner = (doc, label) => {
+        const ths = Array.from(doc.querySelectorAll("table.pbp-infobox td table th"));
+        assertEq(ths.length, 3, label + ": 3 inner medal headers");
+        for (const th of ths) {
+          const r = th.getBoundingClientRect();
+          assert(r.width >= 35 && r.height < 48,
+            label + ": nested th '" + th.textContent + "' keeps normal horizontal layout: " + r.width + "x" + r.height);
+        }
+      };
+      checkInner(fdoc, "default reader");
+      fdoc.documentElement.setAttribute("data-reader-theme", "platinum");
+      checkInner(fdoc, "Platinum reader");
+
+      const expDocHtml = composeStyledHtml(nestedIbHtml, { title: "Nested Infobox", url: "https://en.wikipedia.org/wiki/Medals" });
+      await new Promise((resolve) => {
+        expFrame.onload = resolve;
+        expFrame.srcdoc = expDocHtml;
+      });
+      checkInner(expFrame.contentDocument, "exported HTML");
     } finally {
       frame.remove();
       expFrame.remove();

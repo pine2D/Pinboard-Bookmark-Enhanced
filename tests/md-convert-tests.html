@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1052"><title>md-convert Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1056"><title>md-convert Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -5994,6 +5994,77 @@ window._pbpSvgBakeAuditDone = (async () => {
       && reg2Res.pixels[0][0] > 240 && reg2Res.pixels[0][1] > 240 && reg2Res.pixels[0][2] > 240
       && reg2Res.pixels[1][0] < 30 && reg2Res.pixels[1][1] < 30 && reg2Res.pixels[1][2] < 30,
     JSON.stringify(reg2Res.pixels));
+
+  // B3-2c (R3): <use> inheriting color from parent <g style="color:red/blue"> preserves colors on currentColor template.
+  const gColorRes = await extractAndSampleSvg(
+    '<!doctype html><html><body style="margin:0;background:#fff"><article>' + prose
+    + '<svg width="120" height="80" viewBox="0 0 120 80">'
+    + '<defs><path id="tile" fill="currentColor" d="M0 0H60V80H0Z"/></defs>'
+    + '<g style="color:red"><use href="#tile"/></g>'
+    + '<g style="color:blue"><use href="#tile" x="60"/></g></svg>'
+    + prose + '</article></body></html>',
+    120, 80, [[25, 40], [90, 40]]
+  );
+  check("B3-2c: <g style=color:red/blue><use> preserves inherited color on currentColor template",
+    gColorRes.pixels.length === 2
+      && gColorRes.pixels[0][0] > 200 && gColorRes.pixels[0][1] < 30 && gColorRes.pixels[0][2] < 30
+      && gColorRes.pixels[1][0] < 30 && gColorRes.pixels[1][1] < 30 && gColorRes.pixels[1][2] > 200,
+    JSON.stringify(gColorRes.pixels));
+
+  // G1 (R3): fallback-only currentColor in var(--ink,currentColor) and url(#paint) currentColor does not erase resolved red fill.
+  const g1VarRes = await extractAndSampleSvg(
+    '<!doctype html><html><body style="margin:0;background:#fff"><article>' + prose
+    + '<svg width="120" height="80" viewBox="0 0 120 80">'
+    + '<defs><path id="tile" d="M0 0H60V80H0Z" style="--ink:red;fill:var(--ink,currentColor)"/></defs>'
+    + '<use href="#tile" color="white" fill="white"/></svg>'
+    + prose + '</article></body></html>',
+    120, 80, [[25, 40], [90, 40]]
+  );
+  const g1UrlRes = await extractAndSampleSvg(
+    '<!doctype html><html><body style="margin:0;background:#fff"><article>' + prose
+    + '<svg width="120" height="80" viewBox="0 0 120 80">'
+    + '<defs><linearGradient id="paint"><stop offset="0%" stop-color="red"/><stop offset="100%" stop-color="red"/></linearGradient>'
+    + '<path id="tile" d="M0 0H60V80H0Z" style="fill:url(#paint) currentColor"/></defs>'
+    + '<use href="#tile" color="white" fill="white"/></svg>'
+    + prose + '</article></body></html>',
+    120, 80, [[25, 40], [90, 40]]
+  );
+  check("G1: fallback currentColor in var() and url(#paint) keeps resolved red fill against white <use>",
+    g1VarRes.pixels.length === 2
+      && g1VarRes.pixels[0][0] > 200 && g1VarRes.pixels[0][1] < 30 && g1VarRes.pixels[0][2] < 30
+      && g1UrlRes.pixels.length === 2
+      && g1UrlRes.pixels[0][0] > 200 && g1UrlRes.pixels[0][1] < 30 && g1UrlRes.pixels[0][2] < 30,
+    JSON.stringify({ varRes: g1VarRes.pixels, urlRes: g1UrlRes.pixels }));
+
+  // G2a (R3): media="print" stylesheet rule does not contaminate screen SVG templates.
+  const g2PrintRes = await extractAndSampleSvg(
+    '<!doctype html><html><head><style media="print">.ink{fill:black}</style></head><body style="margin:0;background:#fff"><article>' + prose
+    + '<svg width="120" height="80" viewBox="0 0 120 80">'
+    + '<defs><path id="tile" class="ink" d="M0 0H60V80H0Z"/></defs>'
+    + '<use href="#tile" fill="red"/><use href="#tile" x="60" fill="blue"/></svg>'
+    + prose + '</article></body></html>',
+    120, 80, [[25, 40], [90, 40]]
+  );
+  check("G2a: media=print stylesheet rule is ignored on screen so <use> red/blue inheritance survives",
+    g2PrintRes.pixels.length === 2
+      && g2PrintRes.pixels[0][0] > 200 && g2PrintRes.pixels[0][1] < 30 && g2PrintRes.pixels[0][2] < 30
+      && g2PrintRes.pixels[1][0] < 30 && g2PrintRes.pixels[1][1] < 30 && g2PrintRes.pixels[1][2] > 200,
+    JSON.stringify(g2PrintRes.pixels));
+
+  // G2b (R3): higher-specificity #tile{fill:red} beats later .ink{fill:currentColor}.
+  const g2SpecRes = await extractAndSampleSvg(
+    '<!doctype html><html><body style="margin:0;background:#fff"><article>' + prose
+    + '<svg width="120" height="80" viewBox="0 0 120 80">'
+    + '<style>#tile{fill:red}.ink{fill:currentColor}</style>'
+    + '<defs><path id="tile" class="ink" d="M0 0H60V80H0Z"/></defs>'
+    + '<use href="#tile" color="white" fill="white"/></svg>'
+    + prose + '</article></body></html>',
+    120, 80, [[25, 40], [90, 40]]
+  );
+  check("G2b: higher-specificity #tile{fill:red} beats trailing .ink{fill:currentColor}",
+    g2SpecRes.pixels.length === 2
+      && g2SpecRes.pixels[0][0] > 200 && g2SpecRes.pixels[0][1] < 30 && g2SpecRes.pixels[0][2] < 30,
+    JSON.stringify(g2SpecRes.pixels));
 })();
 
 (async () => {

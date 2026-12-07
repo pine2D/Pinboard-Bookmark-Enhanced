@@ -241,15 +241,16 @@ function pbpLightboxClassifyUrl(rawHref, baseUrl) {
   }
   const wikiMatch = /\/wiki\/(.+)$/i.exec(u.pathname);
   if (wikiMatch) {
+    if (hasMwPageOp) return none;
     let wikiRest = wikiMatch[1];
     try { wikiRest = decodeURIComponent(wikiRest); } catch (_) { /* swallow-ok: malformed percent-encoding keeps raw path tail */ }
     if (/^Special:(?:FilePath|Redirect\/file)\/.+$/i.test(wikiRest)) {
-      return hasMwPageOp ? none : { intercept: true, openHref: u.href, highResSrc: "" };
+      return { intercept: true, openHref: u.href, highResSrc: "" };
     }
     if (/^(?:[a-z]{2,3}:)?(?:File|Image):[^/]+$/i.test(wikiRest)) {
-      return hasMwPageOp ? none : { intercept: true, openHref: u.href, highResSrc: "" };
+      return { intercept: true, openHref: u.href, highResSrc: "" };
     }
-    if (/^[a-z_][a-z0-9_]*:.+/i.test(wikiRest)) {
+    if (wikiRest.includes(":")) {
       return none;
     }
   }

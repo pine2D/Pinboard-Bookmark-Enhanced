@@ -5720,7 +5720,9 @@ details#video-description .desc-body a { color: var(--link); }
   margin: 1.25em 0 1.5em;
   font-size: 0.875em;
 }
-#rendered-view table.pbp-infobox :is(caption, th[colspan]) {
+#rendered-view table.pbp-infobox > caption,
+#rendered-view table.pbp-infobox > :is(thead, tbody, tfoot) > tr > th[colspan],
+#rendered-view table.pbp-infobox > tr > th[colspan] {
   text-align: center;
   background: var(--code-bg);
   color: var(--fg);
@@ -5728,18 +5730,20 @@ details#video-description .desc-body a { color: var(--link); }
   font-weight: 650;
   padding: 0.55em 0.9em;
 }
-#rendered-view table.pbp-infobox caption {
+#rendered-view table.pbp-infobox > caption {
   border: 1px solid var(--border);
   border-bottom: none;
   border-radius: var(--radius-md) var(--radius-md) 0 0;
   overflow-wrap: anywhere;
 }
-#rendered-view table.pbp-infobox :is(th, td) {
+#rendered-view table.pbp-infobox > :is(thead, tbody, tfoot) > tr > :is(th, td),
+#rendered-view table.pbp-infobox > tr > :is(th, td) {
   max-width: 0;
   overflow-x: auto;
   overflow-wrap: anywhere;
 }
-#rendered-view table.pbp-infobox :is(td, th) pre {
+#rendered-view table.pbp-infobox > :is(thead, tbody, tfoot) > tr > :is(td, th) > pre,
+#rendered-view table.pbp-infobox > tr > :is(td, th) > pre {
   max-width: 100%;
   overflow-x: auto;
   box-sizing: border-box;
@@ -5748,34 +5752,42 @@ details#video-description .desc-body a { color: var(--link); }
   border-top-left-radius: 0;
   border-top-right-radius: 0;
 }
-#rendered-view table.pbp-infobox td[colspan] {
+#rendered-view table.pbp-infobox > :is(thead, tbody, tfoot) > tr > td[colspan],
+#rendered-view table.pbp-infobox > tr > td[colspan] {
   text-align: center;
   padding: 0.65em 0.9em;
   color: var(--fg-secondary);
 }
-#rendered-view table.pbp-infobox td[colspan] img {
+#rendered-view table.pbp-infobox > :is(thead, tbody, tfoot) > tr > td[colspan] img,
+#rendered-view table.pbp-infobox > tr > td[colspan] img {
   display: block;
   margin: 0 auto 0.4em;
 }
-#rendered-view table.pbp-infobox td[colspan] img:last-child {
+#rendered-view table.pbp-infobox > :is(thead, tbody, tfoot) > tr > td[colspan] img:last-child,
+#rendered-view table.pbp-infobox > tr > td[colspan] img:last-child {
   margin-bottom: 0;
 }
-#rendered-view table.pbp-infobox th:not([colspan]) {
+#rendered-view table.pbp-infobox > :is(thead, tbody, tfoot) > tr > th:not([colspan]),
+#rendered-view table.pbp-infobox > tr > th:not([colspan]) {
   width: 34%;
   vertical-align: top;
   padding: 0.5em 0.85em;
 }
-#rendered-view table.pbp-infobox td:not([colspan]) {
+#rendered-view table.pbp-infobox > :is(thead, tbody, tfoot) > tr > td:not([colspan]),
+#rendered-view table.pbp-infobox > tr > td:not([colspan]) {
   vertical-align: top;
   padding: 0.5em 0.85em;
 }
-#rendered-view table.pbp-infobox :is(td, th) :is(p, ul, ol) {
+#rendered-view table.pbp-infobox > :is(thead, tbody, tfoot) > tr > :is(td, th) > :is(p, ul, ol),
+#rendered-view table.pbp-infobox > tr > :is(td, th) > :is(p, ul, ol) {
   margin: 0;
 }
-#rendered-view table.pbp-infobox :is(td, th) p + p {
+#rendered-view table.pbp-infobox > :is(thead, tbody, tfoot) > tr > :is(td, th) > p + p,
+#rendered-view table.pbp-infobox > tr > :is(td, th) > p + p {
   margin-top: 0.35em;
 }
-#rendered-view table.pbp-infobox :is(td, th) :is(ul, ol) {
+#rendered-view table.pbp-infobox > :is(thead, tbody, tfoot) > tr > :is(td, th) > :is(ul, ol),
+#rendered-view table.pbp-infobox > tr > :is(td, th) > :is(ul, ol) {
   padding-inline-start: 1.2em;
 }
 
