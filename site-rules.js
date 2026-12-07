@@ -583,6 +583,175 @@
   }
 
   // ---- V2EX (topic + threaded replies) ----------------------------------
+  /** @param {Element | null} el @param {Element} cell @returns {boolean} */
+  function v2exIsOwnNode(el, cell) {
+    if (!el || !cell || el.closest('.cell[id^="r_"]') !== cell) return false;
+    var noise = el.closest(".reply-group, .reply-strip, .reply-quote, .reply-answered, .reply-to, .reply-preview");
+    return !noise || !cell.contains(noise) || noise === cell;
+  }
+
+  /** @param {Element} cell @param {string} sel @returns {Element | null} */
+  function v2exOwnFirst(cell, sel) {
+    var list = cell.querySelectorAll(sel);
+    for (var i = 0; i < list.length; i++) {
+      if (v2exIsOwnNode(list[i], cell)) return list[i];
+    }
+    return null;
+  }
+
+  /**
+   * Extract V2EX native parent reply reference across all 6 non-flat display styles
+   * (a: reply-strip, b: reply-chip, c: reply-group/.reply-to, d: reply-tree-join,
+   * f: data-parent-id/.reply-line-to, h: outermost .reply-quote) plus cross-page strips.
+   * @param {Element} cell
+   * @returns {{ parentId: string, parentFloor: string }}
+   */
+  function v2exExtractNativeParent(cell) {
+    var parentId = "", parentFloor = "";
+    /** @param {Element} el @param {string} sel */
+    function insideOwn(el, sel) {
+      var m = el.closest(sel);
+      return !!(m && cell.contains(m) && m !== cell);
+    }
+    /** @param {string | null} href */
+    function idFromHref(href) {
+      var m = (href || "").match(/#(r_\d+)$/);
+      return m ? m[1] : "";
+    }
+    // Style f (thread lines): direct data-parent-id attribute on the cell.
+    var dp = (cell.getAttribute("data-parent-id") || "").trim();
+    if (/^\d+$/.test(dp)) parentId = "r_" + dp;
+    // Style d (indented tree): direct <i class="reply-tree-join" data-for="<id>">.
+    if (!parentId) {
+      var joins = cell.querySelectorAll("i.reply-tree-join[data-for]");
+      for (var ji = 0; ji < joins.length; ji++) {
+        if (joins[ji].closest('.cell[id^="r_"]') !== cell) continue;
+        var df = (joins[ji].getAttribute("data-for") || "").trim();
+        if (/^\d+$/.test(df)) { parentId = "r_" + df; break; }
+      }
+    }
+    // Style a (quote strip) and cross-page parent strips in c/d/f.
+    var strips = cell.querySelectorAll("a.reply-strip");
+    for (var si = 0; si < strips.length; si++) {
+      var st = strips[si];
+      if (st.closest('.cell[id^="r_"]') !== cell || insideOwn(st, ".reply-group, .reply-quote")) continue;
+      if (!parentId) parentId = idFromHref(st.getAttribute("href"));
+      var qnEl = st.querySelector(".reply-quote-no");
+      var qn = ((qnEl && qnEl.textContent) || "").trim().replace(/^#/, "");
+      if (!parentFloor && /^\d+$/.test(qn)) parentFloor = qn;
+      break;
+    }
+    // Style b (chip + hover preview): header a.reply-chip (never child list in .reply-answered).
+    var chips = cell.querySelectorAll("a.reply-chip");
+    for (var ci = 0; ci < chips.length; ci++) {
+      var ch = chips[ci];
+      if (ch.closest('.cell[id^="r_"]') !== cell || insideOwn(ch, ".reply-answered, .reply-group, .reply-quote")) continue;
+      if (!parentId) {
+        parentId = idFromHref(ch.getAttribute("href"));
+        if (!parentId) {
+          var pv = (ch.getAttribute("data-reply-preview") || "").trim();
+          if (/^\d+$/.test(pv)) parentId = "r_" + pv;
+        }
+      }
+      var cm = (ch.textContent || "").match(/#(\d+)/);
+      if (!parentFloor && cm) parentFloor = cm[1];
+      break;
+    }
+    // Style f (thread lines) skip-station badge.
+    var lines = cell.querySelectorAll("a.reply-line-to");
+    for (var li = 0; li < lines.length; li++) {
+      var ln = lines[li];
+      if (ln.closest('.cell[id^="r_"]') !== cell || insideOwn(ln, ".reply-group, .reply-quote")) continue;
+      if (!parentId) parentId = idFromHref(ln.getAttribute("href"));
+      var lm = (ln.textContent || "").match(/#(\d+)/);
+      if (!parentFloor && lm) parentFloor = lm[1];
+      break;
+    }
+    // Style c (one-level nested group): .reply-to links to exact parent; otherwise outer cell.
+    if (cell.classList && cell.classList.contains("reply-group-item")) {
+      var rtos = cell.querySelectorAll(".reply-to a[href*='#r_']");
+      for (var ri = 0; ri < rtos.length; ri++) {
+        if (rtos[ri].closest('.cell[id^="r_"]') !== cell) continue;
+        if (!parentId) parentId = idFromHref(rtos[ri].getAttribute("href"));
+        break;
+      }
+      if (!parentId && cell.parentElement) {
+        var outer = cell.parentElement.closest('.cell[id^="r_"]');
+        if (outer && /^r_\d+$/.test(outer.id)) parentId = outer.id;
+      }
+    }
+    // Style h (stacked quotes): outermost .reply-quote (exclude older ancestors in details.reply-quote-up).
+    var quotes = cell.querySelectorAll(".reply-quote");
+    for (var qi = 0; qi < quotes.length; qi++) {
+      var rq = quotes[qi];
+      if (rq.closest('.cell[id^="r_"]') !== cell || insideOwn(rq, ".reply-group")) continue;
+      var pq = rq.parentElement ? rq.parentElement.closest(".reply-quote") : null;
+      if (pq && cell.contains(pq)) continue;
+      var head = rq.querySelector(".reply-quote-head");
+      if (head) {
+        var qa = head.querySelector("a[href*='#r_']");
+        if (!parentId && qa) parentId = idFromHref(qa.getAttribute("href"));
+        var hno = head.querySelector(".reply-quote-no");
+        var hnv = ((hno && hno.textContent) || "").trim().replace(/^#/, "");
+        if (!parentFloor && /^\d+$/.test(hnv)) parentFloor = hnv;
+      }
+      break;
+    }
+    return { parentId: parentId, parentFloor: parentFloor };
+  }
+
+  /**
+   * Clean a V2EX .reply_content fragment on the inert document: unwrap
+   * <span class="reply-at"> wrappers emitted in tree/thread-line modes and
+   * promote lazy images without touching the live DOM.
+   * @param {Element | null} bodyEl
+   * @returns {string}
+   */
+  function cleanV2exReplyHtml(bodyEl) {
+    if (!bodyEl) return "";
+    var scratch = inertDoc();
+    if (!scratch) return cleanBodyHtml(bodyEl.innerHTML);
+    var tmp = scratch.createElement("div");
+    tmp.innerHTML = bodyEl.innerHTML;
+    tmp.querySelectorAll("span.reply-at").forEach(function (sp) {
+      var p = sp.parentNode;
+      if (!p) return;
+      while (sp.firstChild) p.insertBefore(sp.firstChild, sp);
+      p.removeChild(sp);
+    });
+    if (typeof tmp.normalize === "function") tmp.normalize();
+    fixLazyImages(tmp);
+    return tmp.innerHTML;
+  }
+
+  // Harvest at-mentions from a V2EX reply body: supports both real V2EX
+  // `@<a href="/member/name">name</a>` (incl. inside span.reply-at) and
+  // `<a href="/member/name">@name</a>`, falling back to boundary-gated text scan.
+  /** @param {Element | null} bodyEl @param {string} text @returns {string[]} */
+  function v2exHarvestMentions(bodyEl, text) {
+    /** @type {string[]} */ var mentions = [];
+    if (bodyEl) {
+      bodyEl.querySelectorAll("a[href^='/member/']").forEach(function (ma) {
+        var mt = (ma.textContent || "").trim();
+        if (mt.charAt(0) === "@" && mt.length > 1) {
+          mentions.push(mt.slice(1));
+          return;
+        }
+        if (!mt) return;
+        var prev = ma.previousSibling;
+        if (prev && prev.nodeType === 3 && /@$/.test(prev.nodeValue || "")) {
+          mentions.push(mt);
+        }
+      });
+    }
+    if (!mentions.length) {
+      // Boundary also admits CJK/ASCII colon, comma and opening paren so
+      // anchor-less "回复：@alice" prefixes still thread.
+      mentions = (text.match(/(?:^|[\s(（:：,，])@([A-Za-z0-9_]+)/g) || []).map(function (s) { return s.slice(s.indexOf("@") + 1); });
+    }
+    return mentions;
+  }
+
   function extractV2ex(doc, url) {
     var title = pickText(doc, ["h1"]);
     var parts = [];
@@ -604,44 +773,55 @@
       parts.push(cleanBodyHtml(body.innerHTML));
     });
     var cells = doc.querySelectorAll('.cell[id^="r_"]');
+    /** @type {any[]} */ var replies = [];
     if (cells.length) {
-      var replies = [];
-      cells.forEach(function (cell) {
-        // First /member/ link WITH text — skips avatar <a href="/member/..">​<img></a>
-        // (empty text, injected by V2EX Polish etc.) which would yield 匿名 AND break
-        // @mention→author threading. pickText-style fallthrough, restored after a regression.
+      var seenIds = Object.create(null);
+      cells.forEach(function (cell, domOrder) {
+        if (cell.closest(".reply-quote, .reply-preview")) return;
+        if (cell.id) {
+          if (seenIds[cell.id]) return;
+          seenIds[cell.id] = true;
+        }
+        // First own /member/ link WITH text — skips avatar <a href="/member/.."><img></a>
+        // (empty text, injected by V2EX Polish etc.) and any nested .reply-group /
+        // quote / preview nodes which would yield 匿名 or steal another floor's author.
         var author = "";
         var mlinks = cell.querySelectorAll("a[href^='/member/']");
-        for (var ai = 0; ai < mlinks.length; ai++) { var at = mlinks[ai].textContent.trim(); if (at) { author = at; break; } }
-        if (!author) { var sEl = cell.querySelector("strong a") || cell.querySelector("a.dark"); if (sEl) author = sEl.textContent.trim(); }
-        var floor = ((cell.querySelector(".no") || {}).textContent || "").trim();
-        var thanks = parseCount(((cell.querySelector(".small.fade") || {}).textContent || ""));
-        var bodyEl = cell.querySelector(".reply_content");
-        var text = bodyEl ? bodyEl.textContent : "";
-        // Mentions: V2EX renders them as @-prefixed /member/ anchors — harvest
-        // those instead of text-scanning the body, which mistook emails and
-        // code containing "@" for reply-to edges. The text scan survives only
-        // as an anchor-less fallback, gated to start-of-text/whitespace.
-        var mentions = [];
-        if (bodyEl) {
-          bodyEl.querySelectorAll("a[href^='/member/']").forEach(function (ma) {
-            var mt = (ma.textContent || "").trim();
-            if (mt.charAt(0) === "@" && mt.length > 1) mentions.push(mt.slice(1));
-          });
+        for (var ai = 0; ai < mlinks.length; ai++) {
+          if (!v2exIsOwnNode(mlinks[ai], cell)) continue;
+          var at = (mlinks[ai].textContent || "").trim();
+          if (at) { author = at; break; }
         }
-        if (!mentions.length) {
-          // Boundary also admits CJK/ASCII colon, comma and opening paren so
-          // anchor-less "回复：@alice" prefixes still thread.
-          mentions = (text.match(/(?:^|[\s(（:：,，])@([A-Za-z0-9_]+)/g) || []).map(function (s) { return s.slice(s.indexOf("@") + 1); });
+        if (!author) {
+          var sEl = v2exOwnFirst(cell, "strong a") || v2exOwnFirst(cell, "a.dark");
+          if (sEl) author = (sEl.textContent || "").trim();
         }
+        var floorEl = v2exOwnFirst(cell, ".no");
+        var floor = ((floorEl && floorEl.textContent) || "").trim();
+        var thanksEl = v2exOwnFirst(cell, ".small.fade");
+        var thanks = parseCount(((thanksEl && thanksEl.textContent) || ""));
+        var bodyEl = v2exOwnFirst(cell, ".reply_content");
+        var text = bodyEl ? (bodyEl.textContent || "") : "";
+        var mentions = v2exHarvestMentions(bodyEl, text);
         var refFloors = (text.match(/#(\d+)/g) || []).map(function (s) { return s.slice(1); });
+        var nativeParent = v2exExtractNativeParent(cell);
         replies.push({
           id: cell.id, author: author, floor: floor, mentions: mentions, refFloors: refFloors,
-          bodyHtml: bodyEl ? cleanBodyHtml(bodyEl.innerHTML) : "", thanks: thanks
+          parentId: nativeParent.parentId, parentFloor: nativeParent.parentFloor,
+          bodyHtml: cleanV2exReplyHtml(bodyEl), thanks: thanks, _order: domOrder
         });
       });
-      parts.push("<h2>" + escapeHtml("回复 (" + replies.length + ")") + "</h2>");
-      parts.push(renderThreadHtml(buildReplyTree(replies), 0));
+      // Styles c (楼中楼) and d (树形缩进) reorder reply cells in tree order;
+      // normalize back to ascending floor order before building the tree.
+      replies.sort(function (a, b) {
+        var fa = /^\d+$/.test(a.floor) ? Number(a.floor) : Infinity;
+        var fb = /^\d+$/.test(b.floor) ? Number(b.floor) : Infinity;
+        return fa !== fb ? fa - fb : a._order - b._order;
+      });
+      if (replies.length) {
+        parts.push("<h2>" + escapeHtml("回复 (" + replies.length + ")") + "</h2>");
+        parts.push(renderThreadHtml(buildReplyTree(replies), 0));
+      }
     }
     if (!parts.join("")) return null;
     // Current V2EX uses .cell.ps_container; older pages use .inner. Top and
@@ -651,7 +831,7 @@
       var n = Number((page.textContent || "").trim());
       if (Number.isInteger(n) && n > pageCount) pageCount = n;
     });
-    var total = 0, loaded = replies ? replies.length : 0;
+    var total = 0, loaded = replies.length;
     doc.querySelectorAll("#Main .box .cell > .gray").forEach(function (label) {
       var m = (label.textContent || "").match(/([\d,]+)\s*条回复/);
       if (m) total = Math.max(total, parseCount(m[1]));
@@ -1182,26 +1362,38 @@
     return { contentHtml: parts.join("\n"), title: title };
   }
 
-  // Flat reply list -> conversation tree by @mention (V2EX). replies in floor order:
-  // { id, author, floor, mentions:[String], refFloors:[String], bodyHtml, thanks }.
-  // Parent = first resolvable @-target: exact author@floor that is EARLIER, else that
-  // member's most-recent earlier reply. Zero-@ / @unseen / @OP-no-earlier -> root.
+  // Flat reply list -> conversation tree (V2EX). replies in floor order:
+  // { id, author, floor, mentions:[String], refFloors:[String], parentId?, parentFloor?, bodyHtml, thanks }.
+  // Native parentId/parentFloor (V2EX reply-thread styles) takes precedence; an
+  // unresolved native parent (e.g. cross-page reply) stays at root with
+  // unresolvedParentFloor instead of mis-attaching via @mention. Replies without
+  // native parent links fall back to @-target heuristic (exact author@floor that
+  // is EARLIER, else that member's most-recent earlier reply).
   // Maps update AFTER each reply, so parents always precede children (acyclic).
   function buildReplyTree(replies) {
-    // Object.create(null): usernames are map keys, so "constructor"/"__proto__"
+    // Object.create(null): usernames/ids/floors are map keys, so "constructor"/"__proto__"
     // must miss instead of hitting Object.prototype.
-    var floorMemberToIndex = Object.create(null), lastSeenByMember = Object.create(null), /** @type {any[]} */ nodes = [], /** @type {any[]} */ roots = [];
+    var floorMemberToIndex = Object.create(null), lastSeenByMember = Object.create(null);
+    var idToIndex = Object.create(null), floorToIndex = Object.create(null);
+    /** @type {any[]} */ var nodes = [], /** @type {any[]} */ roots = [];
     for (var k = 0; k < replies.length; k++) {
       var r0 = replies[k];
       nodes.push({
         id: r0.id, author: r0.author, floor: r0.floor,
         mentions: r0.mentions || [], refFloors: r0.refFloors || [],
+        parentId: r0.parentId || "", parentFloor: r0.parentFloor || "",
+        parentAuthor: "", unresolvedParentFloor: "",
         bodyHtml: r0.bodyHtml, thanks: r0.thanks, children: []
       });
     }
     for (var i = 0; i < replies.length; i++) {
       var r = nodes[i], parentIdx = -1, mentions = r.mentions;
-      if (mentions.length) {
+      if (r.parentId || r.parentFloor) {
+        var pj;
+        if (r.parentId && (pj = idToIndex[r.parentId]) != null && pj < i) parentIdx = pj;
+        else if (r.parentFloor && (pj = floorToIndex[r.parentFloor]) != null && pj < i) parentIdx = pj;
+        if (parentIdx < 0 && r.parentFloor) r.unresolvedParentFloor = r.parentFloor;
+      } else if (mentions.length) {
         // Multiple @-mentions: V2EX Polish treats the LAST-mentioned member as the
         // primary parent, so reverse the arrays and attach to the first that resolves.
         var multi = mentions.length > 1;
@@ -1215,41 +1407,92 @@
           // neither branch resolved for this name -> try the next name
         }
       }
-      if (parentIdx >= 0) nodes[parentIdx].children.push(r);
-      else roots.push(r);
+      if (parentIdx >= 0) {
+        r.parentAuthor = nodes[parentIdx].author || "";
+        nodes[parentIdx].children.push(r);
+      } else {
+        roots.push(r);
+      }
       lastSeenByMember[r.author] = i;
       floorMemberToIndex[r.author + ":" + r.floor] = i;
+      if (r.id) idToIndex[r.id] = i;
+      if (r.floor) floorToIndex[r.floor] = i;
     }
     return roots;
   }
 
   // Strip the leading "@name" of a reply body once nesting makes it redundant.
-  // DOM-first: drop a leading <a href="/member/..">@..</a>; else a leading "@token".
-  function hideRefName(html) {
+  // Handles real V2EX `@<a href="/member/..">name</a>` (and `<span class="reply-at">`),
+  // `<a href="/member/..">@name</a>`, and plain-text `@name`. When expectedAuthor is
+  // provided, strips only if the leading mention matches that parent author.
+  /** @param {string} html @param {string=} expectedAuthor @returns {string} */
+  function hideRefName(html, expectedAuthor) {
     if (!html) return html;
+    var want = expectedAuthor ? String(expectedAuthor).trim().toLowerCase() : "";
     var scratch = inertDoc();
     if (scratch) {
       var tmp = scratch.createElement("div");
       tmp.innerHTML = html;
-      while (tmp.firstChild && tmp.firstChild.nodeType === 3 && !tmp.firstChild.nodeValue.trim()) tmp.removeChild(tmp.firstChild);
+      while (tmp.firstChild && tmp.firstChild.nodeType === 3 && !(tmp.firstChild.nodeValue || "").trim()) tmp.removeChild(tmp.firstChild);
       var first = tmp.firstChild;
-      if (first && first.nodeType === 1 && first.tagName === "A" &&
-          /^\/member\//.test(first.getAttribute("href") || "") &&
-          /^@/.test((first.textContent || "").trim())) {
-        tmp.removeChild(first);
-        if (tmp.firstChild && tmp.firstChild.nodeType === 3) tmp.firstChild.nodeValue = tmp.firstChild.nodeValue.replace(/^[\s,，]+/, "");
+      var foundName = "";
+      /** @type {Node[]} */ var toRemove = [];
+      if (first && first.nodeType === 1) {
+        var firstEl = /** @type {Element} */ (first);
+        if (firstEl.tagName === "SPAN" && firstEl.classList && firstEl.classList.contains("reply-at")) {
+          var innerA = firstEl.querySelector("a[href^='/member/']");
+          if (innerA) {
+            foundName = (innerA.textContent || "").trim().replace(/^@/, "");
+            toRemove.push(firstEl);
+          }
+        } else if (firstEl.tagName === "A" && /^\/member\//.test(firstEl.getAttribute("href") || "") && /^@/.test((firstEl.textContent || "").trim())) {
+          foundName = (firstEl.textContent || "").trim().slice(1);
+          toRemove.push(firstEl);
+        }
+      } else if (first && first.nodeType === 3) {
+        var tv = first.nodeValue || "";
+        var next = first.nextSibling;
+        if (/^\s*@$/.test(tv) && next && next.nodeType === 1) {
+          var nextEl = /** @type {Element} */ (next);
+          if (nextEl.tagName === "A" && /^\/member\//.test(nextEl.getAttribute("href") || "")) {
+            foundName = (nextEl.textContent || "").trim().replace(/^@/, "");
+            toRemove.push(first, nextEl);
+          }
+        } else {
+          var tm = tv.match(/^\s*@([A-Za-z0-9_]+)/);
+          if (tm) {
+            if (want && tm[1].toLowerCase() !== want) return html;
+            first.nodeValue = tv.replace(/^\s*@[A-Za-z0-9_]+[ ,，]?/, "");
+            if (!first.nodeValue) tmp.removeChild(first);
+            return tmp.innerHTML;
+          }
+        }
+      }
+      if (toRemove.length) {
+        if (want && foundName.toLowerCase() !== want) return html;
+        for (var ri = 0; ri < toRemove.length; ri++) tmp.removeChild(toRemove[ri]);
+        while (tmp.firstChild && tmp.firstChild.nodeType === 3) {
+          var nv = (tmp.firstChild.nodeValue || "").replace(/^[\s,，]+/, "");
+          if (nv) { tmp.firstChild.nodeValue = nv; break; }
+          tmp.removeChild(tmp.firstChild);
+        }
         return tmp.innerHTML;
       }
+      return html;
     }
+    var pm = html.match(/^\s*@([A-Za-z0-9_]+)/);
+    if (!pm) return html;
+    if (want && pm[1].toLowerCase() !== want) return html;
     return html.replace(/^\s*@[A-Za-z0-9_]+[ ,，]?/, "");
   }
 
   function replyInnerHtml(node, depth) {
     var thanks = Number(node.thanks) || 0;
     var head = "<p><strong>" + escapeHtml("#" + (node.floor || "") + " · " + (node.author || "匿名")) + "</strong>" +
+      (node.unresolvedParentFloor ? escapeHtml(" · 回复 #" + node.unresolvedParentFloor) : "") +
       (thanks > 0 ? escapeHtml(" · 感谢 " + thanks) : "") + "</p>";
     var body = node.bodyHtml || "";
-    if (depth > 0 && (node.mentions || []).length === 1) body = hideRefName(body);
+    if (depth > 0 && (node.mentions || []).length === 1) body = hideRefName(body, node.parentAuthor);
     return head + body;
   }
 
@@ -1451,7 +1694,7 @@
        sampleUrl: "https://stackoverflow.com/questions/11227809", match: { host: "stackoverflow.com", url: /\/questions\/\d+/ }, extract: function (d) { return extractStackOverflow(d); } }
     ,{ id: "stackexchange", source: "json-ld+self", forum: true, lastVerified: "2026-06-06", driftCheck: "auto",
        sampleUrl: "https://math.stackexchange.com/questions/1", match: { host: "stackexchange.com", url: /\/questions\/\d+/ }, extract: function (d) { return extractStackOverflow(d); } }
-    ,{ id: "v2ex",  source: "self", forum: true, lastVerified: "2026-10-24", driftCheck: "auto",
+    ,{ id: "v2ex",  source: "self", forum: true, lastVerified: "2026-12-07", driftCheck: "auto",
        sampleUrl: "https://v2ex.com/t/1030069", match: { host: "v2ex.com", url: /\/t\/\d+/ }, extract: extractV2ex }
     ,{ id: "arxiv", source: "self", lastVerified: "2026-10-24", driftCheck: "auto",
        sampleUrl: "https://arxiv.org/abs/1706.03762v1", match: { host: "arxiv.org", url: /\/abs\// }, extract: extractArxiv }

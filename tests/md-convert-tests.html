@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1030"><title>md-convert Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1039"><title>md-convert Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -2448,6 +2448,211 @@ section("site-rules: v2ex buildReplyTree multi-@ (pure)");
   check("multi-@ → unresolvable primary falls through to next name (dave under alice)",
     roots[0].author === "alice" && roots[0].children.some(n => n.author === "dave"),
     JSON.stringify(roots.map(r => [r.author, r.children.map(k => k.author)])));
+})();
+
+section("site-rules: v2ex native reply-thread display styles (captured 2026-12-07)");
+(() => {
+  // Real server-rendered markup shapes captured 2026-12-07 from www.v2ex.com
+  // across all 6 opt-in reply_thread_style modes (a/b/c/d/f/h):
+  //   #1 alice (root, 0 thanks)
+  //   #2 bob   -> replies to #1 (alice) with real V2EX `@<a href="/member/...">`
+  //   #3 alice -> independent root by alice (would hijack lastSeenByMember)
+  //   #4 carol -> natively replies to #1 (alice), 2 thanks, no `#1` in body
+  //   #5 dave  -> natively replies to #2 (bob), 2nd-level child
+  const wrap = (mode, inner) => `<!DOCTYPE html><html><body>
+    <h1>原生楼中楼实测主题</h1>
+    <div class="topic_content"><p>主贴正文</p></div>
+    <div id="Main"><div class="box"><div id="topic-replies" class="reply-threads reply-threads-${mode}">${inner}</div></div></div>
+  </body></html>`;
+  const row = (id, author, floor, body, opts) => {
+    const o = opts || {};
+    const cls = "cell" + (o.groupItem ? " reply-group-item" : "");
+    const attrs = `data-reply-id="${id.slice(2)}"` +
+      (o.parentIdAttr ? ` data-parent-id="${o.parentIdAttr}"` : "") +
+      (o.depth != null ? ` data-depth="${o.depth}"` : "");
+    const thanksHtml = o.thanks ? `<span class="small fade flex-one-row gap5"><img src="/static/img/heart.png" width="14" alt="heart">${o.thanks}</span>` : "";
+    return `<div id="${id}" class="${cls}" ${attrs}>${o.prefix || ""}
+      <table><tbody><tr><td>
+        <div class="flex-one-row">
+          <div class="flex-one-row gap10"><strong><a href="/member/${author}" class="dark">${author}</a></strong>${o.headerExtra || ""}<span class="ago">11 月 15 日</span>${thanksHtml}</div>
+          <div class="flex-one-row gap10"><span class="no">${floor}</span></div>
+        </div>
+        ${o.aboveBody || ""}
+        <div class="reply_content">${body}</div>
+        ${o.belowBody || ""}
+      </td></tr></tbody></table>
+    </div>`;
+  };
+
+  const docA = wrap("a",
+    row("r_101", "alice", "1", "第一层原话") +
+    row("r_102", "bob", "2", '@<a href="/member/alice">alice</a> 回应一楼', {
+      aboveBody: '<a href="#r_101" class="reply-strip"><span class="reply-strip-who">↩ alice <span class="reply-quote-no">#1</span></span><span class="reply-strip-text">第一层原话</span></a>'
+    }) +
+    row("r_103", "alice", "3", "同作者无关发言") +
+    row("r_104", "carol", "4", '@<a href="/member/alice">alice</a> 明确回一楼', {
+      thanks: 2,
+      aboveBody: '<a href="#r_101" class="reply-strip"><span class="reply-strip-who">↩ alice <span class="reply-quote-no">#1</span></span><span class="reply-strip-text">第一层原话</span></a>'
+    }) +
+    row("r_105", "dave", "5", '@<a href="/member/bob">bob</a> 追问二楼', {
+      aboveBody: '<a href="#r_102" class="reply-strip"><span class="reply-strip-who">↩ bob <span class="reply-quote-no">#2</span></span><span class="reply-strip-text">回应一楼</span></a>'
+    })
+  );
+
+  const docB = wrap("b",
+    row("r_101", "alice", "1", "第一层原话", {
+      belowBody: '<div class="reply-answered">被回复<a href="#r_102" class="reply-chip" data-reply-preview="102">#2 bob</a><a href="#r_104" class="reply-chip" data-reply-preview="104">#4 carol</a></div>'
+    }) +
+    row("r_102", "bob", "2", '@<a href="/member/alice">alice</a> 回应一楼', {
+      headerExtra: '<a href="#r_101" class="reply-chip" data-reply-preview="101">↩ #1 alice</a>',
+      belowBody: '<div class="reply-answered">被回复<a href="#r_105" class="reply-chip" data-reply-preview="105">#5 dave</a></div>'
+    }) +
+    row("r_103", "alice", "3", "同作者无关发言") +
+    row("r_104", "carol", "4", '@<a href="/member/alice">alice</a> 明确回一楼', {
+      thanks: 2,
+      headerExtra: '<a href="#r_101" class="reply-chip" data-reply-preview="101">↩ #1 alice</a>'
+    }) +
+    row("r_105", "dave", "5", '@<a href="/member/bob">bob</a> 追问二楼', {
+      headerExtra: '<a href="#r_102" class="reply-chip" data-reply-preview="102">↩ #2 bob</a>'
+    }) +
+    // Simulated live hover preview card duplicating a reply cell id — must be ignored.
+    '<div class="reply-preview"><div id="r_101" class="cell"><div class="reply_content">悬浮预览副本</div></div></div>'
+  );
+
+  // Mode c: flat 1-level .reply-group nested INSIDE #1 (root has 0 thanks, #4 inside has 2 thanks!),
+  // and DOM order puts #4/#5 before #3!
+  const docC = wrap("c",
+    row("r_101", "alice", "1", "第一层原话", {
+      belowBody: '<div class="reply-group">' +
+        row("r_102", "bob", "2", '@<a href="/member/alice">alice</a> 回应一楼', { groupItem: true }) +
+        row("r_104", "carol", "4", '@<a href="/member/alice">alice</a> 明确回一楼', { groupItem: true, thanks: 2 }) +
+        row("r_105", "dave", "5", '@<a href="/member/bob">bob</a> 追问二楼', {
+          groupItem: true,
+          headerExtra: '<span class="reply-to">回复 <a href="#r_102" class="dark">bob</a></span>'
+        }) +
+      '</div>'
+    }) +
+    row("r_103", "alice", "3", "同作者无关发言")
+  );
+
+  // Mode d: tree pre-order (#1, #2, #5, #4, #3 — out of floor order!), span.reply-at, button.reply-tree-more.
+  const docD = wrap("d",
+    row("r_101", "alice", "1", "第一层原话", {
+      depth: 0,
+      prefix: '<button type="button" class="reply-toggle" aria-expanded="true"></button>',
+      belowBody: '<button type="button" class="reply-tree-more">3 条回复</button>'
+    }) +
+    row("r_102", "bob", "2", '<span class="reply-at">@<a href="/member/alice">alice</a> </span>回应一楼', {
+      depth: 1,
+      prefix: '<i class="reply-tree-join" data-for="101"></i><button type="button" class="reply-toggle" aria-expanded="true"></button>'
+    }) +
+    row("r_105", "dave", "5", '<span class="reply-at">@<a href="/member/bob">bob</a> </span>追问二楼', {
+      depth: 2,
+      prefix: '<i class="reply-tree-join" data-for="102"></i>'
+    }) +
+    row("r_104", "carol", "4", '<span class="reply-at">@<a href="/member/alice">alice</a> </span>明确回一楼', {
+      depth: 1, thanks: 2,
+      prefix: '<i class="reply-tree-join" data-for="101"></i>'
+    }) +
+    row("r_103", "alice", "3", "同作者无关发言", { depth: 0 })
+  );
+
+  // Mode f: data-parent-id + a.reply-line-to + a.reply-strip + span.reply-at.
+  const docF = wrap("f",
+    row("r_101", "alice", "1", "第一层原话") +
+    row("r_102", "bob", "2", '<span class="reply-at">@<a href="/member/alice">alice</a> </span>回应一楼', {
+      parentIdAttr: "101",
+      headerExtra: '<a href="#r_101" class="reply-line-to">↩ #1</a>',
+      aboveBody: '<a href="#r_101" class="reply-strip"><span class="reply-strip-who">↩ alice <span class="reply-quote-no">#1</span></span><span class="reply-strip-text">第一层原话</span></a>'
+    }) +
+    row("r_103", "alice", "3", "同作者无关发言") +
+    row("r_104", "carol", "4", '<span class="reply-at">@<a href="/member/alice">alice</a> </span>明确回一楼', {
+      parentIdAttr: "101", thanks: 2,
+      headerExtra: '<a href="#r_101" class="reply-line-to">↩ #1</a>'
+    }) +
+    row("r_105", "dave", "5", '<span class="reply-at">@<a href="/member/bob">bob</a> </span>追问二楼', {
+      parentIdAttr: "102",
+      headerExtra: '<a href="#r_102" class="reply-line-to">↩ #2</a>'
+    })
+  );
+
+  // Mode h: stacked .reply-quote with folded ancestor inside details.reply-quote-up.
+  const docH = wrap("h",
+    row("r_101", "alice", "1", "第一层原话") +
+    row("r_102", "bob", "2", '@<a href="/member/alice">alice</a> 回应一楼', {
+      aboveBody: '<div class="reply-quote"><div class="reply-quote-head"><span class="reply-quote-mark">“</span><a href="#r_101" class="dark">alice</a><span class="reply-quote-no">#1</span></div><div class="reply-quote-text">第一层原话</div></div>'
+    }) +
+    row("r_103", "alice", "3", "同作者无关发言") +
+    row("r_104", "carol", "4", '@<a href="/member/alice">alice</a> 明确回一楼', {
+      thanks: 2,
+      aboveBody: '<div class="reply-quote"><div class="reply-quote-head"><span class="reply-quote-mark">“</span><a href="#r_101" class="dark">alice</a><span class="reply-quote-no">#1</span></div><div class="reply-quote-text">第一层原话</div></div>'
+    }) +
+    row("r_105", "dave", "5", '@<a href="/member/bob">bob</a> 追问二楼', {
+      aboveBody: '<div class="reply-quote"><div class="reply-quote-head"><span class="reply-quote-mark">“</span><a href="#r_102" class="dark">bob</a><span class="reply-quote-no">#2</span></div>' +
+        '<details class="reply-quote-up"><summary>↑ 上文：alice <span class="reply-quote-no">#1</span> <span class="reply-quote-open">展开</span></summary>' +
+        '<div class="reply-quote"><div class="reply-quote-head"><a href="#r_101" class="dark">alice</a><span class="reply-quote-no">#1</span></div><div class="reply-quote-text">第一层原话</div></div></details>' +
+        '<div class="reply-quote-text">回应一楼</div></div>'
+    })
+  );
+
+  const fixtures = { a: docA, b: docB, c: docC, d: docD, f: docF, h: docH };
+  const results = {};
+  let allUnchanged = true;
+  for (const [m, html] of Object.entries(fixtures)) {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const before = doc.documentElement.outerHTML;
+    results[m] = applySiteRule(doc, "https://www.v2ex.com/t/1257128");
+    if (doc.documentElement.outerHTML !== before) allUnchanged = false;
+  }
+  const refHtml = results.a ? results.a.contentHtml : "";
+  check("v2ex 6 native modes → live DOM unchanged across a/b/c/d/f/h", allUnchanged);
+  check("v2ex 6 native modes → byte-identical contentHtml across a/b/c/d/f/h",
+    ["b", "c", "d", "f", "h"].every(m => results[m] && results[m].contentHtml === refHtml),
+    Object.entries(results).map(([m, r]) => m + ":" + (r ? r.contentHtml.length : "null")).join(", "));
+  check("v2ex native → 5 replies extracted, hover preview duplicate ignored",
+    /<h2>回复 \(5\)<\/h2>/.test(refHtml) && !/悬浮预览副本/.test(refHtml), refHtml);
+  check("v2ex native → mode c root #1 does NOT steal child #4 thanks (only #4 has 感谢 2)",
+    /<p><strong>#1 · alice<\/strong><\/p>/.test(refHtml) &&
+    /<p><strong>#4 · carol<\/strong> · 感谢 2<\/p>/.test(refHtml) &&
+    (refHtml.match(/感谢/g) || []).length === 1, refHtml);
+  check("v2ex native → carol #4 attaches to native parent #1 (before #3 alice), dave #5 nests under #2 bob",
+    refHtml.indexOf("#2 · bob") < refHtml.indexOf("#5 · dave") &&
+    refHtml.indexOf("#5 · dave") < refHtml.indexOf("#4 · carol") &&
+    refHtml.indexOf("#4 · carol") < refHtml.indexOf("#3 · alice") &&
+    /<blockquote><p><strong>#1 · alice<\/strong><\/p>[\s\S]*<blockquote><p><strong>#2 · bob<\/strong><\/p>[\s\S]*<blockquote><p><strong>#5 · dave<\/strong><\/p>/.test(refHtml),
+    refHtml);
+  check("v2ex native → real V2EX @<a> and span.reply-at stripped cleanly on single-target nested replies",
+    !/@/.test(refHtml) && !/reply-at/.test(refHtml) && !/被回复/.test(refHtml) && !/3 条回复/.test(refHtml) && !/上文/.test(refHtml) && !/↩/.test(refHtml),
+    refHtml);
+
+  // Native parent reply whose body starts with @thirdParty must NOT strip @thirdParty.
+  const thirdPartyHtml = wrap("f",
+    row("r_201", "alice", "1", "一楼主题") +
+    row("r_202", "bob", "2", "二楼观点") +
+    row("r_203", "carol", "3", '@<a href="/member/bob">bob</a> 你怎么看一楼说的', { parentIdAttr: "201" })
+  );
+  const tp = applySiteRule(new DOMParser().parseFromString(thirdPartyHtml, "text/html"), "https://www.v2ex.com/t/1257128");
+  const tpHtml = tp ? norm(tp.contentHtml) : "";
+  check("v2ex native → leading @bob preserved when natively nested under alice",
+    /#1 · alice[\s\S]*<blockquote><p><strong>#3 · carol<\/strong><\/p>@<a href="\/member\/bob">bob<\/a> 你怎么看/.test(tpHtml), tpHtml);
+
+  // Cross-page native parent (?p=2 replying to ?p=1 #19) while same author (psxf) also replied on ?p=2 (#131):
+  // Must stay at root with plain-text `· 回复 #19` header (no emoji/arrow) and NOT mis-attach to #131.
+  const crossStrip = '<a href="/t/1258200?p=1#r_18306125" class="reply-strip"><span class="reply-strip-who">↩ psxf <span class="reply-quote-no">#19</span></span><span class="reply-strip-text">第一页原文</span></a>';
+  const crossFixtures = {
+    a: wrap("a", row("r_301", "psxf", "131", "第二页本尊发言") + row("r_302", "iosyyy", "148", '@<a href="/member/psxf">psxf</a> 补充跨页建议', { thanks: 1, aboveBody: crossStrip })),
+    b: wrap("b", row("r_301", "psxf", "131", "第二页本尊发言") + row("r_302", "iosyyy", "148", '@<a href="/member/psxf">psxf</a> 补充跨页建议', { thanks: 1, headerExtra: '<a href="/t/1258200?p=1#r_18306125" class="reply-chip" data-reply-preview="18306125">↩ #19 psxf</a>' })),
+    c: wrap("c", row("r_301", "psxf", "131", "第二页本尊发言") + row("r_302", "iosyyy", "148", '@<a href="/member/psxf">psxf</a> 补充跨页建议', { thanks: 1, aboveBody: crossStrip })),
+    d: wrap("d", row("r_301", "psxf", "131", "第二页本尊发言", { depth: 0 }) + row("r_302", "iosyyy", "148", '@<a href="/member/psxf">psxf</a> 补充跨页建议', { depth: 0, thanks: 1, aboveBody: crossStrip })),
+    f: wrap("f", row("r_301", "psxf", "131", "第二页本尊发言") + row("r_302", "iosyyy", "148", '@<a href="/member/psxf">psxf</a> 补充跨页建议', { thanks: 1, aboveBody: crossStrip })),
+    h: wrap("h", row("r_301", "psxf", "131", "第二页本尊发言") + row("r_302", "iosyyy", "148", '@<a href="/member/psxf">psxf</a> 补充跨页建议', { thanks: 1, aboveBody: '<div class="reply-quote"><div class="reply-quote-head"><span class="reply-quote-mark">“</span><a href="/t/1258200?p=1#r_18306125" class="dark">psxf</a><span class="reply-quote-no">#19</span></div><div class="reply-quote-text">第一页原文</div></div>' }))
+  };
+  const crossOut = Object.fromEntries(Object.entries(crossFixtures).map(([m, h]) => [m, applySiteRule(new DOMParser().parseFromString(h, "text/html"), "https://www.v2ex.com/t/1258200?p=2")?.contentHtml || ""]));
+  check("v2ex cross-page native parent → byte-identical across all 6 modes a/b/c/d/f/h",
+    ["b", "c", "d", "f", "h"].every(m => crossOut[m] === crossOut.a), JSON.stringify(crossOut));
+  check("v2ex cross-page native parent → stays at root with plain-text `· 回复 #19`, not nested under #131 psxf",
+    /<\/blockquote><blockquote><p><strong>#148 · iosyyy<\/strong> · 回复 #19 · 感谢 1<\/p>/.test(crossOut.a) &&
+    !/第一页原文/.test(crossOut.a) && !/↩/.test(crossOut.a), crossOut.a);
 })();
 </script>
 
