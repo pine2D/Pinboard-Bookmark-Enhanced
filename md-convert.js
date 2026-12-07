@@ -110,7 +110,7 @@ let _pbpTurndown = null;
 const PBP_COMPLEX_TABLE_ATTRS = new Set([
   "colspan", "rowspan", "align", "headers", "scope", "role",  // table structure
   "href", "target", "rel",                                     // links in cells
-  "src", "alt", "title"                                        // images in cells
+  "src", "alt", "title", "width", "height"                     // images in cells (preserves intrinsic size / Retina 2x CSS width)
 ]);
 // Allowlist for the image-gallery raw-HTML passthrough (see
 // _pbpGalleryGridHtml / the turndown "gallery" rule). Deliberately narrower
@@ -220,7 +220,12 @@ function _pbpRawBlockOneLine(html) {
   return String(html).replace(/\n/g, "&#10;");
 }
 
+function _pbpIsInfoboxTable(node) {
+  return !!(node && node.getAttribute && node.getAttribute("data-callout-title") === "pbp-infobox");
+}
+
 function _pbpSanitizeComplexTableHtml(node) {
+  const isInfobox = _pbpIsInfoboxTable(node);
   const clone = node.cloneNode(true);
   // A raw-HTML passthrough never runs the turndown "mathml" rule (this whole
   // subtree is serialized as literal DOM, never walked by turndown), and the
@@ -244,6 +249,7 @@ function _pbpSanitizeComplexTableHtml(node) {
   // pass of its own) converges with the Defuddle path instead of leaking
   // source-page classes into the rendered DOM.
   _pbpStripDisallowedAttrs(clone, PBP_COMPLEX_TABLE_ATTRS);
+  if (isInfobox) clone.setAttribute("class", "pbp-infobox");
   return _pbpRawBlockOneLine(clone.outerHTML);
 }
 
@@ -444,7 +450,7 @@ function _pbpGetTurndown() {
       // cellMd's newline collapse — unreadable garbage. querySelector on the
       // table matches DESCENDANTS only, so the outer table itself never
       // self-triggers.
-      if (node.querySelector && node.querySelector("th[rowspan],td[rowspan],th[colspan],td[colspan],table")) {
+      if (_pbpIsInfoboxTable(node) || (node.querySelector && node.querySelector("th[rowspan],td[rowspan],th[colspan],td[colspan],table"))) {
         return "\n\n" + _pbpSanitizeComplexTableHtml(node) + "\n\n";
       }
       // :scope-limited to this table's own direct rows. A nested <table> now
@@ -947,6 +953,8 @@ function _pbpFlattenMarks(tokens) {
 //                    the table by it and pbpAiIndexBlocks looks through it.
 //   - pbp-gallery    _pbpGalleryGridHtml's raw-HTML passthrough (that class is
 //                    appended to the STRING after the attribute scrub).
+//   - pbp-infobox    _pbpSanitizeComplexTableHtml's MediaWiki infobox card
+//                    class (stamped after the attribute scrub).
 // Deliberately NOT listed, each verified to live outside this string: `hljs`
 // (added post-sanitize by highlightElement), GFM task-list classes (marked
 // emits none -- a task item is a bare disabled checkbox; `task-list-item` is
@@ -955,7 +963,7 @@ function _pbpFlattenMarks(tokens) {
 // `comment` / `callout` / `callout-title` (consumed by turndown BEFORE marked
 // ever sees them), and `export-doc` / `doc-header` / `doc-title` / `doc-meta`
 // (composeStyledHtml wraps those OUTSIDE the sanitized article string).
-const PBP_RENDER_CLASS_ALLOW = new Set(["pb-table-wrap", "pbp-gallery"]);
+const PBP_RENDER_CLASS_ALLOW = new Set(["pb-table-wrap", "pbp-gallery", "pbp-infobox"]);
 const PBP_RENDER_CLASS_PREFIXES = ["language-"];
 function _pbpRenderClassAllowed(token) {
   if (PBP_RENDER_CLASS_ALLOW.has(token)) return true;
@@ -1893,6 +1901,17 @@ html,body{margin:0;background:var(--x-bg)}
 .export-doc table:not(.pb-table-wrap>table){display:block;overflow-x:auto}
 .export-doc table{border-collapse:collapse;width:100%;margin:1.5em 0;font-size:.9375em;border:1px solid var(--x-bd);border-radius:8px;overflow:hidden}
 .export-doc th,.export-doc td{padding:10px 16px;border-bottom:1px solid var(--x-bdl);overflow-wrap:anywhere}.export-doc :is(th,td):not([align]){text-align:start}
+.export-doc table :is(td,th) img{margin:.25em 0;vertical-align:middle}
+.export-doc table.pbp-infobox{display:table;width:100%;max-width:28em;margin:1.25em 0 1.5em;font-size:.875em}
+.export-doc table.pbp-infobox :is(caption,th[colspan]){text-align:center;background:var(--x-code-bg);color:var(--x-fg);font-weight:650;padding:.55em .9em}
+.export-doc table.pbp-infobox caption{border:1px solid var(--x-bd);border-bottom:none;border-radius:8px 8px 0 0}
+.export-doc table.pbp-infobox td[colspan]{text-align:center;padding:.65em .9em;color:var(--x-mut)}
+.export-doc table.pbp-infobox td[colspan] img{display:block;margin:0 auto .4em}
+.export-doc table.pbp-infobox td[colspan] img:last-child{margin-bottom:0}
+.export-doc table.pbp-infobox th:not([colspan]){width:34%;vertical-align:top;padding:.5em .85em}
+.export-doc table.pbp-infobox td:not([colspan]){vertical-align:top;padding:.5em .85em}
+.export-doc table.pbp-infobox :is(td,th) :is(p,ul,ol){margin:0}
+.export-doc table.pbp-infobox :is(td,th) p+p{margin-top:.35em}
 .export-doc thead{background:var(--x-code-bg)}
 .export-doc tbody tr:nth-child(even){background:var(--x-stripe)}
 .export-doc figure.pb-mermaid{margin:1.5em 0;text-align:center;background:#fff;border:1px solid var(--x-bd);border-radius:8px;padding:8px}

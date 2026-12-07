@@ -2023,7 +2023,7 @@ async function extractLocalMarkdown(tabId) {
               div.innerHTML = hit.contentHtml;
               if (typeof pbpNormalizeLazyImages === "function") pbpNormalizeLazyImages(div, location.href);
               if (typeof pbpUpgradeSrcsetImages === "function") pbpUpgradeSrcsetImages(div, location.href);
-              if (typeof pbpPreDefuddleNormalize === "function") pbpPreDefuddleNormalize(div);
+              if (typeof pbpPreDefuddleNormalize === "function") pbpPreDefuddleNormalize(div, location.href);
               return { contentHtml: div.innerHTML, title: hit.title || document.title, url: location.href, math: !!hit.math, forum: !!hit.forum, lang: typeof hit.lang === "string" ? hit.lang : "" };
             }
           }
@@ -2052,7 +2052,7 @@ async function extractLocalMarkdown(tabId) {
           // Defuddle parses it -- the live DOM is never touched.
           if (typeof pbpNormalizeLazyImages === "function") pbpNormalizeLazyImages(clone, location.href);
           if (typeof pbpUpgradeSrcsetImages === "function") pbpUpgradeSrcsetImages(clone, location.href);
-          if (typeof pbpPreDefuddleNormalize === "function") pbpPreDefuddleNormalize(clone);
+          if (typeof pbpPreDefuddleNormalize === "function") pbpPreDefuddleNormalize(clone, location.href);
           // Suppress Defuddle's own console.error noise on third-party pages: "Defuddle: …" and the bare ("Defuddle", "Error processing document:", e) form its retried parse attempts log
           const _origCE = console.error;
           console.error = (...a) => { if (!/^Defuddle(?::|$)/.test(String(a[0]))) _origCE.apply(console, a); };

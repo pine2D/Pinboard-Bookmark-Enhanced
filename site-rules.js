@@ -1701,7 +1701,54 @@ function _pbpStripConflictingPreMermaidAttrs(pre) {
   if (_pbpIsMermaidToken(pre.getAttribute("lang"))) pre.removeAttribute("lang");
 }
 
-function pbpPreDefuddleNormalize(root) {
+function _pbpPickMediaWiki2xSrc(srcset) {
+  const toks = String(srcset || "").trim().split(/\s+/);
+  let pendingUrl = null;
+  const best = {
+    le2: /** @type {{ url: string, d: number } | null} */ (null),
+    gt2: /** @type {{ url: string, d: number } | null} */ (null)
+  };
+  const record = (url, d) => {
+    if (!url || !(d > 1)) return;
+    if (d <= 2) {
+      if (!best.le2 || d > best.le2.d) best.le2 = { url, d };
+    } else if (!best.gt2 || d < best.gt2.d) {
+      best.gt2 = { url, d };
+    }
+  };
+  for (let i = 0; i < toks.length; i++) {
+    const t = toks[i].replace(/^,+|,+$/g, "");
+    if (!t) continue;
+    const xm = t.match(/^([\d.]+)x$/i);
+    if (xm) {
+      if (pendingUrl) {
+        record(pendingUrl, parseFloat(xm[1]));
+        pendingUrl = null;
+      }
+      continue;
+    }
+    if (/^[\d.]+[wh]$/i.test(t)) {
+      pendingUrl = null;
+      continue;
+    }
+    const fused = t.match(/^([\d.]+)x,(.+)$/i);
+    if (fused) {
+      if (pendingUrl) record(pendingUrl, parseFloat(fused[1]));
+      pendingUrl = fused[2];
+      continue;
+    }
+    const fusedWh = t.match(/^([\d.]+[wh]),(.+)$/i);
+    if (fusedWh) {
+      pendingUrl = fusedWh[2];
+      continue;
+    }
+    pendingUrl = t;
+  }
+  const win = best.le2 || best.gt2;
+  return win ? win.url : "";
+}
+
+function pbpPreDefuddleNormalize(root, baseHref) {
   if (!root || !root.querySelectorAll) return;
   try {
     // 1) GitHub dedicated Mermaid enrichment containers (<section data-type="mermaid">).
@@ -1918,12 +1965,476 @@ function pbpPreDefuddleNormalize(root) {
         body.appendChild(p);
       } catch (_) { /* swallow-ok: isolate per-comment GitHub Issue normalization failure */ }
     });
+
+    // 7) MediaWiki / Wikipedia universal pre-normalization (covers all Wikipedia
+    // languages and MediaWiki wikis without short-circuiting Defuddle):
+    //   - Strip RDFa `img[resource]` so Defuddle 0.19.4 does not overwrite `src`
+    //     with `/wiki/File:*.png` HTML description pages;
+    //   - Promote `2x` `srcset` thumbnails on MediaWiki content images (>48px);
+    //   - Strip boilerplate / disambiguation noise (`.hatnote`, `.navbox`, `.ambox`,
+    //     `.portalbox`, `.sistersitebox`, TemplateStyles, `[edit]` links);
+    //   - Sanitize & protect `table.infobox` (including `.infobox-image.logo` and
+    //     in-infobox citations `[1]`-`[3]`) under `data-callout-title="pbp-infobox"`;
+    //   - Relocate pure `References` section heading to the tail of `.mw-parser-output`
+    //     and unwrap Parsoid `section[data-mw-section-id]` + `div.mw-heading` so
+    //     `See also` / `Further reading` / `External links` survive Defuddle.
+    const isMediaWiki = !!(root.querySelector && root.querySelector('#mw-content-text, .mw-parser-output, body.mediawiki, meta[name="generator"][content^="MediaWiki" i], [typeof^="mw:"]'));
+    if (isMediaWiki) {
+      try {
+        const rawBase = baseHref || (root && root.baseURI) || (root && root.ownerDocument && root.ownerDocument.URL) || "";
+        const effBase = /^https?:\/\//i.test(String(rawBase || "")) ? String(rawBase) : "";
+
+        // 7a) Strip RDFa `resource` attribute on all MediaWiki <img> elements.
+        root.querySelectorAll("img[resource]").forEach((img) => {
+          img.removeAttribute("resource");
+        });
+
+        // 7b) Promote `2x` density srcset candidates on MediaWiki content images
+        // (skipping placeholder srcs and small <=48px icons/badges).
+        root.querySelectorAll("img[srcset]").forEach((img) => {
+          try {
+            const curSrc = (img.getAttribute("src") || "").trim();
+            if (!curSrc || /^data:/i.test(curSrc)) return;
+            const w = parseInt(img.getAttribute("width") || "0", 10);
+            const h = parseInt(img.getAttribute("height") || "0", 10);
+            if ((w > 0 && w <= 48) || (h > 0 && h <= 48)) return;
+            const cand = _pbpPickMediaWiki2xSrc(img.getAttribute("srcset") || "");
+            if (!cand) return;
+            let resolved = cand;
+            if (effBase) {
+              try {
+                const u = new URL(cand, effBase);
+                if (u.protocol !== "http:" && u.protocol !== "https:") return;
+                resolved = u.href;
+              } catch (_) { /* swallow-ok: malformed MediaWiki srcset candidate skipped */ return; }
+            } else if (cand.startsWith("//")) {
+              resolved = "https:" + cand;
+            } else if (/^(?:javascript|vbscript|data):/i.test(cand)) {
+              return;
+            }
+            img.setAttribute("src", resolved);
+          } catch (_) { /* swallow-ok: isolate per-image MediaWiki 2x upgrade failure */ }
+        });
+
+        // 7c) Remove MediaWiki boilerplate, edit links, TemplateStyles, and disambiguation hatnotes.
+        root.querySelectorAll(
+          '.mw-editsection, style[data-mw-deduplicate], link[rel="mw-deduplicated-inline-style"], .mw-empty-elt, .hatnote, .dablink, .rellink, .shortdescription, .portalbox, .sistersitebox, .navbox, .vertical-navbox, .ambox, .mbox-small, .catlinks'
+        ).forEach((el) => { el.remove(); });
+
+        // 7d) Clean and protect MediaWiki `table.infobox` from Defuddle's
+        // EXACT_SELECTORS (`table.infobox`) and PARTIAL_SELECTORS (`logo`, `biobox`, etc.).
+        const infoboxes = Array.from(root.querySelectorAll("table.infobox"));
+        const outerInfoboxes = new Set(infoboxes.filter((t) => !(t.parentElement && t.parentElement.closest("table.infobox"))));
+        infoboxes.forEach((tbl) => {
+          try {
+            const doc = tbl.ownerDocument || document;
+            tbl.querySelectorAll('style, script, link, .infobox-hiddenrow, .noprint, .navbar, .mw-editsection, [hidden], [style*="display:none"], [style*="display: none"]').forEach((n) => { n.remove(); });
+
+            // Strip Wikidata inline edit pencil links/icons without affecting real links.
+            Array.from(tbl.querySelectorAll('a[href*="wikidata.org"]')).forEach((a) => {
+              const title = (a.getAttribute("title") || a.getAttribute("aria-label") || "").trim();
+              const editImg = a.querySelector('img[src*="OOjs_UI_icon_edit"], img[alt*="Edit this" i], img[alt^="Edit " i]');
+              if (!(/^edit\b/i.test(title) || editImg)) return;
+              const wrap = a.parentElement;
+              a.remove();
+              if (wrap && wrap !== tbl && wrap.tagName === "SPAN" && !(wrap.textContent || "").trim() && !wrap.querySelector("img, math")) {
+                wrap.remove();
+              }
+            });
+
+            // Unwrap MediaWiki file-description links around standalone infobox images.
+            Array.from(tbl.querySelectorAll('a.mw-file-description, a[href*="/wiki/File:"], a[href*="Special:FilePath"]')).forEach((a) => {
+              const imgs = a.querySelectorAll("img");
+              if (imgs.length !== 1 || (a.textContent || "").trim()) return;
+              const img = imgs[0];
+              const wrap = a.parentElement;
+              a.replaceWith(img);
+              if (wrap && wrap !== tbl && wrap.tagName === "SPAN" && /^mw:File\b/i.test(wrap.getAttribute("typeof") || "") && !(wrap.textContent || "").trim()) {
+                wrap.replaceWith(img);
+              }
+            });
+
+            // Convert `div.infobox-caption` to `<p>` for clean block separation under infobox images.
+            Array.from(tbl.querySelectorAll("div.infobox-caption")).forEach((cap) => {
+              if (!(cap.textContent || "").trim()) { cap.remove(); return; }
+              const p = doc.createElement("p");
+              while (cap.firstChild) p.appendChild(cap.firstChild);
+              cap.replaceWith(p);
+            });
+
+            // Unwrap flat MediaWiki `.plainlist` `<ul>` blocks so value cells match
+            // Wikipedia's bulletless presentation (`Repository`, `Developer`, etc.).
+            Array.from(tbl.querySelectorAll(".plainlist > ul, td.plainlist > ul, th.plainlist > ul")).forEach((ul) => {
+              if (ul.querySelector("ul, ol, table")) return;
+              const lis = Array.from(ul.children).filter((c) => c.tagName === "LI");
+              if (!lis.length) return;
+              const frag = doc.createDocumentFragment();
+              let added = 0;
+              lis.forEach((li) => {
+                if (!(li.textContent || "").trim() && !li.querySelector("img, math")) return;
+                if (added > 0) frag.appendChild(doc.createElement("br"));
+                while (li.firstChild) frag.appendChild(li.firstChild);
+                added++;
+              });
+              ul.replaceWith(frag);
+            });
+
+            // Strip `class` and `id` inside the infobox EXCEPT footnote citations and math,
+            // so Defuddle's 300+ selector removals cannot drop rows/images while footnotes still pair.
+            [tbl, ...Array.from(tbl.querySelectorAll("*"))].forEach((el) => {
+              if (el !== tbl && el.closest && el.closest('sup.reference, sup[id^="cite_ref"], math, [class*="math"]')) return;
+              if (el.matches && el.matches('sup.reference, sup[id^="cite_ref"], math, [class*="math"]')) return;
+              el.removeAttribute("class");
+              el.removeAttribute("id");
+            });
+
+            if (outerInfoboxes.has(tbl)) {
+              tbl.setAttribute("data-callout-title", "pbp-infobox");
+            }
+          } catch (_) { /* swallow-ok: isolate per-infobox MediaWiki normalization failure */ }
+        });
+
+        // 7e) Relocate pure `References` heading to the tail of `.mw-parser-output`
+        // (right above Defuddle's `#footnotes`) and unwrap Parsoid section/heading wrappers
+        // so `See also`, `Further reading`, and `External links` are not truncated.
+        const mwOut = root.querySelector("#mw-content-text .mw-parser-output") || root.querySelector(".mw-parser-output") || root.querySelector("#mw-content-text");
+        if (mwOut) {
+          let movedRefHeading = null;
+          if (mwOut.querySelector("ol.references li")) {
+            const refOls = Array.from(mwOut.querySelectorAll("ol.references"));
+            for (let i = 0; i < refOls.length && !movedRefHeading; i++) {
+              const ol = refOls[i];
+              const sec = ol.closest("section[data-mw-section-id]");
+              if (sec && mwOut.contains(sec)) {
+                const hd = sec.querySelector(":scope > .mw-heading > h2, :scope > h2");
+                if (hd) {
+                  const probe = sec.cloneNode(true);
+                  probe.querySelectorAll(".mw-heading, h2, .reflist, .mw-references-wrap, ol.references").forEach((x) => { x.remove(); });
+                  if (!(probe.textContent || "").trim() && !probe.querySelector("img, table, ul, ol, dl, blockquote")) {
+                    movedRefHeading = hd.cloneNode(true);
+                    movedRefHeading.removeAttribute("id");
+                    movedRefHeading.removeAttribute("class");
+                    hd.remove();
+                  }
+                }
+              } else {
+                const refWrap = ol.closest(".reflist, .mw-references-wrap") || ol;
+                const prev = refWrap.previousElementSibling;
+                const prevH2 = prev && (prev.tagName === "H2" ? prev : (prev.classList && prev.classList.contains("mw-heading") ? prev.querySelector("h2") : null));
+                const next = refWrap.nextElementSibling;
+                const nextIsBoundary = !next || next.tagName === "H2" || (next.classList && next.classList.contains("mw-heading"));
+                if (prevH2 && nextIsBoundary) {
+                  movedRefHeading = prevH2.cloneNode(true);
+                  movedRefHeading.removeAttribute("id");
+                  movedRefHeading.removeAttribute("class");
+                  if (prev.tagName === "H2") prev.remove();
+                  else prevH2.remove();
+                }
+              }
+            }
+          }
+
+          Array.from(mwOut.querySelectorAll("div.mw-heading, section[data-mw-section-id]")).forEach((el) => {
+            const p = el.parentNode;
+            if (!p) return;
+            while (el.firstChild) p.insertBefore(el.firstChild, el);
+            el.remove();
+          });
+
+          if (movedRefHeading) {
+            mwOut.appendChild(movedRefHeading);
+          }
+        }
+      } catch (_) { /* swallow-ok: isolate MediaWiki pre-normalization failure so extraction continues */ }
+    }
   } catch (_) { /* swallow-ok: DOM code-block normalization step must never abort page extraction */  /* a normalize step must never fail extraction */ }
+}
+
+// Bake live `getComputedStyle` presentation properties and effective opaque
+// container backdrop onto cloned inline `<svg>` diagrams before Defuddle strips
+// classes / external stylesheets and before `md-convert.js` serializes them to
+// standalone `data:image/svg+xml` images. Operates strictly on `clone`.
+function _pbpBakeLiveSvgStyles(doc, clone) {
+  const win = doc && doc.defaultView;
+  if (!win || typeof win.getComputedStyle !== "function" || !doc.querySelectorAll) return;
+  const liveSvgs = Array.from(doc.querySelectorAll("svg"));
+  if (!liveSvgs.length) return;
+  const cloneSvgs = Array.from(clone.querySelectorAll("svg"));
+  if (liveSvgs.length !== cloneSvgs.length) return;
+
+  const SVG_MIN_SIDE = 64;
+  const SHAPE_TAGS = new Set(["path", "rect", "circle", "ellipse", "polygon", "polyline", "use", "line"]);
+  const TEXT_TAGS = new Set(["text", "tspan"]);
+  const MARKER_TAGS = new Set(["path", "line", "polyline", "polygon"]);
+
+  let colorCtx = null;
+  let colorCtxTried = false;
+  const colorCache = new Map();
+  const toHex = (r, g, b) => "#" + [r, g, b].map((n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0")).join("");
+  const parseColor = (raw) => {
+    const s = String(raw || "").trim();
+    if (!s || s === "none" || s === "transparent") return null;
+    if (colorCache.has(s)) return colorCache.get(s);
+    if (!colorCtxTried) {
+      colorCtxTried = true;
+      try {
+        const sDoc = doc.implementation && doc.implementation.createHTMLDocument ? doc.implementation.createHTMLDocument("") : doc;
+        const cvs = sDoc.createElement("canvas");
+        cvs.width = 1;
+        cvs.height = 1;
+        colorCtx = cvs.getContext("2d", { willReadFrequently: true });
+      } catch (_) { /* swallow-ok: unavailable 2D canvas context falls back to raw CSS color string */ colorCtx = null; }
+    }
+    let out = null;
+    if (colorCtx) {
+      try {
+        colorCtx.clearRect(0, 0, 1, 1);
+        colorCtx.fillStyle = "rgba(0,0,0,0)";
+        colorCtx.fillStyle = s;
+        colorCtx.fillRect(0, 0, 1, 1);
+        const d = colorCtx.getImageData(0, 0, 1, 1).data;
+        if (d[3] === 0) {
+          out = { r: 0, g: 0, b: 0, a: 0, hex: "#000000" };
+        } else {
+          out = { r: d[0], g: d[1], b: d[2], a: Math.round((d[3] / 255) * 1000) / 1000, hex: toHex(d[0], d[1], d[2]) };
+        }
+      } catch (_) { /* swallow-ok: canvas readback failure falls back to raw CSS color string */ out = { raw: s, a: 1 }; }
+    } else {
+      out = { raw: s, a: 1 };
+    }
+    colorCache.set(s, out);
+    return out;
+  };
+
+  const svgDimsOf = (svg) => {
+    const parseNum = (v) => {
+      const m = /^([\d.]+)(?:px)?$/i.exec(String(v || "").trim());
+      return m ? parseFloat(m[1]) : NaN;
+    };
+    let w = parseNum(svg.getAttribute("width"));
+    let h = parseNum(svg.getAttribute("height"));
+    let hasExplicit = (w > 0 && h > 0);
+    if (!hasExplicit) {
+      const vb = String(svg.getAttribute("viewBox") || "").trim().split(/[\s,]+/);
+      if (vb.length === 4) {
+        const vw = parseFloat(vb[2]);
+        const vh = parseFloat(vb[3]);
+        if (!(w > 0) && vw > 0) w = vw;
+        if (!(h > 0) && vh > 0) h = vh;
+        if (vw > 0 && vh > 0) hasExplicit = true;
+      }
+    }
+    if ((!(w > 0) || !(h > 0)) && typeof svg.getBoundingClientRect === "function") {
+      const r = svg.getBoundingClientRect();
+      if (!(w > 0) && r.width > 0) w = r.width;
+      if (!(h > 0) && r.height > 0) h = r.height;
+    }
+    return { w: w > 0 ? w : 0, h: h > 0 ? h : 0, hasExplicit };
+  };
+
+  const sampleBackdropHex = (liveSvg) => {
+    const layers = [];
+    let cur = liveSvg;
+    while (cur && cur.nodeType === 1) {
+      const bg = parseColor(win.getComputedStyle(cur).backgroundColor);
+      if (bg && !bg.raw && bg.a > 0) {
+        layers.push(bg);
+        if (bg.a >= 0.999) break;
+      }
+      cur = cur.parentElement;
+    }
+    const rootScheme = String((doc.documentElement && win.getComputedStyle(doc.documentElement).colorScheme) || "").trim().toLowerCase();
+    let r = rootScheme === "dark" ? 18 : 255;
+    let g = rootScheme === "dark" ? 18 : 255;
+    let b = rootScheme === "dark" ? 18 : 255;
+    for (let i = layers.length - 1; i >= 0; i--) {
+      const l = layers[i];
+      r = Math.round(l.r * l.a + r * (1 - l.a));
+      g = Math.round(l.g * l.a + g * (1 - l.a));
+      b = Math.round(l.b * l.a + b * (1 - l.a));
+    }
+    return toHex(r, g, b);
+  };
+
+  const normalizeFontFamily = (ff) => {
+    const s = String(ff || "");
+    if (/mono|consolas|menlo|courier/i.test(s)) return '"SFMono-Regular","Cascadia Code",Consolas,Menlo,"PingFang SC","Microsoft YaHei",monospace';
+    if (/(?:^|[\s,"'])serif(?:$|[\s,"'])/i.test(s) && !/sans-serif/i.test(s)) return 'Georgia,"Times New Roman",serif';
+    return '-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif';
+  };
+
+  for (let i = 0; i < liveSvgs.length; i++) {
+    try {
+      const liveSvg = liveSvgs[i];
+      const cloneSvg = cloneSvgs[i];
+      if (liveSvg.parentElement && liveSvg.parentElement.closest("svg")) continue;
+      if (liveSvg.closest && liveSvg.closest("[hidden], template")) continue;
+      const rootCs = win.getComputedStyle(liveSvg);
+      if (rootCs.display === "none" || rootCs.visibility === "hidden") continue;
+      const dims = svgDimsOf(liveSvg);
+      if (!(dims.w >= SVG_MIN_SIDE && dims.h >= SVG_MIN_SIDE)) continue;
+      if (!dims.hasExplicit) {
+        cloneSvg.setAttribute("width", String(Math.round(dims.w)));
+        cloneSvg.setAttribute("height", String(Math.round(dims.h)));
+      }
+
+      const liveNodes = [liveSvg, ...Array.from(liveSvg.querySelectorAll("*"))];
+      const cloneNodes = [cloneSvg, ...Array.from(cloneSvg.querySelectorAll("*"))];
+      if (liveNodes.length !== cloneNodes.length) continue;
+
+      const localIds = new Set();
+      cloneNodes.forEach((n) => { if (n.id) localIds.add(n.id); });
+      const localUrlRef = (val) => {
+        const m = /url\(\s*["']?([^"')]+)["']?\s*\)/i.exec(String(val || ""));
+        if (!m) return "";
+        const frag = /#([^#?]+)$/.exec(m[1]);
+        if (!frag || !localIds.has(frag[1])) return "";
+        return "url(#" + frag[1] + ")";
+      };
+
+      const bakePaint = (cEl, cs, includeFill) => {
+        if (includeFill) {
+          const rawFill = String(cs.fill || "").trim();
+          if (!rawFill || rawFill === "none") {
+            cEl.setAttribute("fill", "none");
+            cEl.removeAttribute("fill-opacity");
+          } else if (/url\(/i.test(rawFill)) {
+            const ref = localUrlRef(rawFill);
+            if (ref) cEl.setAttribute("fill", ref);
+          } else {
+            const fc = parseColor(rawFill);
+            const fop = parseFloat(cs.fillOpacity);
+            const effA = (fc ? fc.a : 1) * (Number.isFinite(fop) ? fop : 1);
+            if (fc && !fc.raw && effA <= 0.001) {
+              cEl.setAttribute("fill", "none");
+              cEl.removeAttribute("fill-opacity");
+            } else {
+              cEl.setAttribute("fill", fc ? (fc.hex || fc.raw) : rawFill);
+              if (effA < 0.999) cEl.setAttribute("fill-opacity", String(Math.round(effA * 1000) / 1000));
+              else cEl.removeAttribute("fill-opacity");
+            }
+          }
+          if (cs.fillRule === "evenodd") cEl.setAttribute("fill-rule", "evenodd");
+        }
+
+        const rawStroke = String(cs.stroke || "").trim();
+        const sw = parseFloat(cs.strokeWidth);
+        if (!rawStroke || rawStroke === "none" || !(sw > 0)) {
+          if (cEl.hasAttribute("stroke") || sw === 0) cEl.setAttribute("stroke", "none");
+          cEl.removeAttribute("stroke-opacity");
+        } else if (/url\(/i.test(rawStroke)) {
+          const ref = localUrlRef(rawStroke);
+          if (ref) {
+            cEl.setAttribute("stroke", ref);
+            cEl.setAttribute("stroke-width", cs.strokeWidth);
+          }
+        } else {
+          const sc = parseColor(rawStroke);
+          const sop = parseFloat(cs.strokeOpacity);
+          const effSA = (sc ? sc.a : 1) * (Number.isFinite(sop) ? sop : 1);
+          if (sc && !sc.raw && effSA <= 0.001) {
+            cEl.setAttribute("stroke", "none");
+            cEl.removeAttribute("stroke-opacity");
+          } else {
+            cEl.setAttribute("stroke", sc ? (sc.hex || sc.raw) : rawStroke);
+            if (effSA < 0.999) cEl.setAttribute("stroke-opacity", String(Math.round(effSA * 1000) / 1000));
+            else cEl.removeAttribute("stroke-opacity");
+            cEl.setAttribute("stroke-width", cs.strokeWidth);
+            if (cs.strokeDasharray && cs.strokeDasharray !== "none") cEl.setAttribute("stroke-dasharray", cs.strokeDasharray);
+            if (cs.strokeDashoffset && cs.strokeDashoffset !== "0px" && cs.strokeDashoffset !== "0") cEl.setAttribute("stroke-dashoffset", cs.strokeDashoffset);
+            if (cs.strokeLinecap && cs.strokeLinecap !== "butt") cEl.setAttribute("stroke-linecap", cs.strokeLinecap);
+            if (cs.strokeLinejoin && cs.strokeLinejoin !== "miter") cEl.setAttribute("stroke-linejoin", cs.strokeLinejoin);
+          }
+        }
+      };
+
+      const toRemove = [];
+      for (let j = 0; j < liveNodes.length; j++) {
+        const lEl = liveNodes[j];
+        const cEl = cloneNodes[j];
+        const tag = (lEl.tagName || "").toLowerCase();
+        if (tag === "style" || tag === "script") {
+          toRemove.push(cEl);
+          continue;
+        }
+        const inDefs = !!(lEl.closest && lEl.closest("defs, symbol, clipPath, mask, pattern, marker"));
+        const cs = win.getComputedStyle(lEl);
+        if (!inDefs && tag !== "svg" && (cs.display === "none" || cs.visibility === "hidden")) {
+          toRemove.push(cEl);
+          continue;
+        }
+
+        cEl.removeAttribute("class");
+        if (cEl !== cloneSvg && cEl.hasAttribute("style")) {
+          cEl.removeAttribute("style");
+        }
+        if (cEl !== cloneSvg && !cEl.hasAttribute("transform") && cs.transform && /^matrix\([^)]+\)$/.test(cs.transform)) {
+          cEl.setAttribute("transform", cs.transform);
+        }
+
+        const op = parseFloat(cs.opacity);
+        if (Number.isFinite(op) && op < 0.999) {
+          cEl.setAttribute("opacity", String(Math.round(op * 1000) / 1000));
+        }
+        if (cs.clipPath && cs.clipPath !== "none") {
+          const ref = localUrlRef(cs.clipPath);
+          if (ref) cEl.setAttribute("clip-path", ref);
+        }
+        if (cs.mask && cs.mask !== "none") {
+          const ref = localUrlRef(cs.mask);
+          if (ref) cEl.setAttribute("mask", ref);
+        }
+        if (cs.filter && cs.filter !== "none") {
+          const ref = localUrlRef(cs.filter);
+          if (ref) cEl.setAttribute("filter", ref);
+        }
+
+        if (SHAPE_TAGS.has(tag)) {
+          bakePaint(cEl, cs, tag !== "line");
+          if (MARKER_TAGS.has(tag)) {
+            if (!cEl.hasAttribute("marker-start") && cs.markerStart && cs.markerStart !== "none") {
+              const ref = localUrlRef(cs.markerStart);
+              if (ref) cEl.setAttribute("marker-start", ref);
+            }
+            if (!cEl.hasAttribute("marker-mid") && cs.markerMid && cs.markerMid !== "none") {
+              const ref = localUrlRef(cs.markerMid);
+              if (ref) cEl.setAttribute("marker-mid", ref);
+            }
+            if (!cEl.hasAttribute("marker-end") && cs.markerEnd && cs.markerEnd !== "none") {
+              const ref = localUrlRef(cs.markerEnd);
+              if (ref) cEl.setAttribute("marker-end", ref);
+            }
+          }
+        } else if (TEXT_TAGS.has(tag)) {
+          bakePaint(cEl, cs, true);
+          if (cs.fontSize) cEl.setAttribute("font-size", cs.fontSize);
+          if (cs.fontWeight && cs.fontWeight !== "400" && cs.fontWeight !== "normal") cEl.setAttribute("font-weight", cs.fontWeight);
+          if (cs.fontStyle && cs.fontStyle !== "normal") cEl.setAttribute("font-style", cs.fontStyle);
+          if (cs.fontFamily) cEl.setAttribute("font-family", normalizeFontFamily(cs.fontFamily));
+          if (cs.textAnchor && cs.textAnchor !== "start") cEl.setAttribute("text-anchor", cs.textAnchor);
+          if (cs.dominantBaseline && cs.dominantBaseline !== "auto") cEl.setAttribute("dominant-baseline", cs.dominantBaseline);
+          if (cs.letterSpacing && cs.letterSpacing !== "normal" && cs.letterSpacing !== "0px") cEl.setAttribute("letter-spacing", cs.letterSpacing);
+        } else if (tag === "stop") {
+          const stc = parseColor(cs.stopColor);
+          const stopOp = parseFloat(cs.stopOpacity);
+          const effStopA = (stc ? stc.a : 1) * (Number.isFinite(stopOp) ? stopOp : 1);
+          if (stc) {
+            cEl.setAttribute("stop-color", stc.hex || stc.raw);
+            if (effStopA < 0.999) cEl.setAttribute("stop-opacity", String(Math.round(effStopA * 1000) / 1000));
+            else cEl.removeAttribute("stop-opacity");
+          }
+        }
+      }
+      toRemove.forEach((n) => { if (n.parentNode) n.remove(); });
+      cloneSvg.setAttribute("style", "background-color:" + sampleBackdropHex(liveSvg));
+    } catch (_) { /* swallow-ok: isolate per-SVG computed-style baking failure */ }
+  }
 }
 
 // Clone a live Document for Defuddle while projecting open-Shadow-DOM code
 // components (e.g. MDN's `<mdn-code-example class="brush: js">`, whose light DOM
-// is empty and whose `<pre>` lives inside `el.shadowRoot`) onto the CLONE only.
+// is empty and whose `<pre>` lives inside `el.shadowRoot`) and baking live
+// computed styles on inline `<svg>` diagrams onto the CLONE only.
 // Never mutates the live document.
 function pbpCloneDocumentForExtract(doc) {
   const clone = doc.cloneNode(true);
@@ -1957,6 +2468,9 @@ function pbpCloneDocumentForExtract(doc) {
       }
     }
   } catch (_) { /* swallow-ok: Shadow DOM code projection failure degrades cleanly to standard clone */ }
+  try {
+    _pbpBakeLiveSvgStyles(doc, clone);
+  } catch (_) { /* swallow-ok: live SVG computed-style baking failure degrades cleanly to standard clone */ }
   return clone;
 }
 if (typeof globalThis !== "undefined") globalThis.pbpCloneDocumentForExtract = pbpCloneDocumentForExtract;

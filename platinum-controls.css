@@ -3622,6 +3622,27 @@ html[data-reader-theme="platinum"] #ask-thread thead th {
   letter-spacing: 0;
 }
 
+html[data-reader-theme="platinum"] #rendered-view table.pbp-infobox {
+  display: table;
+  width: 100%;
+  max-width: 28em;
+}
+
+html[data-reader-theme="platinum"] #rendered-view table.pbp-infobox :is(caption, th[colspan]) {
+  background: var(--pt-face);
+  color: var(--pt-ink);
+  border-bottom: 1px solid var(--pt-frame);
+  box-shadow: inset 0 1px 0 var(--pt-glint);
+  font-weight: 700;
+  text-align: center;
+}
+
+html[data-reader-theme="platinum"] #rendered-view table.pbp-infobox caption {
+  border: 1px solid var(--pt-frame);
+  border-bottom: none;
+  border-radius: 0;
+}
+
 html[data-reader-theme="platinum"] #skim-section {
   background: var(--pt-group-bg);
   border: 1px solid var(--pt-group-bd);

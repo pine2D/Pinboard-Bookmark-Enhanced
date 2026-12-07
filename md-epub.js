@@ -172,6 +172,9 @@ figure.pb-mermaid{background:#fff;padding:8px;border-radius:8px}
 .pbp-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin:1.5em 0}
 .pbp-gallery figure{margin:0}
 .pbp-gallery figcaption{margin-top:.4em;font-size:.85em}
+.pbp-infobox{max-width:28em;font-size:.9em}
+.pbp-infobox th[colspan],.pbp-infobox td[colspan]{text-align:center}
+.pbp-infobox td[colspan] img{display:block;margin:0 auto .4em}
 blockquote{border-inline-start:3px solid #999;margin:1em 0;padding:0 1em}`;
 // ── end PURE SECTION ──
 // ── RUNTIME (DOM) ──

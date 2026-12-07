@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1024"><title>md-convert Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1030"><title>md-convert Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -5372,6 +5372,186 @@ window._pbpTypoExportDone = (async () => {
       && lobHit.contentHtml.includes("7 points")
       && !!lobParsed?.querySelector("blockquote blockquote"),
     lobHit && lobHit.contentHtml);
+})();
+</script>
+
+<script>
+section("SVG computed-style baking & MediaWiki pre-normalization");
+(() => {
+  // 1) renderMarkdown allowlists pbp-infobox and preserves img width/height in complex tables.
+  const ibRaw = htmlToMarkdown(
+    '<table data-callout-title="pbp-infobox"><caption>Python</caption><tbody>'
+    + '<tr><th scope="row">Paradigm</th><td>Multi-paradigm <img src="https://example.org/icon.png" width="20" height="14" alt="icon"></td></tr>'
+    + '</tbody></table>',
+    { baseUrl: "https://en.wikipedia.org/wiki/Python" }
+  );
+  const ibRendered = renderMarkdown(ibRaw);
+  const ibDom = new DOMParser().parseFromString(ibRendered, "text/html");
+  const ibTbl = ibDom.querySelector("table.pbp-infobox");
+  const ibImg = ibTbl && ibTbl.querySelector("img");
+  check("2-column caption-only infobox routes to table.pbp-infobox (not GFM thead) and keeps img width/height",
+    !!ibTbl && !!ibTbl.querySelector("caption") && !ibTbl.querySelector("thead")
+      && !!ibImg && ibImg.getAttribute("width") === "20" && ibImg.getAttribute("height") === "14",
+    ibRendered);
+
+  // 2) Live CSS-styled inline SVG (Tailwind semantic classes, parent <g> dashed stroke,
+  // stroke-width=0 dark pill rect, <defs><marker> path, semi-transparent figure backdrop).
+  const frame = document.createElement("iframe");
+  frame.setAttribute("style", "position:fixed;left:-9999px;top:0;width:800px;height:600px;border:0");
+  document.body.appendChild(frame);
+  try {
+    const fdoc = frame.contentDocument;
+    fdoc.open();
+    fdoc.write(
+      '<!doctype html><html><head><style>'
+      + ':root{--primary:oklch(0.53 0.23 264);--fg:oklch(0.19 0.03 262);--bg:#ffffff;--card:#ffffff;--border:#e2e8f0;}'
+      + 'html,body{margin:0;background:#ffffff;color:var(--fg);}'
+      + 'figure.fig-box{background:rgba(241,245,249,0.4);padding:16px;}'
+      + '.fill-primary{fill:var(--primary);}'
+      + '.fill-primary-10{fill:oklab(0.53 -0.024 -0.228 / 0.1);}'
+      + '.stroke-primary-40{stroke:oklab(0.53 -0.024 -0.228 / 0.4);}'
+      + '.stroke-primary-60{stroke:oklab(0.53 -0.024 -0.228 / 0.6);}'
+      + '.fill-fg{fill:var(--fg);}'
+      + '.fill-bg{fill:var(--bg);}'
+      + '.fill-card{fill:var(--card);}'
+      + '.stroke-border{stroke:var(--border);}'
+      + '</style></head><body><article><h1>Multi-Agent Systems</h1>'
+      + '<p>' + "Architecture prose explaining agent coordination patterns in detail. ".repeat(16) + '</p>'
+      + '<svg viewBox="0 0 24 24" width="24" height="24"><path d="M2 2L22 22" class="stroke-primary-60"/></svg>'
+      + '<figure class="fig-box"><svg viewBox="0 0 640 214" role="img" aria-label="Blackboard architecture">'
+      + '<defs><marker id="m-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7"><path d="M0 0L10 5L0 10Z" class="fill-primary"></path></marker></defs>'
+      + '<rect id="board" x="210" y="20" width="220" height="92" rx="12" class="fill-primary-10 stroke-primary-40" stroke-width="1.5"></rect>'
+      + '<rect id="pill" x="20" y="20" width="88" height="40" rx="10" class="fill-fg" stroke-width="0"></rect>'
+      + '<text x="64" y="45" text-anchor="middle" class="fill-bg" style="font-size:13px;font-weight:600">Reply</text>'
+      + '<g class="stroke-primary-60" stroke-width="1.5" fill="none" stroke-dasharray="4 5">'
+      + '<path id="dash1" d="M72 150C90 120 170 104 210 96" marker-end="url(#m-arr)"></path>'
+      + '<path id="dash2" d="M238 150V112"></path>'
+      + '</g></svg></figure>'
+      + '<p>' + "Follow-up analysis of blackboard tradeoffs and failure modes. ".repeat(16) + '</p>'
+      + '</article></body></html>'
+    );
+    fdoc.close();
+
+    const clone = pbpCloneDocumentForExtract(fdoc);
+    pbpPreDefuddleNormalize(clone, "https://kadhar.dev/blog/multi-agent-systems-from-scratch");
+    const def = new Defuddle(clone, { url: "https://kadhar.dev/blog/multi-agent-systems-from-scratch" }).parse();
+    const md = htmlToMarkdown(def.content || "", { baseUrl: "https://kadhar.dev/blog/multi-agent-systems-from-scratch" });
+    const rendered = renderMarkdown(md);
+    const outDoc = new DOMParser().parseFromString(rendered, "text/html");
+    const imgs = Array.from(outDoc.querySelectorAll("img"));
+    const dataSrc = imgs.length === 1 ? (imgs[0].getAttribute("src") || "") : "";
+    const b64 = dataSrc.replace(/^data:image\/svg\+xml;base64,/i, "");
+    const svgXml = b64 ? new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))) : "";
+    const svgDoc = svgXml ? new DOMParser().parseFromString(svgXml, "image/svg+xml") : null;
+    const svgRoot = svgDoc && svgDoc.documentElement;
+    const paths = svgRoot ? Array.from(svgRoot.querySelectorAll("g > path")) : [];
+    const pillRect = svgRoot ? svgRoot.querySelector('rect[x="20"]') : null;
+    const markerPath = svgRoot ? svgRoot.querySelector("defs marker path") : null;
+    check("Live CSS-styled SVG diagram bakes opaque container backdrop, dashed parent-<g> strokes, dark pill fill, marker fill, and skips 24x24 icon",
+      imgs.length === 1 && !!svgRoot && !svgDoc.querySelector("parsererror")
+        && /background-color\s*:\s*#[0-9a-f]{6}/i.test(svgRoot.getAttribute("style") || "")
+        && paths.length === 2
+        && paths.every((p) => /^#[0-9a-f]{6}$/i.test(p.getAttribute("stroke") || "")
+          && p.getAttribute("fill") === "none"
+          && /4px,\s*5px|4\s+5/.test(p.getAttribute("stroke-dasharray") || ""))
+        && (paths[0].getAttribute("marker-end") || "") === "url(#m-arr)"
+        && !!pillRect && /^#[0-9a-f]{6}$/i.test(pillRect.getAttribute("fill") || "") && pillRect.getAttribute("fill") !== "none"
+        && !!markerPath && /^#[0-9a-f]{6}$/i.test(markerPath.getAttribute("fill") || ""),
+      svgXml.slice(0, 600));
+  } finally {
+    frame.remove();
+  }
+
+  // 3) MediaWiki / Wikipedia Parsoid end-to-end pre-normalization.
+  const wikiUrl = "https://en.wikipedia.org/wiki/APT_(software)";
+  const wikiFixture = '<!doctype html><html lang="en"><head>'
+    + '<meta name="generator" content="MediaWiki 1.44">'
+    + '<meta property="og:title" content="APT (software) - Wikipedia">'
+    + '</head><body class="mediawiki"><div id="mw-content-text"><div class="mw-parser-output">'
+    + '<section data-mw-section-id="0">'
+    + '<div role="note" class="hatnote navigation-not-searchable">For other uses, see Apt.</div>'
+    + '<table class="box-Technical plainlinks metadata ambox"><tbody><tr><td>This article may be too technical.</td></tr></tbody></table>'
+    + '<table class="infobox vevent"><tbody>'
+    + '<tr><th colspan="2" class="infobox-above summary">Advanced Package Tool</th></tr>'
+    + '<tr><td colspan="2" class="infobox-image logo"><span class="mw-default-size" typeof="mw:File/Frameless">'
+    + '<a href="/wiki/File:Apt_screen.png" class="mw-file-description">'
+    + '<img resource="https://en.wikipedia.org/wiki/File:Apt_screen.png" src="//thumb.wikimedia.org/wikipedia/commons/thumb/9/95/Apt_screen.png/250px-Apt_screen.png" srcset="//thumb.wikimedia.org/wikipedia/commons/thumb/9/95/Apt_screen.png/500px-Apt_screen.png 2x" width="250" height="134">'
+    + '</a></span><div class="infobox-caption"><code>apt</code> installation screen.</div></td></tr>'
+    + '<tr><th scope="row">Release</th><td>31 March 1998<span class="noprint">; 28 years ago</span><span style="display:none"> (1998-03-31)</span><sup id="cite_ref-1" class="mw-ref reference"><a href="#cite_note-1">[1]</a></sup></td></tr>'
+    + '<tr><th scope="row">Stable release</th><td>3.3.2<sup id="cite_ref-2" class="mw-ref reference"><a href="#cite_note-2">[2]</a></sup><span typeof="mw:File"><a href="https://www.wikidata.org/wiki/Q20554#P348" title="Edit this at Wikidata"><img alt="Edit this at Wikidata" src="//upload.wikimedia.org/OOjs_UI_icon_edit.png" width="10" height="10"></a></span></td></tr>'
+    + '<tr><th scope="row">Written in</th><td>C++<sup id="cite_ref-3" class="mw-ref reference"><a href="#cite_note-3">[3]</a></sup> <img src="//thumb.wikimedia.org/flag.png" srcset="//thumb.wikimedia.org/flag-2x.png 2x" width="44" height="36" alt="flag"></td></tr>'
+    + '<tr><th scope="row">Repository</th><td><div class="plainlist"><ul><li><a href="https://salsa.debian.org/apt-team/apt.git">salsa.debian.org/apt-team/apt.git</a></li></ul></div></td></tr>'
+    + '</tbody></table>'
+    + '<p><strong>Advanced Package Tool</strong> (<strong>APT</strong>) is a free-software user interface that works with core libraries to handle software installation on Debian.<sup id="cite_ref-4" class="mw-ref reference"><a href="#cite_note-4">[4]</a></sup> '
+    + "APT simplifies package management by automating retrieval, configuration and installation from repositories or source packages. ".repeat(6) + '</p>'
+    + '</section>'
+    + '<section data-mw-section-id="1"><div class="mw-heading mw-heading2"><h2 id="Front_ends">Front ends</h2><span class="mw-editsection">[<a href="/w/index.php?action=edit">edit</a>]</span></div>'
+    + '<figure typeof="mw:File/Thumb"><a href="https://en.wikipedia.org/wiki/File:Synaptic_Package_Manager.png" class="mw-file-description">'
+    + '<img resource="https://en.wikipedia.org/wiki/File:Synaptic_Package_Manager.png" src="//thumb.wikimedia.org/wikipedia/commons/thumb/8/87/Synaptic_Package_Manager.png/330px-Synaptic_Package_Manager.png" srcset="//thumb.wikimedia.org/wikipedia/commons/thumb/8/87/Synaptic_Package_Manager.png/960px-Synaptic_Package_Manager.png 2x" width="330" height="187">'
+    + '</a><figcaption>Synaptic Package Manager is one of the front ends available for APT.</figcaption></figure>'
+    + '<p>Several graphical front ends to APT exist to provide intuitive package installation workflows for desktop users.</p>'
+    + '</section>'
+    + '<section data-mw-section-id="2"><div class="mw-heading mw-heading2"><h2 id="See_also">See also</h2><span class="mw-editsection">[edit]</span></div>'
+    + '<ul class="noprint portalbox"><li>Free software portal</li></ul>'
+    + '<ul><li><a href="/wiki/Alien_(file_converter)">Alien</a></li><li><a href="/wiki/GNU_Guix">GNU Guix</a></li></ul></section>'
+    + '<section data-mw-section-id="3"><div class="mw-heading mw-heading2"><h2 id="References">References</h2><span class="mw-editsection">[edit]</span></div>'
+    + '<style data-mw-deduplicate="TemplateStyles:r1">.mw-references{columns:2}</style>'
+    + '<div class="mw-references-wrap"><ol class="references">'
+    + '<li id="cite_note-1"><a href="#cite_ref-1">^</a> Initial release changelog.</li>'
+    + '<li id="cite_note-2"><a href="#cite_ref-2">^</a> Version 3.3.2 tag.</li>'
+    + '<li id="cite_note-3"><a href="#cite_ref-3">^</a> Open Hub languages summary.</li>'
+    + '<li id="cite_note-4"><a href="#cite_ref-4">^</a> Debian apt-get manual page.</li>'
+    + '</ol></div></section>'
+    + '<section data-mw-section-id="4"><div class="mw-heading mw-heading2"><h2 id="External_links">External links</h2><span class="mw-editsection">[edit]</span></div>'
+    + '<div class="side-box sistersitebox">Wikidata box</div>'
+    + '<ul><li><a href="https://manpages.debian.org/apt">apt(8) manual</a></li><li><a href="https://www.debian.org/doc/manuals/apt-howto/">APT HOWTO</a></li></ul>'
+    + '<div class="navbox"><table><tr><td>Giant navbox</td></tr></table></div></section>'
+    + '</div></div></body></html>';
+
+  const wDoc = new DOMParser().parseFromString(wikiFixture, "text/html");
+  const wClone = pbpCloneDocumentForExtract(wDoc);
+  pbpNormalizeLazyImages(wClone, wikiUrl);
+  pbpUpgradeSrcsetImages(wClone, wikiUrl);
+  pbpPreDefuddleNormalize(wClone, wikiUrl);
+  const wDef = new Defuddle(wClone, { url: wikiUrl }).parse();
+  const wMd = htmlToMarkdown(wDef.content || "", { baseUrl: wikiUrl });
+  const wOut = new DOMParser().parseFromString(renderMarkdown(wMd), "text/html");
+  const wIb = wOut.querySelector("table.pbp-infobox");
+  const wIbImgs = wIb ? Array.from(wIb.querySelectorAll("img")) : [];
+  const wBodyImgs = Array.from(wOut.querySelectorAll("img")).filter((im) => !im.closest("table.pbp-infobox"));
+  const wH2s = Array.from(wOut.querySelectorAll("h2")).map((h) => h.textContent.trim());
+  const wText = wOut.body.textContent || "";
+
+  check("MediaWiki infobox survives as table.pbp-infobox with 2x screenshot, width/height, caption, unwrapped plainlist, and stripped Wikidata/hidden noise",
+    !!wIb && wIb.textContent.includes("Advanced Package Tool")
+      && wIb.textContent.includes("apt installation screen.")
+      && wIb.textContent.includes("salsa.debian.org/apt-team/apt.git")
+      && !wIb.querySelector("ul")
+      && !wIb.textContent.includes("1998-03-31")
+      && !wIb.textContent.includes("28 years ago")
+      && !wIb.innerHTML.includes("OOjs_UI_icon_edit")
+      && wIbImgs.some((im) => (im.getAttribute("src") || "").includes("500px-Apt_screen.png") && im.getAttribute("width") === "250" && im.getAttribute("height") === "134")
+      && wIbImgs.some((im) => (im.getAttribute("src") || "").includes("flag.png") && !(im.getAttribute("src") || "").includes("flag-2x.png") && im.getAttribute("width") === "44" && im.getAttribute("height") === "36"),
+    wIb ? wIb.outerHTML : "missing infobox");
+
+  check("MediaWiki footnotes 1-3 in infobox pair in-page with bottom definitions (#fn:1..3 <-> #fnref:1..3)",
+    [1, 2, 3, 4].every((n) => !!wOut.querySelector('a[href="#fn:' + n + '"]') && !!wOut.querySelector('a[href="#fnref:' + n + '"]'))
+      && !wMd.includes("en.wikipedia.org/wiki/APT_(software)#fnref:1"),
+    wMd.slice(0, 1200));
+
+  check("MediaWiki body figure strips img[resource] (never File: HTML page) and promotes 2x srcset thumbnail",
+    wBodyImgs.length === 1
+      && (wBodyImgs[0].getAttribute("src") || "").includes("960px-Synaptic_Package_Manager.png")
+      && !(wBodyImgs[0].getAttribute("src") || "").includes("/wiki/File:"),
+    JSON.stringify(wBodyImgs.map((i) => i.getAttribute("src"))));
+
+  check("MediaWiki preserves See also, External links, and trailing References while stripping hatnote/ambox/portalbox/sistersitebox/navbox/edit",
+    wH2s.join("|") === "Front ends|See also|External links|References"
+      && wText.includes("GNU Guix") && wText.includes("APT HOWTO")
+      && !wText.includes("For other uses") && !wText.includes("too technical")
+      && !wText.includes("Free software portal") && !wText.includes("Wikidata box")
+      && !wText.includes("Giant navbox") && !wText.includes("[edit]"),
+    wH2s.join("|"));
 })();
 </script>
 
