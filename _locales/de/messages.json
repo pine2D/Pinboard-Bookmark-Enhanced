@@ -5690,5 +5690,13 @@
   "lightboxZoomIn": {"message":"Vergrößern"},
   "lightboxZoomOut": {"message":"Verkleinern"},
   "lightboxZoomReset": {"message":"Zoom zurücksetzen"},
-  "lightboxOpenNewTab": {"message":"In neuem Tab öffnen"}
+  "lightboxOpenNewTab": {"message":"In neuem Tab öffnen"},
+  "aiErrorTargetChanged": {"message":"Die KI-Einstellungen wurden geändert. Versuche es erneut."},
+  "aiErrorOutputRefused": {"message":"Das Modell hat eine Antwort abgelehnt."},
+  "aiErrorStreamFailed": {"message":"Die Antwort wurde vor dem Abschluss unterbrochen."},
+  "trAiDisabled": {"message":"Die Leseansicht-KI ist deaktiviert oder es fehlt ein API-Schlüssel."},
+  "trAiTargetChanged": {"message":"Die KI-Einstellungen wurden geändert. Lade diese Seite neu, um die neuen Einstellungen zu verwenden."},
+  "tagGovAiParseFailed": {"message":"Die Antwort des Modells konnte nicht gelesen werden. Deine vorherigen Vorschläge wurden beibehalten."},
+  "skimIncompleteNotice": {"message":"Diese Zusammenfassung ist möglicherweise unvollständig und wurde nicht gespeichert. Zum Wiederholen neu generieren."},
+  "explainIncompleteNotice": {"message":"Diese Antwort ist möglicherweise unvollständig."}
 }

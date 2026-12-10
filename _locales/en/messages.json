@@ -5713,5 +5713,13 @@
   "lightboxZoomIn": {"message":"Zoom in"},
   "lightboxZoomOut": {"message":"Zoom out"},
   "lightboxZoomReset": {"message":"Reset zoom"},
-  "lightboxOpenNewTab": {"message":"Open in new tab"}
+  "lightboxOpenNewTab": {"message":"Open in new tab"},
+  "aiErrorTargetChanged": {"message":"AI settings changed. Try again."},
+  "aiErrorOutputRefused": {"message":"The model declined to answer."},
+  "aiErrorStreamFailed": {"message":"The response stopped before finishing."},
+  "trAiDisabled": {"message":"Reader AI is off or missing an API key."},
+  "trAiTargetChanged": {"message":"AI settings changed. Reload this page to use the new settings."},
+  "tagGovAiParseFailed": {"message":"Could not read the model's reply. Your previous suggestions were kept."},
+  "skimIncompleteNotice": {"message":"This summary may be incomplete and was not saved. Regenerate to try again."},
+  "explainIncompleteNotice": {"message":"This reply may be incomplete."}
 }

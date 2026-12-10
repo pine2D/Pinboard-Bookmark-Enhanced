@@ -3010,17 +3010,39 @@ function _pbpStreamContract(protocol, opts) {
     }
   };
   const trackTruncated = !strict && typeof opts?.onTruncated === "function";
+  const trackFinish = !strict && (trackTruncated || typeof opts?.onFinish === "function");
   const collectFinishOnly = obj => {
     if (!record(obj)) return;
+    if (obj.error != null || obj.type === "error") { streamError = true; return; }
     if (protocol === "openai") {
       const choice = Array.isArray(obj.choices) ? obj.choices[0] : null;
-      if (record(choice) && choice.finish_reason !== "error") finishReason(choice.finish_reason);
+      if (record(choice)) {
+        if (choice.finish_reason === "error") streamError = true;
+        else finishReason(choice.finish_reason);
+        const delta = choice.delta;
+        if (record(delta)) {
+          if (typeof delta.refusal === "string") refusal += delta.refusal;
+          if ((Array.isArray(delta.tool_calls) && delta.tool_calls.length) || record(delta.function_call)) tool = true;
+        }
+      }
     } else if (protocol === "gemini") {
+      const reason = obj.promptFeedback?.blockReason;
+      if (typeof reason === "string" && reason && reason !== "BLOCK_REASON_UNSPECIFIED") blocked = true;
       const candidate = Array.isArray(obj.candidates) ? obj.candidates[0] : null;
-      if (record(candidate)) finishReason(candidate.finishReason);
+      if (record(candidate)) {
+        finishReason(candidate.finishReason);
+        if (record(candidate.content) && Array.isArray(candidate.content.parts)) {
+          for (const part of candidate.content.parts) {
+            if (record(part) && part.thought !== true && part.functionCall != null) tool = true;
+          }
+        }
+      }
     } else if (protocol === "claude") {
+      if (obj.type === "content_block_start" && obj.content_block?.type === "tool_use") tool = true;
       if (obj.type === "message_delta" && record(obj.delta)) finishReason(obj.delta.stop_reason);
     } else if (protocol === "ollama") {
+      if (record(obj.message) && Array.isArray(obj.message.tool_calls) && obj.message.tool_calls.length) tool = true;
+      if (typeof obj.done === "boolean") done = obj.done;
       finishReason(obj.done_reason);
     }
   };
@@ -3032,7 +3054,7 @@ function _pbpStreamContract(protocol, opts) {
         thought = _pbpStreamThinking(protocol, obj);
         if (thought) phase("thinking");
         if (strict) collect(obj);
-        else if (trackTruncated) collectFinishOnly(obj);
+        else if (trackFinish) collectFinishOnly(obj);
       } catch (_) { /* swallow-ok: malformed provider thinking delta; strict mode marks badShape */ if (strict) badShape(); }
       budget.thinking(thought);        // may throw the budget stop
     },
@@ -3056,8 +3078,32 @@ function _pbpStreamContract(protocol, opts) {
     // Throws the contract error, or returns normally when the stream may be used.
     finish(full, status) {
       if (!strict) {
-        if (trackTruncated && state === "truncated") {
+        if (!trackFinish) return;
+        let finalState = state;
+        if (protocol === "ollama") {
+          if (done === false) finalState = "incomplete";
+          else if (done === true && finalState === "unknown") finalState = "complete";
+        }
+        const isBlocked = blocked || Boolean(refusal.trim());
+        const isTruncated = tool || finalState === "truncated" || finalState === "incomplete";
+        const incomplete = streamError ? "stream_error"
+          : isBlocked ? "output_refused"
+          : isTruncated ? "output_truncated"
+          : "";
+        if (trackTruncated && isTruncated) {
           try { opts.onTruncated(); } catch (e) { console.warn("[pbp-ai] onTruncated callback failed:", _pbpAiSafeErrName(e)); }
+        }
+        if (typeof opts?.onFinish === "function") {
+          try {
+            opts.onFinish({
+              state: finalState,
+              incomplete,
+              truncated: isTruncated,
+              blocked: isBlocked,
+              streamError,
+              status
+            });
+          } catch (e) { console.warn("[pbp-ai] onFinish callback failed:", _pbpAiSafeErrName(e)); }
         }
         return;
       }
@@ -3819,20 +3865,52 @@ Format: {"summary":"...","tags":["tag1","tag2"]}`;
   return prompt;
 }
 
-// Parse a combined {"summary","tags"} reply. Throws on no-object / bad-JSON /
-// empty result so callers can fall back to two separate calls.
+// Parse a combined {"summary","tags"} reply. Throws a coded
+// `combined_parse_failed` error on no-object / bad-JSON / empty result so
+// callers fall back to separate calls ONLY for format failures, never for
+// transport/auth/quota/truncation failures.
+function _aiCombinedParseError(message) {
+  const err = /** @type {PbpCodedError} */ (new Error(message));
+  err.code = "combined_parse_failed";
+  return err;
+}
 function parseAICombined(resp, separator) {
   const sep = separator || "-";
-  if (typeof resp !== "string") throw new Error("combined: empty response");
+  if (typeof resp !== "string") throw _aiCombinedParseError("combined: empty response");
   const m = resp.match(/\{[\s\S]*\}/);
-  if (!m) throw new Error("combined: no JSON object");
-  const obj = JSON.parse(m[0]); // throws on bad JSON -> caller falls back
+  if (!m) throw _aiCombinedParseError("combined: no JSON object");
+  let obj;
+  try {
+    obj = JSON.parse(m[0]);
+  } catch (_) {
+    /* swallow-ok: malformed combined JSON folded into stable combined_parse_failed code for single-call fallback */
+    throw _aiCombinedParseError("combined: invalid JSON");
+  }
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
+    throw _aiCombinedParseError("combined: not a JSON object");
+  }
   const summary = typeof obj.summary === "string" ? obj.summary.trim() : "";
   let tags = Array.isArray(obj.tags) ? obj.tags : [];
   tags = tags.filter(t => typeof t === "string").map(t => t.toLowerCase().replace(/\s+/g, sep));
   tags = refineTags(tags, { cap: AI_TAG_CAP, separator: sep });
-  if (!summary && tags.length === 0) throw new Error("combined: empty result");
+  if (!summary && tags.length === 0) throw _aiCombinedParseError("combined: empty result");
   return { summary, tags };
+}
+
+// Plain-text fallback sentence detector for parseAITags: a real bookmark tag is
+// a short keyword/phrase, never a full explanatory or refusal sentence (e.g.
+// "I cannot determine relevant tags from this text." or Chinese refusal prose).
+function _aiTagLooksLikeProse(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return false;
+  if (/[.。!?！？]$/.test(s)) return true;
+  if (/[:：]$/.test(s)) return true;
+  const words = s.split(/\s+/).filter(Boolean);
+  if (words.length >= 5) return true;
+  if (words.length > 1 && s.length > 48) return true;
+  const cjk = s.match(/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g);
+  if (cjk && cjk.length >= 16) return true;
+  return false;
 }
 
 // ---- Parse AI tag response ----
@@ -3845,7 +3923,8 @@ function parseAICombined(resp, separator) {
 // had no bracket at all ("alpha, beta" silently became zero tags, then
 // got cached as an empty success). The splitter also accepts CJK
 // separators - a Chinese model reply "机器学习，深度学习、翻译" used to
-// survive as ONE glued tag.
+// survive as ONE glued tag. Truncated JSON fragments and explanatory/refusal
+// prose fail closed to [] instead of turning sentences into bookmark tags.
 function parseAITags(resp, separator) {
   const sep = separator || "-";
   const text = typeof resp === "string" ? resp : "";
@@ -3859,9 +3938,15 @@ function parseAITags(resp, separator) {
     } catch (_) { /* swallow-ok: bracketed candidate is not JSON; try next */ }
   }
   if (tags === null) {
-    tags = text.split(/[,\n;，、；]/)
-      .map(t => t.replace(/["[\]`]/g, "").trim())
+    const trimmed = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+    // Truncated JSON array/object that failed JSON.parse above must never be
+    // split into broken syntax fragments as tags.
+    if (/^[\[{]\s*"/.test(trimmed)) return [];
+    const parts = trimmed.split(/[,\n;，、；]/)
+      .map(t => t.replace(/["[\]`]/g, "").trim().replace(/^(?:[-*•]\s+|\d+[.)]\s+)/, "").trim())
       .filter(Boolean);
+    if (!parts.length || parts.some(_aiTagLooksLikeProse)) return [];
+    tags = parts;
   }
   return tags.map(t => t.toLowerCase().replace(/\s+/g, sep));
 }
@@ -3917,6 +4002,9 @@ function pbpAiErrorText(err) {
   // CLAUDE.md "swallowed exceptions must leave a trace": log the raw shape
   // before folding it into a product string (no keys/tokens in these fields).
   try { console.warn("[pbp-ai] request failed:", err && err.name, err && err.status, msg); } catch (_) { /* swallow-ok: console logger guard */ }
+  if (err && err.code === "output_truncated") return t("aiErrorOutputTruncated");
+  if (err && err.code === "output_refused") return t("aiErrorOutputRefused");
+  if (err && err.code === "stream_error") return t("aiErrorStreamFailed");
   if (err && err.code) return msg;
   const status = err && err.status;
   if (status === 401 || status === 403) return t("trErrKey");
@@ -3975,7 +4063,10 @@ function pbpAiStatusPageUrl(s, err) {
   const url = page.url;
   if (!pbpAiResolveTarget(s).official) return "";
   const code = err.code;
-  if (code === "host_permission" || code === "endpoint_invalid" || code === "model_not_found" || code === "provider_missing") return "";
+  if (code === "host_permission" || code === "endpoint_invalid" || code === "model_not_found"
+      || code === "provider_missing" || code === "target_changed" || code === "ai_disabled"
+      || code === "output_truncated" || code === "output_refused"
+      || code === "tag_gov_parse_failed" || code === "combined_parse_failed") return "";
   const msg = String(err.message || "");
   const status = err.status;
   if (typeof status === "number") {

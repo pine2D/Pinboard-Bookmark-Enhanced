@@ -2255,6 +2255,7 @@ async function saveFromBackground({ url, pageUrl, title, tab, settingsOverrides,
   // silently treated as a produced result.
   let aiTagsResolved = null;
   let summaryResolved = null;
+  let aiCombinedFatal = false;
   const linkding = startAuth.service === "linkding";
   let linkdingSummary = "";
 
@@ -2274,7 +2275,7 @@ async function saveFromBackground({ url, pageUrl, title, tab, settingsOverrides,
       if (tCached) aiTagsResolved = tCached;
       if (sCached) summaryResolved = sCached;
       if (aiTagsResolved === null && summaryResolved === null) {
-        const resp = await callAI(s, buildCombinedPrompt(s, title, url, pageInfo.pageText, notes, pbpRelevantTagsFirst(userTagsTop, title, url)));
+        const resp = await callAI(s, buildCombinedPrompt(s, title, url, pageInfo.pageText, notes, pbpRelevantTagsFirst(userTagsTop, title, url)), { requireComplete: true });
         const parsed = parseAICombined(resp, s.aiTagSeparator);
         // Cache each half only when it has content: a cached empty would
         // turn the malformed half into a sticky fake success (A8).
@@ -2293,13 +2294,18 @@ async function saveFromBackground({ url, pageUrl, title, tab, settingsOverrides,
         if (combinedCachedTags) aiTagsResolved = combinedCachedTags;
         if (combinedCachedSummary) summaryResolved = combinedCachedSummary;
         console.warn(`${notifyCategory} AI skipped:`, e.message);
+      } else if (e?.code === "combined_parse_failed") {
+        console.warn(`${notifyCategory} AI combined parse failed, falling back to separate calls:`, e.message);
       } else {
-        console.warn(`${notifyCategory} AI combined failed, falling back to separate calls:`, e.message);
+        aiCombinedFatal = true;
+        if (combinedCachedTags) aiTagsResolved = combinedCachedTags;
+        if (combinedCachedSummary) summaryResolved = combinedCachedSummary;
+        console.warn(`${notifyCategory} AI combined failed, skipping separate calls:`, e.message);
       }
     }
   }
 
-  if (!aiHostPermissionMissing && pageInfo?.pageText && hasAIKey(s)) {
+  if (!aiHostPermissionMissing && !aiCombinedFatal && pageInfo?.pageText && hasAIKey(s)) {
     if (s._aiTags && aiTagsResolved === null) {
       aiPromises.push(
         (async () => {
@@ -2307,10 +2313,10 @@ async function saveFromBackground({ url, pageUrl, title, tab, settingsOverrides,
             const cached = await getAICache(url, "tags", s.aiCacheDuration, aiCacheSource, startAuth.account, s);
             if (cached) return { type: "tags", result: cached };
             const prompt = buildTagPrompt(s, title, url, pageInfo.pageText, notes, pbpRelevantTagsFirst(userTagsTop, title, url));
-            const resp = await callAI(s, prompt);
+            const resp = await callAI(s, prompt, { requireComplete: true });
             const aiTags = refineTags(parseAITags(resp, s.aiTagSeparator), { cap: AI_TAG_CAP, separator: s.aiTagSeparator });
-            await setAICache(url, "tags", aiTags, s.aiCacheDuration, aiCacheSource, startAuth.account, s);
-            return { type: "tags", result: aiTags };
+            if (aiTags.length) await setAICache(url, "tags", aiTags, s.aiCacheDuration, aiCacheSource, startAuth.account, s);
+            return aiTags.length ? { type: "tags", result: aiTags } : null;
           } catch (e) {
             if (e?.code === "host_permission") aiHostPermissionMissing = true;
             console.warn(`${notifyCategory} AI tags failed:`, e.message);
@@ -2326,9 +2332,9 @@ async function saveFromBackground({ url, pageUrl, title, tab, settingsOverrides,
             const cached = await getAICache(url, "summary", s.aiCacheDuration, aiCacheSource, startAuth.account, s);
             if (cached) return { type: "summary", result: cached };
             const prompt = buildSummaryPrompt(s, title, url, pageInfo.pageText, notes);
-            const summary = await callAI(s, prompt);
-            await setAICache(url, "summary", summary, s.aiCacheDuration, aiCacheSource, startAuth.account, s);
-            return { type: "summary", result: summary };
+            const summary = await callAI(s, prompt, { requireComplete: true });
+            if (summary) await setAICache(url, "summary", summary, s.aiCacheDuration, aiCacheSource, startAuth.account, s);
+            return summary ? { type: "summary", result: summary } : null;
           } catch (e) {
             if (e?.code === "host_permission") aiHostPermissionMissing = true;
             console.warn(`${notifyCategory} AI summary failed:`, e.message);
@@ -4690,14 +4696,28 @@ async function pbpRunPopupAiCall(message) {
     // Credentials are read HERE, by the worker, right before dispatch — never
     // taken from the message. The popup holds deobfuscated keys already, but
     // putting them on the message bus buys nothing and risks everything.
-    const s = { ...(await loadSettings()), ...pbpSanitizeAiOverrides(message.aiOverrides) };
+    const liveSettings = await loadSettings();
+    const s = { ...liveSettings, ...pbpSanitizeAiOverrides(message.aiOverrides) };
     const cacheDuration = message.cacheDuration ?? s.aiCacheDuration;
 
     // A custom entry the popup picked may be gone here (deleted, or not synced
     // to this device yet). Refuse before the inflight registry so nothing is
     // dispatched or cached; the popup re-localizes the message.
-    if (pbpAiResolveTarget(s).error === "provider_missing") {
+    const target = pbpAiResolveTarget(s);
+    if (target.error === "provider_missing") {
       return { ok: false, error: { message: t("aiErrorProviderMissing"), code: "provider_missing" } };
+    }
+    // Live target consistency guard: never send the worker's live credentials
+    // to a stale endpoint or protocol that the popup froze before Settings changed.
+    // Try-with fallback providers and same-endpoint model/prompt/key updates still
+    // resolve to the same live endpoint and protocol for target.provider.
+    const liveTarget = pbpAiResolveTarget(liveSettings, target.provider);
+    if (liveTarget.error === "provider_missing") {
+      return { ok: false, error: { message: t("aiErrorProviderMissing"), code: "provider_missing" } };
+    }
+    const normEndpoint = (v) => String(v || "").trim().replace(/\/+$/, "");
+    if (liveTarget.protocol !== target.protocol || normEndpoint(liveTarget.endpoint) !== normEndpoint(target.endpoint)) {
+      return { ok: false, error: { message: t("aiErrorTargetChanged"), code: "target_changed" } };
     }
 
     // Same dedup shape and the same key string the popup builds, on the
@@ -4706,7 +4726,7 @@ async function pbpRunPopupAiCall(message) {
     // here by design; it carries the popup's account|fingerprint|type|url and
     // must not be recomputed from a settings snapshot the worker doesn't own.
     const produced = await getOrCreateInflight(inflightKey, async () => {
-      const resp = await callAI(s, prompt);
+      const resp = await callAI(s, prompt, { requireComplete: true });
       if (mode === "combined") {
         const parsed = parseAICombined(resp, s.aiTagSeparator);
         return { tags: parsed.tags, summary: parsed.summary };
@@ -6001,6 +6021,7 @@ async function _runBatchSave(tabs, expectedAccount, resumeState = null) {
             // silently dropping the missing artifact without counting it.
             let aiTagsResolved = null;
             let summaryResolved = null;
+            let combinedFatal = false;
             if (useAiTags && useAiSummary && !s.customTagPrompt?.trim() && !s.customSummaryPrompt?.trim()) {
               try {
                 const tCached = await getAICache(bookmarkUrl, "tags", s.aiCacheDuration, aiCacheSource, account, s);
@@ -6009,7 +6030,7 @@ async function _runBatchSave(tabs, expectedAccount, resumeState = null) {
                 if (tCached) aiTagsResolved = tCached;
                 if (sCached) summaryResolved = sCached;
                 if (aiTagsResolved === null && summaryResolved === null) {
-                  const resp = await callAI(s, buildCombinedPrompt(s, tab.title || tab.url, bookmarkUrl, pageInfo.pageText, "", pbpRelevantTagsFirst(userTagsTop, tab.title || "", bookmarkUrl)));
+                  const resp = await callAI(s, buildCombinedPrompt(s, tab.title || tab.url, bookmarkUrl, pageInfo.pageText, "", pbpRelevantTagsFirst(userTagsTop, tab.title || "", bookmarkUrl)), { requireComplete: true });
                   const parsed = parseAICombined(resp, s.aiTagSeparator);
                   if (parsed.tags.length) {
                     aiTagsResolved = parsed.tags;
@@ -6020,29 +6041,37 @@ async function _runBatchSave(tabs, expectedAccount, resumeState = null) {
                     await setAICache(bookmarkUrl, "summary", parsed.summary, s.aiCacheDuration, aiCacheSource, account, s);
                   }
                 }
-              } catch (e) { console.warn("batch AI combined failed, falling back:", bookmarkUrl, e.message); }
+              } catch (e) {
+                if (e?.code === "combined_parse_failed") {
+                  console.warn("batch AI combined parse failed, falling back:", bookmarkUrl, e.message);
+                } else {
+                  combinedFatal = true;
+                  aiFailed += (useAiTags && aiTagsResolved === null ? 1 : 0) + (useAiSummary && summaryResolved === null ? 1 : 0);
+                  console.warn("batch AI combined failed, skipping separate calls:", bookmarkUrl, e.message);
+                }
+              }
             }
             {
               const aiJobs = [];
-              if (useAiTags && aiTagsResolved === null) aiJobs.push((async () => {
+              if (!combinedFatal && useAiTags && aiTagsResolved === null) aiJobs.push((async () => {
                 try {
                   const cached = await getAICache(bookmarkUrl, "tags", s.aiCacheDuration, aiCacheSource, account, s);
                   if (cached) return { type: "tags", result: cached };
                   const prompt = buildTagPrompt(s, tab.title || tab.url, bookmarkUrl, pageInfo.pageText, "", pbpRelevantTagsFirst(userTagsTop, tab.title || "", bookmarkUrl));
-                  const resp = await callAI(s, prompt);
+                  const resp = await callAI(s, prompt, { requireComplete: true });
                   const rawTags = refineTags(parseAITags(resp, s.aiTagSeparator), { cap: AI_TAG_CAP, separator: s.aiTagSeparator });
-                  await setAICache(bookmarkUrl, "tags", rawTags, s.aiCacheDuration, aiCacheSource, account, s);
-                  return { type: "tags", result: rawTags };
+                  if (rawTags.length) await setAICache(bookmarkUrl, "tags", rawTags, s.aiCacheDuration, aiCacheSource, account, s);
+                  return rawTags.length ? { type: "tags", result: rawTags } : null;
                 } catch (e) { console.warn("batch AI tags failed:", bookmarkUrl, e.message); aiFailed++; return null; }
               })());
-              if (useAiSummary && summaryResolved === null) aiJobs.push((async () => {
+              if (!combinedFatal && useAiSummary && summaryResolved === null) aiJobs.push((async () => {
                 try {
                   const cached = await getAICache(bookmarkUrl, "summary", s.aiCacheDuration, aiCacheSource, account, s);
                   if (cached) return { type: "summary", result: cached };
                   const prompt = buildSummaryPrompt(s, tab.title || tab.url, bookmarkUrl, pageInfo.pageText, "");
-                  const summary = await callAI(s, prompt);
-                  await setAICache(bookmarkUrl, "summary", summary, s.aiCacheDuration, aiCacheSource, account, s);
-                  return { type: "summary", result: summary };
+                  const summary = await callAI(s, prompt, { requireComplete: true });
+                  if (summary) await setAICache(bookmarkUrl, "summary", summary, s.aiCacheDuration, aiCacheSource, account, s);
+                  return summary ? { type: "summary", result: summary } : null;
                 } catch (e) { console.warn("batch AI summary failed:", bookmarkUrl, e.message); aiFailed++; return null; }
               })());
               if (aiTagsResolved) tags = [...tags, ...aiTagsResolved];

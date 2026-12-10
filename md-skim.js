@@ -441,6 +441,7 @@ async function _pbpSkimRun() {
   };
   let gotUsage = false;
   const usage = { inTok: 0, outTok: 0, approx: false };
+  let finishInfo = null;
   let built = null;
   try {
     const ctx = pbpAskBuildContext(pbpAiBlocks(), PBP_SKIM_CTX_BUDGET);
@@ -457,6 +458,7 @@ async function _pbpSkimRun() {
         system: built.system,
         signal: st.ctrl.signal,
         ...(typeof pbpAiShouldStreamNoThinking === "function" && pbpAiShouldStreamNoThinking(st.s) ? { noThinking: true } : {}),
+        onFinish: (info) => { finishInfo = info; },
         onUsage: (u) => { gotUsage = true; usage.inTok = u.inTok; usage.outTok = u.outTok; }
       }, (d, accText) => {
         acc = accText;
@@ -473,7 +475,11 @@ async function _pbpSkimRun() {
       usage.inTok = pbpAiEstimateTokensText(built.system + built.prompt);
       usage.outTok = pbpAiEstimateTokensText(full);
     }
-    _pbpSkimFinalize(full, usage, ctx.sent);
+    if (finishInfo && finishInfo.incomplete) {
+      _pbpSkimRenderIncomplete(full, usage, ctx.sent);
+    } else {
+      _pbpSkimFinalize(full, usage, ctx.sent);
+    }
   } catch (e) {
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
     if (myGen !== st.gen) return; // superseded: ignore this run's error entirely
@@ -489,8 +495,16 @@ async function _pbpSkimRun() {
       // half-formed bullet list with an unclosed CITES block would
       // parse into garbage/incomplete citations on the next page load).
     } else {
-      st.permissionError = (e && e.code === "host_permission") ? e : null;
-      _pbpSkimShowError(e, runSettings);
+      let displayErr = e;
+      const inc = finishInfo && finishInfo.incomplete;
+      if (inc && !acc.trim() && e && /empty response/i.test(e.message || "")) {
+        const msgKey = inc === "output_refused" ? "aiErrorOutputRefused"
+          : inc === "stream_error" ? "aiErrorStreamFailed"
+          : "aiErrorOutputTruncated";
+        displayErr = Object.assign(new Error(t(msgKey)), { code: inc });
+      }
+      st.permissionError = (displayErr && displayErr.code === "host_permission") ? displayErr : null;
+      _pbpSkimShowError(displayErr, runSettings);
     }
   } finally {
     if (myGen === st.gen) {
@@ -508,6 +522,23 @@ async function _pbpSkimRun() {
 // reused here -- its trailing call to _pbpAskDecorate adds ask's own
 // copy button + #ask-clear wiring (ask-thread-specific chrome); skim
 // only needs the two generic steps renderMarkdown + _pbpAskChipPass.
+// Truncated / refused / stream-errored partial output stays visible on screen
+// so the user can read it or click Regenerate, but never enters skim_ cache
+// (avoids freezing broken bullets or unclosed CITES blocks across reloads).
+function _pbpSkimRenderIncomplete(fullText, usage, sent) {
+  const st = _pbpSkimState;
+  const body = document.getElementById("skim-body");
+  if (!body) return;
+  if (st) st.permissionError = null;
+  const parsed = pbpAiParseCites(fullText);
+  _pbpSkimStampLang(body, parsed.body);
+  body.innerHTML = renderMarkdown(parsed.body);
+  body.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id")); // heading slugs must not shadow panel controls
+  if (typeof _pbpAskChipPass === "function") _pbpAskChipPass(body, parsed.cites, sent);
+  _pbpSkimSetStatus(t("skimIncompleteNotice"));
+  _pbpSkimRenderUsage(usage);
+}
+
 function _pbpSkimFinalize(fullText, usage, sent) {
   const st = _pbpSkimState;
   const body = document.getElementById("skim-body");
@@ -639,7 +670,7 @@ async function _pbpSkimRegen() {
     // manual regen must stay a no-op (token-protection invariant #1).
     // Fail CLOSED on a read failure: without confirmed-current settings a
     // paid request must not fire on the stale snapshot.
-    try { st.s = await pbpAiGetSettings(); } catch (_) { /* swallow-ok: settings storage read failure degrades to safe defaults or fail-closed guard */  return; }
+    try { st.s = await pbpAiGetSettings({ fresh: true }); } catch (_) { /* swallow-ok: settings storage read failure degrades to safe defaults or fail-closed guard */  return; }
     if (superseded()) { owned = false; return; }
     if (!pbpAiAvailable(st.s) || st.s.previewSkimEnabled !== true) return;
     if (st.permissionError) {

@@ -2007,6 +2007,7 @@ async function _pbpAskRun(question, aEl, opts) {
   let thinkStartedAt = 0;
   let thinkTimer = null;
   let answerTruncated = false;
+  let answerIncomplete = "";
   let dispatched = false;
   const stopPhaseTimer = () => {
     if (thinkTimer) { clearInterval(thinkTimer); thinkTimer = null; }
@@ -2124,7 +2125,11 @@ async function _pbpAskRun(question, aEl, opts) {
             delete aEl.dataset.askPhase;
           }
         },
-        onTruncated: () => { answerTruncated = true; },
+        onTruncated: () => { answerTruncated = true; if (!answerIncomplete) answerIncomplete = "output_truncated"; },
+        onFinish: (info) => {
+          if (info && info.truncated) answerTruncated = true;
+          if (info && info.incomplete) answerIncomplete = info.incomplete;
+        },
         beforeRequest: async () => {
           const live = await pbpPersonalLibraryAccount();
           const fresh = await pbpAiGetSettings({ fresh: true });
@@ -2211,18 +2216,37 @@ async function _pbpAskRun(question, aEl, opts) {
     // bubble grows again after the last streamed frame.
     const parsed = _pbpAskKeepPinned(() => {
       const p = _pbpAskFinalize(aEl, full, runCtx.sent, runCtx.sources);
-      if (answerTruncated) {
-        const truncNote = document.createElement("p");
-        truncNote.className = "ask-stopped";
-        truncNote.dataset.askTruncated = "1";
-        truncNote.textContent = t("askAnswerTruncated");
-        if (aEl.hasAttribute("lang")) truncNote.lang = document.documentElement.lang || "en";
+      if (answerIncomplete) {
+        const note = document.createElement("p");
+        note.className = "ask-stopped";
+        if (answerTruncated) note.dataset.askTruncated = "1";
+        note.dataset.askIncomplete = answerIncomplete;
+        const msgKey = answerIncomplete === "output_refused" ? "aiErrorOutputRefused"
+          : answerIncomplete === "stream_error" ? "aiErrorStreamFailed"
+          : "askAnswerTruncated";
+        note.textContent = t(msgKey);
+        if (aEl.hasAttribute("lang")) note.lang = document.documentElement.lang || "en";
         const foot = aEl.querySelector(".ask-versions, .ask-copy-btn, .ask-regenerate");
-        if (foot) aEl.insertBefore(truncNote, foot);
-        else aEl.appendChild(truncNote);
+        if (foot) aEl.insertBefore(note, foot);
+        else aEl.appendChild(note);
       }
       return p;
     });
+    if (answerIncomplete) {
+      // Partial / truncated / refused / stream-errored answers remain visible on
+      // screen with Copy and Regenerate, but never enter durable history,
+      // ask-archive, or future prompt context. For a new round, mark askStopped
+      // so Regenerate appends cleanly instead of clobbering the previous round;
+      // for a Regenerate over a completed round, keep the prior record intact.
+      if (!opts.replaceLast) {
+        aEl.dataset.askStopped = "1";
+        delete aEl._askExportRecord;
+      } else if (opts.restoreNodes && opts.restoreNodes.length) {
+        aEl._askPendingRestore = opts.restoreNodes;
+      }
+      pbpAiBumpCounter("ask");
+      return;
+    }
     const rawRecord = {
       q: question,
       a: full,
@@ -2385,9 +2409,13 @@ async function _pbpAskRun(question, aEl, opts) {
       delete retryOpts.frozenTarget;
       delete retryOpts.runSettings;
       delete retryOpts.draftOnTargetChange;
-      const displayErr = (answerTruncated && !acc.trim() && e && /empty response/i.test(e.message || ""))
-        ? new Error(t("askAnswerTruncated"))
-        : (e || new Error(t("aiErrRequestFailed")));
+      let displayErr = e || new Error(t("aiErrRequestFailed"));
+      if (answerIncomplete && !acc.trim() && e && /empty response/i.test(e.message || "")) {
+        const msgKey = answerIncomplete === "output_refused" ? "aiErrorOutputRefused"
+          : answerIncomplete === "stream_error" ? "aiErrorStreamFailed"
+          : "askAnswerTruncated";
+        displayErr = Object.assign(new Error(t(msgKey)), { code: answerIncomplete });
+      }
       _pbpAskErrorUi(aEl, displayErr, question, retryOpts, runSettings);
     }
   } finally {
@@ -6409,6 +6437,7 @@ async function _pbpExplainRun(cap, ctx, pop, runOpts = null) {
   let started = false;
   let pending = "";
   let rafId = 0;
+  let explainIncomplete = "";
   const flush = () => {
     rafId = 0;
     if (ctrl.signal.aborted || _pbpExplainAbort !== ctrl) return;
@@ -6435,6 +6464,7 @@ async function _pbpExplainRun(cap, ctx, pop, runOpts = null) {
       system,
       signal: ctrl.signal,
       ...(typeof pbpAiShouldStreamNoThinking === "function" && pbpAiShouldStreamNoThinking(s) ? { noThinking: true } : {}),
+      onFinish: (info) => { if (info && info.incomplete) explainIncomplete = info.incomplete; },
       ...(imgPayload ? {
         images: [imgPayload],
         beforeRequest: async () => {
@@ -6482,11 +6512,25 @@ async function _pbpExplainRun(cap, ctx, pop, runOpts = null) {
     md.innerHTML = renderMarkdown(full);
     md.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id")); // heading slugs must not shadow panel controls
     body.replaceChildren(md);
-    // H4 2.2: the answer is now final -- stash the raw markdown text (never
-    // the rendered HTML) for "Save as note", and reveal the button only if
-    // md-highlight.js actually exposed the hook.
-    _pbpExplainAnswerText = full;
-    if (!cap.image && typeof window.pbpHlAttachNote === "function") save.hidden = false;
+    if (explainIncomplete) {
+      const note = document.createElement("p");
+      note.className = "xp-incomplete-note ask-stopped";
+      note.dataset.explainIncomplete = explainIncomplete;
+      const msgKey = explainIncomplete === "output_refused" ? "aiErrorOutputRefused"
+        : explainIncomplete === "stream_error" ? "aiErrorStreamFailed"
+        : "explainIncompleteNotice";
+      note.textContent = t(msgKey);
+      if (resultLang) note.lang = document.documentElement.lang || "en";
+      body.appendChild(note);
+      _pbpExplainAnswerText = "";
+      save.hidden = true;
+    } else {
+      // H4 2.2: the answer is now final -- stash the raw markdown text (never
+      // the rendered HTML) for "Save as note", and reveal the button only if
+      // md-highlight.js actually exposed the hook.
+      _pbpExplainAnswerText = full;
+      if (!cap.image && typeof window.pbpHlAttachNote === "function") save.hidden = false;
+    }
   } catch (e) {
     if (rafId) cancelAnimationFrame(rafId);
     if (_pbpExplainAbort !== ctrl) return; // superseded by a newer run: exit silently
@@ -6496,19 +6540,31 @@ async function _pbpExplainRun(cap, ctx, pop, runOpts = null) {
       return;
     }
     if ((e && e.name === "AbortError") || ctrl.signal.aborted) return; // closed or aborted: silent
+    let displayErr = e;
+    if (explainIncomplete && !pending.trim() && e && /empty response/i.test(e.message || "")) {
+      const msgKey = explainIncomplete === "output_refused" ? "aiErrorOutputRefused"
+        : explainIncomplete === "stream_error" ? "aiErrorStreamFailed"
+        : "aiErrorOutputTruncated";
+      displayErr = Object.assign(new Error(t(msgKey)), { code: explainIncomplete });
+    } else if (e && (e.code === "output_truncated" || e.code === "output_refused" || e.code === "stream_error")) {
+      const msgKey = e.code === "output_refused" ? "aiErrorOutputRefused"
+        : e.code === "stream_error" ? "aiErrorStreamFailed"
+        : "aiErrorOutputTruncated";
+      displayErr = Object.assign(new Error(t(msgKey)), { code: e.code, status: e.status });
+    }
     const wrap = document.createElement("div");
     wrap.className = "xp-error";
     const msg = document.createElement("p");
-    const overrideHint = pbpAiOverrideErrHint(e, s);
-    msg.textContent = ((e && e.message) || t("aiErrRequestFailed")) // handleAIError text, plain
+    const overrideHint = pbpAiOverrideErrHint(displayErr, s);
+    msg.textContent = ((displayErr && displayErr.message) || t("aiErrRequestFailed")) // handleAIError text, plain
       + (overrideHint ? " " + overrideHint : "");
-    const modelLink = typeof pbpAiModelListLink === "function" ? pbpAiModelListLink(s, e) : null;
+    const modelLink = typeof pbpAiModelListLink === "function" ? pbpAiModelListLink(s, displayErr) : null;
     if (modelLink) msg.append(" ", modelLink);
     const retry = document.createElement("button");
     retry.type = "button";
     retry.className = "xp-retry";
     retry.innerHTML = PBP_ICONS.refresh; // static shared constant, never page content
-    retry.append(t(e && e.code === "host_permission" ? "aiGrantRetry" : "explainErrRetry"));
+    retry.append(t(displayErr && displayErr.code === "host_permission" ? "aiGrantRetry" : "explainErrRetry"));
     retry.addEventListener("click", async () => {
       if (retry.disabled) return;
       retry.disabled = true;

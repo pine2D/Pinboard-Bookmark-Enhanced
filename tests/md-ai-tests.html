@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1270"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1277"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -17396,7 +17396,21 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       assert(!!truncEl, "truncation notice rendered on onTruncated");
       assert(!!footEl && truncEl.nextElementSibling === footEl, "truncation notice placed directly above answer action buttons");
       assert(!firstBubble.textContent.includes("secret thought"), "no reasoning text in bubble");
-      assertEq(_pbpAskState.records.length, 1, "one record stored");
+      assertEq(_pbpAskState.records.length, 0, "truncated Deep Thinking answer stays visible but is not persisted into records");
+      assertEq(firstBubble.dataset.askStopped, "1", "truncated new round marks askStopped so Regenerate appends cleanly");
+
+      // 1b) Complete (non-truncated) Deep Thinking ON run DOES persist and strips reasoning fields
+      const savedStreamFn = window.callAIStream;
+      window.callAIStream = async (s, prompt, opts, onDelta) => {
+        streamCalls.push({ s, prompt, opts });
+        const cleanAns = 'Complete answer [P1].\n\nCITES:\nP1: "Cache coherence reduces tail latency by 18%."';
+        onDelta(cleanAns, cleanAns);
+        return cleanAns;
+      };
+      ta.value = "Complete deep thinking check?";
+      await _pbpAskSend();
+      window.callAIStream = savedStreamFn;
+      assertEq(_pbpAskState.records.length, 1, "completed Deep Thinking answer persists into records");
       assert(!("thinking" in _pbpAskState.records[0]) && !("reasoning" in _pbpAskState.records[0]), "no reasoning field in saved Ask record");
 
       // 2) Deep thinking OFF: check standard options and distinct inflight key
@@ -17404,13 +17418,13 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       pbpAskRefreshSettings(liveSettings);
       ta.value = "Why does latency drop?";
       await _pbpAskSend();
-      assertEq(streamCalls.length, 2, "deep thinking OFF call sent");
-      const offOpts = streamCalls[1].opts;
+      assertEq(streamCalls.length, 3, "deep thinking OFF call sent");
+      const offOpts = streamCalls[2].opts;
       assertEq(offOpts.maxTokens, 4096, "OFF maxTokens=4096");
       assertEq(offOpts.reasoningEffort, "minimum", "OFF reasoningEffort=minimum");
       assertEq(offOpts.omitTemperature, undefined, "OFF omits omitTemperature");
       assertEq(offOpts.deadlineMs, undefined, "OFF uses default deadline");
-      assert(inflightKeys[0].includes("_think:on") && inflightKeys[1].includes("_think:off") && inflightKeys[0] !== inflightKeys[1], "inflight keys isolate thinking mode");
+      assert(inflightKeys[0].includes("_think:on") && inflightKeys[2].includes("_think:off") && inflightKeys[0] !== inflightKeys[2], "inflight keys isolate thinking mode");
     } finally {
       if (_pbpAskIsOpen()) _pbpAskSetOpen(false);
       if (_pbpReaderPanel) { _pbpReaderPanel.remove(); _pbpReaderPanel = null; }
@@ -20246,6 +20260,265 @@ suite("Reader Vision pure helpers (P1-C)", () => {
     const longCjk = "这是一段用于测试长中文段落输出上限估算的合成文本。".repeat(300);
     const longOpts = _pbpTrStreamOpts(longCjk, "gemini-4-hydrogen", null);
     assertEq(longOpts.maxTokens, 8192, "long CJK block keeps 8192 ceiling");
+  });
+
+  // ---- Batch 1 Stop-the-Bleeding Correctness Regressions ----
+  test("Batch 1: pbpAiSameEffectiveTarget distinguishes endpoint/protocol/model changes from key rotation", () => {
+    const a1 = { aiProvider: "openai", openaiApiKey: "sk-1", openaiBaseUrl: "https://api.openai.com/v1", openaiModel: "gpt-6-luna" };
+    const a2 = { ...a1, openaiApiKey: "sk-2" };
+    const bUrl = { ...a1, openaiBaseUrl: "https://proxy.example/v1" };
+    const bModel = { ...a1, openaiModel: "gpt-other" };
+    const bProv = { aiProvider: "deepseek", deepseekApiKey: "dk-1", deepseekModel: "deepseek-chat" };
+    assertEq(pbpAiSameEffectiveTarget(a1, a2), true, "same-endpoint key rotation stays equal");
+    assertEq(pbpAiSameEffectiveTarget(a1, bUrl), false, "base URL change detected");
+    assertEq(pbpAiSameEffectiveTarget(a1, bModel), false, "model change detected");
+    assertEq(pbpAiSameEffectiveTarget(a1, bProv), false, "provider change detected");
+  });
+
+  await atest("Batch 1: old Reader tab live settings guard (disable blocks; idle switch adopts B; partial switch blocks)", async () => {
+    const savedTr = _pbpTrState;
+    const savedGet = window.pbpAiGetSettings;
+    const savedStream = window.callAIStream;
+    const savedCacheSet = window.pbpTrCacheSet;
+    const savedCacheGet = window.pbpTrCacheGet;
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    view.innerHTML = "<p>First English paragraph for live settings verification.</p><p>Second English paragraph for partial check.</p>";
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.innerHTML = '<div class="view-toggle"></div>';
+    document.body.appendChild(view);
+    document.body.appendChild(rail);
+    const provA = { previewAiEnabled: true, aiProvider: "openai", openaiApiKey: "sk-A", openaiBaseUrl: "https://a.example/v1", openaiModel: "m-a", translateTargetLang: "zh-Hans" };
+    const provB = { previewAiEnabled: true, aiProvider: "deepseek", deepseekApiKey: "sk-B", deepseekModel: "m-b", translateTargetLang: "zh-Hans" };
+    let live = { ...provA };
+    const dispatchedProviders = [];
+    window.pbpAiGetSettings = async () => ({ ...live });
+    window.pbpTrCacheGet = async () => null;
+    window.pbpTrCacheSet = async () => {};
+    window.callAIStream = async (s, prompt, opts, onDelta) => {
+      if (opts && typeof opts.beforeRequest === "function") await opts.beforeRequest();
+      dispatchedProviders.push(s.aiProvider);
+      const ids = [...String(prompt).matchAll(/"id"\s*:\s*(\d+)/g)].map((m) => Number(m[1]));
+      const out = ids.map((id) => JSON.stringify({ id, text: "已翻译段落 " + id })).join("\n");
+      onDelta(out, out);
+      return out;
+    };
+    try {
+      _pbpTrState = null;
+      pbpAiIndexBlocks(view);
+      await pbpTrInit({ url: "https://example.test/tr-live-guard", title: "Live", account: "acct" });
+      assert(!!_pbpTrState && _pbpTrState._liveSettings === true, "pbpTrInit stamps _liveSettings");
+      if (_pbpTrState.workReady) await _pbpTrState.workReady;
+
+      // 1) Turning Reader AI off blocks translation with 0 calls
+      live = { ...provA, previewAiEnabled: false };
+      pbpTrRefreshSettings(live);
+      await _pbpTrStart(_pbpTrState);
+      assertEq(dispatchedProviders.length, 0, "disabled AI must send 0 requests");
+      assertEq(document.getElementById("tr-progress")?.textContent, t("trAiDisabled"), "shows trAiDisabled");
+
+      // 2) Re-enable with Provider B on untranslated tab -> adopts B seamlessly (0 calls to A!)
+      live = { ...provB };
+      pbpTrRefreshSettings(live);
+      await _pbpTrStart(_pbpTrState);
+      assert(dispatchedProviders.length >= 1 && dispatchedProviders.every((p) => p === "deepseek"),
+        "idle switch must dispatch only to Provider B, got " + JSON.stringify(dispatchedProviders));
+
+      // 3) Partially translated tab + provider switch -> refuses with trAiTargetChanged (0 new requests)
+      const prevCount = dispatchedProviders.length;
+      delete _pbpTrState.trMd[_pbpTrState.work[1].n];
+      live = { ...provA };
+      pbpTrRefreshSettings(live);
+      await _pbpTrStart(_pbpTrState);
+      assertEq(dispatchedProviders.length, prevCount, "partial tab switch must send 0 requests to old provider");
+      assertEq(document.getElementById("tr-progress")?.textContent, t("trAiTargetChanged"), "shows trAiTargetChanged");
+    } finally {
+      _pbpTrState = savedTr;
+      window.pbpAiGetSettings = savedGet;
+      window.callAIStream = savedStream;
+      window.pbpTrCacheSet = savedCacheSet;
+      window.pbpTrCacheGet = savedCacheGet;
+      view.remove();
+      rail.remove();
+    }
+  });
+
+  await atest("Batch 1: strict glossary parser rejects non-truncated malformed JSON so {} is never cached", async () => {
+    assert(pbpTrParseGlossaryJsonStrict('{"terms":[]}') !== null, "valid empty terms array is truthy {}");
+    assertEq(pbpTrParseGlossaryJsonStrict("Sorry, no glossary."), null, "prose returns null");
+    assertEq(pbpTrParseGlossaryJsonStrict('{"terms":[{"term":"x"'), null, "truncated JSON returns null");
+    assertEq(pbpTrParseGlossaryJsonStrict('{"wrong":[]}'), null, "missing terms array returns null");
+
+    const savedStream = window.callAIStream;
+    const savedSet = window.pbpTrGlossaryCacheSet;
+    const savedGet = window.pbpTrGlossaryCacheGet;
+    let cachedCount = 0;
+    window.pbpTrGlossaryCacheGet = async () => null;
+    window.pbpTrGlossaryCacheSet = async () => { cachedCount++; };
+    window.callAIStream = async () => "Here are the terms: none found in JSON.";
+    try {
+      const longText = "Glossary extraction sentence. ".repeat(70);
+      const st = {
+        rev: 1, url: "https://example.test/gloss-bad", account: "acct", modelKey: "openai:m",
+        target: { code: "zh-Hans", name: "Simplified Chinese" },
+        s: { aiProvider: "openai", openaiApiKey: "sk", translateGlossary: "" },
+        work: [{ n: 1, md: longText, hash: "h", shielded: { text: longText, slots: [] } }],
+        glossary: null, glossaryAuto: null
+      };
+      await _pbpTrEnsureGlossary(st, new AbortController().signal);
+      assertEq(st.glossaryAuto, null, "malformed glossary keeps glossaryAuto null");
+      assertEq(cachedCount, 0, "malformed glossary must not cache {} into IDB");
+    } finally {
+      window.callAIStream = savedStream;
+      window.pbpTrGlossaryCacheSet = savedSet;
+      window.pbpTrGlossaryCacheGet = savedGet;
+    }
+  });
+
+  await atest("Batch 1: translation queue halts on quota-429 and 401/404 permanent errors while preserving done blocks", async () => {
+    // 1) 429 insufficient_quota is NOT retried as transient 429 and halts remaining batches
+    let quotaCalls = 0, quotaSleeps = 0;
+    const filled1 = [];
+    const rQuota = await pbpTrRunQueue({
+      batches: [[{ id: 1, text: "hello world" }], [{ id: 2, text: "second block" }], [{ id: 3, text: "third block" }]],
+      concurrency: 1,
+      backoffMs: [1, 1, 1],
+      sleep: async () => { quotaSleeps++; },
+      requestBatch: async (segs, onItem) => {
+        quotaCalls++;
+        if (segs[0].id === 1) { onItem({ id: 1, text: "你好世界" }); return { seenIds: new Set([1]) }; }
+        throw Object.assign(new Error("You exceeded your current quota, check billing"), { status: 429 });
+      },
+      requestSingle: async () => null,
+      onFill: (id) => filled1.push(id), onBlockFail: () => {}, onProgress: () => {}
+    });
+    assertEq(quotaSleeps, 0, "quota-429 must not sleep/retry");
+    assertEq(quotaCalls, 2, "must halt after batch 2 without claiming batch 3");
+    assertEq(filled1.join(","), "1", "already translated block 1 is preserved");
+    assert(!!rQuota.fatalError, "fatalError populated on quota-429");
+
+    // 2) 401 / model_not_found halts remaining batches
+    let authCalls = 0;
+    const rAuth = await pbpTrRunQueue({
+      batches: [[{ id: 1, text: "a" }], [{ id: 2, text: "b" }], [{ id: 3, text: "c" }]],
+      concurrency: 1,
+      backoffMs: [1, 1],
+      requestBatch: async () => { authCalls++; throw Object.assign(new Error("bad model"), { code: "model_not_found", status: 404 }); },
+      requestSingle: async () => null,
+      onFill: () => {}, onBlockFail: () => {}, onProgress: () => {}
+    });
+    assertEq(authCalls, 1, "model_not_found halts immediately after batch 1");
+    assert(!!rAuth.fatalError, "fatalError set on model_not_found");
+
+    // 3) Per-run maxRateLimitRetries bounds total 429 retries across batches
+    let rlSleeps = 0;
+    await pbpTrRunQueue({
+      batches: [[{ id: 1, text: "a" }], [{ id: 2, text: "b" }], [{ id: 3, text: "c" }]],
+      concurrency: 1,
+      backoffMs: [1, 1, 1],
+      maxRateLimitRetries: 2,
+      sleep: async () => { rlSleeps++; },
+      requestBatch: async () => { throw Object.assign(new Error("HTTP 429 rate limit"), { status: 429 }); },
+      requestSingle: async () => null,
+      onFill: () => {}, onBlockFail: () => {}, onProgress: () => {}
+    });
+    assertEq(rlSleeps, 2, "total 429 sleeps capped at maxRateLimitRetries=2");
+  });
+
+  await atest("Batch 1: truncated single-block translation throws output_truncated instead of filling/caching", async () => {
+    const savedStream = window.callAIStream;
+    window.callAIStream = async (_s, _p, opts, onDelta) => {
+      const partial = '{"id":1,"text":"完整段落的译文"}';
+      onDelta(partial, partial);
+      opts.onFinish?.({ state: "truncated", incomplete: "output_truncated", truncated: true, blocked: false, streamError: false, status: 200 });
+      return partial;
+    };
+    try {
+      const st = {
+        url: "https://example.test/single-trunc", title: "T", account: "acct", modelKey: "openai:m",
+        target: { code: "zh-Hans", name: "Simplified Chinese" },
+        s: { aiProvider: "openai", openaiApiKey: "sk", translateGlossary: "" },
+        glossary: {}
+      };
+      const w = { n: 1, hash: "h1", shielded: { text: "Complete source sentence.", slots: [] } };
+      let caught = null;
+      try { await _pbpTrTranslateBlock(st, w, new AbortController().signal); } catch (e) { caught = e; }
+      assert(caught && caught.code === "output_truncated", "expected output_truncated, got " + caught?.code);
+    } finally {
+      window.callAIStream = savedStream;
+    }
+  });
+
+  await atest("Batch 1: Skim incomplete partial renders warning notice and skips cache write", async () => {
+    const savedSkim = _pbpSkimState;
+    const savedStream = window.callAIStream;
+    const savedCacheSet = window.pbpAiCacheSet;
+    let cacheWrites = 0;
+    window.pbpAiCacheSet = async () => { cacheWrites++; };
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    view.innerHTML = "<p>Article paragraph for skim incomplete test.</p>";
+    const host = document.createElement("div");
+    host.innerHTML = '<div id="skim-status"></div><div id="skim-body"></div><div id="skim-usage"></div><div id="skim-stale" hidden></div>';
+    document.body.appendChild(view);
+    document.body.appendChild(host);
+    pbpAiIndexBlocks(view);
+    window.callAIStream = async (_s, _p, opts, onDelta) => {
+      const partial = "- Bullet one [P1]";
+      onDelta(partial, partial);
+      opts.onFinish?.({ state: "truncated", incomplete: "output_truncated", truncated: true, blocked: false, streamError: false, status: 200 });
+      return partial;
+    };
+    try {
+      _pbpSkimState = { s: { aiProvider: "openai", openaiApiKey: "sk", aiSummaryLang: "en" }, url: "https://example.test/skim-inc", title: "T", forum: false, gen: 0, running: false, ctrl: null };
+      await _pbpSkimRun();
+      assertEq(cacheWrites, 0, "incomplete skim must not write to skim_ cache");
+      assertEq(document.getElementById("skim-status").textContent, t("skimIncompleteNotice"), "shows skimIncompleteNotice");
+      assert(document.getElementById("skim-body").textContent.includes("Bullet one"), "partial summary remains visible");
+    } finally {
+      _pbpSkimState = savedSkim;
+      window.callAIStream = savedStream;
+      window.pbpAiCacheSet = savedCacheSet;
+      view.remove();
+      host.remove();
+    }
+  });
+
+  await atest("Batch 1: Explain incomplete partial renders notice and keeps Save-as-note hidden", async () => {
+    const savedStream = window.callAIStream;
+    const savedExpSettings = _pbpExplainSettings;
+    const savedExpAiOk = _pbpExplainAiOk;
+    const savedExpAction = _pbpExplainAction;
+    const savedExpAbort = _pbpExplainAbort;
+    const savedAttach = window.pbpHlAttachNote;
+    window.pbpHlAttachNote = () => {};
+    const pop = document.createElement("div");
+    pop.innerHTML = '<div class="xp-body"></div><button class="xp-save" hidden></button><button class="xp-ask"></button><div class="xp-model"></div>';
+    document.body.appendChild(pop);
+    window.callAIStream = async (_s, _p, opts, onDelta) => {
+      const partial = "Partial explanation text";
+      onDelta(partial, partial);
+      opts.onFinish?.({ state: "truncated", incomplete: "output_truncated", truncated: true, blocked: false, streamError: false, status: 200 });
+      return partial;
+    };
+    try {
+      _pbpExplainSettings = { aiProvider: "openai", openaiApiKey: "sk" };
+      _pbpExplainAiOk = true;
+      _pbpExplainAction = "explain";
+      await _pbpExplainRun({ text: "WAL", range: document.createRange() }, { sentence: "SQLite WAL.", blockText: "SQLite WAL.", prevText: "", nextText: "" }, pop);
+      assertEq(_pbpExplainAnswerText, "", "incomplete explain does not stash saveable answer text");
+      assertEq(pop.querySelector(".xp-save").hidden, true, "Save-as-note stays hidden on incomplete explain");
+      assert(!!pop.querySelector(".xp-incomplete-note"), "renders incomplete warning note in explain popover");
+    } finally {
+      window.callAIStream = savedStream;
+      _pbpExplainSettings = savedExpSettings;
+      _pbpExplainAiOk = savedExpAiOk;
+      _pbpExplainAction = savedExpAction;
+      _pbpExplainAbort = savedExpAbort;
+      window.pbpHlAttachNote = savedAttach;
+      pop.remove();
+    }
   });
 })();
 </script>

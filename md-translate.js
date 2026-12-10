@@ -134,26 +134,34 @@ function pbpTrParseGlossary(str) {
   return out;
 }
 
-// Parse the terminology-extraction model reply (spec T1). Tolerant: strips ```fences,
-// takes the first {...} block, bad JSON -> {}. Empty translation ("") = keep source
-// untranslated (same semantics as the user glossary).
-function pbpTrParseGlossaryJson(full) {
-  const out = Object.create(null);
+// Strict parser for terminology-extraction replies (Batch 1 fail-closed):
+// strips optional ```fences, requires a valid JSON object containing a `terms`
+// array, and returns null on malformed / non-JSON / prose replies so the caller
+// never caches {} as a sticky "no terms" hit. Valid `{"terms":[]}` returns {}.
+function pbpTrParseGlossaryJsonStrict(full) {
   let s = String(full == null ? "" : full).trim();
   const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fence) s = fence[1].trim();
   const i = s.indexOf("{"), j = s.lastIndexOf("}");
-  if (i < 0 || j <= i) return out;
+  if (i < 0 || j <= i) return null;
   let obj;
-  try { obj = JSON.parse(s.slice(i, j + 1)); } catch (_) { /* swallow-ok: malformed or partial JSON payload degrades to fallback value */  return out; }
-  const terms = (obj && Array.isArray(obj.terms)) ? obj.terms : [];
-  for (const t of terms) {
+  try { obj = JSON.parse(s.slice(i, j + 1)); } catch (_) { /* swallow-ok: malformed or partial JSON payload degrades to null so caller skips caching */ return null; }
+  if (!obj || typeof obj !== "object" || !Array.isArray(obj.terms)) return null;
+  const out = Object.create(null);
+  for (const t of obj.terms) {
     if (!t || typeof t.term !== "string") continue;
     const term = t.term.trim();
     if (!term) continue;
     out[term] = (typeof t.translation === "string") ? t.translation.trim() : "";
   }
   return out;
+}
+
+// Parse the terminology-extraction model reply (spec T1). Tolerant wrapper over
+// the strict parser: bad JSON -> {}. Empty translation ("") = keep source
+// untranslated (same semantics as the user glossary).
+function pbpTrParseGlossaryJson(full) {
+  return pbpTrParseGlossaryJsonStrict(full) || Object.create(null);
 }
 
 // Merge auto-extracted + user glossary; the USER entry always wins (spec decision).
@@ -491,13 +499,36 @@ function _pbpTrCtxStripSafe(text, ctxLines) {
 // Batch queue engine (DOM-free; all I/O injected for testability)
 // ============================================================
 
+// Quota / billing exhaustion (HTTP 429 with insufficient_quota / billing /
+// balance wording) will never clear in 2-32s: fail fast instead of burning
+// backoff retries and hammering remaining batches.
+function _pbpTrIsQuotaExhausted(err) {
+  if (!err) return false;
+  return /insufficient[_ ]?(?:quota|balance|credit)|exceeded your current quota|quota.*exceeded|billing|account.*balance|out of credits/i.test(String(err.message || ""));
+}
+
 // 429 detection. handleAIError does NOT set err.status -- it bakes the HTTP
 // status into the message ("<provider> failed (HTTP 429)") or passes the
 // provider's own wording through; match both, plus err.status for safety.
 function _pbpTrIs429(err) {
-  if (!err) return false;
+  if (!err || _pbpTrIsQuotaExhausted(err)) return false;
   if (err.status === 429) return true;
   return /HTTP 429|rate.?limit|too many requests|resource.*exhausted/i.test(String(err.message || ""));
+}
+
+// Permanent / session-wide failures where claiming further batches is doomed
+// (bad key, wrong model, billing exhausted, AI turned off, target changed).
+// Already-translated blocks are preserved; remaining batches are not sent.
+function _pbpTrIsPermanentBatchError(err) {
+  if (!err) return false;
+  const code = err.code;
+  if (code === "ai_disabled" || code === "target_changed" || code === "provider_missing"
+      || code === "endpoint_invalid" || code === "model_not_found") return true;
+  if (err.status === 401 || err.status === 403 || err.status === 404) return true;
+  if (_pbpTrIsQuotaExhausted(err)) return true;
+  const msg = String(err.message || "");
+  if (/\bHTTP (?:401|403|404)\b|invalid.*api.?key|incorrect api key|api key not valid|unauthorized|authentication/i.test(msg)) return true;
+  return false;
 }
 
 // AI summaries are cached by the popup and background under the bookmark
@@ -657,7 +688,10 @@ async function pbpTrRunQueue(plan) {
     return remaining.splice(at, 1)[0];
   };
   let permissionError = null;
-  const halted = () => aborted() || !!permissionError;
+  let fatalError = null;
+  let rateLimitRetries = 0;
+  const maxRateLimitRetries = Number.isFinite(plan.maxRateLimitRetries) ? plan.maxRateLimitRetries : 6;
+  const halted = () => aborted() || !!permissionError || !!fatalError;
   const phases = new Map();
   const reportPhase = () => {
     const running = [...phases.values()];
@@ -714,7 +748,8 @@ async function pbpTrRunQueue(plan) {
       } catch (e) {
         if (aborted()) return;
         if (e && e.code === "host_permission") { permissionError = e; return; }
-        if (_pbpTrIs429(e) && attempt < backoff.length) {
+        if (_pbpTrIs429(e) && attempt < backoff.length && rateLimitRetries < maxRateLimitRetries) {
+          rateLimitRetries += 1;
           slow = true;                                     // 2 -> 1 worker
           phase(batch, "waiting", { delayMs: backoff[attempt] });
           try {
@@ -731,6 +766,7 @@ async function pbpTrRunQueue(plan) {
         // then give every unfilled block the same inline text.
         const msg = describe(e);
         for (const id of _pbpTrMissingIds(batch, filled)) fail(id, msg, e);
+        if (_pbpTrIsPermanentBatchError(e) && !fatalError) fatalError = e;
         return;
       }
     }
@@ -803,10 +839,11 @@ async function pbpTrRunQueue(plan) {
       if (aborted()) break;
       if (e && e.code === "host_permission") { permissionError = e; break; }
       fail(seg.id, describe(e), e);
+      if (_pbpTrIsPermanentBatchError(e)) { fatalError = e; break; }
     } finally { phases.delete(seg); reportPhase(); }
   }
 
-  return { done, total, failed, stopped: aborted(), permissionError };
+  return { done, total, failed, stopped: aborted(), permissionError, fatalError };
 }
 
 // ============================================================
@@ -1226,6 +1263,10 @@ async function pbpTrInit(detail) {
 
   const st = _pbpTrState = {
     s,
+    _liveSettings: true,
+    _aiDisabled: false,
+    _targetChanged: false,
+    _settingsAbortCode: "",
     url: String((detail && detail.url) || ""),
     title: String((detail && detail.title) || ""),
     account: String((detail && detail.account) || ""),
@@ -2249,35 +2290,171 @@ async function _pbpTrMapLimit(items, limit, fn) {
   return results;
 }
 
+// Live settings sync for open Reader tabs (called by pbpAiRefreshSetup on
+// storage.onChanged). Never lets a stale Reader tab keep dispatching to an old
+// provider/endpoint after the user switched providers or disabled Reader AI.
+function _pbpTrSyncLiveNotice(st) {
+  if (!st || st.running) return;
+  const prog = document.getElementById("tr-progress");
+  if (!prog) return;
+  if (st._aiDisabled) {
+    prog.hidden = false;
+    prog.textContent = t("trAiDisabled");
+  } else if (st._targetChanged) {
+    prog.hidden = false;
+    prog.textContent = t("trAiTargetChanged");
+  } else if (prog.textContent === t("trAiDisabled") || prog.textContent === t("trAiTargetChanged")) {
+    prog.textContent = "";
+    prog.hidden = true;
+  }
+}
+
+function pbpTrRefreshSettings(fresh) {
+  const st = _pbpTrState;
+  if (!st || !fresh) return;
+  const available = typeof pbpAiAvailable === "function" ? pbpAiAvailable(fresh) : true;
+  const sameTarget = typeof pbpAiSameEffectiveTarget === "function"
+    ? pbpAiSameEffectiveTarget(st.s, fresh) : true;
+  st._aiDisabled = !available;
+  if (!available) {
+    st._targetChanged = false;
+    if (st.running && st.ctrl) {
+      st._settingsAbortCode = "ai_disabled";
+      try { st.ctrl.abort(); } catch (_) { /* swallow-ok: aborting already-settled controller */ }
+    }
+    _pbpTrSyncLiveNotice(st);
+    return;
+  }
+  if (!sameTarget) {
+    if (!st.running && Object.keys(st.trMd || {}).length === 0) {
+      st.s = fresh;
+      st.modelKey = pbpAiCacheModelKey(fresh);
+      st.glossary = null;
+      st.glossaryAuto = null;
+      st.cacheMeta = null;
+      st.permissionError = null;
+      st._targetChanged = false;
+      _pbpTrSyncLiveNotice(st);
+      return;
+    }
+    st._targetChanged = true;
+    if (st.running && st.ctrl) {
+      st._settingsAbortCode = "target_changed";
+      try { st.ctrl.abort(); } catch (_) { /* swallow-ok: aborting already-settled controller */ }
+    }
+    _pbpTrSyncLiveNotice(st);
+    return;
+  }
+  st.s = fresh;
+  st._targetChanged = false;
+  _pbpTrSyncLiveNotice(st);
+}
+
+// Re-check live settings right before starting a run or single-block retry.
+// Real Reader tabs (stamped _liveSettings:true by pbpTrInit) always verify
+// against fresh storage; synthetic unit-test states without pbpTrInit still
+// honor explicit _aiDisabled / _targetChanged flags.
+async function _pbpTrPreflightLiveSettings(st, { allowAdoptIdle = true } = {}) {
+  if (!st) return { ok: false, code: "ai_disabled", message: t("trAiDisabled") };
+  if (st._aiDisabled) return { ok: false, code: "ai_disabled", message: t("trAiDisabled") };
+  if (st._targetChanged) return { ok: false, code: "target_changed", message: t("trAiTargetChanged") };
+  if (!st._liveSettings || typeof pbpAiGetSettings !== "function") return { ok: true, s: st.s };
+  let fresh;
+  try {
+    fresh = await pbpAiGetSettings({ fresh: true });
+  } catch (e) {
+    console.warn("[pbp-tr] live settings check failed:", e?.name, e?.message);
+    return { ok: false, code: "ai_disabled", message: t("trAiDisabled") };
+  }
+  if (typeof pbpAiAvailable === "function" && !pbpAiAvailable(fresh)) {
+    st._aiDisabled = true;
+    return { ok: false, code: "ai_disabled", message: t("trAiDisabled") };
+  }
+  const sameTarget = typeof pbpAiSameEffectiveTarget === "function"
+    ? pbpAiSameEffectiveTarget(st.s, fresh) : true;
+  if (!sameTarget) {
+    if (allowAdoptIdle && Object.keys(st.trMd || {}).length === 0) {
+      st.s = fresh;
+      st.modelKey = pbpAiCacheModelKey(fresh);
+      st.glossary = null;
+      st.glossaryAuto = null;
+      st.cacheMeta = null;
+      st.permissionError = null;
+      st._targetChanged = false;
+      return { ok: true, s: fresh };
+    }
+    st._targetChanged = true;
+    return { ok: false, code: "target_changed", message: t("trAiTargetChanged") };
+  }
+  st.s = fresh;
+  st._aiDisabled = false;
+  st._targetChanged = false;
+  return { ok: true, s: fresh };
+}
+
+async function _pbpTrBeforeRequestGuard(st, pinnedSettings) {
+  if (!st) return;
+  if (st._aiDisabled) throw Object.assign(new Error(t("trAiDisabled")), { code: "ai_disabled" });
+  if (st._targetChanged) throw Object.assign(new Error(t("trAiTargetChanged")), { code: "target_changed" });
+  if (!st._liveSettings || typeof pbpAiGetSettings !== "function") return;
+  const fresh = await pbpAiGetSettings({ fresh: true });
+  if (typeof pbpAiAvailable === "function" && !pbpAiAvailable(fresh)) {
+    st._aiDisabled = true;
+    throw Object.assign(new Error(t("trAiDisabled")), { code: "ai_disabled" });
+  }
+  if (typeof pbpAiSameEffectiveTarget === "function" && !pbpAiSameEffectiveTarget(pinnedSettings || st.s, fresh)) {
+    st._targetChanged = true;
+    throw Object.assign(new Error(t("trAiTargetChanged")), { code: "target_changed" });
+  }
+}
+
+function _pbpTrIncompleteError(code) {
+  const normalized = code === "output_refused" ? "output_refused"
+    : code === "stream_error" ? "stream_error"
+    : "output_truncated";
+  const msgKey = normalized === "output_refused" ? "aiErrorOutputRefused"
+    : normalized === "stream_error" ? "aiErrorStreamFailed"
+    : "aiErrorOutputTruncated";
+  return Object.assign(new Error(t(msgKey)), { code: normalized });
+}
+
 // Run the extraction pass over the full shielded article text. Returns a term map
 // (possibly empty) on success, or null on failure (caller then uses user glossary only).
 async function _pbpTrExtractGlossary(st, signal = st.ctrl && st.ctrl.signal) {
   const revision = st.rev;
+  const runSettings = st.s;
   const full = st.work.map((w) => w.shielded.text).join("\n\n");
   if (!full.trim()) return Object.create(null);   // no source text: a REAL empty table, cacheable
   const chunks = full.length <= PBP_TR_GLOSSARY_LIMIT
     ? [full]
     : _pbpTrSplitText(full, PBP_TR_GLOSSARY_LIMIT).chunks;
-  const model = pbpAiResolveModelOverride(st.s);
+  const model = pbpAiResolveModelOverride(runSettings);
   // Bounded fan-out (limit 2 = queue default; NOT naked Promise.all — 24k-char
   // chunks would blow TPM). Each chunk resolves to a term map on success (possibly
-  // empty) or null on abort/error/truncation; a null chunk is dropped from the
-  // merge, the rest still merge. The <=24000-char common case is a single chunk = one call.
+  // empty) or null on abort/error/truncation/malformed JSON; a null chunk is
+  // dropped from the merge, the rest still merge. The <=24000-char common case
+  // is a single chunk = one call.
   const outs = await _pbpTrMapLimit(chunks, 2, async (chunk) => {
     if (signal && signal.aborted) return null;
     const { system, prompt } = pbpTrBuildGlossaryPrompt(chunk, st.target.name, pbpTrGlossaryCap(full.length));
     let truncated = false;
+    let incomplete = "";
     try {
-      const raw = await callAIStream(st.s, prompt, {
+      const raw = await callAIStream(runSettings, prompt, {
         system, model, temperature: 0.1, noThinking: true,
         signal, maxTokens: 4096,
+        beforeRequest: () => _pbpTrBeforeRequestGuard(st, runSettings),
         onTruncated: () => { truncated = true; },
+        onFinish: (info) => {
+          if (info && info.truncated) truncated = true;
+          if (info && info.incomplete) incomplete = info.incomplete;
+        },
         // T4: fold real glossary-pass usage into the run total when the provider
         // emits it (no estimate fallback here — this pass is optional/often cached).
         onUsage: (u) => { if (st.rev === revision && st.usage) { st.usage.inTok += u.inTok; st.usage.outTok += u.outTok; } }
       }, () => {});
-      if (truncated) return null;
-      return pbpTrParseGlossaryJson(raw);
+      if (truncated || incomplete) return null;
+      return pbpTrParseGlossaryJsonStrict(raw);
     } catch (_) { /* swallow-ok: single glossary chunk failure returns null so remaining chunks still merge */  return null; }
   });
   // All chunks failed/aborted -> null (a FAILURE the caller must not cache, per the
@@ -2354,7 +2531,18 @@ async function _pbpTrStart(st) {
   if (st.running) return;
   st.running = true;                       // claim the run synchronously so a double-click during
                                            // the rAF-chunked st.work build can't start two runs
+  st._settingsAbortCode = "";
   const runRev = st.rev;                   // article this run was launched for (fence, see pbpTrInit)
+  const pre = await _pbpTrPreflightLiveSettings(st, { allowAdoptIdle: Object.keys(st.trMd || {}).length === 0 });
+  if (st.rev !== runRev) return;
+  if (!pre.ok) {
+    st.running = false;
+    const prog = document.getElementById("tr-progress");
+    if (prog) { prog.hidden = false; prog.textContent = pre.message; }
+    await _pbpTrSettlePendingLang(st);
+    return;
+  }
+  const runSettings = st.s;
   const cacheKey = { url: st.url, lang: st.target.code, model: st.modelKey, account: st.account };
   // Reset the run buffers FIRST (review blocker #1): st.flushBuf could hold a
   // previous run's residue, and everything between here and the queue launch
@@ -2423,6 +2611,17 @@ async function _pbpTrStart(st) {
   if (prog0) prog0.textContent = t("trTranslating");
   await _pbpTrEnsureGlossary(st, signal);
   if (st.rev !== runRev) return;
+  if (st._aiDisabled || st._targetChanged || st._settingsAbortCode) {
+    const code = st._settingsAbortCode || (st._aiDisabled ? "ai_disabled" : "target_changed");
+    st._settingsAbortCode = "";
+    st.running = false;
+    st.ctrl = null;
+    _pbpTrSetStatus(st, Object.keys(st.trMd).length ? "partial" : "idle");
+    const progStop = document.getElementById("tr-progress");
+    if (progStop) { progStop.hidden = false; progStop.textContent = t(code === "ai_disabled" ? "trAiDisabled" : "trAiTargetChanged"); }
+    await _pbpTrSettlePendingLang(st);
+    return;
+  }
   // ZH-1a: the run's cache meta, computed once here (deterministic, known
   // before the first request) and attached to every cache write of this run
   // (incremental flushes included). gf covers only the USER glossary subset
@@ -2437,7 +2636,7 @@ async function _pbpTrStart(st) {
     sm: summary ? 1 : 0
   };
   if (st.glossaryAuto) st.runMeta.ag = st.glossaryAuto;
-  const model = pbpAiResolveModelOverride(st.s);
+  const model = pbpAiResolveModelOverride(runSettings);
   const baseArgs = { targetLanguage: st.target.name, targetCode: st.target.code, title: st.title, summary };
   const streamOpts = (sourceText) => _pbpTrStreamOpts(sourceText, model, signal);
 
@@ -2449,17 +2648,26 @@ async function _pbpTrStart(st) {
     const sentText = segments.map((x) => x.text).join("\n");
     const opts = streamOpts(sentText);
     opts.system = system;
+    opts.beforeRequest = () => _pbpTrBeforeRequestGuard(st, runSettings);
     const u = { got: false };            // T4: did the provider report real usage for this batch?
     opts.onUsage = (usage) => { if (st.rev !== runRev) return; u.got = true; st.usage.inTok += usage.inTok; st.usage.outTok += usage.outTok; };
     let streamTruncated = false;
+    let finishInfo = null;
     opts.onTruncated = () => { streamTruncated = true; };
+    opts.onFinish = (info) => {
+      finishInfo = info;
+      if (info && info.truncated) streamTruncated = true;
+    };
     const key = "tr:" + st.modelKey + ":" + st.target.code + ":" + runRev + ":" + segments.map((x) => x.id).join(",");
     return getOrCreateInflight(key, () =>
-      callAIStream(st.s, prompt, opts, (d, acc) => parser.push(acc)).then((full) => ({ full, truncated: streamTruncated }))
-    ).then(({ full, truncated }) => {
+      callAIStream(runSettings, prompt, opts, (d, acc) => parser.push(acc)).then((full) => ({ full, truncated: streamTruncated, finishInfo }))
+    ).then(({ full, truncated, finishInfo: finInfo }) => {
       if (st.rev !== runRev) return;
       _pbpTrUsageFallback(st, u.got, sentText, full);
       const fin = parser.finish(full);
+      if (finInfo && (finInfo.blocked || (finInfo.streamError && fin.seenIds.size === 0))) {
+        throw _pbpTrIncompleteError(finInfo.blocked ? "output_refused" : "stream_error");
+      }
       return { seenIds: fin.seenIds, truncated };
     });
   };
@@ -2471,11 +2679,22 @@ async function _pbpTrStart(st) {
     const parser = pbpAiMakeStreamJsonParser((it) => { if (it.id === seg.id) got = it.text; });
     const opts = streamOpts(seg.text);
     opts.system = system;
+    opts.beforeRequest = () => _pbpTrBeforeRequestGuard(st, runSettings);
     const u = { got: false };            // T4
     opts.onUsage = (usage) => { if (st.rev !== runRev) return; u.got = true; st.usage.inTok += usage.inTok; st.usage.outTok += usage.outTok; };
-    const full = await callAIStream(st.s, prompt, opts, (d, acc) => parser.push(acc));
+    let streamTruncated = false;
+    let finishInfo = null;
+    opts.onTruncated = () => { streamTruncated = true; };
+    opts.onFinish = (info) => {
+      finishInfo = info;
+      if (info && info.truncated) streamTruncated = true;
+    };
+    const full = await callAIStream(runSettings, prompt, opts, (d, acc) => parser.push(acc));
     if (st.rev !== runRev) return null;
     _pbpTrUsageFallback(st, u.got, seg.text, full);
+    if (streamTruncated || (finishInfo && finishInfo.incomplete)) {
+      throw _pbpTrIncompleteError((finishInfo && finishInfo.incomplete) || "output_truncated");
+    }
     parser.finish(full);
     return got;
   };
@@ -2652,7 +2871,13 @@ async function _pbpTrStart(st) {
   // #tr-progress frozen at the last mid-run count while identical pills
   // stacked below. One aggregate line names the cause once; the
   // host-permission path writes its own message above and never gets here.
-  if (!doneAll && queueResult.stopped) {
+  const abortCode = st._settingsAbortCode;
+  st._settingsAbortCode = "";
+  if (!doneAll && abortCode) {
+    const prog = document.getElementById("tr-progress");
+    if (prog) { prog.hidden = false; prog.textContent = t(abortCode === "ai_disabled" ? "trAiDisabled" : "trAiTargetChanged"); }
+
+  } else if (!doneAll && queueResult.stopped) {
     const prog = document.getElementById("tr-progress");
     if (prog) { prog.hidden = false; prog.textContent = t("trStopped", String(Object.keys(st.trMd).length), String(st.work.length)); }
 
@@ -3042,7 +3267,18 @@ async function _pbpTrTranslateBlock(st, w, signal, lang = st.target.code, langNa
     const parser = pbpAiMakeStreamJsonParser((it) => { if (it.id === w.n) got = it.text; });
     const opts = _pbpTrStreamOpts(sendText, model, signal);
     opts.system = system;
+    opts.beforeRequest = () => _pbpTrBeforeRequestGuard(st, st.s);
+    let streamTruncated = false;
+    let finishInfo = null;
+    opts.onTruncated = () => { streamTruncated = true; };
+    opts.onFinish = (info) => {
+      finishInfo = info;
+      if (info && info.truncated) streamTruncated = true;
+    };
     const full = await callAIStream(st.s, prompt, opts, (d, acc) => parser.push(acc));
+    if (streamTruncated || (finishInfo && finishInfo.incomplete)) {
+      throw _pbpTrIncompleteError((finishInfo && finishInfo.incomplete) || "output_truncated");
+    }
     parser.finish(full);
     // Conservation/length-ratio gates compare SENT vs RETURNED text, same as
     // the queue path -- ctx is present on both sides here, so it can't skew them.
@@ -3074,6 +3310,18 @@ async function _pbpTrRetryBlock(st, w, btn) {
   const act = btn.querySelector(".pb-tr-err-retry") || btn;
   if (act.disabled) return;
   act.disabled = true;
+  if (st._aiDisabled || st._targetChanged || st._liveSettings) {
+    const pre = await _pbpTrPreflightLiveSettings(st, { allowAdoptIdle: Object.keys(st.trMd || {}).length === 0 });
+    if (!pre.ok) {
+      act.disabled = false;
+      const err = Object.assign(new Error(pre.message), { code: pre.code });
+      const lines = pbpTrErrLines(pbpAiErrorText(err), err, "");
+      _pbpTrSetErrTip(btn, t("trBlockFailed") + " - " + lines.reason, lines.reason, lines.raw);
+      _pbpTrSetPillLink(btn, st, err);
+      _pbpTrSyncRetryAll();
+      return;
+    }
+  }
   // Target-language snapshot, same discipline as _pbpTrFlushCache's D8
   // constraint: a language change is only DEFERRED while st.running is set,
   // and this path deliberately never sets it -- so the switch (and the reset

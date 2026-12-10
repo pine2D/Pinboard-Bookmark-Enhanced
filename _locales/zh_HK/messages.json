@@ -5690,5 +5690,13 @@
   "lightboxZoomIn": {"message":"放大"},
   "lightboxZoomOut": {"message":"縮小"},
   "lightboxZoomReset": {"message":"重設縮放"},
-  "lightboxOpenNewTab": {"message":"在新分頁中開啟"}
+  "lightboxOpenNewTab": {"message":"在新分頁中開啟"},
+  "aiErrorTargetChanged": {"message":"AI 設定已變更，請再試。"},
+  "aiErrorOutputRefused": {"message":"模型拒絕了這次回答。"},
+  "aiErrorStreamFailed": {"message":"回答在完成前中斷了。"},
+  "trAiDisabled": {"message":"閱讀器 AI 已關閉或未填寫 API Key。"},
+  "trAiTargetChanged": {"message":"AI 設定已變更，請重新載入此頁後再翻譯。"},
+  "tagGovAiParseFailed": {"message":"未能解析模型傳回的內容，已保留上次建議。"},
+  "skimIncompleteNotice": {"message":"這份重點可能不完整，未儲存。請重新產生。"},
+  "explainIncompleteNotice": {"message":"這段回答可能不完整。"}
 }

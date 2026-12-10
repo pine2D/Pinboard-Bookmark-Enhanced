@@ -374,26 +374,30 @@ STRICT REQUIREMENTS:
 JSON output:`;
 }
 
-// Parse AI response and extract groups.
-// Strips markdown code fences. Returns [{id, kind: "ai", members, suggestedCanonical, reason}].
-// Drops groups with: member not in counts, dot-tag member, <2 members, canonical not in members.
-function pbpTagGovParseAiResponse(text, counts) {
+// Parse AI response and distinguish a valid JSON array (including empty [])
+// from malformed/non-JSON output so callers never wipe previous suggestions on
+// parse failure. Strips markdown code fences (including fenced JSON embedded in
+// brief surrounding text). Drops groups with: member not in counts, dot-tag
+// member, <2 members, canonical not in members.
+function pbpTagGovParseAiResult(text, counts) {
   const groups = [];
-  let json = text;
+  if (typeof text !== "string" || !text.trim()) return { ok: false, groups };
+  let json = text.trim();
 
-  // Strip markdown code fences
-  json = json.replace(/^[`]{3}(?:json)?\s*\n?/, "").replace(/\n?[`]{3}\s*$/, "");
-  json = json.trim();
+  // Strip outer markdown code fence or unwrap a single fenced JSON block
+  const fence = json.match(/[`]{3}(?:json)?\s*\r?\n?([\s\S]*?)\r?\n?[`]{3}/i);
+  if (fence) json = fence[1].trim();
+  else json = json.replace(/^[`]{3}(?:json)?\s*\r?\n?/, "").replace(/\r?\n?[`]{3}\s*$/, "").trim();
 
   let parsed;
   try {
     parsed = JSON.parse(json);
   } catch (e) {
-    console.debug("pbpTagGovParseAiResponse: JSON parse failed", e.message);
-    return [];
+    console.debug("pbpTagGovParseAiResult: JSON parse failed", e.message);
+    return { ok: false, groups };
   }
 
-  if (!Array.isArray(parsed)) return [];
+  if (!Array.isArray(parsed)) return { ok: false, groups };
 
   for (const item of parsed) {
     // A JSON array may hold null/primitives; a bare item.members deref on those
@@ -407,7 +411,7 @@ function pbpTagGovParseAiResponse(text, counts) {
 
     const members = item.members.map(m => ({ tag: m, count: counts[m] }));
     const group = {
-      id: item.members.sort().join("|"),
+      id: [...item.members].sort().join("|"),
       kind: "ai",
       members,
       suggestedCanonical: item.canonical,
@@ -416,7 +420,11 @@ function pbpTagGovParseAiResponse(text, counts) {
     groups.push(group);
   }
 
-  return groups;
+  return { ok: true, groups };
+}
+
+function pbpTagGovParseAiResponse(text, counts) {
+  return pbpTagGovParseAiResult(text, counts).groups;
 }
 
 // Return low-count tags: [{tag, count}, ...]

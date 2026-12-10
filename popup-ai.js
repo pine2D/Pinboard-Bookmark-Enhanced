@@ -481,6 +481,7 @@ function pbpAiSummaryOwnershipSnapshot(description) {
 // ---- Setup AI feature listeners ----
 // ---- AI Error Card ----
 let _aiErrorLastOp = null; // "summary" | "tags"
+let _aiErrorLastCode = "";
 let _aiErrorLastPermission = null;
 // Every provider one operation chain already tried, per op: Try-with never
 // offers one twice, and hides once nothing is left. A fresh user-started
@@ -548,6 +549,7 @@ function showAIError(op, err, opSettings) {
   // not whatever the global settings hold by the time it renders.
   const s = opSettings || settings;
   _aiErrorLastOp = op;
+  _aiErrorLastCode = err?.code || "";
   _aiErrorLastSettings = { ...s };
   _aiErrorLastPermission = err?.code === "host_permission" ? {
     settings: { ...s },
@@ -591,11 +593,14 @@ function showAIError(op, err, opSettings) {
     // the raw text stays under Details (critique 2026-10-21).
     msgEl.textContent = t("aiErrorUnreachable", provLabel, _aiEndpointHost(s) || provLabel);
   } else {
-    // Chromium's "signal timed out" and ai.js's fixed "API did not finish its
-    // answer" (output_truncated) are English in every UI language.
+    // Chromium's "signal timed out" and ai.js's completion contract strings are
+    // English in every UI language.
     const displayMsg = err?.name === "TimeoutError"
       ? t("trErrTimeout")
-      : err?.code === "output_truncated" ? t("aiErrorOutputTruncated") : short;
+      : err?.code === "output_truncated" ? t("aiErrorOutputTruncated")
+      : err?.code === "output_refused" ? t("aiErrorOutputRefused")
+      : err?.code === "stream_error" ? t("aiErrorStreamFailed")
+      : short;
     msgEl.textContent = `[${provLabel}] ${displayMsg}`;
     // The service itself may be down: point at its status page, inline after
     // the reason (a fourth button would wrap the action row at popup width).
@@ -686,8 +691,21 @@ function hideAIError({ animate = false } = {}) {
   const retryBtn = $id("ai-error-retry");
   if (retryBtn) retryBtn.textContent = t("aiErrorRetry");
   _aiErrorLastOp = null;
+  _aiErrorLastCode = "";
   _aiErrorLastPermission = null;
   _aiErrorLastSettings = null;
+}
+
+async function _aiReloadLiveSettings() {
+  if (typeof pbpReadSettingsWithSecrets !== "function") return null;
+  try {
+    const fresh = deobfuscateSettings(await pbpReadSettingsWithSecrets(SETTINGS_DEFAULTS));
+    if (typeof settings === "object" && settings) Object.assign(settings, fresh);
+    return fresh;
+  } catch (e) {
+    console.warn("[popup-ai] reload live settings failed:", e?.name, e?.message);
+    return null;
+  }
 }
 
 function setupAIFeatures() {
@@ -700,6 +718,7 @@ function setupAIFeatures() {
     retryBtn.disabled = true;
     try {
       const op = _aiErrorLastOp;
+      const failedCode = _aiErrorLastCode;
       const recovery = _aiErrorLastPermission;
       const failed = _aiErrorLastSettings;
       if (!op || !failed) return;
@@ -715,8 +734,18 @@ function setupAIFeatures() {
       // concurrent tags/summary op could read the wrong provider
       // mid-flight and the interleaved finally could restore a stale one.
       // Retry reruns the snapshot that failed (a Try-with provider, its
-      // model and the rest), not whatever the global settings hold now.
-      const opSettings = { ...failed };
+      // model and the rest), except when the worker rejected a drifted
+      // endpoint/protocol or removed custom entry — refresh live settings so
+      // Retry picks up the updated target instead of looping on the stale one.
+      let opSettings = { ...failed };
+      if (failedCode === "target_changed" || failedCode === "provider_missing") {
+        const fresh = await _aiReloadLiveSettings();
+        if (fresh) {
+          const keepProvider = failed.aiProvider && failed.aiProvider !== fresh.aiProvider
+            && pbpAiResolveTarget(fresh, failed.aiProvider).error !== "provider_missing";
+          opSettings = keepProvider ? { ...fresh, aiProvider: failed.aiProvider } : { ...fresh };
+        }
+      }
       if (op === "tags") await doAITags(true, opSettings);
       else if (op === "summary") await doAISummary(true, opSettings);
     } finally {
@@ -726,6 +755,7 @@ function setupAIFeatures() {
   $id("ai-error-fallback")?.addEventListener("click", async (e) => {
     const next = e.currentTarget.dataset.provider;
     const op = _aiErrorLastOp;
+    const failedCode = _aiErrorLastCode;
     const failed = _aiErrorLastSettings;
     if (!next || !op || !failed) return;
     // One-shot override via an immutable snapshot (audit A4) — never by
@@ -733,7 +763,10 @@ function setupAIFeatures() {
     // provider mid-flight. Nothing to restore; the global stays untouched.
     // Only the provider changes on the snapshot that failed.
     hideAIError();
-    const opSettings = { ...failed, aiProvider: next };
+    const base = (failedCode === "target_changed" || failedCode === "provider_missing")
+      ? ((await _aiReloadLiveSettings()) || failed)
+      : failed;
+    const opSettings = { ...base, aiProvider: next };
     if (op === "tags") await doAITags(true, opSettings);
     else if (op === "summary") await doAISummary(true, opSettings);
   });
@@ -1154,7 +1187,18 @@ const PBP_AI_WORKER_CODES = ["invalid", "account_changed"];
 // Worker codes whose text the popup writes itself, from its own catalogue: the
 // worker's t() may still answer in the browser language rather than the one
 // chosen in Settings.
-const PBP_AI_LOCALIZED_WORKER_CODES = Object.freeze({ provider_missing: "aiErrorProviderMissing" });
+const PBP_AI_LOCALIZED_WORKER_CODES = Object.freeze({
+  provider_missing: "aiErrorProviderMissing",
+  target_changed: "aiErrorTargetChanged",
+});
+
+// Only a combined-JSON parse/format failure falls back to dedicated single
+// calls. Auth, quota, timeout, permission, target-drift and completion-contract
+// failures (output_truncated, output_refused, empty_response, stream_error)
+// surface immediately instead of sending a duplicate request on one click.
+function pbpAiCombinedShouldFallback(err) {
+  return Boolean(err && err.code === "combined_parse_failed");
+}
 
 // Rebuild an Error from the worker's wire envelope: structured clone drops the
 // Error prototype and every non-enumerable field, so the failure arrives as a
@@ -1253,7 +1297,7 @@ async function fetchAIArtifacts(kind, forceRefresh, account, s, source, resultMe
       const summaryKey = `${account}|${aiCacheFingerprint(s, "summary")}|summary|${url}|${source}`;
       return getOrCreateInflight(summaryKey, async () => {
         const prompt = buildSummaryPrompt(s, $id("title-input").value, pageInfo.url, pageInfo.pageText, $id("description-input").value);
-        if (!PBP_AI_VIA_SW) return callAI(s, prompt);
+        if (!PBP_AI_VIA_SW) return callAI(s, prompt, { requireComplete: true });
         const both = await pbpAiCallViaSW({ s, mode: "single", kind: "summary", prompt, url, source, account, inflightKey: summaryKey });
         return both.summary;
       });
@@ -1262,7 +1306,7 @@ async function fetchAIArtifacts(kind, forceRefresh, account, s, source, resultMe
     return getOrCreateInflight(tagsKey, async () => {
       const prompt = buildTagPrompt(s, $id("title-input").value, pageInfo.url, pageInfo.pageText, $id("description-input").value, pbpRelevantTagsFirst(allUserTags, $id("title-input").value, pageInfo.url));
       if (!PBP_AI_VIA_SW) {
-        const resp = await callAI(s, prompt);
+        const resp = await callAI(s, prompt, { requireComplete: true });
         return refineTags(parseAITags(resp, s.aiTagSeparator), { cap: AI_TAG_CAP, separator: s.aiTagSeparator });
       }
       // The worker already parsed and refined this half. Keep it raw here so
@@ -1302,9 +1346,10 @@ async function fetchAIArtifacts(kind, forceRefresh, account, s, source, resultMe
     : (both.summary ? both.summary : null);
 
   // Ride an in-flight combined call if one is already running. If that call
-  // rejects (combined parse failure) or came back empty for OUR half, fall
-  // through to this call's own cache/single path instead of surfacing the
-  // other click's error or its empty half.
+  // rejects with a combined parse failure or came back empty for OUR half, fall
+  // through to this call's own single path. Any other error (auth, quota,
+  // truncation, timeout, target drift, disownment) propagates without firing a
+  // second request.
   if (_inflightAI.has(combinedKey)) {
     try {
       const both = await _inflightAI.get(combinedKey);
@@ -1313,7 +1358,9 @@ async function fetchAIArtifacts(kind, forceRefresh, account, s, source, resultMe
         const mine = halfOf(both, kind);
         if (mine != null) return mine;
       }
-    } catch (_) { /* swallow-ok: opportunistic combined call failed; dedicated single-task call runs below */ }
+    } catch (e) {
+      if (!pbpAiCombinedShouldFallback(e)) throw e;
+    }
     // Codex r2 M4: the combined attempt already ran - whatever its
     // outcome, falling through re-entered the opportunistic branch and
     // fired a SECOND combined call (reproduced: 2x combined + 1x single
@@ -1334,20 +1381,16 @@ async function fetchAIArtifacts(kind, forceRefresh, account, s, source, resultMe
     both = await getOrCreateInflight(combinedKey, async () => {
       const prompt = buildCombinedPrompt(s, $id("title-input").value, pageInfo.url, pageInfo.pageText, $id("description-input").value, pbpRelevantTagsFirst(allUserTags, $id("title-input").value, pageInfo.url));
       if (!PBP_AI_VIA_SW) {
-        const resp = await callAI(s, prompt);
+        const resp = await callAI(s, prompt, { requireComplete: true });
         return parseAICombined(resp, s.aiTagSeparator);
       }
-      // Any `ok:false` throws here and the catch below turns it into the single
-      // fallback, which is what the pre-K44 path did when parsing failed. Note
-      // that a combined PARSE failure carries a message and no code at all, so
-      // the fallback can never be selected by error code.
       return pbpAiCallViaSW({ s, mode: "combined", kind, prompt, url, source, account, inflightKey: combinedKey });
     });
   } catch (e) {
-    // Being disowned is not a parse failure: the single fallback would ask the
-    // worker a question it has already refused, for an account no longer signed
-    // in here. Let it reach the op's catch, which drops it silently.
-    if (pbpAiOpDisowned(e)) throw e;
+    // Only a combined format/parse failure falls back to a dedicated single
+    // call. Disownment, auth, quota, timeout, target drift and completion-
+    // contract failures surface directly without paying for a second request.
+    if (!pbpAiCombinedShouldFallback(e)) throw e;
     both = null;
   }
   if (!pbpPopupAiAccountIsCurrent(account)) return null;

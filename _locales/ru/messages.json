@@ -5690,5 +5690,13 @@
   "lightboxZoomIn": {"message":"Увеличить"},
   "lightboxZoomOut": {"message":"Уменьшить"},
   "lightboxZoomReset": {"message":"Сбросить масштаб"},
-  "lightboxOpenNewTab": {"message":"Открыть в новой вкладке"}
+  "lightboxOpenNewTab": {"message":"Открыть в новой вкладке"},
+  "aiErrorTargetChanged": {"message":"Настройки ИИ изменились. Повторите попытку."},
+  "aiErrorOutputRefused": {"message":"Модель отказалась отвечать."},
+  "aiErrorStreamFailed": {"message":"Ответ прервался до завершения."},
+  "trAiDisabled": {"message":"ИИ в режиме чтения отключён или не указан API-ключ."},
+  "trAiTargetChanged": {"message":"Настройки ИИ изменились. Обновите страницу, чтобы применить новые настройки."},
+  "tagGovAiParseFailed": {"message":"Не удалось распознать ответ модели. Предыдущие предложения сохранены."},
+  "skimIncompleteNotice": {"message":"Эта сводка может быть неполной и не сохранена. Сгенерируйте её заново."},
+  "explainIncompleteNotice": {"message":"Этот ответ может быть неполным."}
 }

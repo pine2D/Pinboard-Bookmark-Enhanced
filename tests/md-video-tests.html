@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="630"><title>md-video Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="633"><title>md-video Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -1861,8 +1861,12 @@ await (async () => {
     && pbpVideoIsTransientAiError({ name: "AbortError", status: 429 }) === false,
     "transient: the user's own Cancel is never a provider fault, whatever status rode along with it");
   assert(pbpVideoIsTransientAiError({ status: 401 }) === false && pbpVideoIsTransientAiError({ status: 403 }) === false
-    && pbpVideoIsTransientAiError({ status: 400 }) === false && pbpVideoIsTransientAiError({ code: "host_permission" }) === false,
-    "transient: a bad key, a refused model and a missing host permission are standing conditions -- the next batch would hit them too");
+    && pbpVideoIsTransientAiError({ status: 400 }) === false && pbpVideoIsTransientAiError({ code: "host_permission" }) === false
+    && pbpVideoIsTransientAiError({ status: 429, message: "You exceeded your current quota, check billing" }) === false
+    && pbpVideoIsTransientAiError({ code: "ai_disabled", message: "off" }) === false
+    && pbpVideoIsTransientAiError({ code: "target_changed", message: "changed" }) === false
+    && pbpVideoIsTransientAiError({ code: "output_truncated", message: "cut" }) === false,
+    "transient: a bad key, a refused model, billing exhaustion, settings drift, truncation and a missing host permission are standing conditions");
   assert(pbpVideoIsTransientAiError(new Error("Gemini failed (HTTP 429)")) === true,
     "transient: a provider that only says it in the message still classifies");
   assert(pbpVideoIsTransientAiError(null) === false && pbpVideoIsTransientAiError(new Error("boom")) === false,
@@ -1929,8 +1933,10 @@ window.chrome = {
         return origRun(batches, worker, opts);
       };
       let aiCalls = 0;
+      const seenCallOpts = [];
       w.callAI = async (_sa, prompt, opts) => {
         if (!opts || opts.maxTokens !== 4096) throw new Error("expected video punct maxTokens=4096, got " + (opts && opts.maxTokens));
+        seenCallOpts.push(opts);
         const idx = aiCalls++;
         const raw = prompt.split("\n\n").slice(1).join("\n\n");
         return callImpl ? callImpl(idx, raw) : raw + ".";
@@ -1950,7 +1956,7 @@ window.chrome = {
       }
       await new Promise((r) => setTimeout(r, 20));
       const statusText = (d.querySelector(".pbv-status")?.textContent || "").trim();
-      return { concurrency: seenConcurrencies[0], aiCalls, tCalls, statusText, actualBatches: expectedBatches.length };
+      return { concurrency: seenConcurrencies[0], aiCalls, tCalls, statusText, actualBatches: expectedBatches.length, seenCallOpts };
     } finally {
       frame.remove();
     }
@@ -1999,6 +2005,64 @@ window.chrome = {
     "partial copy: a rate-limited or timed-out batch -> the rate-limited line, not 'failed the check'");
   assertEq(pTwoTransient.statusText.split(":")[0], "mdVideoAiPunctRateLimited",
     "partial copy: a mixed pass prefers the rate-limited line -- it is the actionable half");
+  assert(r3.seenCallOpts.length === 3 && r3.seenCallOpts.every((o) => o.requireComplete === true && typeof o.beforeRequest === "function"),
+    "Batch 1: mounted video punctuation passes requireComplete:true and beforeRequest live guard");
+
+  // Batch 1: disabling Reader AI after .pbv-ai-punct appeared hides the button and makes 0 callAI calls.
+  {
+    const frame = document.createElement("iframe");
+    frame.style.cssText = "width:900px;height:600px;border:0;position:absolute;left:-10000px";
+    frame.srcdoc = `<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body class="video-mode">
+<div id="rendered-view"><p>Reading text.</p></div>
+<script>
+window.chrome = {
+  i18n: { getMessage: (k) => k },
+  runtime: { getURL: (p) => p },
+  permissions: { contains: async () => true, request: async () => true },
+  storage: { local: { get: async () => ({}), set: async () => {} }, onChanged: { addListener: () => {} } }
+};
+<\/script>
+<script src="../i18n.js"><\/script><script src="../shared.js"><\/script><script src="../ai.js"><\/script>
+<script src="../md-video.js"><\/script>
+</body></html>`;
+    const loaded = new Promise((r) => frame.addEventListener("load", r, { once: true }));
+    document.body.appendChild(frame);
+    try {
+      await loaded;
+      const w = frame.contentWindow, d = frame.contentDocument;
+      let liveEnabled = true;
+      w.pbpVideoFixture = {
+        tracks: [{ baseUrl: "https://x/en.xml", lang: "en", label: "English (auto)", asr: true }],
+        track: { baseUrl: "https://x/en.xml", lang: "en", label: "English (auto)", asr: true },
+        segments: [{ from: 0, to: 10, content: "word ".repeat(60).trim() }],
+        wasUnpunct: true,
+        meta: { title: "Fixture", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", trackLabel: "English (auto)" },
+      };
+      w.pbpAiGetSettings = async () => ({ previewAiEnabled: liveEnabled, aiProvider: "openai", openaiApiKey: "sk-test", openaiModel: "gpt-test" });
+      w.pbpAiAvailable = (s) => !!(s && s.previewAiEnabled && s.openaiApiKey);
+      w.ensureAIHostPermissionWithGesture = async () => {};
+      w.pbpAiCacheGet = async () => null;
+      w.pbpAiCacheAppend = async () => {};
+      let aiCalls = 0;
+      w.callAI = async () => { aiCalls++; return "should not run"; };
+      w.pbpVideoInit({ pageUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", title: "Fixture", account: "u" });
+      d.querySelector(".pbv-poster").click();
+      let aiBtn = null;
+      for (let i = 0; i < 40; i++) {
+        aiBtn = d.querySelector(".pbv-ai-punct");
+        if (aiBtn && !aiBtn.hidden) break;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      assert(!!aiBtn && !aiBtn.hidden, "Batch 1: video AI button initially visible");
+      liveEnabled = false;
+      await w.pbpVideoRefreshAiSettings({ previewAiEnabled: false, aiProvider: "openai", openaiApiKey: "sk-test" });
+      aiBtn.click();
+      await new Promise((r) => setTimeout(r, 30));
+      assert(aiBtn.hidden === true && aiCalls === 0, "Batch 1: pbpVideoRefreshAiSettings hides button and blocks calls when AI off");
+    } finally {
+      frame.remove();
+    }
+  }
 })();
 
 

@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="172"><title>AI completion and required-thinking tests</title>
+<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="175"><title>AI completion and required-thinking tests</title>
 <div id="results"></div><div id="summary"></div>
 <script src="../i18n.js"></script><script src="../shared.js"></script><script src="../ai.js"></script>
 <script>
@@ -2969,6 +2969,67 @@ await test('pbpAiShouldStreamNoThinking targets only built-in bespoke providers 
   assert(pbpAiShouldStreamNoThinking({aiProvider:'commandcode',commandcodeApiKey:'k',commandcodeProtocol:'anthropic'})===false,'commandcode anthropic gateway must stay unmutated');
   assert(pbpAiShouldStreamNoThinking({aiProvider:'custom',customBaseUrl:'https://gw.example/v1',customApiKey:'k',customProtocol:'anthropic',customModel:'m'})===false,'custom anthropic gateway must stay unmutated');
   assert(pbpAiShouldStreamNoThinking({aiProvider:'custom',customBaseUrl:'https://gw.example/v1',customApiKey:'k',customProtocol:'openai',customModel:'m'})===false,'custom openai gateway');
+});
+
+await test('Batch 1: non-strict stream onFinish reports incomplete states across all 4 protocols without altering partial text',async()=>{
+  const truncCases=[
+    [COMPAT,oa({role:'assistant',content:'partial'})+oa({},'length'),'output_truncated'],
+    [GEMINI,gm([{text:'partial'}],'MAX_TOKENS'),'output_truncated'],
+    [CLAUDE,CL_START+clBlock(0,'text',[{type:'text_delta',text:'partial'}])+clEnd('max_tokens'),'output_truncated'],
+    [OLLAMA,ol('partial')+olDone('length'),'output_truncated'],
+  ];
+  for(const [p,raw,exp] of truncCases){
+    reset([S(raw)]);let fin=null,trunc=false;
+    const out=await callAIStream(p.settings,'Synthetic prompt',{...SNAP_ASK,onTruncated:()=>{trunc=true;},onFinish:(i)=>{fin=i;}},()=>{});
+    assert(out==='partial'&&trunc===true&&fin&&fin.incomplete===exp&&fin.truncated===true,p.name+' trunc: '+JSON.stringify({out,trunc,fin}));
+  }
+  const errCases=[
+    [COMPAT,oa({role:'assistant',content:'partial'})+sse({error:{message:'upstream fail'}}),'stream_error'],
+    [COMPAT,oa({role:'assistant',content:'partial'})+oa({refusal:'nope'}),'output_refused'],
+    [GEMINI,gm([{text:'partial'}],'SAFETY'),'output_refused'],
+    [GEMINI,gm([{text:'partial'}])+sse({error:{code:503,message:'down'}}),'stream_error'],
+    [CLAUDE,CL_START+clBlock(0,'text',[{type:'text_delta',text:'partial'}])+sse({type:'error',error:{type:'overloaded_error',message:'busy'}},'error'),'stream_error'],
+    [CLAUDE,CL_START+clBlock(0,'text',[{type:'text_delta',text:'partial'}])+clEnd('refusal'),'output_refused'],
+    [OLLAMA,ol('partial')+nd({error:'crash'}),'stream_error'],
+  ];
+  for(const [p,raw,exp] of errCases){
+    reset([S(raw)]);let fin=null;
+    const out=await callAIStream(p.settings,'Synthetic prompt',{...SNAP_ASK,onFinish:(i)=>{fin=i;}},()=>{});
+    assert(out==='partial'&&fin&&fin.incomplete===exp,p.name+' err: '+JSON.stringify({out,fin}));
+  }
+  // Clean complete stream reports incomplete === "" across all 4 protocols.
+  for(const [p,resp] of [[COMPAT,STREAM_DONE.compatible],[GEMINI,STREAM_DONE.gemini],[CLAUDE,STREAM_DONE.claude],[OLLAMA,STREAM_DONE.ollama]]){
+    reset([resp]);let fin=null;
+    const out=await callAIStream(p.settings,'Synthetic prompt',{...SNAP_ASK,onFinish:(i)=>{fin=i;}},()=>{});
+    assert(out==='ready'&&fin&&fin.incomplete===''&&fin.truncated===false&&fin.blocked===false&&fin.streamError===false,p.name+' clean: '+JSON.stringify(fin));
+  }
+});
+
+await test('Batch 1: parseAICombined stamps combined_parse_failed on bad/empty format and parses valid JSON',async()=>{
+  const ok=parseAICombined('{"tags":["react","web-dev"],"summary":"Short summary."}','-');
+  assert(ok.summary==='Short summary.'&&ok.tags.join(',')==='react,web-dev','valid combined: '+JSON.stringify(ok));
+  for(const bad of ['','Sorry, I cannot process this page.','{"tags":["a"','{"tags":[],"summary":""}','["just","array"]']){
+    let caught=null;
+    try{parseAICombined(bad,'-');}catch(e){caught=e;}
+    assert(caught&&caught.code==='combined_parse_failed','expected combined_parse_failed for '+JSON.stringify(bad)+', got '+caught?.code);
+  }
+});
+
+await test('Batch 1: parseAITags fails closed on prose refusals and truncated JSON while accepting tag lists',async()=>{
+  for(const bad of [
+    '["react", "type',
+    '{"tags": ["a"',
+    "I'm sorry, I cannot analyze this page because it is empty.",
+    '抱歉，我无法访问或总结这个网页的内容，请稍后再试。',
+    'Here are the suggested tags for this article: please check below.',
+  ]){
+    const got=parseAITags(bad,'-');
+    assert(Array.isArray(got)&&got.length===0,'expected [] for prose/truncated JSON '+JSON.stringify(bad)+', got '+JSON.stringify(got));
+  }
+  assert(parseAITags('react, typescript, web-dev','-').join(',')==='react,typescript,web-dev','comma tags');
+  assert(parseAITags('- react\n- vue\n- svelte','-').join(',')==='react,vue,svelte','bullet tags');
+  assert(parseAITags('1. AI\n2. 机器学习\n3. 前端','-').join(',')==='ai,机器学习,前端','numbered tags');
+  assert(parseAITags('["rust","systems-programming"]','-').join(',')==='rust,systems-programming','json array tags');
 });
 document.getElementById('summary').textContent=pass+' passed, '+fail+' failed';
 })();

@@ -5690,5 +5690,13 @@
   "lightboxZoomIn": {"message":"拡大"},
   "lightboxZoomOut": {"message":"縮小"},
   "lightboxZoomReset": {"message":"ズームをリセット"},
-  "lightboxOpenNewTab": {"message":"新しいタブで開く"}
+  "lightboxOpenNewTab": {"message":"新しいタブで開く"},
+  "aiErrorTargetChanged": {"message":"AI 設定が変更されました。もう一度お試しください。"},
+  "aiErrorOutputRefused": {"message":"モデルが回答を拒否しました。"},
+  "aiErrorStreamFailed": {"message":"回答が完了する前に中断されました。"},
+  "trAiDisabled": {"message":"リーダー AI がオフになっているか、API キーが未設定です。"},
+  "trAiTargetChanged": {"message":"AI 設定が変更されました。新しい設定を使うにはページを再読み込みしてください。"},
+  "tagGovAiParseFailed": {"message":"モデルの応答を読み取れませんでした。前回の提案を保持しています。"},
+  "skimIncompleteNotice": {"message":"この要約は不完全な可能性があるため保存されませんでした。再生成してください。"},
+  "explainIncompleteNotice": {"message":"この回答は不完全な可能性があります。"}
 }

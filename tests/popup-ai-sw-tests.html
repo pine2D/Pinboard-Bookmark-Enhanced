@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="62"><title>Popup AI in the Service Worker Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="65"><title>Popup AI in the Service Worker Tests</title>
 <style>body{font-family:monospace;padding:16px}.case{padding:6px}.pass{color:#0a0}.fail{color:#c00}</style>
 </head><body><h1>Popup AI in the Service Worker Tests</h1><div id="summary"></div><div id="results"></div>
 <!--
@@ -734,23 +734,33 @@ function buildRouterHarness(_unused, opts) {
   const cpSw = (entry, extra) => ({ ...SETTINGS_DEFAULTS, aiTagSeparator: "-", aiProvider: entry.id, aiCustomProviders: [entry],
     customApiKey3: deobfuscateKey(pbpAiCustomKeySeal(entry, "sk-e")), ...(extra || {}) });
 
-  await testCase("W4 entry and customProtocol fingerprint inputs are whitelisted", async () => {
+  await testCase("W4 entry and customProtocol fingerprint inputs are whitelisted; endpoint/protocol drift is refused", async () => {
     if (!PBP_AI_OVERRIDE_FIELDS.includes("customProtocol") || !PBP_AI_OVERRIDE_FIELDS.includes("aiCustomProviders")) return false;
-    const pairs = [
+    // Same endpoint + same protocol, model override only -> accepted and reaches fingerprint.
+    const modelBase = cpSw(CP_ENTRY);
+    const modelSnap = { ...modelBase, aiCustomProviders: [{ ...CP_ENTRY, model: "m-2" }] };
+    if (aiCacheFingerprint(modelSnap, "tags") === aiCacheFingerprint(modelBase, "tags")) return false;
+    {
+      const h = buildAiHarness(source, { settings: modelBase, reply: '["t"]' });
+      const res = await h.pbpRunPopupAiCall(baseMessage({ mode: "single", kind: "tags", inflightKey: freshKey("tags"),
+        aiOverrides: pbpSanitizeAiOverrides(modelSnap) }));
+      const written = cacheWrite(h.calls, "tags");
+      if (!res.ok || !written || aiCacheFingerprint(written.settings, "tags") !== aiCacheFingerprint(modelSnap, "tags")) return false;
+    }
+    // Endpoint or protocol drift between SW live storage and popup snapshot -> refused with target_changed (0 callAI, 0 cache).
+    const driftPairs = [
       [{ ...SETTINGS_DEFAULTS, aiTagSeparator: "-", aiProvider: "custom", customBaseUrl: "https://proxy.example/v1", customModel: "m" }, { customProtocol: "anthropic" }],
       [cpSw(CP_ENTRY), { aiCustomProviders: [{ ...CP_ENTRY, baseUrl: "https://gw2.example/v1" }] }],
-      [cpSw(CP_ENTRY), { aiCustomProviders: [{ ...CP_ENTRY, model: "m-2" }] }],
       [cpSw(CP_ENTRY), { aiCustomProviders: [{ ...CP_ENTRY, protocol: "anthropic" }],
         customApiKey3: deobfuscateKey(pbpAiCustomKeySeal({ ...CP_ENTRY, protocol: "anthropic" }, "sk-e")) }],
     ];
-    for (const [swStorage, change] of pairs) {
+    for (const [swStorage, change] of driftPairs) {
       const popupSnapshot = { ...swStorage, ...change };
       if (aiCacheFingerprint(popupSnapshot, "tags") === aiCacheFingerprint(swStorage, "tags")) return false;
       const h = buildAiHarness(source, { settings: swStorage, reply: '["t"]' });
-      await h.pbpRunPopupAiCall(baseMessage({ mode: "single", kind: "tags", inflightKey: freshKey("tags"),
+      const res = await h.pbpRunPopupAiCall(baseMessage({ mode: "single", kind: "tags", inflightKey: freshKey("tags"),
         aiOverrides: pbpSanitizeAiOverrides(popupSnapshot) }));
-      const written = cacheWrite(h.calls, "tags");
-      if (!written || aiCacheFingerprint(written.settings, "tags") !== aiCacheFingerprint(popupSnapshot, "tags")) return false;
+      if (res.ok !== false || res.error.code !== "target_changed" || h.calls.callAI.length !== 0 || h.calls.setAICache.length !== 0) return false;
     }
     return true;
   });
@@ -880,7 +890,7 @@ function buildRouterHarness(_unused, opts) {
     return missing.size === 0 && movedQwen.has("qwenRegion") && movedQwen.has("qwenWorkspaceId");
   });
 
-  await testCase("Model Studio region and workspace overrides reach the worker's real request", async () => {
+  await testCase("Model Studio region and workspace: matching live region reaches worker request; drifted region is refused", async () => {
     const kept = pbpSanitizeAiOverrides({ qwenRegion: "singapore", qwenWorkspaceId: "ws-7f3k9q", qwenApiKey: "sk-POISON" });
     if (kept.qwenRegion !== "singapore" || kept.qwenWorkspaceId !== "ws-7f3k9q" || "qwenApiKey" in kept) return false;
     const requests = [];
@@ -890,13 +900,22 @@ function buildRouterHarness(_unused, opts) {
       return jsonResponse(200, openaiChatReply('{"summary":"S","tags":["t"]}'));
     };
     try {
-      const h = buildAiHarness(source, {
+      // Drifted region (live=beijing, stale popup=singapore): MUST refuse with target_changed and 0 fetch calls.
+      const hDrift = buildAiHarness(source, {
         settings: { aiProvider: "qwen", qwenApiKey: "sk-worker-REAL", qwenRegion: "beijing", aiTagSeparator: "-" },
         callAI: (s, prompt, opts) => callAI(s, prompt, opts),
       });
-      await h.pbpRunPopupAiCall(baseMessage({ aiOverrides: { aiProvider: "qwen", qwenRegion: "singapore" } }));
+      const rDrift = await hDrift.pbpRunPopupAiCall(baseMessage({ inflightKey: freshKey(), aiOverrides: { aiProvider: "qwen", qwenRegion: "singapore" } }));
+      if (rDrift.ok !== false || rDrift.error.code !== "target_changed" || requests.length !== 0 || hDrift.calls.setAICache.length !== 0) return false;
+
+      // Matching live region (live=singapore, popup=singapore): reaches Singapore endpoint with worker key.
+      const hMatch = buildAiHarness(source, {
+        settings: { aiProvider: "qwen", qwenApiKey: "sk-worker-REAL", qwenRegion: "singapore", aiTagSeparator: "-" },
+        callAI: (s, prompt, opts) => callAI(s, prompt, opts),
+      });
+      const rMatch = await hMatch.pbpRunPopupAiCall(baseMessage({ inflightKey: freshKey(), aiOverrides: { aiProvider: "qwen", qwenRegion: "singapore" } }));
       const auth = JSON.stringify(requests[0] && requests[0].init.headers);
-      return requests.length === 1 &&
+      return rMatch.ok === true && requests.length === 1 &&
         requests[0].url.startsWith("https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions") &&
         auth.includes("sk-worker-REAL");
     } finally { window.fetch = realFetch; }
@@ -922,17 +941,65 @@ function buildRouterHarness(_unused, opts) {
       aiCacheFingerprint(swStorage, "tags") !== aiCacheFingerprint(popupSnapshot, "tags");
   });
 
-  await testCase("an endpoint override reaches the fingerprint too (openaiBaseUrl)", async () => {
+  await testCase("a drifted openaiBaseUrl override is refused with target_changed instead of sending live keys to the old proxy", async () => {
     const popupSnapshot = { aiProvider: "openai", openaiModel: "gpt-5.4-nano", aiTagSeparator: "-", openaiBaseUrl: "https://old.proxy.example/v1" };
     const swStorage = { ...popupSnapshot, openaiBaseUrl: "https://new.proxy.example/v1" };
     const h = buildAiHarness(source, { settings: swStorage, reply: '["t"]' });
-    await h.pbpRunPopupAiCall(baseMessage({
+    const res = await h.pbpRunPopupAiCall(baseMessage({
       mode: "single", kind: "tags", inflightKey: freshKey("tags"),
       aiOverrides: { openaiBaseUrl: popupSnapshot.openaiBaseUrl },
     }));
-    const used = cacheWrite(h.calls, "tags").settings;
-    return aiCacheFingerprint(used, "tags") === aiCacheFingerprint(popupSnapshot, "tags") &&
+    return res.ok === false && res.error.code === "target_changed" &&
+      h.calls.callAI.length === 0 && h.calls.setAICache.length === 0 &&
       aiCacheFingerprint(swStorage, "tags") !== aiCacheFingerprint(popupSnapshot, "tags");
+  });
+
+  await testCase("Batch 1: deleted custom entry carried in stale aiOverrides is refused with provider_missing", async () => {
+    const swStorage = { ...SETTINGS_DEFAULTS, aiTagSeparator: "-", aiProvider: "gemini", aiCustomProviders: [] };
+    const stalePopup = { ...SETTINGS_DEFAULTS, aiTagSeparator: "-", aiProvider: CP_ENTRY.id, aiCustomProviders: [CP_ENTRY] };
+    const h = buildAiHarness(source, { settings: swStorage, reply: '["t"]' });
+    const res = await h.pbpRunPopupAiCall(baseMessage({
+      mode: "single", kind: "tags", inflightKey: freshKey("tags"),
+      aiOverrides: pbpSanitizeAiOverrides(stalePopup),
+    }));
+    return res.ok === false && res.error.code === "provider_missing" &&
+      h.calls.callAI.length === 0 && h.calls.setAICache.length === 0;
+  });
+
+  await testCase("Batch 1: same-endpoint API key rotation still succeeds without triggering target_changed", async () => {
+    const requests = [];
+    const realFetch = window.fetch;
+    window.fetch = async (url, init) => {
+      requests.push({ url: String(url), init });
+      return jsonResponse(200, openaiChatReply("Clean summary."));
+    };
+    try {
+      const swStorage = { ...SETTINGS_DEFAULTS, aiProvider: "openai", openaiApiKey: "sk-ROTATED-NEW", openaiBaseUrl: "https://proxy.example/v1", openaiModel: "gpt-5.4-nano", aiTagSeparator: "-" };
+      const popupSnapshot = { ...swStorage, openaiApiKey: "sk-OLD-POPUP" };
+      const h = buildAiHarness(source, { settings: swStorage, callAI: (s, prompt, opts) => callAI(s, prompt, opts) });
+      const res = await h.pbpRunPopupAiCall(baseMessage({
+        mode: "single", kind: "summary", inflightKey: freshKey("summary"),
+        aiOverrides: pbpSanitizeAiOverrides(popupSnapshot),
+      }));
+      return res.ok === true && res.summary === "Clean summary." && requests.length === 1 &&
+        JSON.stringify(requests[0].init.headers).includes("sk-ROTATED-NEW");
+    } finally { window.fetch = realFetch; }
+  });
+
+  await testCase("Batch 1: REAL callAI rejects non-empty truncated summary via requireComplete and skips cache", async () => {
+    const realFetch = window.fetch;
+    window.fetch = async () => jsonResponse(200, {
+      choices: [{ finish_reason: "length", message: { content: "Half-finished summary that cut off mid-sent" } }],
+    });
+    try {
+      const swStorage = { ...SETTINGS_DEFAULTS, aiProvider: "openai", openaiApiKey: "sk-live", openaiModel: "gpt-5.4-nano", aiTagSeparator: "-" };
+      const h = buildAiHarness(source, { settings: swStorage, callAI: (s, prompt, opts) => callAI(s, prompt, opts) });
+      const res = await h.pbpRunPopupAiCall(baseMessage({
+        mode: "single", kind: "summary", inflightKey: freshKey("summary"),
+        aiOverrides: pbpSanitizeAiOverrides(swStorage),
+      }));
+      return res.ok === false && res.error.code === "output_truncated" && h.calls.setAICache.length === 0;
+    } finally { window.fetch = realFetch; }
   });
 
   await testCase("a failing cache write answers an envelope: pbpRunPopupAiCall really never rejects", async () => {

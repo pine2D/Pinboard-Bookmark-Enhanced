@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="75"><title>Tag Governance Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="79"><title>Tag Governance Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -816,6 +816,45 @@ suite("entity tags: decode + detect", () => {
     const plan = pbpTagGovBuildEntityPlan([{ tag: "q&quot;uote", repaired: 'q"uote' }, { tag: "", repaired: "x" }, null]);
     assert(plan.length === 1 && plan[0].op === "rename" && plan[0].old === "q&quot;uote" && plan[0].new === 'q"uote' && plan[0].expectMatch === true,
       JSON.stringify(plan));
+  });
+});
+
+suite("pbpTagGovParseAiResult (Batch 1)", () => {
+  test("distinguishes valid empty array from malformed or prose replies", () => {
+    const counts = { javascript: 10, js: 5 };
+    const emptyOk = pbpTagGovParseAiResult("[]", counts);
+    assert(emptyOk.ok === true && emptyOk.groups.length === 0, "valid [] must be ok:true");
+    for (const bad of ["", "I cannot group these tags.", '[{"members":["js"]', '{"groups":[]}', "null"]) {
+      const r = pbpTagGovParseAiResult(bad, counts);
+      assert(r.ok === false && r.groups.length === 0, "bad reply must be ok:false: " + JSON.stringify(bad));
+    }
+  });
+
+  test("unwraps fenced JSON even with brief surrounding text", () => {
+    const counts = { javascript: 10, js: 5 };
+    const raw = 'Here are the clusters:\n```json\n[{"members":["js","javascript"],"canonical":"javascript","reason":"abbr"}]\n```\nDone.';
+    const r = pbpTagGovParseAiResult(raw, counts);
+    assert(r.ok === true && r.groups.length === 1 && r.groups[0].suggestedCanonical === "javascript", JSON.stringify(r));
+  });
+
+  test("preserves valid groups and drops groups containing unknown/hallucinated tags", () => {
+    const counts = { ml: 4, "machine-learning": 12 };
+    const raw = '[{"members":["ml","machine-learning"],"canonical":"machine-learning","reason":"synonym"},{"members":["ml","hallucinated"],"canonical":"ml","reason":"bad"}]';
+    const r = pbpTagGovParseAiResult(raw, counts);
+    assert(r.ok === true && r.groups.length === 1 && r.groups[0].members.length === 2, JSON.stringify(r));
+    assert(pbpTagGovParseAiResponse(raw, counts).length === 1, "legacy wrapper delegates cleanly");
+  });
+
+  test("does not mutate parsed member arrays while sorting", () => {
+    const origParse = JSON.parse;
+    const rawObj = [{ members: ["js", "javascript"], canonical: "javascript", reason: "abbr" }];
+    const snapshot = JSON.stringify(rawObj[0].members);
+    JSON.parse = () => rawObj;
+    try {
+      const r = pbpTagGovParseAiResult("[]", { javascript: 10, js: 5 });
+      assert(r.ok === true && r.groups.length === 1, "parsed group");
+      assert(JSON.stringify(rawObj[0].members) === snapshot, "input members array was mutated in place");
+    } finally { JSON.parse = origParse; }
   });
 });
 

@@ -6182,9 +6182,17 @@ document.addEventListener("DOMContentLoaded", async () => {
       // DeepSeek reasoner) burn output budget on reasoning first — the default
       // 1024-token cap came back as an empty response from both. 4096 is accepted
       // by every supported provider.
-      const raw = await getOrCreateInflight("taggov|" + auth.account + "|" + sNow.aiProvider, () => callAI(sNow, prompt, { maxTokens: 4096 }));
+      const raw = await getOrCreateInflight("taggov|" + auth.account + "|" + sNow.aiProvider, () => callAI(sNow, prompt, { maxTokens: 4096, requireComplete: true }));
 
-      const aiGroups = pbpTagGovParseAiResponse(raw, counts);
+      const parsed = typeof pbpTagGovParseAiResult === "function"
+        ? pbpTagGovParseAiResult(raw, counts)
+        : { ok: true, groups: pbpTagGovParseAiResponse(raw, counts) };
+      if (!parsed.ok) {
+        const parseErr = new Error(t("tagGovAiParseFailed"));
+        parseErr.code = "tag_gov_parse_failed";
+        throw parseErr;
+      }
+      const aiGroups = parsed.groups;
 
       if (!(await getTagGovAuth(auth.account))) throw new Error("account_changed");
       const aiKey = pbpAccountStorageKey("_tagGovAiGroups", auth.account);
@@ -6200,7 +6208,10 @@ document.addEventListener("DOMContentLoaded", async () => {
       // as pbpClassifyPinboardError and wayback.js.
       let msg = (err?.name === "AbortError" || err?.name === "TimeoutError")
         ? t("testTimeout")
-        : err?.code === "output_truncated" ? t("aiErrorOutputTruncated") : err.message;
+        : err?.code === "output_truncated" ? t("aiErrorOutputTruncated")
+        : err?.code === "output_refused" ? t("aiErrorOutputRefused")
+        : err?.code === "stream_error" ? t("aiErrorStreamFailed")
+        : err.message;
       let modelListUrl = "";
       if (err?.code === "model_not_found") {
         modelListUrl = typeof pbpAiModelNotFoundUrl === "function" ? pbpAiModelNotFoundUrl(sNow, err) : "";

@@ -5690,5 +5690,13 @@
   "lightboxZoomIn": {"message":"Powiększ"},
   "lightboxZoomOut": {"message":"Pomniejsz"},
   "lightboxZoomReset": {"message":"Resetuj powiększenie"},
-  "lightboxOpenNewTab": {"message":"Otwórz w nowej karcie"}
+  "lightboxOpenNewTab": {"message":"Otwórz w nowej karcie"},
+  "aiErrorTargetChanged": {"message":"Ustawienia AI uległy zmianie. Spróbuj ponownie."},
+  "aiErrorOutputRefused": {"message":"Model odmówił odpowiedzi."},
+  "aiErrorStreamFailed": {"message":"Odpowiedź została przerwana przed ukończeniem."},
+  "trAiDisabled": {"message":"AI czytnika jest wyłączone lub brakuje klucza API."},
+  "trAiTargetChanged": {"message":"Ustawienia AI uległy zmianie. Odśwież stronę, aby użyć nowych ustawień."},
+  "tagGovAiParseFailed": {"message":"Nie udało się odczytać odpowiedzi modelu. Poprzednie sugestie zostały zachowane."},
+  "skimIncompleteNotice": {"message":"To podsumowanie może być niepełne i nie zostało zapisane. Wygeneruj ponownie, aby spróbować jeszcze raz."},
+  "explainIncompleteNotice": {"message":"Ta odpowiedź może być niepełna."}
 }

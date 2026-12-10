@@ -736,6 +736,8 @@ async function pbpAiRefreshSetup() {
   pbpAiRenderSetupEntry(s);
   if (typeof pbpExplainRefreshSettings === "function") pbpExplainRefreshSettings(s);
   if (typeof pbpAskRefreshSettings === "function") pbpAskRefreshSettings(s);
+  if (typeof pbpTrRefreshSettings === "function") pbpTrRefreshSettings(s);
+  if (typeof pbpVideoRefreshAiSettings === "function") pbpVideoRefreshAiSettings(s);
   // Eligibility is state, not the setup button's presence. A newer settings
   // write or owner event may supersede this read after that button is removed;
   // every subsequent refresh must still be able to initialize missing controls.
@@ -879,6 +881,22 @@ function pbpAiEffectiveModel(s) {
     return String(st[cfg.modelField] || "").trim() || cfg.defaultModel || "default";
   }
   return String(target.model).trim() || "default";
+}
+
+// True when two settings snapshots point the Reader at the exact same effective
+// AI destination (provider, protocol, normalized endpoint, and effective model).
+// API-key rotation on the same destination stays equal; switching provider,
+// region, workspace, custom URL, protocol, or model returns false.
+function pbpAiSameEffectiveTarget(a, b) {
+  if (!a || !b || typeof pbpAiResolveTarget !== "function") return false;
+  const ta = pbpAiResolveTarget(a);
+  const tb = pbpAiResolveTarget(b);
+  if (!ta || !tb || ta.error || tb.error) return false;
+  const norm = (v) => String(v || "").trim().replace(/\/+$/, "");
+  return ta.provider === tb.provider
+    && ta.protocol === tb.protocol
+    && norm(ta.endpoint) === norm(tb.endpoint)
+    && pbpAiEffectiveModel(a) === pbpAiEffectiveModel(b);
 }
 
 // Full cache identity for the reader's paid per-article caches (tr_, gloss_,

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="329"><title>Popup Save Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="333"><title>Popup Save Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 4px 8px; margin: 4px 0; }
@@ -3652,7 +3652,7 @@ async function withPopupSubmitFixture(options, check) {
         pbpAiStatusPageUrl: o.statusPageUrl || (() => ""),
         pbpAiModelNotFoundUrl: o.modelNotFoundUrl || (() => ""),
         ...(o.resolveTarget ? { pbpAiResolveTarget: o.resolveTarget } : {}),
-        _aiErrorLastOp: null, _aiErrorLastPermission: null, _aiErrorHideTimer: null,
+        _aiErrorLastOp: null, _aiErrorLastCode: "", _aiErrorLastPermission: null, _aiErrorHideTimer: null,
         pbpAiFastCached: async kind => o.fastCached?.[kind] ?? null,
         setAiProgress: () => {},
         clearAiProgress: (id) => calls.progressCleared.push(id),
@@ -4374,14 +4374,11 @@ async function withPopupSubmitFixture(options, check) {
         "the free half was not filed for its later click");
     });
 
-    await testAsync("a combined failure with no error code still falls back to the single call", async () => {
-      // A combined parse failure is exactly this shape: a message and nothing
-      // else. Routing on `ok` is the contract; routing on a code would strand
-      // the most common failure the fallback exists for.
+    await testAsync("a combined parse failure (combined_parse_failed) falls back to the single call", async () => {
       const h = makePopupAi({
         settings: noTemplates,
         respond: async (msg) => (msg.mode === "combined"
-          ? { ok: false, error: { message: "AI returned unparseable output" } }
+          ? { ok: false, error: { code: "combined_parse_failed", message: "AI returned unparseable output" } }
           : { ok: true, tags: ["fallback"], summary: null }),
       });
       const out = await h.fetchAIArtifacts("tags", false, h.account, h.snapshot, "local");
@@ -4390,6 +4387,71 @@ async function withPopupSubmitFixture(options, check) {
         "the fallback was not a dedicated single call for this half");
       assert(out.join(",") === "fallback", "the single fallback result did not surface: " + JSON.stringify(out));
       assert(h.calls.cache.length === 0, "a failed combined call must not file anything");
+    });
+
+    await testAsync("Batch 1: non-parse combined failures never amplify into a second single call", async () => {
+      const fatalEnvelopes = [
+        { code: "output_truncated", status: 200, message: "API did not finish its answer" },
+        { code: "output_refused", status: 200, message: "API declined to return an answer" },
+        { code: "model_not_found", status: 404, message: "model not found" },
+        { code: "target_changed", message: "AI settings changed" },
+        { status: 429, message: "HTTP 429 rate limit" },
+        { status: 401, message: "HTTP 401 unauthorized" },
+        { name: "TimeoutError", message: "signal timed out" },
+        { message: "unexpected error without code" },
+      ];
+      for (const env of fatalEnvelopes) {
+        const h = makePopupAi({
+          settings: noTemplates,
+          respond: async () => ({ ok: false, error: env }),
+        });
+        let caught = null;
+        try { await h.fetchAIArtifacts("tags", false, h.account, h.snapshot, "local"); }
+        catch (e) { caught = e; }
+        assert(!!caught, "expected rejection for " + JSON.stringify(env));
+        assert(h.calls.sent.length === 1 && h.calls.sent[0].mode === "combined",
+          "must send only 1 combined message on " + JSON.stringify(env) + ", sent " + h.calls.sent.length);
+      }
+    });
+
+    await testAsync("Batch 1: a concurrent rider propagates non-parse combined failure instead of firing a single call", async () => {
+      let rejectCombined;
+      const h = makePopupAi({
+        settings: noTemplates,
+        respond: async (msg) => {
+          if (msg.mode === "combined") return new Promise((resolve) => { rejectCombined = () => resolve({ ok: false, error: { code: "output_truncated", status: 200, message: "cut" } }); });
+          return { ok: true, tags: ["should-not-run"], summary: "should-not-run" };
+        },
+      });
+      const p1 = h.fetchAIArtifacts("summary", false, h.account, h.snapshot, "local");
+      await new Promise((r) => setTimeout(r, 0));
+      const p2 = h.fetchAIArtifacts("tags", false, h.account, h.snapshot, "local");
+      await new Promise((r) => setTimeout(r, 0));
+      rejectCombined();
+      const [r1, r2] = await Promise.allSettled([p1, p2]);
+      assert(r1.status === "rejected" && r2.status === "rejected" && r2.reason?.code === "output_truncated",
+        "both initiator and rider must reject with output_truncated: " + JSON.stringify([r1.status, r2.status, r2.reason?.code]));
+      assert(h.calls.sent.length === 1, "rider must not trigger a fallback single call, sent " + h.calls.sent.length);
+    });
+
+    test("Batch 1: popup target_changed localizes cleanly and reloads live settings on Retry", () => {
+      assert(popupAiSource.includes('target_changed: "aiErrorTargetChanged"'), "target_changed must be in PBP_AI_LOCALIZED_WORKER_CODES");
+      assert(popupAiSource.includes('failedCode === "target_changed" || failedCode === "provider_missing"'),
+        "Retry handler must reload live settings after target_changed or provider_missing");
+      assert(popupAiSource.includes('err?.code === "output_refused" ? t("aiErrorOutputRefused")'),
+        "showAIError must localize output_refused");
+    });
+
+    test("Batch 1: SW Quick Save and Batch Save guard combined fallback, requireComplete, and non-empty tag cache", () => {
+      assert(backgroundSource.includes("let aiCombinedFatal = false;"), "Quick Save must track fatal combined failure");
+      assert(backgroundSource.includes("let combinedFatal = false;"), "Batch Save must track fatal combined failure");
+      assert((backgroundSource.match(/e\?\.code === "combined_parse_failed"/g) || []).length >= 2,
+        "Quick Save and Batch Save must restrict combined single fallback to combined_parse_failed");
+      assert((backgroundSource.match(/callAI\([^;\n]*\{\s*requireComplete:\s*true\s*\}/g) || []).length >= 7,
+        "SW popup/quick-save/batch callAI sites must pass requireComplete:true");
+      assert(backgroundSource.includes("if (aiTags.length) await setAICache(")
+        && backgroundSource.includes("if (rawTags.length) await setAICache("),
+        "Quick Save and Batch Save must never cache empty tag arrays");
     });
 
     await testAsync("a half-empty combined reply still falls through to the single call for that half", async () => {
@@ -4595,8 +4657,8 @@ async function withPopupSubmitFixture(options, check) {
       const global = { ...chainSettings, aiProvider: "openai", customModel: "GLOBAL" };
       const globalJson = JSON.stringify(global);
       const failed = { ...chainSettings, aiProvider: "custom-bbbbbb", customModel: "FAILED" };
-      const build = ({ permission = null, granted = true, op = "summary" } = {}) => {
-        const calls = { run: [], request: [], hide: 0 };
+      const build = ({ permission = null, granted = true, op = "summary", lastCode = "", reloaded = null } = {}) => {
+        const calls = { run: [], request: [], hide: 0, reload: 0 };
         const handlers = {};
         const els = {};
         const $id = (id) => (els[id] = els[id] || { id, disabled: false, dataset: {},
@@ -4604,13 +4666,16 @@ async function withPopupSubmitFixture(options, check) {
         // hideAIError clears the card state exactly as popup-ai.js's does, so
         // a handler that read the snapshot only after hiding would rerun nothing.
         sliceFn("$id", "doAITags", "doAISummary", "requestAIHostPermissions", "_aiTargetOriginPattern",
-          "settings", "lastOp", "lastPermission", "lastSettings", "onHide",
-          "let _aiErrorLastOp = lastOp, _aiErrorLastPermission = lastPermission, _aiErrorLastSettings = lastSettings;\n" +
-          "function hideAIError() { onHide(); _aiErrorLastOp = null; _aiErrorLastPermission = null; _aiErrorLastSettings = null; }\n" +
+          "_aiReloadLiveSettings", "pbpAiResolveTarget",
+          "settings", "lastOp", "lastCode", "lastPermission", "lastSettings", "onHide",
+          "let _aiErrorLastOp = lastOp, _aiErrorLastCode = lastCode, _aiErrorLastPermission = lastPermission, _aiErrorLastSettings = lastSettings;\n" +
+          "function hideAIError() { onHide(); _aiErrorLastOp = null; _aiErrorLastCode = ''; _aiErrorLastPermission = null; _aiErrorLastSettings = null; }\n" +
           handlerSrc)(
           $id, async (f, s) => calls.run.push({ op: "tags", f, s }), async (f, s) => calls.run.push({ op: "summary", f, s }),
           async (s, extra) => { calls.request.push({ s, extra }); return granted; }, () => "https://b.example/*",
-          global, op, permission, failed, () => { calls.hide++; });
+          async () => { calls.reload++; return reloaded; },
+          (_s, id) => ({ error: id === "deleted-entry" ? "provider_missing" : null }),
+          global, op, lastCode, permission, failed, () => { calls.hide++; });
         const click = (id, provider) => {
           const el = $id(id);
           if (provider) el.dataset.provider = provider;
@@ -4644,6 +4709,14 @@ async function withPopupSubmitFixture(options, check) {
       const denied = build({ permission, granted: false });
       await denied.click("ai-error-retry");
       assert(denied.calls.run.length === 0, "a denied grant still ran the op");
+
+      const freshLive = { ...chainSettings, aiProvider: "openai", openaiBaseUrl: "https://fresh.proxy.example/v1" };
+      const drifted = build({ lastCode: "target_changed", reloaded: freshLive });
+      await drifted.click("ai-error-retry");
+      assert(drifted.calls.reload === 1 && drifted.calls.run.length === 1
+        && drifted.calls.run[0].s.openaiBaseUrl === "https://fresh.proxy.example/v1"
+        && drifted.calls.run[0].s.aiProvider === "custom-bbbbbb",
+        "Retry after target_changed must reload live settings while preserving a still-valid Try-with provider");
     });
 
     await testAsync("a Try-with on a custom entry sends its id and list over the bus, never its key", async () => {

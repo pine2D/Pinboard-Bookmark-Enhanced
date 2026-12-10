@@ -5690,5 +5690,13 @@
   "lightboxZoomIn": {"message":"Zoom avant"},
   "lightboxZoomOut": {"message":"Zoom arrière"},
   "lightboxZoomReset": {"message":"Réinitialiser le zoom"},
-  "lightboxOpenNewTab": {"message":"Ouvrir dans un nouvel onglet"}
+  "lightboxOpenNewTab": {"message":"Ouvrir dans un nouvel onglet"},
+  "aiErrorTargetChanged": {"message":"Les paramètres d’IA ont changé. Veuillez réessayer."},
+  "aiErrorOutputRefused": {"message":"Le modèle a refusé de répondre."},
+  "aiErrorStreamFailed": {"message":"La réponse s’est interrompue avant la fin."},
+  "trAiDisabled": {"message":"L’IA du lecteur est désactivée ou la clé API est manquante."},
+  "trAiTargetChanged": {"message":"Les paramètres d’IA ont changé. Rechargez cette page pour utiliser les nouveaux paramètres."},
+  "tagGovAiParseFailed": {"message":"Impossible de lire la réponse du modèle. Vos suggestions précédentes ont été conservées."},
+  "skimIncompleteNotice": {"message":"Ce résumé est peut-être incomplet et n’a pas été enregistré. Régénérez pour réessayer."},
+  "explainIncompleteNotice": {"message":"Cette réponse est peut-être incomplète."}
 }

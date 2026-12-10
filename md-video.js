@@ -918,10 +918,14 @@ function pbpVideoSplitBatches(paras, cap) {
 function pbpVideoIsTransientAiError(err) {
   if (!err) return false;
   if (err.name === "AbortError") return false;
+  if (err.code === "ai_disabled" || err.code === "target_changed" || err.code === "host_permission"
+      || err.code === "output_truncated" || err.code === "output_refused" || err.code === "model_not_found") return false;
+  const msg = String(err.message || "");
+  if (/insufficient[_ ]?(?:quota|balance|credit)|exceeded your current quota|quota.*exceeded|billing|account.*balance|out of credits/i.test(msg)) return false;
   if (err.name === "TimeoutError") return true;
   const status = Number(err.status);
   if (status === 429 || (status >= 500 && status <= 599)) return true;
-  return /\bHTTP 429\b|rate.?limit|too many requests|resource.*exhausted/i.test(String(err.message || ""));
+  return /\bHTTP 429\b|rate.?limit|too many requests|resource.*exhausted/i.test(msg);
 }
 
 // Assembly of the AI punctuation pass, BY INDEX (K141 phase 1), through a
@@ -2402,6 +2406,8 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
   // failed load and the retry click, and the next track switch would hide the
   // button again and claim "AI not configured" over a working one.
   let _aiOk = false;
+  let _aiPassSettings = null;
+  let _aiSettingsAbortCode = "";
   // The login opt-in this session's YouTube caption fetches ride, for the same
   // reason: both wire-once handlers (track switch, companion track) read the
   // value the CURRENT pass adopted, not the one their pass captured.
@@ -4663,6 +4669,42 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
     applyControlFreeze();
   }
 
+  // Live settings sync for open video Reader tabs (called by pbpAiRefreshSetup
+  // on storage.onChanged): hides/updates the AI punctuation button when Reader
+  // AI is turned off or reconfigured, and aborts an active pass if AI was
+  // disabled or switched to a different endpoint/model mid-pass.
+  window.pbpVideoRefreshAiSettings = async (freshSettings) => {
+    try {
+      const sa = freshSettings || (typeof pbpAiGetSettings === "function" ? await pbpAiGetSettings({ fresh: true }) : null);
+      const ok = !!(sa && typeof pbpAiAvailable === "function" && pbpAiAvailable(sa));
+      _aiOk = ok;
+      _aiSettingsSnap = sa;
+      if (ok && typeof _aiRequiredOriginPatterns === "function") {
+        try { _aiOrigins = _aiRequiredOriginPatterns(sa); } catch (_) { /* swallow-ok: origin refresh guard */ _aiOrigins = null; }
+        let g = false;
+        try {
+          g = (_aiOrigins && _aiOrigins.length && typeof chrome !== "undefined" && chrome.permissions)
+            ? await chrome.permissions.contains({ origins: _aiOrigins }) === true : false;
+        } catch (_) { /* swallow-ok: permission probe fallback */ }
+        _aiHostGranted = g;
+      } else {
+        _aiOrigins = null;
+        _aiHostGranted = false;
+      }
+      if (_aiAbort && _aiPassSettings) {
+        if (!ok) {
+          _aiSettingsAbortCode = "ai_disabled";
+          try { _aiAbort.abort(); } catch (_) { /* swallow-ok: aborting already-settled controller */ }
+        } else if (typeof pbpAiSameEffectiveTarget === "function" && !pbpAiSameEffectiveTarget(_aiPassSettings, sa)) {
+          _aiSettingsAbortCode = "target_changed";
+          try { _aiAbort.abort(); } catch (_) { /* swallow-ok: aborting already-settled controller */ }
+        }
+      }
+      if (!_aiPassDone) refreshAiOffer();
+      else if (!ok && _aiBtnEl) _aiBtnEl.hidden = true;
+    } catch (_) { /* swallow-ok: live AI settings refresh degrades without breaking video controls */ }
+  };
+
   // Picker option values, one per track, index-aligned with the list.
   //
   // pbpVideoTrackKey is deliberately NOT injective over a real track list: two
@@ -5984,7 +6026,7 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
       const runAiPass = async () => {
         // `disabled` blocks real clicks but not dispatchEvent/.click() from
         // script, so the freeze counters are re-checked directly.
-        if (!_segments.length || aiBtn.disabled || _freezeAi > 0 || _aiPassDone) return;
+        if (!_segments.length || !_aiOk || aiBtn.disabled || _freezeAi > 0 || _aiPassDone) return;
         // Bind the pass to the transcript that is on screen RIGHT NOW. A track
         // switch may already have a fetch in flight (the picker stays live so
         // last-selection-wins works); when its segments land they replace
@@ -6009,6 +6051,7 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
         pbvSetStatus(status, t("mdVideoAiPunct") + "…", "busy");
         aiBtn.setAttribute("aria-busy", "true"); // research T7.4
         _aiCancelRequested = false;
+        _aiSettingsAbortCode = "";
         aiCancelBtn.hidden = false;
         aiCancelBtn.disabled = false;
         setAiRing(0, 1);
@@ -6030,8 +6073,16 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
           }
           const paras = pbpVideoMergeParagraphs(_segments);
           const batches = pbpVideoSplitBatches(paras, 1600);
-          const sa = await pbpAiGetSettings();
+          const sa = await pbpAiGetSettings({ fresh: true });
           if (superseded()) return; // the words this pass was built from are gone
+          if (typeof pbpAiAvailable === "function" && !pbpAiAvailable(sa)) {
+            _aiOk = false;
+            _aiSettingsSnap = sa;
+            refreshAiOffer();
+            pbvSetStatus(status, t("trAiDisabled"), true);
+            return;
+          }
+          _aiPassSettings = sa;
           totalCount = batches.length;
           // Cross-session cache (research T4.1): a batch answered on an earlier
           // visit is free again -- seeded before freshTotal is counted.
@@ -6116,7 +6167,26 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
             // within every built-in provider's cap and is a ceiling, not a charge.
             let text;
             try {
-              text = await callAI(sa, prompt, { maxTokens: 4096, signal: _aiAbort ? _aiAbort.signal : undefined, model: punctModelOverride(sa) }); // same override the cache key hashes
+              text = await callAI(sa, prompt, {
+                maxTokens: 4096,
+                requireComplete: true,
+                signal: _aiAbort ? _aiAbort.signal : undefined,
+                model: punctModelOverride(sa), // same override the cache key hashes
+                beforeRequest: async () => {
+                  if (_aiCancelRequested || superseded()) throw Object.assign(new Error("cancelled"), { name: "AbortError" });
+                  if (typeof pbpAiGetSettings !== "function" || typeof pbpAiAvailable !== "function") return;
+                  const live = await pbpAiGetSettings({ fresh: true });
+                  if (!pbpAiAvailable(live)) {
+                    _aiOk = false;
+                    _aiSettingsSnap = live;
+                    refreshAiOffer();
+                    throw Object.assign(new Error(t("trAiDisabled")), { code: "ai_disabled" });
+                  }
+                  if (typeof pbpAiSameEffectiveTarget === "function" && !pbpAiSameEffectiveTarget(sa, live)) {
+                    throw Object.assign(new Error(t("aiErrorTargetChanged")), { code: "target_changed" });
+                  }
+                }
+              });
             } catch (e) {
               // A track switch beat the answer back: the pass is abandoned on
               // the flag below, not misreported as a provider failure.
@@ -6125,7 +6195,7 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
               // belongs to the catch at the end of the pass, which owns the
               // cancel line. Anything that is not a momentary provider fault
               // ends the pass there too, exactly as it did before.
-              if (_aiCancelRequested || !pbpVideoIsTransientAiError(e)
+              if (_aiCancelRequested || _aiSettingsAbortCode || !pbpVideoIsTransientAiError(e)
                   || ++transientSeen > TRANSIENT_BUDGET) throw e;
               // Rate limit / 5xx / deadline, within budget: this batch keeps
               // its input like any batch that failed the gate, the pool drops
@@ -6348,14 +6418,18 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
             pbvSetStatus(status, t("mdVideoAiCancelled", String(doneCount), String(totalCount)), false);
             return;
           }
+          if (_aiSettingsAbortCode) {
+            pbvSetStatus(status, t(_aiSettingsAbortCode === "ai_disabled" ? "trAiDisabled" : "aiErrorTargetChanged"), true);
+            return;
+          }
           console.warn("[pbp-video] ai punctuation:", (e && e.message) || e);
-          // A declined/missing host grant has an actionable, localized
-          // message of its own ("No access to ... Grant access and retry.")
-          // -- the generic failure label hid exactly that from six real
-          // clicks (device round 4).
-          pbvSetStatus(status, (e && e.code === "host_permission" && e.message)
+          // A declined/missing host grant (or live settings disable/drift) has
+          // an actionable, localized message of its own.
+          pbvSetStatus(status, (e && (e.code === "host_permission" || e.code === "ai_disabled" || e.code === "target_changed") && e.message)
             ? e.message : t("mdVideoAiPunctFail"), true);
         } finally {
+          _aiPassSettings = null;
+          _aiSettingsAbortCode = "";
           // One place decides the button's resting state, so no exit path can
           // leave the label saying "Punctuated" over a pass that never
           // landed, or hand the control back while another transaction still
@@ -6374,7 +6448,7 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
         }
       };
       aiBtn.addEventListener("click", () => {
-        if (!_segments.length || aiBtn.disabled || _freezeAi > 0 || _aiPassDone) return;
+        if (!_segments.length || !_aiOk || aiBtn.disabled || _freezeAi > 0 || _aiPassDone) return;
         // (research T4.3) the commit this pass ends in replaces the article
         // wholesale: md-translate resets every filled translation and md-ask
         // greys every citation -- correct (paragraph boundaries move under

@@ -5684,5 +5684,13 @@
   "lightboxZoomIn": {"message":"放大"},
   "lightboxZoomOut": {"message":"缩小"},
   "lightboxZoomReset": {"message":"重置缩放"},
-  "lightboxOpenNewTab": {"message":"在新标签页中打开"}
+  "lightboxOpenNewTab": {"message":"在新标签页中打开"},
+  "aiErrorTargetChanged": {"message":"AI 设置已更改，请重试。"},
+  "aiErrorOutputRefused": {"message":"模型拒绝了本次回答。"},
+  "aiErrorStreamFailed": {"message":"回答在完成前中断了。"},
+  "trAiDisabled": {"message":"阅读器 AI 已关闭或未填写 API Key。"},
+  "trAiTargetChanged": {"message":"AI 设置已更改，请刷新此页后再翻译。"},
+  "tagGovAiParseFailed": {"message":"未能读懂模型返回的内容，已保留上次建议。"},
+  "skimIncompleteNotice": {"message":"这份要点可能不完整，未保存。请重新生成。"},
+  "explainIncompleteNotice": {"message":"这段回答可能不完整。"}
 }
