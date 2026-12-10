@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="180"><title>AI completion and required-thinking tests</title>
+<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="181"><title>AI completion and required-thinking tests</title>
 <div id="results"></div><div id="summary"></div>
 <script src="../i18n.js"></script><script src="../shared.js"></script><script src="../ai.js"></script>
 <script>
@@ -3125,6 +3125,17 @@ await test('Batch 1 R3 (RA2): named plaintext SSE heartbeat stays clean while co
   let fin3=null;
   await callAIStream(COMPAT.settings,'p',{...SNAP_ASK,onFinish:(i)=>{fin3=i;}},()=>{});
   assert(fin3&&fin3.incomplete==='stream_error'&&fin3.parseError===true,'unnamed plaintext frame flags parseError: '+JSON.stringify(fin3));
+});
+
+await test('Batch 1 post-R3 (B7): parseAICombined rejects refusal echoing example JSON and parseAITags rejects refusal wrapped as a JSON string array',async()=>{
+  const echoedComb='Sorry, I cannot summarize this page. Expected format: {"summary":"...","tags":["tag1","tag2"]}.';
+  let combErr=null;
+  try{parseAICombined(echoedComb,'-');}catch(e){combErr=e;}
+  assert(combErr&&combErr.code==='invalid_response','echoed example JSON in refusal must throw invalid_response (no single fallback), got: '+combErr?.code);
+  const friendly=parseAICombined('Sure!\n```json\n{"summary":"Real summary.","tags":["rust","web"]}\n```\nDone','-');
+  assert(friendly.summary==='Real summary.'&&friendly.tags.join(',')==='rust,web','friendly fenced preamble still parses cleanly');
+  assert(parseAITags('["I cannot help with this request."]','-',{requireJson:true}).length===0,'refusal wrapped inside JSON array must return []');
+  assert(parseAITags('["Sorry","board-games"]','-',{requireJson:true}).join(',')==='sorry,board-games','legitimate Sorry tag inside JSON array survives');
 });
 document.getElementById('summary').textContent=pass+' passed, '+fail+' failed';
 })();

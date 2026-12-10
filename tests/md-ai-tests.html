@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1289"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1292"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -21249,6 +21249,215 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       assertEq(estEl.textContent, beforeText, "unrelated settings refresh must keep partial remaining estimate intact");
     } finally {
       _pbpTrState = savedTr;
+      view.remove();
+      rail.remove();
+    }
+  });
+
+  await atest("Batch 1 post-R3 (B2): Retry-All stops on track switch and never translates or caches the replacement track's blocks", async () => {
+    const savedTr = _pbpTrState;
+    const savedStream = window.callAIStream;
+    const savedGet = window.pbpAiGetSettings;
+    const savedSummary = window.getAICache;
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    view.innerHTML = "<p>Original transcript paragraph one.</p><p>Original transcript paragraph two.</p>";
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.innerHTML = '<div class="view-toggle"></div>';
+    document.body.appendChild(view);
+    document.body.appendChild(rail);
+    pbpAiIndexBlocks(view);
+    const prov = { previewAiEnabled: true, aiProvider: "openai", openaiApiKey: "sk-live", openaiModel: "gpt-5.4-nano", translateGlossary: "" };
+    window.pbpAiGetSettings = async () => ({ ...prov });
+    window.getAICache = async () => "";
+    const seenPrompts = [];
+    let releaseFirst = null;
+    const firstReached = new Promise((resolve) => {
+      window.callAIStream = async (_s, prompt, opts, onDelta) => {
+        seenPrompts.push(prompt);
+        if (seenPrompts.length === 1) {
+          resolve();
+          await new Promise((res) => { releaseFirst = res; });
+        }
+        const out = '{"id":1,"text":"第一段旧译文。"}';
+        onDelta(out, out);
+        return out;
+      };
+    });
+    const testUrl = "https://example.test/post-r3-retry-all-track-" + Date.now();
+    try {
+      const work = pbpAiBlocks().map((b) => ({ n: b.n, md: b.el.textContent, hash: "old_h" + b.n, shielded: { text: b.el.textContent, slots: [] }, rev: 0 }));
+      const st = _pbpTrState = {
+        s: prov, _liveSettings: true,
+        url: testUrl, title: "T", account: "acct",
+        target: { code: "zh-Hans", name: "Simplified Chinese" }, modelKey: pbpAiCacheModelKey(prov),
+        work, rev: 0, trMd: Object.create(null), mode: "bilingual", status: "partial", running: false, ctrl: null,
+        glossary: {}, glossaryHits: Object.create(null), permissionError: null
+      };
+      _pbpTrBuildSection(st);
+      for (const w of work) _pbpTrMarkFailed(st, w, "err");
+      const allP = _pbpTrRetryAllFailed(st);
+      await firstReached;
+      // Switch transcript track while pill #1 is still awaiting provider response.
+      _t4WithSyncRaf(() => {
+        _pbpTrOnArticleWillReplace({ revision: 1 });
+        view.innerHTML = "<p>Replacement transcript paragraph one.</p><p>Replacement transcript paragraph two.</p>";
+        pbpAiIndexBlocks(view);
+        _pbpTrOnArticleReplaced({ revision: 1 });
+      });
+      await st.workReady;
+      releaseFirst();
+      await allP;
+      assertEq(seenPrompts.length, 1, "Retry-All must NOT dispatch block 2 of the replacement track, got calls=" + seenPrompts.length);
+      assert(!seenPrompts.some((p) => p.includes("Replacement transcript")), "replacement track text must never be sent");
+      assertEq(Object.keys(st.trMd).length, 0, "replacement track must have 0 translated blocks");
+      const cached = await pbpTrCacheGet(testUrl, "zh-Hans", pbpAiCacheModelKey(prov), "acct");
+      assert(!cached || !cached.blocks || Object.keys(cached.blocks).length === 0, "replacement track must have 0 cached entries");
+    } finally {
+      _pbpTrState = savedTr;
+      window.callAIStream = savedStream;
+      window.pbpAiGetSettings = savedGet;
+      window.getAICache = savedSummary;
+      view.remove();
+      rail.remove();
+    }
+  });
+
+  await atest("Batch 1 post-R3 (B2): single-block retry aborts during summary cache read when article is replaced", async () => {
+    const savedTr = _pbpTrState;
+    const savedStream = window.callAIStream;
+    const savedGet = window.pbpAiGetSettings;
+    const savedSummary = window.getAICache;
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    view.innerHTML = "<p>Original single retry block.</p>";
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.innerHTML = '<div class="view-toggle"></div>';
+    document.body.appendChild(view);
+    document.body.appendChild(rail);
+    pbpAiIndexBlocks(view);
+    const prov = { previewAiEnabled: true, aiProvider: "openai", openaiApiKey: "sk-live", openaiModel: "gpt-5.4-nano", translateGlossary: "" };
+    window.pbpAiGetSettings = async () => ({ ...prov });
+    let streamCalls = 0;
+    window.callAIStream = async () => { streamCalls++; return '{"id":1,"text":"bad"}'; };
+    let releaseSummary = null;
+    const summaryReached = new Promise((resolve) => {
+      window.getAICache = async () => {
+        resolve();
+        return new Promise((res) => { releaseSummary = () => res(""); });
+      };
+    });
+    try {
+      const w = { n: 1, md: "Original single retry block.", hash: "h_orig", shielded: { text: "Original single retry block.", slots: [] }, rev: 0 };
+      const st = _pbpTrState = {
+        s: prov, _liveSettings: true,
+        url: "https://example.test/post-r3-single-summary-swap", title: "T", account: "acct",
+        target: { code: "zh-Hans", name: "Simplified Chinese" }, modelKey: pbpAiCacheModelKey(prov),
+        work: [w], rev: 0, trMd: Object.create(null), mode: "bilingual", status: "partial", running: false, ctrl: null,
+        glossary: {}, glossaryHits: Object.create(null), permissionError: null
+      };
+      _pbpTrBuildSection(st);
+      const card = _pbpTrBuildErrCard(st, w);
+      view.firstElementChild.insertAdjacentElement("afterend", card);
+      const retryP = _pbpTrRetryBlock(st, w, card);
+      await summaryReached;
+      _t4WithSyncRaf(() => {
+        _pbpTrOnArticleWillReplace({ revision: 1 });
+        view.innerHTML = "<p>Replaced article block.</p>";
+        pbpAiIndexBlocks(view);
+        _pbpTrOnArticleReplaced({ revision: 1 });
+      });
+      releaseSummary();
+      const res = await retryP;
+      assertEq(res.stale, true, "single-block retry interrupted during summary read returns stale:true");
+      assertEq(streamCalls, 0, "single-block retry aborted on article replacement must send 0 requests");
+    } finally {
+      _pbpTrState = savedTr;
+      window.callAIStream = savedStream;
+      window.pbpAiGetSettings = savedGet;
+      window.getAICache = savedSummary;
+      view.remove();
+      rail.remove();
+    }
+  });
+
+  await atest("Batch 1 post-R3 (RA3): Retry-All recovers after toggling AI off during permission prompt and re-enabling", async () => {
+    const savedTr = _pbpTrState;
+    const savedStream = window.callAIStream;
+    const savedGet = window.pbpAiGetSettings;
+    const savedRetryPerm = window.pbpAiRetryWithPermission;
+    const savedSummary = window.getAICache;
+    const savedCacheSet = window.pbpTrCacheSet;
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    view.innerHTML = "<p>Recoverable failed block.</p>";
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.innerHTML = '<div class="view-toggle"></div>';
+    document.body.appendChild(view);
+    document.body.appendChild(rail);
+    pbpAiIndexBlocks(view);
+    const provOn = { previewAiEnabled: true, aiProvider: "openai", openaiApiKey: "sk-live", openaiModel: "gpt-5.4-nano", translateGlossary: "" };
+    const provOff = { ...provOn, previewAiEnabled: false };
+    let liveS = provOn;
+    window.pbpAiGetSettings = async () => ({ ...liveS });
+    window.getAICache = async () => "";
+    window.pbpTrCacheSet = async () => {};
+    let permCount = 0;
+    let releasePerm1 = null;
+    const perm1Reached = new Promise((resolve) => {
+      window.pbpAiRetryWithPermission = async () => {
+        permCount++;
+        if (permCount === 1) {
+          resolve();
+          return new Promise((res) => { releasePerm1 = () => res(true); });
+        }
+        return true;
+      };
+    });
+    let streamCalls = 0;
+    window.callAIStream = async (_s, _p, _o, onDelta) => {
+      streamCalls++;
+      const out = '{"id":1,"text":"恢复后的译文。"}';
+      onDelta(out, out);
+      return out;
+    };
+    try {
+      const w = { n: 1, md: "Recoverable failed block.", hash: "h_rec", shielded: { text: "Recoverable failed block.", slots: [] }, rev: 0 };
+      const st = _pbpTrState = {
+        s: provOn, _liveSettings: true,
+        url: "https://example.test/post-r3-ra3-recover", title: "T", account: "acct",
+        target: { code: "zh-Hans", name: "Simplified Chinese" }, modelKey: pbpAiCacheModelKey(provOn),
+        work: [w], rev: 0, trMd: Object.create(null), mode: "bilingual", status: "partial", running: false, ctrl: null,
+        glossary: {}, glossaryHits: Object.create(null),
+        permissionError: Object.assign(new Error("Missing host permission"), { code: "host_permission", origins: ["https://api.openai.com/*"] })
+      };
+      _pbpTrBuildSection(st);
+      _pbpTrMarkFailed(st, w, "permission");
+      // Click 1: disable AI mid-permission -> cleanly blocked (0 calls)
+      const p1 = _pbpTrRetryAllFailed(st);
+      await perm1Reached;
+      liveS = provOff;
+      pbpTrRefreshSettings(provOff);
+      releasePerm1();
+      await p1;
+      assertEq(streamCalls, 0, "first Retry-All aborted by AI disable sends 0 requests");
+      // Re-enable AI (same target) and click Retry-All again -> must succeed!
+      liveS = provOn;
+      pbpTrRefreshSettings(provOn);
+      await _pbpTrRetryAllFailed(st);
+      assertEq(streamCalls, 1, "second Retry-All after re-enabling AI must NOT stay wedged");
+      assertEq(st.permissionError, null, "permissionError cleared on recovered Retry-All");
+      assert(1 in st.trMd, "failed block translated after recovery");
+    } finally {
+      _pbpTrState = savedTr;
+      window.callAIStream = savedStream;
+      window.pbpAiGetSettings = savedGet;
+      window.pbpAiRetryWithPermission = savedRetryPerm;
+      window.getAICache = savedSummary;
+      window.pbpTrCacheSet = savedCacheSet;
       view.remove();
       rail.remove();
     }

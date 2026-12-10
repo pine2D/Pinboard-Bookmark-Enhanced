@@ -3902,6 +3902,16 @@ Format: {"summary":"...","tags":["tag1","tag2"]}`;
   return prompt;
 }
 
+// Detect explicit assistant refusal phrases ("I'm sorry, I can't help",
+// "Sorry, I cannot suggest tags.", "抱歉，无法处理") without rejecting normal
+// bookmark tags ("Sorry, board-games", "Yahoo!, Node.js, C++") or friendly
+// preambles ("Sure!").
+function _aiReplyLooksLikeRefusal(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return false;
+  return /^(?:i['’]?m\s+sorry\b|i\s+am\s+sorry\b|sorry[\s,]+(?:i\b|but\b|this\b|that\b|we\b|unable\b|cannot\b|can['’]?t\b|no\b)|apologies[\s,]+(?:i\b|but\b|we\b|unable\b|cannot\b)|i\s+(?:can(?:not|['’]?t)|am\s+unable\s+to|won['’]?t)\b|unable\s+to\s+(?:process|analyze|access|read|generate|suggest|provide|summarize|help)\b|as\s+an\s+ai\b|unfortunately[\s,]+i\b|抱歉|对不起|很抱歉|无法(?:处理|回答|访问|提供|生成|提取|总结|分析)|不能(?:处理|回答|访问|提供|生成|提取|总结|分析)|作为\s*(?:ai|人工智能))/i.test(s);
+}
+
 // Parse a combined {"summary","tags"} reply. Throws a coded
 // `combined_parse_failed` error on no-object / bad-JSON / empty result so
 // callers fall back to separate calls ONLY for format failures, never for
@@ -3914,6 +3924,11 @@ function _aiCombinedParseError(message, code = "combined_parse_failed") {
 function parseAICombined(resp, separator) {
   const sep = separator || "-";
   if (typeof resp !== "string" || !resp.trim()) throw _aiCombinedParseError("combined: empty response", "invalid_response");
+  // An explicit refusal echoing the prompt's example JSON (e.g. "Sorry, I
+  // cannot summarize this page. Expected format: {\"summary\":\"...\",...}")
+  // must fail closed with invalid_response instead of harvesting example data
+  // or triggering a duplicate single-call round.
+  if (_aiReplyLooksLikeRefusal(resp)) throw _aiCombinedParseError("combined: refusal response", "invalid_response");
   const m = resp.match(/\{[\s\S]*\}/);
   // Pure prose / refusal replies with no JSON object attempt at all fail closed
   // with invalid_response instead of triggering a duplicate single-call round;
@@ -3935,7 +3950,7 @@ function parseAICombined(resp, separator) {
   }
   const summary = typeof obj.summary === "string" ? obj.summary.trim() : "";
   let tags = Array.isArray(obj.tags) ? obj.tags : [];
-  tags = tags.filter(t => typeof t === "string").map(t => t.toLowerCase().replace(/\s+/g, sep));
+  tags = tags.filter(t => typeof t === "string" && !_aiReplyLooksLikeRefusal(t)).map(t => t.toLowerCase().replace(/\s+/g, sep));
   tags = refineTags(tags, { cap: AI_TAG_CAP, separator: sep });
   if (!summary && tags.length === 0) throw _aiCombinedParseError("combined: empty result");
   return { summary, tags };
@@ -3959,15 +3974,6 @@ function _aiTagLooksLikeProse(raw) {
   return false;
 }
 
-// Detect explicit assistant refusal phrases ("I'm sorry, I can't help",
-// "Sorry, I cannot suggest tags.", "抱歉，无法处理") without rejecting normal
-// bookmark tags ("Sorry, board-games", "Yahoo!, Node.js, C++").
-function _aiReplyLooksLikeRefusal(raw) {
-  const s = String(raw || "").trim();
-  if (!s) return false;
-  return /^(?:i['’]?m\s+sorry\b|i\s+am\s+sorry\b|sorry[\s,]+(?:i\b|but\b|this\b|that\b|we\b|unable\b|cannot\b|can['’]?t\b|no\b)|apologies[\s,]+(?:i\b|but\b|we\b|unable\b|cannot\b)|i\s+(?:can(?:not|['’]?t)|am\s+unable\s+to|won['’]?t)\b|unable\s+to\s+(?:process|analyze|access|read|generate|suggest|provide|summarize|help)\b|as\s+an\s+ai\b|unfortunately[\s,]+i\b|抱歉|对不起|很抱歉|无法(?:处理|回答|访问|提供|生成|提取|总结|分析)|不能(?:处理|回答|访问|提供|生成|提取|总结|分析)|作为\s*(?:ai|人工智能))/i.test(s);
-}
-
 // ---- Parse AI tag response ----
 // separator: "-" or "_" (configurable via settings.aiTagSeparator)
 // opts.requireJson: when true (default tag prompt, which mandates a JSON array
@@ -3984,7 +3990,7 @@ function parseAITags(resp, separator, opts = {}) {
     try {
       const arr = JSON.parse(trimmed);
       if (!Array.isArray(arr)) return [];
-      const strs = arr.filter(t => typeof t === "string");
+      const strs = arr.filter(t => typeof t === "string" && !_aiReplyLooksLikeRefusal(t));
       return strs.map(t => t.toLowerCase().replace(/\s+/g, sep));
     } catch (_) {
       /* swallow-ok: malformed JSON in default prompt mode fails closed */
@@ -3998,7 +4004,7 @@ function parseAITags(resp, separator, opts = {}) {
       try {
         const arr = JSON.parse(m[0]);
         if (!Array.isArray(arr)) continue;
-        const strs = arr.filter(t => typeof t === "string");
+        const strs = arr.filter(t => typeof t === "string" && !_aiReplyLooksLikeRefusal(t));
         if (arr.length === 0 || strs.length) { tags = strs; break; }
         sawNonStringJsonArray = true;
       } catch (_) { /* swallow-ok: bracketed candidate is not JSON; try next */ }

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="70"><title>Popup AI in the Service Worker Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="71"><title>Popup AI in the Service Worker Tests</title>
 <style>body{font-family:monospace;padding:16px}.case{padding:6px}.pass{color:#0a0}.fail{color:#c00}</style>
 </head><body><h1>Popup AI in the Service Worker Tests</h1><div id="summary"></div><div id="results"></div>
 <!--
@@ -1202,6 +1202,28 @@ function buildRouterHarness(_unused, opts) {
     } finally {
       pop.dispose();
     }
+  });
+
+  await testCase("Batch 1 post-R3 (B7): SW rejects combined refusal echoing example JSON and single JSON array refusal with 0 cache writes", async () => {
+    const swStorage = { ...SETTINGS_DEFAULTS, aiProvider: "openai", openaiApiKey: "sk-live", openaiModel: "gpt-5.4-nano", aiTagSeparator: "-" };
+    const hComb = buildAiHarness(source, {
+      settings: swStorage,
+      reply: 'Sorry, I cannot summarize this page. Expected format: {"summary":"...","tags":["tag1","tag2"]}.',
+    });
+    const rComb = await hComb.pbpRunPopupAiCall(baseMessage({
+      mode: "combined", kind: "tags", inflightKey: freshKey("comb-echo"),
+      aiOverrides: pbpSanitizeAiOverrides(swStorage),
+    }));
+    const hTag = buildAiHarness(source, {
+      settings: swStorage,
+      reply: '["I cannot help with this request."]',
+    });
+    const rTag = await hTag.pbpRunPopupAiCall(baseMessage({
+      mode: "single", kind: "tags", inflightKey: freshKey("tag-arr-refuse"),
+      aiOverrides: pbpSanitizeAiOverrides(swStorage),
+    }));
+    return rComb.ok === false && rComb.error.code === "invalid_response" && hComb.calls.setAICache.length === 0
+      && rTag.ok === true && rTag.tags === null && hTag.calls.setAICache.length === 0;
   });
 
   sw.dispose();

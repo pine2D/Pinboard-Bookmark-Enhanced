@@ -2407,6 +2407,7 @@ function pbpTrRefreshSettings(fresh) {
   }
   st.s = fresh;
   st._targetChanged = false;
+  st._settingsAbortCode = "";
   _pbpTrSyncLiveNotice(st);
 }
 
@@ -3467,9 +3468,11 @@ async function _pbpTrTranslateBlock(st, w, signal, lang = st.target.code, langNa
       : (segEngine === "jina" ? "jina" : "local");
     summary = (await getAICache(st.url, "summary", runSettings.aiCacheDuration, source, await _pbpTrSummaryAccount(), runSettings)) || "";
   } catch (_) { /* swallow-ok: optional IndexedDB AI/reader cache operation degrades without blocking feature */ }
+  if (signal && signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
   const out = [];
   let failedParts = 0;
   for (let i = 0; i < split.chunks.length; i++) {
+    if (signal && signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
     // Only a continuation part that itself opens as a table row gets the
     // header ctx -- mirrors the seg-build loop's useCtx gate in _pbpTrStart.
     const useCtx = !!(ctx && i > 0 && split.chunks[i].lastIndexOf("|", 0) === 0);
@@ -3542,6 +3545,7 @@ async function _pbpTrRetryBlock(st, w, btn) {
   // Pin the article revision BEFORE any await (live settings preflight or
   // permission recovery) so an in-place article replacement during preflight
   // can never adopt the new revision and send the old block's text.
+  st._settingsAbortCode = "";
   const entryRev = st.rev;
   if (st._aiDisabled || st._targetChanged || st._liveSettings) {
     const pre = await _pbpTrPreflightLiveSettings(st, { allowAdoptIdle: !_pbpTrHasTranslatedBlocks(st) });
@@ -3646,6 +3650,11 @@ async function _pbpTrRetryBlock(st, w, btn) {
     if (st.work.every((x) => x.n in st.trMd)) _pbpTrSetStatus(st, "done");
     return { ok: true };
   } catch (e) {
+    if (st.rev !== runRev || st.target.code !== lang) {
+      btn.remove();
+      _pbpTrSyncRetryAll();
+      return { ok: false, stale: true };
+    }
     let err = e;
     if (e && e.name === "AbortError" && (st._aiDisabled || st._targetChanged || st._settingsAbortCode)) {
       const code = st._settingsAbortCode || (st._aiDisabled ? "ai_disabled" : "target_changed");
@@ -3747,10 +3756,11 @@ async function _pbpTrRetryAllFailed(st) {
     }
     all.disabled = true;
   }
+  const allRev = st.rev;
+  st._settingsAbortCode = "";
   const pills = Array.from(document.querySelectorAll(".pb-tr-err"));
   let canRetry = true;
   if (st.permissionError) {
-    const allRev = st.rev;
     const allSettings = st.s;
     const permCtrl = new AbortController();
     const retrySet = st._retryCtrls || (st._retryCtrls = new Set());
@@ -3785,6 +3795,7 @@ async function _pbpTrRetryAllFailed(st) {
     let i = 0;
     let fatalStopMsg = "";
     for (const btn of pills) {
+      if (st.rev !== allRev || st.running) break;
       // Written BEFORE the request: writing after each await would let the
       // last pass overwrite the "Done · N segments" _pbpTrRetryBlock paints
       // through _pbpTrSetStatus when the final outstanding block fills.
@@ -3792,11 +3803,11 @@ async function _pbpTrRetryAllFailed(st) {
       if (prog) prog.textContent = t("trProgress", String(i), String(total));
       if (headProg) headProg.textContent = "(" + i + "/" + total + ")";
       const n = Number(btn.dataset.pbTrErr);
-      const w = st.work.find((x) => x.n === n);
+      const w = st.work.find((x) => x.n === n && (x.rev === undefined || x.rev === allRev));
       const res = w ? await _pbpTrRetryBlock(st, w, btn) : null;
-      if (st.permissionError || st._aiDisabled || st._targetChanged
+      if (st.rev !== allRev || (res && res.stale) || st.permissionError || st._aiDisabled || st._targetChanged
           || (res && res.error && _pbpTrIsPermanentBatchError(res.error))) {
-        if (res && res.error && !st.permissionError) fatalStopMsg = pbpAiErrorText(res.error);
+        if (res && res.error && !st.permissionError && st.rev === allRev) fatalStopMsg = pbpAiErrorText(res.error);
         break;
       }
     }
@@ -3806,7 +3817,7 @@ async function _pbpTrRetryAllFailed(st) {
     // the permanent error that halted retry-all).
     if (headProg) headProg.textContent = "";
     if (prog) {
-      if (document.querySelectorAll(".pb-tr-err").length) prog.textContent = fatalStopMsg || prevText;
+      if (st.rev === allRev && document.querySelectorAll(".pb-tr-err").length) prog.textContent = fatalStopMsg || prevText;
       prog.removeAttribute("aria-busy");
     }
   }
@@ -4228,6 +4239,7 @@ function _pbpTrOnArticleWillReplace(detail) {
   st.rev = (Number.isFinite(claimed) && claimed > cur) ? claimed : cur + 1;
   if (st.ctrl) st.ctrl.abort();            // stop the network; the fence stops the write-back
   st.ctrl = null;
+  _pbpTrAbortInFlightRetries(st);          // abort in-flight single-block retries on the replaced article
   st.running = false;                      // the new article can start its own run immediately
   // Invalidate the work builder: the rev bump already makes its next chunk
   // bail, and emptying st.work means nothing downstream can read a half-old
