@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="56"><title>Background Active Tab Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="57"><title>Background Active Tab Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 4px 8px; margin: 4px 0; }
@@ -736,20 +736,34 @@ async function run() {
     assert(h.notifications[0]?.[2] === "bgTitleSavedAiSkipped:Article", "saved-without-AI notification missing");
   });
 
-  await test("background save keeps the existing non-permission AI fallback", async () => {
+  await test("background save keeps the existing combined_parse_failed AI fallback", async () => {
     let calls = 0;
     const h = buildBackgroundSaveHarness(source, async (_settings, prompt) => {
       calls++;
-      if (prompt === "combined") throw new Error("bad combined payload");
+      if (prompt === "combined") throw Object.assign(new Error("bad combined payload"), { code: "combined_parse_failed" });
       return prompt === "tags" ? ["ai-tag"] : "AI summary";
     });
     const result = await h.save({
       url, title: "Article", tab: { id: 7 }, settingsOverrides: {},
       toread: false, notifyId: "qs", notifyTitle: "Saved", notifyCategory: "quickSave",
     });
-    assert(result.status === "saved" && calls === 3, "non-permission combined error no longer falls back to two calls");
+    assert(result.status === "saved" && calls === 3, "combined_parse_failed no longer falls back to two calls");
     assert(h.intents[0].tags === "ai-tag" && h.intents[0].notes.includes("AI summary"), "fallback AI results were not saved");
     assert(h.notifications[0]?.[2] === "bgTitleSaved:Article", "ordinary success notification changed");
+  });
+
+  await test("background save skips duplicate fallback calls after non-parse combined failure", async () => {
+    let calls = 0;
+    const h = buildBackgroundSaveHarness(source, async () => {
+      calls++;
+      throw Object.assign(new Error("HTTP 429 rate limited"), { status: 429 });
+    });
+    const result = await h.save({
+      url, title: "Article", tab: { id: 7 }, settingsOverrides: {},
+      toread: false, notifyId: "qs", notifyTitle: "Saved", notifyCategory: "quickSave",
+    });
+    assert(result.status === "saved" && calls === 1, "non-parse combined failure amplified into " + calls + " calls");
+    assert(h.intents[0].tags === "" && h.intents[0].notes === "", "failed AI call leaked into bookmark");
   });
 
   await test("background host-permission failure keeps already cached AI output", async () => {
