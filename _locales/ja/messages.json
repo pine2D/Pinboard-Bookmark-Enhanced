@@ -417,6 +417,9 @@
   "aiUnknownError": {
     "message": "不明なエラー"
   },
+  "aiErrorOutputTruncated": {
+    "message": "モデルが回答を完了できませんでした。"
+  },
   "aiErrorModelNotFound": {
     "message": "$PROVIDER$ で、設定されているモデルが見つかりませんでした。提供が終了したか、モデル名が間違っている可能性があります。",
     "placeholders": {

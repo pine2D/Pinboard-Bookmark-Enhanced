@@ -1442,8 +1442,14 @@ async function _aiThinkStepLearn(memoKey, step, maxStep) {
 // varies by MODEL inside a single provider (e.g. gpt-5, Kimi K3.1 Pro), so it
 // is never declared — only dropped once the server itself refuses it (or when a
 // caller explicitly requests omitTemperature, as Ask Deep Thinking does).
+// Shared default output-token ceiling when a caller omits opts.maxTokens.
+// 4096 is accepted across every built-in provider and leaves headroom for
+// mandatory-thinking models (e.g. Gemini 4 lowest tier "low", Zhipu/Ark/OpenAI
+// reasoning models) that count internal thought tokens inside the same pool.
+const PBP_AI_DEFAULT_MAX_TOKENS = 4096;
+
 function _aiResolvedMaxTokens(opts) {
-  const requested = opts?.maxTokens || 1024;
+  const requested = opts?.maxTokens || PBP_AI_DEFAULT_MAX_TOKENS;
   const cap = opts?.maxTokensCap;
   return Number.isSafeInteger(cap) && cap >= 1 && cap < requested ? cap : requested;
 }
@@ -1499,7 +1505,7 @@ function _aiParamRepair(err, dialect, cfg, triedTokenFields, usedTokenCapFallbac
     return { tokenField: nextField };
   }
   if (cfg?.allowTokenCapFallback === true && !usedTokenCapFallback && err.maxTokensHint) {
-    const requested = cfg.requestedMaxTokens || 1024;
+    const requested = cfg.requestedMaxTokens || PBP_AI_DEFAULT_MAX_TOKENS;
     const current = (dialect.maxTokensCap && dialect.maxTokensCap < requested) ? dialect.maxTokensCap : requested;
     const parsedCap = err.maxTokensHint.cap;
     if (Number.isSafeInteger(parsedCap) && parsedCap >= 1 && parsedCap < current) {
@@ -1914,7 +1920,7 @@ function _aiCompatCfg(s, p, opts = {}, target = pbpAiResolveTarget(s, p)) {
     ...(!high && !registered.thinkingOff && opts.reasoningEffort === "minimum"
       ? { thinkingOff: { reasoning_effort: "none" }, thinkingFallbacks: [{ reasoning_effort: "low" }], thinkingIntent: "off" } : {}),
     ...(opts.omitTemperature === true ? { omitTemperature: true } : {}),
-    ...(opts.allowTokenCapFallback === true ? { allowTokenCapFallback: true, requestedMaxTokens: opts.maxTokens || 1024 } : {}),
+    ...(opts.allowTokenCapFallback === true ? { allowTokenCapFallback: true, requestedMaxTokens: opts.maxTokens || PBP_AI_DEFAULT_MAX_TOKENS } : {}),
     ...(_aiNormalizeImages(opts) ? { capabilityScope: "vision" } : {})
   };
 }
@@ -1930,9 +1936,19 @@ function _aiGeminiCfg(opts = {}) {
     ...(opts.jsonMode === true ? { jsonMode: true } : {}),
     ...(high ? { thinkingMode: "on", thinkingIntent: "high" } : { thinkingIntent: "off" }),
     ...(opts.omitTemperature === true ? { omitTemperature: true } : {}),
-    ...(opts.allowTokenCapFallback === true ? { allowTokenCapFallback: true, requestedMaxTokens: opts.maxTokens || 1024 } : {}),
+    ...(opts.allowTokenCapFallback === true ? { allowTokenCapFallback: true, requestedMaxTokens: opts.maxTokens || PBP_AI_DEFAULT_MAX_TOKENS } : {}),
     ...(_aiNormalizeImages(opts) ? { capabilityScope: "vision" } : {})
   };
+}
+
+// True when the resolved provider is one of the three built-in bespoke
+// protocols (Gemini / Claude / local Ollama). Used by non-thinking reader
+// streams (Skim, Explain selection) so built-in bespoke models negotiate OFF
+// while unknown OpenAI/Anthropic gateways (opencode/commandcode/custom) stay
+// unmutated, matching callAI's non-streaming behavior.
+function pbpAiShouldStreamNoThinking(s) {
+  const target = pbpAiResolveTarget(s);
+  return !target.error && Object.hasOwn(_AI_BESPOKE_PROVIDERS, target.provider);
 }
 
 function _aiAnthropicShouldNegotiate(target, opts = {}, isStream = false) {
@@ -1948,7 +1964,7 @@ function _aiAnthropicCfg(target, opts = {}, isStream = false) {
   const high = opts.reasoningEffort === "high";
   const explicitOff = opts.reasoningEffort === "minimum" || opts.reasoningEffort === "low" || opts.noThinking === true;
   const useOff = !high && (explicitOff || (!isStream && target && target.provider === "claude"));
-  const requestedMax = opts.maxTokens || 1024;
+  const requestedMax = opts.maxTokens || PBP_AI_DEFAULT_MAX_TOKENS;
   return {
     protocol: "anthropic",
     bespokeBody: true,
@@ -2004,7 +2020,7 @@ function _aiOllamaCfg(s, opts = {}) {
     ...(opts.jsonMode === true ? { jsonMode: true } : {}),
     ...(high ? { thinkingMode: "on", thinkingIntent: "high" } : { thinkingIntent: "off" }),
     ...(opts.omitTemperature === true ? { omitTemperature: true } : {}),
-    ...(opts.allowTokenCapFallback === true ? { allowTokenCapFallback: true, requestedMaxTokens: opts.maxTokens || 1024 } : {}),
+    ...(opts.allowTokenCapFallback === true ? { allowTokenCapFallback: true, requestedMaxTokens: opts.maxTokens || PBP_AI_DEFAULT_MAX_TOKENS } : {}),
     ...(_aiNormalizeImages(opts) ? { capabilityScope: "vision" } : {})
   };
 }
@@ -2790,7 +2806,7 @@ const _PBP_BUDGET_STRIDE = 4096;
 const _PBP_BUDGET_MAX_CPS = 128;
 function _pbpOutputBudget(opts) {
   const limit = opts?.totalOutputBudget !== true ? 0
-    : Number.isSafeInteger(opts.maxTokens) && opts.maxTokens > 0 ? opts.maxTokens : 1024;
+    : Number.isSafeInteger(opts.maxTokens) && opts.maxTokens > 0 ? opts.maxTokens : PBP_AI_DEFAULT_MAX_TOKENS;
   // Separate structured reasoning (reasoning_content / Mistral thinking array /
   // Gemini thought / Claude thinking_delta / Ollama message.thinking) and
   // inline leading `<think>` channels. Each channel hashes its cumulative UTF-8

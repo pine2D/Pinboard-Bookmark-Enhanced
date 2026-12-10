@@ -417,6 +417,9 @@
   "aiUnknownError": {
     "message": "未知错误"
   },
+  "aiErrorOutputTruncated": {
+    "message": "模型未能完成本次回答。"
+  },
   "aiErrorModelNotFound": {
     "message": "$PROVIDER$ 找不到当前配置的模型，它可能已下线或名称有误。",
     "placeholders": {

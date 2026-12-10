@@ -6198,7 +6198,9 @@ document.addEventListener("DOMContentLoaded", async () => {
       // Two names, one meaning: the request deadline is an AbortSignal.timeout
       // (TimeoutError) while a caller-driven cancel is AbortError — same pairing
       // as pbpClassifyPinboardError and wayback.js.
-      let msg = (err?.name === "AbortError" || err?.name === "TimeoutError") ? t("testTimeout") : err.message;
+      let msg = (err?.name === "AbortError" || err?.name === "TimeoutError")
+        ? t("testTimeout")
+        : err?.code === "output_truncated" ? t("aiErrorOutputTruncated") : err.message;
       let modelListUrl = "";
       if (err?.code === "model_not_found") {
         modelListUrl = typeof pbpAiModelNotFoundUrl === "function" ? pbpAiModelNotFoundUrl(sNow, err) : "";

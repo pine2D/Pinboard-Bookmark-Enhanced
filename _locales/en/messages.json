@@ -420,6 +420,10 @@
   "aiUnknownError": {
     "message": "Unknown error"
   },
+  "aiErrorOutputTruncated": {
+    "message": "The model didn't finish its answer.",
+    "description": "Error shown when a non-streaming AI response stops before completing an answer (output_truncated)."
+  },
   "aiErrorModelNotFound": {
     "message": "$PROVIDER$ could not find the configured model. It may be retired or misspelled.",
     "placeholders": {

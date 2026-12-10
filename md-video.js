@@ -6110,15 +6110,13 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
             pbvSetStatus(status, t("mdVideoAiPunctProgress", String(freshCur), String(freshTotal)), "busy-quiet");
             setAiRing(freshDone || 0.05, freshTotal);
             const prompt = "为下面的语音转写文本添加或修正标点符号，并按语义用空行分段。严格保持文字本身不变：不得增加、删除或改写任何非标点文字；原文中的错别字、重复和口误也必须原样保留，不要纠正。直接输出处理后的文本，不要任何解释。\n\n" + b;
-            // Output ≈ input + marks: the provider DEFAULT of ~1024 output
-            // tokens truncates any full-size (~1600+ char) CJK batch, and a
-            // truncated echo can never pass the conservation gate below -- the
-            // primary suspect behind "clicked AI punctuation, nothing changed"
-            // (device report 2026-08-24). 2 tokens/char + headroom covers every
-            // provider's tokenizer; 4096 is within all providers' caps.
+            // Output ≈ input + marks, plus headroom for mandatory-thinking
+            // models on short tail chunks; a truncated echo can never pass the
+            // conservation gate below (device report 2026-08-24). 4096 is
+            // within every built-in provider's cap and is a ceiling, not a charge.
             let text;
             try {
-              text = await callAI(sa, prompt, { maxTokens: Math.min(4096, b.length * 2 + 256), signal: _aiAbort ? _aiAbort.signal : undefined, model: punctModelOverride(sa) }); // same override the cache key hashes
+              text = await callAI(sa, prompt, { maxTokens: 4096, signal: _aiAbort ? _aiAbort.signal : undefined, model: punctModelOverride(sa) }); // same override the cache key hashes
             } catch (e) {
               // A track switch beat the answer back: the pass is abandoned on
               // the flag below, not misreported as a provider failure.

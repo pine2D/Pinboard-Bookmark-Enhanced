@@ -649,6 +649,7 @@ function setupApiTests() {
       async function failureText(err) {
         const message = err?.message || "";
         if (isTimeout(err)) return t("testTimeout");
+        if (err?.code === "output_truncated") return t("aiErrorOutputTruncated");
         const networkFailure = err?.code === "network" || err?.name === "TypeError" || err?.name === "NetworkError" ||
           /^(?:failed to fetch|fetch failed|network request failed|load failed|networkerror when attempting to fetch resource\.?)$/i.test(message);
         if (!err?.status && err?.code !== "model_not_found" && networkFailure && pbpIsLoopbackEndpoint(originPattern)) {

@@ -452,10 +452,11 @@ async function _pbpSkimRun() {
     // hardening -- unreachable via today's UI, cheap to close now).
     const full = await getOrCreateInflight("skim_" + st.url + "_" + myGen, () =>
       callAIStream(st.s, built.prompt, {
-        maxTokens: 1024,
+        maxTokens: 4096,
         model: pbpAiResolveModelOverride(st.s),
         system: built.system,
         signal: st.ctrl.signal,
+        ...(typeof pbpAiShouldStreamNoThinking === "function" && pbpAiShouldStreamNoThinking(st.s) ? { noThinking: true } : {}),
         onUsage: (u) => { gotUsage = true; usage.inTok = u.inTok; usage.outTok = u.outTok; }
       }, (d, accText) => {
         acc = accText;

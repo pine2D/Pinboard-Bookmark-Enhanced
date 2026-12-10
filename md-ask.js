@@ -6100,10 +6100,11 @@ function _pbpExplainEnsurePop() {
 
 // ---- Explain: context pack ----
 // Selection + full sentence + host block + one neighbor each side + title.
-// Caps keep the request bounded (output is the budget at 1024 tokens; input
-// stays comfortably small). Works on translated sibling blocks too (.pb-tr
-// is inserted by md-translate as the original block's nextSibling): the
-// original block text is sent alongside, labeled, per spec 5.3.
+// Caps keep the request bounded (4096 output ceiling leaves headroom for
+// mandatory-thinking models; input stays comfortably small). Works on
+// translated sibling blocks too (.pb-tr is inserted by md-translate as the
+// original block's nextSibling): the original block text is sent alongside,
+// labeled, per spec 5.3.
 const PBP_EXPLAIN_BLOCK_CAP = 4000;
 const PBP_EXPLAIN_NEIGHBOR_CAP = 1200;
 
@@ -6392,8 +6393,9 @@ async function _pbpExplainRun(cap, ctx, pop, runOpts = null) {
     return;
   }
   // Action switch (spec 2.1): the prompt pair comes from the same builder the
-  // footer estimate reads (_pbpExplainBuildRequest). maxTokens 2048 for
-  // translate vs 1024 for explain.
+  // footer estimate reads (_pbpExplainBuildRequest). Both actions share the
+  // 4096 output ceiling so mandatory-thinking models do not exhaust budget
+  // before emitting visible answer text.
   const isTranslate = _pbpExplainAction === "translate";
   const { system, prompt } = _pbpExplainBuildRequest(_pbpExplainAction, cap, ctx, s);
   pbpAiBumpCounter("explain"); // local usage counter, storage.local only (both actions share the bucket)
@@ -6425,12 +6427,14 @@ async function _pbpExplainRun(cap, ctx, pop, runOpts = null) {
       }
     }
     // temperature intentionally omitted: callAIStream defaults to 0.3 (the
-    // existing ask/explain default). maxTokens 1024 per spec 5.3.
+    // existing ask/explain default). 4096 output ceiling leaves headroom for
+    // mandatory-thinking models; built-in bespoke providers negotiate OFF.
     const full = await callAIStream(s, prompt, {
-      maxTokens: isTranslate ? 2048 : 1024,
+      maxTokens: 4096,
       model: pbpAiResolveModelOverride(s),
       system,
       signal: ctrl.signal,
+      ...(typeof pbpAiShouldStreamNoThinking === "function" && pbpAiShouldStreamNoThinking(s) ? { noThinking: true } : {}),
       ...(imgPayload ? {
         images: [imgPayload],
         beforeRequest: async () => {

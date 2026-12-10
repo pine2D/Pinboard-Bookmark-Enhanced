@@ -417,6 +417,9 @@
   "aiUnknownError": {
     "message": "Unbekannter Fehler"
   },
+  "aiErrorOutputTruncated": {
+    "message": "Das Modell konnte die Antwort nicht abschließen."
+  },
   "aiErrorModelNotFound": {
     "message": "$PROVIDER$ findet das konfigurierte Modell nicht. Vielleicht wurde es abgekündigt oder der Name ist falsch geschrieben.",
     "placeholders": {

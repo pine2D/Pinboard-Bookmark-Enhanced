@@ -417,6 +417,9 @@
   "aiUnknownError": {
     "message": "Erreur inconnue"
   },
+  "aiErrorOutputTruncated": {
+    "message": "Le modèle n’a pas pu terminer sa réponse."
+  },
   "aiErrorModelNotFound": {
     "message": "$PROVIDER$ ne trouve pas le modèle configuré. Il a peut-être été retiré ou son nom est mal saisi.",
     "placeholders": {

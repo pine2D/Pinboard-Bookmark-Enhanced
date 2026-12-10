@@ -591,8 +591,12 @@ function showAIError(op, err, opSettings) {
     // the raw text stays under Details (critique 2026-10-21).
     msgEl.textContent = t("aiErrorUnreachable", provLabel, _aiEndpointHost(s) || provLabel);
   } else {
-    // Chromium's "signal timed out" is English in every UI language.
-    msgEl.textContent = `[${provLabel}] ${err?.name === "TimeoutError" ? t("trErrTimeout") : short}`;
+    // Chromium's "signal timed out" and ai.js's fixed "API did not finish its
+    // answer" (output_truncated) are English in every UI language.
+    const displayMsg = err?.name === "TimeoutError"
+      ? t("trErrTimeout")
+      : err?.code === "output_truncated" ? t("aiErrorOutputTruncated") : short;
+    msgEl.textContent = `[${provLabel}] ${displayMsg}`;
     // The service itself may be down: point at its status page, inline after
     // the reason (a fourth button would wrap the action row at popup width).
     const statusUrl = pbpAiStatusPageUrl(s, err);

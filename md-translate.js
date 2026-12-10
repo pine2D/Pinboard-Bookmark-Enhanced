@@ -2269,7 +2269,7 @@ async function _pbpTrExtractGlossary(st, signal = st.ctrl && st.ctrl.signal) {
     try {
       const raw = await callAIStream(st.s, prompt, {
         system, model, temperature: 0.1, noThinking: true,
-        signal, maxTokens: 2048,
+        signal, maxTokens: 4096,
         // T4: fold real glossary-pass usage into the run total when the provider
         // emits it (no estimate fallback here — this pass is optional/often cached).
         onUsage: (u) => { if (st.rev === revision && st.usage) { st.usage.inTok += u.inTok; st.usage.outTok += u.outTok; } }
@@ -2343,7 +2343,7 @@ function _pbpTrStreamOpts(sourceText, model, signal) {
   return {
     system: "", model, signal,
     temperature: 0.1, noThinking: true,
-    maxTokens: Math.min(8192, Math.max(1024, pbpAiEstimateTokens(projected) * 3))
+    maxTokens: Math.min(8192, Math.max(4096, pbpAiEstimateTokens(projected) * 3))
   };
 }
 

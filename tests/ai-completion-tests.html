@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="170"><title>AI completion and required-thinking tests</title>
+<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="172"><title>AI completion and required-thinking tests</title>
 <div id="results"></div><div id="summary"></div>
 <script src="../i18n.js"></script><script src="../shared.js"></script><script src="../ai.js"></script>
 <script>
@@ -805,7 +805,7 @@ await test('Anthropic Messages caller posts to the target base plus /messages wi
   assert(JSON.stringify(seen[0].headers)===ANTH_HEADERS&&noBearer(seen[0].headers),'Headers: '+JSON.stringify(seen[0].headers));
   assert(raw[0]==='{"model":"gateway-model","max_tokens":2048,"messages":[{"role":"user","content":"Synthetic provider learning request"}]}','Body: '+raw[0]);
   await callAnthropicMessages(ANTH_TARGET,'Synthetic provider learning request',{model:'override-model'});
-  assert(calls[1].model==='override-model'&&calls[1].max_tokens===1024,'Override body: '+raw[1]);
+  assert(calls[1].model==='override-model'&&calls[1].max_tokens===4096,'Override body: '+raw[1]);
 });
 await test('Anthropic Messages stream sends the documented SSE request to the target base',async()=>{
   reset([STREAM_DONE.claude]);const seen=captureRequests();
@@ -2926,6 +2926,49 @@ await test('Live 2026-12-03 advisory guards: conditional not-enabled clause neve
   try{await stream({images:[imgGood],reasoningEffort:'minimum'},{aiProvider:'siliconflow',siliconflowApiKey:'sf-fixture',siliconflowModel:'Qwen/Qwen3.5-4B'});}catch(e){negPromptErr=e;}
   assert(negPromptErr&&negPromptErr.code!=='vision_unsupported'&&calls.length===1,
     'Negated "does not support text-only prompts" must not misclassify as vision_unsupported: code='+negPromptErr?.code);
+});
+
+await test('Default 4096 budget: Gemini minimal 400 steps to low/4096 and completes; zero-text MAX_TOKENS makes only one 2xx and caches step 1',async()=>{
+  const g4={aiProvider:'gemini',geminiApiKey:'gm-fixture',geminiModel:'gemini-4-hydrogen'};
+  const min400={error:{code:400,status:'INVALID_ARGUMENT',message:'Thinking level MINIMAL is not supported for this model. Please retry with other thinking level.'}};
+  const okResp={candidates:[{finishReason:'STOP',content:{role:'model',parts:[{text:'Completed note'}]}}]};
+  reset([reply(min400,400),reply(okResp,200)]);
+  const out=await callAI(g4,'Synthetic bookmark summary prompt');
+  assert(out==='Completed note','Expected completed note, got: '+out);
+  assert(calls.length===2,'Expected 400 then low/4096 200, got '+calls.length);
+  assert(calls[0].generationConfig.maxOutputTokens===4096&&calls[0].generationConfig.thinkingConfig.thinkingLevel==='minimal',
+    'Step 0 must send minimal + default 4096: '+JSON.stringify(calls[0]));
+  assert(calls[1].generationConfig.maxOutputTokens===4096&&calls[1].generationConfig.thinkingConfig.thinkingLevel==='low',
+    'Step 1 must send low + default 4096: '+JSON.stringify(calls[1]));
+
+  // When a reasoning model still exhausts maxOutputTokens with zero visible text,
+  // _aiWithDialectFallback must not retry the 2xx response and still remember step 1.
+  const g4Trunc={aiProvider:'gemini',geminiApiKey:'gm-fixture',geminiModel:'gemini-4-hydrogen-trunc'};
+  const emptyMax={candidates:[{finishReason:'MAX_TOKENS',content:{role:'model',parts:[{text:''}]}}]};
+  reset([reply(min400,400),reply(emptyMax,200)]);
+  let caught=null;
+  try{await callAI(g4Trunc,'Synthetic bookmark summary prompt');}catch(e){caught=e;}
+  assert(caught&&caught.code==='output_truncated'&&caught.status===200,'Expected output_truncated/200, got: '+caught?.code+'/'+caught?.status);
+  assert(calls.length===2,'Zero-text MAX_TOKENS must make only one 2xx call (no retry): '+calls.length);
+  assert(calls[1].generationConfig.maxOutputTokens===4096&&calls[1].generationConfig.thinkingConfig.thinkingLevel==='low',
+    'Truncated 2xx must have sent low + 4096: '+JSON.stringify(calls[1]));
+  // Follow-up call reuses learned step 1 directly without repeating the minimal 400.
+  calls.length=0;raw.length=0;responses=[reply(okResp,200)];
+  const out2=await callAI(g4Trunc,'Synthetic bookmark summary prompt');
+  assert(out2==='Completed note'&&calls.length===1&&calls[0].generationConfig.thinkingConfig.thinkingLevel==='low',
+    'Follow-up call must reuse memoized step 1: '+JSON.stringify(calls));
+});
+
+await test('pbpAiShouldStreamNoThinking targets only built-in bespoke providers and leaves unknown gateways unmutated',async()=>{
+  assert(pbpAiShouldStreamNoThinking({aiProvider:'gemini',geminiApiKey:'k'})===true,'gemini');
+  assert(pbpAiShouldStreamNoThinking({aiProvider:'claude',claudeApiKey:'k'})===true,'claude');
+  assert(pbpAiShouldStreamNoThinking({aiProvider:'ollama',ollamaBaseUrl:'http://localhost:11434'})===true,'ollama');
+  assert(pbpAiShouldStreamNoThinking({aiProvider:'openai',openaiApiKey:'k'})===false,'openai compat already applies thinkingOff');
+  assert(pbpAiShouldStreamNoThinking({aiProvider:'deepseek',deepseekApiKey:'k'})===false,'deepseek compat');
+  assert(pbpAiShouldStreamNoThinking({aiProvider:'opencode',opencodeApiKey:'k',opencodeProtocol:'anthropic'})===false,'opencode anthropic gateway must stay unmutated');
+  assert(pbpAiShouldStreamNoThinking({aiProvider:'commandcode',commandcodeApiKey:'k',commandcodeProtocol:'anthropic'})===false,'commandcode anthropic gateway must stay unmutated');
+  assert(pbpAiShouldStreamNoThinking({aiProvider:'custom',customBaseUrl:'https://gw.example/v1',customApiKey:'k',customProtocol:'anthropic',customModel:'m'})===false,'custom anthropic gateway must stay unmutated');
+  assert(pbpAiShouldStreamNoThinking({aiProvider:'custom',customBaseUrl:'https://gw.example/v1',customApiKey:'k',customProtocol:'openai',customModel:'m'})===false,'custom openai gateway');
 });
 document.getElementById('summary').textContent=pass+' passed, '+fail+' failed';
 })();

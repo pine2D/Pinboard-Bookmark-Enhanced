@@ -417,6 +417,9 @@
   "aiUnknownError": {
     "message": "Неизвестная ошибка"
   },
+  "aiErrorOutputTruncated": {
+    "message": "Модель не завершила ответ."
+  },
   "aiErrorModelNotFound": {
     "message": "$PROVIDER$ не удалось найти настроенную модель: возможно, она больше не поддерживается или в её названии опечатка.",
     "placeholders": {

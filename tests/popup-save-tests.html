@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="328"><title>Popup Save Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="329"><title>Popup Save Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 4px 8px; margin: 4px 0; }
@@ -4836,6 +4836,20 @@ async function withPopupSubmitFixture(options, check) {
       assert(h.el["ai-error-message"].textContent === "[OpenAI] OpenAI: Route not found",
         "proxy 404 lost server message: " + h.el["ai-error-message"].textContent);
       assert(inserted.length === 0, "proxy 404 must not insert retired-model hint");
+    });
+
+    await testAsync("popup output_truncated renders localized aiErrorOutputTruncated without a status-page link", async () => {
+      const h = makePopupAi({
+        realErrorCard: true,
+        statusPageUrl: () => "",
+        respond: async () => ({ ok: false, error: { message: "API did not finish its answer", code: "output_truncated", status: 200 } }),
+      });
+      await h.doAISummary(false);
+      assert(h.el["ai-error-message"].textContent === "[OpenAI] " + enMessages.aiErrorOutputTruncated.message,
+        "output_truncated must localize message: " + h.el["ai-error-message"].textContent);
+      assert(h.el["ai-error-message"].nodes.length === 0, "output_truncated must not attach a status-page link");
+      assert(/API did not finish its answer/.test(h.el["ai-error-details"].textContent),
+        "raw details preserved in #ai-error-details: " + h.el["ai-error-details"].textContent);
     });
 
     await testAsync("an account change during the call drops the summary op silently", async () => {

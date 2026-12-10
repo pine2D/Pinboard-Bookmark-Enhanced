@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="182"><title>AI Tags Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="183"><title>AI Tags Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -2137,6 +2137,37 @@ suite("custom provider entries", () => {
         await new Promise((resolve) => setTimeout(resolve, 10));
         assertEq(modelEl.getAttribute("aria-invalid"), "true", "connection test must not clear format-validation aria-invalid");
         assertEq(modelEl.getAttribute("aria-describedby"), "ai-custom-model-invalid", "connection test must preserve format-validation aria-describedby");
+      } finally {
+        window.callAI = realCallAI;
+        if (realHealth === undefined) delete window.pbpRecordConnectionHealth;
+        else window.pbpRecordConnectionHealth = realHealth;
+        fixture.remove();
+      }
+    });
+
+    await atest("connection test localizes output_truncated via aiErrorOutputTruncated", async () => {
+      const fixture = document.createElement("div");
+      fixture.innerHTML =
+        '<select id="opt-ai-provider"><option value="gemini">Google Gemini</option></select>' +
+        '<div id="fields-gemini"><input id="opt-gemini-key" value="k" /><input id="opt-gemini-model" value="gemini-4-hydrogen" />' +
+        '<button id="test-gemini"></button><span id="test-gemini-status" class="save-status"></span></div>' +
+        '<input id="opt-pinboard-token" value="user:0123456789abcdef" /><span id="token-format-warn"></span>';
+      document.body.appendChild(fixture);
+      const realCallAI = window.callAI;
+      const realHealth = window.pbpRecordConnectionHealth;
+      window.callAI = async () => { throw Object.assign(new Error("API did not finish its answer"), { code: "output_truncated", status: 200 }); };
+      window.pbpRecordConnectionHealth = () => Promise.resolve();
+      window.chrome = {
+        i18n: { getMessage: (key, args) => key + (args ? ":" + [].concat(args).join(":") : "") },
+        permissions: { request: async () => true, contains: async () => true },
+      };
+      try {
+        setupApiTests();
+        document.getElementById("test-gemini").click();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        const statusText = document.getElementById("test-gemini-status").textContent;
+        assert(statusText.includes("aiErrorOutputTruncated"), "expected localized aiErrorOutputTruncated, got: " + statusText);
+        assert(!statusText.includes("API did not finish its answer"), "raw English message must not appear in status: " + statusText);
       } finally {
         window.callAI = realCallAI;
         if (realHealth === undefined) delete window.pbpRecordConnectionHealth;

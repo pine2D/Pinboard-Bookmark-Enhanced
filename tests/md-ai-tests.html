@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1266"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1268"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -15039,25 +15039,25 @@ suite("_aiBodyDialect / _aiParamRepair (K133)", () => {
       const out = await callAI(compat("gpt-5.4-nano"), "hi");
       ok(out === "ok", "call must succeed after the repair, got " + out);
       ok(sent.length === 2, "exactly one retry, saw " + sent.length + " requests");
-      ok(sent[0].body.max_tokens === 1024, "first request carried max_tokens: " + JSON.stringify(sent[0].body));
-      ok(sent[1].body.max_completion_tokens === 1024, "retry carried max_completion_tokens: " + JSON.stringify(sent[1].body));
+      ok(sent[0].body.max_tokens === 4096, "first request carried max_tokens: " + JSON.stringify(sent[0].body));
+      ok(sent[1].body.max_completion_tokens === 4096, "retry carried max_completion_tokens: " + JSON.stringify(sent[1].body));
       ok(!("max_tokens" in sent[1].body), "retry must NOT also carry max_tokens: " + JSON.stringify(sent[1].body));
     }],
     ["the repair is memoized: the next call sends the right field on the FIRST request", async () => {
       reset({ kind: "ok" });
       await callAI(compat("gpt-5.4-nano"), "hi");
       ok(sent.length === 1, "no wasted round trip, saw " + sent.length);
-      ok(sent[0].body.max_completion_tokens === 1024 && !("max_tokens" in sent[0].body), "memoized field: " + JSON.stringify(sent[0].body));
+      ok(sent[0].body.max_completion_tokens === 4096 && !("max_tokens" in sent[0].body), "memoized field: " + JSON.stringify(sent[0].body));
     }],
     ["the memo is per (provider, model): another model starts over", async () => {
       reset({ kind: "ok" });
       await callAI(compat("gpt-4.1-mini"), "hi");
-      ok(sent[0].body.max_tokens === 1024, "other model must not inherit the memo: " + JSON.stringify(sent[0].body));
+      ok(sent[0].body.max_tokens === 4096, "other model must not inherit the memo: " + JSON.stringify(sent[0].body));
     }],
     ["the memo is per (provider, model): another provider with the same model id starts over", async () => {
       reset({ kind: "ok" });
       await callAI({ aiProvider: "groq", groqApiKey: "k", groqModel: "gpt-5.4-nano" }, "hi");
-      ok(sent[0].body.max_tokens === 1024, "other provider must not inherit the memo: " + JSON.stringify(sent[0].body));
+      ok(sent[0].body.max_tokens === 4096, "other provider must not inherit the memo: " + JSON.stringify(sent[0].body));
     }],
     ["a 400 that names no healable parameter still surfaces unchanged, with no retry", async () => {
       reset({ kind: "err", status: 400, body: OPENAI_400_CONTEXT });
@@ -15089,7 +15089,7 @@ suite("_aiBodyDialect / _aiParamRepair (K133)", () => {
       for (const r of sent) ok(r.body.max_completion_tokens === 8192 && !("max_tokens" in r.body), "no rename: " + JSON.stringify(r.body));
       reset({ kind: "ok" });
       await callAI(s, "hi");
-      ok(sent.length === 1 && sent[0].body.max_completion_tokens === 1024 && !("max_tokens" in sent[0].body),
+      ok(sent.length === 1 && sent[0].body.max_completion_tokens === 4096 && !("max_tokens" in sent[0].body),
         "the declared field must survive: " + JSON.stringify(sent));
     }],
     ["a temperature refusal drops the field and is memoized", async () => {
@@ -15106,15 +15106,15 @@ suite("_aiBodyDialect / _aiParamRepair (K133)", () => {
       reset({ kind: "ok" });
       await callAI({ aiProvider: "openai", openaiApiKey: "k", openaiModel: "gpt-5.4-nano" }, "hi");
       ok(sent.length === 1, "no retry needed, saw " + sent.length);
-      ok(sent[0].body.max_completion_tokens === 1024 && !("max_tokens" in sent[0].body), "body: " + JSON.stringify(sent[0].body));
+      ok(sent[0].body.max_completion_tokens === 4096 && !("max_tokens" in sent[0].body), "body: " + JSON.stringify(sent[0].body));
     }],
     ["the streaming path heals the same way (not a non-stream-only fix)", async () => {
       reset({ kind: "err", status: 400, body: OPENAI_400_MAX_TOKENS }, { kind: "stream" });
       const out = await callAIStream(compat("stream-model"), "hi", {}, () => {});
       ok(out === "ok", "stream must succeed after the repair, got " + JSON.stringify(out));
       ok(sent.length === 2, "one retry, saw " + sent.length);
-      ok(sent[0].body.max_tokens === 1024 && sent[0].body.stream === true, "first stream request: " + JSON.stringify(sent[0].body));
-      ok(sent[1].body.max_completion_tokens === 1024 && !("max_tokens" in sent[1].body), "retry: " + JSON.stringify(sent[1].body));
+      ok(sent[0].body.max_tokens === 4096 && sent[0].body.stream === true, "first stream request: " + JSON.stringify(sent[0].body));
+      ok(sent[1].body.max_completion_tokens === 4096 && !("max_tokens" in sent[1].body), "retry: " + JSON.stringify(sent[1].body));
     }],
     ["Anthropic's max_tokens is a required Messages-API field and is never renamed", async () => {
       reset({ kind: "ok" }, { kind: "stream" });
@@ -15122,7 +15122,7 @@ suite("_aiBodyDialect / _aiParamRepair (K133)", () => {
       await callAIStream({ aiProvider: "claude", claudeApiKey: "k", claudeModel: "claude-haiku-4-5" }, "hi", {}, () => {});
       ok(sent.length === 2, "two requests, saw " + sent.length);
       for (const r of sent) {
-        ok(r.body.max_tokens === 1024, "claude keeps max_tokens: " + JSON.stringify(r.body));
+        ok(r.body.max_tokens === 4096, "claude keeps max_tokens: " + JSON.stringify(r.body));
         ok(!("max_completion_tokens" in r.body), "claude must never get the OpenAI spelling: " + JSON.stringify(r.body));
       }
     }],
@@ -20114,6 +20114,74 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       window.pbpTrCacheSet = savedTrSet;
       window.pbpTrViewSet = savedViewSet;
     }
+  });
+
+  await atest("Skim and Explain pass 4096 maxTokens and scope noThinking:true to built-in bespoke providers only", async () => {
+    const savedSkim = _pbpSkimState;
+    const savedStream = window.callAIStream;
+    const savedExpSettings = _pbpExplainSettings;
+    const savedExpAiOk = _pbpExplainAiOk;
+    const savedExpAction = _pbpExplainAction;
+    const savedExpAbort = _pbpExplainAbort;
+    const host = document.createElement("div");
+    host.innerHTML = '<div id="skim-body"></div><span id="skim-status"></span><button id="skim-stop" hidden></button><button id="skim-regen"></button><div id="skim-usage" hidden></div>';
+    document.body.appendChild(host);
+    const view = _t4View("<p>Synthetic article body paragraph for skim and explain budget verification.</p>");
+    const pop = document.createElement("div");
+    pop.innerHTML = '<div class="xp-body"></div><button class="xp-save" hidden></button>';
+    document.body.appendChild(pop);
+    const captured = [];
+    window.callAIStream = async (settings, prompt, opts) => {
+      captured.push({ provider: settings.aiProvider, protocol: settings.customProtocol || settings.opencodeProtocol || "", maxTokens: opts.maxTokens, noThinking: opts.noThinking === true });
+      return "- [P1] Synthetic bullet";
+    };
+    const cases = [
+      { label: "gemini", s: { aiProvider: "gemini", geminiApiKey: "k", geminiModel: "gemini-4-hydrogen" }, expectNoThink: true },
+      { label: "claude", s: { aiProvider: "claude", claudeApiKey: "k" }, expectNoThink: true },
+      { label: "ollama", s: { aiProvider: "ollama", ollamaBaseUrl: "http://localhost:11434" }, expectNoThink: true },
+      { label: "opencode-anthropic", s: { aiProvider: "opencode", opencodeApiKey: "k", opencodeProtocol: "anthropic" }, expectNoThink: false },
+      { label: "custom-anthropic", s: { aiProvider: "custom", customBaseUrl: "https://gw.example/v1", customApiKey: "k", customProtocol: "anthropic", customModel: "m" }, expectNoThink: false },
+    ];
+    try {
+      for (const c of cases) {
+        captured.length = 0;
+        _pbpSkimState = { s: c.s, url: "https://example.test/skim-" + c.label, title: "Title", forum: false, gen: 0, running: false, ctrl: null };
+        await _pbpSkimRun();
+        assertEq(captured.length, 1, "skim " + c.label + " fired");
+        assertEq(captured[0].maxTokens, 4096, "skim " + c.label + " maxTokens=4096");
+        assertEq(captured[0].noThinking, c.expectNoThink, "skim " + c.label + " noThinking=" + c.expectNoThink);
+
+        for (const action of ["explain", "translate"]) {
+          captured.length = 0;
+          _pbpExplainSettings = c.s;
+          _pbpExplainAiOk = true;
+          _pbpExplainAction = action;
+          await _pbpExplainRun({ text: "WAL", range: document.createRange() }, { sentence: "SQLite WAL mode.", blockText: "SQLite WAL mode.", prevText: "", nextText: "" }, pop);
+          assertEq(captured.length, 1, action + " " + c.label + " fired");
+          assertEq(captured[0].maxTokens, 4096, action + " " + c.label + " maxTokens=4096");
+          assertEq(captured[0].noThinking, c.expectNoThink, action + " " + c.label + " noThinking=" + c.expectNoThink);
+        }
+      }
+    } finally {
+      _pbpSkimState = savedSkim;
+      window.callAIStream = savedStream;
+      _pbpExplainSettings = savedExpSettings;
+      _pbpExplainAiOk = savedExpAiOk;
+      _pbpExplainAction = savedExpAction;
+      _pbpExplainAbort = savedExpAbort;
+      host.remove();
+      view.remove();
+      pop.remove();
+    }
+  });
+
+  test("_pbpTrStreamOpts floors short blocks at 4096 while keeping the 8192 ceiling", () => {
+    const shortOpts = _pbpTrStreamOpts("Short heading", "gemini-4-hydrogen", null);
+    assertEq(shortOpts.maxTokens, 4096, "short block floor must be 4096");
+    assertEq(shortOpts.noThinking, true, "translate stream keeps noThinking:true");
+    const longCjk = "这是一段用于测试长中文段落输出上限估算的合成文本。".repeat(300);
+    const longOpts = _pbpTrStreamOpts(longCjk, "gemini-4-hydrogen", null);
+    assertEq(longOpts.maxTokens, 8192, "long CJK block keeps 8192 ceiling");
   });
 })();
 </script>
