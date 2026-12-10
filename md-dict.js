@@ -1942,13 +1942,14 @@ function _pbpDictLiveSay(row, paint, text) {
 // inserted afresh, so each failure is announced once and never also spoken by
 // a status line. Neutral answers and progress never use it: they stay in the
 // polite status lines with the info icon (or none). Empty text clears it.
-function _pbpDictActionError(trigger, text) {
+function _pbpDictActionError(trigger, text, link = null) {
   const old = trigger?.nextElementSibling;
   if (old?.classList.contains("xp-dict-action-error")) old.remove();
   if (!text || !trigger?.parentElement) return null;
   const error = document.createElement("p"); error.className = "xp-dict-msg xp-dict-action-error";
   error.setAttribute("role", "alert");
   _pbpDictToneText(error, text, "error");
+  if (link) error.append(" ", link);
   trigger.after(error);
   return error;
 }
@@ -2278,10 +2279,10 @@ function _pbpDictEntryMount(host, opts) {
   // or account failure, a cache write that failed). The status node speaks
   // plain and neutral text politely; an error there is an alert line in its
   // place instead (plan 3.4), so only an error interrupts.
-  const message = (text, tone = "") => {
+  const message = (text, tone = "", link = null) => {
     const error = tone === "error";
     _pbpDictLiveSay(status, value => _pbpDictToneText(status, value, error ? "" : tone), error ? "" : text);
-    _pbpDictActionError(status, error ? text : "");
+    _pbpDictActionError(status, error ? text : "", error ? link : null);
   };
   // One feedback box: the phase line (the only live region), the elapsed
   // seconds as plain text beside it -- never inside an aria-live or
@@ -2318,10 +2319,10 @@ function _pbpDictEntryMount(host, opts) {
   // status line; an error goes to an alert line right after the button that
   // failed (trigger: the feedback's own action, or the generate button for
   // the first entry), or to the panel's line when that button is gone.
-  const usageMessage = (feedback, text, state = "", trigger = feedback.anchor) => {
+  const usageMessage = (feedback, text, state = "", trigger = feedback.anchor, link = null) => {
     const error = state === "error" && !!text;
-    if (error && !trigger?.isConnected) message(text, "error");
-    else if (trigger) _pbpDictActionError(trigger, error ? text : "");
+    if (error && !trigger?.isConnected) message(text, "error", link);
+    else if (trigger) _pbpDictActionError(trigger, error ? text : "", error ? link : null);
     if (error) { text = ""; state = ""; }
     const tone = state === "neutral" ? state : "";
     _pbpDictLiveSay(feedback.box, value => _pbpDictToneText(feedback.text, value, tone), text);
@@ -3051,7 +3052,8 @@ function _pbpDictEntryMount(host, opts) {
         // miss: it has its own neutral copy, apart from the no-sources one.
         const text = t(error?.code === "unsupported_usage" && category !== "etymology" ? "dictUsagePointsEmpty" : _pbpDictGenerationErrorKey(error, true));
         if (document.activeElement === feedback.cancel) restoreFocus = origin;
-        usageMessage(feedback, text, _pbpDictFailureTone(error));
+        const modelLink = typeof pbpAiModelListLink === "function" ? pbpAiModelListLink(settings, error) : null;
+        usageMessage(feedback, text, _pbpDictFailureTone(error), feedback.anchor, modelLink);
       } finally {
         endProgress(act);
         if (epoch === version) {
@@ -3115,7 +3117,8 @@ function _pbpDictEntryMount(host, opts) {
       // this run's own polite line with the info icon. Writing it hides the
       // cancel, so note first whether focus was there.
       cancelFocused = document.activeElement === feedback.cancel;
-      usageMessage(feedback, t(_pbpDictGenerationErrorKey(error)), _pbpDictFailureTone(error), trigger);
+      const modelLink = typeof pbpAiModelListLink === "function" ? pbpAiModelListLink(settings, error) : null;
+      usageMessage(feedback, t(_pbpDictGenerationErrorKey(error)), _pbpDictFailureTone(error), trigger, modelLink);
     } finally {
       endProgress(act);
       if (epoch === version) {

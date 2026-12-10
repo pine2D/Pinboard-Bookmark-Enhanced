@@ -572,6 +572,15 @@ function showAIError(op, err, opSettings) {
     const hintEl = document.createElement("div");
     hintEl.className = "model-not-found-hint";
     hintEl.textContent = mnf.hint;
+    const modelListUrl = typeof pbpAiModelNotFoundUrl === "function" ? pbpAiModelNotFoundUrl(s, err) : "";
+    if (modelListUrl) {
+      const link = document.createElement("a");
+      link.href = modelListUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = t("modelList");
+      hintEl.append(" ", link);
+    }
     msgEl.parentElement.insertBefore(hintEl, msgEl.nextSibling);
   } else if (_aiIsUnreachableError(err, short)) {
     // fetch()'s bare TypeError ("Failed to fetch") names neither the cause

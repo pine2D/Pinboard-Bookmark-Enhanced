@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1260"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1264"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -8063,8 +8063,11 @@ suiteIf("skim error attribution", "_pbpSkimShowError", () => {
       assertEq(body.querySelector(".skim-err").firstChild.textContent, "trErrQuota", "429 names the quota");
       assert(body.querySelector(".skim-err .ai-status-link"), "a rate-limited service offers its status page");
       _pbpSkimShowError({ code: "model_not_found", message: "model gpt-oops does not exist" });
-      assertEq(text(), "model gpt-oops does not exist previewAiOverrideErrHint",
+      assertEq(body.querySelector(".skim-err").firstChild.textContent, "model gpt-oops does not exist previewAiOverrideErrHint",
         "a coded failure keeps its own message and names the preview override");
+      assertEq(body.querySelector(".skim-err .ai-status-link")?.getAttribute("href"),
+        "https://developers.openai.com/api/docs/models",
+        "an official model_not_found offers its model list");
       _pbpSkimShowError({});
       assertEq(text(), "skimFailed",
         "a message-less rejection falls back to skim's own line, never ai.js's translate literal");
@@ -19918,6 +19921,78 @@ suite("Reader Vision pure helpers (P1-C)", () => {
     } finally {
       frame.remove();
       expFrame.remove();
+    }
+  });
+
+  test("pbpAiModelListLink returns .ai-status-link only for official model_not_found and leaves pbpAiStatusPageUrl empty", () => {
+    const err = { code: "model_not_found", status: 404, message: "missing" };
+    const link = pbpAiModelListLink({ aiProvider: "gemini" }, err);
+    assert(!!link && link.tagName === "A" && link.classList.contains("ai-status-link")
+      && link.getAttribute("href") === "https://aistudio.google.com/docs/models"
+      && link.getAttribute("rel") === "noopener noreferrer", "official gemini model_not_found link");
+    assertEq(pbpAiStatusPageUrl({ aiProvider: "gemini" }, err), "", "statusPageUrl stays empty for model_not_found");
+    assertEq(pbpAiModelListLink({ aiProvider: "openai", openaiBaseUrl: "https://proxy.example/v1" }, err), null, "proxy hides model list link");
+    assertEq(pbpAiModelListLink({ aiProvider: "qwen", qwenRegion: "tokyo", qwenWorkspaceId: "" }, err), null, "incomplete tokyo hides model list link");
+    assertEq(pbpAiModelListLink({ aiProvider: "gemini" }, { status: 503, message: "down" }), null, "5xx returns null");
+  });
+
+  test("B4: _pbpAskErrorUi uses failed request's runSettings rather than mutated _pbpAskState.s", () => {
+    const prevState = _pbpAskState;
+    try {
+      // Simulate user switching _pbpAskState.s to official Gemini while a proxy request failed.
+      _pbpAskState = { s: { aiProvider: "gemini", geminiApiKey: "k" }, running: false };
+      const proxyA = document.createElement("div");
+      _pbpAskErrorUi(proxyA, { code: "model_not_found", status: 404, message: "Route not found" }, "q1", {}, {
+        aiProvider: "openai", openaiApiKey: "k", openaiBaseUrl: "https://proxy.example/v1",
+      });
+      assertEq(proxyA.querySelector("a.ai-status-link"), null, "proxy request must not inherit switched Gemini catalog");
+
+      // Conversely, a failed official DeepSeek request keeps DeepSeek's catalog even after switching to OpenAI.
+      _pbpAskState = { s: { aiProvider: "openai", openaiApiKey: "k" }, running: false };
+      const dsA = document.createElement("div");
+      _pbpAskErrorUi(dsA, { code: "model_not_found", status: 404, message: "missing" }, "q2", {}, {
+        aiProvider: "deepseek", deepseekApiKey: "k",
+      });
+      assertEq(dsA.querySelector("a.ai-status-link")?.getAttribute("href"),
+        "https://api-docs.deepseek.com/quick_start/pricing/", "failed request keeps its own provider catalog");
+    } finally {
+      _pbpAskState = prevState;
+    }
+  });
+
+  test("_pbpSkimShowError appends model list link from failedSettings for official model_not_found", () => {
+    const prevState = _pbpSkimState;
+    const host = document.createElement("div");
+    host.innerHTML = '<div id="skim-body"></div><span id="skim-status"></span>';
+    document.body.appendChild(host);
+    try {
+      _pbpSkimState = { s: { aiProvider: "gemini", geminiApiKey: "k" }, running: false };
+      _pbpSkimShowError({ code: "model_not_found", status: 404, message: "missing" }, {
+        aiProvider: "ark", arkApiKey: "k", arkRegion: "intl",
+      });
+      assertEq(host.querySelector("#skim-body a.ai-status-link")?.getAttribute("href"),
+        "https://docs.byteplus.com/en/docs/modelark/model-list", "skim uses failedSettings ark intl catalog");
+      _pbpSkimShowError({ code: "model_not_found", status: 404, message: "missing" }, {
+        aiProvider: "custom", customBaseUrl: "https://gw.example/v1", customApiKey: "k",
+      });
+      assertEq(host.querySelector("#skim-body a.ai-status-link"), null, "skim hides catalog on custom endpoint");
+    } finally {
+      _pbpSkimState = prevState;
+      host.remove();
+    }
+  });
+
+  test("_pbpTrNoteStatusPage records model-list link for official model_not_found", () => {
+    const prevLink = _pbpTrStatusLink;
+    try {
+      _pbpTrStatusLink = null;
+      _pbpTrNoteStatusPage({ s: { aiProvider: "mistral", mistralApiKey: "k" } }, { code: "model_not_found", status: 404 });
+      assertEq(_pbpTrStatusLink?.getAttribute("href"), "https://docs.mistral.ai/models", "translate notes official model-list link");
+      _pbpTrStatusLink = null;
+      _pbpTrNoteStatusPage({ s: { aiProvider: "openai", openaiApiKey: "k", openaiBaseUrl: "https://proxy.example/v1" } }, { code: "model_not_found", status: 404 });
+      assertEq(_pbpTrStatusLink, null, "translate omits model-list link on proxy");
+    } finally {
+      _pbpTrStatusLink = prevLink;
     }
   });
 })();

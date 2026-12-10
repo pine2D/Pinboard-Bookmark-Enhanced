@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="173"><title>AI Tags Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="178"><title>AI Tags Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -1842,6 +1842,136 @@ suite("custom provider entries", () => {
       assert(run.status.includes("typo-model"), "status never named the broken override: " + run.status);
       assert(/(^| )warn( |$)/.test(run.tone) && !/(^| )bad( |$)/.test(run.tone),
         "the partial failure took the whole-provider error tone: " + run.tone);
+    });
+
+    test("provider keyUrl/modelsUrl helpers gate on official valid endpoints and track regions", () => {
+      assertEq(pbpAiProviderKeyUrl({ aiProvider: "gemini" }), "https://aistudio.google.com/apikey", "gemini keyUrl");
+      assertEq(pbpAiModelListUrl({ aiProvider: "gemini" }), "https://aistudio.google.com/docs/models", "gemini modelsUrl");
+      // Qwen regions: Tokyo without workspace keeps keyUrl for console access, but hides modelsUrl on endpoint_invalid.
+      assertEq(pbpAiProviderKeyUrl({ aiProvider: "qwen", qwenRegion: "tokyo", qwenWorkspaceId: "" }),
+        "https://modelstudio.console.alibabacloud.com/ap-northeast-1/settings/api-key", "qwen tokyo keyUrl");
+      assertEq(pbpAiModelListUrl({ aiProvider: "qwen", qwenRegion: "tokyo", qwenWorkspaceId: "" }), "", "qwen tokyo missing ws hides modelsUrl");
+      assertEq(pbpAiModelListUrl({ aiProvider: "qwen", qwenRegion: "tokyo", qwenWorkspaceId: "llm-abc123" }),
+        "https://www.alibabacloud.com/help/en/model-studio/models", "qwen tokyo valid ws shows intl modelsUrl");
+      assertEq(pbpAiModelListUrl({ aiProvider: "qwen", qwenRegion: "beijing", qwenWorkspaceId: "BAD_WS" }), "", "qwen invalid ws hides modelsUrl");
+      assertEq(pbpAiProviderKeyUrl({ aiProvider: "qwen", qwenRegion: "" }), "", "qwen unknown region hides keyUrl");
+      assertEq(pbpAiModelListUrl({ aiProvider: "qwen", qwenRegion: "" }), "", "qwen unknown region hides modelsUrl");
+      // Ark domestic vs BytePlus international + unknown region
+      assertEq(pbpAiProviderKeyUrl({ aiProvider: "ark", arkRegion: "intl" }),
+        "https://console.byteplus.com/ark/region:ark+ap-southeast-1/apiKey", "ark intl keyUrl");
+      assertEq(pbpAiModelListUrl({ aiProvider: "ark", arkRegion: "intl" }),
+        "https://docs.byteplus.com/en/docs/modelark/model-list", "ark intl modelsUrl");
+      assertEq(pbpAiModelListUrl({ aiProvider: "ark", arkRegion: "cn" }),
+        "https://docs.volcengine.com/docs/ark/model-list?lang=zh", "ark cn modelsUrl");
+      assertEq(pbpAiProviderKeyUrl({ aiProvider: "ark", arkRegion: "" }), "", "ark unknown region hides keyUrl");
+      assertEq(pbpAiModelListUrl({ aiProvider: "ark", arkRegion: "" }), "", "ark unknown region hides modelsUrl");
+      // OpenCode unknown protocol hides modelsUrl
+      assertEq(pbpAiModelListUrl({ aiProvider: "opencode", opencodeProtocol: "" }), "", "opencode unknown protocol");
+      assertEq(pbpAiModelListUrl({ aiProvider: "opencode", opencodeProtocol: "anthropic" }),
+        "https://opencode.ai/docs/console/models/", "opencode valid protocol");
+      // OpenAI proxy hides modelsUrl; Ollama loopback keeps library URL while invalid URL hides it; Custom hides it
+      assertEq(pbpAiModelListUrl({ aiProvider: "openai", openaiBaseUrl: "https://api.openai.com/v1" }),
+        "https://developers.openai.com/api/docs/models", "openai official");
+      assertEq(pbpAiModelListUrl({ aiProvider: "openai", openaiBaseUrl: "https://proxy.example/v1" }), "", "openai proxy");
+      assertEq(pbpAiModelListUrl({ aiProvider: "ollama", ollamaBaseUrl: "http://127.0.0.1:11434" }),
+        "https://ollama.com/library", "ollama loopback");
+      assertEq(pbpAiModelListUrl({ aiProvider: "ollama", ollamaBaseUrl: "not-a-url" }), "", "ollama invalid url");
+      assertEq(pbpAiModelListUrl({ aiProvider: "custom", customBaseUrl: "https://gw.example/v1" }), "", "custom");
+      assertEq(pbpAiModelNotFoundUrl({ aiProvider: "gemini" }, { code: "model_not_found" }),
+        "https://aistudio.google.com/docs/models", "model_not_found returns modelsUrl");
+      assertEq(pbpAiModelNotFoundUrl({ aiProvider: "gemini" }, { status: 503 }), "", "non-model error returns empty");
+    });
+
+    async function runConnectivityModelNotFoundTest({ provider, domId, baseUrl, override, secondFails, editedBeforeReturn }) {
+      const dom = domId || provider;
+      const fixture = document.createElement("div");
+      fixture.innerHTML =
+        `<select id="opt-ai-provider"><option value="gemini">Google Gemini</option><option value="openai">OpenAI</option><option value="deepseek">DeepSeek</option></select>` +
+        `<div id="fields-gemini"><input id="opt-gemini-key" value="k" /><input id="opt-gemini-model" value="bad-gem" /><button id="test-gemini"></button><span id="test-gemini-status" class="save-status"></span></div>` +
+        `<div id="fields-openai" hidden><input id="opt-openai-key" value="k" /><input id="opt-openai-model" value="m" /><input id="opt-openai-baseurl" value="${baseUrl || "https://api.openai.com/v1"}" /><button id="test-openai"></button><span id="test-openai-status" class="save-status"></span></div>` +
+        `<div id="fields-deepseek" hidden><input id="opt-deepseek-key" value="k" /><input id="opt-deepseek-model" value="custom-ds" /><button id="test-deepseek"></button><span id="test-deepseek-status" class="save-status"></span></div>` +
+        `<input id="opt-deepseek-tools-key" value="k" /><button id="test-deepseek-tools"></button><span id="test-deepseek-tools-status" class="save-status"></span>` +
+        `<input id="opt-preview-ai-model" value="${override || ""}" /><input type="checkbox" id="opt-preview-ai-enabled" checked />` +
+        `<input id="opt-pinboard-token" value="user:0123456789abcdef" /><span id="token-format-warn"></span>`;
+      document.body.appendChild(fixture);
+      document.getElementById("opt-ai-provider").value = provider;
+      ["gemini", "openai", "deepseek"].forEach((p) => { document.getElementById(`fields-${p}`).hidden = p !== provider; });
+      const health = [];
+      const realCallAI = window.callAI;
+      const realHealth = window.pbpRecordConnectionHealth;
+      let calls = 0;
+      window.callAI = async () => {
+        calls++;
+        if (editedBeforeReturn && calls === 1) {
+          const inp = document.getElementById(`opt-${provider}-model`);
+          if (inp) inp.value = "fixed-by-user";
+        }
+        if (secondFails) {
+          if (calls === 1) return "OK";
+          throw Object.assign(new Error("no such override model"), { code: "model_not_found", status: 404 });
+        }
+        throw Object.assign(new Error("Route not found"), { code: "model_not_found", status: 404 });
+      };
+      window.pbpRecordConnectionHealth = (id, ok, code) => { health.push({ id, ok, code }); return Promise.resolve(); };
+      window.chrome = {
+        i18n: { getMessage: (key, args) => key + (args ? ":" + [].concat(args).join(":") : "") },
+        permissions: { request: async () => true, contains: async () => true },
+      };
+      try {
+        setupApiTests();
+        document.getElementById(`test-${dom}`).click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        const statusEl = document.getElementById(`test-${dom}-status`);
+        const link = statusEl.querySelector("a");
+        const modelEl = document.getElementById(`opt-${provider}-model`);
+        return {
+          statusText: statusEl.textContent,
+          tone: statusEl.className,
+          linkHref: link ? link.getAttribute("href") : "",
+          modelInvalid: modelEl ? modelEl.getAttribute("aria-invalid") : null,
+          health,
+        };
+      } finally {
+        window.callAI = realCallAI;
+        if (realHealth === undefined) delete window.pbpRecordConnectionHealth;
+        else window.pbpRecordConnectionHealth = realHealth;
+        fixture.remove();
+      }
+    }
+
+    await atest("official Test connection model_not_found omits redundant Settings hint, appends modelList link, and marks model field", async () => {
+      const r = await runConnectivityModelNotFoundTest({ provider: "gemini" });
+      assert(r.statusText.includes("aiErrorModelNotFound"), "missing msg: " + r.statusText);
+      assert(!r.statusText.includes("aiErrorModelNotFoundHint"), "redundant Settings hint leaked: " + r.statusText);
+      assertEq(r.linkHref, "https://aistudio.google.com/docs/models", "model list link");
+      assertEq(r.modelInvalid, "true", "model field marked invalid");
+      assertEq(r.health[0].code, "model_not_found", "health code");
+    });
+
+    await atest("proxy 404 in Test connection keeps server message without marking model field or linking OpenAI catalog", async () => {
+      const r = await runConnectivityModelNotFoundTest({ provider: "openai", baseUrl: "https://proxy.example/v1" });
+      assert(r.statusText.includes("Route not found"), "server message dropped: " + r.statusText);
+      assert(!r.statusText.includes("aiErrorModelNotFound"), "proxy 404 misclassified as retired OpenAI model");
+      assertEq(r.linkHref, "", "proxy must not link official OpenAI model catalog");
+      assertEq(r.modelInvalid, null, "proxy 404 must not flag model input");
+      assertEq(r.health[0].code, "failed", "health code");
+    });
+
+    await atest("reader override model_not_found appends modelList link on warn banner without flagging main model field", async () => {
+      const r = await runConnectivityModelNotFoundTest({ provider: "gemini", override: "bad-ovr", secondFails: true });
+      assertEq(r.health[0].ok, true, "provider remains ok");
+      assertEq(r.health[0].code, "override_bad", "health stays override_bad");
+      assert(/(^| )warn( |$)/.test(r.tone), "warn tone: " + r.tone);
+      assertEq(r.linkHref, "https://aistudio.google.com/docs/models", "override model list link");
+      assertEq(r.modelInvalid, null, "main model input untouched");
+    });
+
+    await atest("DeepSeek tools test and already-edited model inputs are never marked invalid on async model_not_found", async () => {
+      const rTools = await runConnectivityModelNotFoundTest({ provider: "deepseek", domId: "deepseek-tools" });
+      assertEq(rTools.modelInvalid, null, "DeepSeek tools test must not flag main #opt-deepseek-model");
+      assertEq(rTools.linkHref, "https://api-docs.deepseek.com/quick_start/pricing/", "DeepSeek tools status still links official pricing/models");
+      const rEdited = await runConnectivityModelNotFoundTest({ provider: "gemini", editedBeforeReturn: true });
+      assertEq(rEdited.modelInvalid, null, "user-edited model input must not be marked invalid by stale test result");
     });
 
     // ---- Custom provider entries on the wire (multi-custom-providers T5) ----

@@ -2677,8 +2677,8 @@
   "openrouterTagline": {
     "message": "一个 API 即可调用 100 多个模型。"
   },
-  "browseModelsAt": {
-    "message": "浏览模型列表："
+  "modelList": {
+    "message": "模型列表"
   },
   "mdPreviewEmpty": {
     "message": "这里还没有内容。请先打开网页，再在扩展弹窗中点击「阅读器」。"
@@ -5631,7 +5631,6 @@
   "mdAsrErrTooLarge": {"message":"录音大小超过 DeepSeek ASR 的 8 MB 上限。"},
   "mdAsrErrFailed": {"message":"语音转写失败，请稍后再试。"},
   "hintDeepseekKey": {"message":"除常规 AI 功能外，还用于网页提取（DeepSeek Fetch）、PDF 与图片 OCR 导入、阅读页语音输入和单词发音。"},
-  "hintDeepseekModel": {"message":"支持 deepseek-flash、deepseek-chat 和 deepseek-reasoner。"},
   "deepseekToolsCredentialsSection": {"message":"DeepSeek 工具凭据（OCR、网页提取、语音与发音）"},
   "deepseekToolsKeyReady": {"message":"已保存 API Key"},
   "hintDeepseekToolsKey": {"message":"保留当前 AI 服务商不变，单独保存用于 DeepSeek Fetch、PDF 与图片 OCR、阅读页语音输入和单词发音的 DeepSeek API Key。"},

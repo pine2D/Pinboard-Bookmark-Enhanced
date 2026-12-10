@@ -2677,8 +2677,8 @@
   "openrouterTagline": {
     "message": "Accédez à plus de 100 modèles via une seule API."
   },
-  "browseModelsAt": {
-    "message": "Parcourir les modèles :"
+  "modelList": {
+    "message": "Liste des modèles"
   },
   "mdPreviewEmpty": {
     "message": "Rien à lire pour l'instant. Ouvrez une page, puis cliquez sur « Lecture » dans le popup de l'extension."
@@ -5637,7 +5637,6 @@
   "mdAsrErrTooLarge": {"message":"Cet enregistrement dépasse la limite de 8 Mo de DeepSeek ASR."},
   "mdAsrErrFailed": {"message":"Échec de la transcription vocale. Réessayez dans un instant."},
   "hintDeepseekKey": {"message":"Sert aussi à DeepSeek Fetch, à l’OCR de PDF et d’images, à la saisie vocale du lecteur et à la prononciation du dictionnaire."},
-  "hintDeepseekModel": {"message":"Prend en charge deepseek-flash, deepseek-chat et deepseek-reasoner."},
   "deepseekToolsCredentialsSection": {"message":"Identifiants des outils DeepSeek (OCR, Fetch, voix et TTS)"},
   "deepseekToolsKeyReady": {"message":"Clé API enregistrée"},
   "hintDeepseekToolsKey": {"message":"Enregistrez une clé API DeepSeek pour DeepSeek Fetch, l'OCR de PDF et d'images, la saisie vocale du lecteur et la prononciation du dictionnaire tout en gardant votre fournisseur d'IA actuel."},

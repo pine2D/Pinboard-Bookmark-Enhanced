@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="52"><title>Options Listbox Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="55"><title>Options Listbox Tests</title>
 <style>
 .case.pass{color:#0a0}.case.fail{color:#c00;font-weight:bold}
 #fixture{position:absolute;left:-10000px;top:0;width:1200px;height:900px;border:0}
@@ -1804,6 +1804,93 @@ function pbpTestChromeStub(enMessages, storageDelayMs, localSeed) {
         "shortcut action row must place the Chrome shortcuts button before .shortcut-current: " + (label && label.id));
       assert(!row.querySelector(".hint"), "the action row still carries an inline label: " + label.id);
     }
+  });
+
+  const selectChange = (select, value) => {
+    setValue(select, value);
+    select.dispatchEvent(new win.Event("change", { bubbles: true }));
+  };
+
+  test("regional Qwen and Ark links and Ark placeholder follow live region and workspace edits", async () => {
+    showPanel("panel-ai");
+    selectChange(provider(), "qwen");
+    await nextFrame();
+    const qwenRegion = doc.getElementById("opt-qwen-region");
+    const qwenWs = doc.getElementById("opt-qwen-workspace");
+    const qwenKeyLink = doc.querySelector('a[data-provider-link="qwen:key"]');
+    const qwenModelsLink = doc.querySelector('a[data-provider-link="qwen:models"]');
+    const qwenModelsRow = qwenModelsLink.closest("p.hint");
+    assert(qwenKeyLink.getAttribute("href") === "https://bailian.console.aliyun.com/cn-beijing/settings/api-key", "qwen beijing keyUrl: " + qwenKeyLink.getAttribute("href"));
+    assert(qwenModelsLink.getAttribute("href") === "https://help.aliyun.com/zh/model-studio/models" && !qwenModelsRow.hidden, "qwen beijing modelsUrl");
+    selectChange(qwenRegion, "tokyo");
+    await sleep(0);
+    assert(qwenKeyLink.getAttribute("href") === "https://modelstudio.console.alibabacloud.com/ap-northeast-1/settings/api-key", "qwen tokyo keyUrl stays visible without workspace");
+    assert(qwenModelsRow.hidden && !qwenModelsLink.hasAttribute("href"), "qwen tokyo hides modelsUrl until workspace is filled");
+    qwenWs.value = "llm-tokyo01";
+    qwenWs.dispatchEvent(new win.Event("input", { bubbles: true }));
+    await sleep(0);
+    assert(!qwenModelsRow.hidden && qwenModelsLink.getAttribute("href") === "https://www.alibabacloud.com/help/en/model-studio/models", "qwen tokyo valid workspace reveals intl modelsUrl");
+    qwenWs.value = "";
+    qwenWs.dispatchEvent(new win.Event("input", { bubbles: true }));
+    selectChange(qwenRegion, "beijing");
+    await sleep(0);
+
+    selectChange(provider(), "ark");
+    await nextFrame();
+    const arkRegion = doc.getElementById("opt-ark-region");
+    const arkModel = doc.getElementById("opt-ark-model");
+    const arkKeyLink = doc.querySelector('a[data-provider-link="ark:key"]');
+    const arkModelsLink = doc.querySelector('a[data-provider-link="ark:models"]');
+    assert(arkModel.placeholder === arkModel.defaultValue && arkModel.placeholder.length > 0, "ark cn keeps default placeholder");
+    selectChange(arkRegion, "intl");
+    await sleep(0);
+    assert(arkKeyLink.getAttribute("href") === "https://console.byteplus.com/ark/region:ark+ap-southeast-1/apiKey", "ark intl keyUrl");
+    assert(arkModelsLink.getAttribute("href") === "https://docs.byteplus.com/en/docs/modelark/model-list", "ark intl modelsUrl");
+    assert(arkModel.placeholder === "", "ark intl clears domestic placeholder: " + arkModel.placeholder);
+    selectChange(arkRegion, "cn");
+    await sleep(0);
+    assert(arkModel.placeholder === arkModel.defaultValue, "ark cn restores default placeholder");
+  });
+
+  test("OpenAI proxy Base URL hides official model list on both AI Providers and Reader model override", async () => {
+    showPanel("panel-ai");
+    selectChange(provider(), "openai");
+    await nextFrame();
+    const baseInput = doc.getElementById("opt-openai-baseurl");
+    const openaiLink = doc.querySelector('a[data-provider-link="openai:models"]');
+    const openaiRow = openaiLink.closest("p.hint");
+    const readerWrap = doc.getElementById("preview-ai-model-list-wrap");
+    const readerLink = doc.getElementById("preview-ai-model-list-link");
+    assert(!openaiRow.hidden && openaiLink.getAttribute("href") === "https://developers.openai.com/api/docs/models", "openai official models link");
+    assert(!readerWrap.hidden && readerLink.getAttribute("href") === "https://developers.openai.com/api/docs/models", "reader override shows openai link");
+    baseInput.value = "https://proxy.example/v1";
+    baseInput.dispatchEvent(new win.Event("input", { bubbles: true }));
+    await sleep(0);
+    assert(openaiRow.hidden && !openaiLink.hasAttribute("href"), "openai proxy hides AI Providers model link");
+    assert(readerWrap.hidden && !readerLink.hasAttribute("href"), "openai proxy hides Reader model override link");
+    baseInput.value = baseInput.defaultValue;
+    baseInput.dispatchEvent(new win.Event("input", { bubbles: true }));
+    await sleep(0);
+    assert(!openaiRow.hidden && !readerWrap.hidden, "restoring official OpenAI URL restores model links");
+  });
+
+  test("Reader model override model-list link stays out of Tab order when Reader AI is disabled", async () => {
+    showPanel("panel-reader");
+    const toggle = doc.getElementById("opt-preview-ai-enabled");
+    const readerLink = doc.getElementById("preview-ai-model-list-link");
+    toggle.checked = false;
+    toggle.dispatchEvent(new win.Event("change", { bubbles: true }));
+    await sleep(0);
+    selectChange(provider(), "claude");
+    await sleep(0);
+    assert(readerLink.getAttribute("href") === "https://platform.claude.com/docs/en/models/overview", "reader link updated to claude");
+    assert(readerLink.getAttribute("tabindex") === "-1" && readerLink.getAttribute("aria-disabled") === "true",
+      "disabled Reader AI must keep dynamically updated model-list link out of Tab order");
+    toggle.checked = true;
+    toggle.dispatchEvent(new win.Event("change", { bubbles: true }));
+    await sleep(0);
+    assert(!readerLink.hasAttribute("tabindex") && !readerLink.hasAttribute("aria-disabled"), "re-enabling Reader AI restores Tab order");
+    selectChange(provider(), "gemini");
   });
 
   for (const [name, fn] of queue) {

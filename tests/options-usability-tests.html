@@ -1881,12 +1881,12 @@ function assert(value, message) { if (!value) throw new Error(message || "assert
     const dsFields = panel.querySelector("#fields-deepseek");
     assert(!!dsFields, "#fields-deepseek is missing");
     const dsKeyHint = dsFields.querySelector('p.hint#hint-deepseek-key[data-i18n="hintDeepseekKey"]');
-    const dsModelHint = dsFields.querySelector('[data-i18n="hintDeepseekModel"]');
+    const dsModelLink = dsFields.querySelector('a[data-provider-link="deepseek:models"][data-i18n="modelList"]');
     assert(!!dsKeyHint && !dsKeyHint.classList.contains("context-help-body") && !dsKeyHint.closest("details.context-help") &&
       dsFields.querySelector("#opt-deepseek-key")?.getAttribute("aria-describedby") === "hint-deepseek-key",
       "#hint-deepseek-key must be an always-visible p.hint linked from #opt-deepseek-key via aria-describedby");
-    assert(!!dsModelHint && !!dsModelHint.closest("details.context-help"),
-      "#fields-deepseek model contextual help disclosure must remain intact");
+    assert(!!dsModelLink && !dsFields.querySelector('[data-i18n="hintDeepseekModel"]') && !dsModelLink.closest("details.context-help"),
+      "#fields-deepseek model must expose an always-visible modelList link without hardcoded hintDeepseekModel");
 
     const toolsDet = panel.querySelector('details.disclosure#deepseek-tools-credentials[data-acc-key="ai-deepseek-tools"]');
     assert(!!toolsDet, "#deepseek-tools-credentials disclosure is missing");

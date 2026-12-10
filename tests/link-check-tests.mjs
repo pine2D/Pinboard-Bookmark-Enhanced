@@ -9,7 +9,8 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { checkUrl, checkAll, collectLinks, defaultFiles, extractLinks, skipReason, USER_AGENT } from '../scripts/link-check.mjs';
+import { checkUrl, checkAll, collectLinks, collectProviderLinks, defaultFiles, extractLinks, skipReason, USER_AGENT } from '../scripts/link-check.mjs';
+import { AI_PROVIDERS } from '../scripts/ai-providers-source.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const hits = [];
@@ -123,6 +124,27 @@ test('defaultFiles includes READMEs, SECURITY.md, and outward-facing docs pages,
   for (const required of ['README.md', 'SECURITY.md', 'docs/privacy.md', 'docs/index.md', 'docs/troubleshooting.md', 'docs/data-format.md']) {
     assert.ok(files.includes(required), `defaultFiles must include ${required}`);
     assert.ok(readFileSync(join(ROOT, required), 'utf8').length > 0);
+  }
+});
+
+test('collectProviderLinks extracts only keyUrl, modelsUrl, and statusPage URLs without API bases', () => {
+  const { links, skipped } = collectProviderLinks(AI_PROVIDERS);
+  assert.equal(skipped.size, 0, `unexpected skipped provider links: ${[...skipped.keys()].join(', ')}`);
+  assert.ok(links.has('https://aistudio.google.com/docs/models'));
+  assert.ok(links.has('https://docs.byteplus.com/en/docs/modelark/model-list'));
+  assert.ok(links.has('https://modelstudio.console.alibabacloud.com/ap-northeast-1/settings/api-key'));
+  assert.ok(links.has('https://ollama.com/library'));
+  assert.ok(links.has('https://status.openai.com/'));
+  assert.deepEqual(links.get('https://aistudio.google.com/docs/models').files, ['scripts/ai-providers-source.mjs']);
+  for (const p of AI_PROVIDERS) {
+    if (p.base) assert.ok(!links.has(p.base), `must not probe API base ${p.base}`);
+    if (p.anthropicBase) assert.ok(!links.has(p.anthropicBase), `must not probe anthropicBase ${p.anthropicBase}`);
+    if (p.workspaceTemplate) assert.ok(!links.has(p.workspaceTemplate), `must not probe workspaceTemplate`);
+    if (p.regions) {
+      for (const rUrl of Object.values(p.regions)) {
+        if (rUrl) assert.ok(!links.has(rUrl), `must not probe regional API base ${rUrl}`);
+      }
+    }
   }
 });
 

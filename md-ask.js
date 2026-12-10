@@ -1813,20 +1813,22 @@ function _pbpAskAppendRound(question) {
 
 // Error UI: human message (callAIStream rejects with handleAIError text)
 // plus a retry button that re-runs the SAME question into the same .ask-a.
-function _pbpAskErrorUi(aEl, error, question, runOpts) {
+function _pbpAskErrorUi(aEl, error, question, runOpts, failedSettings = _pbpAskState && _pbpAskState.s) {
+  const errSettings = failedSettings || (_pbpAskState && _pbpAskState.s);
   const err = document.createElement("p");
   err.className = "ask-err";
   // The reason is UI-language text (or the provider's own); the bubble above
   // may have been stamped with the question's language.
   if (aEl.hasAttribute("lang")) err.lang = document.documentElement.lang || "en";
-  const overrideHint = pbpAiOverrideErrHint(error, _pbpAskState && _pbpAskState.s);
+  const overrideHint = pbpAiOverrideErrHint(error, errSettings);
   // A message-less rejection (String(new Error("")) is the bare English word
   // "Error") reads as the localized generic reason instead.
   err.textContent = ((error && error.message) ? error.message
     : (typeof error === "string" && error) ? error : t("aiErrRequestFailed"))
     + (overrideHint ? " " + overrideHint : "");
-  const statusLink = pbpAiStatusLink(_pbpAskState && _pbpAskState.s, error);
-  if (statusLink) err.append(" ", statusLink);
+  const helpLink = pbpAiStatusLink(errSettings, error)
+    || (typeof pbpAiModelListLink === "function" ? pbpAiModelListLink(errSettings, error) : null);
+  if (helpLink) err.append(" ", helpLink);
   const retry = document.createElement("button");
   retry.type = "button";
   retry.className = "action-btn ask-retry";
@@ -2363,7 +2365,7 @@ async function _pbpAskRun(question, aEl, opts) {
           delete retryOpts.frozenTarget;
           delete retryOpts.runSettings;
           delete retryOpts.draftOnTargetChange;
-          _pbpAskErrorUi(aEl, new Error(t(msgKey)), question, retryOpts);
+          _pbpAskErrorUi(aEl, new Error(t(msgKey)), question, retryOpts, runSettings);
         }
       } else if (!(opts.restoreNodes && opts.restoreNodes.length) && aEl && aEl.isConnected) {
         const note = document.createElement("p");
@@ -2386,7 +2388,7 @@ async function _pbpAskRun(question, aEl, opts) {
       const displayErr = (answerTruncated && !acc.trim() && e && /empty response/i.test(e.message || ""))
         ? new Error(t("askAnswerTruncated"))
         : (e || new Error(t("aiErrRequestFailed")));
-      _pbpAskErrorUi(aEl, displayErr, question, retryOpts);
+      _pbpAskErrorUi(aEl, displayErr, question, retryOpts, runSettings);
     }
   } finally {
     stopPhaseTimer();
@@ -6496,6 +6498,8 @@ async function _pbpExplainRun(cap, ctx, pop, runOpts = null) {
     const overrideHint = pbpAiOverrideErrHint(e, s);
     msg.textContent = ((e && e.message) || t("aiErrRequestFailed")) // handleAIError text, plain
       + (overrideHint ? " " + overrideHint : "");
+    const modelLink = typeof pbpAiModelListLink === "function" ? pbpAiModelListLink(s, e) : null;
+    if (modelLink) msg.append(" ", modelLink);
     const retry = document.createElement("button");
     retry.type = "button";
     retry.className = "xp-retry";

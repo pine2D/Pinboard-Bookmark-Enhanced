@@ -20,6 +20,7 @@
 import { readFileSync, writeFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { AI_PROVIDERS } from "./ai-providers-source.mjs";
 
 export const USER_AGENT = "Mozilla/5.0 (compatible; docs-link-check/1.0)";
 const DEFAULTS = { timeoutMs: 15000, retries: 2, backoffMs: 1000, concurrency: 4 };
@@ -74,6 +75,43 @@ export function collectLinks(files, read = (f) => readFileSync(f, "utf8")) {
     }
   }
   return { links, skipped };
+}
+
+// Structured external doc/console/status URLs from scripts/ai-providers-source.mjs
+// ONLY (never API base endpoints or URL templates). Merged in CLI default mode so
+// explicit-file invocations stay isolated.
+export function collectProviderLinks(providers = AI_PROVIDERS, sourceFile = "scripts/ai-providers-source.mjs") {
+  const links = new Map(), skipped = new Map();
+  const addUrl = (url) => {
+    if (typeof url !== "string" || !url) return;
+    const why = skipReason(url);
+    const map = why ? skipped : links;
+    if (!map.has(url)) map.set(url, { files: [], why });
+    if (!map.get(url).files.includes(sourceFile)) map.get(url).files.push(sourceFile);
+  };
+  const addField = (val) => {
+    if (typeof val === "string") addUrl(val);
+    else if (val && typeof val === "object") {
+      for (const v of Object.values(val)) addUrl(v);
+    }
+  };
+  for (const p of providers) {
+    if (!p || typeof p !== "object") continue;
+    addField(p.keyUrl);
+    addField(p.modelsUrl);
+    if (p.statusPage && typeof p.statusPage.url === "string") addUrl(p.statusPage.url);
+  }
+  return { links, skipped };
+}
+
+function mergeLinkMaps(target, extra) {
+  for (const [url, info] of extra.entries()) {
+    if (!target.has(url)) target.set(url, { files: [...info.files], why: info.why });
+    else {
+      const files = target.get(url).files;
+      for (const f of info.files) if (!files.includes(f)) files.push(f);
+    }
+  }
 }
 
 // ---- checking ----
@@ -161,6 +199,11 @@ async function main(argv) {
   let collected;
   try { collected = collectLinks(files.map((f) => (named.length ? f : join(ROOT, f))), (f) => readFileSync(f, "utf8")); }
   catch (e) { console.error(`[link-check] cannot read a file: ${e.message}`); return 2; }
+  if (!named.length) {
+    const prov = collectProviderLinks();
+    mergeLinkMaps(collected.links, prov.links);
+    mergeLinkMaps(collected.skipped, prov.skipped);
+  }
   const rel = (f) => (f.startsWith(ROOT + "/") ? f.slice(ROOT.length + 1) : f);
   const results = (await checkAll([...collected.links.keys()])).map((r) => ({ ...r, files: collected.links.get(r.url).files.map(rel) }));
   const count = (k) => results.filter((r) => r.result === k).length;

@@ -408,6 +408,7 @@ function _pbpSkimSetStatus(text) {
 async function _pbpSkimRun() {
   const st = _pbpSkimState;
   if (!st) return;
+  const runSettings = st.s;
   st.gen += 1;
   const myGen = st.gen;
   const body = document.getElementById("skim-body");
@@ -488,7 +489,7 @@ async function _pbpSkimRun() {
       // parse into garbage/incomplete citations on the next page load).
     } else {
       st.permissionError = (e && e.code === "host_permission") ? e : null;
-      _pbpSkimShowError(e);
+      _pbpSkimShowError(e, runSettings);
     }
   } finally {
     if (myGen === st.gen) {
@@ -560,7 +561,7 @@ function _pbpSkimRenderUsage(usage) {
 // in try/catch and this function itself cannot throw (plain DOM writes
 // only), so a generation failure degrades to this without ever
 // breaking the rest of the page (spec sec.3 invariant #4).
-function _pbpSkimShowError(error) {
+function _pbpSkimShowError(error, failedSettings = _pbpSkimState && _pbpSkimState.s) {
   const body = document.getElementById("skim-body");
   if (!body) return;
   _pbpSkimSetStatus("");
@@ -583,10 +584,12 @@ function _pbpSkimShowError(error) {
   if (error && error.code === "host_permission" && raw) {
     p.textContent = raw;
   } else {
-    const hint = pbpAiOverrideErrHint(error, _pbpSkimState && _pbpSkimState.s);
+    const errSettings = failedSettings || (_pbpSkimState && _pbpSkimState.s);
+    const hint = pbpAiOverrideErrHint(error, errSettings);
     p.textContent = (raw ? pbpAiErrorText(error) : t("skimFailed")) + (hint ? " " + hint : "");
-    const statusLink = pbpAiStatusLink(_pbpSkimState && _pbpSkimState.s, error);
-    if (statusLink) p.append(" ", statusLink);
+    const helpLink = pbpAiStatusLink(errSettings, error)
+      || (typeof pbpAiModelListLink === "function" ? pbpAiModelListLink(errSettings, error) : null);
+    if (helpLink) p.append(" ", helpLink);
   }
   const retry = document.createElement("button");
   retry.type = "button";

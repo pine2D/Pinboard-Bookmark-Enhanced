@@ -24,6 +24,7 @@
 | 2026-11-23 | previewAiModelByProvider 不拆分为逐供应商独立 Chrome Sync 键，维持顶层映射最后写入者胜出 | 同设备跨页面已由 pbpWithSecretStorageLock 与 previewModelChanges 差量合并保真，仅切换代理地址亦不改写未编辑项；拆散 18 个内置与动态 custom-* 键会增加同步项配额与墓碑迁移复杂度，跨设备同一毫秒改不同供应商属可接受边界 | 设置页、Chrome Sync |
 | 2026-11-23 | savedThemes 维持单清单键分片存储与发布前代次重合并，不引入多代并存 CRDT 或全区孤儿分片扫描 | 同设备已由 Web Locks 串行，跨设备在复核、暂存分片后与清单 set 前检出新代会自动回滚暂存分片并重读合并；chrome.storage.sync 的 get 与最终单键清单 set 分属两次异步调用且无服务端原子 CAS，最终单次 set 瞬间的跨设备并发属平台固有最后写入者胜出边界，且按 K117/E12 禁止每次保存做 sync.get(null) 全区扫描 | 设置页外观、Chrome Sync |
 | 2026-12-01 | 不接入 OpenCode 免密网关与 Kilo AI 公共网关，维持纯 BYOK 与零日志定位 | OpenCode 免密需伪造官方 CLI User-Agent（MV3 须动用 DNR）并注入约 25KB 系统提示与 13 工具定义绕过 FreeTierError，伴随高频风控失效、破坏纯文本/JSON 契约及商店审核风险；Kilo 免费池虽为官方公开免密接口，但上游明确记录 prompt 用于改进服务且限流 200 次/小时/IP，与本扩展 BYOK 和隐私边界冲突 | AI 功能、设置页 |
+| 2026-12-10 | 扩展运行时不做在线拉取服务商模型清单（`/models` 或 Ollama `/api/tags`），维持手输型号与官方模型列表外链 | 各家 `/models` 响应结构与非对话模型噪音差异大，会新增扩展网络出口与隐私披露负担；仅 CI 每周哨兵按既定脚本查 OpenRouter 默认型号存活，扩展运行时不自动或按需拉取远端模型列表 | AI 功能、设置页 |
 
 ## 设计与交互
 

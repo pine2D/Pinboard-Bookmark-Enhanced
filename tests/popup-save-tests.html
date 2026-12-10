@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="326"><title>Popup Save Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="327"><title>Popup Save Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 4px 8px; margin: 4px 0; }
@@ -3650,6 +3650,7 @@ async function withPopupSubmitFixture(options, check) {
         _aiFallbackTried: o.tried || { tags: new Set(), summary: new Set() },
         _aiErrorLastSettings: null,
         pbpAiStatusPageUrl: o.statusPageUrl || (() => ""),
+        pbpAiModelNotFoundUrl: o.modelNotFoundUrl || (() => ""),
         _aiErrorLastOp: null, _aiErrorLastPermission: null, _aiErrorHideTimer: null,
         pbpAiFastCached: async kind => o.fastCached?.[kind] ?? null,
         setAiProgress: () => {},
@@ -4802,6 +4803,23 @@ async function withPopupSubmitFixture(options, check) {
       });
       await none.doAISummary(false);
       assert(none.el["ai-error-message"].nodes.length === 0, "a user-side failure grew a link");
+    });
+
+    await testAsync("popup model_not_found appends the official model list link inside the hint", async () => {
+      const seen = [];
+      const inserted = [];
+      const h = makePopupAi({
+        realErrorCard: true,
+        modelNotFoundUrl: (s, err) => { seen.push([s.aiProvider, err.code]); return "https://developers.openai.com/api/docs/models"; },
+        respond: async () => ({ ok: false, error: { message: "no such model", code: "model_not_found", status: 404 } }),
+      });
+      h.el["ai-error-message"].parentElement.insertBefore = (node) => { inserted.push(node); };
+      await h.doAISummary(false);
+      assert(seen.length === 1 && seen[0][0] === "openai" && seen[0][1] === "model_not_found", "modelNotFoundUrl args: " + JSON.stringify(seen));
+      const hint = inserted.find((n) => n && n.className === "model-not-found-hint");
+      const link = hint && hint.querySelector("a");
+      assert(link && link.getAttribute("href") === "https://developers.openai.com/api/docs/models" && link.target === "_blank" && /noopener/.test(link.rel),
+        "popup model_not_found hint missing model list link");
     });
 
     await testAsync("an account change during the call drops the summary op silently", async () => {

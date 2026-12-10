@@ -3156,7 +3156,8 @@ function _pbpTrClearPendingFailures(pendingNs) {
 // Any service-side failure among them is enough to offer it.
 let _pbpTrStatusLink = null;
 function _pbpTrNoteStatusPage(st, e) {
-  const link = pbpAiStatusLink(st.s, e);
+  const link = pbpAiStatusLink(st.s, e)
+    || (typeof pbpAiModelListLink === "function" ? pbpAiModelListLink(st.s, e) : null);
   if (link) _pbpTrStatusLink = link;
 }
 

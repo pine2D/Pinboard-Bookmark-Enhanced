@@ -4332,10 +4332,69 @@ document.addEventListener("DOMContentLoaded", async () => {
       el.value = _previewModelMap[selected] ?? "";
       _previewModelShown = el.value;
     }
-    const cap = $id("preview-ai-model-provider");
+    const capText = $id("preview-ai-model-provider-text") || $id("preview-ai-model-provider");
     const opt = $id("opt-ai-provider").selectedOptions[0];
-    if (cap) {
-      cap.textContent = t("previewAiModelFor", opt ? opt.textContent.trim() : selected);
+    if (capText) {
+      capText.textContent = t("previewAiModelFor", opt ? opt.textContent.trim() : selected);
+    }
+    syncProviderLinks();
+  }
+  function syncProviderLinks() {
+    if (typeof pbpLiveAiSettingsSnapshot !== "function"
+        || typeof pbpAiProviderKeyUrl !== "function"
+        || typeof pbpAiModelListUrl !== "function") return;
+    const selected = $id("opt-ai-provider")?.value || "gemini";
+    const snap = pbpLiveAiSettingsSnapshot(selected);
+    for (const link of document.querySelectorAll("#panel-ai a[data-provider-link]")) {
+      const spec = link.dataset.providerLink || "";
+      const sep = spec.indexOf(":");
+      if (sep <= 0) continue;
+      const providerId = spec.slice(0, sep);
+      const role = spec.slice(sep + 1);
+      if (role !== "key" && role !== "models") continue;
+      const url = role === "key"
+        ? pbpAiProviderKeyUrl(snap, providerId)
+        : pbpAiModelListUrl(snap, providerId);
+      const row = link.closest("p.hint");
+      if (url) {
+        if (link.getAttribute("href") !== url) link.href = url;
+        if (row) row.hidden = false;
+      } else {
+        link.removeAttribute("href");
+        if (row) row.hidden = true;
+      }
+    }
+    // Ark's China and international (BytePlus ModelArk) regions do not share
+    // model IDs; clear the domestic default placeholder on non-CN regions so
+    // it never hints a doubao-* slug to a BytePlus account.
+    const arkModel = $id("opt-ark-model");
+    const arkRegion = $id("opt-ark-region");
+    if (arkModel && arkRegion) {
+      arkModel.placeholder = arkRegion.value === "cn" ? arkModel.defaultValue : "";
+    }
+    const previewWrap = $id("preview-ai-model-list-wrap");
+    const previewLink = $id("preview-ai-model-list-link");
+    if (previewWrap && previewLink) {
+      const modelsUrl = pbpAiModelListUrl(snap, selected);
+      if (modelsUrl) {
+        if (previewLink.getAttribute("href") !== modelsUrl) previewLink.href = modelsUrl;
+        previewWrap.hidden = false;
+        const parentRow = previewWrap.closest(".entry-block-sub[data-parent]");
+        const parentToggle = parentRow ? $id(parentRow.dataset.parent) : null;
+        const off = !!(parentRow?.hasAttribute("data-off") || (parentToggle && !parentToggle.checked));
+        if (off) {
+          previewLink.setAttribute("tabindex", "-1");
+          previewLink.setAttribute("aria-disabled", "true");
+        } else {
+          previewLink.removeAttribute("tabindex");
+          previewLink.removeAttribute("aria-disabled");
+        }
+      } else {
+        previewLink.removeAttribute("href");
+        previewLink.removeAttribute("tabindex");
+        previewLink.removeAttribute("aria-disabled");
+        previewWrap.hidden = true;
+      }
     }
   }
   function updateProviderFields() {
@@ -4539,14 +4598,23 @@ document.addEventListener("DOMContentLoaded", async () => {
       else if (!input.dataset.invalidMarked) input.removeAttribute("aria-invalid");
     }
   }
-  function updateEndpointWarns() { ENDPOINT_WARNS.forEach(updateEndpointWarn); }
+  function updateEndpointWarns() {
+    ENDPOINT_WARNS.forEach(updateEndpointWarn);
+    syncProviderLinks();
+  }
   updateEndpointWarns();
   // After the event's other listeners: the Test button's own invalid mark
   // clears on the same input and must not erase a standing aria-invalid.
   for (const spec of ENDPOINT_WARNS) {
-    const defer = () => queueMicrotask(() => updateEndpointWarn(spec));
+    const defer = () => queueMicrotask(() => { updateEndpointWarn(spec); syncProviderLinks(); });
     for (const id of [spec.region, spec.protocol]) if (id) $id(id)?.addEventListener("change", defer);
     if (spec.workspace) $id(spec.workspace)?.addEventListener("input", defer);
+  }
+  for (const baseId of ["opt-openai-baseurl", "opt-ollama-baseurl"]) {
+    const baseEl = $id(baseId);
+    if (!baseEl) continue;
+    baseEl.addEventListener("input", syncProviderLinks);
+    baseEl.addEventListener("change", syncProviderLinks);
   }
 
   // ---- Reset prompt buttons ----
@@ -6070,6 +6138,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   });
 
+  let tagGovAiStatusTimer = 0;
+  function clearTagGovStatusTimer() {
+    if (!tagGovAiStatusTimer) return;
+    clearTimeout(tagGovAiStatusTimer);
+    tagGovAiStatusTimer = 0;
+  }
+
   async function runTagGovAi(sNow) {
     const btn = $id("tag-gov-ai-btn");
     // The button carries a leading .btn-ic icon span; write the label text into
@@ -6082,8 +6157,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         // Failure colour comes from .hint.bad (setStatusIcon sets the class).
         // The old inline #c00 outranked every theme and measured 1.71:1 on
         // Nord Night; clearing the state means dropping the class, not a style.
+        clearTagGovStatusTimer();
         setStatusIcon(statusEl, false, t("tagGovAiNoKey"));
-        setTimeout(() => { statusEl.textContent = ""; statusEl.classList.remove("ok", "bad"); }, 5000);
+        tagGovAiStatusTimer = setTimeout(() => { statusEl.textContent = ""; statusEl.classList.remove("ok", "bad"); tagGovAiStatusTimer = 0; }, 5000);
       }
       return;
     }
@@ -6091,6 +6167,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     let grantRetry = false;
     btn.disabled = true;
     if (btnLabel) btnLabel.textContent = t("tagGovAiRunning");
+    clearTagGovStatusTimer();
     if (statusEl) { statusEl.textContent = ""; statusEl.classList.remove("ok", "bad"); }
 
     try {
@@ -6121,18 +6198,30 @@ document.addEventListener("DOMContentLoaded", async () => {
       // (TimeoutError) while a caller-driven cancel is AbortError — same pairing
       // as pbpClassifyPinboardError and wayback.js.
       let msg = (err?.name === "AbortError" || err?.name === "TimeoutError") ? t("testTimeout") : err.message;
+      let modelListUrl = "";
       if (err?.code === "model_not_found") {
         // Display name from the provider picker's own option, not the internal id.
         const provOpt = [...($id("opt-ai-provider")?.options || [])].find((o) => o.value === sNow.aiProvider);
         const mnf = pbpAiModelNotFoundText(provOpt?.textContent.trim() || sNow.aiProvider);
         msg = mnf.msg + " " + mnf.hint;
+        modelListUrl = typeof pbpAiModelNotFoundUrl === "function" ? pbpAiModelNotFoundUrl(sNow, err) : "";
       } else if (err?.code === "host_permission" && $id("opt-ai-provider")?.value === sNow.aiProvider) {
         tagGovAiPendingSettings = { ...sNow, _tagGovExpectedAccount: sNow._tagGovExpectedAccount };
         grantRetry = true;
       }
       if (statusEl) {
+        clearTagGovStatusTimer();
         setStatusIcon(statusEl, false, msg);
-        if (!grantRetry) setTimeout(() => { statusEl.textContent = ""; statusEl.classList.remove("ok", "bad"); }, 5000);
+        if (modelListUrl) {
+          const link = document.createElement("a");
+          link.href = modelListUrl;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          link.textContent = t("modelList");
+          statusEl.append(" ", link);
+        } else if (!grantRetry) {
+          tagGovAiStatusTimer = setTimeout(() => { statusEl.textContent = ""; statusEl.classList.remove("ok", "bad"); tagGovAiStatusTimer = 0; }, 5000);
+        }
       }
     } finally {
       btn.disabled = false;
@@ -6142,6 +6231,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   $id("opt-ai-provider")?.addEventListener("change", () => {
     tagGovAiPendingSettings = null;
+    clearTagGovStatusTimer();
     const btn = $id("tag-gov-ai-btn");
     const statusEl = $id("tag-gov-ai-status");
     if (btn && !btn.disabled) {

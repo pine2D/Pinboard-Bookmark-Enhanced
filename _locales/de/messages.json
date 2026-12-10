@@ -2677,8 +2677,8 @@
   "openrouterTagline": {
     "message": "Greife auf 100+ Modelle über eine API zu."
   },
-  "browseModelsAt": {
-    "message": "Modelle ansehen:"
+  "modelList": {
+    "message": "Modellliste"
   },
   "mdPreviewEmpty": {
     "message": "Hier gibt es noch nichts zu lesen. Öffne eine Seite und klicke dann im Popup der Erweiterung auf „Leseansicht“."
@@ -5637,7 +5637,6 @@
   "mdAsrErrTooLarge": {"message":"Diese Aufnahme überschreitet das 8-MB-Limit von DeepSeek ASR."},
   "mdAsrErrFailed": {"message":"Die Sprachtranskription ist fehlgeschlagen. Versuche es gleich noch einmal."},
   "hintDeepseekKey": {"message":"Wird neben den KI-Funktionen auch für DeepSeek Fetch, PDF- und Bild-OCR, Spracheingabe im Reader und Wörterbuch-Aussprache genutzt."},
-  "hintDeepseekModel": {"message":"Unterstützt deepseek-flash, deepseek-chat und deepseek-reasoner."},
   "deepseekToolsCredentialsSection": {"message":"DeepSeek-Werkzeuge (OCR, Fetch, Sprache & TTS)"},
   "deepseekToolsKeyReady": {"message":"API-Schlüssel gespeichert"},
   "hintDeepseekToolsKey": {"message":"Speichere einen DeepSeek-API-Schlüssel für DeepSeek Fetch, PDF- und Bild-OCR, Spracheingabe im Reader und Wörterbuch-Aussprache, ohne deinen aktuellen KI-Anbieter zu wechseln."},

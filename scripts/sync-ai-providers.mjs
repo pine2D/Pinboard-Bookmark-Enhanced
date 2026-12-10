@@ -116,6 +116,22 @@ function renderAiStatusPages() {
   return lines.join("\n");
 }
 
+function renderAiProviderLinks() {
+  const lines = [
+    "// @generated:ai-providers start (provider-links)",
+    "const PBP_AI_PROVIDER_LINKS = {",
+  ];
+  for (const p of AI_PROVIDERS) {
+    const props = [];
+    if (p.keyUrl) props.push(`keyUrl: ${formatCompactValue(p.keyUrl)}`);
+    if (p.modelsUrl) props.push(`modelsUrl: ${formatCompactValue(p.modelsUrl)}`);
+    if (props.length > 0) lines.push(`  ${p.id}: { ${props.join(", ")} },`);
+  }
+  lines.push("};");
+  lines.push("// @generated:ai-providers end (provider-links)");
+  return lines.join("\n");
+}
+
 function renderSharedSettingsDefaults() {
   const lines = ["  // @generated:ai-providers start (settings-defaults)"];
   for (const p of AI_PROVIDERS) {
@@ -326,6 +342,7 @@ const REGION_SPECS = [
   { file: "ai.js", kind: "js", region: "openai-compat", render: renderAiOpenAiCompat },
   { file: "ai.js", kind: "js", region: "bespoke", render: renderAiBespoke },
   { file: "ai.js", kind: "js", region: "status-pages", render: renderAiStatusPages },
+  { file: "ai.js", kind: "js", region: "provider-links", render: renderAiProviderLinks },
   { file: "shared.js", kind: "js", region: "settings-defaults", render: renderSharedSettingsDefaults },
   { file: "shared.js", kind: "js", region: "provider-lists", render: renderSharedProviderLists },
   { file: "shared.js", kind: "js", region: "api-key-fields", render: renderSharedApiKeyFields },
@@ -354,9 +371,22 @@ function markerRegex(kind, region) {
   );
 }
 
-// ---- options.html input value="..." attribute sync ----
+// ---- options.html input value/placeholder & anchor href attribute sync ----
 
-function syncInputValueAttr(html, inputId, expectedValue, driftList, missingList) {
+const TOOL_KEY_LINK_MIRRORS = [
+  { linkId: "deepseek:tools-key", providerId: "deepseek" },
+  { linkId: "mistral:ocr-key", providerId: "mistral" },
+];
+
+function defaultProviderUrl(spec, defaultRegion) {
+  if (typeof spec === "string") return spec;
+  if (spec && typeof spec === "object" && defaultRegion && typeof spec[defaultRegion] === "string") {
+    return spec[defaultRegion];
+  }
+  return "";
+}
+
+function syncInputAttr(html, inputId, attrName, expectedValue, driftList, missingList) {
   const tagRe = new RegExp(`<input\\b[^>]*\\bid="${inputId}"[^>]*>`, "g");
   const matches = [...html.matchAll(tagRe)];
   if (matches.length !== 1) {
@@ -364,14 +394,35 @@ function syncInputValueAttr(html, inputId, expectedValue, driftList, missingList
     return html;
   }
   const tag = matches[0][0];
-  const valMatch = /\bvalue="([^"]*)"/.exec(tag);
+  const attrRe = new RegExp(`\\b${attrName}="([^"]*)"`);
+  const valMatch = attrRe.exec(tag);
   if (!valMatch) {
-    missingList.push(`options.html: <input id="${inputId}"> has no value="..." attribute`);
+    missingList.push(`options.html: <input id="${inputId}"> has no ${attrName}="..." attribute`);
     return html;
   }
   if (valMatch[1] === expectedValue) return html;
-  driftList.push(`options.html:${inputId} value=${q(valMatch[1])} (expected ${q(expectedValue)})`);
-  const updatedTag = tag.replace(/\bvalue="[^"]*"/, `value=${q(expectedValue)}`);
+  driftList.push(`options.html:${inputId} ${attrName}=${q(valMatch[1])} (expected ${q(expectedValue)})`);
+  const updatedTag = tag.replace(attrRe, () => `${attrName}=${q(expectedValue)}`);
+  return html.slice(0, matches[0].index) + updatedTag + html.slice(matches[0].index + tag.length);
+}
+
+function syncAnchorHrefByDataLink(html, linkId, expectedHref, driftList, missingList) {
+  const escapedId = linkId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const tagRe = new RegExp(`<a\\b[^>]*\\bdata-provider-link="${escapedId}"[^>]*>`, "g");
+  const matches = [...html.matchAll(tagRe)];
+  if (matches.length !== 1) {
+    missingList.push(`options.html: expected 1 <a data-provider-link="${linkId}">, found ${matches.length}`);
+    return html;
+  }
+  const tag = matches[0][0];
+  const hrefMatch = /\bhref="([^"]*)"/.exec(tag);
+  if (!hrefMatch) {
+    missingList.push(`options.html: <a data-provider-link="${linkId}"> has no href="..." attribute`);
+    return html;
+  }
+  if (hrefMatch[1] === expectedHref) return html;
+  driftList.push(`options.html:[data-provider-link="${linkId}"] href=${q(hrefMatch[1])} (expected ${q(expectedHref)})`);
+  const updatedTag = tag.replace(/\bhref="[^"]*"/, () => `href=${q(expectedHref)}`);
   return html.slice(0, matches[0].index) + updatedTag + html.slice(matches[0].index + tag.length);
 }
 
@@ -521,13 +572,28 @@ export function syncAiProviders({ root = DEFAULT_ROOT, write = false } = {}) {
     }
 
     if (relFile === "options.html") {
+      const byId = new Map(AI_PROVIDERS.map((p) => [p.id, p]));
       for (const p of AI_PROVIDERS) {
         if (p.id !== "custom") {
-          content = syncInputValueAttr(content, `opt-${p.id}-model`, p.defaultModel, htmlDrift, missing);
+          content = syncInputAttr(content, `opt-${p.id}-model`, "value", p.defaultModel, htmlDrift, missing);
+          content = syncInputAttr(content, `opt-${p.id}-model`, "placeholder", p.defaultModel, htmlDrift, missing);
         }
         if (p.baseField && p.base) {
-          content = syncInputValueAttr(content, `opt-${p.id}-baseurl`, p.base, htmlDrift, missing);
+          content = syncInputAttr(content, `opt-${p.id}-baseurl`, "value", p.base, htmlDrift, missing);
         }
+        if (p.keyUrl) {
+          const href = defaultProviderUrl(p.keyUrl, p.defaultRegion);
+          if (href) content = syncAnchorHrefByDataLink(content, `${p.id}:key`, href, htmlDrift, missing);
+        }
+        if (p.modelsUrl) {
+          const href = defaultProviderUrl(p.modelsUrl, p.defaultRegion);
+          if (href) content = syncAnchorHrefByDataLink(content, `${p.id}:models`, href, htmlDrift, missing);
+        }
+      }
+      for (const m of TOOL_KEY_LINK_MIRRORS) {
+        const p = byId.get(m.providerId);
+        const href = p ? defaultProviderUrl(p.keyUrl, p.defaultRegion) : "";
+        if (href) content = syncAnchorHrefByDataLink(content, m.linkId, href, htmlDrift, missing);
       }
     }
 

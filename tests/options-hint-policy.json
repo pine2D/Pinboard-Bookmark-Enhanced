@@ -9,7 +9,7 @@
       "tokenLocalHint", "bookmarkTokenLocalHint", "aiKeyLocalHint", "hintDeepseekKey", "hintDeepseekToolsKey", "hintMistralOcrKey"
     ],
     "obtain": [
-      "hintApiToken", "getKey", "browseModelsAt", "dictEudicTokenHint", "multiPackBrowse", "optVideoLangCodesLink"
+      "hintApiToken", "getKey", "modelList", "dictEudicTokenHint", "multiPackBrowse", "optVideoLangCodesLink"
     ],
     "guide": [
       "onboardNextAi", "deepseekExtraGuide", "batchRevokeHint", "aiCustomLimit", "optFollowNeedsPreset", "dependentsNeedParent",
@@ -32,7 +32,7 @@
       "batchTagsHint", "bookmarkGatewayCfHint", "bookmarkGatewayCustomHint", "bookmarkGatewayNoneHint",
       "customCSSOverlayHelp", "diagnosticsHint", "dictDefaultViewHint", "dictDefinitionLangHint", "dictEchoHint",
       "dictEudicSupportedHint", "dictLearnerProfileHint", "dictTtsVoiceHint", "freeTierResourcesPrefix", "freeTierTitle",
-      "hintCustomBaseUrl", "hintCustomKey", "hintDeepseekModel",
+      "hintCustomBaseUrl", "hintCustomKey",
       "hintOllamaModel", "hintOllamacloudModel", "hintOpenAIBaseUrl", "jinaFreeTierHint",
       "mdExportImagePolicyHint", "openrouterTagline", "optAiUseTranscriptHint", "optPopupWidthHelp", "optSyncHint",
       "optThemeHint", "optVideoLangPrefHint", "optVideoUseLoginHint", "optWaybackBatchHint", "optWaybackHint",

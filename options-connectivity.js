@@ -457,6 +457,15 @@ function setupApiTests() {
     ic.innerHTML = PBP_ICONS.warning;
     statusEl.replaceChildren(ic, document.createTextNode(" " + (text != null ? String(text) : "")));
   }
+  function appendModelListLink(statusEl, url) {
+    if (!statusEl || !url) return;
+    const a = document.createElement("a");
+    a.href = url;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.textContent = t("modelList");
+    statusEl.append(" ", a);
+  }
 
   // A failure that is about one field (no key, a malformed or rejected token)
   // marks that field invalid, points its description at the line that says
@@ -634,6 +643,9 @@ function setupApiTests() {
         return message || t("networkError");
       }
 
+      const modelField = dom === "deepseek-tools" ? null : $id(`opt-${dom}-model`);
+      const testedModel = modelField ? modelField.value : "";
+
       try {
         const callOpts = dom === "deepseek-tools" && typeof SETTINGS_DEFAULTS === "object" && SETTINGS_DEFAULTS?.deepseekModel
           ? { model: SETTINGS_DEFAULTS.deepseekModel }
@@ -677,6 +689,9 @@ function setupApiTests() {
             // over a mistyped or retired reader model; the overview reads
             // override_bad as its own warning row instead.
             warn(t("testOverrideFailed", ov, await failureText(ovErr)));
+            if (live() && typeof pbpAiModelNotFoundUrl === "function") {
+              appendModelListLink(statusEl, pbpAiModelNotFoundUrl(cs, ovErr, provider));
+            }
             recordHealth(`ai:${provider}`, true, "override_bad");
             return;
           }
@@ -695,16 +710,38 @@ function setupApiTests() {
         // Two names, one meaning: the request deadline is an AbortSignal.timeout
         // (TimeoutError) while a caller-driven cancel is AbortError — same pairing
         // as pbpClassifyPinboardError and wayback.js.
+        // Only treat 404/model_not_found as a retired/misspelled model on a
+        // valid official endpoint (or local Ollama); on a custom/proxy base URL
+        // a plain JSON 404 (e.g. wrong route path) must keep the server message
+        // without misdirecting focus to the model field or official catalog.
+        const resolvedTarget = typeof pbpAiResolveTarget === "function" ? pbpAiResolveTarget(cs, provider) : null;
+        const officialModelErr = err?.code === "model_not_found"
+          && !!resolvedTarget && !resolvedTarget.error
+          && (resolvedTarget.official || provider === "ollama");
         let msg;
-        if (err?.code === "model_not_found") {
+        if (officialModelErr) {
           // Display name from the provider picker's own option, not the internal id.
+          // Already on Settings > AI Providers, so omit mnf.hint ("Open Settings...").
           const provOpt = [...($id("opt-ai-provider")?.options || [])].find((o) => o.value === cs.aiProvider);
           const mnf = pbpAiModelNotFoundText(provOpt?.textContent.trim() || cs.aiProvider);
-          msg = mnf.msg + " " + mnf.hint;
+          msg = mnf.msg;
         } else msg = await failureText(err);
         result(false, msg);
+        if (officialModelErr && live()) {
+          if (typeof pbpAiModelNotFoundUrl === "function") {
+            appendModelListLink(statusEl, pbpAiModelNotFoundUrl(cs, err, provider));
+          }
+          const panelEl = $id(`fields-${dom}`);
+          const stillOnProvider = (!$id("opt-ai-provider") || $id("opt-ai-provider").value === provider)
+            && (!panelEl || !panelEl.hidden);
+          if (modelField && stillOnProvider && modelField.value === testedModel) {
+            const active = document.activeElement;
+            const canFocus = !active || active === document.body || active === btn;
+            markFieldInvalid(modelField, statusEl.id, { focus: canFocus });
+          }
+        }
         recordHealth(`ai:${provider}`, false,
-          isTimeout(err) ? "timeout" : (err?.code === "model_not_found" ? "model_not_found" : "failed"));
+          isTimeout(err) ? "timeout" : (officialModelErr ? "model_not_found" : "failed"));
       }
     } finally {
       pbpAiTestInflight.delete(provider);

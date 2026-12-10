@@ -2677,8 +2677,8 @@
   "openrouterTagline": {
     "message": "一個 API 即可呼叫 100 多個模型。"
   },
-  "browseModelsAt": {
-    "message": "瀏覽模型清單："
+  "modelList": {
+    "message": "模型清單"
   },
   "mdPreviewEmpty": {
     "message": "這裡還沒有內容。請先開啟網頁，再在擴充功能彈窗中點擊「閱讀器」。"
@@ -5637,7 +5637,6 @@
   "mdAsrErrTooLarge": {"message":"錄音超過 DeepSeek ASR 的 8 MB 上限。"},
   "mdAsrErrFailed": {"message":"語音轉寫失敗，請稍後再試。"},
   "hintDeepseekKey": {"message":"除一般 AI 功能外，亦用於網頁擷取（DeepSeek Fetch）、PDF 與圖片 OCR 匯入、閱讀頁語音輸入及詞語發音。"},
-  "hintDeepseekModel": {"message":"支援 deepseek-flash、deepseek-chat 及 deepseek-reasoner。"},
   "deepseekToolsCredentialsSection": {"message":"DeepSeek 工具憑證（OCR、網頁擷取、語音與發音）"},
   "deepseekToolsKeyReady": {"message":"已儲存 API 金鑰"},
   "hintDeepseekToolsKey": {"message":"保留目前 AI 服務商不變，單獨儲存用於 DeepSeek Fetch、PDF 與圖片 OCR、閱讀頁語音輸入及詞語發音的 DeepSeek API 金鑰。"},

@@ -2659,8 +2659,8 @@
   "openrouterTagline": {
     "message": "Access 100+ models from one API."
   },
-  "browseModelsAt": {
-    "message": "Browse models at"
+  "modelList": {
+    "message": "Model list"
   },
   "mdPreviewEmpty": {
     "message": "Nothing to read here yet. Open a page, then click Reader in the extension popup."
@@ -5659,7 +5659,6 @@
   "mdAsrErrTooLarge": {"message":"This recording exceeds DeepSeek ASR's 8 MB limit."},
   "mdAsrErrFailed": {"message":"Voice transcription failed. Try again in a moment."},
   "hintDeepseekKey": {"message":"Also powers DeepSeek Fetch, PDF and image OCR, Reader voice input, and dictionary pronunciation."},
-  "hintDeepseekModel": {"message":"Supports deepseek-flash, deepseek-chat, and deepseek-reasoner."},
   "deepseekToolsCredentialsSection": {"message":"DeepSeek Tool Credentials (OCR, Fetch, Voice & TTS)"},
   "deepseekToolsKeyReady": {"message":"API key saved"},
   "hintDeepseekToolsKey": {"message":"Save a DeepSeek API key for DeepSeek Fetch, PDF and image OCR, Reader voice input, and dictionary pronunciation while keeping your current AI provider."},

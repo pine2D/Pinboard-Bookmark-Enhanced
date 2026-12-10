@@ -1757,7 +1757,6 @@ check(sharedJs.includes('const state = ok ? "ok" : "bad"') &&
     "backupIncludeHighlightsHint",
     "optPopupWidthHelp",
     "tagPresetsHint", "batchTagsHint", "batchAiHint", "hintOpenAIBaseUrl",
-    "hintDeepseekModel",
     "hintOllamaModel", "hintCustomBaseUrl", "hintCustomKey",
     "freeTierTitle", "freeTierResourcesPrefix", "openrouterTagline", "jinaFreeTierHint",
     "aiContentSourceLocalHint", "aiContentSourceJinaHint", "optAiUseTranscriptHint",
@@ -1912,7 +1911,6 @@ check(sharedJs.includes('const state = ok ? "ok" : "bad"') &&
   const helpBeforeControl = {
     tagPresetsHint: "opt-tag-presets", batchTagsHint: "opt-batch-tag",
     hintOpenAIBaseUrl: "opt-openai-baseurl",
-    hintDeepseekModel: "opt-deepseek-model",
     hintOllamaModel: "opt-ollama-model",
     hintCustomBaseUrl: "opt-custom-baseurl", hintCustomKey: "opt-custom-key",
     aiCacheHint: "opt-ai-cache-duration", tagSeparatorHint: "opt-ai-tag-separator",

@@ -2677,8 +2677,8 @@
   "openrouterTagline": {
     "message": "Доступ к 100+ моделям через один API."
   },
-  "browseModelsAt": {
-    "message": "Просмотр моделей:"
+  "modelList": {
+    "message": "Список моделей"
   },
   "mdPreviewEmpty": {
     "message": "Читать пока нечего. Откройте страницу и нажмите «Чтение» во всплывающем окне расширения."
@@ -5637,7 +5637,6 @@
   "mdAsrErrTooLarge": {"message":"Размер записи превышает лимит DeepSeek ASR в 8 МБ."},
   "mdAsrErrFailed": {"message":"Не удалось распознать речь. Повторите попытку чуть позже."},
   "hintDeepseekKey": {"message":"Помимо обычных ИИ-функций используется для DeepSeek Fetch, OCR PDF и изображений, голосового ввода в режиме чтения и озвучивания словаря."},
-  "hintDeepseekModel": {"message":"Поддерживает deepseek-flash, deepseek-chat и deepseek-reasoner."},
   "deepseekToolsCredentialsSection": {"message":"Ключ инструментов DeepSeek (OCR, Fetch, голос и озвучка)"},
   "deepseekToolsKeyReady": {"message":"API-ключ сохранён"},
   "hintDeepseekToolsKey": {"message":"Сохраните API-ключ DeepSeek для DeepSeek Fetch, OCR PDF и изображений, голосового ввода в режиме чтения и озвучивания словаря, не меняя текущего AI-провайдера."},

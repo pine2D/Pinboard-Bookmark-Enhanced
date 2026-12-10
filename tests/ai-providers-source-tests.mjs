@@ -36,6 +36,39 @@ test("source catalog exports 19 deeply frozen providers with distinct ids and fa
   assert.notDeepEqual(AI_PROVIDER_CATALOG_IDS, AI_PROVIDER_FALLBACK_IDS);
   assert.equal(AI_PROVIDERS[0].id, "gemini");
   assert.ok(Object.isFrozen(AI_PROVIDERS.find((p) => p.id === "qwen").regions));
+  for (const p of AI_PROVIDERS) {
+    if (p.id === "custom") continue;
+    assert.ok(p.modelsUrl, `${p.id} must define modelsUrl`);
+    if (p.keyField) assert.ok(p.keyUrl, `${p.id} must define keyUrl`);
+    if (p.regions) {
+      assert.equal(typeof p.keyUrl, "object", `${p.id} regional keyUrl must be an object`);
+      assert.equal(typeof p.modelsUrl, "object", `${p.id} regional modelsUrl must be an object`);
+      assert.deepEqual(Object.keys(p.keyUrl).sort(), Object.keys(p.regions).sort(), `${p.id} keyUrl regions mismatch`);
+      assert.deepEqual(Object.keys(p.modelsUrl).sort(), Object.keys(p.regions).sort(), `${p.id} modelsUrl regions mismatch`);
+    }
+  }
+});
+
+test("drifted provider link href or model placeholder in options.html is caught and healed by --write", (t) => {
+  const dir = makeTempWorkspace(t);
+  const abs = join(dir, "options.html");
+  const original = readFileSync(abs, "utf8");
+  const geminiModels = AI_PROVIDERS[0].modelsUrl;
+  const geminiModel = AI_PROVIDERS[0].defaultModel;
+  const mutated = original
+    .replace(`href="${geminiModels}"`, 'href="https://drifted.example/models"')
+    .replace(`placeholder="${geminiModel}"`, 'placeholder="drifted-placeholder"');
+  assert.notEqual(mutated, original);
+  writeFileSync(abs, mutated, "utf8");
+
+  const checkRes = checkAiProviderSync(dir);
+  assert.equal(checkRes.ok, false);
+  assert.ok(checkRes.htmlDrift.some((d) => d.includes("gemini:models")), checkRes.htmlDrift.join("; "));
+  assert.ok(checkRes.htmlDrift.some((d) => d.includes("opt-gemini-model placeholder")), checkRes.htmlDrift.join("; "));
+
+  const writeRes = syncAiProviders({ root: dir, write: true });
+  assert.equal(writeRes.ok, true);
+  assert.equal(checkAiProviderSync(dir).ok, true);
 });
 
 test("live repository passes single-source sync and AST no-second-copy checks", () => {

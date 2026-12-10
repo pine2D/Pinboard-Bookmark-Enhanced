@@ -28,6 +28,8 @@ export const AI_PROVIDERS = deepFreeze([
     thinkingFallbacks: [{ thinkingConfig: { thinkingLevel: "low" } }, { thinkingConfig: { thinkingBudget: 0 } }],
     thinkingOn: { thinkingConfig: { thinkingLevel: "high" } },
     base: "https://generativelanguage.googleapis.com",
+    keyUrl: "https://aistudio.google.com/apikey",
+    modelsUrl: "https://aistudio.google.com/docs/models",
     statusPage: { url: "https://aistudio.google.com/status", name: "Gemini", order: 3 },
   },
   {
@@ -47,6 +49,8 @@ export const AI_PROVIDERS = deepFreeze([
     thinkingFallbacks: [{ reasoning_effort: "low" }],
     thinkingOn: { reasoning_effort: "high" },
     tokenField: "max_completion_tokens",
+    keyUrl: "https://platform.openai.com/api-keys",
+    modelsUrl: "https://developers.openai.com/api/docs/models",
     statusPage: { url: "https://status.openai.com/", name: "OpenAI", order: 1 },
   },
   {
@@ -70,6 +74,8 @@ export const AI_PROVIDERS = deepFreeze([
     thinkingOn: { thinking: { type: "adaptive" } },
     thinkingOnFallbacks: [{ thinking: { type: "enabled", budget_tokens: 4096 } }],
     base: "https://api.anthropic.com/v1",
+    keyUrl: "https://platform.claude.com/keys/api-keys",
+    modelsUrl: "https://platform.claude.com/docs/en/models/overview",
     statusPage: { url: "https://status.claude.com/", name: "Claude", order: 2 },
   },
   {
@@ -88,6 +94,8 @@ export const AI_PROVIDERS = deepFreeze([
     thinkingFallbacks: [{ reasoning_effort: "low" }],
     thinkingOn: { thinking: { type: "enabled" } },
     comment: "deepseek-flash defaults thinking ON; 4xx self-heal (mandatory-thinking models fall back to low, then strip)",
+    keyUrl: "https://platform.deepseek.com/api_keys",
+    modelsUrl: "https://api-docs.deepseek.com/quick_start/pricing/",
     statusPage: { url: "https://status.deepseek.com/", name: "DeepSeek", order: 4 },
   },
   {
@@ -121,6 +129,18 @@ export const AI_PROVIDERS = deepFreeze([
       tokyo: "ap-northeast-1",
     },
     workspaceTemplate: "https://{ws}.{region}.maas.aliyuncs.com/compatible-mode/v1",
+    keyUrl: {
+      beijing: "https://bailian.console.aliyun.com/cn-beijing/settings/api-key",
+      singapore: "https://modelstudio.console.alibabacloud.com/ap-southeast-1/settings/api-key",
+      virginia: "https://modelstudio.console.alibabacloud.com/us-east-1/settings/api-key",
+      tokyo: "https://modelstudio.console.alibabacloud.com/ap-northeast-1/settings/api-key",
+    },
+    modelsUrl: {
+      beijing: "https://help.aliyun.com/zh/model-studio/models",
+      singapore: "https://www.alibabacloud.com/help/en/model-studio/models",
+      virginia: "https://www.alibabacloud.com/help/en/model-studio/models",
+      tokyo: "https://www.alibabacloud.com/help/en/model-studio/models",
+    },
     comment: "Alibaba Cloud Model Studio; regions and dedicated hosts per the official Base URL overview",
     statusPage: { url: "https://status.aliyun.com/", name: "Alibaba Cloud", order: 5 },
   },
@@ -140,6 +160,8 @@ export const AI_PROVIDERS = deepFreeze([
     thinkingFallbacks: [{ reasoning_effort: "low" }],
     thinkingOn: { reasoning_effort: "high" },
     comment: "Servers requiring thinking use the documented low effort after refusing disabled.",
+    keyUrl: "https://platform.minimax.cn/console/keys",
+    modelsUrl: "https://platform.minimax.cn/docs/guides/models-intro",
     statusPage: { url: "https://status.minimaxi.com/", name: "MiniMax", order: 6 },
   },
   {
@@ -159,6 +181,8 @@ export const AI_PROVIDERS = deepFreeze([
     thinkingOn: { reasoning: { effort: "high" } },
     thinkingOnFallbacks: [{ reasoning: { enabled: true } }],
     comment: "paid slug: the :free twin lost every serving endpoint; mandatory-thinking models fall back to effort:low",
+    keyUrl: "https://openrouter.ai/keys",
+    modelsUrl: "https://openrouter.ai/models",
     statusPage: { url: "https://status.openrouter.ai/", name: "OpenRouter", order: 7 },
   },
   {
@@ -178,6 +202,8 @@ export const AI_PROVIDERS = deepFreeze([
     thinkingOn: { reasoning_effort: "high", reasoning_format: "parsed" },
     thinkingOnFallbacks: [{ reasoning_effort: "high" }],
     comment: "gpt-oss refuses none and heals to low+parsed (then bare low if reasoning_format refused); ON requests parsed reasoning_format to keep raw <think> out of content",
+    keyUrl: "https://console.groq.com/keys",
+    modelsUrl: "https://console.groq.com/docs/models",
     statusPage: { url: "https://groqstatus.com/", name: "Groq", order: 8 },
   },
   {
@@ -195,6 +221,8 @@ export const AI_PROVIDERS = deepFreeze([
     thinkingOff: { reasoning_effort: "none" },
     thinkingFallbacks: [{ reasoning_effort: "low" }],
     thinkingOn: { reasoning_effort: "high" },
+    keyUrl: "https://console.mistral.ai/api-keys",
+    modelsUrl: "https://docs.mistral.ai/models",
     statusPage: { url: "https://status.mistral.ai/", name: "Mistral", order: 9 },
   },
   {
@@ -211,6 +239,8 @@ export const AI_PROVIDERS = deepFreeze([
     defaultModel: "command-r7b-12-2024",
     thinkingOff: { reasoning_effort: "none" },
     thinkingOn: { reasoning_effort: "high" },
+    keyUrl: "https://dashboard.cohere.com/api-keys",
+    modelsUrl: "https://docs.cohere.com/docs/models",
     statusPage: { url: "https://status.cohere.com/", name: "Cohere", order: 10 },
   },
   {
@@ -227,6 +257,8 @@ export const AI_PROVIDERS = deepFreeze([
     defaultModel: "deepseek-ai/DeepSeek-V4.1-Flash",
     thinkingOff: { enable_thinking: false },
     thinkingOn: { enable_thinking: true },
+    keyUrl: "https://cloud.siliconflow.cn/account/ak",
+    modelsUrl: "https://www.siliconflow.cn/models",
   },
   {
     id: "zhipu",
@@ -244,6 +276,8 @@ export const AI_PROVIDERS = deepFreeze([
     thinkingFallbacks: [{ reasoning_effort: "low" }],
     thinkingOn: { reasoning_effort: "high" },
     comment: "GLM-5.3+ requires thinking and defaults to max; fall back to low after disabled is refused.",
+    keyUrl: "https://open.bigmodel.cn/usercenter/apikeys",
+    modelsUrl: "https://docs.bigmodel.cn/cn/guide/start/model-overview",
   },
   {
     id: "kimi",
@@ -260,6 +294,8 @@ export const AI_PROVIDERS = deepFreeze([
     thinkingOff: { thinking: { type: "disabled" } },
     thinkingFallbacks: [{ reasoning_effort: "low" }],
     thinkingOn: { reasoning_effort: "high" },
+    keyUrl: "https://platform.kimi.com/console/api-keys",
+    modelsUrl: "https://platform.kimi.com/docs/pricing/chat",
     statusPage: { url: "https://status.moonshot.cn/", name: "Kimi", order: 11 },
   },
   {
@@ -283,6 +319,14 @@ export const AI_PROVIDERS = deepFreeze([
       cn: "https://ark.cn-beijing.volces.com/api/v3",
       intl: "https://ark.ap-southeast.bytepluses.com/api/v3",
     },
+    keyUrl: {
+      cn: "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey",
+      intl: "https://console.byteplus.com/ark/region:ark+ap-southeast-1/apiKey",
+    },
+    modelsUrl: {
+      cn: "https://docs.volcengine.com/docs/ark/model-list?lang=zh",
+      intl: "https://docs.byteplus.com/en/docs/modelark/model-list",
+    },
     comment: "Volcengine Ark; intl = BytePlus ModelArk (a separate account; model IDs differ). thinkingOff per Ark's deep-thinking doc",
   },
   {
@@ -300,6 +344,8 @@ export const AI_PROVIDERS = deepFreeze([
     protocolField: "opencodeProtocol",
     defaultProtocol: "openai",
     anthropicBase: "https://opencode.ai/inference/anthropic/v1",
+    keyUrl: "https://opencode.ai/console",
+    modelsUrl: "https://opencode.ai/docs/console/models/",
     comment: "no thinkingOff: a gateway forwarding to upstream models whose dialects differ",
   },
   {
@@ -317,6 +363,8 @@ export const AI_PROVIDERS = deepFreeze([
     protocolField: "commandcodeProtocol",
     defaultProtocol: "openai",
     anthropicBase: "https://api.commandcode.ai/provider/v1",
+    keyUrl: "https://commandcode.ai/settings/keys",
+    modelsUrl: "https://commandcode.ai/models",
     comment: "no thinkingOff: a gateway forwarding to upstream models whose dialects differ",
   },
   {
@@ -335,6 +383,8 @@ export const AI_PROVIDERS = deepFreeze([
     thinkingFallbacks: [{ reasoning_effort: "low" }],
     thinkingOn: { reasoning_effort: "high" },
     comment: "Ollama Cloud direct OpenAI-compatible API; mandatory-thinking models fall back to low after none is refused",
+    keyUrl: "https://ollama.com/settings/keys",
+    modelsUrl: "https://ollama.com/search?c=cloud",
   },
   {
     id: "ollama",
@@ -352,6 +402,7 @@ export const AI_PROVIDERS = deepFreeze([
     defaultModel: "llama3.2",
     thinkingOff: { think: false },
     thinkingOn: { think: true },
+    modelsUrl: "https://ollama.com/library",
   },
   {
     id: "custom",

@@ -828,6 +828,21 @@ function pbpAiStatusLink(s, err) {
   return a;
 }
 
+// Inline "Model list" link for a reader model_not_found failure line, or null
+// when the endpoint is non-official/invalid or the error is not model_not_found.
+function pbpAiModelListLink(s, err) {
+  if (typeof pbpAiModelNotFoundUrl !== "function") return null;
+  const url = pbpAiModelNotFoundUrl(s, err);
+  if (!url) return null;
+  const a = document.createElement("a");
+  a.className = "ai-status-link";
+  a.href = url;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  a.textContent = t("modelList");
+  return a;
+}
+
 // Error attribution for the override: when a preview request dies on a
 // model-shaped failure while an override is active, name the override as the
 // suspect -- the AI Providers tab's test connection never exercises it, so

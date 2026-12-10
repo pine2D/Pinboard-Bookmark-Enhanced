@@ -3972,6 +3972,69 @@ function pbpAiStatusPageUrl(s, err) {
   return "";
 }
 
+// Official API-key console and model-list URLs for built-in providers. Opened
+// only by the user's explicit click; never fetched automatically. Regional
+// providers map each known region key to its matching domestic/international URL.
+// @generated:ai-providers start (provider-links)
+const PBP_AI_PROVIDER_LINKS = {
+  gemini: { keyUrl: "https://aistudio.google.com/apikey", modelsUrl: "https://aistudio.google.com/docs/models" },
+  openai: { keyUrl: "https://platform.openai.com/api-keys", modelsUrl: "https://developers.openai.com/api/docs/models" },
+  claude: { keyUrl: "https://platform.claude.com/keys/api-keys", modelsUrl: "https://platform.claude.com/docs/en/models/overview" },
+  deepseek: { keyUrl: "https://platform.deepseek.com/api_keys", modelsUrl: "https://api-docs.deepseek.com/quick_start/pricing/" },
+  qwen: { keyUrl: { beijing: "https://bailian.console.aliyun.com/cn-beijing/settings/api-key", singapore: "https://modelstudio.console.alibabacloud.com/ap-southeast-1/settings/api-key", virginia: "https://modelstudio.console.alibabacloud.com/us-east-1/settings/api-key", tokyo: "https://modelstudio.console.alibabacloud.com/ap-northeast-1/settings/api-key" }, modelsUrl: { beijing: "https://help.aliyun.com/zh/model-studio/models", singapore: "https://www.alibabacloud.com/help/en/model-studio/models", virginia: "https://www.alibabacloud.com/help/en/model-studio/models", tokyo: "https://www.alibabacloud.com/help/en/model-studio/models" } },
+  minimax: { keyUrl: "https://platform.minimax.cn/console/keys", modelsUrl: "https://platform.minimax.cn/docs/guides/models-intro" },
+  openrouter: { keyUrl: "https://openrouter.ai/keys", modelsUrl: "https://openrouter.ai/models" },
+  groq: { keyUrl: "https://console.groq.com/keys", modelsUrl: "https://console.groq.com/docs/models" },
+  mistral: { keyUrl: "https://console.mistral.ai/api-keys", modelsUrl: "https://docs.mistral.ai/models" },
+  cohere: { keyUrl: "https://dashboard.cohere.com/api-keys", modelsUrl: "https://docs.cohere.com/docs/models" },
+  siliconflow: { keyUrl: "https://cloud.siliconflow.cn/account/ak", modelsUrl: "https://www.siliconflow.cn/models" },
+  zhipu: { keyUrl: "https://open.bigmodel.cn/usercenter/apikeys", modelsUrl: "https://docs.bigmodel.cn/cn/guide/start/model-overview" },
+  kimi: { keyUrl: "https://platform.kimi.com/console/api-keys", modelsUrl: "https://platform.kimi.com/docs/pricing/chat" },
+  ark: { keyUrl: { cn: "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey", intl: "https://console.byteplus.com/ark/region:ark+ap-southeast-1/apiKey" }, modelsUrl: { cn: "https://docs.volcengine.com/docs/ark/model-list?lang=zh", intl: "https://docs.byteplus.com/en/docs/modelark/model-list" } },
+  opencode: { keyUrl: "https://opencode.ai/console", modelsUrl: "https://opencode.ai/docs/console/models/" },
+  commandcode: { keyUrl: "https://commandcode.ai/settings/keys", modelsUrl: "https://commandcode.ai/models" },
+  ollamacloud: { keyUrl: "https://ollama.com/settings/keys", modelsUrl: "https://ollama.com/search?c=cloud" },
+  ollama: { modelsUrl: "https://ollama.com/library" },
+};
+// @generated:ai-providers end (provider-links)
+
+function _pbpAiLinkForRegion(spec, cfg, s) {
+  if (typeof spec === "string") return spec;
+  if (!spec || typeof spec !== "object" || !cfg || !cfg.regionField) return "";
+  const region = _aiRegionOf(cfg, s || {});
+  return (typeof region === "string" && Object.hasOwn(spec, region)) ? spec[region] : "";
+}
+
+// Official "Get key" console URL for the configured provider/region, or "".
+// Only requires a valid region key (not a workspace ID), so a user who picked
+// Tokyo on Model Studio can still open the international console to create a key.
+function pbpAiProviderKeyUrl(s, providerId = (s && s.aiProvider) || "gemini") {
+  const provider = String(providerId);
+  if (!Object.hasOwn(PBP_AI_PROVIDER_LINKS, provider)) return "";
+  return _pbpAiLinkForRegion(PBP_AI_PROVIDER_LINKS[provider].keyUrl, _aiRegistryEntry(provider), s);
+}
+
+// Official model-list URL for a valid official provider endpoint, or "".
+// Requires target.official && !target.error (except native local Ollama, whose
+// protocol always speaks to an Ollama server even on 127.0.0.1/LAN, so only
+// !target.error is required), preventing proxies, custom endpoints, unknown
+// regions/protocols, or incomplete workspaces from pointing at an unrelated list.
+function pbpAiModelListUrl(s, providerId = (s && s.aiProvider) || "gemini") {
+  const provider = String(providerId);
+  if (!Object.hasOwn(PBP_AI_PROVIDER_LINKS, provider)) return "";
+  const spec = PBP_AI_PROVIDER_LINKS[provider].modelsUrl;
+  if (!spec) return "";
+  const target = pbpAiResolveTarget(s, provider);
+  if (target.error || (!target.official && provider !== "ollama")) return "";
+  return _pbpAiLinkForRegion(spec, target.cfg, s);
+}
+
+// Official model-list URL to offer alongside a model_not_found error, or "".
+function pbpAiModelNotFoundUrl(s, err, providerId = (s && s.aiProvider) || "gemini") {
+  if (!err || err.code !== "model_not_found") return "";
+  return pbpAiModelListUrl(s, providerId);
+}
+
 // ZH-3 §5: single composer for the model-not-found guidance popup-ai.js and
 // options-connectivity.js previously each assembled by hand. Presentation
 // stays with each caller (panel vs concatenated status line).
