@@ -566,13 +566,16 @@ function showAIError(op, err, opSettings) {
   // Remove any previously inserted model-not-found hint element
   msgEl.parentElement.querySelector(".model-not-found-hint")?.remove();
 
-  if (err?.code === "model_not_found") {
+  const modelListUrl = typeof pbpAiModelNotFoundUrl === "function" ? pbpAiModelNotFoundUrl(s, err) : "";
+  const resolvedTarget = typeof pbpAiResolveTarget === "function" ? pbpAiResolveTarget(s) : null;
+  const isOfficialModelErr = err?.code === "model_not_found" && (Boolean(modelListUrl) || !resolvedTarget);
+
+  if (isOfficialModelErr) {
     const mnf = pbpAiModelNotFoundText(provLabel);
     msgEl.textContent = mnf.msg;
     const hintEl = document.createElement("div");
     hintEl.className = "model-not-found-hint";
     hintEl.textContent = mnf.hint;
-    const modelListUrl = typeof pbpAiModelNotFoundUrl === "function" ? pbpAiModelNotFoundUrl(s, err) : "";
     if (modelListUrl) {
       const link = document.createElement("a");
       link.href = modelListUrl;

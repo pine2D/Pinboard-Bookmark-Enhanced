@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1264"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1265"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -19982,17 +19982,54 @@ suite("Reader Vision pure helpers (P1-C)", () => {
     }
   });
 
-  test("_pbpTrNoteStatusPage records model-list link for official model_not_found", () => {
+  test("_pbpTrNoteStatusPage keeps status pages only; model-list links are owned per failing pill", () => {
     const prevLink = _pbpTrStatusLink;
     try {
       _pbpTrStatusLink = null;
       _pbpTrNoteStatusPage({ s: { aiProvider: "mistral", mistralApiKey: "k" } }, { code: "model_not_found", status: 404 });
-      assertEq(_pbpTrStatusLink?.getAttribute("href"), "https://docs.mistral.ai/models", "translate notes official model-list link");
-      _pbpTrStatusLink = null;
-      _pbpTrNoteStatusPage({ s: { aiProvider: "openai", openaiApiKey: "k", openaiBaseUrl: "https://proxy.example/v1" } }, { code: "model_not_found", status: 404 });
-      assertEq(_pbpTrStatusLink, null, "translate omits model-list link on proxy");
+      assertEq(_pbpTrStatusLink, null, "model_not_found must not pollute global _pbpTrStatusLink");
+      _pbpTrNoteStatusPage({ s: { aiProvider: "mistral", mistralApiKey: "k" } }, { status: 503, message: "down" });
+      assertEq(_pbpTrStatusLink?.getAttribute("href"), "https://status.mistral.ai/", "5xx status page still recorded");
     } finally {
       _pbpTrStatusLink = prevLink;
+    }
+  });
+
+  test("translate per-pill model-list link clears immediately when retrying changes error to 401 or removes the 404 pill", () => {
+    const prevLink = _pbpTrStatusLink;
+    const host = document.createElement("div");
+    host.innerHTML = '<button id="tr-retry-all" hidden></button><div id="tr-status-line" hidden></div>';
+    document.body.appendChild(host);
+    try {
+      _pbpTrStatusLink = null;
+      const st = { s: { aiProvider: "mistral", mistralApiKey: "k" } };
+      const pill1 = document.createElement("div"); pill1.className = "pb-tr-err";
+      const pill2 = document.createElement("div"); pill2.className = "pb-tr-err";
+      host.append(pill1, pill2);
+      const line = document.getElementById("tr-status-line");
+
+      // Block 1 fails model_not_found, block 2 fails 401 -> status line shows Mistral models link
+      _pbpTrSetPillLink(pill1, st, { code: "model_not_found", status: 404 });
+      _pbpTrSetPillLink(pill2, st, { status: 401, message: "bad key" });
+      _pbpTrSyncRetryAll();
+      assert(!line.hidden && line.querySelector("a")?.getAttribute("href") === "https://docs.mistral.ai/models",
+        "shows model-list link while 404 pill exists");
+
+      // Retrying block 1 changes its error to 401 -> stale model-list link must clear immediately
+      _pbpTrSetPillLink(pill1, st, { status: 401, message: "bad key" });
+      _pbpTrSyncRetryAll();
+      assert(line.hidden && !line.querySelector("a"), "changing block 1 to 401 clears stale model-list link");
+
+      // Re-arm block 1 with model_not_found, then succeed & remove block 1 while block 2 (401) remains -> clears immediately
+      _pbpTrSetPillLink(pill1, st, { code: "model_not_found", status: 404 });
+      _pbpTrSyncRetryAll();
+      assert(!line.hidden && line.querySelector("a")?.getAttribute("href") === "https://docs.mistral.ai/models", "re-armed");
+      pill1.remove();
+      _pbpTrSyncRetryAll();
+      assert(line.hidden && !line.querySelector("a"), "removing 404 pill while 401 pill remains clears stale model-list link");
+    } finally {
+      _pbpTrStatusLink = prevLink;
+      host.remove();
     }
   });
 })();

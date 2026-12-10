@@ -553,6 +553,16 @@ function setupApiTests() {
       pending(t("testTesting"));
 
       const cs = pbpLiveAiSettingsSnapshot(provider);
+      // Capture the exact form model & endpoint BEFORE any async await (including
+      // host-permission prompts) and clear any stale invalid mark from a prior
+      // test so a retest that succeeds after switching region/endpoint does not
+      // leave the model input stuck invalid.
+      const modelField = dom === "deepseek-tools" ? null : $id(`opt-${dom}-model`);
+      const testedModel = modelField ? modelField.value : "";
+      const testedEndpoint = typeof pbpAiResolveTarget === "function"
+        ? pbpAiResolveTarget(cs, provider).endpoint
+        : "";
+      if (modelField) clearFieldInvalid(modelField);
 
       // A custom address the request could never use is reported on the
       // address field, synchronously and before any permission prompt.
@@ -643,9 +653,6 @@ function setupApiTests() {
         return message || t("networkError");
       }
 
-      const modelField = dom === "deepseek-tools" ? null : $id(`opt-${dom}-model`);
-      const testedModel = modelField ? modelField.value : "";
-
       try {
         const callOpts = dom === "deepseek-tools" && typeof SETTINGS_DEFAULTS === "object" && SETTINGS_DEFAULTS?.deepseekModel
           ? { model: SETTINGS_DEFAULTS.deepseekModel }
@@ -697,6 +704,7 @@ function setupApiTests() {
           }
           recordHealth(`ai:${provider}`, true, "connected");
           if (!live()) return;
+          if (modelField) clearFieldInvalid(modelField);
           setStatusResult(statusEl, true, t("testOkWithOverride", (reply || "OK").substring(0, 20), ov));
           scheduleStatusClear(statusKey, statusEl, 4000, live);
           return;
@@ -704,20 +712,20 @@ function setupApiTests() {
 
         recordHealth(`ai:${provider}`, true, "connected");
         if (!live()) return;
+        if (modelField) clearFieldInvalid(modelField);
         setStatusResult(statusEl, true, t("testConnected", (reply || "OK").substring(0, 20)));
         scheduleStatusClear(statusKey, statusEl, 4000, live);
       } catch (err) {
         // Two names, one meaning: the request deadline is an AbortSignal.timeout
         // (TimeoutError) while a caller-driven cancel is AbortError — same pairing
         // as pbpClassifyPinboardError and wayback.js.
-        // Only treat 404/model_not_found as a retired/misspelled model on a
-        // valid official endpoint (or local Ollama); on a custom/proxy base URL
-        // a plain JSON 404 (e.g. wrong route path) must keep the server message
-        // without misdirecting focus to the model field or official catalog.
-        const resolvedTarget = typeof pbpAiResolveTarget === "function" ? pbpAiResolveTarget(cs, provider) : null;
-        const officialModelErr = err?.code === "model_not_found"
-          && !!resolvedTarget && !resolvedTarget.error
-          && (resolvedTarget.official || provider === "ollama");
+        // Delegate official-catalog eligibility to pbpAiModelNotFoundUrl so
+        // proxies, remote Ollama gateways, and custom endpoints keep the raw
+        // server message without misdirecting focus to the model field.
+        const listUrl = typeof pbpAiModelNotFoundUrl === "function"
+          ? pbpAiModelNotFoundUrl(cs, err, provider)
+          : "";
+        const officialModelErr = Boolean(listUrl);
         let msg;
         if (officialModelErr) {
           // Display name from the provider picker's own option, not the internal id.
@@ -728,13 +736,14 @@ function setupApiTests() {
         } else msg = await failureText(err);
         result(false, msg);
         if (officialModelErr && live()) {
-          if (typeof pbpAiModelNotFoundUrl === "function") {
-            appendModelListLink(statusEl, pbpAiModelNotFoundUrl(cs, err, provider));
-          }
+          appendModelListLink(statusEl, listUrl);
           const panelEl = $id(`fields-${dom}`);
           const stillOnProvider = (!$id("opt-ai-provider") || $id("opt-ai-provider").value === provider)
             && (!panelEl || !panelEl.hidden);
-          if (modelField && stillOnProvider && modelField.value === testedModel) {
+          const liveEndpoint = typeof pbpAiResolveTarget === "function"
+            ? pbpAiResolveTarget(pbpLiveAiSettingsSnapshot(provider), provider).endpoint
+            : testedEndpoint;
+          if (modelField && stillOnProvider && modelField.value === testedModel && liveEndpoint === testedEndpoint) {
             const active = document.activeElement;
             const canFocus = !active || active === document.body || active === btn;
             markFieldInvalid(modelField, statusEl.id, { focus: canFocus });

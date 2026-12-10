@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="178"><title>AI Tags Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="181"><title>AI Tags Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -1869,13 +1869,18 @@ suite("custom provider entries", () => {
       assertEq(pbpAiModelListUrl({ aiProvider: "opencode", opencodeProtocol: "" }), "", "opencode unknown protocol");
       assertEq(pbpAiModelListUrl({ aiProvider: "opencode", opencodeProtocol: "anthropic" }),
         "https://opencode.ai/docs/console/models/", "opencode valid protocol");
-      // OpenAI proxy hides modelsUrl; Ollama loopback keeps library URL while invalid URL hides it; Custom hides it
+      // OpenAI proxy hides modelsUrl; loopback Ollama keeps library URL while remote gateway or invalid URL hides it; Custom hides it
       assertEq(pbpAiModelListUrl({ aiProvider: "openai", openaiBaseUrl: "https://api.openai.com/v1" }),
         "https://developers.openai.com/api/docs/models", "openai official");
       assertEq(pbpAiModelListUrl({ aiProvider: "openai", openaiBaseUrl: "https://proxy.example/v1" }), "", "openai proxy");
       assertEq(pbpAiModelListUrl({ aiProvider: "ollama", ollamaBaseUrl: "http://127.0.0.1:11434" }),
-        "https://ollama.com/library", "ollama loopback");
+        "https://ollama.com/library", "ollama loopback 127.0.0.1");
+      assertEq(pbpAiModelListUrl({ aiProvider: "ollama", ollamaBaseUrl: "http://[::1]:11434" }),
+        "https://ollama.com/library", "ollama loopback ::1");
+      assertEq(pbpAiModelListUrl({ aiProvider: "ollama", ollamaBaseUrl: "https://gateway.example/v1" }),
+        "", "remote Ollama gateway must not offer official library URL");
       assertEq(pbpAiModelListUrl({ aiProvider: "ollama", ollamaBaseUrl: "not-a-url" }), "", "ollama invalid url");
+      assertEq(pbpAiModelListUrl({ aiProvider: "kimi" }), "https://platform.kimi.com/docs/models", "kimi dedicated models page");
       assertEq(pbpAiModelListUrl({ aiProvider: "custom", customBaseUrl: "https://gw.example/v1" }), "", "custom");
       assertEq(pbpAiModelNotFoundUrl({ aiProvider: "gemini" }, { code: "model_not_found" }),
         "https://aistudio.google.com/docs/models", "model_not_found returns modelsUrl");
@@ -1972,6 +1977,137 @@ suite("custom provider entries", () => {
       assertEq(rTools.linkHref, "https://api-docs.deepseek.com/quick_start/pricing/", "DeepSeek tools status still links official pricing/models");
       const rEdited = await runConnectivityModelNotFoundTest({ provider: "gemini", editedBeforeReturn: true });
       assertEq(rEdited.modelInvalid, null, "user-edited model input must not be marked invalid by stale test result");
+    });
+
+    await atest("remote Ollama gateway 404 keeps raw server error without marking model field or linking ollama.com/library", async () => {
+      const fixture = document.createElement("div");
+      fixture.innerHTML =
+        '<select id="opt-ai-provider"><option value="ollama">Ollama</option></select>' +
+        '<div id="fields-ollama"><input id="opt-ollama-baseurl" value="https://gateway.example/v1" />' +
+        '<input id="opt-ollama-model" value="llama3.2" /><button id="test-ollama"></button>' +
+        '<span id="test-ollama-status" class="save-status"></span></div>' +
+        '<input id="opt-pinboard-token" value="user:0123456789abcdef" /><span id="token-format-warn"></span>';
+      document.body.appendChild(fixture);
+      const health = [];
+      const realCallAI = window.callAI;
+      const realHealth = window.pbpRecordConnectionHealth;
+      window.callAI = async () => { throw Object.assign(new Error("Route not found"), { code: "model_not_found", status: 404 }); };
+      window.pbpRecordConnectionHealth = (id, ok, code) => { health.push({ id, ok, code }); return Promise.resolve(); };
+      window.chrome = {
+        i18n: { getMessage: (key, args) => key + (args ? ":" + [].concat(args).join(":") : "") },
+        permissions: { request: async () => true, contains: async () => true },
+      };
+      try {
+        setupApiTests();
+        document.getElementById("test-ollama").click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        const statusEl = document.getElementById("test-ollama-status");
+        assert(statusEl.textContent.includes("Route not found"), "server error lost: " + statusEl.textContent);
+        assert(!statusEl.querySelector("a"), "remote Ollama gateway must not link official library");
+        assertEq(document.getElementById("opt-ollama-model").getAttribute("aria-invalid"), null, "model input must stay unmarked");
+        assertEq(health[0].code, "failed", "health code must be failed");
+      } finally {
+        window.callAI = realCallAI;
+        if (realHealth === undefined) delete window.pbpRecordConnectionHealth;
+        else window.pbpRecordConnectionHealth = realHealth;
+        fixture.remove();
+      }
+    });
+
+    await atest("editing the model during the host-permission prompt prevents stale 404 from marking the updated input", async () => {
+      const fixture = document.createElement("div");
+      fixture.innerHTML =
+        '<select id="opt-ai-provider"><option value="gemini">Google Gemini</option></select>' +
+        '<div id="fields-gemini"><input id="opt-gemini-key" value="k" /><input id="opt-gemini-model" value="not-available" />' +
+        '<button id="test-gemini"></button><span id="test-gemini-status" class="save-status"></span></div>' +
+        '<input id="opt-pinboard-token" value="user:0123456789abcdef" /><span id="token-format-warn"></span>';
+      document.body.appendChild(fixture);
+      const realCallAI = window.callAI;
+      const realHealth = window.pbpRecordConnectionHealth;
+      let releasePerm;
+      window.callAI = async () => { throw Object.assign(new Error("no such model"), { code: "model_not_found", status: 404 }); };
+      window.pbpRecordConnectionHealth = () => Promise.resolve();
+      window.chrome = {
+        i18n: { getMessage: (key, args) => key + (args ? ":" + [].concat(args).join(":") : "") },
+        permissions: {
+          request: () => new Promise((resolve) => { releasePerm = () => resolve(true); }),
+          contains: async () => false,
+        },
+      };
+      try {
+        setupApiTests();
+        document.getElementById("test-gemini").click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        const modelEl = document.getElementById("opt-gemini-model");
+        modelEl.value = "corrected-during-permission";
+        modelEl.dispatchEvent(new Event("input", { bubbles: true }));
+        releasePerm();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        assertEq(modelEl.getAttribute("aria-invalid"), null, "updated model must not be marked invalid by old request");
+      } finally {
+        window.callAI = realCallAI;
+        if (realHealth === undefined) delete window.pbpRecordConnectionHealth;
+        else window.pbpRecordConnectionHealth = realHealth;
+        fixture.remove();
+      }
+    });
+
+    await atest("retest success clears prior model aria-invalid and switching Ark region mid-flight prevents stale mark", async () => {
+      const fixture = document.createElement("div");
+      fixture.innerHTML =
+        '<select id="opt-ai-provider"><option value="ark">Volcengine Ark</option></select>' +
+        '<div id="fields-ark"><select id="opt-ark-region"><option value="cn" selected>CN</option><option value="intl">Intl</option></select>' +
+        '<input id="opt-ark-key" value="k" /><input id="opt-ark-model" value="seed-2-0-mini-260428" />' +
+        '<button id="test-ark"></button><span id="test-ark-status" class="save-status"></span></div>' +
+        '<input id="opt-pinboard-token" value="user:0123456789abcdef" /><span id="token-format-warn"></span>';
+      document.body.appendChild(fixture);
+      const realCallAI = window.callAI;
+      const realHealth = window.pbpRecordConnectionHealth;
+      let mode = "fail";
+      let releaseCall;
+      window.callAI = async () => {
+        if (mode === "fail") throw Object.assign(new Error("no such model"), { code: "model_not_found", status: 404 });
+        if (mode === "slow-fail") {
+          await new Promise((resolve) => { releaseCall = resolve; });
+          throw Object.assign(new Error("no such model"), { code: "model_not_found", status: 404 });
+        }
+        return "OK";
+      };
+      window.pbpRecordConnectionHealth = () => Promise.resolve();
+      window.chrome = {
+        i18n: { getMessage: (key, args) => key + (args ? ":" + [].concat(args).join(":") : "") },
+        permissions: { request: async () => true, contains: async () => true },
+      };
+      try {
+        setupApiTests();
+        const regionEl = document.getElementById("opt-ark-region");
+        const modelEl = document.getElementById("opt-ark-model");
+        const testBtn = document.getElementById("test-ark");
+        // 1) Initial CN failure marks model invalid
+        testBtn.click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        assertEq(modelEl.getAttribute("aria-invalid"), "true", "initial CN failure marks model invalid");
+        // 2) Switch to Intl (without editing model input) and retest succeeds -> clears stale invalid mark
+        regionEl.value = "intl";
+        mode = "ok";
+        testBtn.click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        assertEq(modelEl.getAttribute("aria-invalid"), null, "successful retest must clear stale aria-invalid");
+        assertEq(modelEl.getAttribute("aria-describedby"), null, "successful retest must restore aria-describedby");
+        // 3) Start slow failing test on Intl, switch back to CN before response -> stale error must not mark CN model invalid
+        mode = "slow-fail";
+        testBtn.click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        regionEl.value = "cn";
+        releaseCall();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        assertEq(modelEl.getAttribute("aria-invalid"), null, "endpoint change mid-flight must skip marking new region's model");
+      } finally {
+        window.callAI = realCallAI;
+        if (realHealth === undefined) delete window.pbpRecordConnectionHealth;
+        else window.pbpRecordConnectionHealth = realHealth;
+        fixture.remove();
+      }
     });
 
     // ---- Custom provider entries on the wire (multi-custom-providers T5) ----

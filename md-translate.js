@@ -2936,6 +2936,7 @@ function _pbpTrMarkFailed(st, w, message, err) {
   const card = _pbpTrBuildErrCard(st, w);
   const lines = pbpTrErrLines(message, err);
   _pbpTrSetErrTip(card, t("trBlockFailed") + " - " + lines.reason, lines.reason, lines.raw);
+  _pbpTrSetPillLink(card, st, err);
   orig.insertAdjacentElement("afterend", card);
   _pbpTrSyncRetryAll();
 }
@@ -3136,6 +3137,7 @@ async function _pbpTrRetryBlock(st, w, btn) {
     act.disabled = false;
     const lines = pbpTrErrLines(pbpAiErrorText(e), e, pbpAiOverrideErrHint(e, st.s));
     _pbpTrSetErrTip(btn, t("trBlockFailed") + " - " + lines.reason, lines.reason, lines.raw);
+    _pbpTrSetPillLink(btn, st, e);
     _pbpTrNoteStatusPage(st, e);
     _pbpTrSyncRetryAll();
   } finally {
@@ -3152,21 +3154,34 @@ function _pbpTrClearPendingFailures(pendingNs) {
   _pbpTrSyncRetryAll();
 }
 
-// The status-page link a failed block earned, kept until no failure remains.
-// Any service-side failure among them is enough to offer it.
-let _pbpTrStatusLink = null;
-function _pbpTrNoteStatusPage(st, e) {
+// Per-pill error help links (status page or official model list), owned by the
+// failing .pb-tr-err card so retrying a block to success or a different error
+// (e.g. model 404 -> auth 401) immediately drops its stale model-list link.
+const _pbpTrPillLinks = new WeakMap();
+function _pbpTrSetPillLink(pill, st, e) {
+  if (!pill) return;
   const link = pbpAiStatusLink(st.s, e)
     || (typeof pbpAiModelListLink === "function" ? pbpAiModelListLink(st.s, e) : null);
+  if (link) _pbpTrPillLinks.set(pill, link);
+  else _pbpTrPillLinks.delete(pill);
+}
+
+// The status-page link a failed block earned, kept until no failure remains.
+// Any service-side failure among them is enough to offer it. Model-list links
+// are never stored here; they live exclusively on their owning .pb-tr-err card.
+let _pbpTrStatusLink = null;
+function _pbpTrNoteStatusPage(st, e) {
+  const link = pbpAiStatusLink(st.s, e);
   if (link) _pbpTrStatusLink = link;
 }
 
 // Show the "retry all failed" button iff >=1 failed block (.pb-tr-err) remains,
-// and the provider's status link under it while one of those failures earned it.
+// and the active help link under it while a remaining failure earned one.
 function _pbpTrSyncRetryAll() {
   const all = document.getElementById("tr-retry-all");
   if (!all) return;
-  const remaining = document.querySelectorAll(".pb-tr-err").length;
+  const pills = document.querySelectorAll(".pb-tr-err");
+  const remaining = pills.length;
   all.hidden = remaining === 0;
   if (remaining === 0) {
     all.disabled = false;
@@ -3174,8 +3189,14 @@ function _pbpTrSyncRetryAll() {
   }
   const line = document.getElementById("tr-status-line");
   if (!line) return;
-  if (_pbpTrStatusLink && remaining > 0) {
-    if (line.firstChild !== _pbpTrStatusLink) line.replaceChildren(_pbpTrStatusLink);
+  let activeLink = null;
+  for (const pill of pills) {
+    const pillLink = _pbpTrPillLinks.get(pill);
+    if (pillLink) activeLink = pillLink;
+  }
+  if (!activeLink && remaining > 0) activeLink = _pbpTrStatusLink;
+  if (activeLink && remaining > 0) {
+    if (line.firstChild !== activeLink) line.replaceChildren(activeLink);
     line.hidden = false;
   } else {
     line.replaceChildren();

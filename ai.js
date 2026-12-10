@@ -3989,7 +3989,7 @@ const PBP_AI_PROVIDER_LINKS = {
   cohere: { keyUrl: "https://dashboard.cohere.com/api-keys", modelsUrl: "https://docs.cohere.com/docs/models" },
   siliconflow: { keyUrl: "https://cloud.siliconflow.cn/account/ak", modelsUrl: "https://www.siliconflow.cn/models" },
   zhipu: { keyUrl: "https://open.bigmodel.cn/usercenter/apikeys", modelsUrl: "https://docs.bigmodel.cn/cn/guide/start/model-overview" },
-  kimi: { keyUrl: "https://platform.kimi.com/console/api-keys", modelsUrl: "https://platform.kimi.com/docs/pricing/chat" },
+  kimi: { keyUrl: "https://platform.kimi.com/console/api-keys", modelsUrl: "https://platform.kimi.com/docs/models" },
   ark: { keyUrl: { cn: "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey", intl: "https://console.byteplus.com/ark/region:ark+ap-southeast-1/apiKey" }, modelsUrl: { cn: "https://docs.volcengine.com/docs/ark/model-list?lang=zh", intl: "https://docs.byteplus.com/en/docs/modelark/model-list" } },
   opencode: { keyUrl: "https://opencode.ai/console", modelsUrl: "https://opencode.ai/docs/console/models/" },
   commandcode: { keyUrl: "https://commandcode.ai/settings/keys", modelsUrl: "https://commandcode.ai/models" },
@@ -4015,17 +4015,20 @@ function pbpAiProviderKeyUrl(s, providerId = (s && s.aiProvider) || "gemini") {
 }
 
 // Official model-list URL for a valid official provider endpoint, or "".
-// Requires target.official && !target.error (except native local Ollama, whose
-// protocol always speaks to an Ollama server even on 127.0.0.1/LAN, so only
-// !target.error is required), preventing proxies, custom endpoints, unknown
-// regions/protocols, or incomplete workspaces from pointing at an unrelated list.
+// Requires target.official && !target.error (except native loopback Ollama on
+// localhost / 127.0.0.1 / [::1], which still pulls from ollama.com/library),
+// preventing proxies, remote gateways, custom endpoints, unknown regions or
+// protocols, and incomplete workspaces from pointing at an unrelated catalog.
 function pbpAiModelListUrl(s, providerId = (s && s.aiProvider) || "gemini") {
   const provider = String(providerId);
   if (!Object.hasOwn(PBP_AI_PROVIDER_LINKS, provider)) return "";
   const spec = PBP_AI_PROVIDER_LINKS[provider].modelsUrl;
   if (!spec) return "";
   const target = pbpAiResolveTarget(s, provider);
-  if (target.error || (!target.official && provider !== "ollama")) return "";
+  const isLocalOllama = provider === "ollama"
+    && typeof pbpIsLoopbackEndpoint === "function"
+    && pbpIsLoopbackEndpoint(target.endpoint);
+  if (target.error || (!target.official && !isLocalOllama)) return "";
   return _pbpAiLinkForRegion(spec, target.cfg, s);
 }
 

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="327"><title>Popup Save Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="328"><title>Popup Save Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 4px 8px; margin: 4px 0; }
@@ -3651,6 +3651,7 @@ async function withPopupSubmitFixture(options, check) {
         _aiErrorLastSettings: null,
         pbpAiStatusPageUrl: o.statusPageUrl || (() => ""),
         pbpAiModelNotFoundUrl: o.modelNotFoundUrl || (() => ""),
+        ...(o.resolveTarget ? { pbpAiResolveTarget: o.resolveTarget } : {}),
         _aiErrorLastOp: null, _aiErrorLastPermission: null, _aiErrorHideTimer: null,
         pbpAiFastCached: async kind => o.fastCached?.[kind] ?? null,
         setAiProgress: () => {},
@@ -4820,6 +4821,21 @@ async function withPopupSubmitFixture(options, check) {
       const link = hint && hint.querySelector("a");
       assert(link && link.getAttribute("href") === "https://developers.openai.com/api/docs/models" && link.target === "_blank" && /noopener/.test(link.rel),
         "popup model_not_found hint missing model list link");
+    });
+
+    await testAsync("popup proxy 404 keeps raw server error message without rewriting it as a retired model", async () => {
+      const inserted = [];
+      const h = makePopupAi({
+        realErrorCard: true,
+        resolveTarget: () => ({ official: false, error: null }),
+        modelNotFoundUrl: () => "",
+        respond: async () => ({ ok: false, error: { message: "OpenAI: Route not found", code: "model_not_found", status: 404 } }),
+      });
+      h.el["ai-error-message"].parentElement.insertBefore = (node) => { inserted.push(node); };
+      await h.doAISummary(false);
+      assert(h.el["ai-error-message"].textContent === "[OpenAI] OpenAI: Route not found",
+        "proxy 404 lost server message: " + h.el["ai-error-message"].textContent);
+      assert(inserted.length === 0, "proxy 404 must not insert retired-model hint");
     });
 
     await testAsync("an account change during the call drops the summary op silently", async () => {

@@ -6164,6 +6164,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       return;
     }
 
+    const stillSelected = () => !$id("opt-ai-provider") || $id("opt-ai-provider").value === sNow.aiProvider;
     let grantRetry = false;
     btn.disabled = true;
     if (btnLabel) btnLabel.textContent = t("tagGovAiRunning");
@@ -6190,7 +6191,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       await chrome.storage.local.set({ [aiKey]: { account: auth.account, groups: aiGroups, ts: Date.now() } });
       await renderTagGov();
 
-      if (statusEl && aiGroups.length === 0) {
+      if (statusEl && aiGroups.length === 0 && stillSelected()) {
         statusEl.textContent = t("tagGovAiNone");
       }
     } catch (err) {
@@ -6200,16 +6201,18 @@ document.addEventListener("DOMContentLoaded", async () => {
       let msg = (err?.name === "AbortError" || err?.name === "TimeoutError") ? t("testTimeout") : err.message;
       let modelListUrl = "";
       if (err?.code === "model_not_found") {
-        // Display name from the provider picker's own option, not the internal id.
-        const provOpt = [...($id("opt-ai-provider")?.options || [])].find((o) => o.value === sNow.aiProvider);
-        const mnf = pbpAiModelNotFoundText(provOpt?.textContent.trim() || sNow.aiProvider);
-        msg = mnf.msg + " " + mnf.hint;
         modelListUrl = typeof pbpAiModelNotFoundUrl === "function" ? pbpAiModelNotFoundUrl(sNow, err) : "";
-      } else if (err?.code === "host_permission" && $id("opt-ai-provider")?.value === sNow.aiProvider) {
+        if (modelListUrl) {
+          // Display name from the provider picker's own option, not the internal id.
+          const provOpt = [...($id("opt-ai-provider")?.options || [])].find((o) => o.value === sNow.aiProvider);
+          const mnf = pbpAiModelNotFoundText(provOpt?.textContent.trim() || sNow.aiProvider);
+          msg = mnf.msg + " " + mnf.hint;
+        }
+      } else if (err?.code === "host_permission" && stillSelected()) {
         tagGovAiPendingSettings = { ...sNow, _tagGovExpectedAccount: sNow._tagGovExpectedAccount };
         grantRetry = true;
       }
-      if (statusEl) {
+      if (statusEl && stillSelected()) {
         clearTagGovStatusTimer();
         setStatusIcon(statusEl, false, msg);
         if (modelListUrl) {

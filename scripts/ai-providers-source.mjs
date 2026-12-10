@@ -295,7 +295,7 @@ export const AI_PROVIDERS = deepFreeze([
     thinkingFallbacks: [{ reasoning_effort: "low" }],
     thinkingOn: { reasoning_effort: "high" },
     keyUrl: "https://platform.kimi.com/console/api-keys",
-    modelsUrl: "https://platform.kimi.com/docs/pricing/chat",
+    modelsUrl: "https://platform.kimi.com/docs/models",
     statusPage: { url: "https://status.moonshot.cn/", name: "Kimi", order: 11 },
   },
   {

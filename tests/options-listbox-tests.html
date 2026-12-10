@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="55"><title>Options Listbox Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="57"><title>Options Listbox Tests</title>
 <style>
 .case.pass{color:#0a0}.case.fail{color:#c00;font-weight:bold}
 #fixture{position:absolute;left:-10000px;top:0;width:1200px;height:900px;border:0}
@@ -1891,6 +1891,98 @@ function pbpTestChromeStub(enMessages, storageDelayMs, localSeed) {
     await sleep(0);
     assert(!readerLink.hasAttribute("tabindex") && !readerLink.hasAttribute("aria-disabled"), "re-enabling Reader AI restores Tab order");
     selectChange(provider(), "gemini");
+  });
+
+  test("cold-start slow storage hydrates Ark intl links, empty placeholder, Reader override link, and hidden OpenAI proxy link without user events", async () => {
+    const frame3 = document.createElement("iframe");
+    frame3.title = "Options cold-start provider links fixture";
+    frame3.style.cssText = "position:absolute;left:-10000px;top:0;width:1200px;height:900px;border:0";
+    document.body.appendChild(frame3);
+    try {
+      const localSeed = {
+        aiProvider: "ark",
+        arkRegion: "intl",
+        openaiBaseUrl: "https://proxy.example/v1",
+      };
+      const stub3 = "<script>window.chrome = (" + pbpTestChromeStub.toString() + ")(" +
+        JSON.stringify(enMessages).replace(/<\//g, "<\\/") + ", 30, " +
+        JSON.stringify(localSeed) + ");<\/script>";
+      const booted3 = source.replace("<head>", "<head><base href=\"../\">" + stub3);
+      const loaded3 = new Promise((resolve) => frame3.addEventListener("load", resolve, { once: true }));
+      frame3.srcdoc = booted3;
+      await loaded3;
+      const doc3 = frame3.contentDocument;
+      // Wait for updateProviderFields() (which runs after slow storage round trips
+      // and reveals #fields-ark) to finish without firing any user events.
+      for (let i = 0; i < 120 && (doc3.getElementById("opt-ai-provider").value !== "ark" || doc3.getElementById("fields-ark").hidden); i++) await sleep(50);
+      await sleep(100);
+      assert(doc3.getElementById("opt-ai-provider").value === "ark", "seeded ark provider never landed");
+      assert(!doc3.getElementById("fields-ark").hidden, "seeded ark panel never revealed");
+      assert(doc3.getElementById("opt-ark-region").value === "intl", "seeded ark intl region never landed");
+      assert(doc3.querySelector('a[data-provider-link="ark:key"]').getAttribute("href") === "https://console.byteplus.com/ark/region:ark+ap-southeast-1/apiKey",
+        "cold-start ark intl keyUrl: " + doc3.querySelector('a[data-provider-link="ark:key"]').getAttribute("href"));
+      assert(doc3.querySelector('a[data-provider-link="ark:models"]').getAttribute("href") === "https://docs.byteplus.com/en/docs/modelark/model-list",
+        "cold-start ark intl modelsUrl: " + doc3.querySelector('a[data-provider-link="ark:models"]').getAttribute("href"));
+      assert(doc3.getElementById("opt-ark-model").placeholder === "",
+        "cold-start ark intl must clear domestic placeholder");
+      assert(doc3.getElementById("preview-ai-model-list-link").getAttribute("href") === "https://docs.byteplus.com/en/docs/modelark/model-list",
+        "cold-start reader override link follows seeded ark intl");
+      const openaiLink = doc3.querySelector('a[data-provider-link="openai:models"]');
+      assert(openaiLink.closest("p.hint").hidden && !openaiLink.hasAttribute("href"),
+        "cold-start OpenAI proxy hides official model list link");
+    } finally {
+      frame3.remove();
+    }
+  });
+
+  test("tag governance stale model_not_found after switching AI provider does not write back to cleared status line", async () => {
+    const frame4 = document.createElement("iframe");
+    frame4.title = "Options tag-gov provider switch race fixture";
+    frame4.style.cssText = "position:absolute;left:-10000px;top:0;width:1200px;height:900px;border:0";
+    document.body.appendChild(frame4);
+    try {
+      const localSeed = {
+        pinboardToken: "alice:0123456789abcdef",
+        aiProvider: "mistral",
+        mistralApiKey: "obf:" + btoa("sk-mistral"),
+        openaiApiKey: "obf:" + btoa("sk-openai"),
+        cached_user_tags: { account: "alice", counts: { js: 3, javascript: 2 }, timestamp: Date.now() },
+      };
+      const stub4 = "<script>window.chrome = (" + pbpTestChromeStub.toString() + ")(" +
+        JSON.stringify(enMessages).replace(/<\//g, "<\\/") + ", 0, " +
+        JSON.stringify(localSeed) + ");<\/script>";
+      const booted4 = source.replace("<head>", "<head><base href=\"../\">" + stub4);
+      const loaded4 = new Promise((resolve) => frame4.addEventListener("load", resolve, { once: true }));
+      frame4.srcdoc = booted4;
+      await loaded4;
+      const win4 = frame4.contentWindow;
+      const doc4 = frame4.contentDocument;
+      for (let i = 0; i < 60 && (doc4.getElementById("opt-ai-provider").value !== "mistral" || doc4.getElementById("fields-mistral").hidden); i++) await sleep(50);
+      await sleep(250);
+      const panelTags = doc4.getElementById("panel-tags");
+      panelTags.dataset.tagGovHasData = "1";
+      const aiBtn = doc4.getElementById("tag-gov-ai-btn");
+      aiBtn.disabled = false;
+      let releaseCall;
+      win4.callAI = async () => {
+        await new Promise((resolve) => { releaseCall = resolve; });
+        throw Object.assign(new Error("no such mistral model"), { code: "model_not_found", status: 404 });
+      };
+      aiBtn.click();
+      for (let i = 0; i < 50 && !releaseCall; i++) await sleep(20);
+      assert(typeof releaseCall === "function",
+        "tag-gov callAI did not start (status=" + doc4.getElementById("tag-gov-ai-status").textContent + ")");
+      const prov4 = doc4.getElementById("opt-ai-provider");
+      prov4.value = "openai";
+      prov4.dispatchEvent(new win4.Event("change", { bubbles: true }));
+      releaseCall();
+      await sleep(40);
+      const status4 = doc4.getElementById("tag-gov-ai-status");
+      assert(status4.textContent === "" && !status4.querySelector("a"),
+        "stale Mistral error re-populated cleared status line after switching to OpenAI: " + status4.textContent);
+    } finally {
+      frame4.remove();
+    }
   });
 
   for (const [name, fn] of queue) {

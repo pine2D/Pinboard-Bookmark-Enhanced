@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="938"><title>md-dict Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="939"><title>md-dict Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -3874,6 +3874,27 @@ async function runDictWholePixelTests() {
   } finally { frame.remove(); menu.remove(); }
 }
 
+function runDictModelListLinkFallbackTest() {
+  const prevLinkFn = window.pbpAiModelListLink;
+  const prevUrlFn = window.pbpAiModelNotFoundUrl;
+  const prevT = window.t;
+  try {
+    delete window.pbpAiModelListLink;
+    window.pbpAiModelNotFoundUrl = (s, err) => (err?.code === "model_not_found" && s?.aiProvider === "gemini" ? "https://aistudio.google.com/docs/models" : "");
+    window.t = (k) => k;
+    const link = _pbpDictModelListLink({ aiProvider: "gemini" }, { code: "model_not_found", status: 404 });
+    const none = _pbpDictModelListLink({ aiProvider: "gemini" }, { status: 500 });
+    check("library.html fallback: _pbpDictModelListLink builds .ai-status-link from pbpAiModelNotFoundUrl without md-ai-core.js",
+      link && link.tagName === "A" && link.classList.contains("ai-status-link")
+      && link.getAttribute("href") === "https://aistudio.google.com/docs/models"
+      && link.target === "_blank" && link.rel === "noopener noreferrer" && none === null);
+  } finally {
+    if (prevLinkFn === undefined) delete window.pbpAiModelListLink; else window.pbpAiModelListLink = prevLinkFn;
+    if (prevUrlFn === undefined) delete window.pbpAiModelNotFoundUrl; else window.pbpAiModelNotFoundUrl = prevUrlFn;
+    if (prevT === undefined) delete window.t; else window.t = prevT;
+  }
+}
+
 (async function () {
   await runDictLiveRowTests();
   await runDictWholePixelTests();
@@ -3895,6 +3916,7 @@ async function runDictWholePixelTests() {
   await runDictionaryEntrySettingsTests();
   await runDictionaryExamplesTests();
   await runDictSaveBarTests();
+  runDictModelListLinkFallbackTest();
   document.getElementById("summary").textContent = `${pass} passed, ${fail} failed`;
 })();
 </script>

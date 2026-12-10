@@ -1942,6 +1942,20 @@ function _pbpDictLiveSay(row, paint, text) {
 // inserted afresh, so each failure is announced once and never also spoken by
 // a status line. Neutral answers and progress never use it: they stay in the
 // polite status lines with the info icon (or none). Empty text clears it.
+function _pbpDictModelListLink(settings, error) {
+  if (typeof pbpAiModelListLink === "function") return pbpAiModelListLink(settings, error);
+  if (typeof pbpAiModelNotFoundUrl !== "function") return null;
+  const url = pbpAiModelNotFoundUrl(settings, error);
+  if (!url) return null;
+  const a = document.createElement("a");
+  a.className = "ai-status-link";
+  a.href = url;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  a.textContent = t("modelList");
+  return a;
+}
+
 function _pbpDictActionError(trigger, text, link = null) {
   const old = trigger?.nextElementSibling;
   if (old?.classList.contains("xp-dict-action-error")) old.remove();
@@ -3052,7 +3066,7 @@ function _pbpDictEntryMount(host, opts) {
         // miss: it has its own neutral copy, apart from the no-sources one.
         const text = t(error?.code === "unsupported_usage" && category !== "etymology" ? "dictUsagePointsEmpty" : _pbpDictGenerationErrorKey(error, true));
         if (document.activeElement === feedback.cancel) restoreFocus = origin;
-        const modelLink = typeof pbpAiModelListLink === "function" ? pbpAiModelListLink(settings, error) : null;
+        const modelLink = _pbpDictModelListLink(settings, error);
         usageMessage(feedback, text, _pbpDictFailureTone(error), feedback.anchor, modelLink);
       } finally {
         endProgress(act);
@@ -3117,7 +3131,7 @@ function _pbpDictEntryMount(host, opts) {
       // this run's own polite line with the info icon. Writing it hides the
       // cancel, so note first whether focus was there.
       cancelFocused = document.activeElement === feedback.cancel;
-      const modelLink = typeof pbpAiModelListLink === "function" ? pbpAiModelListLink(settings, error) : null;
+      const modelLink = _pbpDictModelListLink(settings, error);
       usageMessage(feedback, t(_pbpDictGenerationErrorKey(error)), _pbpDictFailureTone(error), trigger, modelLink);
     } finally {
       endProgress(act);
