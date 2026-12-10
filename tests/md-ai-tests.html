@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1265"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1266"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -20030,6 +20030,89 @@ suite("Reader Vision pure helpers (P1-C)", () => {
     } finally {
       _pbpTrStatusLink = prevLink;
       host.remove();
+    }
+  });
+
+  await atest("multi-part _pbpTrStart partial model_not_found preserves model-list link in both completion orders and clears on retry", async () => {
+    const saved = _pbpTrState;
+    const savedLink = _pbpTrStatusLink;
+    const savedStream = window.callAIStream;
+    const savedSummary = window.getAICache;
+    const savedConn = window.pbpReadBookmarkConnection;
+    const savedTrSet = window.pbpTrCacheSet;
+    const savedViewSet = window.pbpTrViewSet;
+    const sent = "Alpha beta gamma delta epsilon zeta eta theta iota kappa. ";
+    const partA = sent.repeat(85).trim();
+    const partB = sent.repeat(90).trim();
+    const longPara = partA + "\n" + partB;
+    const split = _pbpTrSplitText(longPara, PBP_TR_PART_LIMIT);
+    assert(split.chunks.length >= 2, "fixture must split into >=2 parts");
+
+    async function runOrder(mode) {
+      _pbpTrStatusLink = null;
+      const sec = document.createElement("div");
+      sec.id = "tr-section";
+      sec.innerHTML = '<button id="tr-retry-all" hidden></button><div id="tr-status-line" hidden></div>';
+      document.body.appendChild(sec);
+      const view = _t4View("<p>" + longPara.replace(/\n/g, " ") + "</p>");
+      const st = _t4TrState("https://example.test/t4-multipart-mnf-" + mode + "-" + Date.now());
+      st.s = { aiProvider: "ollama", ollamaBaseUrl: "http://localhost:11434", ollamaModel: "missing-model" };
+      st.glossary = Object.create(null);
+      st.work = [_t4Work(1, longPara, 0)];
+      _pbpTrState = st;
+      const failSegId = mode === "fail-then-ok" ? 1 : 2;
+      const seenSegIds = [];
+      window.getAICache = async () => "";
+      window.pbpReadBookmarkConnection = async () => ({ account: "" });
+      window.pbpTrCacheSet = async () => {};
+      window.pbpTrViewSet = async () => {};
+      window.callAIStream = async (settings, prompt, opts, onDelta) => {
+        const idMatch = prompt.match(/"id"\s*:\s*(\d+)/);
+        assert(!!idMatch, mode + ": expected segment prompt with id");
+        const segId = Number(idMatch[1]);
+        seenSegIds.push(segId);
+        // Force deterministic completion order across the 2 concurrent workers:
+        // "ok-then-fail" settles seg 2 (onBlockFail) last; "fail-then-ok" settles seg 2 (onFill) last.
+        if (segId === 2) await new Promise((resolve) => setTimeout(resolve, 15));
+        if (segId === failSegId) {
+          throw Object.assign(new Error("model missing"), { code: "model_not_found", status: 404 });
+        }
+        const okText = "已翻译片段 " + segId + " " + "内容".repeat(400);
+        const resp = JSON.stringify({ translations: [{ id: segId, text: okText }] });
+        if (onDelta) onDelta(resp, resp);
+        return resp;
+      };
+      try {
+        await _pbpTrStart(st);
+        assert(seenSegIds.includes(1) && seenSegIds.includes(2), mode + ": both split parts requested");
+        const pill = view.querySelector(".pb-tr-err");
+        const line = sec.querySelector("#tr-status-line");
+        assert(!!view.querySelector(".pb-tr"), mode + ": translated part rendered");
+        assert(!!pill, mode + ": partial retry pill rendered");
+        assert(!line.hidden && line.querySelector("a")?.getAttribute("href") === "https://ollama.com/library",
+          mode + ": partial model_not_found must keep Ollama model-list link");
+        // Retrying the partial pill to 401 must immediately clear the stale model-list link.
+        window.callAIStream = async () => { throw Object.assign(new Error("unauthorized"), { status: 401 }); };
+        await _pbpTrRetryBlock(st, st.work[0], pill);
+        assert(line.hidden && !line.querySelector("a"),
+          mode + ": retrying partial pill to 401 clears stale model-list link");
+      } finally {
+        view.remove();
+        sec.remove();
+      }
+    }
+
+    try {
+      await runOrder("ok-then-fail"); // seg 1 succeeds first, seg 2 fails model_not_found last (finishes in onBlockFail)
+      await runOrder("fail-then-ok"); // seg 1 fails model_not_found first, seg 2 succeeds last (finishes in onFill)
+    } finally {
+      _pbpTrState = saved;
+      _pbpTrStatusLink = savedLink;
+      window.callAIStream = savedStream;
+      window.getAICache = savedSummary;
+      window.pbpReadBookmarkConnection = savedConn;
+      window.pbpTrCacheSet = savedTrSet;
+      window.pbpTrViewSet = savedViewSet;
     }
   });
 })();

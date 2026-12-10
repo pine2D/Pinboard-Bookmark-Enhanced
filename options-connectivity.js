@@ -562,7 +562,14 @@ function setupApiTests() {
       const testedEndpoint = typeof pbpAiResolveTarget === "function"
         ? pbpAiResolveTarget(cs, provider).endpoint
         : "";
-      if (modelField) clearFieldInvalid(modelField);
+      // Only clear an invalid mark owned by THIS test status line, never a
+      // format-validation warning owned by options.js (e.g. #ai-custom-model-invalid).
+      const clearTestModelInvalid = () => {
+        if (modelField && statusEl.id && modelField.getAttribute("aria-describedby") === statusEl.id) {
+          clearFieldInvalid(modelField);
+        }
+      };
+      clearTestModelInvalid();
 
       // A custom address the request could never use is reported on the
       // address field, synchronously and before any permission prompt.
@@ -704,7 +711,7 @@ function setupApiTests() {
           }
           recordHealth(`ai:${provider}`, true, "connected");
           if (!live()) return;
-          if (modelField) clearFieldInvalid(modelField);
+          clearTestModelInvalid();
           setStatusResult(statusEl, true, t("testOkWithOverride", (reply || "OK").substring(0, 20), ov));
           scheduleStatusClear(statusKey, statusEl, 4000, live);
           return;
@@ -712,7 +719,7 @@ function setupApiTests() {
 
         recordHealth(`ai:${provider}`, true, "connected");
         if (!live()) return;
-        if (modelField) clearFieldInvalid(modelField);
+        clearTestModelInvalid();
         setStatusResult(statusEl, true, t("testConnected", (reply || "OK").substring(0, 20)));
         scheduleStatusClear(statusKey, statusEl, 4000, live);
       } catch (err) {

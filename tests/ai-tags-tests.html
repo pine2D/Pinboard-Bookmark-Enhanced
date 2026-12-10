@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="181"><title>AI Tags Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="182"><title>AI Tags Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -2102,6 +2102,41 @@ suite("custom provider entries", () => {
         releaseCall();
         await new Promise((resolve) => setTimeout(resolve, 10));
         assertEq(modelEl.getAttribute("aria-invalid"), null, "endpoint change mid-flight must skip marking new region's model");
+      } finally {
+        window.callAI = realCallAI;
+        if (realHealth === undefined) delete window.pbpRecordConnectionHealth;
+        else window.pbpRecordConnectionHealth = realHealth;
+        fixture.remove();
+      }
+    });
+
+    await atest("connection test preserves a custom model input's format-validation aria-invalid owned by another warning", async () => {
+      const fixture = document.createElement("div");
+      fixture.innerHTML =
+        '<select id="opt-ai-provider"><option value="custom">Custom</option></select>' +
+        '<div id="fields-custom"><input id="opt-custom-baseurl" value="https://gw.example/v1" />' +
+        '<input id="opt-custom-key" value="k" /><input id="opt-custom-model" value="bad\tmodel" />' +
+        '<span id="ai-custom-model-invalid">Invalid model format</span>' +
+        '<button id="test-custom"></button><span id="test-custom-status" class="save-status"></span></div>' +
+        '<input id="opt-pinboard-token" value="user:0123456789abcdef" /><span id="token-format-warn"></span>';
+      document.body.appendChild(fixture);
+      const realCallAI = window.callAI;
+      const realHealth = window.pbpRecordConnectionHealth;
+      window.callAI = async () => "OK";
+      window.pbpRecordConnectionHealth = () => Promise.resolve();
+      window.chrome = {
+        i18n: { getMessage: (key, args) => key + (args ? ":" + [].concat(args).join(":") : "") },
+        permissions: { request: async () => true, contains: async () => true },
+      };
+      try {
+        setupApiTests();
+        const modelEl = document.getElementById("opt-custom-model");
+        pbpOptMarkFieldInvalid(modelEl, "ai-custom-model-invalid", { focus: false });
+        assertEq(modelEl.getAttribute("aria-invalid"), "true", "precondition: format warning marked invalid");
+        document.getElementById("test-custom").click();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        assertEq(modelEl.getAttribute("aria-invalid"), "true", "connection test must not clear format-validation aria-invalid");
+        assertEq(modelEl.getAttribute("aria-describedby"), "ai-custom-model-invalid", "connection test must preserve format-validation aria-describedby");
       } finally {
         window.callAI = realCallAI;
         if (realHealth === undefined) delete window.pbpRecordConnectionHealth;

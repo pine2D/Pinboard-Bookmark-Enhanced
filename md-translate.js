@@ -2540,7 +2540,7 @@ async function _pbpTrStart(st) {
       if (safe.ok) _pbpTrPartFill(pb, m.idx, safe.text);
       else _pbpTrPartFail(pb, m.idx);
       const done = _pbpTrPartDone(pb);
-      if (done) _pbpTrCommitAssembled(st, w, done, pb.failed);
+      if (done) _pbpTrCommitAssembled(st, w, done, pb.failed, pb.errLink);
     },
     onBlockFail: (id, message, err) => {
       const m = segMap.get(id);
@@ -2550,10 +2550,12 @@ async function _pbpTrStart(st) {
       const pb = partBuf.get(m.n);
       if (!pb) return;
       _pbpTrPartFail(pb, m.idx);                    // keep this part's original, don't discard the block
+      const partLink = _pbpTrPillLinkForError(st, err);
+      if (partLink) pb.errLink = partLink;
       const done = _pbpTrPartDone(pb);
       if (!done) return;
-      if (done.allFailed) { _pbpTrMarkFailed(st, w, message, err); return; }  // 0 parts translated: whole-block failure, not a fake success (don't fill st.trMd / count as done)
-      _pbpTrCommitAssembled(st, w, done, pb.failed);                     // partial (>=1 real part) -> displayed, never cached (D7)
+      if (done.allFailed) { _pbpTrMarkFailed(st, w, message, err, pb.errLink); return; }  // 0 parts translated: whole-block failure, not a fake success (don't fill st.trMd / count as done)
+      _pbpTrCommitAssembled(st, w, done, pb.failed, pb.errLink);          // partial (>=1 real part) -> displayed, never cached (D7)
     },
     onPhase: (phase, detail) => {
       if (st.rev !== runRev || signal.aborted) return;
@@ -2738,9 +2740,9 @@ function _pbpTrFlushCache(st) {
 // a batch from a replaced article must not fill, must not plant a retry pill,
 // and must not enter the cache buffer. Keep it that way if a fourth write path
 // is ever added here.
-function _pbpTrCommitAssembled(st, w, done, failedParts) {
+function _pbpTrCommitAssembled(st, w, done, failedParts, errLink = null) {
   _pbpTrFill(st, w, done.text);
-  if (done.partial) _pbpTrMarkPartial(st, w, failedParts);
+  if (done.partial) _pbpTrMarkPartial(st, w, failedParts, errLink);
   else _pbpTrRecordFill(st, w, done.text);
 }
 
@@ -2926,7 +2928,7 @@ function _pbpTrBuildErrCard(st, w) {
 
 // Per-block failure: inline failure card after the block, the reason printed
 // in it; its retry button retries this single block.
-function _pbpTrMarkFailed(st, w, message, err) {
+function _pbpTrMarkFailed(st, w, message, err, fallbackLink = null) {
   if (!_pbpTrItemCurrent(st, w)) return;   // same fence as _pbpTrFill: no card on a replaced article
   const orig = pbpAiBlockEl(w.n);
   if (!orig) return;
@@ -2936,7 +2938,7 @@ function _pbpTrMarkFailed(st, w, message, err) {
   const card = _pbpTrBuildErrCard(st, w);
   const lines = pbpTrErrLines(message, err);
   _pbpTrSetErrTip(card, t("trBlockFailed") + " - " + lines.reason, lines.reason, lines.raw);
-  _pbpTrSetPillLink(card, st, err);
+  _pbpTrSetPillLink(card, st, err, fallbackLink);
   orig.insertAdjacentElement("afterend", card);
   _pbpTrSyncRetryAll();
 }
@@ -2945,7 +2947,7 @@ function _pbpTrMarkFailed(st, w, message, err) {
 // ORIGINAL shielded chunk (origChunks[idx]) so the block can still assemble with
 // that segment untranslated, instead of the whole block being discarded.
 function _pbpTrMakePartBuf(split) {
-  return { chunks: new Array(split.chunks.length).fill(null), seps: split.seps, origChunks: split.chunks, partial: false, failed: 0 };
+  return { chunks: new Array(split.chunks.length).fill(null), seps: split.seps, origChunks: split.chunks, partial: false, failed: 0, errLink: null };
 }
 function _pbpTrPartFill(pb, idx, text) { pb.chunks[idx] = text; }
 function _pbpTrPartFail(pb, idx) { pb.chunks[idx] = pb.origChunks[idx]; pb.partial = true; pb.failed += 1; }
@@ -2964,7 +2966,7 @@ function _pbpTrPartDone(pb) {
 // the untranslated text is spliced into the .pb-tr with no marker of its own
 // (wrapping it would break marked's block parsing), so the pill is the one
 // place that can say it.
-function _pbpTrMarkPartial(st, w, failedParts) {
+function _pbpTrMarkPartial(st, w, failedParts, errLink = null) {
   // Third write path of _pbpTrCommitAssembled, fenced like its two siblings
   // (review F2). Without it a partial batch that settled after a replacement --
   // pbpTrRunQueue's downgrade phase calls fill/fail after an await with no
@@ -2980,6 +2982,7 @@ function _pbpTrMarkPartial(st, w, failedParts) {
   if (after && after.classList && after.classList.contains("pb-tr-err")) after.remove();
   const card = _pbpTrBuildErrCard(st, w);
   _pbpTrSetErrTip(card, failedParts > 0 ? t("trPartsUntranslated", String(failedParts)) : t("trBlockFailed"));
+  if (errLink) _pbpTrPillLinks.set(card, errLink);
   anchor.insertAdjacentElement("afterend", card);
   _pbpTrSyncRetryAll();
 }
@@ -3158,10 +3161,14 @@ function _pbpTrClearPendingFailures(pendingNs) {
 // failing .pb-tr-err card so retrying a block to success or a different error
 // (e.g. model 404 -> auth 401) immediately drops its stale model-list link.
 const _pbpTrPillLinks = new WeakMap();
-function _pbpTrSetPillLink(pill, st, e) {
-  if (!pill) return;
-  const link = pbpAiStatusLink(st.s, e)
+function _pbpTrPillLinkForError(st, e) {
+  if (!e) return null;
+  return pbpAiStatusLink(st.s, e)
     || (typeof pbpAiModelListLink === "function" ? pbpAiModelListLink(st.s, e) : null);
+}
+function _pbpTrSetPillLink(pill, st, e, fallbackLink = null) {
+  if (!pill) return;
+  const link = _pbpTrPillLinkForError(st, e) || fallbackLink;
   if (link) _pbpTrPillLinks.set(pill, link);
   else _pbpTrPillLinks.delete(pill);
 }
