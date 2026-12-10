@@ -600,6 +600,7 @@ function showAIError(op, err, opSettings) {
       : err?.code === "output_truncated" ? t("aiErrorOutputTruncated")
       : err?.code === "output_refused" ? t("aiErrorOutputRefused")
       : err?.code === "stream_error" ? t("aiErrorStreamFailed")
+      : err?.code === "invalid_response" ? t("aiErrRequestFailed")
       : short;
     msgEl.textContent = `[${provLabel}] ${displayMsg}`;
     // The service itself may be down: point at its status page, inline after
@@ -1195,6 +1196,7 @@ const PBP_AI_WORKER_CODES = ["invalid", "account_changed"];
 const PBP_AI_LOCALIZED_WORKER_CODES = Object.freeze({
   provider_missing: "aiErrorProviderMissing",
   target_changed: "aiErrorTargetChanged",
+  invalid_response: "aiErrRequestFailed",
 });
 
 // Only a combined-JSON parse/format failure falls back to dedicated single
@@ -1218,6 +1220,7 @@ function pbpAiErrorFromEnvelope(envelope) {
   const showable = localized || ((wireMessage && !PBP_AI_WORKER_CODES.includes(code)) ? wireMessage : t("aiUnknownError"));
   const err = new Error(showable);
   if (code) err.code = code;
+  if (envelope && typeof envelope.providerCode === "string" && envelope.providerCode) err.providerCode = envelope.providerCode;
   if (envelope && typeof envelope.status === "number") err.status = envelope.status;
   if (envelope && typeof envelope.paramHint === "string" && envelope.paramHint) err.paramHint = envelope.paramHint;
   if (envelope && (envelope.name === "TimeoutError" || envelope.name === "AbortError")) err.name = envelope.name;

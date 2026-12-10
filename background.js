@@ -4655,6 +4655,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 function pbpAiErrorEnvelope(err) {
   const envelope = { message: String((err && err.message) || "AI call failed") };
   if (err && typeof err.code === "string" && err.code) envelope.code = err.code;
+  if (err && typeof err.providerCode === "string" && err.providerCode) envelope.providerCode = err.providerCode;
   if (err && typeof err.status === "number") envelope.status = err.status;
   if (err && typeof err.paramHint === "string" && err.paramHint) envelope.paramHint = err.paramHint;
   // Only the two names the popup acts on (a timeout reads "signal timed out").

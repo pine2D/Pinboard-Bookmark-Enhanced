@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="636"><title>md-video Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="638"><title>md-video Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -2135,6 +2135,88 @@ window.chrome = {
       await new Promise((r) => setTimeout(r, 20));
       assert(seenModels.length === 2 && seenModels.every((m) => m === "model-b"),
         "Batch 1 R2: model-b retry must not reuse model-a in-memory batch cache: " + JSON.stringify(seenModels));
+    } finally {
+      frame.remove();
+    }
+  }
+
+  // Batch 1 R3 (A4): an in-flight mount-time seedPunctCache for model-a that resolves AFTER
+  // switching to model-b must not populate model-b's in-memory cache.
+  {
+    const frame = document.createElement("iframe");
+    frame.style.cssText = "width:900px;height:600px;border:0;position:absolute;left:-10000px";
+    frame.srcdoc = `<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body class="video-mode">
+<div id="rendered-view"><p>Reading text.</p></div>
+<script>
+window.chrome = {
+  i18n: { getMessage: (k) => k },
+  runtime: { getURL: (p) => p },
+  permissions: { contains: async () => true, request: async () => true },
+  storage: { local: { get: async () => ({}), set: async () => {} }, onChanged: { addListener: () => {} } }
+};
+<\/script>
+<script src="../i18n.js"><\/script><script src="../shared.js"><\/script><script src="../ai.js"><\/script>
+<script src="../md-video.js"><\/script>
+</body></html>`;
+    const loaded = new Promise((r) => frame.addEventListener("load", r, { once: true }));
+    document.body.appendChild(frame);
+    try {
+      await loaded;
+      const w = frame.contentWindow, d = frame.contentDocument;
+      let curModel = "model-a";
+      const text = "hello world from unpunctuated caption stream";
+      const segs = [{ from: 0, to: 10, content: text }];
+      w.pbpAiHash = (s) => "h_" + String(s);
+      const batchHash = w.pbpAiHash(text);
+      w.pbpVideoFixture = {
+        tracks: [{ baseUrl: "https://x/en.xml", lang: "en", label: "English (auto)", asr: true }],
+        track: { baseUrl: "https://x/en.xml", lang: "en", label: "English (auto)", asr: true },
+        segments: segs,
+        wasUnpunct: true,
+        meta: { title: "Fixture", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", trackLabel: "English (auto)" },
+      };
+      w.pbpAiGetSettings = async () => ({ previewAiEnabled: true, aiProvider: "openai", openaiApiKey: "sk-test", openaiModel: curModel });
+      w.pbpAiAvailable = () => true;
+      w.ensureAIHostPermissionWithGesture = async () => {};
+      w.pbpAiCacheAppend = async () => {};
+      let releaseModelACache = null;
+      let cacheGetCalls = 0;
+      const modelACacheReached = new Promise((resolve) => {
+        w.pbpAiCacheGet = async () => {
+          cacheGetCalls++;
+          if (cacheGetCalls === 1) {
+            resolve();
+            return new Promise((res) => {
+              releaseModelACache = () => res({ result: { gen: 2, batches: { [batchHash]: "Hello, world from unpunctuated caption stream!" } } });
+            });
+          }
+          return null;
+        };
+      });
+      const seenModels = [];
+      w.callAI = async (sa, prompt) => {
+        seenModels.push(sa.openaiModel);
+        const raw = prompt.split("\n\n").slice(1).join("\n\n");
+        return raw + ".";
+      };
+      w.pbpVideoInit({ pageUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", title: "Fixture", account: "u" });
+      d.querySelector(".pbv-poster").click();
+      await modelACacheReached;
+      // Switch to model-b while model-a's seedPunctCache is still awaiting pbpAiCacheGet.
+      curModel = "model-b";
+      await w.pbpVideoRefreshAiSettings({ previewAiEnabled: true, aiProvider: "openai", openaiApiKey: "sk-test", openaiModel: "model-b" });
+      // Now let model-a's slow cache read settle!
+      releaseModelACache();
+      await new Promise((r) => setTimeout(r, 30));
+      const aiBtn = d.querySelector(".pbv-ai-punct");
+      aiBtn.click();
+      for (let i = 0; i < 60 && aiBtn.getAttribute("aria-busy") === "true"; i++) await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, 20));
+      assert(seenModels.length === 1 && seenModels[0] === "model-b",
+        "Batch 1 R3 (A4): late model-a seedPunctCache must not pollute model-b cache, seenModels=" + JSON.stringify(seenModels));
+      // Batch 1 R3 (B6): video transient 429 check treats quota_exceeded + RPM as retryable
+      assert(pbpVideoIsTransientAiError(Object.assign(new Error("Quota exceeded for requests per minute. Please retry in 12 seconds."), { status: 429, providerCode: "quota_exceeded" })) === true,
+        "Batch 1 R3 (B6): quota_exceeded + RPM stays transient in video punctuation");
     } finally {
       frame.remove();
     }

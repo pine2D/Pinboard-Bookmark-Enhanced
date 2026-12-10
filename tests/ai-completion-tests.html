@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="177"><title>AI completion and required-thinking tests</title>
+<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="180"><title>AI completion and required-thinking tests</title>
 <div id="results"></div><div id="summary"></div>
 <script src="../i18n.js"></script><script src="../shared.js"></script><script src="../ai.js"></script>
 <script>
@@ -3081,6 +3081,50 @@ await test('Batch 1 R2: handleAIError preserves providerCode and pbpAiIsQuotaExh
   assert(quotaErr&&quotaErr.status===429&&quotaErr.providerCode==='insufficient_quota'&&pbpAiIsQuotaExhausted(quotaErr)===true,
     'insufficient_quota code must classify as quota exhausted: '+JSON.stringify({code:quotaErr?.providerCode,msg:quotaErr?.message}));
   assert(pbpAiStatusPageUrl(s,quotaErr)==='','insufficient_quota must suppress status page');
+});
+
+await test('Batch 1 R3 (B6): generic quota_exceeded with RPM/retry-in stays transient, while bare quota_exceeded stays permanent',async()=>{
+  const s={aiProvider:'openai',openaiApiKey:'sk-fixture',openaiModel:'gpt-6-luna'};
+  reset([reply({error:{code:'quota_exceeded',message:'Quota exceeded for requests per minute. Please retry in 12 seconds.'}},429)]);
+  let rpmErr=null;
+  try{await callAI(s,'p');}catch(e){rpmErr=e;}
+  assert(rpmErr&&rpmErr.providerCode==='quota_exceeded'&&pbpAiIsQuotaExhausted(rpmErr)===false,'quota_exceeded + RPM must stay transient');
+  assert(pbpAiStatusPageUrl(s,rpmErr)!=='','quota_exceeded + RPM may still show status page');
+
+  reset([reply({error:{code:'quota_exceeded',message:'Quota exceeded'}},429)]);
+  let hardErr=null;
+  try{await callAI(s,'p');}catch(e){hardErr=e;}
+  assert(hardErr&&hardErr.providerCode==='quota_exceeded'&&pbpAiIsQuotaExhausted(hardErr)===true,'bare quota_exceeded stays permanent');
+  assert(pbpAiStatusPageUrl(s,hardErr)==='','bare quota_exceeded suppresses status page');
+});
+
+await test('Batch 1 R3 (B7): parseAITags strict JSON mode rejects echoed example arrays inside refusal prose, and custom mode drops short refusals',async()=>{
+  const echoed='Sorry, I cannot suggest tags. Expected format: ["tag1","tag2"].';
+  assert(parseAITags(echoed,'-',{requireJson:true}).length===0,'default requireJson must reject example array inside refusal prose');
+  assert(parseAITags('```json\n["rust","systems"]\n```','-',{requireJson:true}).join(',')==='rust,systems','default requireJson accepts fenced JSON array');
+  assert(parseAITags(echoed,'-').length===0,'custom mode also rejects refusal prose echoing example array');
+  assert(parseAITags("I'm sorry, I can't help",'-').length===0,'custom mode drops short English refusal');
+  assert(parseAITags('抱歉，无法处理','-').length===0,'custom mode drops short Chinese refusal');
+  assert(parseAITags('Sorry, board-games','-').join(',')==='sorry,board-games','legitimate Sorry board-game tag survives');
+  assert(parseAITags('Yahoo!, Node.js, C++','-').join(',')==='yahoo!,node.js,c++','brand/tech punctuated tags survive');
+  assert(parseAITags('The Lord of the Rings, cinema','-').join(',')==='the-lord-of-the-rings,cinema','multi-word title survives');
+});
+
+await test('Batch 1 R3 (RA2): named plaintext SSE heartbeat stays clean while corrupted JSON ping and unnamed plaintext still flag stream_error',async()=>{
+  reset([S('event: ping\ndata: ping\n\n'+oa({role:'assistant',content:'Clean'})+oa({},'stop')+'data: [DONE]\n\n')]);
+  let fin1=null;
+  const out1=await callAIStream(COMPAT.settings,'p',{...SNAP_ASK,onFinish:(i)=>{fin1=i;}},()=>{});
+  assert(out1==='Clean'&&fin1&&fin1.incomplete===''&&fin1.parseError===false,'named plaintext ping clean: '+JSON.stringify({out1,fin1}));
+
+  reset([S('event: ping\ndata: {"broken":[\n\n'+oa({role:'assistant',content:'Partial'})+oa({},'stop'))]);
+  let fin2=null;
+  await callAIStream(COMPAT.settings,'p',{...SNAP_ASK,onFinish:(i)=>{fin2=i;}},()=>{});
+  assert(fin2&&fin2.incomplete==='stream_error'&&fin2.parseError===true,'corrupted JSON ping flags parseError: '+JSON.stringify(fin2));
+
+  reset([S('data: ping\n\n'+oa({role:'assistant',content:'Partial'})+oa({},'stop'))]);
+  let fin3=null;
+  await callAIStream(COMPAT.settings,'p',{...SNAP_ASK,onFinish:(i)=>{fin3=i;}},()=>{});
+  assert(fin3&&fin3.incomplete==='stream_error'&&fin3.parseError===true,'unnamed plaintext frame flags parseError: '+JSON.stringify(fin3));
 });
 document.getElementById('summary').textContent=pass+' passed, '+fail+' failed';
 })();

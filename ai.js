@@ -986,7 +986,7 @@ async function handleAIError(res, provider, ctx = null) {
 function pbpAiIsQuotaExhausted(err) {
   if (!err) return false;
   const pcode = String(err.providerCode || "").toLowerCase();
-  if (/^(?:insufficient_quota|billing_hard_limit_reached|billing_not_active|credit_balance_too_low|account_deactivated|quota_exceeded)$/.test(pcode)) {
+  if (/^(?:insufficient_quota|billing_hard_limit_reached|billing_not_active|credit_balance_too_low|account_deactivated)$/.test(pcode)) {
     return true;
   }
   if (/^(?:rate_limit_exceeded|too_many_requests)$/.test(pcode)) return false;
@@ -994,6 +994,10 @@ function pbpAiIsQuotaExhausted(err) {
   if (/\b(?:per\s+(?:minute|second|min|sec)|requests?\s+per\s+(?:minute|second)|tokens?\s+per\s+(?:minute|second)|rpm|tpm|rpd|retry\s+(?:in|after)\s+\d+\s*(?:ms|s|sec|seconds?|m|min|minutes?)|please\s+try\s+again\s+in\s+\d+)\b/i.test(msg)) {
     return false;
   }
+  // Generic `quota_exceeded` (used by some OpenAI-compatible proxies for both
+  // RPM windows and account exhaustion) counts as permanent only when the
+  // message did not declare a transient per-minute/second retry window above.
+  if (pcode === "quota_exceeded") return true;
   return /insufficient[_ ]?(?:quota|balance|credit)|exceeded your current quota|billing(?:_hard_limit|\s+(?:limit|details|plan|not active))|credit balance is too low|account.*balance|out of credits|arrears|overdue|余额不足|欠费|配额已用尽/i.test(msg);
 }
 
@@ -2645,13 +2649,21 @@ function _pbpSseChunks(buffered) {
   const rest = blocks.pop();
   const events = [];
   for (const block of blocks) {
+    let eventName = "";
     const dataLines = [];
     for (const line of block.split(/\r?\n/)) {
-      if (line.startsWith("data:")) dataLines.push(line.slice(5).replace(/^ /, ""));
+      if (line.startsWith("event:")) eventName = line.slice(6).trim().toLowerCase();
+      else if (line.startsWith("data:")) dataLines.push(line.slice(5).replace(/^ /, ""));
     }
     if (dataLines.length) {
       const payload = dataLines.join("\n");
-      if (payload) events.push(payload);
+      if (!payload) continue;
+      // Skip explicit named plaintext keepalive events (e.g. `event: ping\ndata: ping`)
+      // while letting JSON ping payloads and every corrupted JSON data frame reach
+      // the parser unchanged.
+      if ((eventName === "ping" || eventName === "heartbeat" || eventName === "keepalive")
+          && !/^[\[{]/.test(payload.trim())) continue;
+      events.push(payload);
     }
   }
   return { events, rest };
@@ -3947,28 +3959,53 @@ function _aiTagLooksLikeProse(raw) {
   return false;
 }
 
+// Detect explicit assistant refusal phrases ("I'm sorry, I can't help",
+// "Sorry, I cannot suggest tags.", "抱歉，无法处理") without rejecting normal
+// bookmark tags ("Sorry, board-games", "Yahoo!, Node.js, C++").
+function _aiReplyLooksLikeRefusal(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return false;
+  return /^(?:i['’]?m\s+sorry\b|i\s+am\s+sorry\b|sorry[\s,]+(?:i\b|but\b|this\b|that\b|we\b|unable\b|cannot\b|can['’]?t\b|no\b)|apologies[\s,]+(?:i\b|but\b|we\b|unable\b|cannot\b)|i\s+(?:can(?:not|['’]?t)|am\s+unable\s+to|won['’]?t)\b|unable\s+to\s+(?:process|analyze|access|read|generate|suggest|provide|summarize|help)\b|as\s+an\s+ai\b|unfortunately[\s,]+i\b|抱歉|对不起|很抱歉|无法(?:处理|回答|访问|提供|生成|提取|总结|分析)|不能(?:处理|回答|访问|提供|生成|提取|总结|分析)|作为\s*(?:ai|人工智能))/i.test(s);
+}
+
 // ---- Parse AI tag response ----
 // separator: "-" or "_" (configurable via settings.aiTagSeparator)
 // opts.requireJson: when true (default tag prompt, which mandates a JSON array
-// of strings), non-JSON prose/refusals fail closed to [] instead of splitting
-// words into bogus tags. Custom tag prompts keep plain-text list compatibility.
+// of strings), the whole reply (optionally code-fenced) must parse as a JSON
+// array so prose refusals echoing an example like `["tag1","tag2"]` fail closed
+// to []. Custom tag prompts keep plain-text list compatibility while dropping
+// refusals and prose sentences.
 function parseAITags(resp, separator, opts = {}) {
   const sep = separator || "-";
   const text = typeof resp === "string" ? resp : "";
+  const trimmed = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+  if (opts && opts.requireJson === true) {
+    if (!trimmed.startsWith("[")) return [];
+    try {
+      const arr = JSON.parse(trimmed);
+      if (!Array.isArray(arr)) return [];
+      const strs = arr.filter(t => typeof t === "string");
+      return strs.map(t => t.toLowerCase().replace(/\s+/g, sep));
+    } catch (_) {
+      /* swallow-ok: malformed JSON in default prompt mode fails closed */
+      return [];
+    }
+  }
   let tags = null;
   let sawNonStringJsonArray = false;
-  for (const m of text.matchAll(/\[[\s\S]*?\]/g)) {
-    try {
-      const arr = JSON.parse(m[0]);
-      if (!Array.isArray(arr)) continue;
-      const strs = arr.filter(t => typeof t === "string");
-      if (arr.length === 0 || strs.length) { tags = strs; break; }
-      sawNonStringJsonArray = true;
-    } catch (_) { /* swallow-ok: bracketed candidate is not JSON; try next */ }
+  if (!_aiReplyLooksLikeRefusal(trimmed)) {
+    for (const m of text.matchAll(/\[[\s\S]*?\]/g)) {
+      try {
+        const arr = JSON.parse(m[0]);
+        if (!Array.isArray(arr)) continue;
+        const strs = arr.filter(t => typeof t === "string");
+        if (arr.length === 0 || strs.length) { tags = strs; break; }
+        sawNonStringJsonArray = true;
+      } catch (_) { /* swallow-ok: bracketed candidate is not JSON; try next */ }
+    }
   }
   if (tags === null) {
-    if (opts && opts.requireJson === true) return [];
-    const trimmed = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+    if (!trimmed || _aiReplyLooksLikeRefusal(trimmed)) return [];
     // Truncated JSON array/object or a pure non-string JSON array (e.g. "[1, 2]")
     // that produced no string tags above must never be split into syntax fragments.
     if (/^[\[{]\s*"/.test(trimmed)) return [];
@@ -3977,11 +4014,10 @@ function parseAITags(resp, separator, opts = {}) {
       .map(t => t.replace(/["[\]`]/g, "").trim().replace(/^(?:[-*•]\s+|\d+[.)]\s+)/, "").trim())
       .filter(Boolean);
     if (!rawParts.length) return [];
-    // A single-line reply containing a full prose sentence (e.g. "I'm sorry, I
-    // cannot analyze this page.") is prose rather than a comma-separated tag
-    // list; multi-line replies still filter intro/outro lines per item.
-    if (!/\n/.test(trimmed) && rawParts.some(_aiTagLooksLikeProse)) return [];
-    const parts = rawParts.filter(t => !_aiTagLooksLikeProse(t));
+    // A single-line reply containing a full prose sentence or refusal is not a
+    // comma-separated tag list; multi-line replies still filter per item.
+    if (!/\n/.test(trimmed) && rawParts.some(t => _aiTagLooksLikeProse(t) || _aiReplyLooksLikeRefusal(t))) return [];
+    const parts = rawParts.filter(t => !_aiTagLooksLikeProse(t) && !_aiReplyLooksLikeRefusal(t));
     if (!parts.length) return [];
     tags = parts;
   }
@@ -4103,7 +4139,8 @@ function pbpAiStatusPageUrl(s, err) {
   if (code === "host_permission" || code === "endpoint_invalid" || code === "model_not_found"
       || code === "provider_missing" || code === "target_changed" || code === "ai_disabled"
       || code === "output_truncated" || code === "output_refused"
-      || code === "tag_gov_parse_failed" || code === "combined_parse_failed") return "";
+      || code === "tag_gov_parse_failed" || code === "combined_parse_failed"
+      || code === "invalid_response") return "";
   const msg = String(err.message || "");
   const status = err.status;
   if (typeof status === "number") {

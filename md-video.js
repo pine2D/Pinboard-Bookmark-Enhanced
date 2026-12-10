@@ -2302,11 +2302,13 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
   // so stale entries simply never match.
   const _aiBatchCache = new Map();
   let _aiBatchCacheModel = "";
+  let _aiBatchCacheGen = 0;
   function syncPunctMemCache(sa) {
     const id = sa ? punctModelId(sa) : "";
     if (id !== _aiBatchCacheModel) {
       _aiBatchCache.clear();
       _aiBatchCacheModel = id;
+      _aiBatchCacheGen += 1;
     }
   }
   // Cross-session punctuation cache (research T4.1): the page-lifetime map
@@ -2373,10 +2375,15 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
   }
   async function seedPunctCache(sa, batches) {
     syncPunctMemCache(sa);
+    const modelAtStart = _aiBatchCacheModel;
+    const genAtStart = _aiBatchCacheGen;
     const key = punctCacheKey(sa);
     if (!key || typeof pbpAiCacheGet !== "function") return 0;
     let entry = null;
     try { entry = await pbpAiCacheGet(key); } catch (_) { /* swallow-ok: optional IndexedDB AI/reader cache operation degrades without blocking feature */  return 0; }
+    // Drop late reads from a superseded model/provider so a slow mount-time
+    // prewarm for model A can never populate model B's in-memory cache.
+    if (genAtStart !== _aiBatchCacheGen || modelAtStart !== _aiBatchCacheModel) return 0;
     const map = entry && entry.result && entry.result.batches;
     if (!map || typeof map !== "object") return 0;
     let n = 0;
@@ -4691,6 +4698,7 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
       const ok = !!(sa && typeof pbpAiAvailable === "function" && pbpAiAvailable(sa));
       _aiOk = ok;
       _aiSettingsSnap = sa;
+      syncPunctMemCache(ok ? sa : null);
       if (ok && typeof _aiRequiredOriginPatterns === "function") {
         try { _aiOrigins = _aiRequiredOriginPatterns(sa); } catch (_) { /* swallow-ok: origin refresh guard */ _aiOrigins = null; }
         let g = false;
@@ -6264,7 +6272,7 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
               // whitespace-only echo passes conservation, and caching it
               // poisons every later retry into the no-change guard (caught
               // live by the mock-Z discriminator, 2026-08-24).
-              _aiBatchCache.set(b, out.trim());
+              if (punctModelId(sa) === _aiBatchCacheModel) _aiBatchCache.set(b, out.trim());
               persistPunctBatch(sa, batches, b, out.trim());
             }
             setAiRing(++freshDone, freshTotal);

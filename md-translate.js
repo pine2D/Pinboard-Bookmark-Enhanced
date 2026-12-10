@@ -756,16 +756,27 @@ async function pbpTrRunQueue(plan) {
       phase(batch, "translating");
       try {
         batchRes = await plan.requestBatch(batch, onItem);
-        try { plan.onBatchComplete?.(batchFilledIds); } catch (_) { /* swallow-ok: translation queue consumer callback error must not stall worker loop */ }
+        try { plan.onBatchComplete?.(batchFilledIds.slice()); } catch (_) { /* swallow-ok: translation queue consumer callback error must not stall worker loop */ }
         break; // stream completed; missing-id diff below
       } catch (e) {
-        if (aborted()) return;
-        if (e && (e.code === "output_refused" || e.code === "stream_error") && batchFilledIds.length) {
+        if (aborted()) {
+          if (batchFilledIds.length) {
+            try { plan.onBatchDiscard?.(batchFilledIds.slice()); } catch (_) { /* swallow-ok: discard callback error must not stall worker loop */ }
+            batchFilledIds.length = 0;
+          }
+          return;
+        }
+        // Any non-abort batch failure (refusal, corrupted SSE frame, mid-stream
+        // network disconnect, timeout, 429, or permission error) rolls back the
+        // blocks streamed in this unconfirmed attempt so incomplete batches
+        // neither persist to cache nor leave blocks falsely marked done.
+        if (batchFilledIds.length) {
           for (const rid of batchFilledIds) {
             if (filled.delete(rid)) done = Math.max(0, done - 1);
             try { plan.onRollback?.(rid); } catch (_) { /* swallow-ok: rollback callback error must not stall worker loop */ }
           }
           batchFilledIds.length = 0;
+          try { plan.onProgress(done, total); } catch (_) { /* swallow-ok: translation queue consumer callback error must not stall worker loop */ }
         }
         if (e && e.code === "host_permission") { permissionError = e; return; }
         if (_pbpTrIs429(e) && attempt < backoff.length && rateLimitRetries < maxRateLimitRetries) {
@@ -853,8 +864,10 @@ async function pbpTrRunQueue(plan) {
     phase(seg, "translating");
     try {
       const text = await plan.requestSingle(seg);
-      if (typeof text === "string" && pbpTrPlaceholdersConserved(seg.text, text) && pbpTrLengthRatioOk(seg.text, text, targetCode)) fill(seg.id, text);
-      else fail(seg.id, "invalid single-block translation");
+      if (typeof text === "string" && pbpTrPlaceholdersConserved(seg.text, text) && pbpTrLengthRatioOk(seg.text, text, targetCode)) {
+        fill(seg.id, text);
+        try { plan.onBatchComplete?.([seg.id]); } catch (_) { /* swallow-ok: translation queue consumer callback error must not stall worker loop */ }
+      } else fail(seg.id, "invalid single-block translation");
     } catch (e) {
       if (aborted()) break;
       if (e && e.code === "host_permission") { permissionError = e; break; }
@@ -2394,7 +2407,6 @@ function pbpTrRefreshSettings(fresh) {
   }
   st.s = fresh;
   st._targetChanged = false;
-  _pbpTrRenderEstimate(st);
   _pbpTrSyncLiveNotice(st);
 }
 
@@ -2616,8 +2628,17 @@ async function _pbpTrStart(st) {
   st.lastFlushTs = Date.now();
   st.wroteOk = false;                      // did any cache write of THIS run actually land? (stale->mixed escalation gate)
   if (st.permissionError) {
-    const recovered = await pbpAiRetryWithPermission(st.permissionError, st.s, () => {});
+    const recovered = await pbpAiRetryWithPermission(st.permissionError, runSettings, () => {});
     if (st.rev !== runRev) return;
+    if (st._aiDisabled || st._targetChanged || st._settingsAbortCode) {
+      const code = st._settingsAbortCode || (st._aiDisabled ? "ai_disabled" : "target_changed");
+      st._settingsAbortCode = "";
+      st.running = false;
+      const prog = document.getElementById("tr-progress");
+      if (prog) { prog.hidden = false; prog.textContent = t(code === "ai_disabled" ? "trAiDisabled" : "trAiTargetChanged"); }
+      await _pbpTrSettlePendingLang(st);
+      return;
+    }
     if (!recovered) { st.running = false; await _pbpTrSettlePendingLang(st); return; }
     st.permissionError = null;
   }
@@ -2762,12 +2783,12 @@ async function _pbpTrStart(st) {
           throw e;
         })
     ).then(({ full, truncated, finishInfo: finInfo }) => {
-      if (st.rev !== runRev) return;
-      _pbpTrUsageFallback(st, u.got, sentText, full);
-      const fin = parser.finish(full);
       if (finInfo && (finInfo.blocked || finInfo.streamError)) {
         throw _pbpTrIncompleteError(finInfo.blocked ? "output_refused" : "stream_error");
       }
+      if (st.rev !== runRev) return;
+      _pbpTrUsageFallback(st, u.got, sentText, full);
+      const fin = parser.finish(full);
       return { seenIds: fin.seenIds, truncated };
     });
   };
@@ -2814,6 +2835,20 @@ async function _pbpTrStart(st) {
   // their original separators into the block's full translation.
   const segMap = new Map();                          // segId -> {n, idx, parts, ctxLines}
   const partBuf = new Map();                         // n -> {chunks:Array, seps:[]}
+  const partSegIds = new Map();                      // n -> segId[] for multi-part confirmation
+  const batchPending = new Map();                    // segId -> unconfirmed staged output awaiting clean batch completion
+  const confirmedSegs = new Set();                   // segIds whose owning batch/single completed cleanly
+  const commitBlockToCache = (w, text) => {
+    // Keep cleanly finished blocks on this run's own `newly` map even if a new
+    // article superseded `st` mid-stream, so the superseded-run tail still
+    // merges already-paid output under its captured cacheKey without touching
+    // the new run's st.flushBuf / st.runMeta / st.replaceRun.
+    if (st.rev !== runRev) {
+      newly[w.hash] = text;
+      return;
+    }
+    _pbpTrRecordFill(st, w, text, { deferFlush: true });
+  };
   const segs = [];
   // Base fresh part ids past EVERY block id (st.work, not just pending) so a
   // part id can never collide with an already-cached block's id in byId.
@@ -2826,14 +2861,17 @@ async function _pbpTrStart(st) {
       const split = _pbpTrSplitText(w.shielded.text, PBP_TR_PART_LIMIT);
       partBuf.set(w.n, _pbpTrMakePartBuf(split));
       const ctx = _pbpTrTableHeaderCtx(split.chunks);   // A7: null unless chunk 0 opens a pipe table
+      const pIds = [];
       split.chunks.forEach((chunk, idx) => {
         const id = idx === 0 ? w.n : nextSegId++;
+        pIds.push(id);
         // Only continuation parts that themselves start as table rows get the
         // header ctx — a tail chunk of trailing prose stays untouched.
         const useCtx = !!(ctx && idx > 0 && chunk.lastIndexOf("|", 0) === 0);
         segs.push({ id, text: useCtx ? ctx.text + chunk : chunk });
         segMap.set(id, { n: w.n, idx, parts: split.chunks.length, ctxLines: useCtx ? ctx.lines : 0 });
       });
+      partSegIds.set(w.n, pIds);
     }
   }
   // ZH-2: batches stay packed in document order; the claim callback only
@@ -2861,7 +2899,14 @@ async function _pbpTrStart(st) {
       if (!m) return;
       const w = byId.get(m.n);
       if (!w) return;
-      if (m.parts === 1) { _pbpTrFill(st, w, text); _pbpTrRecordFill(st, w, text, { deferFlush: true }); return; }
+      if (m.parts === 1) {
+        // Progressive display immediately; stage cache write until THIS batch
+        // finishes cleanly so a concurrent batch flush or visibilitychange
+        // cannot persist an unconfirmed batch that later ends in refusal/error.
+        _pbpTrFill(st, w, text);
+        batchPending.set(id, { w, text });
+        return;
+      }
       const pb = partBuf.get(m.n);
       if (!pb) return;
       const safe = _pbpTrCtxStripSafe(text, m.ctxLines);
@@ -2869,41 +2914,74 @@ async function _pbpTrStart(st) {
       // through the same partial-fill path a normal part failure takes.
       if (safe.ok) _pbpTrPartFill(pb, m.idx, safe.text);
       else _pbpTrPartFail(pb, m.idx);
+      batchPending.set(id, { w, m, shapeFailed: !safe.ok });
       const done = _pbpTrPartDone(pb);
-      if (done) _pbpTrCommitAssembled(st, w, done, pb.failed, pb.errLink);
+      if (done) _pbpTrCommitAssembled(st, w, done, pb.failed, pb.errLink, { deferCache: true });
     },
-    onBatchComplete: () => {
+    onBatchComplete: (ids) => {
+      const list = Array.isArray(ids) ? ids : [];
+      const touchedMulti = new Set();
+      for (const id of list) {
+        const staged = batchPending.get(id);
+        batchPending.delete(id);
+        confirmedSegs.add(id);
+        if (!staged) continue;
+        if (!staged.m) commitBlockToCache(staged.w, staged.text);
+        else touchedMulti.add(staged.m.n);
+      }
+      for (const n of touchedMulti) {
+        const pb = partBuf.get(n);
+        const w = byId.get(n);
+        const pIds = partSegIds.get(n);
+        if (!pb || !w || !pIds || !pIds.every((pid) => confirmedSegs.has(pid))) continue;
+        const done = _pbpTrPartDone(pb);
+        if (done && !done.partial) commitBlockToCache(w, done.text);
+      }
       if (st.rev !== runRev || !st.flushBuf) return;
       if (Object.keys(st.flushBuf).length >= PBP_TR_FLUSH_BLOCKS
         || Date.now() - st.lastFlushTs >= PBP_TR_FLUSH_MS) _pbpTrFlushCache(st);
     },
+    onBatchDiscard: (ids) => {
+      for (const id of (Array.isArray(ids) ? ids : [])) batchPending.delete(id);
+    },
     onRollback: (id) => {
+      const staged = batchPending.get(id);
+      batchPending.delete(id);
       const m = segMap.get(id);
       const w = m && byId.get(m.n);
       if (!w) return;
       if (m.parts === 1) {
-        delete st.trMd[w.n];
-        if (st.newly) delete st.newly[w.hash];
-        if (st.flushBuf) delete st.flushBuf[w.hash];
-        const el = pbpAiBlockEl(w.n);
-        if (el && el.nextElementSibling && el.nextElementSibling.classList && el.nextElementSibling.classList.contains("pb-tr")) {
-          el.nextElementSibling.remove();
+        if (_pbpTrItemCurrent(st, w)) {
+          delete st.trMd[w.n];
+          const el = pbpAiBlockEl(w.n);
+          if (el) {
+            delete el.dataset.pbTrDone;
+            if (el.nextElementSibling && el.nextElementSibling.classList && el.nextElementSibling.classList.contains("pb-tr")) {
+              el.nextElementSibling.remove();
+            }
+          }
         }
         return;
       }
       const pb = partBuf.get(m.n);
-      if (pb && pb.out && pb.out[m.idx] != null) {
-        pb.out[m.idx] = null;
-        pb.got = Math.max(0, (pb.got || 1) - 1);
-      }
-      if (w.n in st.trMd) {
-        delete st.trMd[w.n];
-        if (st.newly) delete st.newly[w.hash];
-        if (st.flushBuf) delete st.flushBuf[w.hash];
-        const el = pbpAiBlockEl(w.n);
-        if (el && el.nextElementSibling && el.nextElementSibling.classList && el.nextElementSibling.classList.contains("pb-tr")) {
-          el.nextElementSibling.remove();
+      if (pb && pb.chunks) {
+        pb.chunks[m.idx] = null;
+        if (staged && staged.shapeFailed) {
+          pb.failed = Math.max(0, (pb.failed || 1) - 1);
+          pb.partial = pb.failed > 0;
         }
+      }
+      if (_pbpTrItemCurrent(st, w) && (w.n in st.trMd)) {
+        delete st.trMd[w.n];
+        const el = pbpAiBlockEl(w.n);
+        if (el) {
+          delete el.dataset.pbTrDone;
+          while (el.nextElementSibling && el.nextElementSibling.classList
+            && (el.nextElementSibling.classList.contains("pb-tr") || el.nextElementSibling.classList.contains("pb-tr-err"))) {
+            el.nextElementSibling.remove();
+          }
+        }
+        _pbpTrSyncRetryAll();
       }
     },
     onBlockFail: (id, message, err) => {
@@ -3110,10 +3188,10 @@ function _pbpTrFlushCache(st) {
 // a batch from a replaced article must not fill, must not plant a retry pill,
 // and must not enter the cache buffer. Keep it that way if a fourth write path
 // is ever added here.
-function _pbpTrCommitAssembled(st, w, done, failedParts, errLink = null) {
+function _pbpTrCommitAssembled(st, w, done, failedParts, errLink = null, opts = null) {
   _pbpTrFill(st, w, done.text);
   if (done.partial) _pbpTrMarkPartial(st, w, failedParts, errLink);
-  else _pbpTrRecordFill(st, w, done.text);
+  else if (!(opts && opts.deferCache)) _pbpTrRecordFill(st, w, done.text);
 }
 
 // Fill one block: restore placeholders, render via renderMarkdown (the
@@ -3461,8 +3539,18 @@ async function _pbpTrRetryBlock(st, w, btn) {
   const act = btn.querySelector(".pb-tr-err-retry") || btn;
   if (act.disabled) return { ok: false, busy: true };
   act.disabled = true;
+  // Pin the article revision BEFORE any await (live settings preflight or
+  // permission recovery) so an in-place article replacement during preflight
+  // can never adopt the new revision and send the old block's text.
+  const entryRev = st.rev;
   if (st._aiDisabled || st._targetChanged || st._liveSettings) {
     const pre = await _pbpTrPreflightLiveSettings(st, { allowAdoptIdle: !_pbpTrHasTranslatedBlocks(st) });
+    if (st.rev !== entryRev || !_pbpTrItemCurrent(st, w)) {
+      btn.remove();
+      _pbpTrSyncRetryAll();
+      return { ok: false, stale: true };
+    }
+    if (st.running) { act.disabled = false; return { ok: false, busy: true }; }
     if (!pre.ok) {
       act.disabled = false;
       const err = Object.assign(new Error(pre.message), { code: pre.code });
@@ -3473,33 +3561,46 @@ async function _pbpTrRetryBlock(st, w, btn) {
       return { ok: false, error: err };
     }
   }
-  // Snapshot ownership coordinates (language, article revision, effective
-  // settings & cache modelKey) BEFORE any await: single-block retries do not
-  // hold st.running, so a target-language change, provider switch, or article
-  // replacement can land while this request is in flight.
-  const runRev = st.rev;
+  // Snapshot ownership coordinates AND register the retry controller BEFORE
+  // permission recovery so live settings changes (disable / provider switch)
+  // see this retry as active, abort ctrl, and never silently swap st.s /
+  // st.modelKey onto a different provider while permission is pending.
+  const runRev = entryRev;
   const runSettings = st.s;
   const runModelKey = st.modelKey;
   const lang = st.target.code;
   const langName = st.target.name;
   const label = act.querySelector(":scope > span");
-  if (st.permissionError) {
-    if (label) label.textContent = t("aiGrantRetry");
-    const recovered = await pbpAiRetryWithPermission(st.permissionError, runSettings, () => {});
-    if (!recovered) { act.disabled = false; return { ok: false, error: st.permissionError }; }
-    st.permissionError = null;
-    if (label) label.textContent = t("trRetryBlock");
-  }
-  // Fresh controller: the run-level st.ctrl may already be aborted (Stop /
-  // pagehide on the main run), and reusing it would abort this retry instantly.
-  // Register it in st._retryCtrls so live settings changes (disable / provider
-  // switch) treat the retry as active instead of silently swapping st.s/modelKey.
   const ctrl = new AbortController();
   const retrySet = st._retryCtrls || (st._retryCtrls = new Set());
   retrySet.add(ctrl);
   const onHide = () => ctrl.abort();
   window.addEventListener("pagehide", onHide, { once: true });
   try {
+    if (st.permissionError) {
+      if (label) label.textContent = t("aiGrantRetry");
+      const recovered = await pbpAiRetryWithPermission(st.permissionError, runSettings, () => {});
+      if (st.rev !== runRev || st.target.code !== lang || !_pbpTrItemCurrent(st, w)) {
+        btn.remove();
+        _pbpTrSyncRetryAll();
+        return { ok: false, stale: true };
+      }
+      const targetDrifted = st._aiDisabled || st._targetChanged || !!st._settingsAbortCode
+        || st.modelKey !== runModelKey
+        || (typeof pbpAiSameEffectiveTarget === "function" && !pbpAiSameEffectiveTarget(runSettings, st.s));
+      if (targetDrifted) {
+        const code = st._settingsAbortCode || (st._aiDisabled ? "ai_disabled" : "target_changed");
+        st._settingsAbortCode = "";
+        throw Object.assign(new Error(t(code === "ai_disabled" ? "trAiDisabled" : "trAiTargetChanged")), { code });
+      }
+      if (ctrl.signal.aborted) {
+        throw Object.assign(new Error("aborted"), { name: "AbortError" });
+      }
+      if (st.running) { act.disabled = false; return { ok: false, busy: true }; }
+      if (!recovered) { act.disabled = false; return { ok: false, error: st.permissionError }; }
+      st.permissionError = null;
+      if (label) label.textContent = t("trRetryBlock");
+    }
     const result = await _pbpTrTranslateBlock(st, w, ctrl.signal, lang, langName);
     if (st.rev !== runRev || st.target.code !== lang) {
       // Article replaced or target language switched while this was in flight:
@@ -3649,10 +3750,23 @@ async function _pbpTrRetryAllFailed(st) {
   const pills = Array.from(document.querySelectorAll(".pb-tr-err"));
   let canRetry = true;
   if (st.permissionError) {
+    const allRev = st.rev;
+    const allSettings = st.s;
+    const permCtrl = new AbortController();
+    const retrySet = st._retryCtrls || (st._retryCtrls = new Set());
+    retrySet.add(permCtrl);
     if (allLabel) { allLabel.textContent = t("aiGrantRetry"); all.title = allLabel.textContent; }
-    const recovered = await pbpAiRetryWithPermission(st.permissionError, st.s, () => {});
-    if (recovered) st.permissionError = null;
-    else canRetry = false;
+    let recovered = false;
+    try {
+      recovered = await pbpAiRetryWithPermission(st.permissionError, allSettings, () => {});
+    } finally {
+      retrySet.delete(permCtrl);
+    }
+    const drifted = st.rev !== allRev || permCtrl.signal.aborted || st._aiDisabled || st._targetChanged
+      || !!st._settingsAbortCode
+      || (typeof pbpAiSameEffectiveTarget === "function" && !pbpAiSameEffectiveTarget(allSettings, st.s));
+    if (drifted || !recovered) canRetry = false;
+    else st.permissionError = null;
   }
   if (canRetry && pills.length) {
     // Every pass here is a full LLM round trip, and the only things that move

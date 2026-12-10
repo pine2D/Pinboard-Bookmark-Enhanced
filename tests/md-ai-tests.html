@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1283"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1289"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -13812,7 +13812,7 @@ window._t4AsyncDone = (async function () {
         if (boundary === "batch") {
           oldRun = _pbpTrStart(st);
           for (let i = 0; i < 300 && !oldEntered; i++) await new Promise(resolve => setTimeout(resolve, 0));
-          assert(oldEntered && st.newly.h1_0, "control: the paid old block filled before its stream completed");
+          assert(oldEntered && st.trMd[1], "control: the paid old block filled visibly before its stream completed");
         } else {
           st.newly = { h1_0: "paid old block" }; st.flushBuf = { h1_0: "paid old block" }; st.replaceRun = true;
           st.flushFn = async () => { oldEntered = true; await oldPending; };
@@ -20895,6 +20895,362 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       window.pbpPersonalLibraryAccount = savedAcct;
       Object.defineProperty(navigator, "clipboard", { configurable: true, value: savedClip });
       view.remove();
+    }
+  });
+
+  await atest("Batch 1 R3 (R1): Skim article replacement during _pbpSkimLoad fresh settings await never auto-spends and keeps #skim-stale visible", async () => {
+    const savedSkim = _pbpSkimState;
+    const savedRev = _pbpSkimArticleRev;
+    const savedStream = window.callAIStream;
+    const savedGet = window.pbpAiGetSettings;
+    const savedCacheGet = window.pbpAiCacheGet;
+    const savedCacheSet = window.pbpAiCacheSet;
+    const docBody = document.createElement("div");
+    docBody.className = "doc-body";
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    view.innerHTML = "<p>Original transcript paragraph one.</p>";
+    docBody.appendChild(view);
+    document.body.appendChild(docBody);
+    pbpAiIndexBlocks(view);
+    let streamCalls = 0, cacheWrites = 0, settingsCalls = 0;
+    let releaseSecondSettings = null;
+    const secondSettingsReached = new Promise((resolve) => {
+      window.pbpAiGetSettings = async () => {
+        settingsCalls++;
+        const s = { previewAiEnabled: true, previewSkimEnabled: true, aiProvider: "openai", openaiApiKey: "sk-live", openaiModel: "gpt-5.4-nano" };
+        if (settingsCalls === 1) return s;
+        resolve();
+        return new Promise((res) => { releaseSecondSettings = () => res(s); });
+      };
+    });
+    window.pbpAiCacheGet = async () => null;
+    window.pbpAiCacheSet = async () => { cacheWrites++; };
+    window.callAIStream = async () => { streamCalls++; return "Should never run"; };
+    try {
+      _pbpSkimState = null;
+      const initP = pbpSkimInit({ url: "https://example.test/r3-skim-rev-" + Date.now(), title: "R1", forum: false });
+      await secondSettingsReached;
+      // Track switch / in-place article replacement arrives while _pbpSkimLoad is parked on fresh settings read.
+      _pbpSkimOnArticleWillReplace({ revision: _pbpSkimArticleRev + 1 });
+      view.innerHTML = "<p>Replaced subtitle track paragraph.</p>";
+      pbpAiIndexBlocks(view);
+      _pbpSkimOnArticleReplaced();
+      assertEq(document.getElementById("skim-stale").hidden, false, "control: replacement showed #skim-stale");
+      releaseSecondSettings();
+      await initP;
+      assertEq(streamCalls, 0, "replaced article during _pbpSkimLoad settings await must send 0 AI requests");
+      assertEq(cacheWrites, 0, "replaced article during _pbpSkimLoad settings await must write 0 cache entries");
+      assertEq(document.getElementById("skim-stale").hidden, false, "#skim-stale must remain visible");
+    } finally {
+      _pbpSkimState = savedSkim;
+      _pbpSkimArticleRev = savedRev;
+      window.callAIStream = savedStream;
+      window.pbpAiGetSettings = savedGet;
+      window.pbpAiCacheGet = savedCacheGet;
+      window.pbpAiCacheSet = savedCacheSet;
+      docBody.remove();
+    }
+  });
+
+  await atest("Batch 1 R3 (B2a): provider switch during retry host-permission prompt sends 0 requests to the new provider", async () => {
+    const savedTr = _pbpTrState;
+    const savedStream = window.callAIStream;
+    const savedGet = window.pbpAiGetSettings;
+    const savedRetryPerm = window.pbpAiRetryWithPermission;
+    const savedCacheSet = window.pbpTrCacheSet;
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    view.innerHTML = "<p>Retry permission race block.</p>";
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.innerHTML = '<div class="view-toggle"></div>';
+    document.body.appendChild(view);
+    document.body.appendChild(rail);
+    pbpAiIndexBlocks(view);
+    const provA = { previewAiEnabled: true, aiProvider: "openai", openaiApiKey: "sk-a", openaiModel: "gpt-5.4-nano", translateGlossary: "" };
+    const provB = { previewAiEnabled: true, aiProvider: "deepseek", deepseekApiKey: "sk-b", deepseekModel: "deepseek-chat", translateGlossary: "" };
+    let liveSettings = provA;
+    let streamCalls = 0, cacheWrites = 0;
+    let releasePerm = null;
+    const permReached = new Promise((resolve) => {
+      window.pbpAiRetryWithPermission = async () => {
+        resolve();
+        return new Promise((res) => { releasePerm = () => res(true); });
+      };
+    });
+    window.pbpAiGetSettings = async () => ({ ...liveSettings });
+    window.callAIStream = async () => { streamCalls++; return '{"id":1,"text":"bad"}'; };
+    window.pbpTrCacheSet = async () => { cacheWrites++; };
+    try {
+      const w = { n: 1, md: "Retry permission race block.", hash: "h1", shielded: { text: "Retry permission race block.", slots: [] }, rev: 0 };
+      const st = _pbpTrState = {
+        s: provA, _liveSettings: true,
+        url: "https://example.test/r3-b2-perm", title: "T", account: "acct",
+        target: { code: "zh-Hans", name: "Simplified Chinese" }, modelKey: pbpAiCacheModelKey(provA),
+        work: [w], rev: 0, trMd: Object.create(null), mode: "bilingual", status: "partial", running: false, ctrl: null,
+        glossary: {}, glossaryHits: Object.create(null),
+        permissionError: Object.assign(new Error("Missing host permission"), { code: "host_permission", origins: ["https://api.openai.com/*"] })
+      };
+      _pbpTrBuildSection(st);
+      const card = _pbpTrBuildErrCard(st, w);
+      view.firstElementChild.insertAdjacentElement("afterend", card);
+      const retryP = _pbpTrRetryBlock(st, w, card);
+      await permReached;
+      // While permission dialog for provider A is open, settings sync switches to provider B.
+      liveSettings = provB;
+      pbpTrRefreshSettings(provB);
+      releasePerm();
+      const res = await retryP;
+      assertEq(res.ok, false, "retry must fail closed after provider switch during permission prompt");
+      assertEq(res.error && res.error.code, "target_changed", "retry error code must be target_changed");
+      assertEq(streamCalls, 0, "provider switch during permission prompt must send 0 requests (neither A nor B)");
+      assertEq(cacheWrites, 0, "provider switch during permission prompt must write 0 cache entries");
+    } finally {
+      _pbpTrState = savedTr;
+      window.callAIStream = savedStream;
+      window.pbpAiGetSettings = savedGet;
+      window.pbpAiRetryWithPermission = savedRetryPerm;
+      window.pbpTrCacheSet = savedCacheSet;
+      view.remove();
+      rail.remove();
+    }
+  });
+
+  await atest("Batch 1 R3 (B2b): in-place article replacement during retry preflight sends 0 requests and writes 0 cache entries", async () => {
+    const savedTr = _pbpTrState;
+    const savedStream = window.callAIStream;
+    const savedGet = window.pbpAiGetSettings;
+    const savedCacheSet = window.pbpTrCacheSet;
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    view.innerHTML = "<p>Old article paragraph.</p>";
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.innerHTML = '<div class="view-toggle"></div>';
+    document.body.appendChild(view);
+    document.body.appendChild(rail);
+    pbpAiIndexBlocks(view);
+    const prov = { previewAiEnabled: true, aiProvider: "openai", openaiApiKey: "sk-a", openaiModel: "gpt-5.4-nano", translateGlossary: "" };
+    let streamCalls = 0, cacheWrites = 0;
+    let releaseSettings = null;
+    const settingsReached = new Promise((resolve) => {
+      window.pbpAiGetSettings = async () => {
+        resolve();
+        return new Promise((res) => { releaseSettings = () => res({ ...prov }); });
+      };
+    });
+    window.callAIStream = async () => { streamCalls++; return '{"id":1,"text":"stale"}'; };
+    window.pbpTrCacheSet = async () => { cacheWrites++; };
+    try {
+      const w = { n: 1, md: "Old article paragraph.", hash: "h_old", shielded: { text: "Old article paragraph.", slots: [] }, rev: 0 };
+      const st = _pbpTrState = {
+        s: prov, _liveSettings: true,
+        url: "https://example.test/r3-b2-rev", title: "T", account: "acct",
+        target: { code: "zh-Hans", name: "Simplified Chinese" }, modelKey: pbpAiCacheModelKey(prov),
+        work: [w], rev: 0, trMd: Object.create(null), mode: "bilingual", status: "partial", running: false, ctrl: null,
+        glossary: {}, glossaryHits: Object.create(null), permissionError: null
+      };
+      _pbpTrBuildSection(st);
+      const card = _pbpTrBuildErrCard(st, w);
+      view.firstElementChild.insertAdjacentElement("afterend", card);
+      const retryP = _pbpTrRetryBlock(st, w, card);
+      await settingsReached;
+      // Replace article in-place (same URL, rev 0 -> 1) while preflight is awaiting live settings.
+      _t4WithSyncRaf(() => {
+        _pbpTrOnArticleWillReplace({ revision: 1 });
+        view.innerHTML = "<p>New article paragraph.</p>";
+        pbpAiIndexBlocks(view);
+        _pbpTrOnArticleReplaced({ revision: 1 });
+      });
+      releaseSettings();
+      const res = await retryP;
+      assertEq(res.ok, false, "replaced article retry must not succeed");
+      assertEq(res.stale, true, "replaced article retry must report stale:true");
+      assertEq(streamCalls, 0, "replaced article during preflight must send 0 AI requests");
+      assertEq(cacheWrites, 0, "replaced article during preflight must write 0 cache entries");
+    } finally {
+      _pbpTrState = savedTr;
+      window.callAIStream = savedStream;
+      window.pbpAiGetSettings = savedGet;
+      window.pbpTrCacheSet = savedCacheSet;
+      view.remove();
+      rail.remove();
+    }
+  });
+
+  await atest("Batch 1 R3 (B3a): concurrent 15+1 batch flush and hidden-tab visibilitychange never persist blocks from a later-refused batch", async () => {
+    const savedTr = _pbpTrState;
+    const savedFetch = window.fetch;
+    const enc = new TextEncoder();
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    view.innerHTML = Array.from({ length: 16 }, (_, i) => `<p>Short block ${i + 1} content.</p>`).join("");
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.innerHTML = '<div class="view-toggle"></div>';
+    document.body.appendChild(view);
+    document.body.appendChild(rail);
+    pbpAiIndexBlocks(view);
+
+    let releaseBatch1Refusal = null;
+    const batch1Streamed8 = new Promise((resolve) => {
+      let callIdx = 0;
+      window.fetch = async (_url, init) => {
+        const idx = ++callIdx;
+        const bodyObj = JSON.parse(String(init.body || "{}"));
+        const promptText = String((bodyObj.messages && bodyObj.messages[1] && bodyObj.messages[1].content) || "");
+        const isBatch2 = promptText.includes('"id":16') && !promptText.includes('"id":1,');
+        if (isBatch2 || idx === 2) {
+          const line = JSON.stringify({ id: 16, text: "已确认的第十六段译文。" });
+          const raw = 'data: ' + JSON.stringify({ choices: [{ delta: { role: "assistant", content: line + "\n" } }] }) + '\n\n'
+            + 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n';
+          return new Response(new ReadableStream({
+            start(c) { c.enqueue(enc.encode(raw)); c.close(); }
+          }), { status: 200, headers: { "Content-Type": "text/event-stream" } });
+        }
+        // Batch 1 (blocks 1..15): stream blocks 1..8 immediately, then wait before ending with content_filter.
+        const lines = Array.from({ length: 8 }, (_, k) => JSON.stringify({ id: k + 1, text: `待定第${k + 1}段译文。` })).join("\n") + "\n";
+        const chunk1 = 'data: ' + JSON.stringify({ choices: [{ delta: { role: "assistant", content: lines } }] }) + '\n\n';
+        const chunk2 = 'data: {"choices":[{"delta":{},"finish_reason":"content_filter"}]}\n\n';
+        return new Response(new ReadableStream({
+          async start(c) {
+            c.enqueue(enc.encode(chunk1));
+            await new Promise((r) => setTimeout(r, 20));
+            resolve();
+            await new Promise((r) => { releaseBatch1Refusal = r; });
+            c.enqueue(enc.encode(chunk2));
+            c.close();
+          }
+        }), { status: 200, headers: { "Content-Type": "text/event-stream" } });
+      };
+    });
+
+    const testUrl = "https://example.test/r3-b3-concurrent-" + Date.now();
+    try {
+      const work = pbpAiBlocks().map((b) => ({ n: b.n, md: b.el.textContent, hash: "h" + b.n, shielded: { text: b.el.textContent, slots: [] }, rev: 0 }));
+      const st = _pbpTrState = {
+        s: { aiProvider: "openai", openaiApiKey: "sk-live", openaiModel: "gpt-5.4-nano", translateGlossary: "" },
+        url: testUrl, title: "T", account: "acct",
+        target: { code: "zh-Hans", name: "Simplified Chinese" }, modelKey: "openai:gpt-5.4-nano",
+        work, rev: 0, trMd: Object.create(null), mode: "original", status: "idle", running: false, ctrl: null,
+        glossary: {}, glossaryHits: Object.create(null), permissionError: null
+      };
+      _pbpTrBuildSection(st);
+      const runP = _pbpTrStart(st);
+      await batch1Streamed8;
+      // Wait briefly so Batch 2 finishes & flushes while Batch 1 is still open, and also force a flush attempt (simulating visibilitychange -> hidden).
+      for (let i = 0; i < 40 && !(16 in st.trMd); i++) await new Promise((r) => setTimeout(r, 10));
+      assert(1 in st.trMd && 8 in st.trMd && 16 in st.trMd, "control: progressive display showed blocks 1..8 and 16");
+      _pbpTrFlushCache(st);
+      await new Promise((r) => setTimeout(r, 20));
+      releaseBatch1Refusal();
+      await runP;
+      assert(16 in st.trMd, "clean Batch 2 block 16 stays rendered");
+      for (let k = 1; k <= 8; k++) assert(!(k in st.trMd), "refused Batch 1 block " + k + " must be rolled back from trMd");
+      const cached = await pbpTrCacheGet(testUrl, "zh-Hans", "openai:gpt-5.4-nano", "acct");
+      const keys = Object.keys((cached && cached.blocks) || {}).sort();
+      assertEq(keys.join(","), "h16", "IDB cache must contain ONLY clean Batch 2 block h16 (never h1..h8), got: " + keys.join(","));
+    } finally {
+      _pbpTrState = savedTr;
+      window.fetch = savedFetch;
+      view.remove();
+      rail.remove();
+    }
+  });
+
+  await atest("Batch 1 R3 (B3b): real ReadableStream mid-stream network disconnect rolls back block, writes 0 cache, and does not mark done", async () => {
+    const savedTr = _pbpTrState;
+    const savedFetch = window.fetch;
+    const enc = new TextEncoder();
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    view.innerHTML = "<p>Stream disconnect paragraph.</p>";
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.innerHTML = '<div class="view-toggle"></div>';
+    document.body.appendChild(view);
+    document.body.appendChild(rail);
+    pbpAiIndexBlocks(view);
+
+    let fetchCalls = 0;
+    window.fetch = async () => {
+      fetchCalls++;
+      let step = 0;
+      const line = JSON.stringify({ id: 1, text: "半途断线的段落译文。" });
+      const frame = 'data: ' + JSON.stringify({ choices: [{ delta: { role: "assistant", content: line + "\n" } }] }) + '\n\n';
+      return new Response(new ReadableStream({
+        pull(controller) {
+          step++;
+          if (step === 1) {
+            controller.enqueue(enc.encode(frame));
+          } else {
+            controller.error(new TypeError("network connection lost"));
+          }
+        }
+      }), { status: 200, headers: { "Content-Type": "text/event-stream" } });
+    };
+
+    const testUrl = "https://example.test/r3-b3-disconnect-" + Date.now();
+    try {
+      const work = pbpAiBlocks().map((b) => ({ n: b.n, md: b.el.textContent, hash: "h1", shielded: { text: b.el.textContent, slots: [] }, rev: 0 }));
+      const st = _pbpTrState = {
+        s: { aiProvider: "openai", openaiApiKey: "sk-live", openaiModel: "gpt-5.4-nano", translateGlossary: "" },
+        url: testUrl, title: "T", account: "acct",
+        target: { code: "zh-Hans", name: "Simplified Chinese" }, modelKey: "openai:gpt-5.4-nano",
+        work, rev: 0, trMd: Object.create(null), mode: "original", status: "idle", running: false, ctrl: null,
+        glossary: {}, glossaryHits: Object.create(null), permissionError: null
+      };
+      _pbpTrBuildSection(st);
+      await _pbpTrStart(st);
+      assertEq(fetchCalls, 1, "disconnect ends on the single failed batch call");
+      assert(st.status !== "done", "mid-stream network disconnect must not mark translation done");
+      assert(!(1 in st.trMd), "mid-stream network disconnect must roll back block 1 from trMd");
+      assertEq(view.querySelectorAll(".pb-tr").length, 0, "mid-stream network disconnect must remove .pb-tr DOM");
+      const cached = await pbpTrCacheGet(testUrl, "zh-Hans", "openai:gpt-5.4-nano", "acct");
+      assert(!cached || !cached.blocks || !cached.blocks.h1, "mid-stream network disconnect must not persist h1 in IDB cache");
+    } finally {
+      _pbpTrState = savedTr;
+      window.fetch = savedFetch;
+      view.remove();
+      rail.remove();
+    }
+  });
+
+  await atest("Batch 1 R3 (RA1): pbpTrRefreshSettings for unrelated setting does not clobber partial remaining-chars estimate", async () => {
+    const savedTr = _pbpTrState;
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    view.innerHTML = "<p>" + "Already translated block text. ".repeat(100) + "</p><p>Short remaining tail.</p>";
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.innerHTML = '<div class="view-toggle"></div>';
+    document.body.appendChild(view);
+    document.body.appendChild(rail);
+    pbpAiIndexBlocks(view);
+    try {
+      const work = pbpAiBlocks().map((b) => ({ n: b.n, md: b.el.textContent, hash: "h" + b.n, shielded: { text: b.el.textContent, slots: [] }, rev: 0 }));
+      const baseS = { previewAiEnabled: true, previewSkimEnabled: true, aiProvider: "openai", openaiApiKey: "sk-live", openaiModel: "gpt-5.4-nano", translateGlossary: "" };
+      const st = _pbpTrState = {
+        s: baseS, _liveSettings: true,
+        url: "https://example.test/r3-ra1-partial", title: "T", account: "acct",
+        target: { code: "zh-Hans", name: "Simplified Chinese" }, modelKey: pbpAiCacheModelKey(baseS),
+        work, rev: 0, trMd: Object.assign(Object.create(null), { 1: "已译完的大段正文。" }),
+        mode: "bilingual", status: "partial", running: false, ctrl: null,
+        glossary: {}, glossaryHits: Object.create(null), permissionError: null
+      };
+      _pbpTrBuildSection(st);
+      _pbpTrSetStatus(st, "partial");
+      const estEl = document.getElementById("tr-estimate");
+      const beforeText = estEl ? estEl.textContent : "";
+      assert(!!beforeText, "control: partial state renders remaining estimate");
+      // Toggle unrelated Skim setting (same effective AI target)
+      pbpTrRefreshSettings({ ...baseS, previewSkimEnabled: false });
+      assertEq(estEl.textContent, beforeText, "unrelated settings refresh must keep partial remaining estimate intact");
+    } finally {
+      _pbpTrState = savedTr;
+      view.remove();
+      rail.remove();
     }
   });
 })();

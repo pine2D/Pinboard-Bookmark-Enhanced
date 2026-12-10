@@ -380,11 +380,31 @@ async function _pbpSkimLoad(rev) {
   }
   // Live settings re-check right before the paid generation (covers deferred
   // video captions arriving after the user disabled Reader AI or Skim). Runs
-  // AFTER the rev fence above so a replaced article still surfaces #skim-stale.
+  // AFTER the rev fence above so a replaced article still surfaces #skim-stale,
+  // and re-checks the rev fence after the await so a track switch landing during
+  // the settings read never auto-spends on the replaced article.
   if (st && st._liveSettings && typeof pbpAiGetSettings === "function") {
     let fresh;
     try { fresh = await pbpAiGetSettings({ fresh: true }); }
-    catch (_) { /* swallow-ok: live settings read failure fails closed so deferred skim never dispatches stale snapshot */ _pbpSkimSetStatus(""); return; }
+    catch (_) {
+      /* swallow-ok: live settings read failure fails closed so deferred skim never dispatches stale snapshot */
+      if (_pbpSkimState !== st || (Number.isFinite(rev) && rev !== _pbpSkimArticleRev)) {
+        if (_pbpSkimState === st) {
+          const stale = document.getElementById("skim-stale");
+          if (stale) stale.hidden = false;
+        }
+        return;
+      }
+      _pbpSkimSetStatus("");
+      return;
+    }
+    if (_pbpSkimState !== st || (Number.isFinite(rev) && rev !== _pbpSkimArticleRev)) {
+      if (_pbpSkimState === st) {
+        const stale = document.getElementById("skim-stale");
+        if (stale) stale.hidden = false;
+      }
+      return;
+    }
     if (!fresh || !pbpAiAvailable(fresh) || fresh.previewSkimEnabled !== true) {
       st._aiDisabled = true;
       _pbpSkimSetStatus("");

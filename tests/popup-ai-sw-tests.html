@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="67"><title>Popup AI in the Service Worker Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="70"><title>Popup AI in the Service Worker Tests</title>
 <style>body{font-family:monospace;padding:16px}.case{padding:6px}.pass{color:#0a0}.fail{color:#c00}</style>
 </head><body><h1>Popup AI in the Service Worker Tests</h1><div id="summary"></div><div id="results"></div>
 <!--
@@ -216,6 +216,8 @@ async function buildPopupHarness(opts) {
   pop.win.pbpPopupAiAccountIsCurrent = () => true;
   return {
     fetchAIArtifacts: (...args) => pop.win.fetchAIArtifacts(...args),
+    pbpAiErrorFromEnvelope: (env) => pop.win.pbpAiErrorFromEnvelope(env),
+    win: pop.win,
     snapshot,
     sent,
     dispose: () => pop.dispose(),
@@ -1132,6 +1134,73 @@ function buildRouterHarness(_unused, opts) {
     } finally {
       dying.dispose();
       reopened.dispose();
+    }
+  });
+
+  await testCase("Batch 1 R3 (B6): SW error envelope carries providerCode so popup suppresses status page for insufficient_quota / Limit reached", async () => {
+    const realFetch = window.fetch;
+    window.fetch = async () => jsonResponse(429, { error: { code: "insufficient_quota", message: "Limit reached" } });
+    const pop = await buildPopupHarness({ send: async () => ({ ok: false }), fingerprint: `fp-b6-${++keySeq}` });
+    try {
+      const swStorage = { ...SETTINGS_DEFAULTS, aiProvider: "openai", openaiApiKey: "sk-live", openaiModel: "gpt-5.4-nano", aiTagSeparator: "-" };
+      const h = buildAiHarness(source, { settings: swStorage, callAI: (s, prompt, opts) => callAI(s, prompt, opts) });
+      const res = await h.pbpRunPopupAiCall(baseMessage({
+        mode: "single", kind: "summary", inflightKey: freshKey("quota"),
+        aiOverrides: pbpSanitizeAiOverrides(swStorage),
+      }));
+      const rebuilt = pop.pbpAiErrorFromEnvelope(res.error);
+      return res.ok === false
+        && res.error.providerCode === "insufficient_quota"
+        && rebuilt.status === 429
+        && rebuilt.providerCode === "insufficient_quota"
+        && pbpAiIsQuotaExhausted(rebuilt) === true
+        && pbpAiStatusPageUrl(swStorage, rebuilt) === "";
+    } finally {
+      window.fetch = realFetch;
+      pop.dispose();
+    }
+  });
+
+  await testCase("Batch 1 R3 (B7): SW fails closed on echoed example tags in default prompt and short refusals in custom prompt", async () => {
+    const swStorage = { ...SETTINGS_DEFAULTS, aiProvider: "openai", openaiApiKey: "sk-live", openaiModel: "gpt-5.4-nano", aiTagSeparator: "-" };
+    const hEcho = buildAiHarness(source, { settings: swStorage, reply: 'Sorry, I cannot suggest tags. Expected format: ["tag1","tag2"].' });
+    const rEcho = await hEcho.pbpRunPopupAiCall(baseMessage({
+      mode: "single", kind: "tags", inflightKey: freshKey("echo"),
+      aiOverrides: pbpSanitizeAiOverrides(swStorage),
+    }));
+    const customStorage = { ...swStorage, customTagPrompt: "List comma tags: {{content}}" };
+    const hCustomEn = buildAiHarness(source, { settings: customStorage, reply: "I'm sorry, I can't help" });
+    const rCustomEn = await hCustomEn.pbpRunPopupAiCall(baseMessage({
+      mode: "single", kind: "tags", inflightKey: freshKey("cust-en"),
+      aiOverrides: pbpSanitizeAiOverrides(customStorage),
+    }));
+    const hCustomZh = buildAiHarness(source, { settings: customStorage, reply: "抱歉，无法处理" });
+    const rCustomZh = await hCustomZh.pbpRunPopupAiCall(baseMessage({
+      mode: "single", kind: "tags", inflightKey: freshKey("cust-zh"),
+      aiOverrides: pbpSanitizeAiOverrides(customStorage),
+    }));
+    return rEcho.ok === true && rEcho.tags === null && hEcho.calls.setAICache.length === 0
+      && rCustomEn.ok === true && rCustomEn.tags === null && hCustomEn.calls.setAICache.length === 0
+      && rCustomZh.ok === true && rCustomZh.tags === null && hCustomZh.calls.setAICache.length === 0;
+  });
+
+  await testCase("Batch 1 R3 (N1): popup localizes SW invalid_response envelope instead of showing raw English wire message", async () => {
+    const pop = await buildPopupHarness({ send: async () => ({ ok: false }), fingerprint: `fp-n1-${++keySeq}` });
+    try {
+      const swStorage = { ...SETTINGS_DEFAULTS, aiProvider: "openai", openaiApiKey: "sk-live", openaiModel: "gpt-5.4-nano", aiTagSeparator: "-" };
+      const h = buildAiHarness(source, { settings: swStorage, reply: "I'm sorry, I can't help" });
+      const res = await h.pbpRunPopupAiCall(baseMessage({
+        mode: "combined", kind: "tags", inflightKey: freshKey("n1"),
+        aiOverrides: pbpSanitizeAiOverrides(swStorage),
+      }));
+      const rebuilt = pop.pbpAiErrorFromEnvelope(res.error);
+      return res.ok === false
+        && res.error.code === "invalid_response"
+        && rebuilt.code === "invalid_response"
+        && !/combined:\s*no json object/i.test(rebuilt.message)
+        && pbpAiStatusPageUrl(swStorage, rebuilt) === "";
+    } finally {
+      pop.dispose();
     }
   });
 
