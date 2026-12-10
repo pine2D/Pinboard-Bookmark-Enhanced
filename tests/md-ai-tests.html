@@ -4535,10 +4535,12 @@ suite("renderMarkdown: #fragment links stay same-tab, external links keep target
 
   await atest("success with terms -> object (not null)", async () => {
     const real = window.callAIStream;
-    window.callAIStream = async () => '{"terms":[{"term":"Transformer","translation":"变换器"}]}';
+    let seenMax = 0;
+    window.callAIStream = async (_s, _p, opts) => { seenMax = opts && opts.maxTokens; return '{"terms":[{"term":"Transformer","translation":"变换器"}]}'; };
     try {
       const r = await _pbpTrExtractGlossary(makeSt());
       if (r === null) throw new Error("should not be null on success");
+      assertEq(seenMax, 4096, "glossary extraction maxTokens=4096");
       assertEq(r.Transformer, "变换器", "term parsed");
     } finally { window.callAIStream = real; }
   });

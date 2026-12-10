@@ -4452,7 +4452,7 @@ async function withPopupSubmitFixture(options, check) {
     // `const URL` string shadows it for the copy loaded by <script>, which
     // would make every custom entry's base URL (and its sealed key) invalid.
     const realAi = sliceFn("t", "URL", "chrome", sharedSource + "\n" + aiJsSource +
-      "\nreturn { hasAIKey, pbpAiResolveTarget, pbpAiExpandProviderOrder, pbpAiFirstConfiguredProvider, pbpAiCustomKeySeal, pbpSanitizeAiOverrides };")(
+      "\nreturn { hasAIKey, pbpAiResolveTarget, pbpAiExpandProviderOrder, pbpAiFirstConfiguredProvider, pbpAiCustomKeySeal, pbpSanitizeAiOverrides, pbpAiStatusPageUrl };")(
       tEn, window.URL, undefined);
     const fallbackSrc = popupAiSource.slice(pbpIdxOf(popupAiSource, "const AI_PROVIDER_ORDER = ["),
       pbpIdxOf(popupAiSource, "function showAIError(op, err, opSettings)"));
@@ -4841,7 +4841,7 @@ async function withPopupSubmitFixture(options, check) {
     await testAsync("popup output_truncated renders localized aiErrorOutputTruncated without a status-page link", async () => {
       const h = makePopupAi({
         realErrorCard: true,
-        statusPageUrl: () => "",
+        statusPageUrl: realAi.pbpAiStatusPageUrl,
         respond: async () => ({ ok: false, error: { message: "API did not finish its answer", code: "output_truncated", status: 200 } }),
       });
       await h.doAISummary(false);

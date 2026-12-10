@@ -2145,29 +2145,49 @@ suite("custom provider entries", () => {
       }
     });
 
-    await atest("connection test localizes output_truncated via aiErrorOutputTruncated", async () => {
+    await atest("connection test localizes output_truncated via aiErrorOutputTruncated for main and Reader override models", async () => {
       const fixture = document.createElement("div");
       fixture.innerHTML =
         '<select id="opt-ai-provider"><option value="gemini">Google Gemini</option></select>' +
         '<div id="fields-gemini"><input id="opt-gemini-key" value="k" /><input id="opt-gemini-model" value="gemini-4-hydrogen" />' +
         '<button id="test-gemini"></button><span id="test-gemini-status" class="save-status"></span></div>' +
+        '<input id="opt-preview-ai-model" value="" />' +
         '<input id="opt-pinboard-token" value="user:0123456789abcdef" /><span id="token-format-warn"></span>';
       document.body.appendChild(fixture);
       const realCallAI = window.callAI;
       const realHealth = window.pbpRecordConnectionHealth;
-      window.callAI = async () => { throw Object.assign(new Error("API did not finish its answer"), { code: "output_truncated", status: 200 }); };
-      window.pbpRecordConnectionHealth = () => Promise.resolve();
+      const healthCalls = [];
+      let overrideMode = false;
+      window.callAI = async (_cs, _prompt, opts) => {
+        if (overrideMode && !opts?.model) return "OK";
+        throw Object.assign(new Error("API did not finish its answer"), { code: "output_truncated", status: 200 });
+      };
+      window.pbpRecordConnectionHealth = (id, ok, code) => { healthCalls.push({ id, ok, code }); return Promise.resolve(); };
       window.chrome = {
         i18n: { getMessage: (key, args) => key + (args ? ":" + [].concat(args).join(":") : "") },
         permissions: { request: async () => true, contains: async () => true },
       };
       try {
         setupApiTests();
+        // 1) Main model truncated
         document.getElementById("test-gemini").click();
         await new Promise((resolve) => setTimeout(resolve, 10));
-        const statusText = document.getElementById("test-gemini-status").textContent;
-        assert(statusText.includes("aiErrorOutputTruncated"), "expected localized aiErrorOutputTruncated, got: " + statusText);
-        assert(!statusText.includes("API did not finish its answer"), "raw English message must not appear in status: " + statusText);
+        const statusEl = document.getElementById("test-gemini-status");
+        assert(statusEl.textContent.includes("aiErrorOutputTruncated"), "expected localized aiErrorOutputTruncated, got: " + statusEl.textContent);
+        assert(!statusEl.textContent.includes("API did not finish its answer"), "raw English message must not appear in status: " + statusEl.textContent);
+        assert(!statusEl.querySelector("a"), "output_truncated must not append status/model link");
+        // 2) Main model succeeds, Reader override model truncated -> override_bad warn with localized copy
+        overrideMode = true;
+        document.getElementById("opt-preview-ai-model").value = "gemini-4-carbon";
+        document.getElementById("test-gemini").click();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        assert(statusEl.textContent.includes("gemini-4-carbon") && statusEl.textContent.includes("aiErrorOutputTruncated"),
+          "override truncation must warn with model + localized copy: " + statusEl.textContent);
+        assert(!statusEl.textContent.includes("API did not finish its answer"), "raw English message must not appear on override warn: " + statusEl.textContent);
+        assert(!statusEl.querySelector("a"), "override output_truncated must not append link");
+        const lastHealth = healthCalls[healthCalls.length - 1];
+        assertEq(lastHealth?.ok, true, "override_bad still records main ok");
+        assertEq(lastHealth?.code, "override_bad", "override_bad code recorded");
       } finally {
         window.callAI = realCallAI;
         if (realHealth === undefined) delete window.pbpRecordConnectionHealth;

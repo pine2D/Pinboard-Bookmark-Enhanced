@@ -1929,7 +1929,8 @@ window.chrome = {
         return origRun(batches, worker, opts);
       };
       let aiCalls = 0;
-      w.callAI = async (_sa, prompt) => {
+      w.callAI = async (_sa, prompt, opts) => {
+        if (!opts || opts.maxTokens !== 4096) throw new Error("expected video punct maxTokens=4096, got " + (opts && opts.maxTokens));
         const idx = aiCalls++;
         const raw = prompt.split("\n\n").slice(1).join("\n\n");
         return callImpl ? callImpl(idx, raw) : raw + ".";
