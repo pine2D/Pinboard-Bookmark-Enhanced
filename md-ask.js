@@ -1857,7 +1857,7 @@ function _pbpAskErrorUi(aEl, error, question, runOpts, failedSettings = _pbpAskS
     const replacing = !!(runOpts && runOpts.restoreNodes && runOpts.replaceLast);
     // Fallback only: starting a new question already put this bubble back
     // (_pbpAskRestoreFailedRegens), so an earlier-round Retry should not exist.
-    const giveUp = () => { delete aEl._askPendingRestore; aEl.replaceChildren(...runOpts.restoreNodes); };
+    const giveUp = () => { delete aEl._askPendingRestore; delete aEl.dataset.askIncomplete; aEl.replaceChildren(...runOpts.restoreNodes); };
     if (replacing && !isLastRound()) { giveUp(); return; }
     const stAtClick = _pbpAskState;
     const hasVisionAtt = !!(runOpts && runOpts.visionAttachment);
@@ -1954,6 +1954,7 @@ function _pbpAskRestoreFailedRegens(except) {
     const nodes = el._askPendingRestore;
     if (!nodes || el === except) continue;
     delete el._askPendingRestore;
+    delete el.dataset.askIncomplete;
     const hadFocus = el.contains(document.activeElement);
     el.replaceChildren(...nodes);
     el.classList.remove("streaming");
@@ -2211,6 +2212,7 @@ async function _pbpAskRun(question, aEl, opts) {
     aEl.classList.remove("streaming");
     aEl.removeAttribute("aria-busy");
     delete aEl.dataset.askStopped; // a re-run over a stopped round completed normally
+    delete aEl.dataset.askIncomplete;
     // Same follow, once more: finalize swaps the plain text for rendered
     // markdown and appends the cite chips plus the copy/regenerate row, so the
     // bubble grows again after the last streamed frame.
@@ -2237,7 +2239,9 @@ async function _pbpAskRun(question, aEl, opts) {
       // screen with Copy and Regenerate, but never enter durable history,
       // ask-archive, or future prompt context. For a new round, mark askStopped
       // so Regenerate appends cleanly instead of clobbering the previous round;
-      // for a Regenerate over a completed round, keep the prior record intact.
+      // for a Regenerate over a completed round, keep the prior record intact
+      // while marking askIncomplete so Copy copies the visible partial text.
+      aEl.dataset.askIncomplete = answerIncomplete;
       if (!opts.replaceLast) {
         aEl.dataset.askStopped = "1";
         delete aEl._askExportRecord;
@@ -3531,9 +3535,10 @@ function _pbpAskDecorate(el, parsed) {
       const st = _pbpAskState;
       if (!el.isConnected || !st) return;
       const account = st.account, revision = _pbpAskExportRevision, articleRevision = _pbpAskArticleRev;
-      const record = el._askExportRecord || { q: "", a: parsed.body, cites: parsed.cites };
+      const useExportRecord = !!(el._askExportRecord && !el.dataset.askIncomplete);
+      const record = useExportRecord ? el._askExportRecord : { q: el.dataset.askQuestion || "", a: parsed.body, cites: parsed.cites };
       let snapshot;
-      if (el._askExportRecord) {
+      if (useExportRecord) {
         try {
           snapshot = await pbpAskExportSnapshot({ url: st.url, account, title: st.title });
         } catch (_diagErr) {

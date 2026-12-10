@@ -13,6 +13,7 @@ interface Window {
 
 interface PbpCodedError extends Error {
   code?: string;
+  providerCode?: string;
   status?: number;
   reason?: string;
   paramHint?: string;

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="65"><title>Popup AI in the Service Worker Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="67"><title>Popup AI in the Service Worker Tests</title>
 <style>body{font-family:monospace;padding:16px}.case{padding:6px}.pass{color:#0a0}.fail{color:#c00}</style>
 </head><body><h1>Popup AI in the Service Worker Tests</h1><div id="summary"></div><div id="results"></div>
 <!--
@@ -1000,6 +1000,32 @@ function buildRouterHarness(_unused, opts) {
       }));
       return res.ok === false && res.error.code === "output_truncated" && h.calls.setAICache.length === 0;
     } finally { window.fetch = realFetch; }
+  });
+
+  await testCase("Batch 1 R2: default-prompt prose refusal produces zero tags and zero cache writes; combined prose stops without combined_parse_failed", async () => {
+    const swStorage = { ...SETTINGS_DEFAULTS, aiProvider: "openai", openaiApiKey: "sk-live", openaiModel: "gpt-5.4-nano", aiTagSeparator: "-" };
+    const hTag = buildAiHarness(source, { settings: swStorage, reply: "I'm sorry, I can't help" });
+    const rTag = await hTag.pbpRunPopupAiCall(baseMessage({
+      mode: "single", kind: "tags", inflightKey: freshKey("tags"),
+      aiOverrides: pbpSanitizeAiOverrides(swStorage),
+    }));
+    const hComb = buildAiHarness(source, { settings: swStorage, reply: "I'm sorry, I can't help" });
+    const rComb = await hComb.pbpRunPopupAiCall(baseMessage({
+      mode: "combined", kind: "tags", inflightKey: freshKey("comb"),
+      aiOverrides: pbpSanitizeAiOverrides(swStorage),
+    }));
+    return rTag.ok === true && rTag.tags === null && hTag.calls.setAICache.length === 0
+      && rComb.ok === false && rComb.error.code === "invalid_response" && hComb.calls.setAICache.length === 0;
+  });
+
+  await testCase("Batch 1 R2: customTagPrompt still accepts plain-text punctuated tags in SW single tags call", async () => {
+    const swStorage = { ...SETTINGS_DEFAULTS, aiProvider: "openai", openaiApiKey: "sk-live", openaiModel: "gpt-5.4-nano", aiTagSeparator: "-", customTagPrompt: "List comma tags: {{content}}" };
+    const h = buildAiHarness(source, { settings: swStorage, reply: "Yahoo!, Node.js, C++" });
+    const r = await h.pbpRunPopupAiCall(baseMessage({
+      mode: "single", kind: "tags", inflightKey: freshKey("tags"),
+      aiOverrides: pbpSanitizeAiOverrides(swStorage),
+    }));
+    return r.ok === true && Array.isArray(r.tags) && r.tags.join(",") === "yahoo!,node.js,c++" && h.calls.setAICache.length === 1;
   });
 
   await testCase("a failing cache write answers an envelope: pbpRunPopupAiCall really never rejects", async () => {

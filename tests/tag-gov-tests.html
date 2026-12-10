@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="79"><title>Tag Governance Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="80"><title>Tag Governance Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -828,6 +828,16 @@ suite("pbpTagGovParseAiResult (Batch 1)", () => {
       const r = pbpTagGovParseAiResult(bad, counts);
       assert(r.ok === false && r.groups.length === 0, "bad reply must be ok:false: " + JSON.stringify(bad));
     }
+  });
+
+  test("rejects non-empty arrays where every element has the wrong schema", () => {
+    const counts = { javascript: 10, js: 5 };
+    for (const bad of ['[{"tags":["js","javascript"]}]', '[null, 5, "x"]']) {
+      const r = pbpTagGovParseAiResult(bad, counts);
+      assert(r.ok === false && r.groups.length === 0, "wrong-schema array must fail: " + bad);
+    }
+    const mixed = pbpTagGovParseAiResult('[{"tags":["js","javascript"]},{"members":["js","javascript"],"canonical":"javascript"}]', counts);
+    assert(mixed.ok === true && mixed.groups.length === 1, "partial valid-schema array keeps valid group");
   });
 
   test("unwraps fenced JSON even with brief surrounding text", () => {

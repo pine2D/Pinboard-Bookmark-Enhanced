@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="175"><title>AI completion and required-thinking tests</title>
+<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="177"><title>AI completion and required-thinking tests</title>
 <div id="results"></div><div id="summary"></div>
 <script src="../i18n.js"></script><script src="../shared.js"></script><script src="../ai.js"></script>
 <script>
@@ -3005,31 +3005,82 @@ await test('Batch 1: non-strict stream onFinish reports incomplete states across
   }
 });
 
-await test('Batch 1: parseAICombined stamps combined_parse_failed on bad/empty format and parses valid JSON',async()=>{
+await test('Batch 1: parseAICombined distinguishes attempted JSON parse failure from pure-prose refusal',async()=>{
   const ok=parseAICombined('{"tags":["react","web-dev"],"summary":"Short summary."}','-');
   assert(ok.summary==='Short summary.'&&ok.tags.join(',')==='react,web-dev','valid combined: '+JSON.stringify(ok));
-  for(const bad of ['','Sorry, I cannot process this page.','{"tags":["a"','{"tags":[],"summary":""}','["just","array"]']){
+  for(const jsonAttempt of ['{"tags":["a"','{"tags":[],"summary":""}','{"bad": true']){
     let caught=null;
-    try{parseAICombined(bad,'-');}catch(e){caught=e;}
-    assert(caught&&caught.code==='combined_parse_failed','expected combined_parse_failed for '+JSON.stringify(bad)+', got '+caught?.code);
+    try{parseAICombined(jsonAttempt,'-');}catch(e){caught=e;}
+    assert(caught&&caught.code==='combined_parse_failed','expected combined_parse_failed for '+JSON.stringify(jsonAttempt)+', got '+caught?.code);
+  }
+  for(const prose of ['','Sorry, I cannot process this page.',"I'm sorry, I can't help",'抱歉，无法处理','["just","array"]']){
+    let caught=null;
+    try{parseAICombined(prose,'-');}catch(e){caught=e;}
+    assert(caught&&caught.code==='invalid_response','expected invalid_response (no single-call amplification) for '+JSON.stringify(prose)+', got '+caught?.code);
   }
 });
 
-await test('Batch 1: parseAITags fails closed on prose refusals and truncated JSON while accepting tag lists',async()=>{
+await test('Batch 1: parseAITags fail-closes default JSON mode on refusals and keeps legitimate plain-text tags in custom mode',async()=>{
+  // Default prompt mode (requireJson: true): prose refusals and non-string arrays fail closed to [].
   for(const bad of [
     '["react", "type',
     '{"tags": ["a"',
+    '[1, 2]',
+    "I'm sorry, I can't help",
     "I'm sorry, I cannot analyze this page because it is empty.",
+    '抱歉，无法处理',
     '抱歉，我无法访问或总结这个网页的内容，请稍后再试。',
-    'Here are the suggested tags for this article: please check below.',
   ]){
-    const got=parseAITags(bad,'-');
-    assert(Array.isArray(got)&&got.length===0,'expected [] for prose/truncated JSON '+JSON.stringify(bad)+', got '+JSON.stringify(got));
+    const got=parseAITags(bad,'-',{requireJson:true});
+    assert(Array.isArray(got)&&got.length===0,'requireJson expected [] for '+JSON.stringify(bad)+', got '+JSON.stringify(got));
   }
+  assert(parseAITags('["rust","systems-programming"]','-',{requireJson:true}).join(',')==='rust,systems-programming','json array tags');
+  // Custom plain-text fallback mode: legitimate punctuated/multi-word tags survive, while [1,2], truncated JSON, and prose sentences are rejected.
+  assert(parseAITags('[1, 2]','-').length===0,'bare [1, 2] must not become numeric tags');
+  assert(parseAITags('Yahoo!, Node.js, C++','-').join(',')==='yahoo!,node.js,c++','brand/tech punctuated tags survive');
+  assert(parseAITags('The Lord of the Rings, cinema','-').join(',')==='the-lord-of-the-rings,cinema','multi-word title survives');
   assert(parseAITags('react, typescript, web-dev','-').join(',')==='react,typescript,web-dev','comma tags');
   assert(parseAITags('- react\n- vue\n- svelte','-').join(',')==='react,vue,svelte','bullet tags');
   assert(parseAITags('1. AI\n2. 机器学习\n3. 前端','-').join(',')==='ai,机器学习,前端','numbered tags');
-  assert(parseAITags('["rust","systems-programming"]','-').join(',')==='rust,systems-programming','json array tags');
+  assert(parseAITags("I'm sorry, I cannot analyze this page because it is empty.",'-').length===0,'long refusal sentence dropped');
+});
+
+await test('Batch 1 R2: corrupted SSE JSON frame marks stream_error in onFinish even if followed by stop, while heartbeats stay clean',async()=>{
+  // 1) Valid text frame then truncated JSON frame
+  reset([S(oa({role:'assistant',content:'Bullet one'})+'data: {"choices":[{"delta":{"content":"Bullet two')]);
+  let fin1=null;
+  const out1=await callAIStream(COMPAT.settings,'p',{...SNAP_ASK,onFinish:(i)=>{fin1=i;}},()=>{});
+  assert(out1==='Bullet one'&&fin1&&fin1.incomplete==='stream_error'&&fin1.parseError===true,'truncated SSE frame: '+JSON.stringify({out1,fin1}));
+
+  // 2) Corrupted frame followed by clean stop still surfaces parseError -> stream_error
+  reset([S(oa({role:'assistant',content:'Bullet one'})+'data: {"broken":[\n\n'+oa({},'stop'))]);
+  let fin2=null;
+  const out2=await callAIStream(COMPAT.settings,'p',{...SNAP_ASK,onFinish:(i)=>{fin2=i;}},()=>{});
+  assert(out2==='Bullet one'&&fin2&&fin2.incomplete==='stream_error'&&fin2.parseError===true,'corrupted+stop: '+JSON.stringify({out2,fin2}));
+
+  // 3) SSE comment heartbeat + clean stop + [DONE] remains clean
+  reset([S(': keep-alive\n\n'+oa({role:'assistant',content:'Clean'})+oa({},'stop')+'data: [DONE]\n\n')]);
+  let fin3=null;
+  const out3=await callAIStream(COMPAT.settings,'p',{...SNAP_ASK,onFinish:(i)=>{fin3=i;}},()=>{});
+  assert(out3==='Clean'&&fin3&&fin3.incomplete===''&&fin3.parseError===false,'heartbeat clean: '+JSON.stringify({out3,fin3}));
+});
+
+await test('Batch 1 R2: handleAIError preserves providerCode and pbpAiIsQuotaExhausted distinguishes billing vs RPM 429',async()=>{
+  const s={aiProvider:'openai',openaiApiKey:'sk-fixture',openaiModel:'gpt-6-luna'};
+  // 1) Explicit RPM rate limit phrased as "Quota exceeded for requests per minute" -> transient (NOT quota exhausted)
+  reset([reply({error:{message:'Quota exceeded for requests per minute. Please retry in 12 seconds.'}},429)]);
+  let rpmErr=null;
+  try{await callAI(s,'p');}catch(e){rpmErr=e;}
+  assert(rpmErr&&rpmErr.status===429&&pbpAiIsQuotaExhausted(rpmErr)===false,'RPM 429 must stay transient: '+rpmErr?.message);
+  assert(pbpAiStatusPageUrl(s,rpmErr)!=='','RPM 429 may still show status page');
+
+  // 2) Provider error.code=insufficient_quota with generic message "Limit reached" -> permanent quota exhausted
+  reset([reply({error:{code:'insufficient_quota',message:'Limit reached'}},429)]);
+  let quotaErr=null;
+  try{await callAI(s,'p');}catch(e){quotaErr=e;}
+  assert(quotaErr&&quotaErr.status===429&&quotaErr.providerCode==='insufficient_quota'&&pbpAiIsQuotaExhausted(quotaErr)===true,
+    'insufficient_quota code must classify as quota exhausted: '+JSON.stringify({code:quotaErr?.providerCode,msg:quotaErr?.message}));
+  assert(pbpAiStatusPageUrl(s,quotaErr)==='','insufficient_quota must suppress status page');
 });
 document.getElementById('summary').textContent=pass+' passed, '+fail+' failed';
 })();

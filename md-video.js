@@ -920,8 +920,11 @@ function pbpVideoIsTransientAiError(err) {
   if (err.name === "AbortError") return false;
   if (err.code === "ai_disabled" || err.code === "target_changed" || err.code === "host_permission"
       || err.code === "output_truncated" || err.code === "output_refused" || err.code === "model_not_found") return false;
+  if (typeof pbpAiIsQuotaExhausted === "function" && pbpAiIsQuotaExhausted(err)) return false;
   const msg = String(err.message || "");
-  if (/insufficient[_ ]?(?:quota|balance|credit)|exceeded your current quota|quota.*exceeded|billing|account.*balance|out of credits/i.test(msg)) return false;
+  if (typeof pbpAiIsQuotaExhausted !== "function"
+      && !/\b(?:per\s+(?:minute|second|min|sec)|requests?\s+per\s+(?:minute|second)|retry\s+(?:in|after)\s+\d+)\b/i.test(msg)
+      && /insufficient[_ ]?(?:quota|balance|credit)|exceeded your current quota|billing|account.*balance|out of credits/i.test(msg)) return false;
   if (err.name === "TimeoutError") return true;
   const status = Number(err.status);
   if (status === 429 || (status >= 500 && status <= 599)) return true;
@@ -2298,6 +2301,14 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
   // answer from here. Page-lifetime; a track switch changes the batch text,
   // so stale entries simply never match.
   const _aiBatchCache = new Map();
+  let _aiBatchCacheModel = "";
+  function syncPunctMemCache(sa) {
+    const id = sa ? punctModelId(sa) : "";
+    if (id !== _aiBatchCacheModel) {
+      _aiBatchCache.clear();
+      _aiBatchCacheModel = id;
+    }
+  }
   // Cross-session punctuation cache (research T4.1): the page-lifetime map
   // above is seeded from, and fed into, one aggregate pbp-ai-cache entry
   // per owner + video + track + provider/model + generation. Only answers
@@ -2361,6 +2372,7 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
     return "vpunct_" + owner + "_" + pbpAiHash(raw);
   }
   async function seedPunctCache(sa, batches) {
+    syncPunctMemCache(sa);
     const key = punctCacheKey(sa);
     if (!key || typeof pbpAiCacheGet !== "function") return 0;
     let entry = null;
@@ -6083,6 +6095,7 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
             return;
           }
           _aiPassSettings = sa;
+          syncPunctMemCache(sa);
           totalCount = batches.length;
           // Cross-session cache (research T4.1): a batch answered on an earlier
           // visit is free again -- seeded before freshTotal is counted.

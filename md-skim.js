@@ -158,6 +158,9 @@ async function pbpSkimInit(detail) {
 
   _pbpSkimState = {
     s,
+    _liveSettings: true,
+    _aiDisabled: false,
+    _settingsAbortCode: "",
     url: String((detail && detail.url) || ""),
     title: String((detail && detail.title) || ""),
     forum: !!(detail && detail.forum),
@@ -311,6 +314,28 @@ function _pbpSkimWireCollapse(sec, collapseBtn) {
 // seconds later. Generating key points for it is pure waste; defer the
 // auto-run until the transcript has landed (see _pbpSkimOnArticleReplaced).
 let _pbpSkimDeferredVideo = false;
+function pbpSkimRefreshSettings(fresh) {
+  const st = _pbpSkimState;
+  if (!st || !fresh) return;
+  const ok = !!(typeof pbpAiAvailable === "function" && pbpAiAvailable(fresh) && fresh.previewSkimEnabled === true);
+  st._aiDisabled = !ok;
+  if (!ok) {
+    if (st.running && st.ctrl) {
+      st._settingsAbortCode = "ai_disabled";
+      try { st.ctrl.abort(); } catch (_) { /* swallow-ok: aborting already-settled controller */ }
+    }
+    return;
+  }
+  const sameTarget = typeof pbpAiSameEffectiveTarget === "function"
+    ? pbpAiSameEffectiveTarget(st.s, fresh) : true;
+  if (st.running && !sameTarget && st.ctrl) {
+    st._settingsAbortCode = "target_changed";
+    try { st.ctrl.abort(); } catch (_) { /* swallow-ok: aborting already-settled controller */ }
+    return;
+  }
+  if (!st.running) st.s = fresh;
+}
+
 async function _pbpSkimLoad(rev) {
   if (window.pbpVideoDoc && window.pbpVideoDoc.kind === "video-fallback") {
     _pbpSkimDeferredVideo = true;
@@ -352,6 +377,21 @@ async function _pbpSkimLoad(rev) {
     const stale = document.getElementById("skim-stale");
     if (stale) stale.hidden = false;
     return;
+  }
+  // Live settings re-check right before the paid generation (covers deferred
+  // video captions arriving after the user disabled Reader AI or Skim). Runs
+  // AFTER the rev fence above so a replaced article still surfaces #skim-stale.
+  if (st && st._liveSettings && typeof pbpAiGetSettings === "function") {
+    let fresh;
+    try { fresh = await pbpAiGetSettings({ fresh: true }); }
+    catch (_) { /* swallow-ok: live settings read failure fails closed so deferred skim never dispatches stale snapshot */ _pbpSkimSetStatus(""); return; }
+    if (!fresh || !pbpAiAvailable(fresh) || fresh.previewSkimEnabled !== true) {
+      st._aiDisabled = true;
+      _pbpSkimSetStatus("");
+      return;
+    }
+    st.s = fresh;
+    st._aiDisabled = false;
   }
   await _pbpSkimRun();
 }
@@ -414,6 +454,7 @@ async function _pbpSkimRun() {
   const body = document.getElementById("skim-body");
   if (!body) return;
   st.running = true;
+  st._settingsAbortCode = "";
   st.ctrl = new AbortController();
   const stopBtn = document.getElementById("skim-stop");
   const regenBtn = document.getElementById("skim-regen");
@@ -452,12 +493,26 @@ async function _pbpSkimRun() {
     // same url and be silently swallowed instead of restarted (reviewer
     // hardening -- unreachable via today's UI, cheap to close now).
     const full = await getOrCreateInflight("skim_" + st.url + "_" + myGen, () =>
-      callAIStream(st.s, built.prompt, {
+      callAIStream(runSettings, built.prompt, {
         maxTokens: 4096,
-        model: pbpAiResolveModelOverride(st.s),
+        model: pbpAiResolveModelOverride(runSettings),
         system: built.system,
         signal: st.ctrl.signal,
-        ...(typeof pbpAiShouldStreamNoThinking === "function" && pbpAiShouldStreamNoThinking(st.s) ? { noThinking: true } : {}),
+        ...(typeof pbpAiShouldStreamNoThinking === "function" && pbpAiShouldStreamNoThinking(runSettings) ? { noThinking: true } : {}),
+        beforeRequest: async () => {
+          if (st._aiDisabled) throw Object.assign(new Error(t("trAiDisabled")), { name: "AbortError", code: "ai_disabled" });
+          if (!st._liveSettings || typeof pbpAiGetSettings !== "function") return;
+          let fresh;
+          try { fresh = await pbpAiGetSettings({ fresh: true }); }
+          catch (_) { /* swallow-ok: live settings read failure fails closed before network dispatch */ throw Object.assign(new Error(t("trAiDisabled")), { name: "AbortError", code: "ai_disabled" }); }
+          if (!fresh || !pbpAiAvailable(fresh) || fresh.previewSkimEnabled !== true) {
+            st._aiDisabled = true;
+            throw Object.assign(new Error(t("trAiDisabled")), { name: "AbortError", code: "ai_disabled" });
+          }
+          if (typeof pbpAiSameEffectiveTarget === "function" && !pbpAiSameEffectiveTarget(runSettings, fresh)) {
+            throw Object.assign(new Error(t("aiErrorTargetChanged")), { name: "AbortError", code: "target_changed" });
+          }
+        },
         onFinish: (info) => { finishInfo = info; },
         onUsage: (u) => { gotUsage = true; usage.inTok = u.inTok; usage.outTok = u.outTok; }
       }, (d, accText) => {
@@ -487,7 +542,10 @@ async function _pbpSkimRun() {
       // The cancelled rAF above may hold the LAST streamed chunk unpainted;
       // flush it so "keep whatever text already streamed" holds exactly.
       if (acc) body.textContent = acc;
-      _pbpSkimSetStatus("");
+      const abortCode = (e && (e.code === "ai_disabled" || e.code === "target_changed") ? e.code : "") || st._settingsAbortCode;
+      st._settingsAbortCode = "";
+      _pbpSkimSetStatus(abortCode === "ai_disabled" ? t("trAiDisabled")
+        : abortCode === "target_changed" ? t("aiErrorTargetChanged") : "");
       // Stop button: keep whatever text already streamed, quietly (spec
       // 1.2.3/1.2.6) -- unlike ask's Stop, no "Stopped" note is
       // appended; skim is a single rolling summary, not a conversation

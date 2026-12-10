@@ -148,12 +148,18 @@ function pbpTrParseGlossaryJsonStrict(full) {
   try { obj = JSON.parse(s.slice(i, j + 1)); } catch (_) { /* swallow-ok: malformed or partial JSON payload degrades to null so caller skips caching */ return null; }
   if (!obj || typeof obj !== "object" || !Array.isArray(obj.terms)) return null;
   const out = Object.create(null);
+  let validEntries = 0;
   for (const t of obj.terms) {
-    if (!t || typeof t.term !== "string") continue;
+    if (!t || typeof t !== "object" || typeof t.term !== "string") continue;
     const term = t.term.trim();
     if (!term) continue;
+    validEntries += 1;
     out[term] = (typeof t.translation === "string") ? t.translation.trim() : "";
   }
+  // A non-empty terms array where zero entries match the {term, translation}
+  // schema (e.g. `{"terms":["HTTP","CSS"]}`) is a format failure, not a clean
+  // vacuum glossary.
+  if (obj.terms.length > 0 && validEntries === 0) return null;
   return out;
 }
 
@@ -504,7 +510,10 @@ function _pbpTrCtxStripSafe(text, ctxLines) {
 // backoff retries and hammering remaining batches.
 function _pbpTrIsQuotaExhausted(err) {
   if (!err) return false;
-  return /insufficient[_ ]?(?:quota|balance|credit)|exceeded your current quota|quota.*exceeded|billing|account.*balance|out of credits/i.test(String(err.message || ""));
+  if (typeof pbpAiIsQuotaExhausted === "function") return pbpAiIsQuotaExhausted(err);
+  const msg = String(err.message || "");
+  if (/\b(?:per\s+(?:minute|second|min|sec)|requests?\s+per\s+(?:minute|second)|retry\s+(?:in|after)\s+\d+)\b/i.test(msg)) return false;
+  return /insufficient[_ ]?(?:quota|balance|credit)|exceeded your current quota|billing|account.*balance|out of credits/i.test(msg);
 }
 
 // 429 detection. handleAIError does NOT set err.status -- it bakes the HTTP
@@ -729,6 +738,7 @@ async function pbpTrRunQueue(plan) {
   async function runBatch(batch) {
     const byId = new Map(batch.map((s) => [s.id, s]));
     const rejectedReason = new Map();
+    const batchFilledIds = [];
     const onItem = (item) => {
       const seg = byId.get(item.id);
       if (!seg || filled.has(item.id)) return;            // out-of-batch / dup id: skip
@@ -736,17 +746,27 @@ async function pbpTrRunQueue(plan) {
       if (!pbpTrLengthRatioOk(seg.text, item.text, targetCode)) { rejectedReason.set(item.id, "ratio"); return; }
       rejectedReason.delete(item.id);
       fill(item.id, item.text);
+      batchFilledIds.push(item.id);
       // gate-failed items stay unfilled -> picked up by the missing diff below
     };
     let batchRes = null;
     for (let attempt = 0; ; attempt++) {
       if (halted()) return;
+      batchFilledIds.length = 0;
       phase(batch, "translating");
       try {
         batchRes = await plan.requestBatch(batch, onItem);
+        try { plan.onBatchComplete?.(batchFilledIds); } catch (_) { /* swallow-ok: translation queue consumer callback error must not stall worker loop */ }
         break; // stream completed; missing-id diff below
       } catch (e) {
         if (aborted()) return;
+        if (e && (e.code === "output_refused" || e.code === "stream_error") && batchFilledIds.length) {
+          for (const rid of batchFilledIds) {
+            if (filled.delete(rid)) done = Math.max(0, done - 1);
+            try { plan.onRollback?.(rid); } catch (_) { /* swallow-ok: rollback callback error must not stall worker loop */ }
+          }
+          batchFilledIds.length = 0;
+        }
         if (e && e.code === "host_permission") { permissionError = e; return; }
         if (_pbpTrIs429(e) && attempt < backoff.length && rateLimitRetries < maxRateLimitRetries) {
           rateLimitRetries += 1;
@@ -1267,6 +1287,8 @@ async function pbpTrInit(detail) {
     _aiDisabled: false,
     _targetChanged: false,
     _settingsAbortCode: "",
+    _retryCtrls: new Set(),
+    _glossaryFatalError: null,
     url: String((detail && detail.url) || ""),
     title: String((detail && detail.title) || ""),
     account: String((detail && detail.account) || ""),
@@ -2309,24 +2331,47 @@ function _pbpTrSyncLiveNotice(st) {
   }
 }
 
+function _pbpTrHasTranslatedBlocks(st) {
+  if (!st || !st.trMd) return false;
+  const skipped = st.skippedSet;
+  for (const k of Object.keys(st.trMd)) {
+    if (skipped && skipped.has(Number(k))) continue;
+    return true;
+  }
+  return false;
+}
+
+function _pbpTrHasActiveRetries(st) {
+  return !!(st && st._retryCtrls && st._retryCtrls.size > 0);
+}
+
+function _pbpTrAbortInFlightRetries(st) {
+  if (!st || !st._retryCtrls) return;
+  for (const ctrl of st._retryCtrls) {
+    try { ctrl.abort(); } catch (_) { /* swallow-ok: aborting already-settled retry controller */ }
+  }
+}
+
 function pbpTrRefreshSettings(fresh) {
   const st = _pbpTrState;
   if (!st || !fresh) return;
   const available = typeof pbpAiAvailable === "function" ? pbpAiAvailable(fresh) : true;
   const sameTarget = typeof pbpAiSameEffectiveTarget === "function"
     ? pbpAiSameEffectiveTarget(st.s, fresh) : true;
+  const busy = !!(st.running || _pbpTrHasActiveRetries(st));
   st._aiDisabled = !available;
   if (!available) {
     st._targetChanged = false;
-    if (st.running && st.ctrl) {
+    if (busy) {
       st._settingsAbortCode = "ai_disabled";
-      try { st.ctrl.abort(); } catch (_) { /* swallow-ok: aborting already-settled controller */ }
+      if (st.ctrl) { try { st.ctrl.abort(); } catch (_) { /* swallow-ok: aborting already-settled controller */ } }
+      _pbpTrAbortInFlightRetries(st);
     }
     _pbpTrSyncLiveNotice(st);
     return;
   }
   if (!sameTarget) {
-    if (!st.running && Object.keys(st.trMd || {}).length === 0) {
+    if (!busy && !_pbpTrHasTranslatedBlocks(st)) {
       st.s = fresh;
       st.modelKey = pbpAiCacheModelKey(fresh);
       st.glossary = null;
@@ -2334,19 +2379,22 @@ function pbpTrRefreshSettings(fresh) {
       st.cacheMeta = null;
       st.permissionError = null;
       st._targetChanged = false;
+      _pbpTrRenderEstimate(st);
       _pbpTrSyncLiveNotice(st);
       return;
     }
     st._targetChanged = true;
-    if (st.running && st.ctrl) {
+    if (busy) {
       st._settingsAbortCode = "target_changed";
-      try { st.ctrl.abort(); } catch (_) { /* swallow-ok: aborting already-settled controller */ }
+      if (st.ctrl) { try { st.ctrl.abort(); } catch (_) { /* swallow-ok: aborting already-settled controller */ } }
+      _pbpTrAbortInFlightRetries(st);
     }
     _pbpTrSyncLiveNotice(st);
     return;
   }
   st.s = fresh;
   st._targetChanged = false;
+  _pbpTrRenderEstimate(st);
   _pbpTrSyncLiveNotice(st);
 }
 
@@ -2373,7 +2421,7 @@ async function _pbpTrPreflightLiveSettings(st, { allowAdoptIdle = true } = {}) {
   const sameTarget = typeof pbpAiSameEffectiveTarget === "function"
     ? pbpAiSameEffectiveTarget(st.s, fresh) : true;
   if (!sameTarget) {
-    if (allowAdoptIdle && Object.keys(st.trMd || {}).length === 0) {
+    if (allowAdoptIdle && !_pbpTrHasTranslatedBlocks(st) && !_pbpTrHasActiveRetries(st)) {
       st.s = fresh;
       st.modelKey = pbpAiCacheModelKey(fresh);
       st.glossary = null;
@@ -2381,6 +2429,7 @@ async function _pbpTrPreflightLiveSettings(st, { allowAdoptIdle = true } = {}) {
       st.cacheMeta = null;
       st.permissionError = null;
       st._targetChanged = false;
+      _pbpTrRenderEstimate(st);
       return { ok: true, s: fresh };
     }
     st._targetChanged = true;
@@ -2434,8 +2483,9 @@ async function _pbpTrExtractGlossary(st, signal = st.ctrl && st.ctrl.signal) {
   // empty) or null on abort/error/truncation/malformed JSON; a null chunk is
   // dropped from the merge, the rest still merge. The <=24000-char common case
   // is a single chunk = one call.
+  let fatalError = null;
   const outs = await _pbpTrMapLimit(chunks, 2, async (chunk) => {
-    if (signal && signal.aborted) return null;
+    if ((signal && signal.aborted) || fatalError) return null;
     const { system, prompt } = pbpTrBuildGlossaryPrompt(chunk, st.target.name, pbpTrGlossaryCap(full.length));
     let truncated = false;
     let incomplete = "";
@@ -2455,8 +2505,18 @@ async function _pbpTrExtractGlossary(st, signal = st.ctrl && st.ctrl.signal) {
       }, () => {});
       if (truncated || incomplete) return null;
       return pbpTrParseGlossaryJsonStrict(raw);
-    } catch (_) { /* swallow-ok: single glossary chunk failure returns null so remaining chunks still merge */  return null; }
+    } catch (e) {
+      if (_pbpTrIsPermanentBatchError(e) || (e && e.code === "host_permission")) {
+        if (!fatalError) fatalError = e;
+      }
+      /* swallow-ok: single glossary chunk failure returns null; permanent/permission errors are recorded on st._glossaryFatalError to halt the run */
+      return null;
+    }
   });
+  if (fatalError) {
+    st._glossaryFatalError = fatalError;
+    return null;
+  }
   // All chunks failed/aborted -> null (a FAILURE the caller must not cache, per the
   // contract). At least one succeeded (even with zero terms) -> the merged map (a
   // real, cacheable vacuum table when empty). Distinguishing the two is the fix.
@@ -2532,8 +2592,9 @@ async function _pbpTrStart(st) {
   st.running = true;                       // claim the run synchronously so a double-click during
                                            // the rAF-chunked st.work build can't start two runs
   st._settingsAbortCode = "";
+  st._glossaryFatalError = null;
   const runRev = st.rev;                   // article this run was launched for (fence, see pbpTrInit)
-  const pre = await _pbpTrPreflightLiveSettings(st, { allowAdoptIdle: Object.keys(st.trMd || {}).length === 0 });
+  const pre = await _pbpTrPreflightLiveSettings(st, { allowAdoptIdle: !_pbpTrHasTranslatedBlocks(st) });
   if (st.rev !== runRev) return;
   if (!pre.ok) {
     st.running = false;
@@ -2611,12 +2672,41 @@ async function _pbpTrStart(st) {
   if (prog0) prog0.textContent = t("trTranslating");
   await _pbpTrEnsureGlossary(st, signal);
   if (st.rev !== runRev) return;
+  if (st._glossaryFatalError) {
+    const gErr = st._glossaryFatalError;
+    st._glossaryFatalError = null;
+    st.running = false;
+    st.ctrl = null;
+    const headProgG = document.querySelector("#tr-section .rail-sec-progress");
+    if (headProgG) headProgG.textContent = "";
+    if (gErr.code === "host_permission") {
+      st.permissionError = gErr;
+      const applied = _pbpTrSettlePendingLang(st);
+      if (applied) { await applied; return; }
+      _pbpTrSetStatus(st, "partial");
+      const prog = document.getElementById("tr-progress");
+      if (prog) {
+        prog.hidden = false;
+        prog.textContent = gErr.message
+          || t("aiErrorHostPermission", (typeof pbpAiProviderName === "function") ? pbpAiProviderName(runSettings) : ((runSettings && runSettings.aiProvider) || "AI"));
+      }
+      return;
+    }
+    _pbpTrNoteStatusPage(st, gErr);
+    const hint = pbpAiOverrideErrHint(gErr, runSettings);
+    const msg = hint ? pbpAiErrorText(gErr) + " " + hint : pbpAiErrorText(gErr);
+    _pbpTrSetStatus(st, _pbpTrHasTranslatedBlocks(st) ? "partial" : "idle");
+    const progStop = document.getElementById("tr-progress");
+    if (progStop) { progStop.hidden = false; progStop.textContent = msg; }
+    await _pbpTrSettlePendingLang(st);
+    return;
+  }
   if (st._aiDisabled || st._targetChanged || st._settingsAbortCode) {
     const code = st._settingsAbortCode || (st._aiDisabled ? "ai_disabled" : "target_changed");
     st._settingsAbortCode = "";
     st.running = false;
     st.ctrl = null;
-    _pbpTrSetStatus(st, Object.keys(st.trMd).length ? "partial" : "idle");
+    _pbpTrSetStatus(st, _pbpTrHasTranslatedBlocks(st) ? "partial" : "idle");
     const progStop = document.getElementById("tr-progress");
     if (progStop) { progStop.hidden = false; progStop.textContent = t(code === "ai_disabled" ? "trAiDisabled" : "trAiTargetChanged"); }
     await _pbpTrSettlePendingLang(st);
@@ -2644,6 +2734,9 @@ async function _pbpTrStart(st) {
     const glossary = pbpTrMatchGlossary(st.glossary, segments);
     _pbpTrAddGlossaryHits(st, glossary);
     const { system, prompt } = pbpTrBuildPrompt({ ...baseArgs, glossary, segments });
+    // Stream progressively into onItem so normal batches paint live and survive
+    // article replacement; on refusal or stream/parse error below, runBatch rolls
+    // back every block filled during this batch before flushing to IDB.
     const parser = pbpAiMakeStreamJsonParser(onItem);
     const sentText = segments.map((x) => x.text).join("\n");
     const opts = streamOpts(sentText);
@@ -2660,12 +2753,19 @@ async function _pbpTrStart(st) {
     };
     const key = "tr:" + st.modelKey + ":" + st.target.code + ":" + runRev + ":" + segments.map((x) => x.id).join(",");
     return getOrCreateInflight(key, () =>
-      callAIStream(runSettings, prompt, opts, (d, acc) => parser.push(acc)).then((full) => ({ full, truncated: streamTruncated, finishInfo }))
+      callAIStream(runSettings, prompt, opts, (d, acc) => parser.push(acc))
+        .then((full) => ({ full, truncated: streamTruncated, finishInfo }))
+        .catch((e) => {
+          if (finishInfo && finishInfo.incomplete && e && /empty response/i.test(e.message || "")) {
+            throw _pbpTrIncompleteError(finishInfo.incomplete);
+          }
+          throw e;
+        })
     ).then(({ full, truncated, finishInfo: finInfo }) => {
       if (st.rev !== runRev) return;
       _pbpTrUsageFallback(st, u.got, sentText, full);
       const fin = parser.finish(full);
-      if (finInfo && (finInfo.blocked || (finInfo.streamError && fin.seenIds.size === 0))) {
+      if (finInfo && (finInfo.blocked || finInfo.streamError)) {
         throw _pbpTrIncompleteError(finInfo.blocked ? "output_refused" : "stream_error");
       }
       return { seenIds: fin.seenIds, truncated };
@@ -2689,7 +2789,15 @@ async function _pbpTrStart(st) {
       finishInfo = info;
       if (info && info.truncated) streamTruncated = true;
     };
-    const full = await callAIStream(runSettings, prompt, opts, (d, acc) => parser.push(acc));
+    let full;
+    try {
+      full = await callAIStream(runSettings, prompt, opts, (d, acc) => parser.push(acc));
+    } catch (e) {
+      if (finishInfo && finishInfo.incomplete && e && /empty response/i.test(e.message || "")) {
+        throw _pbpTrIncompleteError(finishInfo.incomplete);
+      }
+      throw e;
+    }
     if (st.rev !== runRev) return null;
     _pbpTrUsageFallback(st, u.got, seg.text, full);
     if (streamTruncated || (finishInfo && finishInfo.incomplete)) {
@@ -2753,7 +2861,7 @@ async function _pbpTrStart(st) {
       if (!m) return;
       const w = byId.get(m.n);
       if (!w) return;
-      if (m.parts === 1) { _pbpTrFill(st, w, text); _pbpTrRecordFill(st, w, text); return; }
+      if (m.parts === 1) { _pbpTrFill(st, w, text); _pbpTrRecordFill(st, w, text, { deferFlush: true }); return; }
       const pb = partBuf.get(m.n);
       if (!pb) return;
       const safe = _pbpTrCtxStripSafe(text, m.ctxLines);
@@ -2763,6 +2871,40 @@ async function _pbpTrStart(st) {
       else _pbpTrPartFail(pb, m.idx);
       const done = _pbpTrPartDone(pb);
       if (done) _pbpTrCommitAssembled(st, w, done, pb.failed, pb.errLink);
+    },
+    onBatchComplete: () => {
+      if (st.rev !== runRev || !st.flushBuf) return;
+      if (Object.keys(st.flushBuf).length >= PBP_TR_FLUSH_BLOCKS
+        || Date.now() - st.lastFlushTs >= PBP_TR_FLUSH_MS) _pbpTrFlushCache(st);
+    },
+    onRollback: (id) => {
+      const m = segMap.get(id);
+      const w = m && byId.get(m.n);
+      if (!w) return;
+      if (m.parts === 1) {
+        delete st.trMd[w.n];
+        if (st.newly) delete st.newly[w.hash];
+        if (st.flushBuf) delete st.flushBuf[w.hash];
+        const el = pbpAiBlockEl(w.n);
+        if (el && el.nextElementSibling && el.nextElementSibling.classList && el.nextElementSibling.classList.contains("pb-tr")) {
+          el.nextElementSibling.remove();
+        }
+        return;
+      }
+      const pb = partBuf.get(m.n);
+      if (pb && pb.out && pb.out[m.idx] != null) {
+        pb.out[m.idx] = null;
+        pb.got = Math.max(0, (pb.got || 1) - 1);
+      }
+      if (w.n in st.trMd) {
+        delete st.trMd[w.n];
+        if (st.newly) delete st.newly[w.hash];
+        if (st.flushBuf) delete st.flushBuf[w.hash];
+        const el = pbpAiBlockEl(w.n);
+        if (el && el.nextElementSibling && el.nextElementSibling.classList && el.nextElementSibling.classList.contains("pb-tr")) {
+          el.nextElementSibling.remove();
+        }
+      }
     },
     onBlockFail: (id, message, err) => {
       const m = segMap.get(id);
@@ -2908,7 +3050,7 @@ async function _pbpTrStart(st) {
 // the lost-cache defect ZH-0 fixes). pbpAiCacheAppend's merge being idempotent
 // does NOT substitute for this rule -- idempotence is exactly what would make
 // the wrong write irreversible.
-function _pbpTrRecordFill(st, w, text) {
+function _pbpTrRecordFill(st, w, text, opts) {
   if (!st.newly) return;
   // Superseded article: the block's own translation is legitimate, but the run
   // meta it would be filed under (st.runMeta / st.replaceRun) was reset by the
@@ -2918,8 +3060,8 @@ function _pbpTrRecordFill(st, w, text) {
   if (!_pbpTrItemCurrent(st, w)) return;
   st.newly[w.hash] = text;
   st.flushBuf[w.hash] = text;
-  if (Object.keys(st.flushBuf).length >= PBP_TR_FLUSH_BLOCKS
-    || Date.now() - st.lastFlushTs >= PBP_TR_FLUSH_MS) _pbpTrFlushCache(st);
+  if (!(opts && opts.deferFlush) && (Object.keys(st.flushBuf).length >= PBP_TR_FLUSH_BLOCKS
+    || Date.now() - st.lastFlushTs >= PBP_TR_FLUSH_MS)) _pbpTrFlushCache(st);
 }
 
 // Fire-and-forget incremental flush. Constraint 2 (D8): every cache-key input
@@ -3227,12 +3369,13 @@ function _pbpTrMarkPartial(st, w, failedParts, errLink = null) {
 // the later chunks back in a DIFFERENT language than the first. Callers that
 // pass nothing keep today's read-from-state behavior.
 async function _pbpTrTranslateBlock(st, w, signal, lang = st.target.code, langName = st.target.name) {
-  const glossary = st.glossary || pbpTrParseGlossary(st.s.translateGlossary);
+  const runSettings = st.s;
+  const glossary = st.glossary || pbpTrParseGlossary(runSettings.translateGlossary);
   const split = w.shielded.text.length <= PBP_TR_PART_LIMIT
     ? { chunks: [w.shielded.text], seps: [""] }
     : _pbpTrSplitText(w.shielded.text, PBP_TR_PART_LIMIT);
   const ctx = _pbpTrTableHeaderCtx(split.chunks);   // A7: same three-gate ctx as the batch queue path (_pbpTrStart)
-  const model = pbpAiResolveModelOverride(st.s);
+  const model = pbpAiResolveModelOverride(runSettings);
   // Same already-cached summary the batch path sends as reference context
   // (never generates one -- strict user-invoked rule); read here rather than
   // shared with _pbpTrStart because a retry can happen with no run in this
@@ -3244,7 +3387,7 @@ async function _pbpTrTranslateBlock(st, w, signal, lang = st.target.code, langNa
     const source = typeof pbpNormalizeExtractEngine === "function"
       ? pbpNormalizeExtractEngine(segEngine)
       : (segEngine === "jina" ? "jina" : "local");
-    summary = (await getAICache(st.url, "summary", st.s.aiCacheDuration, source, await _pbpTrSummaryAccount(), st.s)) || "";
+    summary = (await getAICache(st.url, "summary", runSettings.aiCacheDuration, source, await _pbpTrSummaryAccount(), runSettings)) || "";
   } catch (_) { /* swallow-ok: optional IndexedDB AI/reader cache operation degrades without blocking feature */ }
   const out = [];
   let failedParts = 0;
@@ -3267,7 +3410,7 @@ async function _pbpTrTranslateBlock(st, w, signal, lang = st.target.code, langNa
     const parser = pbpAiMakeStreamJsonParser((it) => { if (it.id === w.n) got = it.text; });
     const opts = _pbpTrStreamOpts(sendText, model, signal);
     opts.system = system;
-    opts.beforeRequest = () => _pbpTrBeforeRequestGuard(st, st.s);
+    opts.beforeRequest = () => _pbpTrBeforeRequestGuard(st, runSettings);
     let streamTruncated = false;
     let finishInfo = null;
     opts.onTruncated = () => { streamTruncated = true; };
@@ -3275,7 +3418,15 @@ async function _pbpTrTranslateBlock(st, w, signal, lang = st.target.code, langNa
       finishInfo = info;
       if (info && info.truncated) streamTruncated = true;
     };
-    const full = await callAIStream(st.s, prompt, opts, (d, acc) => parser.push(acc));
+    let full;
+    try {
+      full = await callAIStream(runSettings, prompt, opts, (d, acc) => parser.push(acc));
+    } catch (e) {
+      if (finishInfo && finishInfo.incomplete && e && /empty response/i.test(e.message || "")) {
+        throw _pbpTrIncompleteError(finishInfo.incomplete);
+      }
+      throw e;
+    }
     if (streamTruncated || (finishInfo && finishInfo.incomplete)) {
       throw _pbpTrIncompleteError((finishInfo && finishInfo.incomplete) || "output_truncated");
     }
@@ -3303,15 +3454,15 @@ async function _pbpTrRetryBlock(st, w, btn) {
   // re-checks the revision at click time rather than trusting that the pill
   // could only have been planted by a current-revision batch. A pill for a
   // replaced article buys a translation of text nobody can see any more.
-  if (!_pbpTrItemCurrent(st, w)) { btn.remove(); _pbpTrSyncRetryAll(); return; }
-  if (st.running) return;   // a batch run owns the queue + cache; don't fire a concurrent single-block request
+  if (!_pbpTrItemCurrent(st, w)) { btn.remove(); _pbpTrSyncRetryAll(); return { ok: false, stale: true }; }
+  if (st.running) return { ok: false, busy: true };   // a batch run owns the queue + cache; don't fire a concurrent single-block request
   // `btn` is the failure card; the real <button> inside it carries disabled
   // state and the label (a bare button passed by older callers is its own act).
   const act = btn.querySelector(".pb-tr-err-retry") || btn;
-  if (act.disabled) return;
+  if (act.disabled) return { ok: false, busy: true };
   act.disabled = true;
   if (st._aiDisabled || st._targetChanged || st._liveSettings) {
-    const pre = await _pbpTrPreflightLiveSettings(st, { allowAdoptIdle: Object.keys(st.trMd || {}).length === 0 });
+    const pre = await _pbpTrPreflightLiveSettings(st, { allowAdoptIdle: !_pbpTrHasTranslatedBlocks(st) });
     if (!pre.ok) {
       act.disabled = false;
       const err = Object.assign(new Error(pre.message), { code: pre.code });
@@ -3319,42 +3470,47 @@ async function _pbpTrRetryBlock(st, w, btn) {
       _pbpTrSetErrTip(btn, t("trBlockFailed") + " - " + lines.reason, lines.reason, lines.raw);
       _pbpTrSetPillLink(btn, st, err);
       _pbpTrSyncRetryAll();
-      return;
+      return { ok: false, error: err };
     }
   }
-  // Target-language snapshot, same discipline as _pbpTrFlushCache's D8
-  // constraint: a language change is only DEFERRED while st.running is set,
-  // and this path deliberately never sets it -- so the switch (and the reset
-  // that comes with it) can land while this request is in flight. Pin the
-  // language at initiation, send it to the request, and re-check it after the
-  // await; tr_ entries have no TTL, so one old-language block filed under the
-  // new language's key would be restored as a "hit" indefinitely.
+  // Snapshot ownership coordinates (language, article revision, effective
+  // settings & cache modelKey) BEFORE any await: single-block retries do not
+  // hold st.running, so a target-language change, provider switch, or article
+  // replacement can land while this request is in flight.
+  const runRev = st.rev;
+  const runSettings = st.s;
+  const runModelKey = st.modelKey;
   const lang = st.target.code;
   const langName = st.target.name;
   const label = act.querySelector(":scope > span");
   if (st.permissionError) {
     if (label) label.textContent = t("aiGrantRetry");
-    const recovered = await pbpAiRetryWithPermission(st.permissionError, st.s, () => {});
-    if (!recovered) { act.disabled = false; return; }
+    const recovered = await pbpAiRetryWithPermission(st.permissionError, runSettings, () => {});
+    if (!recovered) { act.disabled = false; return { ok: false, error: st.permissionError }; }
     st.permissionError = null;
     if (label) label.textContent = t("trRetryBlock");
   }
   // Fresh controller: the run-level st.ctrl may already be aborted (Stop /
   // pagehide on the main run), and reusing it would abort this retry instantly.
-  // Wire pagehide so a retry started after the run still cancels on unload.
+  // Register it in st._retryCtrls so live settings changes (disable / provider
+  // switch) treat the retry as active instead of silently swapping st.s/modelKey.
   const ctrl = new AbortController();
+  const retrySet = st._retryCtrls || (st._retryCtrls = new Set());
+  retrySet.add(ctrl);
   const onHide = () => ctrl.abort();
   window.addEventListener("pagehide", onHide, { once: true });
   try {
     const result = await _pbpTrTranslateBlock(st, w, ctrl.signal, lang, langName);
-    if (st.target.code !== lang) {
-      // The reader switched target language while this was in flight.
-      // _pbpTrApplyTargetLang already emptied st.trMd and removed every .pb-tr
-      // / pill for this page, so this answer describes a language nobody asked
-      // for any more: never fill it, never cache it under either key.
+    if (st.rev !== runRev || st.target.code !== lang) {
+      // Article replaced or target language switched while this was in flight:
+      // never fill it, never cache it under either key.
       btn.remove();
       _pbpTrSyncRetryAll();
-      return;
+      return { ok: false, stale: true };
+    }
+    if (ctrl.signal.aborted || st._aiDisabled || st._targetChanged || st.modelKey !== runModelKey) {
+      const code = st._aiDisabled ? "ai_disabled" : "target_changed";
+      throw Object.assign(new Error(t(code === "ai_disabled" ? "trAiDisabled" : "trAiTargetChanged")), { code });
     }
     // Fill BEFORE removing the pill: _pbpTrFill creates/updates the .pb-tr
     // sibling we want to move focus into. If the pill (btn) is the currently
@@ -3381,20 +3537,31 @@ async function _pbpTrRetryBlock(st, w, btn) {
       one[w.hash] = result.text;
       // st.runMeta may be undefined (retry without a prior run this session);
       // a meta-less write keeps the stored meta untouched (D5 semantics).
-      try { await pbpTrCacheSet(st.url, lang, st.modelKey, one, st.account, st.runMeta); } catch (_) { /* swallow-ok: optional IndexedDB AI/reader cache operation degrades without blocking feature */ }
+      // Pin to runModelKey so a provider switch can never file old-model text
+      // under the new model's no-TTL cache key.
+      try { await pbpTrCacheSet(st.url, lang, runModelKey, one, st.account, st.runMeta); } catch (_) { /* swallow-ok: optional IndexedDB AI/reader cache operation degrades without blocking feature */ }
     }
     _pbpTrShowViewToggle(st);
     if (st.work.every((x) => x.n in st.trMd)) _pbpTrSetStatus(st, "done");
+    return { ok: true };
   } catch (e) {
-    if (e && e.code === "host_permission") st.permissionError = e;
-    if (label) label.textContent = t(e && e.code === "host_permission" ? "aiGrantRetry" : "trRetryBlock");
+    let err = e;
+    if (e && e.name === "AbortError" && (st._aiDisabled || st._targetChanged || st._settingsAbortCode)) {
+      const code = st._settingsAbortCode || (st._aiDisabled ? "ai_disabled" : "target_changed");
+      st._settingsAbortCode = "";
+      err = Object.assign(new Error(t(code === "ai_disabled" ? "trAiDisabled" : "trAiTargetChanged")), { code });
+    }
+    if (err && err.code === "host_permission") st.permissionError = err;
+    if (label) label.textContent = t(err && err.code === "host_permission" ? "aiGrantRetry" : "trRetryBlock");
     act.disabled = false;
-    const lines = pbpTrErrLines(pbpAiErrorText(e), e, pbpAiOverrideErrHint(e, st.s));
+    const lines = pbpTrErrLines(pbpAiErrorText(err), err, pbpAiOverrideErrHint(err, runSettings));
     _pbpTrSetErrTip(btn, t("trBlockFailed") + " - " + lines.reason, lines.reason, lines.raw);
-    _pbpTrSetPillLink(btn, st, e);
-    _pbpTrNoteStatusPage(st, e);
+    _pbpTrSetPillLink(btn, st, err);
+    _pbpTrNoteStatusPage(st, err);
     _pbpTrSyncRetryAll();
+    return { ok: false, error: err };
   } finally {
+    retrySet.delete(ctrl);
     window.removeEventListener("pagehide", onHide);
   }
 }
@@ -3502,6 +3669,7 @@ async function _pbpTrRetryAllFailed(st) {
     const prevText = prog ? prog.textContent : "";
     if (prog) prog.setAttribute("aria-busy", "true");
     let i = 0;
+    let fatalStopMsg = "";
     for (const btn of pills) {
       // Written BEFORE the request: writing after each await would let the
       // last pass overwrite the "Done · N segments" _pbpTrRetryBlock paints
@@ -3511,16 +3679,20 @@ async function _pbpTrRetryAllFailed(st) {
       if (headProg) headProg.textContent = "(" + i + "/" + total + ")";
       const n = Number(btn.dataset.pbTrErr);
       const w = st.work.find((x) => x.n === n);
-      if (w) await _pbpTrRetryBlock(st, w, btn);
-      if (st.permissionError) break;
+      const res = w ? await _pbpTrRetryBlock(st, w, btn) : null;
+      if (st.permissionError || st._aiDisabled || st._targetChanged
+          || (res && res.error && _pbpTrIsPermanentBatchError(res.error))) {
+        if (res && res.error && !st.permissionError) fatalStopMsg = pbpAiErrorText(res.error);
+        break;
+      }
     }
     // The counter is transient; the terminal line belongs to whoever owns the
     // end state. Everything filled -> _pbpTrRetryBlock already wrote trDone,
-    // leave it. Blocks still failing -> restore the failure summary the run
-    // left, or the rail would settle on a meaningless "N / N segments".
+    // leave it. Blocks still failing -> restore the failure summary (or surface
+    // the permanent error that halted retry-all).
     if (headProg) headProg.textContent = "";
     if (prog) {
-      if (document.querySelectorAll(".pb-tr-err").length) prog.textContent = prevText;
+      if (document.querySelectorAll(".pb-tr-err").length) prog.textContent = fatalStopMsg || prevText;
       prog.removeAttribute("aria-busy");
     }
   }

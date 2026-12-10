@@ -970,11 +970,31 @@ async function handleAIError(res, provider, ctx = null) {
   }
   const err = /** @type {PbpCodedError} */ (new Error(msg));
   if (errorType) err.code = errorType;
+  if (rawErrCode) err.providerCode = rawErrCode;
   if (paramHint) err.paramHint = paramHint;
   if (paramRefusalKind) err.paramRefusalKind = paramRefusalKind;
   if (maxTokensHint) err.maxTokensHint = maxTokensHint;
   err.status = res.status;
   throw err;
+}
+
+// Shared quota/billing-exhaustion classifier for 429 responses (used by
+// translation queue, video punctuation, and status-page suppression).
+// Explicit provider error codes take precedence over prose; explicit
+// per-minute / retry-in-N-seconds rate limits stay transient even when a
+// provider phrases them as "Quota exceeded for requests per minute".
+function pbpAiIsQuotaExhausted(err) {
+  if (!err) return false;
+  const pcode = String(err.providerCode || "").toLowerCase();
+  if (/^(?:insufficient_quota|billing_hard_limit_reached|billing_not_active|credit_balance_too_low|account_deactivated|quota_exceeded)$/.test(pcode)) {
+    return true;
+  }
+  if (/^(?:rate_limit_exceeded|too_many_requests)$/.test(pcode)) return false;
+  const msg = String(err.message || "");
+  if (/\b(?:per\s+(?:minute|second|min|sec)|requests?\s+per\s+(?:minute|second)|tokens?\s+per\s+(?:minute|second)|rpm|tpm|rpd|retry\s+(?:in|after)\s+\d+\s*(?:ms|s|sec|seconds?|m|min|minutes?)|please\s+try\s+again\s+in\s+\d+)\b/i.test(msg)) {
+    return false;
+  }
+  return /insufficient[_ ]?(?:quota|balance|credit)|exceeded your current quota|billing(?:_hard_limit|\s+(?:limit|details|plan|not active))|credit balance is too low|account.*balance|out of credits|arrears|overdue|余额不足|欠费|配额已用尽/i.test(msg);
 }
 
 // ---- Provider registry (OpenAI-compatible by default) ----
@@ -2929,7 +2949,7 @@ function _pbpStreamContract(protocol, opts) {
   const strict = opts?.requireComplete === true;
   const phase = typeof opts?.[_PBP_STREAM_PHASE] === "function" ? opts[_PBP_STREAM_PHASE] : _pbpStreamProgress(opts?.onProgress);
   const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
-  let state = "unknown", blocked = false, tool = false, streamError = false, invalid = "", refusal = "", done;
+  let state = "unknown", blocked = false, tool = false, streamError = false, parseError = false, invalid = "", refusal = "", done;
   const badShape = () => { if (!invalid) invalid = "response_shape"; };
   const textField = value => { if (value != null && typeof value !== "string") badShape(); };
   // Only an explicit reason replaces the last one: usage-only or role-only
@@ -3074,7 +3094,10 @@ function _pbpStreamContract(protocol, opts) {
     // Counted before the text is forwarded: a delta that crosses the budget
     // never reaches onDelta.
     onText(text) { budget.answer(text); phase("streaming"); },
-    onParseError() { if (strict && !invalid) invalid = "response_json"; },
+    onParseError() {
+      if (strict && !invalid) invalid = "response_json";
+      else if (trackFinish) parseError = true;
+    },
     // Throws the contract error, or returns normally when the stream may be used.
     finish(full, status) {
       if (!strict) {
@@ -3086,7 +3109,8 @@ function _pbpStreamContract(protocol, opts) {
         }
         const isBlocked = blocked || Boolean(refusal.trim());
         const isTruncated = tool || finalState === "truncated" || finalState === "incomplete";
-        const incomplete = streamError ? "stream_error"
+        const isStreamErr = streamError || parseError;
+        const incomplete = isStreamErr ? "stream_error"
           : isBlocked ? "output_refused"
           : isTruncated ? "output_truncated"
           : "";
@@ -3100,7 +3124,8 @@ function _pbpStreamContract(protocol, opts) {
               incomplete,
               truncated: isTruncated,
               blocked: isBlocked,
-              streamError,
+              streamError: isStreamErr,
+              parseError,
               status
             });
           } catch (e) { console.warn("[pbp-ai] onFinish callback failed:", _pbpAiSafeErrName(e)); }
@@ -3869,16 +3894,23 @@ Format: {"summary":"...","tags":["tag1","tag2"]}`;
 // `combined_parse_failed` error on no-object / bad-JSON / empty result so
 // callers fall back to separate calls ONLY for format failures, never for
 // transport/auth/quota/truncation failures.
-function _aiCombinedParseError(message) {
+function _aiCombinedParseError(message, code = "combined_parse_failed") {
   const err = /** @type {PbpCodedError} */ (new Error(message));
-  err.code = "combined_parse_failed";
+  err.code = code;
   return err;
 }
 function parseAICombined(resp, separator) {
   const sep = separator || "-";
-  if (typeof resp !== "string") throw _aiCombinedParseError("combined: empty response");
+  if (typeof resp !== "string" || !resp.trim()) throw _aiCombinedParseError("combined: empty response", "invalid_response");
   const m = resp.match(/\{[\s\S]*\}/);
-  if (!m) throw _aiCombinedParseError("combined: no JSON object");
+  // Pure prose / refusal replies with no JSON object attempt at all fail closed
+  // with invalid_response instead of triggering a duplicate single-call round;
+  // only an attempted JSON object that failed parsing or missed fields gets
+  // combined_parse_failed for single-call recovery.
+  if (!m) {
+    const hasBrace = resp.includes("{");
+    throw _aiCombinedParseError("combined: no JSON object", hasBrace ? "combined_parse_failed" : "invalid_response");
+  }
   let obj;
   try {
     obj = JSON.parse(m[0]);
@@ -3897,17 +3929,19 @@ function parseAICombined(resp, separator) {
   return { summary, tags };
 }
 
-// Plain-text fallback sentence detector for parseAITags: a real bookmark tag is
-// a short keyword/phrase, never a full explanatory or refusal sentence (e.g.
-// "I cannot determine relevant tags from this text." or Chinese refusal prose).
+// Per-item prose filter for plain-text tag fallbacks (custom prompt / non-JSON
+// replies). Preserves legitimate single-word brand/tech tags with trailing
+// punctuation ("Yahoo!", "Node.js", "C++") and multi-word proper-noun titles
+// ("The Lord of the Rings") while dropping full explanatory/refusal sentences
+// and introductory clauses ("Here are the tags:").
 function _aiTagLooksLikeProse(raw) {
   const s = String(raw || "").trim();
   if (!s) return false;
-  if (/[.。!?！？]$/.test(s)) return true;
-  if (/[:：]$/.test(s)) return true;
+  if (/[。！？:：]$/.test(s)) return true;
   const words = s.split(/\s+/).filter(Boolean);
-  if (words.length >= 5) return true;
-  if (words.length > 1 && s.length > 48) return true;
+  if (words.length >= 2 && /[.!?]$/.test(s)) return true;
+  if (words.length >= 7) return true;
+  if (words.length > 1 && s.length > 60) return true;
   const cjk = s.match(/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g);
   if (cjk && cjk.length >= 16) return true;
   return false;
@@ -3915,37 +3949,40 @@ function _aiTagLooksLikeProse(raw) {
 
 // ---- Parse AI tag response ----
 // separator: "-" or "_" (configurable via settings.aiTagSeparator)
-// JSON first: try EVERY bracketed candidate (a "[Note]" in prose before
-// the real array must not eat the parse), accept the first that is a JSON
-// array with string members - or a deliberate empty [] (the model saying
-// "no tags"). Only when NO candidate qualifies fall back to text
-// splitting; the old code skipped the fallback entirely when the reply
-// had no bracket at all ("alpha, beta" silently became zero tags, then
-// got cached as an empty success). The splitter also accepts CJK
-// separators - a Chinese model reply "机器学习，深度学习、翻译" used to
-// survive as ONE glued tag. Truncated JSON fragments and explanatory/refusal
-// prose fail closed to [] instead of turning sentences into bookmark tags.
-function parseAITags(resp, separator) {
+// opts.requireJson: when true (default tag prompt, which mandates a JSON array
+// of strings), non-JSON prose/refusals fail closed to [] instead of splitting
+// words into bogus tags. Custom tag prompts keep plain-text list compatibility.
+function parseAITags(resp, separator, opts = {}) {
   const sep = separator || "-";
   const text = typeof resp === "string" ? resp : "";
   let tags = null;
+  let sawNonStringJsonArray = false;
   for (const m of text.matchAll(/\[[\s\S]*?\]/g)) {
     try {
       const arr = JSON.parse(m[0]);
       if (!Array.isArray(arr)) continue;
       const strs = arr.filter(t => typeof t === "string");
       if (arr.length === 0 || strs.length) { tags = strs; break; }
+      sawNonStringJsonArray = true;
     } catch (_) { /* swallow-ok: bracketed candidate is not JSON; try next */ }
   }
   if (tags === null) {
+    if (opts && opts.requireJson === true) return [];
     const trimmed = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
-    // Truncated JSON array/object that failed JSON.parse above must never be
-    // split into broken syntax fragments as tags.
+    // Truncated JSON array/object or a pure non-string JSON array (e.g. "[1, 2]")
+    // that produced no string tags above must never be split into syntax fragments.
     if (/^[\[{]\s*"/.test(trimmed)) return [];
-    const parts = trimmed.split(/[,\n;，、；]/)
+    if (sawNonStringJsonArray && /^\[[\s\S]*\]$/.test(trimmed)) return [];
+    const rawParts = trimmed.split(/[,\n;，、；]/)
       .map(t => t.replace(/["[\]`]/g, "").trim().replace(/^(?:[-*•]\s+|\d+[.)]\s+)/, "").trim())
       .filter(Boolean);
-    if (!parts.length || parts.some(_aiTagLooksLikeProse)) return [];
+    if (!rawParts.length) return [];
+    // A single-line reply containing a full prose sentence (e.g. "I'm sorry, I
+    // cannot analyze this page.") is prose rather than a comma-separated tag
+    // list; multi-line replies still filter intro/outro lines per item.
+    if (!/\n/.test(trimmed) && rawParts.some(_aiTagLooksLikeProse)) return [];
+    const parts = rawParts.filter(t => !_aiTagLooksLikeProse(t));
+    if (!parts.length) return [];
     tags = parts;
   }
   return tags.map(t => t.toLowerCase().replace(/\s+/g, sep));
@@ -4071,7 +4108,7 @@ function pbpAiStatusPageUrl(s, err) {
   const status = err.status;
   if (typeof status === "number") {
     if (status >= 500 || status === 408) return url;
-    if (status === 429 && !/quota|balance|credit|billing|exhausted/i.test(msg)) return url;
+    if (status === 429 && !pbpAiIsQuotaExhausted(err)) return url;
     return "";
   }
   if (code === "network") return (typeof navigator !== "undefined" && navigator.onLine === false) ? "" : url;

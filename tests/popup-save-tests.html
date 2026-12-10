@@ -4666,7 +4666,7 @@ async function withPopupSubmitFixture(options, check) {
         // hideAIError clears the card state exactly as popup-ai.js's does, so
         // a handler that read the snapshot only after hiding would rerun nothing.
         sliceFn("$id", "doAITags", "doAISummary", "requestAIHostPermissions", "_aiTargetOriginPattern",
-          "_aiReloadLiveSettings", "pbpAiResolveTarget",
+          "_aiReloadLiveSettings", "pbpAiResolveTarget", "hasAIKey",
           "settings", "lastOp", "lastCode", "lastPermission", "lastSettings", "onHide",
           "let _aiErrorLastOp = lastOp, _aiErrorLastCode = lastCode, _aiErrorLastPermission = lastPermission, _aiErrorLastSettings = lastSettings;\n" +
           "function hideAIError() { onHide(); _aiErrorLastOp = null; _aiErrorLastCode = ''; _aiErrorLastPermission = null; _aiErrorLastSettings = null; }\n" +
@@ -4674,7 +4674,8 @@ async function withPopupSubmitFixture(options, check) {
           $id, async (f, s) => calls.run.push({ op: "tags", f, s }), async (f, s) => calls.run.push({ op: "summary", f, s }),
           async (s, extra) => { calls.request.push({ s, extra }); return granted; }, () => "https://b.example/*",
           async () => { calls.reload++; return reloaded; },
-          (_s, id) => ({ error: id === "deleted-entry" ? "provider_missing" : null }),
+          (s, id) => realAi.pbpAiResolveTarget(s, id),
+          (s) => realAi.hasAIKey(s),
           global, op, lastCode, permission, failed, () => { calls.hide++; });
         const click = (id, provider) => {
           const el = $id(id);
@@ -4710,13 +4711,26 @@ async function withPopupSubmitFixture(options, check) {
       await denied.click("ai-error-retry");
       assert(denied.calls.run.length === 0, "a denied grant still ran the op");
 
-      const freshLive = { ...chainSettings, aiProvider: "openai", openaiBaseUrl: "https://fresh.proxy.example/v1" };
+      const freshLive = { ...chainSettings, aiProvider: "openai", openaiApiKey: "sk-live", openaiBaseUrl: "https://fresh.proxy.example/v1" };
       const drifted = build({ lastCode: "target_changed", reloaded: freshLive });
       await drifted.click("ai-error-retry");
       assert(drifted.calls.reload === 1 && drifted.calls.run.length === 1
         && drifted.calls.run[0].s.openaiBaseUrl === "https://fresh.proxy.example/v1"
         && drifted.calls.run[0].s.aiProvider === "custom-bbbbbb",
         "Retry after target_changed must reload live settings while preserving a still-valid Try-with provider");
+
+      // B9: deleting slot-1 `custom` clears customBaseUrl/customApiKey (endpoint_invalid, not provider_missing)
+      // and switches active provider to OpenAI -> Retry must switch to active OpenAI instead of keeping dead `custom`.
+      const savedFailed = failed.aiProvider;
+      failed.aiProvider = "custom";
+      try {
+        const deletedSlot1Live = { ...chainSettings, customBaseUrl: "", customApiKey: "", customModel: "", aiProvider: "openai", openaiApiKey: "sk-live" };
+        const slot1Retry = build({ lastCode: "target_changed", reloaded: deletedSlot1Live });
+        await slot1Retry.click("ai-error-retry");
+        assert(slot1Retry.calls.reload === 1 && slot1Retry.calls.run.length === 1
+          && slot1Retry.calls.run[0].s.aiProvider === "openai",
+          "Retry after deleting slot-1 custom must adopt active OpenAI, got " + slot1Retry.calls.run[0]?.s?.aiProvider);
+      } finally { failed.aiProvider = savedFailed; }
     });
 
     await testAsync("a Try-with on a custom entry sends its id and list over the bus, never its key", async () => {

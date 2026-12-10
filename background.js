@@ -2314,7 +2314,7 @@ async function saveFromBackground({ url, pageUrl, title, tab, settingsOverrides,
             if (cached) return { type: "tags", result: cached };
             const prompt = buildTagPrompt(s, title, url, pageInfo.pageText, notes, pbpRelevantTagsFirst(userTagsTop, title, url));
             const resp = await callAI(s, prompt, { requireComplete: true });
-            const aiTags = refineTags(parseAITags(resp, s.aiTagSeparator), { cap: AI_TAG_CAP, separator: s.aiTagSeparator });
+            const aiTags = refineTags(parseAITags(resp, s.aiTagSeparator, { requireJson: !s.customTagPrompt?.trim() }), { cap: AI_TAG_CAP, separator: s.aiTagSeparator });
             if (aiTags.length) await setAICache(url, "tags", aiTags, s.aiCacheDuration, aiCacheSource, startAuth.account, s);
             return aiTags.length ? { type: "tags", result: aiTags } : null;
           } catch (e) {
@@ -4732,7 +4732,7 @@ async function pbpRunPopupAiCall(message) {
         return { tags: parsed.tags, summary: parsed.summary };
       }
       if (kind === "tags") {
-        const tags = refineTags(parseAITags(resp, s.aiTagSeparator), { cap: AI_TAG_CAP, separator: s.aiTagSeparator });
+        const tags = refineTags(parseAITags(resp, s.aiTagSeparator, { requireJson: !s.customTagPrompt?.trim() }), { cap: AI_TAG_CAP, separator: s.aiTagSeparator });
         return { tags, summary: "" };
       }
       return { tags: [], summary: typeof resp === "string" ? resp : "" };
@@ -6059,7 +6059,7 @@ async function _runBatchSave(tabs, expectedAccount, resumeState = null) {
                   if (cached) return { type: "tags", result: cached };
                   const prompt = buildTagPrompt(s, tab.title || tab.url, bookmarkUrl, pageInfo.pageText, "", pbpRelevantTagsFirst(userTagsTop, tab.title || "", bookmarkUrl));
                   const resp = await callAI(s, prompt, { requireComplete: true });
-                  const rawTags = refineTags(parseAITags(resp, s.aiTagSeparator), { cap: AI_TAG_CAP, separator: s.aiTagSeparator });
+                  const rawTags = refineTags(parseAITags(resp, s.aiTagSeparator, { requireJson: !s.customTagPrompt?.trim() }), { cap: AI_TAG_CAP, separator: s.aiTagSeparator });
                   if (rawTags.length) await setAICache(bookmarkUrl, "tags", rawTags, s.aiCacheDuration, aiCacheSource, account, s);
                   return rawTags.length ? { type: "tags", result: rawTags } : null;
                 } catch (e) { console.warn("batch AI tags failed:", bookmarkUrl, e.message); aiFailed++; return null; }

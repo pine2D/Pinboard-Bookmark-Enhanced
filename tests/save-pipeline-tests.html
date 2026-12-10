@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="125"><title>Save Pipeline Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="126"><title>Save Pipeline Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -14,6 +14,7 @@ h2 { margin-top: 24px; font-size: 16px; }
 <script src="../shared.js"></script>
 <script src="../wayback.js"></script>
 <script src="../ai-cache.js"></script>
+<script src="../ai.js"></script>
 <script src="../i18n.js"></script>
 <script src="fixtures/chrome-mock.js"></script>
 <script src="fixtures/sw-realm.js"></script>
@@ -2492,6 +2493,80 @@ await suite("unified save pipeline", async () => {
         same(seen.map((call) => call.kind), [mode], "Batch " + label + " (" + mode + "): which prompt was built");
         same(seen[0].vocabulary, expected, "Batch " + label + " (" + mode + ")");
       }
+    }
+  });
+
+  await test("Batch 1 R2: Quick Save and Batch Save stop non-parse combined failures at 1 call, requireComplete:true, and never cache prose-refusal tags", async () => {
+    const prompts = { buildCombinedPrompt: () => "COMBINED", buildTagPrompt: () => "TAGS", buildSummaryPrompt: () => "SUMMARY" };
+    // 1) Quick Save: combined prose refusal ("I'm sorry, I can't help") -> real parseAICombined throws invalid_response -> 1 callAI, 0 cache writes
+    {
+      const calls = [], cacheWrites = [];
+      const quick = await createBackgroundSaveHarness({
+        cachedSettings: { pinboardToken: "alice:token", bgSaveMode: "merge", optPrivateDefault: false, optPrivateIncognito: true,
+          _defaultTags: "", _autoNotes: false, _blockquote: false, _aiTags: true, _aiSummary: true, aiTagSeparator: "-" },
+        deps: {
+          hasAIKey: () => true, getPageInfoFromTab: async () => ({ pageText: "article body" }),
+          getAICache: async () => null,
+          setAICache: async (...args) => { cacheWrites.push(args); },
+          callAI: async (_s, prompt, opts) => { calls.push({ prompt, opts }); return "I'm sorry, I can't help"; },
+          parseAICombined, parseAITags, refineTags,
+          ...prompts,
+        },
+      });
+      await runBackgroundSave(quick);
+      equal(calls.length, 1, "Quick Save prose refusal must not amplify to separate calls");
+      equal(calls[0].opts && calls[0].opts.requireComplete, true, "Quick Save combined passes requireComplete:true");
+      equal(cacheWrites.length, 0, "Quick Save prose refusal writes 0 cache entries");
+    }
+    // 2) Quick Save: broken combined JSON ("{\"tags\": [") -> combined_parse_failed -> falls back to single calls;
+    //    if single tags returns prose refusal, default requireJson drops it to [] and writes 0 tag cache!
+    {
+      const calls = [], cacheWrites = [];
+      const quick = await createBackgroundSaveHarness({
+        cachedSettings: { pinboardToken: "alice:token", bgSaveMode: "merge", optPrivateDefault: false, optPrivateIncognito: true,
+          _defaultTags: "", _autoNotes: false, _blockquote: false, _aiTags: true, _aiSummary: true, aiTagSeparator: "-" },
+        deps: {
+          hasAIKey: () => true, getPageInfoFromTab: async () => ({ pageText: "article body" }),
+          getAICache: async () => null,
+          setAICache: async (...args) => { cacheWrites.push(args); },
+          callAI: async (_s, prompt, opts) => {
+            calls.push({ prompt, opts });
+            if (prompt === "COMBINED") return '{"tags": [';
+            if (prompt === "TAGS") return "抱歉，无法处理";
+            return "Clean summary.";
+          },
+          parseAICombined, parseAITags, refineTags,
+          ...prompts,
+        },
+      });
+      await runBackgroundSave(quick);
+      equal(calls.length, 3, "Quick Save broken JSON falls back to tags + summary");
+      assert(calls.every((c) => c.opts && c.opts.requireComplete === true), "all Quick Save callAI calls pass requireComplete:true");
+      equal(cacheWrites.length, 1, "only non-empty summary is cached, prose-refusal tags are never cached");
+      equal(cacheWrites[0][1], "summary", "cached half is summary");
+    }
+    // 3) Batch Save: combined output_truncated -> 1 callAI, 0 single-call amplification, 0 cache writes, aiFailed=2
+    {
+      const calls = [], cacheWrites = [];
+      const batch = await createBatchSaveHarness({
+        settings: { batchAiTags: true, batchAiSummary: true, aiTagSeparator: "-" },
+        hasAIKey: true,
+        pageInfo: { pageText: "article body" },
+        callAI: async (_s, prompt, opts) => {
+          calls.push({ prompt, opts });
+          const err = new Error("API did not finish its answer");
+          err.code = "output_truncated";
+          err.status = 200;
+          throw err;
+        },
+        setAICache: async (...args) => { cacheWrites.push(args); },
+        parseAICombined, parseAITags, refineTags,
+        ...prompts,
+      });
+      await batch.handleBatchSave(batchTabs(1));
+      equal(calls.length, 1, "Batch Save output_truncated must stop at 1 combined call");
+      equal(calls[0].opts && calls[0].opts.requireComplete, true, "Batch Save combined passes requireComplete:true");
+      equal(cacheWrites.length, 0, "Batch Save output_truncated writes 0 cache entries");
     }
   });
 

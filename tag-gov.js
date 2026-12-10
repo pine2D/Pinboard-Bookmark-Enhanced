@@ -399,14 +399,17 @@ function pbpTagGovParseAiResult(text, counts) {
 
   if (!Array.isArray(parsed)) return { ok: false, groups };
 
+  let validSchemaItems = 0;
   for (const item of parsed) {
     // A JSON array may hold null/primitives; a bare item.members deref on those
     // would throw and discard the entire batch (incl. already-valid groups),
     // violating the documented drop-malformed-groups contract. Skip non-objects.
     if (!item || typeof item !== "object") continue;
     if (!Array.isArray(item.members) || item.members.length < 2 || !item.members.every((m) => typeof m === "string")) continue;
+    if (!item.canonical || typeof item.canonical !== "string") continue;
+    validSchemaItems += 1;
     if (item.members.some(m => m.startsWith("."))) continue;
-    if (!item.canonical || item.members.indexOf(item.canonical) === -1) continue;
+    if (item.members.indexOf(item.canonical) === -1) continue;
     if (!item.members.every(m => m in counts)) continue;
 
     const members = item.members.map(m => ({ tag: m, count: counts[m] }));
@@ -419,6 +422,11 @@ function pbpTagGovParseAiResult(text, counts) {
     };
     groups.push(group);
   }
+
+  // A non-empty array where ZERO items even had the expected {members, canonical}
+  // schema (e.g. `[{"tags":["js","javascript"]}]`) is a format failure, not a
+  // clean "no suggestions" verdict.
+  if (parsed.length > 0 && validSchemaItems === 0) return { ok: false, groups: [] };
 
   return { ok: true, groups };
 }

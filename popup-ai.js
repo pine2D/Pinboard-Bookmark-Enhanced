@@ -741,8 +741,13 @@ function setupAIFeatures() {
       if (failedCode === "target_changed" || failedCode === "provider_missing") {
         const fresh = await _aiReloadLiveSettings();
         if (fresh) {
-          const keepProvider = failed.aiProvider && failed.aiProvider !== fresh.aiProvider
-            && pbpAiResolveTarget(fresh, failed.aiProvider).error !== "provider_missing";
+          const failedTarget = failed.aiProvider ? pbpAiResolveTarget(fresh, failed.aiProvider) : null;
+          const keepProvider = Boolean(
+            failed.aiProvider
+            && failed.aiProvider !== fresh.aiProvider
+            && failedTarget && !failedTarget.error
+            && (typeof hasAIKey !== "function" || hasAIKey({ ...fresh, aiProvider: failed.aiProvider }))
+          );
           opSettings = keepProvider ? { ...fresh, aiProvider: failed.aiProvider } : { ...fresh };
         }
       }
@@ -1307,7 +1312,7 @@ async function fetchAIArtifacts(kind, forceRefresh, account, s, source, resultMe
       const prompt = buildTagPrompt(s, $id("title-input").value, pageInfo.url, pageInfo.pageText, $id("description-input").value, pbpRelevantTagsFirst(allUserTags, $id("title-input").value, pageInfo.url));
       if (!PBP_AI_VIA_SW) {
         const resp = await callAI(s, prompt, { requireComplete: true });
-        return refineTags(parseAITags(resp, s.aiTagSeparator), { cap: AI_TAG_CAP, separator: s.aiTagSeparator });
+        return refineTags(parseAITags(resp, s.aiTagSeparator, { requireJson: !s.customTagPrompt?.trim() }), { cap: AI_TAG_CAP, separator: s.aiTagSeparator });
       }
       // The worker already parsed and refined this half. Keep it raw here so
       // every popup cache writer stores the same value as the worker.

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="633"><title>md-video Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="636"><title>md-video Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -1863,10 +1863,13 @@ await (async () => {
   assert(pbpVideoIsTransientAiError({ status: 401 }) === false && pbpVideoIsTransientAiError({ status: 403 }) === false
     && pbpVideoIsTransientAiError({ status: 400 }) === false && pbpVideoIsTransientAiError({ code: "host_permission" }) === false
     && pbpVideoIsTransientAiError({ status: 429, message: "You exceeded your current quota, check billing" }) === false
+    && pbpVideoIsTransientAiError({ status: 429, providerCode: "insufficient_quota", message: "Limit reached" }) === false
     && pbpVideoIsTransientAiError({ code: "ai_disabled", message: "off" }) === false
     && pbpVideoIsTransientAiError({ code: "target_changed", message: "changed" }) === false
     && pbpVideoIsTransientAiError({ code: "output_truncated", message: "cut" }) === false,
-    "transient: a bad key, a refused model, billing exhaustion, settings drift, truncation and a missing host permission are standing conditions");
+    "transient: a bad key, a refused model, billing exhaustion, insufficient_quota code, settings drift, truncation and a missing host permission are standing conditions");
+  assert(pbpVideoIsTransientAiError({ status: 429, message: "Quota exceeded for requests per minute. Please retry in 12 seconds." }) === true,
+    "transient: explicit per-minute quota wording stays retryable");
   assert(pbpVideoIsTransientAiError(new Error("Gemini failed (HTTP 429)")) === true,
     "transient: a provider that only says it in the message still classifies");
   assert(pbpVideoIsTransientAiError(null) === false && pbpVideoIsTransientAiError(new Error("boom")) === false,
@@ -2059,6 +2062,79 @@ window.chrome = {
       aiBtn.click();
       await new Promise((r) => setTimeout(r, 30));
       assert(aiBtn.hidden === true && aiCalls === 0, "Batch 1: pbpVideoRefreshAiSettings hides button and blocks calls when AI off");
+    } finally {
+      frame.remove();
+    }
+  }
+
+  // Batch 1 R2 (Advisory 4): switching models on the same video page clears in-memory batch cache
+  // so model B does not reuse model A's punctuation results from an earlier partial failure.
+  {
+    const frame = document.createElement("iframe");
+    frame.style.cssText = "width:900px;height:600px;border:0;position:absolute;left:-10000px";
+    frame.srcdoc = `<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body class="video-mode">
+<div id="rendered-view"><p>Reading text.</p></div>
+<script>
+window.chrome = {
+  i18n: { getMessage: (k) => k },
+  runtime: { getURL: (p) => p },
+  permissions: { contains: async () => true, request: async () => true },
+  storage: { local: { get: async () => ({}), set: async () => {} }, onChanged: { addListener: () => {} } }
+};
+<\/script>
+<script src="../i18n.js"><\/script><script src="../shared.js"><\/script><script src="../ai.js"><\/script>
+<script src="../md-video.js"><\/script>
+</body></html>`;
+    const loaded = new Promise((r) => frame.addEventListener("load", r, { once: true }));
+    document.body.appendChild(frame);
+    try {
+      await loaded;
+      const w = frame.contentWindow, d = frame.contentDocument;
+      let curModel = "model-a";
+      const segs = Array.from({ length: 2 }, (_, i) => ({ from: i * 10, to: (i + 1) * 10, content: ("alpha" + i + " ").repeat(300).trim() }));
+      w.pbpVideoFixture = {
+        tracks: [{ baseUrl: "https://x/en.xml", lang: "en", label: "English (auto)", asr: true }],
+        track: { baseUrl: "https://x/en.xml", lang: "en", label: "English (auto)", asr: true },
+        segments: segs,
+        wasUnpunct: true,
+        meta: { title: "Fixture", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", trackLabel: "English (auto)" },
+      };
+      w.pbpAiGetSettings = async () => ({ previewAiEnabled: true, aiProvider: "openai", openaiApiKey: "sk-test", openaiModel: curModel });
+      w.pbpAiAvailable = () => true;
+      w.ensureAIHostPermissionWithGesture = async () => {};
+      w.pbpAiCacheGet = async () => null;
+      w.pbpAiCacheAppend = async () => {};
+      const seenModels = [];
+      let passNum = 0;
+      w.callAI = async (sa, prompt) => {
+        seenModels.push(sa.openaiModel);
+        const raw = prompt.split("\n\n").slice(1).join("\n\n");
+        if (passNum === 1 && seenModels.length === 2) return "bad rewritten words";
+        return raw + ".";
+      };
+      w.pbpVideoInit({ pageUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", title: "Fixture", account: "u" });
+      d.querySelector(".pbv-poster").click();
+      let aiBtn = null;
+      for (let i = 0; i < 40; i++) {
+        aiBtn = d.querySelector(".pbv-ai-punct");
+        if (aiBtn && !aiBtn.hidden) break;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      passNum = 1;
+      aiBtn.click();
+      for (let i = 0; i < 60 && aiBtn.getAttribute("aria-busy") === "true"; i++) await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, 20));
+      assertEq(seenModels.length, 2, "pass 1 ran both batches on model-a");
+
+      // Switch to model-b and retry: MUST re-run BOTH batches (not reuse batch 1 from model-a's memory cache)
+      curModel = "model-b";
+      passNum = 2;
+      seenModels.length = 0;
+      aiBtn.click();
+      for (let i = 0; i < 60 && aiBtn.getAttribute("aria-busy") === "true"; i++) await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, 20));
+      assert(seenModels.length === 2 && seenModels.every((m) => m === "model-b"),
+        "Batch 1 R2: model-b retry must not reuse model-a in-memory batch cache: " + JSON.stringify(seenModels));
     } finally {
       frame.remove();
     }

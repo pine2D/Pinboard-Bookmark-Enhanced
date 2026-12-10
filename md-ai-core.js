@@ -736,6 +736,7 @@ async function pbpAiRefreshSetup() {
   pbpAiRenderSetupEntry(s);
   if (typeof pbpExplainRefreshSettings === "function") pbpExplainRefreshSettings(s);
   if (typeof pbpAskRefreshSettings === "function") pbpAskRefreshSettings(s);
+  if (typeof pbpSkimRefreshSettings === "function") pbpSkimRefreshSettings(s);
   if (typeof pbpTrRefreshSettings === "function") pbpTrRefreshSettings(s);
   if (typeof pbpVideoRefreshAiSettings === "function") pbpVideoRefreshAiSettings(s);
   // Eligibility is state, not the setup button's presence. A newer settings
