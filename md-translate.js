@@ -2261,19 +2261,22 @@ async function _pbpTrExtractGlossary(st, signal = st.ctrl && st.ctrl.signal) {
   const model = pbpAiResolveModelOverride(st.s);
   // Bounded fan-out (limit 2 = queue default; NOT naked Promise.all — 24k-char
   // chunks would blow TPM). Each chunk resolves to a term map on success (possibly
-  // empty) or null on abort/error; a null chunk is dropped from the merge, the rest
-  // still merge. The <=24000-char common case is a single chunk = one call.
+  // empty) or null on abort/error/truncation; a null chunk is dropped from the
+  // merge, the rest still merge. The <=24000-char common case is a single chunk = one call.
   const outs = await _pbpTrMapLimit(chunks, 2, async (chunk) => {
     if (signal && signal.aborted) return null;
     const { system, prompt } = pbpTrBuildGlossaryPrompt(chunk, st.target.name, pbpTrGlossaryCap(full.length));
+    let truncated = false;
     try {
       const raw = await callAIStream(st.s, prompt, {
         system, model, temperature: 0.1, noThinking: true,
         signal, maxTokens: 4096,
+        onTruncated: () => { truncated = true; },
         // T4: fold real glossary-pass usage into the run total when the provider
         // emits it (no estimate fallback here — this pass is optional/often cached).
         onUsage: (u) => { if (st.rev === revision && st.usage) { st.usage.inTok += u.inTok; st.usage.outTok += u.outTok; } }
       }, () => {});
+      if (truncated) return null;
       return pbpTrParseGlossaryJson(raw);
     } catch (_) { /* swallow-ok: single glossary chunk failure returns null so remaining chunks still merge */  return null; }
   });

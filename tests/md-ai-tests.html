@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1268"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1270"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -4576,6 +4576,68 @@ suite("renderMarkdown: #fragment links stay same-tab, external links keep target
       if (r !== null) throw new Error("aborted extraction must return null");
       if (called) throw new Error("callAIStream must not run when already aborted");
     } finally { window.callAIStream = real; }
+  });
+
+  await atest("truncated stream reply -> null (not cached as empty vacuum table)", async () => {
+    const real = window.callAIStream;
+    window.callAIStream = async (_s, _p, opts) => {
+      assert(typeof opts?.onTruncated === "function", "glossary extraction must wire onTruncated");
+      opts.onTruncated();
+      return '{"terms":[{"term":"Transformer"';
+    };
+    try {
+      const r = await _pbpTrExtractGlossary(makeSt());
+      if (r !== null) throw new Error("truncated extraction must return null, got " + JSON.stringify(r));
+    } finally { window.callAIStream = real; }
+  });
+
+  await atest("_pbpTrEnsureGlossary skips empty cache on truncation, keeps user glossary, and retries on next run", async () => {
+    const realStream = window.callAIStream;
+    const realGet = window.pbpTrGlossaryCacheGet;
+    const realSet = window.pbpTrGlossaryCacheSet;
+    const longText = "The Transformer architecture uses self-attention across long context windows. ".repeat(30);
+    let cached = null;
+    let setCalls = 0;
+    let streamCalls = 0;
+    window.pbpTrGlossaryCacheGet = async () => cached;
+    window.pbpTrGlossaryCacheSet = async (_url, _lang, _model, table) => { setCalls++; cached = table; };
+    window.callAIStream = async (_s, _p, opts) => {
+      streamCalls++;
+      if (streamCalls === 1) {
+        opts.onTruncated();
+        return '{"terms":[{"term":"Transformer"';
+      }
+      return '{"terms":[{"term":"Transformer","translation":"变换器"}]}';
+    };
+    const mkState = () => ({
+      rev: 1,
+      url: "https://example.test/glossary-trunc",
+      modelKey: "gemini:gemini-4-hydrogen",
+      account: "u",
+      s: { aiProvider: "gemini", geminiApiKey: "k", translateGlossary: "WAL=预写日志" },
+      target: { name: "Simplified Chinese", code: "zh-CN" },
+      work: [{ shielded: { text: longText } }],
+      glossary: null,
+      glossaryAuto: null,
+    });
+    try {
+      const st1 = mkState();
+      const g1 = await _pbpTrEnsureGlossary(st1);
+      assertEq(setCalls, 0, "truncated glossary must not write empty cache");
+      assertEq(st1.glossaryAuto, null, "truncated glossary leaves glossaryAuto null so runMeta.ag is omitted");
+      assertEq(g1.WAL, "预写日志", "user glossary still applies");
+
+      const st2 = mkState();
+      const g2 = await _pbpTrEnsureGlossary(st2);
+      assertEq(streamCalls, 2, "second run retries extraction instead of reusing empty cache");
+      assertEq(setCalls, 1, "clean extraction writes cache once");
+      assertEq(g2.Transformer, "变换器", "auto term recovered on retry");
+      assertEq(g2.WAL, "预写日志", "user glossary preserved");
+    } finally {
+      window.callAIStream = realStream;
+      window.pbpTrGlossaryCacheGet = realGet;
+      window.pbpTrGlossaryCacheSet = realSet;
+    }
   });
 })();
 </script>
