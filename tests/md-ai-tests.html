@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1309"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1310"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -22673,6 +22673,121 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       window.callAIStream = savedStream;
       window.pbpAiGetSettings = savedGet;
       window.getAICache = savedSummary;
+      view.remove();
+      rail.remove();
+    }
+  });
+
+  await atest("Batch 2 A5: idle preflight provider adoption shows aiErrorTargetChanged (not reload), survives delayed onChanged, and reserves trAiTargetChanged for locked tabs", async () => {
+    const savedTr = _pbpTrState;
+    const savedStream = window.callAIStream;
+    const savedGet = window.pbpAiGetSettings;
+    const savedSummary = window.getAICache;
+    const savedCacheSet = window.pbpTrCacheSet;
+    const savedT = window.t;
+    window.t = (k, ...args) => (k === "trFailedSummary" ? `${args[0]} segments failed: ${args[1]}`
+      : k === "trFailedSummaryMixed" ? `${args[0]} segments failed for different reasons` : savedT(k, ...args));
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    view.innerHTML = "<p>Block one A5.</p><p>Block two A5.</p>";
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.innerHTML = '<div class="view-toggle"></div>';
+    document.body.append(view, rail);
+
+    const provOpenAI = { previewAiEnabled: true, aiProvider: "openai", openaiApiKey: "sk-o", openaiModel: "gpt-6-luna", translateGlossary: "" };
+    const provDeepSeek = { previewAiEnabled: true, aiProvider: "deepseek", deepseekApiKey: "sk-d", deepseekModel: "deepseek-flash", translateGlossary: "" };
+    const provClaude = { previewAiEnabled: true, aiProvider: "claude", claudeApiKey: "sk-c", claudeModel: "claude-sonnet-4-6", translateGlossary: "" };
+    let live = provDeepSeek;
+    window.pbpAiGetSettings = async () => ({ ...live });
+    window.getAICache = async () => "";
+    window.pbpTrCacheSet = async () => {};
+    const sent = [];
+    window.callAIStream = async (s, prompt, _o, onDelta) => {
+      sent.push(s.aiProvider);
+      const seg = JSON.parse(prompt).segments[0];
+      const out = JSON.stringify({ id: seg.id, text: "已译-" + seg.id });
+      if (onDelta) onDelta(out, out);
+      return out;
+    };
+    try {
+      pbpAiIndexBlocks(view);
+      const w1 = { n: 1, md: "Block one A5.", hash: "h_a5_1", shielded: { text: "Block one A5.", slots: [] }, rev: 0 };
+      const w2 = { n: 2, md: "Block two A5.", hash: "h_a5_2", shielded: { text: "Block two A5.", slots: [] }, rev: 0 };
+      const st = _pbpTrState = {
+        s: provOpenAI, _liveSettings: true,
+        url: "https://example.test/b2-a5", title: "T", account: "acct",
+        target: { code: "zh-Hans", name: "Simplified Chinese" }, modelKey: pbpAiCacheModelKey(provOpenAI),
+        work: [w1, w2], rev: 0, trMd: Object.create(null), partialNs: new Set(), mode: "original", status: "idle", running: false, ctrl: null,
+        glossary: {}, glossaryHits: Object.create(null)
+      };
+      _pbpTrBuildSection(st);
+      const prog = document.getElementById("tr-progress");
+
+      // 1) Whole-page _pbpTrStart preflight-first idle adoption
+      await _pbpTrStart(st);
+      assertEq(sent.length, 0, "0 requests dispatched on idle preflight adoption");
+      assertEq(prog.hidden, false, "progress line visible after idle adoption");
+      assertEq(prog.textContent, t("aiErrorTargetChanged"), "whole-page idle adoption uses aiErrorTargetChanged (not trAiTargetChanged)");
+      // Delayed storage.onChanged for the already-adopted DeepSeek must NOT wipe the notice
+      pbpTrRefreshSettings(provDeepSeek);
+      assertEq(prog.hidden, false, "delayed sameTarget onChanged keeps progress line visible");
+      assertEq(prog.textContent, t("aiErrorTargetChanged"), "delayed sameTarget onChanged preserves aiErrorTargetChanged");
+      // Switching to a third provider while still idle clears the old adopted notice
+      live = provClaude;
+      pbpTrRefreshSettings(provClaude);
+      assertEq(prog.hidden, true, "subsequent idle switch to a newer provider hides stale adopted notice");
+      assertEq(prog.textContent, "", "subsequent idle switch to a newer provider clears stale adopted notice");
+
+      // 2) Single-block _pbpTrRetryBlock preflight-first idle adoption (0 translated blocks)
+      live = provDeepSeek;
+      st.s = provOpenAI;
+      st.modelKey = pbpAiCacheModelKey(provOpenAI);
+      st._targetChanged = false;
+      st.status = "partial";
+      _pbpTrMarkFailed(st, w1, "network");
+      const pill1 = document.querySelector('.pb-tr-err[data-pb-tr-err="1"]');
+      const r1 = await _pbpTrRetryBlock(st, w1, pill1);
+      assertEq(r1.ok, false, "single-block retry refuses click before user sees new provider");
+      assertEq(r1.error && r1.error.code, "target_changed", "error code stays target_changed");
+      const reason1 = pill1.querySelector(".pb-tr-err-reason")?.textContent || "";
+      assertEq(reason1, t("aiErrorTargetChanged"), "inline card shows aiErrorTargetChanged (not reload prompt)");
+      assertEq(pill1.querySelector(".pb-tr-err-retry")?.disabled, false, "retry button stays enabled");
+      assert(prog.textContent.includes(t("aiErrorTargetChanged")), "partial progress summary reflects updated inline card reason");
+      assertEq(sent.length, 0, "0 requests dispatched during single-block idle adoption");
+
+      // 3) Retry-All preflight-first idle adoption (0 translated blocks, 2 failed pills)
+      st.s = provOpenAI;
+      st.modelKey = pbpAiCacheModelKey(provOpenAI);
+      st._targetChanged = false;
+      _pbpTrMarkFailed(st, w2, "network");
+      await _pbpTrRetryAllFailed(st);
+      assertEq(sent.length, 0, "Retry-All sends 0 requests on idle preflight adoption");
+      assertEq(prog.textContent, t("aiErrorTargetChanged"), "Retry-All progress line shows aiErrorTargetChanged");
+      pbpTrRefreshSettings(provDeepSeek);
+      assertEq(prog.textContent, t("aiErrorTargetChanged"), "delayed onChanged after Retry-All preserves aiErrorTargetChanged");
+      // Next Retry-All click succeeds on adopted DeepSeek
+      await _pbpTrRetryAllFailed(st);
+      assertEq(sent.join(","), "deepseek,deepseek", "second Retry-All click dispatches both blocks to DeepSeek");
+
+      // 4) Locked tab (>=1 translated block) still shows trAiTargetChanged ("reload this page")
+      delete st.trMd[w2.n];
+      st.status = "partial";
+      _pbpTrMarkFailed(st, w2, "network");
+      live = provClaude;
+      const pill2 = document.querySelector('.pb-tr-err[data-pb-tr-err="2"]');
+      const rLocked = await _pbpTrRetryBlock(st, w2, pill2);
+      assertEq(rLocked.ok, false, "locked tab refuses provider switch");
+      assertEq(st._targetChanged, true, "locked tab sets _targetChanged=true");
+      assertEq(pill2.querySelector(".pb-tr-err-reason")?.textContent, t("trAiTargetChanged"), "locked inline card retains trAiTargetChanged");
+      assertEq(prog.textContent, t("trAiTargetChanged"), "locked progress line retains trAiTargetChanged");
+    } finally {
+      window.t = savedT;
+      _pbpTrState = savedTr;
+      window.callAIStream = savedStream;
+      window.pbpAiGetSettings = savedGet;
+      window.getAICache = savedSummary;
+      window.pbpTrCacheSet = savedCacheSet;
       view.remove();
       rail.remove();
     }

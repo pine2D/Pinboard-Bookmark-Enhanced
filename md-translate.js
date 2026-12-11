@@ -2349,7 +2349,7 @@ async function _pbpTrMapLimit(items, limit, fn) {
 // Live settings sync for open Reader tabs (called by pbpAiRefreshSetup on
 // storage.onChanged). Never lets a stale Reader tab keep dispatching to an old
 // provider/endpoint after the user switched providers or disabled Reader AI.
-function _pbpTrSyncLiveNotice(st) {
+function _pbpTrSyncLiveNotice(st, opts) {
   if (!st || st.running) return;
   const prog = document.getElementById("tr-progress");
   if (!prog) return;
@@ -2359,7 +2359,8 @@ function _pbpTrSyncLiveNotice(st) {
   } else if (st._targetChanged) {
     prog.hidden = false;
     prog.textContent = t("trAiTargetChanged");
-  } else if (prog.textContent === t("trAiDisabled") || prog.textContent === t("trAiTargetChanged")) {
+  } else if (prog.textContent === t("trAiDisabled") || prog.textContent === t("trAiTargetChanged")
+    || (opts && opts.clearAdopted && prog.textContent === t("aiErrorTargetChanged"))) {
     prog.textContent = "";
     prog.hidden = true;
   }
@@ -2428,7 +2429,7 @@ function pbpTrRefreshSettings(fresh) {
       st._targetChanged = false;
       _pbpTrAskClose();
       _pbpTrRenderEstimate(st);
-      _pbpTrSyncLiveNotice(st);
+      _pbpTrSyncLiveNotice(st, { clearAdopted: true });
       return;
     }
     st._targetChanged = true;
@@ -2496,8 +2497,8 @@ async function _pbpTrPreflightLiveSettings(st, { allowAdoptIdle = true } = {}) {
       st._targetChanged = false;
       _pbpTrAskClose();
       _pbpTrRenderEstimate(st);
-      _pbpTrSyncLiveNotice(st);
-      return { ok: false, code: "target_changed", message: t("trAiTargetChanged") };
+      _pbpTrSyncLiveNotice(st, { clearAdopted: true });
+      return { ok: false, code: "target_changed", adopted: true, message: t("aiErrorTargetChanged") };
     }
     st._targetChanged = true;
     return { ok: false, code: "target_changed", message: t("trAiTargetChanged") };
@@ -3646,6 +3647,10 @@ async function _pbpTrRetryBlock(st, w, btn, opts) {
       _pbpTrSetErrTip(btn, t("trBlockFailed") + " - " + lines.reason, lines.reason, lines.raw);
       _pbpTrSetPillLink(btn, st, err);
       _pbpTrSyncRetryAll();
+      if (!(opts && opts.fromRetryAll)) {
+        if (st._aiDisabled || st._targetChanged) _pbpTrSyncLiveNotice(st);
+        else if (st.status === "partial") _pbpTrSyncFailSummary(st);
+      }
       return { ok: false, error: err };
     }
   }
