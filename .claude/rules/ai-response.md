@@ -26,7 +26,7 @@ OpenAI 兼容、Gemini、Claude、Ollama 只在协议适配层读取正文块与
 
 ## 按任务声明输出要求（2026-10-26）
 
-词典生成统一声明 `requireComplete`、180 秒超时（流式为上述调用级期限）、8192 总输出额度（开启 `allowTokenCapFallback`，流式客户端近似截停按降级后的有效 `maxTokensCap` 计算）、低思考偏好及闭合字段 JSON Schema，不按模型名选择业务策略。180 秒是 2026-10-26 用户裁决（原 60 秒会截断仍在生成的慢模型），所有模型同一期限、不设按模型分支；`_aiCompletionTimeout` 只接受 1–180 秒，超出范围回落 30 秒默认值。8192 是上限，不要求模型用满；每类提示词仍限制条数和长度。其余常规消费者共享 `PBP_AI_DEFAULT_MAX_TOKENS = 4096` 输出上限（为不可关闭思考的模型预留推理余量；阅读器流式任务传 `deadlineMs: 120000`，视频字幕加标点传 `timeoutMs: 90000`，标签治理传 `timeoutMs: 120000`；仅超过 4096 的 Ask 深度思考、词典与整页翻译开启 `allowTokenCapFallback`）。支持取消与派发前账号守卫，不因超时、空正文、截断或坏 JSON 自动重生成。
+词典生成统一声明 `requireComplete`、180 秒超时（流式为上述调用级期限）、8192 总输出额度（开启 `allowTokenCapFallback`，流式客户端近似截停按降级后的有效 `maxTokensCap` 计算）、低思考偏好及闭合字段 JSON Schema，不按模型名选择业务策略。180 秒是 2026-10-26 用户裁决（原 60 秒会截断仍在生成的慢模型），所有模型同一期限、不设按模型分支；`_aiCompletionTimeout` 只接受 1–180 秒，超出范围回落 30 秒默认值。8192 是上限，不要求模型用满；每类提示词仍限制条数和长度。其余常规消费者共享 `PBP_AI_DEFAULT_MAX_TOKENS = 4096` 输出上限（为不可关闭思考的模型预留推理余量；阅读器流式任务传 `deadlineMs: 120000`，视频字幕加标点传 `timeoutMs: 90000`，标签治理传 `timeoutMs: 120000`；Ask 深度思考 `16384`、词典 `8192` 与整页翻译 `4096–8192` 开启 `allowTokenCapFallback` 以在首次遇明确 400/422 上界拒绝时单次降级并学习，已记忆的 `maxTokensCap` 可在相同意图 v3 能力键下复用）。支持取消与派发前账号守卫，不因超时、空正文、截断或坏 JSON 自动重生成。
 
 - `totalOutputBudget` 在 OpenAI 兼容协议优先发送 `max_completion_tokens`，只有服务端明确拒绝字段时按既有机制回退。`max_tokens` 在部分接口只限制最终答案，不能普遍当作含思考总量保证；真实测试必须另核对回传用量并停机。
 - 已声明的原生思考字段不变；未知兼容端点收到任务的 `minimum` 偏好时先尝试 `reasoning_effort:none`，仅在明确拒绝后降为 `low`；旧 `low` 请求保持兼容，不修改 provider 注册表或创建模型名单。

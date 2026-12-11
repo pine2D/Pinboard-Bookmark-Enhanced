@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1298"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1304"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -21948,6 +21948,386 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       assertEq(cacheWrites.length, 1, "clean retry writes block 1 to IDB");
       assert("h_big" in cacheWrites[0], "block 1 hash persisted to IDB");
     } finally {
+      _pbpTrState = savedTr;
+      window.callAIStream = savedStream;
+      window.pbpAiGetSettings = savedGet;
+      window.getAICache = savedSummary;
+      window.pbpTrCacheSet = savedCacheSet;
+      view.remove();
+      rail.remove();
+    }
+  });
+
+  await atest("Batch 2 R2 (B1): provider switch during single-block retry preflight aborts instead of dispatching to new provider", async () => {
+    const savedTr = _pbpTrState;
+    const savedStream = window.callAIStream;
+    const savedGet = window.pbpAiGetSettings;
+    const savedSummary = window.getAICache;
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    view.innerHTML = "<p>Block waiting for retry.</p>";
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.innerHTML = '<div class="view-toggle"></div>';
+    document.body.append(view, rail);
+
+    const provOpenAI = { previewAiEnabled: true, aiProvider: "openai", openaiApiKey: "sk-o", openaiModel: "gpt-6-luna", translateGlossary: "" };
+    const provDeepSeek = { previewAiEnabled: true, aiProvider: "deepseek", deepseekApiKey: "sk-d", deepseekModel: "deepseek-flash", translateGlossary: "" };
+    let releaseGet = null;
+    const getReached = new Promise((r) => { window._b2r2B1Hit = r; });
+    window.pbpAiGetSettings = async () => {
+      window._b2r2B1Hit();
+      await new Promise((r) => { releaseGet = r; });
+      return { ...provDeepSeek };
+    };
+    window.getAICache = async () => "";
+    const sentProviders = [];
+    window.callAIStream = async (s) => { sentProviders.push(s.aiProvider); return '{"id":1,"text":"x"}'; };
+    try {
+      pbpAiIndexBlocks(view);
+      const w1 = { n: 1, md: "Block waiting for retry.", hash: "h_b1", shielded: { text: "Block waiting for retry.", slots: [] }, rev: 0 };
+      const st = _pbpTrState = {
+        s: provOpenAI, _liveSettings: true,
+        url: "https://example.test/b2-r2-b1", title: "T", account: "acct",
+        target: { code: "zh-Hans", name: "Simplified Chinese" }, modelKey: pbpAiCacheModelKey(provOpenAI),
+        work: [w1], rev: 0, trMd: Object.create(null), partialNs: new Set(), mode: "bilingual", status: "partial", running: false, ctrl: null,
+        glossary: {}, glossaryHits: Object.create(null)
+      };
+      _pbpTrBuildSection(st);
+      _pbpTrMarkFailed(st, w1, "network");
+      const pill = document.querySelector('.pb-tr-err[data-pb-tr-err="1"]');
+      const retryP = _pbpTrRetryBlock(st, w1, pill);
+      await getReached;
+      // Live switch arrives while preflight storage read is still pending
+      pbpTrRefreshSettings(provDeepSeek);
+      assertEq(st._targetChanged, true, "refreshSettings flags targetChanged during preflight");
+      releaseGet();
+      const res = await retryP;
+      assertEq(res.ok, false, "retry refused after mid-preflight provider switch");
+      assertEq(res.error && res.error.code, "target_changed", "error code is target_changed");
+      assertEq(sentProviders.length, 0, "new provider must receive ZERO requests");
+      assertEq(st.s.aiProvider, "openai", "st.s was not silently swapped to DeepSeek");
+      assertEq(st._targetChanged, true, "_targetChanged preserved (not reset to false)");
+    } finally {
+      delete window._b2r2B1Hit;
+      _pbpTrState = savedTr;
+      window.callAIStream = savedStream;
+      window.pbpAiGetSettings = savedGet;
+      window.getAICache = savedSummary;
+      view.remove();
+      rail.remove();
+    }
+  });
+
+  await atest("Batch 2 R2 (B2): hotkey t skips confirm during in-flight retry/partial-only and closes stale confirm bar on status flip", async () => {
+    const savedTr = _pbpTrState;
+    const savedStart = window._pbpTrStart;
+    const savedRetranslate = window._pbpTrRetranslate;
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    view.innerHTML = "<p>Long cached block.</p><p>Tiny failed block.</p>";
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.innerHTML = '<div class="view-toggle"></div>';
+    document.body.append(rail, view);
+    let starts = 0, retranslates = 0;
+    window._pbpTrStart = async () => { starts++; };
+    window._pbpTrRetranslate = async () => { retranslates++; };
+    try {
+      pbpAiIndexBlocks(view);
+      const w1 = { n: 1, md: "Long cached block.", hash: "h1", shielded: { text: "Long ".repeat(1500), slots: [] }, rev: 0 };
+      const w2 = { n: 2, md: "Tiny failed block.", hash: "h2", shielded: { text: "Tiny failed block.", slots: [] }, rev: 0 };
+      const st = _pbpTrState = {
+        s: { trHotkeyConfirm: true, aiProvider: "openai", openaiApiKey: "sk", openaiModel: "gpt-6-luna" },
+        url: "https://example.test/b2-r2-b2", title: "T", account: "acct",
+        target: { code: "zh-Hans", name: "Simplified Chinese" }, modelKey: "openai:gpt-6-luna",
+        work: [w1, w2], rev: 0, trMd: { 1: "已译长段" }, partialNs: new Set(), staleVerdict: "prompt",
+        mode: "bilingual", status: "partial", running: false, ctrl: null,
+        railHandle: { expand() {} }, _retryCtrls: new Set([new AbortController()])
+      };
+      _pbpTrBuildSection(st);
+      document.body.classList.add("zen");
+      // 1) In-flight retry: pressing t must NOT open a confirm bar
+      _pbpTrHotkey(st);
+      assertEq(document.getElementById("tr-ask"), null, "no hotkey confirm bar opened during active retry");
+      assertEq(starts, 0, "no start triggered");
+      assertEq(retranslates, 0, "no retranslate triggered");
+
+      // 2) Retry cleared, partial-only (only partialNs remains, no untranslated blocks): t must NOT open confirm bar
+      st._retryCtrls.clear();
+      st.trMd[2] = "部分译文";
+      st.partialNs.add(2);
+      _pbpTrHotkey(st);
+      assertEq(document.getElementById("tr-ask"), null, "no dead Continue confirm bar when only partialNs remains");
+
+      // 3) Untranslated small block opens confirm bar, then status transitions partial->done (stale): bar MUST close so next t re-quotes full retranslate instead of confirming old 18-token quote
+      delete st.trMd[2];
+      st.partialNs.clear();
+      _pbpTrSetStatus(st, "partial");
+      _pbpTrHotkey(st);
+      assert(!!document.getElementById("tr-ask"), "confirm bar opens for Continue");
+      st.trMd[2] = "已译短段";
+      _pbpTrSetStatus(st, "done");
+      assertEq(document.getElementById("tr-ask"), null, "stale Continue confirm bar closed on status transition to done");
+      // Next t must open a fresh confirm bar for full Retranslate (NOT immediately run _pbpTrRetranslate)
+      _pbpTrHotkey(st);
+      assert(!!document.getElementById("tr-ask"), "fresh confirm bar opened with full Retranslate quote");
+      assertEq(retranslates, 0, "full Retranslate did not fire on first t after status change");
+    } finally {
+      _pbpTrAskClose();
+      document.body.classList.remove("zen");
+      _pbpTrState = savedTr;
+      window._pbpTrStart = savedStart;
+      window._pbpTrRetranslate = savedRetranslate;
+      view.remove();
+      rail.remove();
+    }
+  });
+
+  await atest("Batch 2 R2 (B3): real IDB — single-block retry consumes st.replaceRun so subsequent Continue preserves both blocks at gen [4] and write failure keeps old cache", async () => {
+    const savedTr = _pbpTrState;
+    const savedStream = window.callAIStream;
+    const savedGet = window.pbpAiGetSettings;
+    const savedSummary = window.getAICache;
+    const savedCacheSet = window.pbpTrCacheSet;
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    view.innerHTML = "<p>First old-gen paragraph.</p><p>Second old-gen paragraph.</p>";
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.innerHTML = '<div class="view-toggle"></div>';
+    document.body.append(view, rail);
+
+    const prov = { previewAiEnabled: true, aiProvider: "openai", openaiApiKey: "sk-idb", openaiModel: "gpt-6-luna", translateGlossary: "" };
+    const url = "https://example.test/b2-r2-b3-idb-" + Date.now();
+    const lang = "zh-Hans";
+    const acct = "acct_b3_" + Date.now();
+    const modelKey = pbpAiCacheModelKey(prov);
+    window.pbpAiGetSettings = async () => ({ ...prov });
+    window.getAICache = async () => "";
+    window.callAIStream = async (_s, prompt, _o, onDelta) => {
+      const payload = JSON.parse(prompt);
+      const out = payload.segments.map((s) => JSON.stringify({ id: s.id, text: s.text.includes("First") ? "新第一段译文。" : "新第二段译文。" })).join("\n");
+      onDelta(out, out);
+      return out;
+    };
+    try {
+      pbpAiIndexBlocks(view);
+      const w1 = { n: 1, md: "First old-gen paragraph.", hash: "h_b3_1", shielded: { text: "First old-gen paragraph.", slots: [] }, rev: 0 };
+      const w2 = { n: 2, md: "Second old-gen paragraph.", hash: "h_b3_2", shielded: { text: "Second old-gen paragraph.", slots: [] }, rev: 0 };
+      // Seed real IndexedDB with old gen-3 cache containing both blocks
+      await pbpTrCacheSet(url, lang, modelKey, { h_b3_1: "旧第一段", h_b3_2: "旧第二段" }, acct, { pg: 3, gf: "", sm: 0 }, true);
+      const st = _pbpTrState = {
+        s: prov, _liveSettings: false,
+        url, title: "T", account: acct,
+        target: { code: lang, name: "Simplified Chinese" }, modelKey,
+        work: [w1, w2], rev: 0, trMd: Object.create(null), partialNs: new Set(), mode: "bilingual", status: "partial", running: false, ctrl: null,
+        replaceRun: true, runMeta: { pg: PBP_TR_PROMPT_GEN, gf: "", sm: 0 },
+        glossary: {}, glossaryHits: Object.create(null)
+      };
+      _pbpTrBuildSection(st);
+      _pbpTrMarkFailed(st, w1, "network");
+      _pbpTrMarkFailed(st, w2, "network");
+
+      // 1) If first single-block replace write fails, old gen-3 cache stays intact and replaceRun remains true
+      window.pbpTrCacheSet = async () => { throw new Error("simulated IDB write failure"); };
+      await _pbpTrRetryBlock(st, w1, document.querySelector('.pb-tr-err[data-pb-tr-err="1"]'));
+      assertEq(st.replaceRun, true, "failed IDB replace write keeps replaceRun armed");
+      window.pbpTrCacheSet = savedCacheSet;
+      const afterFail = await pbpTrCacheGet(url, lang, modelKey, acct);
+      assertEq(afterFail.blocks.h_b3_1, "旧第一段", "old gen-3 cache survived failed retry write");
+      assertEq(afterFail.meta.gens.join(","), "3", "old gen [3] preserved");
+
+      // 2) Reset block 1 pill, retry succeeds with real IDB -> atomically replaces with { h_b3_1 } gen [4] and consumes replaceRun
+      delete st.trMd[1];
+      _pbpTrMarkFailed(st, w1, "network");
+      await _pbpTrRetryBlock(st, w1, document.querySelector('.pb-tr-err[data-pb-tr-err="1"]'));
+      assertEq(st.replaceRun, false, "successful single-block replace write consumed replaceRun");
+      const midCache = await pbpTrCacheGet(url, lang, modelKey, acct);
+      assertEq(midCache.blocks.h_b3_1, "新第一段译文。", "block 1 written to real IDB");
+      assertEq(midCache.blocks.h_b3_2, undefined, "stale old block 2 evicted on atomic replace");
+      assertEq(midCache.meta.gens.join(","), String(PBP_TR_PROMPT_GEN), "gen is clean [4] (not mixed [3,4])");
+
+      // 3) Now click Continue (_pbpTrStart) for block 2 -> merges block 2 WITHOUT wiping block 1!
+      await _pbpTrStart(st);
+      assertEq(st.status, "done", "article completed");
+      const finalCache = await pbpTrCacheGet(url, lang, modelKey, acct);
+      assertEq(finalCache.blocks.h_b3_1, "新第一段译文。", "block 1 preserved in real IDB after Continue");
+      assertEq(finalCache.blocks.h_b3_2, "新第二段译文。", "block 2 merged into real IDB after Continue");
+      assertEq(finalCache.meta.gens.join(","), String(PBP_TR_PROMPT_GEN), "final gen stays clean [4]");
+    } finally {
+      _pbpTrState = savedTr;
+      window.callAIStream = savedStream;
+      window.pbpAiGetSettings = savedGet;
+      window.getAICache = savedSummary;
+      window.pbpTrCacheSet = savedCacheSet;
+      view.remove();
+      rail.remove();
+    }
+  });
+
+  await atest("Batch 2 R2 (B4): Chinese UI renders localized trErrTimeout on Skim, Translate, Ask, and Explain for deadline TimeoutError", async () => {
+    const savedT = window.t;
+    const savedSkim = _pbpSkimState;
+    const savedAsk = _pbpAskState;
+    const savedStream = window.callAIStream;
+    const savedExpSettings = _pbpExplainSettings;
+    const savedExpAiOk = _pbpExplainAiOk;
+    const savedExpAction = _pbpExplainAction;
+    const savedExpAbort = _pbpExplainAbort;
+    const zhTimeout = "AI 服务响应超时，请重试";
+    window.t = (k, ...args) => (k === "trErrTimeout" ? zhTimeout : savedT(k, ...args));
+    const host = document.createElement("div");
+    host.innerHTML = '<div id="skim-body"></div><span id="skim-status"></span><button id="skim-stop" hidden></button><button id="skim-regen"></button><div id="skim-usage" hidden></div>';
+    const pop = document.createElement("div");
+    pop.innerHTML = '<div class="xp-body"></div><button class="xp-save" hidden></button>';
+    const aEl = document.createElement("div");
+    document.body.append(host, pop, aEl);
+    const view = _t4View("<p>Timeout localization fixture.</p>");
+    const s = { previewAiEnabled: true, previewSkimEnabled: true, aiProvider: "openai", openaiApiKey: "sk-t", openaiModel: "gpt-6-luna" };
+    // Simulate exact TimeoutError produced by _pbpStreamControl in Chinese UI
+    const mkDeadlineErr = () => new DOMException(zhTimeout, "TimeoutError");
+    window.callAIStream = async () => { throw mkDeadlineErr(); };
+    try {
+      // 1) Skim
+      _pbpSkimState = { s, url: "https://example.test/b2-r2-b4", title: "T", forum: false, gen: 0, running: false, ctrl: null };
+      await _pbpSkimRun();
+      assert(document.getElementById("skim-body").textContent.includes(zhTimeout), "Skim renders localized timeout: " + document.getElementById("skim-body").textContent);
+      // 2) Ask error UI
+      _pbpAskErrorUi(aEl, mkDeadlineErr(), "Q?", {}, s);
+      assert(aEl.textContent.includes(zhTimeout), "Ask renders localized timeout: " + aEl.textContent);
+      // 3) Explain popover
+      _pbpExplainSettings = s; _pbpExplainAiOk = true; _pbpExplainAction = "explain";
+      await _pbpExplainRun({ text: "WAL", range: document.createRange() }, { sentence: "WAL.", blockText: "WAL.", prevText: "", nextText: "" }, pop);
+      assert(pop.querySelector(".xp-error")?.textContent.includes(zhTimeout), "Explain renders localized timeout: " + pop.querySelector(".xp-error")?.textContent);
+      // 4) Translate error card line classifier (even with bare English TimeoutError DOMException code=23)
+      const rawDom = new DOMException("The AI request exceeded its deadline", "TimeoutError");
+      const lines = pbpTrErrLines(pbpAiErrorText(rawDom), rawDom, "");
+      assertEq(lines.reason, zhTimeout, "Translate error card reason uses localized timeout");
+    } finally {
+      window.t = savedT;
+      _pbpSkimState = savedSkim;
+      _pbpAskState = savedAsk;
+      window.callAIStream = savedStream;
+      _pbpExplainSettings = savedExpSettings;
+      _pbpExplainAiOk = savedExpAiOk;
+      _pbpExplainAction = savedExpAction;
+      _pbpExplainAbort = savedExpAbort;
+      host.remove();
+      pop.remove();
+      aEl.remove();
+      view.remove();
+    }
+  });
+
+  await atest("Batch 2 R2 (B5): Deep Thinking follow-up after 8000-char CJK answer keeps newest question and stays within 32k total budget", async () => {
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    const para = "汉".repeat(3800);
+    view.innerHTML = Array.from({ length: 5 }, (_, i) => `<p>第${i + 1}节：${para}</p>`).join("");
+    document.body.appendChild(view);
+    try {
+      pbpAiIndexBlocks(view);
+      const ctx = pbpAskBuildContext(pbpAiBlocks(), PBP_ASK_CTX_BUDGET_THINKING);
+      const ctxTok = pbpAiEstimateTokensText(ctx.text);
+      assert(ctxTok <= PBP_ASK_CTX_BUDGET_THINKING, "Deep Thinking context <= 12000: " + ctxTok);
+      // Test both sampled ctx AND a tight ~11,841-token CJK context (Codex B5 exact repro)
+      for (const sampleCtx of [ctx.text, "汉".repeat(17761)]) {
+        const built = pbpAskBuildPrompt({
+          context: sampleCtx,
+          history: [{ q: "上一轮核心机制是什么？", a: "详".repeat(8000) }],
+          question: "哪些条件适用于第二节？",
+          title: "中文长文测试",
+          maxOutputTokens: 16384
+        });
+        assert(built.prompt.includes("Q: 上一轮核心机制是什么？"), "newest follow-up question preserved");
+        assert(!built.prompt.includes("详".repeat(8000)), "8000-char CJK previous answer trimmed to fit headroom");
+        const promptTok = pbpAiEstimateTokensText(built.system + built.prompt);
+        const inputTarget = PBP_ASK_INPUT_TARGET - (16384 - 4096);
+        assert(promptTok <= inputTarget, `Deep Thinking prompt tokens (${promptTok}) must stay <= inputTarget (${inputTarget})`);
+        assert(promptTok + 16384 <= 32768, `prompt (${promptTok}) + maxOutput (16384) must stay <= 32768`);
+      }
+    } finally {
+      view.remove();
+    }
+  });
+
+  await atest("Batch 2 R2 (A1/A2): target-language switch during Retry-All IDB write halts loop (0 wrong-lang requests) and single-block retry updates stale failure count", async () => {
+    const savedTr = _pbpTrState;
+    const savedStream = window.callAIStream;
+    const savedGet = window.pbpAiGetSettings;
+    const savedSummary = window.getAICache;
+    const savedCacheSet = window.pbpTrCacheSet;
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    view.innerHTML = "<p>Block one English prose.</p><p>Block two English prose.</p>";
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.innerHTML = '<div class="view-toggle"></div>';
+    document.body.append(view, rail);
+
+    const prov = { previewAiEnabled: true, aiProvider: "openai", openaiApiKey: "sk-a1", openaiModel: "gpt-6-luna", translateGlossary: "" };
+    window.pbpAiGetSettings = async () => ({ ...prov });
+    window.getAICache = async () => "";
+    const langsSent = [];
+    window.callAIStream = async (_s, prompt, _o, onDelta) => {
+      const payload = JSON.parse(prompt);
+      langsSent.push(payload.targetLanguage);
+      const out = payload.segments.map((s) => JSON.stringify({ id: s.id, text: "译文段" + s.id })).join("\n");
+      onDelta(out, out);
+      return out;
+    };
+    let releaseCacheWrite = null;
+    const cacheWriteHit = new Promise((r) => { window._b2r2A1Hit = r; });
+    window.pbpTrCacheSet = async () => {
+      window._b2r2A1Hit();
+      await new Promise((r) => { releaseCacheWrite = r; });
+    };
+    try {
+      pbpAiIndexBlocks(view);
+      const w1 = { n: 1, md: "Block one English prose.", hash: "h_a1_1", shielded: { text: "Block one English prose.", slots: [] }, rev: 0 };
+      const w2 = { n: 2, md: "Block two English prose.", hash: "h_a1_2", shielded: { text: "Block two English prose.", slots: [] }, rev: 0 };
+      const st = _pbpTrState = {
+        s: { ...prov }, _liveSettings: false,
+        url: "https://example.test/b2-r2-a1", title: "T", account: "acct",
+        target: { code: "zh-Hans", name: "Simplified Chinese" }, modelKey: pbpAiCacheModelKey(prov),
+        work: [w1, w2], rev: 0, trMd: Object.create(null), partialNs: new Set(), mode: "bilingual", status: "partial", running: false, ctrl: null,
+        glossary: {}, glossaryHits: Object.create(null)
+      };
+      _pbpTrBuildSection(st);
+      _pbpTrMarkFailed(st, w1, "network");
+      _pbpTrMarkFailed(st, w2, "timeout");
+      // 1) A1: Start Retry-All, switch target language to German while block 1's IDB write is pending -> block 2 must NOT dispatch to German
+      const allP = _pbpTrRetryAllFailed(st);
+      await cacheWriteHit;
+      await _pbpTrApplyTargetLang(st, { translateTargetLang: "de" });
+      releaseCacheWrite();
+      await allP;
+      assertEq(langsSent.join(","), "Simplified Chinese", "Retry-All stopped cleanly on target-language switch during IDB write: " + langsSent.join(","));
+      assertEq(st.status, "idle", "new language stays idle");
+      assert(!(2 in st.trMd), "block 2 not filled into new German target");
+
+      // 2) A2: Single-block retry succeeding refreshes stale "2 failed" count down to "1 failed"
+      const savedT2 = window.t;
+      window.t = (k, ...args) => (k === "trFailedSummary" ? `${args[0]} segments failed: ${args[1]}`
+        : k === "trFailedSummaryMixed" ? `${args[0]} segments failed for different reasons` : savedT2(k, ...args));
+      try {
+        window.pbpTrCacheSet = async () => {};
+        st.status = "partial";
+        st.target = { code: "zh-Hans", name: "Simplified Chinese" };
+        _pbpTrMarkFailed(st, w1, "network");
+        _pbpTrMarkFailed(st, w2, "timeout");
+        const prog = document.getElementById("tr-progress");
+        prog.hidden = false;
+        prog.textContent = t("trFailedSummaryMixed", "2");
+        await _pbpTrRetryBlock(st, w1, document.querySelector('.pb-tr-err[data-pb-tr-err="1"]'));
+        assert(prog.textContent.startsWith("1 segments failed:") && !prog.textContent.includes("2 segments failed"),
+          "progress summary updated from 2 failed to 1 failed: " + prog.textContent);
+      } finally {
+        window.t = savedT2;
+      }
+    } finally {
+      delete window._b2r2A1Hit;
       _pbpTrState = savedTr;
       window.callAIStream = savedStream;
       window.pbpAiGetSettings = savedGet;

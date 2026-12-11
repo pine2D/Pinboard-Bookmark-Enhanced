@@ -1373,6 +1373,24 @@ function _pbpAskEstimateTokens(s) {
     ? pbpAiEstimateTokensText(s)
     : pbpAiEstimateTokens(String(s == null ? "" : s).length);
 }
+function _pbpAskTrimToTokens(text, maxTokens) {
+  const s = String(text == null ? "" : text);
+  if (!s || maxTokens <= 0) return "";
+  if (_pbpAskEstimateTokens(s) <= maxTokens) return s;
+  const maxUnits = maxTokens * 12;
+  let units = 0;
+  let end = 0;
+  for (let i = 0; i < s.length; ) {
+    const cp = s.codePointAt(i);
+    const step = cp > 0xffff ? 2 : 1;
+    const u = _pbpAskTokenUnits(s.slice(i, i + step));
+    if (units + u > maxUnits) break;
+    units += u;
+    i += step;
+    end = i;
+  }
+  return s.slice(0, end);
+}
 
 // Layered context builder. blocks = pbpAiBlocks() entries ({n, el, tag}).
 // Always keeps every heading block (h2/h3/h4) plus the first 3 and last 2
@@ -1639,7 +1657,7 @@ function pbpAskBuildPrompt(args) {
   const inputTarget = outTokens > 4096
     ? Math.max(8000, PBP_ASK_INPUT_TARGET - (outTokens - 4096))
     : PBP_ASK_INPUT_TARGET;
-  const fixedTokens = _pbpAskEstimateTokens(system + title + context + question + reminder) + 16;
+  const fixedTokens = _pbpAskEstimateTokens(system + title + context + question + reminder) + 28;
   const histBudget = Math.min(PBP_ASK_HIST_BUDGET,
     Math.max(0, inputTarget - fixedTokens));
   const recent = Array.isArray(a.history) ? a.history.slice(-4) : [];
@@ -1648,9 +1666,18 @@ function pbpAskBuildPrompt(args) {
   for (let i = recent.length - 1; i >= 0; i--) {
     const h = recent[i] || {};
     const q = String(h.q == null ? "" : h.q);
-    const ans = String(h.a == null ? "" : h.a).slice(0, PBP_ASK_HIST_ANSWER_CAP);
-    const cost = _pbpAskEstimateTokens(q + ans) + 2;
-    if (history.length && histTokens + cost > histBudget) break;
+    let ans = String(h.a == null ? "" : h.a).slice(0, PBP_ASK_HIST_ANSWER_CAP);
+    let cost = _pbpAskEstimateTokens(q + ans) + 2;
+    if (history.length) {
+      if (histTokens + cost > histBudget) break;
+    } else if (cost > histBudget) {
+      // Keep the newest round's question for follow-up coreference, but trim
+      // its answer to the remaining token headroom so dense CJK answers do not
+      // push input + maxOutputTokens past the 32k baseline.
+      const ansRoom = Math.max(0, histBudget - (_pbpAskEstimateTokens(q) + 2));
+      ans = _pbpAskTrimToTokens(ans, ansRoom);
+      cost = _pbpAskEstimateTokens(q + ans) + 2;
+    }
     history.unshift({ q, a: ans });
     histTokens += cost;
   }

@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="184"><title>AI completion and required-thinking tests</title>
+<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="185"><title>AI completion and required-thinking tests</title>
 <div id="results"></div><div id="summary"></div>
 <script src="../i18n.js"></script><script src="../shared.js"></script><script src="../ai.js"></script>
 <script>
@@ -227,9 +227,11 @@ await test('network idle timeout starts only after the streaming guard completes
     release();assert(await result==='ready'&&armed>0&&calls.length===1);
   }finally{release();await result.catch(()=>{});globalThis.setTimeout=original;}
 });
-// Byte-level snapshots of the request bodies existing stream consumers send
-// (Ask, translation, skim shapes). Literal strings, never JSON.parse-d copies:
-// key order and absent fields are part of what must not change.
+// Byte-level snapshots of the request bodies produced by the stream protocol
+// adapters at default option shapes (Ask/Skim production call sites pass
+// additional runtime flags such as reasoningEffort/noThinking/deadlineMs via
+// md-ask.js / md-skim.js). Literal strings, never JSON.parse-d copies: key
+// order and absent fields are part of what must not change.
 const SNAP_USER='{"role":"user","content":"Synthetic provider learning request"}',SNAP_SYSTEM='{"role":"system","content":"Synthetic system"}';
 const SNAP_ASK={maxTokens:4096,model:'fixture-model',system:'Synthetic system',signal:new AbortController().signal};
 const SNAP_TRANSLATE={temperature:0.1,noThinking:true,maxTokens:4096};
@@ -3195,6 +3197,29 @@ await test('Batch 2: long-batch translate 8192 + allowTokenCapFallback downgrade
     const out2=await callAIStream(c.s,'long batch 2',trOpts,()=>{});
     assert(out2==='ready'&&calls.length===1&&c.read(calls[0])===4096,c.name+' warm cap memo failed: '+JSON.stringify(calls.map(c.read)));
   }
+});
+
+await test('Batch 2 R2 (B4): deadline TimeoutError carries localized trErrTimeout message and pbpAiErrorText ignores numeric DOMException.code',async()=>{
+  await withClock(async clock=>{
+    const savedT=globalThis.t;
+    const zhTimeout='AI 服务响应超时，请重试';
+    globalThis.t=(k)=>k==='trErrTimeout'?zhTimeout:k;
+    try{
+      reset([]);liveFetch([silent]);
+      const st=track(callAIStream(COMPAT.settings,'x',{...SNAP_ASK,deadlineMs:120000},()=>{}));
+      await clock.flush();
+      await clock.advance(120000);
+      assert(st.settled&&st.error?.name==='TimeoutError','Expected TimeoutError, got '+st.error?.name);
+      assert(st.error.code===23,'Browser DOMException TimeoutError carries numeric code 23');
+      assert(st.error.message===zhTimeout,'Deadline TimeoutError message must use localized trErrTimeout, got: '+st.error.message);
+      // Even a bare English DOMException TimeoutError (code=23) must map to localized trErrTimeout via pbpAiErrorText
+      const rawDom=new DOMException('The AI request exceeded its deadline','TimeoutError');
+      assert(pbpAiErrorText(rawDom)===zhTimeout,'pbpAiErrorText must not short-circuit on numeric DOMException.code=23: '+pbpAiErrorText(rawDom));
+      assert(pbpAiStatusPageUrl({aiProvider:'openai'},st.error)!=='','Status page link preserved on localized TimeoutError');
+    }finally{
+      globalThis.t=savedT;
+    }
+  });
 });
 document.getElementById('summary').textContent=pass+' passed, '+fail+' failed';
 })();

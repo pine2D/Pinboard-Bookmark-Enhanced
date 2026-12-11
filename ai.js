@@ -3202,17 +3202,21 @@ function _pbpStreamControl(deadlineMs, callerSignal) {
   let deadlineAt = 0, timer = null, expired = false, rejectExpiry = null;
   const expiry = new Promise((_, reject) => { rejectExpiry = reject; });
   expiry.catch(() => { /* swallow-ok: prevent unhandled rejection when stream settles before deadline */ });
+  const timeoutError = () => {
+    let localized = "";
+    try { localized = typeof t === "function" ? t("trErrTimeout") : ""; } catch (_) { /* swallow-ok: isolated harness without chrome.i18n */ }
+    return new DOMException(localized && localized !== "trErrTimeout" ? localized : "The AI request exceeded its deadline", "TimeoutError");
+  };
   const fire = () => {
     if (expired) return;
     expired = true;
     clearTimeout(timer);
     internal.abort();
-    rejectExpiry(new DOMException("The AI request exceeded its deadline", "TimeoutError"));
+    rejectExpiry(timeoutError());
   };
   // A throttled timer may run late; the clock still decides.
   const overdue = () => { if (deadlineAt && !expired && Date.now() >= deadlineAt) fire(); };
-  const failure = () => (callerSignal && callerSignal.aborted ? _pbpAbortError()
-    : new DOMException("The AI request exceeded its deadline", "TimeoutError"));
+  const failure = () => (callerSignal && callerSignal.aborted ? _pbpAbortError() : timeoutError());
   return {
     signal: internal.signal,
     get expired() { overdue(); return expired; },
@@ -4083,10 +4087,11 @@ function pbpAiErrorText(err) {
   // CLAUDE.md "swallowed exceptions must leave a trace": log the raw shape
   // before folding it into a product string (no keys/tokens in these fields).
   try { console.warn("[pbp-ai] request failed:", err && err.name, err && err.status, msg); } catch (_) { /* swallow-ok: console logger guard */ }
+  if (err && err.name === "TimeoutError") return t("trErrTimeout");
   if (err && err.code === "output_truncated") return t("aiErrorOutputTruncated");
   if (err && err.code === "output_refused") return t("aiErrorOutputRefused");
   if (err && err.code === "stream_error") return t("aiErrorStreamFailed");
-  if (err && err.code) return msg;
+  if (err && typeof err.code === "string" && err.code) return msg;
   const status = err && err.status;
   if (status === 401 || status === 403) return t("trErrKey");
   if (status === 429) return t("trErrQuota");
