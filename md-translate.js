@@ -2215,6 +2215,7 @@ function _pbpTrResetTranslations(st, opts) {
   st.cacheMeta = undefined;
   st.staleVerdict = null;
   st.replaceRun = false;
+  st.replaceBuf = null;
   _pbpTrRenderGlossaryHits(st);
   _pbpTrSyncStaleNote(st);
   st.skippedSet = new Set();      // T3: stale skip verdicts were computed for the OLD state
@@ -2403,6 +2404,7 @@ function pbpTrRefreshSettings(fresh) {
   st._aiDisabled = !available;
   if (!available) {
     st._targetChanged = false;
+    _pbpTrAskClose();
     if (busy) {
       st._settingsAbortCode = "ai_disabled";
       if (st.ctrl) { try { st.ctrl.abort(); } catch (_) { /* swallow-ok: aborting already-settled controller */ } }
@@ -2420,6 +2422,7 @@ function pbpTrRefreshSettings(fresh) {
       st.cacheMeta = null;
       st.permissionError = null;
       st._targetChanged = false;
+      _pbpTrAskClose();
       _pbpTrRenderEstimate(st);
       _pbpTrSyncLiveNotice(st);
       return;
@@ -2448,6 +2451,7 @@ async function _pbpTrPreflightLiveSettings(st, { allowAdoptIdle = true } = {}) {
   if (st._aiDisabled) return { ok: false, code: "ai_disabled", message: t("trAiDisabled") };
   if (st._targetChanged) return { ok: false, code: "target_changed", message: t("trAiTargetChanged") };
   if (!st._liveSettings || typeof pbpAiGetSettings !== "function") return { ok: true, s: st.s };
+  const clickedSettings = st.s;
   let fresh;
   try {
     fresh = await pbpAiGetSettings({ fresh: true });
@@ -2471,9 +2475,12 @@ async function _pbpTrPreflightLiveSettings(st, { allowAdoptIdle = true } = {}) {
     return { ok: false, code: "ai_disabled", message: t("trAiDisabled") };
   }
   const sameTarget = typeof pbpAiSameEffectiveTarget === "function"
-    ? pbpAiSameEffectiveTarget(st.s, fresh) : true;
+    ? pbpAiSameEffectiveTarget(clickedSettings, fresh) : true;
   if (!sameTarget) {
     if (allowAdoptIdle && !_pbpTrHasTranslatedBlocks(st) && !_pbpTrHasActiveRetries(st)) {
+      // Refresh the idle tab's displayed provider/estimate to match storage,
+      // but never dispatch THIS click to a provider the user did not see on
+      // screen when clicking. The next click will send to the adopted target.
       st.s = fresh;
       st.modelKey = pbpAiCacheModelKey(fresh);
       st.glossary = null;
@@ -2481,8 +2488,10 @@ async function _pbpTrPreflightLiveSettings(st, { allowAdoptIdle = true } = {}) {
       st.cacheMeta = null;
       st.permissionError = null;
       st._targetChanged = false;
+      _pbpTrAskClose();
       _pbpTrRenderEstimate(st);
-      return { ok: true, s: fresh };
+      _pbpTrSyncLiveNotice(st);
+      return { ok: false, code: "target_changed", message: t("trAiTargetChanged") };
     }
     st._targetChanged = true;
     return { ok: false, code: "target_changed", message: t("trAiTargetChanged") };
@@ -3079,12 +3088,16 @@ async function _pbpTrStart(st) {
   // the append transform is an idempotent merge, so rewriting flushed blocks is
   // free, and any blocks a failed flush dropped are retried here. A still-armed
   // replaceRun (no flush consumed it) makes this THE atomic replace write.
+  if (st.replaceRun && st.replaceBuf) {
+    const merged = Object.assign(Object.create(null), st.replaceBuf, st.newly);
+    Object.assign(st.newly, merged);
+  }
   if (Object.keys(st.newly).length) {
     try {
       await pbpTrCacheSet(st.url, st.target.code, st.modelKey, st.newly, st.account, st.runMeta, st.replaceRun);
       if (st.rev !== runRev) return;
       st.wroteOk = true;
-      st.replaceRun = false;
+      if (st.replaceRun) { st.replaceRun = false; st.replaceBuf = null; }
     } catch (_) { /* swallow-ok: optional IndexedDB AI/reader cache operation degrades without blocking feature */ }
   }
   if (st.rev !== runRev) return;
@@ -3147,13 +3160,17 @@ async function _pbpTrStart(st) {
     if (prog) { prog.hidden = false; prog.textContent = t("trStopped", String(Object.keys(st.trMd).length), String(st.work.length)); }
 
   } else if (!doneAll && queueResult.failed.length) {
-    const prog = document.getElementById("tr-progress");
-    if (prog) {
-      const msgs = [...new Set(queueResult.failed.map((f) => f.message))];
-      prog.hidden = false;
-      prog.textContent = msgs.length === 1
-        ? t("trFailedSummary", String(queueResult.failed.length), msgs[0])
-        : t("trFailedSummaryMixed", String(queueResult.failed.length));
+    if (document.querySelectorAll(".pb-tr-err").length) {
+      _pbpTrSyncFailSummary(st);
+    } else {
+      const prog = document.getElementById("tr-progress");
+      if (prog) {
+        const msgs = [...new Set(queueResult.failed.map((f) => f.message))];
+        prog.hidden = false;
+        prog.textContent = msgs.length === 1
+          ? t("trFailedSummary", String(queueResult.failed.length), msgs[0])
+          : t("trFailedSummaryMixed", String(queueResult.failed.length));
+      }
     }
   } else if (!doneAll && st.partialNs && st.partialNs.size > 0) {
     _pbpTrSyncFailSummary(st);
@@ -3185,6 +3202,7 @@ function _pbpTrRecordFill(st, w, text, opts) {
   if (!_pbpTrItemCurrent(st, w)) return;
   st.newly[w.hash] = text;
   st.flushBuf[w.hash] = text;
+  if (st.replaceRun) (st.replaceBuf || (st.replaceBuf = Object.create(null)))[w.hash] = text;
   if (!(opts && opts.deferFlush) && (Object.keys(st.flushBuf).length >= PBP_TR_FLUSH_BLOCKS
     || Date.now() - st.lastFlushTs >= PBP_TR_FLUSH_MS)) _pbpTrFlushCache(st);
 }
@@ -3211,7 +3229,7 @@ function _pbpTrFlushCache(st) {
   // fuller snapshot -- self-healing in every ordering, and the pre-rerun
   // entry survives until the first new write lands (review batch-2 #2/#9).
   const replace = !!st.replaceRun;
-  const batch = replace ? Object.assign(Object.create(null), st.newly) : st.flushBuf;
+  const batch = replace ? Object.assign(Object.create(null), st.replaceBuf, st.newly) : st.flushBuf;
   st.flushBuf = Object.create(null);
   st.flushInflight = true;
   st.lastFlushTs = Date.now();
@@ -3223,7 +3241,7 @@ function _pbpTrFlushCache(st) {
     try { console.warn("tr flush failed:", e && e.name, e && e.message); } catch (_) { /* swallow-ok: console.warn guard in restricted test contexts */ }
     return;
   }
-  p.then(() => { if (!current()) return; st.wroteOk = true; if (replace) st.replaceRun = false; })
+  p.then(() => { if (!current()) return; st.wroteOk = true; if (replace) { st.replaceRun = false; st.replaceBuf = null; } })
     .catch((e) => { try { console.warn("tr flush failed:", e && e.name, e && e.message); } catch (_) { /* swallow-ok: console.warn guard in restricted test contexts */ } })
     .finally(() => { if (current()) st.flushInflight = false; });
 }
@@ -3700,18 +3718,21 @@ async function _pbpTrRetryBlock(st, w, btn, opts) {
       _pbpTrSyncRetryAll();
       const one = {};
       one[w.hash] = result.text;
+      if (st.replaceRun) (st.replaceBuf || (st.replaceBuf = Object.create(null)))[w.hash] = result.text;
       // st.runMeta may be undefined (retry without a prior run this session);
       // a meta-less write keeps the stored meta untouched (D5 semantics).
       // If a full Retranslate run landed 0 cache writes so st.replaceRun is
       // still armed, the first successful single-block retry must perform the
-      // atomic replace write and consume st.replaceRun (serialized via
-      // st._retryCacheChain so two concurrent retries never both replace).
+      // atomic replace write with ALL accumulated complete blocks (st.replaceBuf
+      // + this block) and consume st.replaceRun (serialized via _retryCacheChain).
       const writeRetryCache = async () => {
         if (st.rev !== runRev || (st.target && st.target.code) !== lang || st.modelKey !== runModelKey) return;
         const doReplace = !!st.replaceRun;
-        await pbpTrCacheSet(st.url, lang, runModelKey, one, st.account, st.runMeta, doReplace);
+        const payload = doReplace ? Object.assign(Object.create(null), st.replaceBuf, one) : one;
+        await pbpTrCacheSet(st.url, lang, runModelKey, payload, st.account, st.runMeta, doReplace);
         if (doReplace && st.rev === runRev && (st.target && st.target.code) === lang && st.modelKey === runModelKey) {
           st.replaceRun = false;
+          st.replaceBuf = null;
           st.wroteOk = true;
         }
       };
@@ -3908,23 +3929,27 @@ async function _pbpTrRetryAllFailed(st) {
           break;
         }
       }
-      if (headProg) headProg.textContent = "";
-      if (prog) {
-        const stillOwned = st.rev === allRev && st._retryAllToken === retryAllToken
-          && (st.target && st.target.code) === allLang;
-        const remainCount = document.querySelectorAll(".pb-tr-err").length;
-        if (stillOwned && remainCount) {
-          if (fatalStopMsg || remainCount >= total) prog.textContent = fatalStopMsg || prevText;
-          else _pbpTrSyncFailSummary(st);
+      const stillOwned = st.rev === allRev && st._retryAllToken === retryAllToken
+        && (st.target && st.target.code) === allLang;
+      if (stillOwned) {
+        if (headProg) headProg.textContent = "";
+        if (prog) {
+          const remainCount = document.querySelectorAll(".pb-tr-err").length;
+          if (remainCount) {
+            if (fatalStopMsg || remainCount >= total) prog.textContent = fatalStopMsg || prevText;
+            else _pbpTrSyncFailSummary(st);
+          }
+          prog.removeAttribute("aria-busy");
         }
-        prog.removeAttribute("aria-busy");
       }
     }
   } finally {
-    if (st._retryAllToken === retryAllToken) st._retryAllToken = null;
-    _pbpTrSyncRetryAll();
-    if (allLabel) { allLabel.textContent = t(st.permissionError ? "aiGrantRetry" : "trRetryAllFailed"); all.title = allLabel.textContent; }
-    if (all && !all.hidden) all.disabled = false;
+    if (st._retryAllToken === retryAllToken) {
+      st._retryAllToken = null;
+      _pbpTrSyncRetryAll();
+      if (allLabel) { allLabel.textContent = t(st.permissionError ? "aiGrantRetry" : "trRetryAllFailed"); all.title = allLabel.textContent; }
+      if (all && !all.hidden) all.disabled = false;
+    }
   }
 }
 

@@ -1657,7 +1657,8 @@ function pbpAskBuildPrompt(args) {
   const inputTarget = outTokens > 4096
     ? Math.max(8000, PBP_ASK_INPUT_TARGET - (outTokens - 4096))
     : PBP_ASK_INPUT_TARGET;
-  const fixedTokens = _pbpAskEstimateTokens(system + title + context + question + reminder) + 28;
+  const imgTokens = (a.hasImage && typeof PBP_VISION_EST_TOKENS === "number") ? PBP_VISION_EST_TOKENS : 0;
+  const fixedTokens = _pbpAskEstimateTokens(system + title + context + question + reminder) + imgTokens + 28;
   const histBudget = Math.min(PBP_ASK_HIST_BUDGET,
     Math.max(0, inputTarget - fixedTokens));
   const recent = Array.isArray(a.history) ? a.history.slice(-4) : [];
@@ -1665,18 +1666,25 @@ function pbpAskBuildPrompt(args) {
   let histTokens = 0;
   for (let i = recent.length - 1; i >= 0; i--) {
     const h = recent[i] || {};
-    const q = String(h.q == null ? "" : h.q);
+    let q = String(h.q == null ? "" : h.q);
     let ans = String(h.a == null ? "" : h.a).slice(0, PBP_ASK_HIST_ANSWER_CAP);
     let cost = _pbpAskEstimateTokens(q + ans) + 2;
     if (history.length) {
       if (histTokens + cost > histBudget) break;
     } else if (cost > histBudget) {
-      // Keep the newest round's question for follow-up coreference, but trim
-      // its answer to the remaining token headroom so dense CJK answers do not
-      // push input + maxOutputTokens past the 32k baseline.
-      const ansRoom = Math.max(0, histBudget - (_pbpAskEstimateTokens(q) + 2));
-      ans = _pbpAskTrimToTokens(ans, ansRoom);
+      // Keep as much of the newest round as fits inside remaining token
+      // headroom (trimming its answer first, then trimming an oversized
+      // previous question if needed) so dense CJK paste-ins + image tokens +
+      // maxOutputTokens never blow past the 32k baseline.
+      const qCost = _pbpAskEstimateTokens(q) + 2;
+      if (qCost <= histBudget) {
+        ans = _pbpAskTrimToTokens(ans, Math.max(0, histBudget - qCost));
+      } else {
+        ans = "";
+        q = _pbpAskTrimToTokens(q, Math.max(0, histBudget - 2));
+      }
       cost = _pbpAskEstimateTokens(q + ans) + 2;
+      if (!q && !ans) continue;
     }
     history.unshift({ q, a: ans });
     histTokens += cost;
