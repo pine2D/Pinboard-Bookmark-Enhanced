@@ -1545,7 +1545,8 @@ function _pbpAskEnsureCtx(st, thinkingEnabled) {
     const btn = document.getElementById("ask-scope-near");
     if (btn) btn.setAttribute("aria-pressed", "false");
   }
-  if (!st.ctx || st.ctx.near || st.ctx.budget !== ctxBudget) {
+  const curBudget = (st.ctx && Number.isFinite(st.ctx.budget)) ? st.ctx.budget : PBP_ASK_CTX_BUDGET;
+  if (!st.ctx || st.ctx.near || curBudget !== ctxBudget) {
     // (research T2.4) a video's description -- chapter list, links, errata --
     // lives outside the article blocks; give the model the first part of it
     // as an uncited preamble (a few hundred chars, no [Pn] so chips never
