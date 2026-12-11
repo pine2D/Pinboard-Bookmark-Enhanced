@@ -201,6 +201,7 @@ async function _pbpAskFlushThinking() {
     }
     st.s = { ...st.s, askThinkingEnabled: reverted };
     _pbpAskSyncThinkingToggle();
+    _pbpAskUpdateMeta();
     if (typeof _pbpHlToast === "function") _pbpHlToast(t("askThinkingSaveFailed"));
     return;
   }
@@ -220,6 +221,7 @@ function _pbpAskToggleThinking() {
   _pbpAskThinkingDesired = desired;
   st.s = { ...st.s, askThinkingEnabled: desired };
   _pbpAskSyncThinkingToggle();
+  _pbpAskUpdateMeta();
   _pbpAskFlushThinking().catch(() => { /* swallow-ok: _pbpAskFlushThinking handles persistence errors and rollback */ });
 }
 
@@ -1350,18 +1352,34 @@ if (typeof document !== "undefined") {
 // Ask send pipeline (Task 13), part 1: pure functions.
 // ============================================================
 
-// Context budget in estimated tokens (chars/4; spec 5.1: ~24k, tunable).
+// Context budget in estimated tokens (script-aware via pbpAiEstimateTokensUnits;
+// standard Ask reserves 4096 output tokens on a 32k baseline, Deep Thinking
+// reserves 16384 output tokens and trims article context to 12000 when needed).
 const PBP_ASK_CTX_BUDGET = 24000;
+const PBP_ASK_CTX_BUDGET_THINKING = 12000;
 // Hard per-block char cap applied before a line enters the budget calc
 // (naming mirrors PBP_EXPLAIN_BLOCK_CAP below): a single abnormally huge
 // block (e.g. a full-page <pre> log dump) must not alone blow the whole
 // context budget.
 const PBP_ASK_BLOCK_CAP = 8000;
 
+function _pbpAskTokenUnits(s) {
+  return (typeof pbpAiEstimateTokensUnits === "function")
+    ? pbpAiEstimateTokensUnits(s)
+    : String(s == null ? "" : s).length * 3;
+}
+function _pbpAskEstimateTokens(s) {
+  return (typeof pbpAiEstimateTokensText === "function")
+    ? pbpAiEstimateTokensText(s)
+    : pbpAiEstimateTokens(String(s == null ? "" : s).length);
+}
+
 // Layered context builder. blocks = pbpAiBlocks() entries ({n, el, tag}).
 // Always keeps every heading block (h2/h3/h4) plus the first 3 and last 2
 // blocks; the remaining budget is filled by sampling the leftover middle
 // blocks at uniform document-order intervals (largest count that fits).
+// Uses the same script-aware token weighting as #ask-meta so dense CJK pages
+// do not under-estimate by ~2.5x during admission.
 // Returns { text: "[Pn] <text>" lines joined by \n, sentBlocks, totalBlocks,
 // sent: Set<block n actually included> } - `sent` lets the chip pass tell a
 // citation of a sampled-OUT paragraph from a genuinely grounded one.
@@ -1375,23 +1393,29 @@ function pbpAskBuildContext(blocks, budgetTokens) {
   // gets mutated by KaTeX's async render into a glyph+MathML+annotation
   // duplicate string (D10-1) - the KaTeX-aware variant gives the model a
   // clean "$tex$" source instead.
-  const lineOf = (b) => "[P" + b.n + "] " +
-    String(pbpAiTextOfKatex(b.n) || "").slice(0, PBP_ASK_BLOCK_CAP).replace(/\s+/g, " ").trim();
-  // Largest k whose evenly-spaced sample of `items` (chars taken from the
-  // matching index of `lens`, plus a fixed `offsetChars`) fits within
-  // `budgetTokens`. Shared by the mandatory-downgrade branch and the
-  // middle-sampling pass below: same "largest count that fits" rule,
-  // applied to whichever candidate list/budget needs it.
-  const sampleFit = (items, lens, offsetChars, budgetTokens2) => {
+  const lineCache = new Map();
+  const lineOf = (b) => {
+    let line = lineCache.get(b.n);
+    if (line === undefined) {
+      line = "[P" + b.n + "] " +
+        String(pbpAiTextOfKatex(b.n) || "").slice(0, PBP_ASK_BLOCK_CAP).replace(/\s+/g, " ").trim();
+      lineCache.set(b.n, line);
+    }
+    return line;
+  };
+  // Largest k whose evenly-spaced sample of `items` (1/12-token units taken
+  // from `units`, plus a fixed `offsetUnits`) fits within `budgetTokens2`.
+  // Pure Latin yields 3 units/char => Math.ceil(totalUnits / 12) === Math.ceil(chars / 4).
+  const sampleFit = (items, units, offsetUnits, budgetTokens2) => {
     for (let k = items.length; k >= 1; k--) {
-      let chars = offsetChars;
+      let sum = offsetUnits;
       const idxs = [];
       for (let j = 0; j < k; j++) {
         const ix = Math.floor(j * items.length / k);
         idxs.push(ix);
-        chars += lens[ix];
+        sum += units[ix];
       }
-      if (pbpAiEstimateTokens(chars) <= budgetTokens2) return idxs;
+      if (Math.ceil(sum / 12) <= budgetTokens2) return idxs;
     }
     return [];
   };
@@ -1402,20 +1426,20 @@ function pbpAskBuildContext(blocks, budgetTokens) {
       || i < 3 || i >= totalBlocks - 2;
     (must ? mandatory : middle).push(b);
   });
-  const mandLens = mandatory.map((b) => lineOf(b).length + 1);
-  let baseChars = 0;
-  for (const len of mandLens) baseChars += len;
+  const mandUnits = mandatory.map((b) => _pbpAskTokenUnits(lineOf(b)) + 3);
+  let baseUnits = 0;
+  for (const u of mandUnits) baseUnits += u;
   let picked;
-  if (pbpAiEstimateTokens(baseChars) > budget) {
+  if (Math.ceil(baseUnits / 12) > budget) {
     // mandatory alone (headings + first 3 + last 2) already overflows
     // the WHOLE budget - e.g. a page-long <pre> sits among the first 3
     // blocks. Degrade it with the same sampling rule middle uses below;
     // no room is left for middle in this branch.
-    picked = new Set(sampleFit(mandatory, mandLens, 0, budget).map((ix) => mandatory[ix].n));
+    picked = new Set(sampleFit(mandatory, mandUnits, 0, budget).map((ix) => mandatory[ix].n));
   } else {
     picked = new Set(mandatory.map((b) => b.n));
-    const midLens = middle.map((b) => lineOf(b).length + 1);
-    for (const ix of sampleFit(middle, midLens, baseChars, budget)) picked.add(middle[ix].n);
+    const midUnits = middle.map((b) => _pbpAskTokenUnits(lineOf(b)) + 3);
+    for (const ix of sampleFit(middle, midUnits, baseUnits, budget)) picked.add(middle[ix].n);
   }
   const lines = [];
   for (const b of list) if (picked.has(b.n)) lines.push(lineOf(b));
@@ -1452,38 +1476,70 @@ function pbpAskBuildNearContext(blocks, curSec, budgetTokens) {
   // skips what it cannot anchor), so slicing the timed list alone could
   // leap over untimed paragraphs in between (review).
   const at = list.indexOf(timed[ci].b);
-  const win = (at >= 0 ? list.slice(Math.max(0, at - 2), before ? at + 1 : at + 3) : [timed[ci].b])
+  const winStart = at >= 0 ? Math.max(0, at - 2) : 0;
+  const win = (at >= 0 ? list.slice(winStart, before ? at + 1 : at + 3) : [timed[ci].b])
     .map((b) => ({ b, t: (b && b.el && b.el.dataset && b.el.dataset.t !== "" && b.el.dataset.t != null) ? Number(b.el.dataset.t) : null }));
   const fmt = (typeof pbpVideoFmtTime === "function") ? pbpVideoFmtTime : (s) => String(Math.floor(s)) + "s";
-  const lines = win.map(({ b, t: tv }) => "[P" + b.n + "]" + (Number.isFinite(tv) ? " (" + fmt(tv) + ")" : "") + " "
-    + String(pbpAiTextOfKatex(b.n) || "").slice(0, PBP_ASK_BLOCK_CAP).replace(/\s+/g, " ").trim());
-  const sent = new Set(win.map(({ b }) => b.n));
+  const entries = win.map(({ b, t: tv }) => {
+    const line = "[P" + b.n + "]" + (Number.isFinite(tv) ? " (" + fmt(tv) + ")" : "") + " "
+      + String(pbpAiTextOfKatex(b.n) || "").slice(0, PBP_ASK_BLOCK_CAP).replace(/\s+/g, " ").trim();
+    return { b, line, units: _pbpAskTokenUnits(line) + 3 };
+  });
+  const budget = (budgetTokens === undefined || budgetTokens === null) ? 0 : Number(budgetTokens);
+  let kept = entries;
+  if (budget > 0 && entries.length > 1) {
+    const totalUnits = entries.reduce((sum, e) => sum + e.units, 0);
+    if (Math.ceil(totalUnits / 12) > budget) {
+      const anchorIdx = at >= 0 ? (at - winStart) : 0;
+      const keepIdx = new Set([anchorIdx]);
+      let used = entries[anchorIdx].units;
+      for (let dist = 1; dist < entries.length; dist++) {
+        for (const cand of [anchorIdx + dist, anchorIdx - dist]) {
+          if (cand < 0 || cand >= entries.length) continue;
+          if (Math.ceil((used + entries[cand].units) / 12) <= budget) {
+            keepIdx.add(cand);
+            used += entries[cand].units;
+          }
+        }
+      }
+      kept = entries.filter((_, idx) => keepIdx.has(idx));
+    }
+  }
+  const lines = kept.map((e) => e.line);
+  const sent = new Set(kept.map((e) => e.b.n));
   return { text: lines.join("\n"), sentBlocks: lines.length, totalBlocks: list.length, sent, near: true };
 }
 
 // One place decides which context a send/meta pass uses (research T1.5):
 // the near scope is rebuilt every time (the moment moves), the full-article
-// context stays cached as before. A near scope with nothing timed reverts
-// silently -- the toggle itself only shows on timed transcripts.
-function _pbpAskEnsureCtx(st) {
+// context stays cached as before (rebuilt when Deep Thinking changes the
+// context budget). A near scope with nothing timed reverts silently -- the
+// toggle itself only shows on timed transcripts.
+function _pbpAskEnsureCtx(st, thinkingEnabled) {
+  const isThinking = typeof thinkingEnabled === "boolean" ? thinkingEnabled : (st.s?.askThinkingEnabled === true);
+  const ctxBudget = isThinking ? PBP_ASK_CTX_BUDGET_THINKING : PBP_ASK_CTX_BUDGET;
   if (st.scopeNear) {
     const cur = (typeof window.pbpVideoCurrentTime === "function") ? window.pbpVideoCurrentTime() : null;
     // No position -> full-article scope, never a guessed 0:00 (critic #1).
-    const near = (cur == null) ? null : pbpAskBuildNearContext(pbpAiBlocks(), cur, PBP_ASK_CTX_BUDGET);
-    if (near) { st.ctx = near; return; }
+    const near = (cur == null) ? null : pbpAskBuildNearContext(pbpAiBlocks(), cur, ctxBudget);
+    if (near) { st.ctx = { ...near, budget: ctxBudget }; return; }
     st.scopeNear = false;
     const btn = document.getElementById("ask-scope-near");
     if (btn) btn.setAttribute("aria-pressed", "false");
   }
-  if (!st.ctx || st.ctx.near) {
-    st.ctx = pbpAskBuildContext(pbpAiBlocks(), PBP_ASK_CTX_BUDGET);
+  if (!st.ctx || st.ctx.near || st.ctx.budget !== ctxBudget) {
     // (research T2.4) a video's description -- chapter list, links, errata --
     // lives outside the article blocks; give the model the first part of it
     // as an uncited preamble (a few hundred chars, no [Pn] so chips never
-    // point at it).
+    // point at it) and account for its token cost against ctxBudget.
     const desc = (window.pbpVideoDoc && window.pbpVideoDoc.kind === "video-transcript")
       ? String(window.pbpVideoDoc.descriptionMarkdown || "").replace(/\s+/g, " ").trim() : "";
-    if (desc) st.ctx = { ...st.ctx, text: "[Description] " + desc.slice(0, 800) + "\n" + st.ctx.text };
+    const preamble = desc ? "[Description] " + desc.slice(0, 800) + "\n" : "";
+    const bodyBudget = preamble ? Math.max(1000, ctxBudget - _pbpAskEstimateTokens(preamble)) : ctxBudget;
+    const builtCtx = pbpAskBuildContext(pbpAiBlocks(), bodyBudget);
+    st.ctx = preamble
+      ? { ...builtCtx, text: preamble + builtCtx.text, budget: ctxBudget }
+      : { ...builtCtx, budget: ctxBudget };
   }
 }
 
@@ -1575,12 +1631,17 @@ function pbpAskBuildPrompt(args) {
   const reminder = "(Reminder: use only the " + src + " above, cite [P<n>] after supported claims, and say plainly what it does not cover.)";
   // History budget yields to the whole-request target: everything that is
   // NOT history is fixed cost, and history gets whatever headroom is left
-  // (capped at its own 6000). The newest round is still always kept - its
-  // char caps bound the worst-case overshoot within the estimate's slack.
-  const fixedChars = system.length + title.length + context.length
-    + question.length + reminder.length + 64;
+  // (capped at its own 6000). When the caller requests more than the baseline
+  // 4096 output tokens (e.g. Ask Deep Thinking at 16384), reserve the extra
+  // output headroom against the 32k baseline so history squeezes first.
+  const outTokens = (Number.isFinite(a.maxOutputTokens) && a.maxOutputTokens > 0)
+    ? Number(a.maxOutputTokens) : 4096;
+  const inputTarget = outTokens > 4096
+    ? Math.max(8000, PBP_ASK_INPUT_TARGET - (outTokens - 4096))
+    : PBP_ASK_INPUT_TARGET;
+  const fixedTokens = _pbpAskEstimateTokens(system + title + context + question + reminder) + 16;
   const histBudget = Math.min(PBP_ASK_HIST_BUDGET,
-    Math.max(0, PBP_ASK_INPUT_TARGET - pbpAiEstimateTokens(fixedChars)));
+    Math.max(0, inputTarget - fixedTokens));
   const recent = Array.isArray(a.history) ? a.history.slice(-4) : [];
   const history = [];
   let histTokens = 0;
@@ -1588,7 +1649,7 @@ function pbpAskBuildPrompt(args) {
     const h = recent[i] || {};
     const q = String(h.q == null ? "" : h.q);
     const ans = String(h.a == null ? "" : h.a).slice(0, PBP_ASK_HIST_ANSWER_CAP);
-    const cost = pbpAiEstimateTokens(q.length + ans.length + 8);
+    const cost = _pbpAskEstimateTokens(q + ans) + 2;
     if (history.length && histTokens + cost > histBudget) break;
     history.unshift({ q, a: ans });
     histTokens += cost;
@@ -1657,16 +1718,16 @@ function _pbpAskUpdateMeta() {
   const _askQuestion = document.getElementById("ask-input");
   const _askQ = _askQuestion ? _askQuestion.value : "";
   const _askRounds = (st.rounds || []);
+  const _askMaxOut = (st.s?.askThinkingEnabled === true) ? 16384 : 4096;
   const _askBuilt = st.ctx
     ? pbpAskBuildPrompt({
         context: st.ctx.text, history: _askRounds, question: _askQ,
-        title: st.title, forum: st.forum,
+        title: st.title, forum: st.forum, maxOutputTokens: _askMaxOut,
         ...(st.attachedImage ? { hasImage: true } : {})
       })
     : { system: "", prompt: "" };
-  // K92: script-aware, because this line says "will send N tokens" and has no
-  // x3 cushion; a Chinese article used to under-report by about 2.5x. Display
-  // only -- the admission side (sampleFit / PBP_ASK_CTX_BUDGET) is untouched.
+  // K92: script-aware, matching pbpAskBuildContext / pbpAskBuildPrompt
+  // admission so #ask-meta and the actual prompt share the same token math.
   const tokens = pbpAiEstimateTokensText(_askBuilt.system + _askBuilt.prompt)
     + (st.attachedImage ? PBP_VISION_EST_TOKENS : 0);
   // Keep the estimate and model as two stable UI lines, independent of
@@ -2056,7 +2117,7 @@ async function _pbpAskRun(question, aEl, opts) {
     _pbpAskKeepPinned(() => { aEl.textContent = acc; });
   };
   try {
-    _pbpAskEnsureCtx(st);
+    _pbpAskEnsureCtx(st, runThinking);
     const runSent = new Set(st.ctx && st.ctx.sent || []);
     runCtx = {
       text: String(st.ctx && st.ctx.text || ""), sent: runSent,
@@ -2099,6 +2160,7 @@ async function _pbpAskRun(question, aEl, opts) {
     const built = pbpAskBuildPrompt({
       context: runCtx.text, history: promptHistory, question,
       title: st.title, forum: st.forum,
+      maxOutputTokens: runThinking ? 16384 : 4096,
       ...(imgPayload ? { hasImage: true } : {})
     });
     const imgKey = imgPayload
@@ -2114,7 +2176,8 @@ async function _pbpAskRun(question, aEl, opts) {
         system: built.system,
         signal: st.ctrl.signal,
         reasoningEffort: runThinking ? "high" : "minimum",
-        ...(runThinking ? { omitTemperature: true, allowTokenCapFallback: true, deadlineMs: 180000 } : {}),
+        deadlineMs: runThinking ? 180000 : 120000,
+        ...(runThinking ? { omitTemperature: true, allowTokenCapFallback: true } : {}),
         ...(imgPayload ? { images: [imgPayload] } : {}),
         onProgress: (ev) => {
           if (runCtrl.signal.aborted || _pbpAskArticleRev !== runRev) return;
@@ -6465,6 +6528,7 @@ async function _pbpExplainRun(cap, ctx, pop, runOpts = null) {
     // mandatory-thinking models; built-in bespoke providers negotiate OFF.
     const full = await callAIStream(s, prompt, {
       maxTokens: 4096,
+      deadlineMs: 120000,
       model: pbpAiResolveModelOverride(s),
       system,
       signal: ctrl.signal,

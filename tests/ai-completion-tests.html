@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="181"><title>AI completion and required-thinking tests</title>
+<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="184"><title>AI completion and required-thinking tests</title>
 <div id="results"></div><div id="summary"></div>
 <script src="../i18n.js"></script><script src="../shared.js"></script><script src="../ai.js"></script>
 <script>
@@ -231,38 +231,38 @@ await test('network idle timeout starts only after the streaming guard completes
 // (Ask, translation, skim shapes). Literal strings, never JSON.parse-d copies:
 // key order and absent fields are part of what must not change.
 const SNAP_USER='{"role":"user","content":"Synthetic provider learning request"}',SNAP_SYSTEM='{"role":"system","content":"Synthetic system"}';
-const SNAP_ASK={maxTokens:2048,model:'fixture-model',system:'Synthetic system',signal:new AbortController().signal};
-const SNAP_TRANSLATE={temperature:0.1,noThinking:true,maxTokens:4000};
-const SNAP_SKIM={maxTokens:1024,model:'fixture-model',system:'Synthetic system',onUsage:()=>{}};
+const SNAP_ASK={maxTokens:4096,model:'fixture-model',system:'Synthetic system',signal:new AbortController().signal};
+const SNAP_TRANSLATE={temperature:0.1,noThinking:true,maxTokens:4096};
+const SNAP_SKIM={maxTokens:4096,model:'fixture-model',system:'Synthetic system',onUsage:()=>{}};
 await test('existing stream consumers send byte-identical compatible request bodies',async()=>{
   const cases=[
     [{aiProvider:'openai',openaiApiKey:'fixture',openaiModel:'free-model'},SNAP_ASK,
-      '{"model":"fixture-model","messages":['+SNAP_SYSTEM+','+SNAP_USER+'],"temperature":0.3,"max_completion_tokens":2048,"stream":true,"reasoning_effort":"none"}'],
+      '{"model":"fixture-model","messages":['+SNAP_SYSTEM+','+SNAP_USER+'],"temperature":0.3,"max_completion_tokens":4096,"stream":true,"reasoning_effort":"none"}'],
     [settings,SNAP_TRANSLATE,
-      '{"model":"arbitrary-future-user-model","messages":['+SNAP_USER+'],"temperature":0.1,"max_tokens":4000,"stream":true,"thinking":{"type":"disabled"}}'],
+      '{"model":"arbitrary-future-user-model","messages":['+SNAP_USER+'],"temperature":0.1,"max_tokens":4096,"stream":true,"thinking":{"type":"disabled"}}'],
     [PROTOCOLS[0].settings,SNAP_SKIM,
-      '{"model":"fixture-model","messages":['+SNAP_SYSTEM+','+SNAP_USER+'],"temperature":0.3,"max_tokens":1024,"stream":true}']];
+      '{"model":"fixture-model","messages":['+SNAP_SYSTEM+','+SNAP_USER+'],"temperature":0.3,"max_tokens":4096,"stream":true}']];
   for(const [s,opts,expected] of cases){reset([STREAM_DONE.compatible]);
     assert(await stream(opts,s)==='ready'&&raw.length===1,s.aiProvider);assert(raw[0]===expected,s.aiProvider+' body changed: '+raw[0]);}
 });
 await test('existing stream consumers send byte-identical Gemini request bodies',async()=>{
   const s=PROTOCOLS[1].settings,cases=[[SNAP_ASK,
-      '{"contents":[{"parts":[{"text":"Synthetic provider learning request"}]}],"generationConfig":{"temperature":0.3,"maxOutputTokens":2048},"systemInstruction":{"parts":[{"text":"Synthetic system"}]}}'],
-    [SNAP_TRANSLATE,'{"contents":[{"parts":[{"text":"Synthetic provider learning request"}]}],"generationConfig":{"temperature":0.1,"maxOutputTokens":4000,"thinkingConfig":{"thinkingLevel":"minimal"}}}']];
+      '{"contents":[{"parts":[{"text":"Synthetic provider learning request"}]}],"generationConfig":{"temperature":0.3,"maxOutputTokens":4096},"systemInstruction":{"parts":[{"text":"Synthetic system"}]}}'],
+    [SNAP_TRANSLATE,'{"contents":[{"parts":[{"text":"Synthetic provider learning request"}]}],"generationConfig":{"temperature":0.1,"maxOutputTokens":4096,"thinkingConfig":{"thinkingLevel":"minimal"}}}']];
   for(const [opts,expected] of cases){reset([STREAM_DONE.gemini]);
     assert(await stream(opts,s)==='ready'&&raw.length===1);assert(raw[0]===expected,'Gemini body changed: '+raw[0]);}
 });
 await test('existing stream consumers send byte-identical Claude request bodies',async()=>{
   const s=PROTOCOLS[2].settings,cases=[[SNAP_ASK,
-      '{"model":"fixture-model","max_tokens":2048,"messages":['+SNAP_USER+'],"stream":true,"system":"Synthetic system"}'],
-    [SNAP_TRANSLATE,'{"model":"free-model","max_tokens":4000,"messages":['+SNAP_USER+'],"stream":true,"thinking":{"type":"disabled"}}']];
+      '{"model":"fixture-model","max_tokens":4096,"messages":['+SNAP_USER+'],"stream":true,"system":"Synthetic system"}'],
+    [SNAP_TRANSLATE,'{"model":"free-model","max_tokens":4096,"messages":['+SNAP_USER+'],"stream":true,"thinking":{"type":"disabled"}}']];
   for(const [opts,expected] of cases){reset([STREAM_DONE.claude]);
     assert(await stream(opts,s)==='ready'&&raw.length===1);assert(raw[0]===expected,'Claude body changed: '+raw[0]);}
 });
 await test('existing stream consumers send byte-identical Ollama request bodies',async()=>{
   const s=PROTOCOLS[3].settings,cases=[[SNAP_SKIM,
-      '{"model":"fixture-model","messages":['+SNAP_SYSTEM+','+SNAP_USER+'],"stream":true,"options":{"temperature":0.3,"num_predict":1024}}'],
-    [SNAP_TRANSLATE,'{"model":"free-model","messages":['+SNAP_USER+'],"stream":true,"think":false,"options":{"temperature":0.1,"num_predict":4000}}']];
+      '{"model":"fixture-model","messages":['+SNAP_SYSTEM+','+SNAP_USER+'],"stream":true,"options":{"temperature":0.3,"num_predict":4096}}'],
+    [SNAP_TRANSLATE,'{"model":"free-model","messages":['+SNAP_USER+'],"stream":true,"think":false,"options":{"temperature":0.1,"num_predict":4096}}']];
   for(const [opts,expected] of cases){reset([STREAM_DONE.ollama]);
     assert(await stream(opts,s)==='ready'&&raw.length===1);assert(raw[0]===expected,'Ollama body changed: '+raw[0]);}
 });
@@ -814,7 +814,7 @@ await test('Anthropic Messages stream sends the documented SSE request to the ta
   assert(seen[0].url==='https://gateway.example.test/anthropic/v1/messages','URL: '+seen[0].url);
   assert(JSON.stringify(seen[0].headers)===ANTH_HEADERS&&noBearer(seen[0].headers),'Headers: '+JSON.stringify(seen[0].headers));
   assert(seen[0].redirect==='error','Redirect: '+seen[0].redirect);
-  assert(raw[0]==='{"model":"fixture-model","max_tokens":2048,"messages":['+SNAP_USER+'],"stream":true,"system":"Synthetic system"}','Body: '+raw[0]);
+  assert(raw[0]==='{"model":"fixture-model","max_tokens":4096,"messages":['+SNAP_USER+'],"stream":true,"system":"Synthetic system"}','Body: '+raw[0]);
 });
 await test('a named Anthropic target keeps the empty-stream error shape under its own label',async()=>{
   const shape=e=>JSON.stringify({ctor:e?.constructor?.name,message:e?.message,code:'code'in(e||{}),status:'status'in(e||{}),reason:'reason'in(e||{}),paramHint:'paramHint'in(e||{})});
@@ -3136,6 +3136,65 @@ await test('Batch 1 post-R3 (B7): parseAICombined rejects refusal echoing exampl
   assert(friendly.summary==='Real summary.'&&friendly.tags.join(',')==='rust,web','friendly fenced preamble still parses cleanly');
   assert(parseAITags('["I cannot help with this request."]','-',{requireJson:true}).length===0,'refusal wrapped inside JSON array must return []');
   assert(parseAITags('["Sorry","board-games"]','-',{requireJson:true}).join(',')==='sorry,board-games','legitimate Sorry tag inside JSON array survives');
+});
+
+await test('Batch 2: standard reader streams with deadlineMs:120000 survive 60s slow thinking and abort keep-alive hangs at 120s',async()=>{
+  await withClock(async clock=>{
+    // 1) Continuous SSE keep-alive comments every 10s cannot stretch a 120s reader stream past 120s
+    reset([]);const live=liveFetch([silent]);
+    const st=track(callAIStream(COMPAT.settings,'x',{...SNAP_ASK,deadlineMs:120000},()=>{}));
+    await clock.flush();
+    for(let i=0;i<11;i++){await clock.advance(10000);live.bodies[0].push(': keep-alive\n\n');await clock.flush();}
+    assert(!st.settled,'Ended before 120s deadline');
+    await clock.advance(10000);
+    assert(st.settled&&st.error?.name==='TimeoutError'&&calls.length===1&&live.signals[0].aborted,'Keep-alive hang did not abort at 120s: '+(st.error?.name||st.value));
+    // 2) Slow-thinking 60s silence before first byte succeeds under deadlineMs:120000
+    reset([]);const live2=liveFetch([silent]);
+    const st2=track(callAIStream(COMPAT.settings,'x',{...SNAP_ASK,deadlineMs:120000},()=>{}));
+    await clock.flush();
+    await clock.advance(60000);
+    assert(!st2.settled,'60s silent thinking killed a 120s deadline stream');
+    live2.bodies[0].push(oa({role:'assistant',content:'thought-ready'})+OA_STOP);live2.bodies[0].close();
+    await clock.flush();
+    assert(st2.settled&&st2.value==='thought-ready'&&clock.timers.size===0,'Slow 60s thinking stream did not complete: '+(st2.error?.message||st2.value));
+  });
+});
+
+await test('Batch 2: totalOutputBudget honors downgraded maxTokensCap from allowTokenCapFallback (4096 instead of 8192)',async()=>{
+  const s={aiProvider:'custom',customBaseUrl:'https://cap-budget.example/v1',customApiKey:'fixture',customModel:'cap-4096-model'};
+  // 5000 estimated tokens of thinking (20000 UTF-8 bytes) exceeds downgraded cap 4096 but is well below original 8192.
+  const over4096Under8192=oaThink('r'.repeat(20004))+oaText('late')+OA_STOP;
+  reset([reply({error:{message:'max_tokens must be <= 4096',param:'max_tokens'}},400),S(over4096Under8192)]);
+  const deltas=[];
+  const err=await rejected(()=>callAIStream(s,'dict prompt',{...DICT_OPTS,allowTokenCapFallback:true,deadlineMs:180000},d=>deltas.push(d)),'output_budget_exceeded');
+  assert(err.status===200&&calls.length===2&&deltas.length===0,'Expected 2 calls and 0 deltas: calls='+calls.length+' deltas='+deltas.length);
+  assert((calls[0].max_completion_tokens||calls[0].max_tokens)===8192&&(calls[1].max_completion_tokens||calls[1].max_tokens)===4096,'Expected 8192->4096 downgrade');
+  // Warm call reuses memoized maxTokensCap:4096 in 1 request and still cuts off above 4096
+  calls=[];raw=[];responses=[S(over4096Under8192)];
+  const err2=await rejected(()=>callAIStream(s,'dict prompt',{...DICT_OPTS,allowTokenCapFallback:true,deadlineMs:180000},d=>deltas.push(d)),'output_budget_exceeded');
+  assert(err2.status===200&&calls.length===1&&(calls[0].max_completion_tokens||calls[0].max_tokens)===4096,'Warm call did not enforce memoized 4096 budget');
+});
+
+await test('Batch 2: long-batch translate 8192 + allowTokenCapFallback downgrades once to 4096 across all 4 protocols',async()=>{
+  const cases=[
+    {name:'compat',s:{aiProvider:'custom',customBaseUrl:'https://tr-cap-compat.example/v1',customApiKey:'fixture',customModel:'m-cap'},
+      err:reply({error:{message:'max_tokens must be <= 4096',param:'max_tokens'}},400),done:STREAM_DONE.compatible,read:b=>b.max_tokens},
+    {name:'gemini',s:{aiProvider:'gemini',geminiApiKey:'fixture',geminiModel:'m-cap-gem'},
+      err:reply({error:{message:'maxOutputTokens must be <= 4096'}},400),done:STREAM_DONE.gemini,read:b=>b.generationConfig?.maxOutputTokens},
+    {name:'claude',s:{aiProvider:'claude',claudeApiKey:'fixture',claudeModel:'m-cap-cl'},
+      err:reply({type:'error',error:{type:'invalid_request_error',message:'max_tokens: 8192 > 4096, which is the maximum allowed for this model'}},400),done:STREAM_DONE.claude,read:b=>b.max_tokens},
+    {name:'ollama',s:{aiProvider:'ollama',ollamaBaseUrl:'http://127.0.0.1:11434',ollamaModel:'m-cap-ol'},
+      err:reply({error:'num_predict must be <= 4096'},400),done:STREAM_DONE.ollama,read:b=>b.options?.num_predict}
+  ];
+  const trOpts={temperature:0.1,noThinking:true,maxTokens:8192,allowTokenCapFallback:true,deadlineMs:120000};
+  for(const c of cases){
+    reset([c.err,c.done]);
+    const out1=await callAIStream(c.s,'long batch',trOpts,()=>{});
+    assert(out1==='ready'&&calls.length===2&&c.read(calls[0])===8192&&c.read(calls[1])===4096,c.name+' cold downgrade failed: '+JSON.stringify(calls.map(c.read)));
+    calls=[];raw=[];responses=[c.done];
+    const out2=await callAIStream(c.s,'long batch 2',trOpts,()=>{});
+    assert(out2==='ready'&&calls.length===1&&c.read(calls[0])===4096,c.name+' warm cap memo failed: '+JSON.stringify(calls.map(c.read)));
+  }
 });
 document.getElementById('summary').textContent=pass+' passed, '+fail+' failed';
 })();

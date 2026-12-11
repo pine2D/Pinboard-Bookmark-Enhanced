@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1292"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1298"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -17423,7 +17423,7 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       assertEq(offOpts.maxTokens, 4096, "OFF maxTokens=4096");
       assertEq(offOpts.reasoningEffort, "minimum", "OFF reasoningEffort=minimum");
       assertEq(offOpts.omitTemperature, undefined, "OFF omits omitTemperature");
-      assertEq(offOpts.deadlineMs, undefined, "OFF uses default deadline");
+      assertEq(offOpts.deadlineMs, 120000, "OFF uses 120s deadline");
       assert(inflightKeys[0].includes("_think:on") && inflightKeys[2].includes("_think:off") && inflightKeys[0] !== inflightKeys[2], "inflight keys isolate thinking mode");
     } finally {
       if (_pbpAskIsOpen()) _pbpAskSetOpen(false);
@@ -21456,6 +21456,501 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       window.callAIStream = savedStream;
       window.pbpAiGetSettings = savedGet;
       window.pbpAiRetryWithPermission = savedRetryPerm;
+      window.getAICache = savedSummary;
+      window.pbpTrCacheSet = savedCacheSet;
+      view.remove();
+      rail.remove();
+    }
+  });
+
+  await atest("Batch 2 (CJK budgets): Ask/Skim context sampling, Deep Thinking 12k budget, history reserve, and near-context trim dense CJK", async () => {
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    const chunk = "中".repeat(3760);
+    view.innerHTML = Array.from({ length: 35 }, (_, i) => `<p>第${i + 1}段：${chunk}</p>`).join("");
+    document.body.appendChild(view);
+    try {
+      pbpAiIndexBlocks(view);
+      const blocks = pbpAiBlocks();
+      assertEq(blocks.length, 35, "35 CJK blocks indexed");
+      const ctx24 = pbpAskBuildContext(blocks, PBP_ASK_CTX_BUDGET);
+      const tok24 = pbpAiEstimateTokensText(ctx24.text);
+      assert(ctx24.sentBlocks < ctx24.totalBlocks, "dense CJK page must be sampled under 24k budget");
+      assert(tok24 <= PBP_ASK_CTX_BUDGET, "standard CJK context exceeds 24k budget: " + tok24);
+      const ctx12 = pbpAskBuildContext(blocks, PBP_ASK_CTX_BUDGET_THINKING);
+      const tok12 = pbpAiEstimateTokensText(ctx12.text);
+      assert(tok12 <= PBP_ASK_CTX_BUDGET_THINKING, "Deep Thinking CJK context exceeds 12k budget: " + tok12);
+      assert(ctx12.sentBlocks < ctx24.sentBlocks, "Deep Thinking 12k budget trims tighter than 24k: " + ctx12.sentBlocks + " vs " + ctx24.sentBlocks);
+
+      // Pure Latin remains byte-identical to chars/4
+      assertEq(pbpAiEstimateTokensUnits("abcdefgh"), 24, "Latin 8 chars = 24/12 = 2 tokens");
+      assertEq(pbpAiEstimateTokensText("abcdefgh"), 2, "Latin exact chars/4");
+      assertEq(pbpAiEstimateTokensUnits("中文测试"), 32, "4 CJK chars = 32/12 tokens");
+      assertEq(pbpAiEstimateTokensText("中文测试"), 3, "4 CJK chars = ceil(8/3) = 3 tokens");
+
+      // CJK history trims under pbpAskBuildPrompt; 16384 output reserve trims tighter than 4096
+      const denseCtx = "汉".repeat(15000); // 10,000 CJK tokens
+      const hist = Array.from({ length: 4 }, (_, i) => ({ q: "问题" + i + "：" + "字".repeat(400), a: "回答" + i + "：" + "文".repeat(2400) }));
+      const p4k = pbpAskBuildPrompt({ context: denseCtx, history: hist, question: "总结核心观点？", title: "测试", maxOutputTokens: 4096 });
+      const p16k = pbpAskBuildPrompt({ context: denseCtx, history: hist, question: "总结核心观点？", title: "测试", maxOutputTokens: 16384 });
+      const countQ = (prompt) => (prompt.match(/^Q: /gm) || []).length;
+      assert(countQ(p16k.prompt) < countQ(p4k.prompt), "16384 output reserve must trim CJK history earlier than 4096: " + countQ(p16k.prompt) + " vs " + countQ(p4k.prompt));
+      assert(countQ(p16k.prompt) >= 1, "newest history round is always kept");
+
+      // pbpAskBuildNearContext trims oversized CJK outer neighbors while keeping the anchor block
+      const nearBlocks = blocks.slice(0, 5);
+      nearBlocks.forEach((b, idx) => { b.el.dataset.t = String(idx * 30); });
+      const near = pbpAskBuildNearContext(nearBlocks, 65, 6000);
+      assert(near && near.near === true, "near context built");
+      assert(near.sent.has(nearBlocks[2].n), "anchor block at t=60s kept");
+      assert(near.sentBlocks < 5, "oversized CJK neighbors trimmed under 6000-token budget: " + near.sentBlocks);
+      assert(pbpAiEstimateTokensText(near.text) <= 6000, "near context obeys token budget: " + pbpAiEstimateTokensText(near.text));
+    } finally {
+      view.remove();
+    }
+  });
+
+  await atest("Batch 2 (Deep Thinking meta): toggling Deep Thinking rebuilds st.ctx (24k <-> 12k) and repaints #ask-meta", async () => {
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    const chunk = "中".repeat(2600);
+    view.innerHTML = Array.from({ length: 12 }, (_, i) => `<p>第${i + 1}段：${chunk}</p>`).join("");
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.innerHTML = '<div class="view-toggle"></div>';
+    document.body.append(rail, view);
+
+    const oldAskState = _pbpAskState;
+    const oldGetSettings = window.pbpAiGetSettings;
+    const oldAccount = window.pbpPersonalLibraryAccount;
+    const oldStorageSet = chrome.storage?.local?.set;
+    const oldSync = chrome.storage?.sync;
+    let liveSettings = { aiProvider: "openai", openaiApiKey: "sk-test", openaiModel: "gpt-6-luna", previewAiEnabled: true, askThinkingEnabled: false };
+    window.pbpAiGetSettings = async () => ({ ...liveSettings });
+    window.pbpPersonalLibraryAccount = async () => "tester";
+    if (!chrome.storage) chrome.storage = {};
+    if (!chrome.storage.local) chrome.storage.local = { get: async (d) => d || {} };
+    chrome.storage.local.set = async (patch) => { liveSettings = { ...liveSettings, ...patch }; };
+    chrome.storage.sync = { set: async (patch) => { liveSettings = { ...liveSettings, ...patch }; } };
+
+    try {
+      _pbpAskState = null;
+      pbpAiIndexBlocks(view);
+      await pbpAskInit({ url: "https://example.test/b2-thinking-meta", title: "CJK Deep Thinking", account: "tester" });
+      _pbpAskSetOpen(true);
+      assertEq(_pbpAskState.ctx.budget, PBP_ASK_CTX_BUDGET, "initial OFF budget is 24000");
+      const offBlocks = _pbpAskState.ctx.sentBlocks;
+      const offMeta = document.getElementById("ask-meta").textContent;
+      assertEq(offBlocks, 12, "all 12 blocks fit inside 24k budget (~21k tokens)");
+
+      // Toggle ON -> ctx shrinks to 12k and #ask-meta repaints with partial disclosure
+      _pbpAskToggleThinking();
+      assertEq(_pbpAskState.s.askThinkingEnabled, true, "toggled ON");
+      assertEq(_pbpAskState.ctx.budget, PBP_ASK_CTX_BUDGET_THINKING, "ON budget rebuilt to 12000");
+      assert(_pbpAskState.ctx.sentBlocks < offBlocks, "ON trims sentBlocks below 12: " + _pbpAskState.ctx.sentBlocks);
+      const onMeta = document.getElementById("ask-meta").textContent;
+      assert(onMeta !== offMeta && document.querySelector("#ask-meta .ask-meta-note"), "ON repaints #ask-meta with partial note");
+
+      // Toggle OFF -> ctx expands back to 24k
+      _pbpAskToggleThinking();
+      assertEq(_pbpAskState.s.askThinkingEnabled, false, "toggled OFF");
+      assertEq(_pbpAskState.ctx.budget, PBP_ASK_CTX_BUDGET, "OFF budget restored to 24000");
+      assertEq(_pbpAskState.ctx.sentBlocks, offBlocks, "OFF restores all 12 blocks");
+    } finally {
+      if (_pbpAskIsOpen()) _pbpAskSetOpen(false);
+      if (_pbpReaderPanel) { _pbpReaderPanel.remove(); _pbpReaderPanel = null; }
+      document.getElementById("ask-section")?.remove();
+      _pbpAskState = oldAskState;
+      window.pbpAiGetSettings = oldGetSettings;
+      window.pbpPersonalLibraryAccount = oldAccount;
+      if (oldStorageSet) chrome.storage.local.set = oldStorageSet;
+      if (oldSync === undefined) delete chrome.storage.sync; else chrome.storage.sync = oldSync;
+      rail.remove();
+      view.remove();
+    }
+  });
+
+  await atest("Batch 2 (Translate cap fallback): real _pbpTrStart -> callAIStream downgrades 8192->4096 once and caches block", async () => {
+    const savedTr = _pbpTrState;
+    const savedFetch = window.fetch;
+    const savedGet = window.pbpAiGetSettings;
+    const savedCacheSet = window.pbpTrCacheSet;
+    const savedSummary = window.getAICache;
+    const savedPerms = chrome.permissions;
+    const savedStorage = chrome.storage;
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    const longCjk = "系统架构设计原则。".repeat(320); // 2880 CJK chars -> projected > 11k -> clamped to maxTokens=8192
+    view.innerHTML = `<p>${longCjk}</p>`;
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.innerHTML = '<div class="view-toggle"></div>';
+    document.body.append(view, rail);
+
+    const localMem = {};
+    const fetchedBodies = [];
+    const cacheWrites = [];
+    const prov = {
+      previewAiEnabled: true, aiProvider: "custom",
+      customBaseUrl: "https://tr-cap-b2.example/v1", customApiKey: "sk-tr-cap", customModel: "cap-4096-tr",
+      translateGlossary: ""
+    };
+    window.pbpAiGetSettings = async () => ({ ...prov });
+    window.getAICache = async () => "";
+    window.pbpTrCacheSet = async (_u, _l, _m, blocks) => { cacheWrites.push(structuredClone(blocks)); };
+    chrome.permissions = { contains: async () => true };
+    chrome.storage = {
+      local: {
+        get: async (k) => (typeof k === "string" ? { [k]: structuredClone(localMem[k]) } : structuredClone(localMem)),
+        set: async (obj) => { Object.assign(localMem, structuredClone(obj)); }
+      }
+    };
+    const sse = (txt) => new Response(
+      "data: " + JSON.stringify({ choices: [{ index: 0, delta: { role: "assistant", content: txt }, finish_reason: null }] }) + "\n\n"
+      + "data: " + JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] }) + "\n\ndata: [DONE]\n\n",
+      { status: 200, headers: { "Content-Type": "text/event-stream" } }
+    );
+    const outText = "System architecture design principle. ".repeat(120).trim();
+    const replies = [
+      new Response(JSON.stringify({ error: { message: "max_tokens must be <= 4096", param: "max_tokens" } }), { status: 400, headers: { "Content-Type": "application/json" } }),
+      sse(JSON.stringify({ id: 1, text: outText }))
+    ];
+    window.fetch = async (_url, init) => {
+      fetchedBodies.push(JSON.parse(init.body));
+      const next = replies.shift();
+      if (!next) throw new Error("Unexpected extra fetch");
+      return next;
+    };
+    try {
+      const sOpts = _pbpTrStreamOpts(longCjk, undefined, undefined);
+      assertEq(sOpts.maxTokens, 8192, "long CJK block computes maxTokens=8192");
+      assertEq(sOpts.allowTokenCapFallback, true, "_pbpTrStreamOpts enables allowTokenCapFallback");
+      assertEq(sOpts.deadlineMs, 120000, "_pbpTrStreamOpts sets deadlineMs=120000");
+
+      pbpAiIndexBlocks(view);
+      const w = { n: 1, md: longCjk, hash: "h_cjk_long", shielded: { text: longCjk, slots: [] }, rev: 0 };
+      const st = _pbpTrState = {
+        s: prov, _liveSettings: true,
+        url: "https://example.test/b2-tr-cap", title: "T", account: "acct",
+        target: { code: "en", name: "English" }, modelKey: pbpAiCacheModelKey(prov),
+        work: [w], rev: 0, trMd: Object.create(null), partialNs: new Set(), mode: "original", status: "idle", running: false, ctrl: null,
+        glossary: {}, glossaryHits: Object.create(null)
+      };
+      _pbpTrBuildSection(st);
+      await _pbpTrStart(st);
+      assertEq(fetchedBodies.length, 2, "cold 8192->4096 cap downgrade uses exactly 2 fetches");
+      assertEq(fetchedBodies[0].max_tokens, 8192, "attempt 1 sends max_tokens=8192");
+      assertEq(fetchedBodies[1].max_tokens, 4096, "attempt 2 downgrades to max_tokens=4096");
+      assertEq(st.status, "done", "translation completes after downgrade");
+      assert(1 in st.trMd, "translated block filled");
+      assert(cacheWrites.length >= 1 && Object.values(cacheWrites[cacheWrites.length - 1]).length === 1, "translated block persisted to IDB");
+    } finally {
+      _pbpTrState = savedTr;
+      window.fetch = savedFetch;
+      window.pbpAiGetSettings = savedGet;
+      window.pbpTrCacheSet = savedCacheSet;
+      window.getAICache = savedSummary;
+      chrome.permissions = savedPerms;
+      chrome.storage = savedStorage;
+      view.remove();
+      rail.remove();
+    }
+  });
+
+  await atest("Batch 2 (Stream deadlines): Skim, Explain, Glossary, and Translate all wire deadlineMs:120000", async () => {
+    const savedSkim = _pbpSkimState;
+    const savedTr = _pbpTrState;
+    const savedStream = window.callAIStream;
+    const savedExpSettings = _pbpExplainSettings;
+    const savedExpAiOk = _pbpExplainAiOk;
+    const savedExpAction = _pbpExplainAction;
+    const savedExpAbort = _pbpExplainAbort;
+    const savedGet = window.pbpAiGetSettings;
+    const savedSummary = window.getAICache;
+    const savedCacheSet = window.pbpTrCacheSet;
+    const host = document.createElement("div");
+    host.innerHTML = '<div id="skim-body"></div><span id="skim-status"></span><button id="skim-stop" hidden></button><button id="skim-regen"></button><div id="skim-usage" hidden></div>';
+    document.body.appendChild(host);
+    const view = _t4View("<p>Synthetic deadline verification paragraph with enough length for glossary extraction.</p>");
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.innerHTML = '<div class="view-toggle"></div>';
+    document.body.appendChild(rail);
+    const pop = document.createElement("div");
+    pop.innerHTML = '<div class="xp-body"></div><button class="xp-save" hidden></button>';
+    document.body.appendChild(pop);
+    const seen = [];
+    const s = { previewAiEnabled: true, aiProvider: "openai", openaiApiKey: "sk-test", openaiModel: "gpt-6-luna", translateGlossary: "" };
+    window.pbpAiGetSettings = async () => ({ ...s });
+    window.getAICache = async () => "";
+    window.pbpTrCacheSet = async () => {};
+    window.callAIStream = async (_s, prompt, opts) => {
+      seen.push({ deadlineMs: opts.deadlineMs, allowTokenCapFallback: opts.allowTokenCapFallback, isGlossary: prompt.includes("glossary") || opts.system?.includes("glossary") });
+      if (seen.length === 3) return '{"terms":[]}';
+      if (seen.length === 4) return '{"id":1,"text":"合成段落。"}';
+      return "- [P1] Synthetic bullet";
+    };
+    try {
+      // 1) Skim
+      _pbpSkimState = { s, url: "https://example.test/b2-dl-skim", title: "T", forum: false, gen: 0, running: false, ctrl: null };
+      await _pbpSkimRun();
+      // 2) Explain
+      _pbpExplainSettings = s; _pbpExplainAiOk = true; _pbpExplainAction = "explain";
+      await _pbpExplainRun({ text: "deadline", range: document.createRange() }, { sentence: "Synthetic deadline.", blockText: "Synthetic deadline.", prevText: "", nextText: "" }, pop);
+      // 3) Glossary + 4) Translate
+      pbpAiIndexBlocks(view);
+      const w = { n: 1, md: "Synthetic deadline verification paragraph.", hash: "h_dl", shielded: { text: "Synthetic deadline verification paragraph.", slots: [] }, rev: 0 };
+      const st = _pbpTrState = {
+        s, _liveSettings: false,
+        url: "https://example.test/b2-dl-tr", title: "T", account: "acct",
+        target: { code: "zh-Hans", name: "Simplified Chinese" }, modelKey: pbpAiCacheModelKey(s),
+        work: [w], rev: 0, trMd: Object.create(null), partialNs: new Set(), mode: "original", status: "idle", running: false, ctrl: null,
+        glossary: null, glossaryHits: Object.create(null)
+      };
+      _pbpTrBuildSection(st);
+      await _pbpTrExtractGlossary(st);
+      st.glossary = {};
+      await _pbpTrStart(st);
+      assertEq(seen.length, 4, "4 stream paths invoked: skim, explain, glossary, translate");
+      assert(seen.every((x) => x.deadlineMs === 120000), "all 4 standard reader streams must set deadlineMs=120000: " + JSON.stringify(seen));
+      assertEq(seen[3].allowTokenCapFallback, true, "translate stream sets allowTokenCapFallback=true");
+    } finally {
+      _pbpSkimState = savedSkim;
+      _pbpTrState = savedTr;
+      window.callAIStream = savedStream;
+      _pbpExplainSettings = savedExpSettings;
+      _pbpExplainAiOk = savedExpAiOk;
+      _pbpExplainAction = savedExpAction;
+      _pbpExplainAbort = savedExpAbort;
+      window.pbpAiGetSettings = savedGet;
+      window.getAICache = savedSummary;
+      window.pbpTrCacheSet = savedCacheSet;
+      host.remove();
+      view.remove();
+      rail.remove();
+      pop.remove();
+    }
+  });
+
+  await atest("Batch 2 (N2): single-block retry blocks concurrent Continue/Retry-All/Retranslate during preflight and stream, then Continue translates remaining block", async () => {
+    const savedTr = _pbpTrState;
+    const savedStream = window.callAIStream;
+    const savedGet = window.pbpAiGetSettings;
+    const savedSummary = window.getAICache;
+    const savedCacheSet = window.pbpTrCacheSet;
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    view.innerHTML = "<p>First failed block.</p><p>Second pending block.</p>";
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.innerHTML = '<div class="view-toggle"></div>';
+    document.body.append(view, rail);
+
+    const prov = { previewAiEnabled: true, aiProvider: "openai", openaiApiKey: "sk-live", openaiModel: "gpt-6-luna", translateGlossary: "" };
+    let holdPreflight = true;
+    let releasePreflight = null;
+    const preflightReached = new Promise((r) => { window._b2PfHit = r; });
+    window.pbpAiGetSettings = async () => {
+      if (holdPreflight) {
+        holdPreflight = false;
+        window._b2PfHit();
+        await new Promise((r) => { releasePreflight = r; });
+      }
+      return { ...prov };
+    };
+    window.getAICache = async () => "";
+    window.pbpTrCacheSet = async () => {};
+
+    const dispatched = [];
+    let releaseStream1 = null;
+    const stream1Reached = new Promise((r) => { window._b2StHit = r; });
+    window.callAIStream = async (_s, prompt, _o, onDelta) => {
+      const isB1 = prompt.includes("First failed block.");
+      dispatched.push(isB1 ? 1 : 2);
+      if (isB1) {
+        window._b2StHit();
+        await new Promise((r) => { releaseStream1 = r; });
+        const out = '{"id":1,"text":"第一段译文。"}';
+        onDelta(out, out);
+        return out;
+      }
+      const out = '{"id":2,"text":"第二段译文。"}';
+      onDelta(out, out);
+      return out;
+    };
+    try {
+      pbpAiIndexBlocks(view);
+      const w1 = { n: 1, md: "First failed block.", hash: "h1", shielded: { text: "First failed block.", slots: [] }, rev: 0 };
+      const w2 = { n: 2, md: "Second pending block.", hash: "h2", shielded: { text: "Second pending block.", slots: [] }, rev: 0 };
+      const st = _pbpTrState = {
+        s: prov, _liveSettings: true,
+        url: "https://example.test/b2-n2", title: "T", account: "acct",
+        target: { code: "zh-Hans", name: "Simplified Chinese" }, modelKey: pbpAiCacheModelKey(prov),
+        work: [w1, w2], rev: 0, trMd: Object.create(null), partialNs: new Set(), mode: "bilingual", status: "partial", running: false, ctrl: null,
+        glossary: {}, glossaryHits: Object.create(null)
+      };
+      _pbpTrBuildSection(st);
+      _pbpTrMarkFailed(st, w1, "network");
+      const pill1 = document.querySelector('.pb-tr-err[data-pb-tr-err="1"]');
+      assert(!!pill1, "block 1 failure pill mounted");
+
+      // Phase A: single-block retry parked inside preflight
+      const retryP = _pbpTrRetryBlock(st, w1, pill1);
+      await preflightReached;
+      await _pbpTrStart(st);
+      await _pbpTrRetryAllFailed(st);
+      await _pbpTrRetranslate(st);
+      assertEq(dispatched.length, 0, "Continue / Retry-All / Retranslate blocked during single-block preflight");
+
+      // Phase B: release preflight -> parked inside block 1 stream
+      releasePreflight();
+      await stream1Reached;
+      await _pbpTrStart(st);
+      await _pbpTrRetryAllFailed(st);
+      await _pbpTrRetranslate(st);
+      assertEq(dispatched.join(","), "1", "Continue / Retry-All / Retranslate blocked during active block 1 retry stream");
+
+      // Phase C: finish block 1 retry -> Continue cleanly translates block 2 only
+      releaseStream1();
+      const res1 = await retryP;
+      assertEq(res1.ok, true, "block 1 retry succeeded");
+      assert(1 in st.trMd && !(2 in st.trMd), "block 1 filled, block 2 still pending");
+      await _pbpTrStart(st);
+      assertEq(dispatched.join(","), "1,2", "Continue sends block 2 only (no duplicate request for block 1)");
+      assertEq(st.status, "done", "status flips to done once block 2 completes");
+    } finally {
+      delete window._b2PfHit;
+      delete window._b2StHit;
+      _pbpTrState = savedTr;
+      window.callAIStream = savedStream;
+      window.pbpAiGetSettings = savedGet;
+      window.getAICache = savedSummary;
+      window.pbpTrCacheSet = savedCacheSet;
+      view.remove();
+      rail.remove();
+    }
+  });
+
+  await atest("Batch 2 (N3): oversize multi-part partial failure stays partial with 0 cache writes, hides dead Continue, and completes cleanly on retry", async () => {
+    const savedTr = _pbpTrState;
+    const savedStream = window.callAIStream;
+    const savedGet = window.pbpAiGetSettings;
+    const savedSummary = window.getAICache;
+    const savedCacheSet = window.pbpTrCacheSet;
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    const partA = "Alpha architecture sentence. ".repeat(190).trim(); // ~5510 chars
+    const partB = "Beta architecture sentence. ".repeat(185).trim();  // ~5180 chars -> combined ~10690 > PBP_TR_PART_LIMIT (6000)
+    const bigText = partA + " " + partB;
+    const smallText = "Short sibling paragraph.";
+    view.innerHTML = `<p>${bigText}</p><p>${smallText}</p>`;
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.innerHTML = '<div class="view-toggle"></div>';
+    document.body.append(view, rail);
+
+    const prov = { previewAiEnabled: true, aiProvider: "openai", openaiApiKey: "sk-live", openaiModel: "gpt-6-luna", translateGlossary: "" };
+    const cacheWrites = [];
+    let failPartA = true;
+    let failSmall = true;
+    window.pbpAiGetSettings = async () => ({ ...prov });
+    window.getAICache = async () => "";
+    window.pbpTrCacheSet = async (_u, _l, _m, blocks) => { cacheWrites.push(structuredClone(blocks)); };
+    window.callAIStream = async (_s, prompt, opts, onDelta) => {
+      const payload = JSON.parse(prompt);
+      const segs = Array.isArray(payload.segments) ? payload.segments : [];
+      if (segs.some((s) => s.text.includes("Alpha architecture sentence.")) && failPartA) {
+        if (opts && typeof opts.onFinish === "function") opts.onFinish({ incomplete: "output_refused", reason: "content_filter", parseError: false });
+        const out = JSON.stringify({ id: segs[0].id, text: "I cannot assist with this request." });
+        onDelta(out, out);
+        return out;
+      }
+      if (segs.length === 1 && segs[0].text.includes("Short sibling paragraph.") && failSmall) {
+        throw Object.assign(new Error("transient network error"), { status: 503 });
+      }
+      // If Part B and smallText share a batch while failSmall is true, translate Part B and omit smallText so smallText downgrades to single-segment failure
+      const lines = [];
+      for (const s of segs) {
+        if (s.text.includes("Short sibling paragraph.") && failSmall) continue;
+        const tr = s.text.includes("Alpha architecture sentence.")
+          ? "阿尔法架构句子。".repeat(160)
+          : s.text.includes("Beta architecture sentence.")
+            ? "贝塔架构句子。".repeat(160)
+            : "短兄弟段落。";
+        lines.push(JSON.stringify({ id: s.id, text: tr }));
+      }
+      const out = lines.join("\n");
+      onDelta(out, out);
+      return out;
+    };
+    try {
+      pbpAiIndexBlocks(view);
+      const w1 = { n: 1, md: bigText, hash: "h_big", shielded: { text: bigText, slots: [] }, rev: 0 };
+      const w2 = { n: 2, md: smallText, hash: "h_small", shielded: { text: smallText, slots: [] }, rev: 0 };
+      const st = _pbpTrState = {
+        s: prov, _liveSettings: false,
+        url: "https://example.test/b2-n3", title: "T", account: "acct",
+        target: { code: "zh-Hans", name: "Simplified Chinese" }, modelKey: pbpAiCacheModelKey(prov),
+        work: [w1, w2], rev: 0, trMd: Object.create(null), partialNs: new Set(), mode: "original", status: "idle", running: false, ctrl: null,
+        glossary: {}, glossaryHits: Object.create(null)
+      };
+      _pbpTrBuildSection(st);
+      await _pbpTrStart(st);
+
+      // Block 1 assembled partially (partA refused -> original fallback, partB translated); Block 2 failed completely
+      assertEq(st.status, "partial", "mixed partial+failed stays partial");
+      assert(st.partialNs.has(1), "block 1 recorded in partialNs");
+      assertEq(cacheWrites.length, 0, "neither partial block 1 nor failed block 2 written to IDB");
+      const btnContinue = document.getElementById("btn-translate");
+      assertEq(btnContinue.hidden, false, "Continue stays visible while block 2 is untranslated");
+
+      // Retry block 2 alone -> now ONLY partial block 1 remains (remaining===0, partialNs={1})
+      failSmall = false;
+      const pill2 = document.querySelector('.pb-tr-err[data-pb-tr-err="2"]');
+      assert(!!pill2, "block 2 failure pill exists");
+      const r2 = await _pbpTrRetryBlock(st, w2, pill2);
+      assertEq(r2.ok, true, "block 2 retry succeeded");
+      assertEq(st.status, "partial", "status MUST remain partial while block 1 is still partial");
+      assertEq(btnContinue.hidden, true, "dead Continue button MUST hide when only partial blocks remain");
+      assertEq(document.getElementById("tr-retry-all").hidden, false, "Retry-All remains visible for partial block 1");
+      assert(!!document.querySelector('.pb-tr-err[data-pb-tr-err="1"]'), "partial block 1 inline retry pill remains");
+      assertEq(cacheWrites.length, 1, "only complete block 2 was written to IDB");
+      assert(!("h_big" in cacheWrites[0]), "partial block 1 still absent from IDB");
+
+      // Now simulate an article with ONLY the partial block finishing _pbpTrStart
+      failPartA = true;
+      cacheWrites.length = 0;
+      const stOnly = _pbpTrState = {
+        s: prov, _liveSettings: false,
+        url: "https://example.test/b2-n3-only", title: "T", account: "acct",
+        target: { code: "zh-Hans", name: "Simplified Chinese" }, modelKey: pbpAiCacheModelKey(prov),
+        work: [w1], rev: 0, trMd: Object.create(null), partialNs: new Set(), mode: "original", status: "idle", running: false, ctrl: null,
+        glossary: {}, glossaryHits: Object.create(null)
+      };
+      _pbpTrResetTranslations(stOnly);
+      _pbpTrBuildSection(stOnly);
+      await _pbpTrStart(stOnly);
+      assertEq(stOnly.status, "partial", "single oversize partial block MUST NOT report status=done");
+      assert(stOnly.partialNs.has(1), "single oversize partial block stays in partialNs");
+      assertEq(cacheWrites.length, 0, "0 IDB writes on partial oversize block");
+      const progText = document.getElementById("tr-progress").textContent;
+      assert(!progText.includes(t("trDone", "1")), "progress must not paint Done on partial block: " + progText);
+      assertEq(document.getElementById("btn-translate").hidden, true, "dead Continue hidden on partial-only finish");
+      assertEq(document.getElementById("tr-retry-all").hidden, false, "Retry-All visible on partial-only finish");
+
+      // Retry partial block 1 cleanly -> clears partialNs, writes IDB, flips to done
+      failPartA = false;
+      const pill1 = document.querySelector('.pb-tr-err[data-pb-tr-err="1"]');
+      const r1 = await _pbpTrRetryBlock(stOnly, w1, pill1);
+      assertEq(r1.ok, true, "partial block 1 retry succeeded");
+      assertEq(stOnly.partialNs.size, 0, "partialNs cleared after clean retry");
+      assertEq(stOnly.status, "done", "status transitions to done after clean retry");
+      assertEq(cacheWrites.length, 1, "clean retry writes block 1 to IDB");
+      assert("h_big" in cacheWrites[0], "block 1 hash persisted to IDB");
+    } finally {
+      _pbpTrState = savedTr;
+      window.callAIStream = savedStream;
+      window.pbpAiGetSettings = savedGet;
       window.getAICache = savedSummary;
       window.pbpTrCacheSet = savedCacheSet;
       view.remove();

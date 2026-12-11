@@ -8,7 +8,8 @@ const PBP_DICT_ENTRY_MAX_RESPONSE = 24576;
 // thousands of hidden reasoning tokens, so 60 s cut off answers still in
 // progress (2026-10-26 comparison; user ruling: 180 s for all).
 const PBP_DICT_GENERATION_OPTIONS = Object.freeze({ maxTokens: 8192, totalOutputBudget: true,
-  reasoningEffort: "minimum", timeoutMs: 180000, jsonMode: true, requireComplete: true });
+  reasoningEffort: "minimum", timeoutMs: 180000, jsonMode: true, requireComplete: true,
+  allowTokenCapFallback: true });
 // Generation streams (plan 2.7): callAIStream with these options plus one
 // absolute 180 s deadline for the whole call (dialect negotiation included)
 // and the client-side 8192 budget that totalOutputBudget turns on; the 30 s

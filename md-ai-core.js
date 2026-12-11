@@ -389,15 +389,22 @@ function pbpAiEstimateTokens(chars) {
 // the two ends by the CJK share of the content:
 //   chars/4   at share 0 (pure Latin -- byte-for-byte the old number)
 //   chars/1.5 at share 1 (the conservative end of the measured 1-1.5 band)
-// Same spec as its numeric twin: cost transparency only, never an admission
-// test. The numeric entry point is untouched -- callers that only have a
-// character count (and the four x3-compensated translate quote lines, plus
-// md-video's, whose multiplier already absorbs part of the CJK gap) keep it.
+// Same weighting as its numeric twin on pure Latin; used for both cost
+// transparency and Ask/Skim context-budget admission (via
+// pbpAiEstimateTokensUnits). The numeric entry point is untouched -- callers
+// that only have a character count (and the four x3-compensated translate quote
+// lines, plus md-video's, whose multiplier already absorbs part of the CJK gap)
+// keep it.
 // Deliberately NOT built on md-translate's pbpTrCjkShare: that one feeds the
 // hallucination conservation gate pbpTrLengthRatioOk, and its documented
 // 3.03-4.49 / 1.72-1.91 / 2.01-2.28 figures are TRANSLATED-LENGTH expansion
 // ratios, not tokens per char -- reusing them here would be a category error.
-function pbpAiEstimateTokensText(text) {
+// Exact integer 1/12-token units for script-aware estimation:
+//   non-CJK code point = 3/12 (= 1/4) tokens
+//   CJK code point     = 8/12 (= 2/3 = 1/1.5) tokens
+// Additive across blocks with zero floating-point drift, so sampling loops can
+// sum per-line units in O(1) and apply Math.ceil(totalUnits / 12) once.
+function pbpAiEstimateTokensUnits(text) {
   const s = String(text == null ? "" : text);
   // Code points, not UTF-16 units: Han beyond the BMP (ext B at U+20000 and up)
   // is a surrogate pair, so a .length denominator would halve its measured
@@ -419,8 +426,11 @@ function pbpAiEstimateTokensText(text) {
   // density in most BPE vocabularies anyway) but worth naming so it does
   // not get "fixed" as a missed script.
   const m = s.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu);
-  const share = m ? m.length / len : 0;
-  return Math.ceil(len * ((1 - share) / 4 + share / 1.5));
+  const cjk = m ? m.length : 0;
+  return 3 * (len - cjk) + 8 * cjk;
+}
+function pbpAiEstimateTokensText(text) {
+  return Math.ceil(pbpAiEstimateTokensUnits(text) / 12);
 }
 
 // ---- Markdown placeholder shield (translation format fidelity) ----

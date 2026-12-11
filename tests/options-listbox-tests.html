@@ -1963,8 +1963,9 @@ function pbpTestChromeStub(enMessages, storageDelayMs, localSeed) {
       panelTags.dataset.tagGovHasData = "1";
       const aiBtn = doc4.getElementById("tag-gov-ai-btn");
       aiBtn.disabled = false;
-      let releaseCall;
-      win4.callAI = async () => {
+      let releaseCall, capturedTagGovOpts = null;
+      win4.callAI = async (_s, _p, opts) => {
+        capturedTagGovOpts = opts;
         await new Promise((resolve) => { releaseCall = resolve; });
         throw Object.assign(new Error("no such mistral model"), { code: "model_not_found", status: 404 });
       };
@@ -1972,6 +1973,8 @@ function pbpTestChromeStub(enMessages, storageDelayMs, localSeed) {
       for (let i = 0; i < 50 && !releaseCall; i++) await sleep(20);
       assert(typeof releaseCall === "function",
         "tag-gov callAI did not start (status=" + doc4.getElementById("tag-gov-ai-status").textContent + ")");
+      assert(capturedTagGovOpts && capturedTagGovOpts.maxTokens === 4096 && capturedTagGovOpts.timeoutMs === 120000 && capturedTagGovOpts.requireComplete === true,
+        "tag-gov callAI must pass maxTokens:4096, timeoutMs:120000, requireComplete:true: " + JSON.stringify(capturedTagGovOpts));
       const prov4 = doc4.getElementById("opt-ai-provider");
       prov4.value = "openai";
       prov4.dispatchEvent(new win4.Event("change", { bubbles: true }));

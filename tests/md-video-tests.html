@@ -2008,8 +2008,8 @@ window.chrome = {
     "partial copy: a rate-limited or timed-out batch -> the rate-limited line, not 'failed the check'");
   assertEq(pTwoTransient.statusText.split(":")[0], "mdVideoAiPunctRateLimited",
     "partial copy: a mixed pass prefers the rate-limited line -- it is the actionable half");
-  assert(r3.seenCallOpts.length === 3 && r3.seenCallOpts.every((o) => o.requireComplete === true && typeof o.beforeRequest === "function"),
-    "Batch 1: mounted video punctuation passes requireComplete:true and beforeRequest live guard");
+  assert(r3.seenCallOpts.length === 3 && r3.seenCallOpts.every((o) => o.requireComplete === true && o.timeoutMs === 90000 && typeof o.beforeRequest === "function"),
+    "Batch 1/2: mounted video punctuation passes requireComplete:true, timeoutMs:90000, and beforeRequest live guard");
 
   // Batch 1: disabling Reader AI after .pbv-ai-punct appeared hides the button and makes 0 callAI calls.
   {

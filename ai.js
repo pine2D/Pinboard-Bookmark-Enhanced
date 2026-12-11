@@ -2837,8 +2837,10 @@ const _PBP_BUDGET_EARLY_CPS = [1, 4, 16, 64, 256, 1024];
 const _PBP_BUDGET_STRIDE = 4096;
 const _PBP_BUDGET_MAX_CPS = 128;
 function _pbpOutputBudget(opts) {
+  const baseLimit = Number.isSafeInteger(opts?.maxTokens) && opts.maxTokens > 0 ? opts.maxTokens : PBP_AI_DEFAULT_MAX_TOKENS;
+  const cap = opts?.maxTokensCap;
   const limit = opts?.totalOutputBudget !== true ? 0
-    : Number.isSafeInteger(opts.maxTokens) && opts.maxTokens > 0 ? opts.maxTokens : PBP_AI_DEFAULT_MAX_TOKENS;
+    : (Number.isSafeInteger(cap) && cap >= 1 && cap < baseLimit ? cap : baseLimit);
   // Separate structured reasoning (reasoning_content / Mistral thinking array /
   // Gemini thought / Claude thinking_delta / Ollama message.thinking) and
   // inline leading `<think>` channels. Each channel hashes its cumulative UTF-8

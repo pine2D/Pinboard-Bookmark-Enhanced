@@ -6190,6 +6190,7 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
             try {
               text = await callAI(sa, prompt, {
                 maxTokens: 4096,
+                timeoutMs: 90000,
                 requireComplete: true,
                 signal: _aiAbort ? _aiAbort.signal : undefined,
                 model: punctModelOverride(sa), // same override the cache key hashes

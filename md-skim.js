@@ -515,6 +515,7 @@ async function _pbpSkimRun() {
     const full = await getOrCreateInflight("skim_" + st.url + "_" + myGen, () =>
       callAIStream(runSettings, built.prompt, {
         maxTokens: 4096,
+        deadlineMs: 120000,
         model: pbpAiResolveModelOverride(runSettings),
         system: built.system,
         signal: st.ctrl.signal,

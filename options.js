@@ -6182,7 +6182,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       // DeepSeek reasoner) burn output budget on reasoning first — the default
       // 1024-token cap came back as an empty response from both. 4096 is accepted
       // by every supported provider.
-      const raw = await getOrCreateInflight("taggov|" + auth.account + "|" + sNow.aiProvider, () => callAI(sNow, prompt, { maxTokens: 4096, requireComplete: true }));
+      const raw = await getOrCreateInflight("taggov|" + auth.account + "|" + sNow.aiProvider, () => callAI(sNow, prompt, { maxTokens: 4096, timeoutMs: 120000, requireComplete: true }));
 
       const parsed = typeof pbpTagGovParseAiResult === "function"
         ? pbpTagGovParseAiResult(raw, counts)
