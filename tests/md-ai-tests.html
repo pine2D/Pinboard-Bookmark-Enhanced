@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1308"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1309"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -22597,6 +22597,82 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       window.pbpAiGetSettings = savedGet;
       window.getAICache = savedSummary;
       window.pbpTrCacheSet = savedCacheSet;
+      view.remove();
+      rail.remove();
+    }
+  });
+
+  await atest("Batch 2 post-R3 (NF2 & A6): idle provider adoption clears old model replaceRun/replaceBuf in real IDB and lang reset clears collapsed headProg", async () => {
+    const savedTr = _pbpTrState;
+    const savedStream = window.callAIStream;
+    const savedGet = window.pbpAiGetSettings;
+    const savedSummary = window.getAICache;
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    view.innerHTML = "<p>First block NF2.</p><p>Second block NF2.</p>";
+    const rail = document.createElement("aside");
+    rail.id = "rail";
+    rail.innerHTML = '<div class="view-toggle"></div>';
+    document.body.append(view, rail);
+
+    const provA = { previewAiEnabled: true, aiProvider: "openai", openaiApiKey: "sk-a", openaiModel: "gpt-6-luna", translateGlossary: "" };
+    const provB = { previewAiEnabled: true, aiProvider: "deepseek", deepseekApiKey: "sk-b", deepseekModel: "deepseek-flash", translateGlossary: "" };
+    const url = "https://example.test/b2-nf2-" + Date.now();
+    const lang = "zh-Hans";
+    const acct = "acct_nf2_" + Date.now();
+    const keyA = pbpAiCacheModelKey(provA);
+    const keyB = pbpAiCacheModelKey(provB);
+    let liveS = provA;
+    window.pbpAiGetSettings = async () => ({ ...liveS });
+    window.getAICache = async () => "";
+    window.callAIStream = async (_s, prompt, _o, onDelta) => {
+      const seg = JSON.parse(prompt).segments[0];
+      const out = JSON.stringify({ id: seg.id, text: "新模型第二段译文。" });
+      onDelta(out, out);
+      return out;
+    };
+    try {
+      pbpAiIndexBlocks(view);
+      const w1 = { n: 1, md: "First block NF2.", hash: "h_nf2_1", shielded: { text: "First block NF2.", slots: [] }, rev: 0 };
+      const w2 = { n: 2, md: "Second block NF2.", hash: "h_nf2_2", shielded: { text: "Second block NF2.", slots: [] }, rev: 0 };
+      // Seed BOTH models in real IDB
+      await pbpTrCacheSet(url, lang, keyA, { h_nf2_1: "A1", h_nf2_2: "A2" }, acct, { pg: 3, gf: "", sm: 0 }, true);
+      await pbpTrCacheSet(url, lang, keyB, { h_nf2_1: "B1_existing", h_nf2_2: "B2_existing" }, acct, { pg: 4, gf: "", sm: 0 }, true);
+      const st = _pbpTrState = {
+        s: provA, _liveSettings: true,
+        url, title: "T", account: acct,
+        target: { code: lang, name: "Simplified Chinese" }, modelKey: keyA,
+        work: [w1, w2], rev: 0, trMd: Object.create(null), partialNs: new Set(), mode: "bilingual", status: "partial", running: false, ctrl: null,
+        replaceRun: true, replaceBuf: { h_nf2_1: "stale_A_buf" }, runMeta: { pg: 4, gf: "", sm: 0 },
+        glossary: {}, glossaryHits: Object.create(null)
+      };
+      _pbpTrBuildSection(st);
+      _pbpTrMarkFailed(st, w2, "network");
+      // Switch idle tab to Provider B -> must clear old Provider A's replaceRun & replaceBuf
+      liveS = provB;
+      pbpTrRefreshSettings(provB);
+      assertEq(st.modelKey, keyB, "adopted Provider B");
+      assertEq(st.replaceRun, false, "NF2: replaceRun cleared on idle provider adoption");
+      assertEq(st.replaceBuf, null, "NF2: replaceBuf cleared on idle provider adoption");
+      // Retry block 2 under Provider B -> merges into B's cache WITHOUT wiping B1_existing
+      const res = await _pbpTrRetryBlock(st, w2, document.querySelector('.pb-tr-err[data-pb-tr-err="2"]'));
+      assertEq(res.ok, true, "block 2 retry under Provider B succeeded");
+      const cacheB = await pbpTrCacheGet(url, lang, keyB, acct);
+      assertEq(cacheB.blocks.h_nf2_1, "B1_existing", "NF2: Provider B cached block 1 preserved in real IDB");
+      assertEq(cacheB.blocks.h_nf2_2, "新模型第二段译文。", "NF2: Provider B block 2 updated in real IDB");
+
+      // A6: switching target language to idle clears collapsed rail headProg
+      const headProg = document.querySelector("#tr-section .rail-sec-progress");
+      if (headProg) {
+        headProg.textContent = "(1/2)";
+        await _pbpTrApplyTargetLang(st, { translateTargetLang: "de" });
+        assertEq(headProg.textContent, "", "A6: target-language reset clears collapsed rail headProg");
+      }
+    } finally {
+      _pbpTrState = savedTr;
+      window.callAIStream = savedStream;
+      window.pbpAiGetSettings = savedGet;
+      window.getAICache = savedSummary;
       view.remove();
       rail.remove();
     }

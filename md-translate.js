@@ -2216,6 +2216,8 @@ function _pbpTrResetTranslations(st, opts) {
   st.staleVerdict = null;
   st.replaceRun = false;
   st.replaceBuf = null;
+  const headProgReset = document.querySelector("#tr-section .rail-sec-progress");
+  if (headProgReset) headProgReset.textContent = "";
   _pbpTrRenderGlossaryHits(st);
   _pbpTrSyncStaleNote(st);
   st.skippedSet = new Set();      // T3: stale skip verdicts were computed for the OLD state
@@ -2420,6 +2422,8 @@ function pbpTrRefreshSettings(fresh) {
       st.glossary = null;
       st.glossaryAuto = null;
       st.cacheMeta = null;
+      st.replaceRun = false;
+      st.replaceBuf = null;
       st.permissionError = null;
       st._targetChanged = false;
       _pbpTrAskClose();
@@ -2486,6 +2490,8 @@ async function _pbpTrPreflightLiveSettings(st, { allowAdoptIdle = true } = {}) {
       st.glossary = null;
       st.glossaryAuto = null;
       st.cacheMeta = null;
+      st.replaceRun = false;
+      st.replaceBuf = null;
       st.permissionError = null;
       st._targetChanged = false;
       _pbpTrAskClose();
