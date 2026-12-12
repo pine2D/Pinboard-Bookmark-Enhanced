@@ -17,7 +17,7 @@
 // `--root <dir>` (or PBP_RULES_LINT_ROOT) so tests never touch the real repo.
 //
 //   node scripts/rules-lint.mjs [--root <dir>] [--allow <file>]
-import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync, lstatSync, statSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { dirname, join, resolve, basename } from "node:path";
@@ -97,12 +97,27 @@ export function parseRuleGlobs(text) {
   return globs;
 }
 
-export function rulesForFile(root, target, files = listFiles(root)) {
+// Editors need the on-disk rules before the first git add. Lint deliberately
+// keeps listFiles() for its tracked-file coverage and reference checks.
+function localRules(root) {
+  for (const dir of [".agents", ".agents/rules"]) {
+    if (!lstatSync(join(root, dir)).isDirectory()) throw new Error(dir + " 必须是普通目录");
+  }
+  const files = [];
+  for (const entry of readdirSync(join(root, ".agents/rules"), { withFileTypes: true })) {
+    if (!entry.name.endsWith(".md")) continue;
+    const file = ".agents/rules/" + entry.name;
+    if (!entry.isFile()) throw new Error(file + " 必须是普通文件");
+    files.push(file);
+  }
+  return files;
+}
+
+export function rulesForFile(root, target) {
   if (!target || target.startsWith("/") || target.includes("\\") || target.split("/").some((part) => !part || part === ".." || part === ".")) {
     throw new Error("请使用仓库根目录下的相对路径");
   }
-  return files.filter((file) => {
-    if (!/^\.agents\/rules\/[^/]+\.md$/.test(file)) return false;
+  return localRules(root).filter((file) => {
     const patterns = parseRuleGlobs(readText(root, file));
     if (!patterns) throw new Error(file + " 的 trigger 或 globs 无效");
     return patterns.some((g) => globToRegex(g).test(target));

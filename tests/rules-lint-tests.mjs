@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -91,6 +91,39 @@ test('A: lookup includes multiple matches and recursive patterns, even for new f
   for (const name of ['docs/new.md', 'docs/x/y/z.md']) assert.deepEqual(rulesForFile(dir, name), ['.agents/rules/beta.md']);
   assert.deepEqual(rulesForFile(dir, 'src/b.js'), []);
   assert.throws(() => rulesForFile(dir, '../oops.js'));
+});
+test('A: lookup sees new rules before staging in a real Git repository', () => {
+  const dir = repo(base());
+  // The outer pre-commit hook may have exported its own work tree and index.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
+  const git = (...args) => {
+    const r = spawnSync('git', args, { cwd: dir, env, encoding: 'utf8' });
+    assert.ifError(r.error);
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  git('init', '--quiet');
+  assert.equal(realpathSync(git('rev-parse', '--show-toplevel')), realpathSync(dir));
+  git('add', '--', 'AGENTS.md', '.agents/rules/alpha.md', 'a.js', 'b.js');
+  const extra = '.agents/rules/extra.md';
+  writeFileSync(join(dir, extra), rule(['a.js', 'src/**/*.js']));
+  assert.equal(git('ls-files', '--', extra), '');
+  assert.deepEqual(rulesForFile(dir, 'a.js'), ['.agents/rules/alpha.md', extra]);
+  assert.deepEqual(rulesForFile(dir, 'src/new.js'), [extra]);
+  writeFileSync(join(dir, extra), '# malformed\n');
+  assert.throws(() => rulesForFile(dir, 'a.js'), /extra\.md.*globs/);
+  writeFileSync(join(dir, extra), rule(['src/**/*.js']));
+  git('add', '--', extra);
+  assert.deepEqual(rulesForFile(dir, 'src/new.js'), [extra]);
+});
+test('A: lookup rejects linked rule directories and entries without reading their targets', () => {
+  const dir = repo(base());
+  const other = repo({ 'outside.md': rule(['*.js']) });
+  symlinkSync(other, join(dir, '.agents/rules/linked.md'), 'junction');
+  assert.throws(() => rulesForFile(dir, 'a.js'), /linked\.md/);
+  const tree = repo({ '.agents/guide.md': 'ok' });
+  symlinkSync(other, join(tree, '.agents/rules'), 'junction');
+  assert.throws(() => rulesForFile(tree, 'a.js'), /[.]agents\/rules/);
 });
 test('A: a rule file without a glob header fails', () => {
   const e = errorsOf(base({ '.agents/rules/alpha.md': '# no frontmatter\n' }));
