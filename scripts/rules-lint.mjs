@@ -100,11 +100,18 @@ export function parseRuleGlobs(text) {
 // Editors need the on-disk rules before the first git add. Lint deliberately
 // keeps listFiles() for its tracked-file coverage and reference checks.
 function localRules(root) {
+  let missingDir;
   for (const dir of [".agents", ".agents/rules"]) {
-    if (!lstatSync(join(root, dir)).isDirectory()) throw new Error(dir + " 必须是普通目录");
+    const stat = lstatSync(join(root, dir), { throwIfNoEntry: false });
+    if (!stat) {
+      missingDir = dir;
+      break;
+    }
+    if (!stat.isDirectory()) throw new Error(dir + " 必须是普通目录");
   }
   const files = [];
-  for (const entry of readdirSync(join(root, ".agents/rules"), { withFileTypes: true })) {
+  const entries = missingDir ? [] : readdirSync(join(root, ".agents/rules"), { withFileTypes: true });
+  for (const entry of entries) {
     if (!entry.name.endsWith(".md")) continue;
     const file = ".agents/rules/" + entry.name;
     if (!entry.isFile()) throw new Error(file + " 必须是普通文件");
@@ -130,12 +137,20 @@ function localRules(root) {
       }
     }
     const present = new Set(files);
+    const isRule = (file) => /^\.agents\/rules\/[^/]+\.md$/.test(file);
     for (const file of tracked.split("\0")) {
-      if (/^\.agents\/rules\/[^/]+\.md$/.test(file) && !present.has(file)) {
+      if (isRule(file) && !present.has(file)) {
         throw new Error(file + " 已在 Git 索引中，工作区文件缺失，请恢复文件或确认删除后暂存");
       }
     }
+    // git rm removes empty parent directories. Require evidence of a staged
+    // rule deletion as well as the absence of any remaining indexed rules.
+    if (missingDir) {
+      const deleted = git("diff", "--cached", "--no-renames", "--name-only", "--diff-filter=D", "-z", "--", ".agents/rules/");
+      if (deleted.split("\0").some(isRule)) return [];
+    }
   }
+  if (missingDir) throw new Error(missingDir + " 缺失，请检查工作区和规则删除是否已暂存");
   return files;
 }
 

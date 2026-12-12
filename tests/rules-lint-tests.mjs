@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -92,8 +92,7 @@ test('A: lookup includes multiple matches and recursive patterns, even for new f
   assert.deepEqual(rulesForFile(dir, 'src/b.js'), []);
   assert.throws(() => rulesForFile(dir, '../oops.js'));
 });
-test('A: lookup covers unstaged additions and distinguishes missing rules from staged deletions', () => {
-  const dir = repo(base());
+function initGit(dir) {
   // The outer pre-commit hook may have exported its own work tree and index.
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
   env.HOME = env.XDG_CONFIG_HOME = dir;
@@ -105,6 +104,11 @@ test('A: lookup covers unstaged additions and distinguishes missing rules from s
   };
   git('init', '--quiet');
   assert.equal(realpathSync(git('rev-parse', '--show-toplevel')), realpathSync(dir));
+  return git;
+}
+test('A: lookup covers unstaged additions and distinguishes missing rules from staged deletions', () => {
+  const dir = repo(base());
+  const git = initGit(dir);
   assert.deepEqual(rulesForFile(dir, 'a.js'), ['.agents/rules/alpha.md']); // no commits or index yet
   git('add', '--', 'AGENTS.md', '.agents/rules/alpha.md', 'a.js', 'b.js');
   const extra = '.agents/rules/extra.md';
@@ -131,6 +135,39 @@ test('A: lookup covers unstaged additions and distinguishes missing rules from s
   assert.deepEqual(rulesForFile(dir, 'a.js'), []); // all deletions staged, index still exists
   rmSync(join(dir, '.git/index'));
   assert.throws(() => rulesForFile(dir, 'a.js'), /Git 索引.*缺失/);
+});
+test('A: lookup accepts git rm of the last rule even when Git removes the directories', () => {
+  const file = '.agents/rules/alpha.md';
+  for (const keepParent of [true, false]) {
+    const dir = repo({ [file]: rule(['a.js']), ...(keepParent ? { '.agents/guide.md': '# guide\n' } : {}) });
+    const git = initGit(dir);
+    git('add', '--', file);
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'test: track last rule');
+    rmSync(join(dir, '.agents/rules'), { recursive: true });
+    assert.throws(() => rulesForFile(dir, 'a.js'), /alpha\.md.*缺失/);
+    git('restore', '--', file);
+    git('rm', '--', file);
+    assert.equal(existsSync(join(dir, '.agents/rules')), false);
+    assert.equal(existsSync(join(dir, '.agents')), keepParent);
+    assert.deepEqual(rulesForFile(dir, 'a.js'), []);
+    assert.equal(existsSync(join(dir, '.agents/rules')), false);
+    rmSync(join(dir, '.git/index'));
+    assert.throws(() => rulesForFile(dir, 'a.js'), /Git 索引.*缺失/);
+  }
+});
+test('A: lookup rejects a missing directory without a staged rule deletion', () => {
+  const file = '.agents/rules/notes.txt';
+  const dir = repo({ [file]: 'other' });
+  rmSync(join(dir, '.agents/rules'), { recursive: true });
+  assert.throws(() => rulesForFile(dir, 'a.js'), /[.]agents\/rules.*缺失/);
+  const git = initGit(dir);
+  assert.throws(() => rulesForFile(dir, 'a.js'), /[.]agents\/rules.*缺失/);
+  mkdirSync(join(dir, '.agents/rules'));
+  writeFileSync(join(dir, file), 'other');
+  git('add', '--', file);
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'test: non-rule');
+  git('rm', '--', file);
+  assert.throws(() => rulesForFile(dir, 'a.js'), /[.]agents.*缺失/);
 });
 test('A: lookup fails if the repository index cannot be read', () => {
   const dir = repo(base({ '.git': 'invalid gitfile\n' }));
