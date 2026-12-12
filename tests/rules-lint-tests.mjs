@@ -92,18 +92,20 @@ test('A: lookup includes multiple matches and recursive patterns, even for new f
   assert.deepEqual(rulesForFile(dir, 'src/b.js'), []);
   assert.throws(() => rulesForFile(dir, '../oops.js'));
 });
-test('A: lookup sees new rules before staging in a real Git repository', () => {
+test('A: lookup covers unstaged additions and distinguishes missing rules from staged deletions', () => {
   const dir = repo(base());
   // The outer pre-commit hook may have exported its own work tree and index.
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
+  env.HOME = env.XDG_CONFIG_HOME = dir;
   const git = (...args) => {
-    const r = spawnSync('git', args, { cwd: dir, env, encoding: 'utf8' });
+    const r = spawnSync('git', args, { cwd: dir, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     assert.ifError(r.error);
     assert.equal(r.status, 0, r.stderr);
     return r.stdout.trim();
   };
   git('init', '--quiet');
   assert.equal(realpathSync(git('rev-parse', '--show-toplevel')), realpathSync(dir));
+  assert.deepEqual(rulesForFile(dir, 'a.js'), ['.agents/rules/alpha.md']); // no commits or index yet
   git('add', '--', 'AGENTS.md', '.agents/rules/alpha.md', 'a.js', 'b.js');
   const extra = '.agents/rules/extra.md';
   writeFileSync(join(dir, extra), rule(['a.js', 'src/**/*.js']));
@@ -112,9 +114,27 @@ test('A: lookup sees new rules before staging in a real Git repository', () => {
   assert.deepEqual(rulesForFile(dir, 'src/new.js'), [extra]);
   writeFileSync(join(dir, extra), '# malformed\n');
   assert.throws(() => rulesForFile(dir, 'a.js'), /extra\.md.*globs/);
-  writeFileSync(join(dir, extra), rule(['src/**/*.js']));
+  writeFileSync(join(dir, extra), rule(['a.js', 'src/**/*.js']));
   git('add', '--', extra);
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'test: track both rules');
   assert.deepEqual(rulesForFile(dir, 'src/new.js'), [extra]);
+
+  // A missing rule must not silently remove just one of several matches.
+  rmSync(join(dir, extra));
+  assert.throws(() => rulesForFile(dir, 'a.js'), /extra\.md.*缺失/);
+  git('add', '-u', '--', extra);
+  assert.deepEqual(rulesForFile(dir, 'a.js'), ['.agents/rules/alpha.md']);
+  assert.deepEqual(rulesForFile(dir, 'src/new.js'), []);
+  rmSync(join(dir, '.agents/rules/alpha.md'));
+  assert.throws(() => rulesForFile(dir, 'a.js'), /alpha\.md.*缺失/);
+  git('add', '-u', '--', '.agents/rules/alpha.md');
+  assert.deepEqual(rulesForFile(dir, 'a.js'), []); // all deletions staged, index still exists
+  rmSync(join(dir, '.git/index'));
+  assert.throws(() => rulesForFile(dir, 'a.js'), /Git 索引.*缺失/);
+});
+test('A: lookup fails if the repository index cannot be read', () => {
+  const dir = repo(base({ '.git': 'invalid gitfile\n' }));
+  assert.throws(() => rulesForFile(dir, 'a.js'), /Git 索引/);
 });
 test('A: lookup rejects linked rule directories and entries without reading their targets', () => {
   const dir = repo(base());

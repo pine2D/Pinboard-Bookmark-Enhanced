@@ -110,6 +110,32 @@ function localRules(root) {
     if (!entry.isFile()) throw new Error(file + " 必须是普通文件");
     files.push(file);
   }
+  // The index still names accidentally removed files, but not staged deletions.
+  // Do not let an enclosing hook redirect Git to another work tree or index.
+  if (lstatSync(join(root, ".git"), { throwIfNoEntry: false })) {
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+    const git = (...args) => {
+      const result = spawnSync("git", ["--git-dir=.git", "--work-tree=.", ...args], {
+        cwd: root, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+      });
+      if (result.error || result.status !== 0) throw new Error("无法核对 Git 索引，请检查仓库状态和 Git 是否可用");
+      return result.stdout;
+    };
+    const tracked = git("ls-files", "-z", "--", ".agents/rules/");
+    if (!tracked) {
+      // With no index ls-files succeeds even after a commit. A new repo may have neither.
+      const index = git("rev-parse", "--git-path", "index").trimEnd();
+      if (!existsSync(resolve(root, index)) && git("rev-parse", "--revs-only", "HEAD")) {
+        throw new Error("仓库已有提交，但 Git 索引文件缺失，请先检查仓库状态");
+      }
+    }
+    const present = new Set(files);
+    for (const file of tracked.split("\0")) {
+      if (/^\.agents\/rules\/[^/]+\.md$/.test(file) && !present.has(file)) {
+        throw new Error(file + " 已在 Git 索引中，工作区文件缺失，请恢复文件或确认删除后暂存");
+      }
+    }
+  }
   return files;
 }
 
