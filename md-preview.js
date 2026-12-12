@@ -1906,7 +1906,7 @@ const _pbpReaderBoot = (async function () {
   if (typeof pbpTypoApplyFamily === "function") pbpTypoApplyFamily(effFamily);
   // One-time carry-over of pre-sync local pbp_leading_tier / pbp_font_family
   // into routed settings when mdLeadingTier / mdFontFamily are still unset
-  // (retire by 2027-02-10, .claude/expiring-items.md).
+  // (retire by 2027-02-10, .agents/registers/expiring-items.md).
   if (_pbpSyncedTypo.resolved && typeof persistSettings === "function") {
     const legacySeed = {};
     const legacyRemove = [];
@@ -3846,7 +3846,7 @@ const _pbpReaderBoot = (async function () {
   // tab-scoped DNR session rule sets Referer to the ARTICLE's origin, then
   // the ordinary budgeted extension fetch) -> data-URI swap in the DOM only
   // (canonical markdown and storage untouched). Origins the user already
-  // granted skip the button: contains()-gated auto-fix, per the CLAUDE.md
+  // granted skip the button: contains()-gated auto-fix, per the AGENTS.md
   // rule that automatic paths may only ever CHECK permissions. A session
   // url->dataUri cache makes re-renders (raw toggle, translation) swap
   // instantly without refetching; one attempt per URL, so 404s/decode
@@ -4287,7 +4287,7 @@ const _pbpReaderBoot = (async function () {
     try {
       // First await in the click chain. activeTab is revoked by the reload (a
       // navigation), so re-extracting needs this exact origin granted; asked
-      // only here, from the user's click (root CLAUDE.md first-grant rule).
+      // only here, from the user's click (root AGENTS.md first-grant rule).
       let granted = false;
       try { granted = await chrome.permissions.request({ origins: [origin + "/*"] }); } catch (_) { /* swallow-ok: Chrome permissions API rejection is treated as ungranted */ }
       if (!granted) return;

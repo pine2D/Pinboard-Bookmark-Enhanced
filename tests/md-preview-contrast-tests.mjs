@@ -1,8 +1,8 @@
 // md-preview-contrast-tests — a WCAG contrast gate over md-preview.css's
 // `:root` light-dark() token palette.
 //
-// md-preview is the one surface OUTSIDE the theme factory (CLAUDE.md /
-// .claude/rules/md-preview.md): no @generated regions, no per-preset
+// md-preview is the one surface OUTSIDE the theme factory (AGENTS.md /
+// .agents/rules/md-preview.md): no @generated regions, no per-preset
 // blocks, a single `:root { --x: light-dark(light, dark); }` token set that
 // every rule in the file references directly. Nothing in
 // docs/theme-surface/tools/contrast-audit.mjs looks at this file (its own

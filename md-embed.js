@@ -268,7 +268,7 @@ async function pbpEmbedFetchAll(candidates, limits = PBP_EMBED_LIMITS, sharedBud
 //     whatever loads in that tab id next.
 // declarativeNetRequestWithHostAccess keys the whole thing to host access the
 // user already granted per-origin via chrome.permissions.request -- no
-// wildcard, no install-time warning, matching the CLAUDE.md network invariant.
+// wildcard, no install-time warning, matching the AGENTS.md network invariant.
 // Referer value is the page ORIGIN + "/", never the full path/query (privacy:
 // the CDN learns which site embedded it -- which it inherently knows -- not
 // which article).

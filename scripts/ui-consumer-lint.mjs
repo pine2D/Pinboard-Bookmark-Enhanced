@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // ui-consumer-lint — the edit-time face of the UI design-language gates.
 //
-// Wired as a Claude Code PostToolUse hook (.claude/settings.json) on Edit /
-// Write / MultiEdit. It reads the hook payload from stdin, and when the edited
+// Use --file after edits. The optional stdin adapter remains compatible
+// with external callers. When the edited
 // file is one of the UI consumer surfaces (popup/options/library/md-preview
 // HTML, their JS, shared.js, md-preview.css) it runs the two sub-second static
 // gates -- layout-lint (inline spacing, RULE 5) and ui-vocabulary-lint (new
@@ -23,7 +23,7 @@
 //
 // Deliberately excludes docs/theme-surface/composers/*.mjs and
 // pilots/*.tokens.json (and does not run diff-all): mid-edit-before-sync-all
-// is a legitimate workflow state (CLAUDE.md's "改 composer/pilot -> sync-all
+// is a legitimate workflow state (AGENTS.md's "改 composer/pilot -> sync-all
 // -> commit" order) that would make those whole-repo checks red for the
 // *correct* next step, not a violation -- flagging it here would just be
 // noise. css-region-audit/handedit-audit/layout-lint don't have this problem
@@ -101,7 +101,7 @@ if (failures.length) {
   const themeHint = themeGoverned
     ? "This is a theme-factory generated artifact -- do not hand-edit it. Edit docs/theme-surface/composers/*.mjs or pilots/*.tokens.json instead, then run: node docs/theme-surface/tools/sync-all.mjs\n"
     : "";
-  process.stderr.write(`UI design-language gate failed after editing ${rel}:\n${failures.join("\n")}\n${themeHint}Rules: .claude/rules/ui-primitives.md (three questions for any new element)${themeGoverned ? " / .claude/rules/theme-factory.md" : ""}. Fix before moving on.\n`);
+  process.stderr.write(`UI design-language gate failed after editing ${rel}:\n${failures.join("\n")}\n${themeHint}Rules: .agents/rules/ui-primitives.md (three questions for any new element)${themeGoverned ? " / .agents/rules/theme-factory.md" : ""}. Fix before moving on.\n`);
   process.exit(2);
 }
 process.exit(0);

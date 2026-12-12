@@ -2904,7 +2904,7 @@ export const CHECKS = [
 // fixed presets (dracula/github-light/gruvbox-dark/modern-card/nord-night/
 // paper-ink/rose-pine/terminal) + 3 adaptive umbrellas (flexoki/solarized/
 // catppuccin), each of which expands to a light+dark variant = 14 real
-// data-theme strings. "13 套主题" (CLAUDE.md) counts pilot *files*
+// data-theme strings. "13 套主题" (AGENTS.md) counts pilot *files*
 // (docs/theme-surface/pilots/*.tokens.json) -- flexoki is ONE pilot file
 // with a `modes.dark` block that still renders TWO selectors, so the
 // rendered-selector count is 14, not 13; both numbers are correct, they're
@@ -2917,7 +2917,7 @@ export const CHECKS = [
 // popup's former hand-maintained `html.dark` block was retired with it.
 // Flat Soft-Fill theme list (COMPONENTS.md §2.1 / §9). Platinum (`platinum-light`
 // / `platinum-dark`) is the sole user-sanctioned Mac OS 9 3D windowed/beveled
-// exception (.claude/decisions.md 2026-11-19) and intentionally violates flat
+// exception (.agents/registers/decisions.md 2026-11-19) and intentionally violates flat
 // value-box/tab/canvas identity rules; its WCAG AA token/raised-fill contrast
 // and 3D structural contracts are enforced by tests/md-preview-contrast-tests.mjs
 // and tests/ui-contract-tests.mjs (checked for completeness against POPUP_THEME_MAP).

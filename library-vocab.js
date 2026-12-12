@@ -2147,7 +2147,7 @@ function _pbpVocabHoldSelection(gen) {
 
 // The detail's writes (status, groups, note) act for the owner the detail was
 // rendered for, never for whoever is signed in by the time the click's owner
-// read returns (CLAUDE.md account isolation). On a mismatch nothing is
+// read returns (AGENTS.md account isolation). On a mismatch nothing is
 // written; this click took the render generation, so it re-renders the panel
 // for the account that is signed in now. Returns whether to abandon.
 function _pbpVocabOwnerMoved(owner, renderOwner, gen) {

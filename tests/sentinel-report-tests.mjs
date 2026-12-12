@@ -79,7 +79,7 @@ test('due: items and register problems are findings; a missing list is broken', 
     { source: 'freshness', where: 'freshness-ledger.md:58', what: '夹具该再核实了', due: '2026-10-29', daysLeft: -13 },
   ], problems: ['acceptance-debt.md: 读不到文件（ENOENT）'] }, 2);
   assert.deepEqual(rs.map((r) => r.message), ['复盘: due 2026-11-18, in 7 days', '夹具该再核实了: due 2026-10-29, 13 days overdue', 'acceptance-debt.md: 读不到文件（ENOENT）']);
-  assert.deepEqual(rs.map((r) => r.subject), ['expiring-items.md:12', 'freshness-ledger.md:58', '.claude/']);
+  assert.deepEqual(rs.map((r) => r.subject), ['expiring-items.md:12', 'freshness-ledger.md:58', '.agents/registers/']);
   assert.equal(dueRecords(null, 1)[0].kind, 'broken');
   assert.deepEqual(dueRecords({ items: [], problems: [] }, 0), []);
 });

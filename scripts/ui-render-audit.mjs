@@ -37,7 +37,7 @@
 // makes a shard's verdict on its own themes identical to the full run's.
 // Shard 0 additionally runs the single --sweep pass that feeds families 4-11
 // and the spacingScale ledger (one pass covers every theme: geometry tokens
-// are theme invariants, .claude/rules/theme-factory.md). A shard reports its
+// are theme invariants, .agents/rules/theme-factory.md). A shard reports its
 // own slice against known-failures and exits with its own code, so verify
 // fails when ANY shard fails; the only thing it cannot do is the advisory
 // STALE reconciliation (its seenKeys is a slice) -- see report(). Without
@@ -8524,7 +8524,7 @@ function sweepProbe(cfg) {
   // to its own border-box rect. Unlike families 1-3 above, this one's hits
   // are wired into the pass/fail gate (see runSweep's caller in main()),
   // not left as --sweep-only discovery -- geometry/spacing in this codebase
-  // is a hand-maintained, theme-INVARIANT layer (CLAUDE.md: --pp-sp-*/
+  // is a hand-maintained, theme-INVARIANT layer (AGENTS.md: --pp-sp-*/
   // --opt-sp-*/--lib-sp-* "是主题不变量...不进 composer"), so one pass here
   // already covers every data-theme preset; no per-theme repeat needed.
   //
@@ -10975,7 +10975,7 @@ function report(results) {
 
 // The CI emulation must not depend on the developer's OWN fontconfig (round
 // 2 extended this from the help audit to the geometry gate and the sweep --
-// the run .claude/rules/ui-primitives.md asks for before a push): with
+// the run .agents/rules/ui-primitives.md asks for before a push): with
 // FONTCONFIG_FILE set, Chromium and the fc-match parity probe run with
 // XDG_CONFIG_HOME on an empty temp dir, removed on exit and on
 // SIGINT/SIGTERM/SIGHUP, and the probe with its locale pinned.

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Lint for the rule files nobody else watches: CLAUDE.md, AGENTS.md,
-// .claude/rules/*.md, .claude/skills/*/SKILL.md, .claude/expiring-items.md.
+// Lint for the rule files nobody else watches: AGENTS.md, .agents/guide.md,
+// .agents/rules/*.md, .agents/skills/*/SKILL.md, .agents/registers/expiring-items.md.
 //
-//   A. The index table at the end of CLAUDE.md matches the rule files: every
-//      .claude/ file it names exists, every rule file is listed, the files a
-//      row names are matched by that rule's frontmatter `paths:`, and every
-//      `paths:` glob matches at least one tracked file.
+//   A. The index table at the end of AGENTS.md matches the rule files: every
+//      .agents/ file it names exists, every rule file is listed, the files a
+//      row names are matched by that rule's frontmatter `globs:`, and every
+//      `globs:` glob matches at least one tracked file.
 //   B. Backticked references exist: paths, `--flags`, and identifiers.
 //   C. Number claims in the docs (locales, themes, test pages, AI providers)
 //      equal the real count, taken from the file list or an espree AST.
@@ -87,23 +87,28 @@ function codeSpans(text) {
   });
   return spans;
 }
-function parseFrontmatterPaths(text) {
-  const lines = text.split("\n");
-  if (lines[0].trim() !== "---") return null;
-  const end = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
-  if (end < 0) return null;
-  const paths = [];
-  let inPaths = false;
-  for (const l of lines.slice(1, end)) {
-    if (/^paths:\s*$/.test(l)) { inPaths = true; continue; }
-    if (inPaths) {
-      const m = /^\s+-\s+["']?(.*?)["']?\s*$/.exec(l);
-      if (m) paths.push(m[1]);
-      else if (/^\S/.test(l)) inPaths = false;
-    }
-  }
-  return paths;
+// Keep one unambiguous format shared with Antigravity. A malformed rule
+// must stop both lint and lookup instead of silently reducing coverage.
+export function parseRuleGlobs(text) {
+  const header = /^---\r?\ntrigger: glob\r?\nglobs: "([^"\\\r\n]+)"\r?\n---(?:\r?\n|$)/.exec(text);
+  if (!header) return null;
+  const globs = header[1].split(",").map((g) => g.trim());
+  if (globs.some((g) => !g || g.startsWith("/") || g.split("/").includes(".."))) return null;
+  return globs;
 }
+
+export function rulesForFile(root, target, files = listFiles(root)) {
+  if (!target || target.startsWith("/") || target.includes("\\") || target.split("/").some((part) => !part || part === ".." || part === ".")) {
+    throw new Error("请使用仓库根目录下的相对路径");
+  }
+  return files.filter((file) => {
+    if (!/^\.agents\/rules\/[^/]+\.md$/.test(file)) return false;
+    const patterns = parseRuleGlobs(readText(root, file));
+    if (!patterns) throw new Error(file + " 的 trigger 或 globs 无效");
+    return patterns.some((g) => globToRegex(g).test(target));
+  }).sort();
+}
+
 function parseIndex(text) {
   const lines = text.split("\n");
   const h = lines.findIndex((l) => /^##\s/.test(l) && l.includes(INDEX_HEADING));
@@ -116,7 +121,7 @@ function parseIndex(text) {
     const cells = splitCells(l);
     if (cells.length < 2 || /^[-:\s]+$/.test(cells[0])) continue;
     if (cells[1] === "必读") continue;
-    const refs = [...cells[cells.length - 1].matchAll(/`([^`]+)`/g)].map((m) => m[1]).filter((p) => p.startsWith(".claude/"));
+    const refs = [...cells[cells.length - 1].matchAll(/`([^`]+)`/g)].map((m) => m[1]).filter((p) => p.startsWith(".agents/"));
     rows.push({ line: i + 1, first: cells[0], refs });
   }
   return rows;
@@ -167,20 +172,20 @@ const localeCount = (ctx) => new Set(ctx.files.filter((f) => /^_locales\/[^/]+\/
 const themeCount = (ctx) => ctx.files.filter((f) => /^docs\/theme-surface\/pilots\/[^/]+\.tokens\.json$/.test(f)).length;
 export const CLAIMS = [
   { label: "locale 数", re: /(?:_locales\/（|×)(\d+) locale/g, mode: "exact",
-    expect: { "CLAUDE.md": 2, ".claude/rules/l10n.md": 1 }, actual: localeCount },
+    expect: { ".agents/guide.md": 2, ".agents/rules/l10n.md": 1 }, actual: localeCount },
   { label: "README 数", re: /README ?(?:\*\.md ?)?×(\d+)/g, mode: "exact",
-    expect: { "CLAUDE.md": 2, ".claude/rules/l10n.md": 1, ".claude/skills/release/SKILL.md": 1 },
+    expect: { ".agents/guide.md": 2, ".agents/rules/l10n.md": 1, ".agents/skills/release/SKILL.md": 1 },
     actual: (ctx) => ctx.files.filter((f) => /^README(\.[^/]+)?\.md$/.test(f)).length },
   { label: "测试页数", re: /HTML 测试页 (\d+)\+ 套/g, mode: "min",
-    expect: { "CLAUDE.md": 1 },
+    expect: { ".agents/guide.md": 1 },
     actual: (ctx) => ctx.files.filter((f) => /^tests\/[^/]*-tests\.html$/.test(f)).length },
   { label: "站点主题数", re: /(\d+) ?(?:套|个) ?(?:pinboard\.in )?(?:站点主题|预设|preset)/g, mode: "exact",
-    expect: { "CLAUDE.md": 2, ".claude/rules/theme-factory.md": 3 }, actual: themeCount },
+    expect: { "AGENTS.md": 1, ".agents/guide.md": 1, ".agents/rules/theme-factory.md": 3 }, actual: themeCount },
   // The same number in two other wordings. One pattern per wording keeps a single capture group.
   { label: "站点主题数", re: /(\d+) themes for pinboard\.in/g, mode: "exact",
     expect: { "PRODUCT.md": 1 }, actual: themeCount },
   { label: "站点主题数", re: /(\d+)\/\d+ pilot/g, mode: "exact",
-    expect: { ".claude/rules/ui-fonts-icons.md": 1 }, actual: themeCount },
+    expect: { ".agents/rules/ui-fonts-icons.md": 1 }, actual: themeCount },
   { label: "AI 服务商数", re: /AI providers \((\d+)[,)]/g, mode: "exact",
     expect: { "PRODUCT.md": 1 },
     // ids in OPENAI_COMPAT_PROVIDERS + _AI_BESPOKE_PROVIDERS, minus "custom" (user-added endpoints)
@@ -218,23 +223,23 @@ export function lintRules(root, { files = listFiles(root), allow = [], claims = 
   }
 
   // ---------- A ----------
-  const claudeMd = tracked("CLAUDE.md") ? readText(root, "CLAUDE.md") : null;
-  const indexRows = claudeMd === null ? null : parseIndex(claudeMd);
-  const ruleFiles = files.filter((f) => /^\.claude\/rules\/[^/]+\.md$/.test(f));
+  const agentsMd = tracked("AGENTS.md") ? readText(root, "AGENTS.md") : null;
+  const indexRows = agentsMd === null ? null : parseIndex(agentsMd);
+  const ruleFiles = files.filter((f) => /^\.agents\/rules\/[^/]+\.md$/.test(f));
   const frontPaths = new Map(); // rule file -> globs
   for (const rf of ruleFiles) {
-    const p = parseFrontmatterPaths(readText(root, rf));
-    if (p === null || p.length === 0) errors.push(`${rf}: 没有 frontmatter paths:`);
+    const p = parseRuleGlobs(readText(root, rf));
+    if (p === null || p.length === 0) errors.push(`${rf}: 需要 trigger: glob 和有效的 globs:`);
     else frontPaths.set(rf, p);
   }
   if (indexRows === null) {
-    errors.push(`CLAUDE.md: 找不到「${INDEX_HEADING}」索引表`);
+    errors.push(`AGENTS.md: 找不到「${INDEX_HEADING}」索引表`);
   } else {
     const listed = new Set();
     for (const row of indexRows) {
       for (const ref of row.refs) {
         listed.add(ref);
-        if (!tracked(ref)) errors.push(`CLAUDE.md:${row.line}: 索引引用的 ${ref} 不存在`);
+        if (!tracked(ref)) errors.push(`AGENTS.md:${row.line}: 索引引用的 ${ref} 不存在`);
       }
       // Resolve every name in the first column. A name that finds nothing, or a
       // bare name that finds several files, is an error: it must not slip past
@@ -247,45 +252,45 @@ export function lintRules(root, { files = listFiles(root), allow = [], claims = 
         else if (hasGlob(tok)) {
           matches = files.filter((f) => globToRegex(tok)?.test(f));
           const fileGlob = tok.endsWith(".*") || (ext && PATH_EXTS.has(ext));
-          if (matches.length === 0 && fileGlob && !excused("CLAUDE.md", tok)) {
-            errors.push(`CLAUDE.md:${row.line}: 索引里的通配「${tok}」没有匹配任何已跟踪文件`);
+          if (matches.length === 0 && fileGlob && !excused("AGENTS.md", tok)) {
+            errors.push(`AGENTS.md:${row.line}: 索引里的通配「${tok}」没有匹配任何已跟踪文件`);
           }
         } else {
           const same = tok.includes("/") ? [] : files.filter((f) => basename(f) === tok);
           matches = same.length === 1 ? same : [];
-          if (same.length === 0 && !excused("CLAUDE.md", tok)) errors.push(`CLAUDE.md:${row.line}: 索引里的「${tok}」在仓库里找不到对应文件（拼错了，或路径要写全）`);
-          else if (same.length > 1 && !excused("CLAUDE.md", tok)) errors.push(`CLAUDE.md:${row.line}: 索引里的「${tok}」有 ${same.length} 个同名文件（${same.join("、")}），请写出路径`);
+          if (same.length === 0 && !excused("AGENTS.md", tok)) errors.push(`AGENTS.md:${row.line}: 索引里的「${tok}」在仓库里找不到对应文件（拼错了，或路径要写全）`);
+          else if (same.length > 1 && !excused("AGENTS.md", tok)) errors.push(`AGENTS.md:${row.line}: 索引里的「${tok}」有 ${same.length} 个同名文件（${same.join("、")}），请写出路径`);
         }
         resolved.push({ tok, matches });
       }
-      const ruleRefs = row.refs.filter((r) => /^\.claude\/rules\/[^/]+\.md$/.test(r) && frontPaths.has(r));
+      const ruleRefs = row.refs.filter((r) => /^\.agents\/rules\/[^/]+\.md$/.test(r) && frontPaths.has(r));
       for (const rr of ruleRefs) {
         const regs = frontPaths.get(rr).map(globToRegex);
         const covered = (f) => regs.some((re) => re.test(f));
         for (const { tok, matches } of resolved) {
           for (const m of matches) {
             if (!covered(m) && !excused(rr, `索引点名:${m}`)) {
-              errors.push(`CLAUDE.md:${row.line}: 索引说「${tok}」归 ${rr} 管，但 ${m} 不在它的 paths: 里（补 paths:，或把索引改成实际覆盖的文件）`);
+              errors.push(`AGENTS.md:${row.line}: 索引说「${tok}」归 ${rr} 管，但 ${m} 不在它的 globs: 里（补 globs:，或把索引改成实际覆盖的文件）`);
             }
           }
         }
       }
     }
     for (const rf of ruleFiles) {
-      if (!listed.has(rf)) errors.push(`${rf}: 不在 CLAUDE.md 的索引表里`);
+      if (!listed.has(rf)) errors.push(`${rf}: 不在 AGENTS.md 的索引表里`);
     }
   }
   for (const [rf, globs] of frontPaths) {
     for (const g of globs) {
       const re = globToRegex(g);
-      if (!files.some((f) => re.test(f)) && !excused(rf, g)) errors.push(`${rf}: paths: 里的 "${g}" 没有匹配任何已跟踪文件`);
+      if (!files.some((f) => re.test(f)) && !excused(rf, g)) errors.push(`${rf}: globs: 里的 "${g}" 没有匹配任何已跟踪文件`);
     }
   }
 
   // ---------- B ----------
   const scope = files.filter((f) =>
-    f === "CLAUDE.md" || f === "AGENTS.md" || f === ".claude/expiring-items.md" ||
-    /^\.claude\/rules\/[^/]+\.md$/.test(f) || /^\.claude\/skills\/[^/]+\/SKILL\.md$/.test(f));
+    f === "AGENTS.md" || f === ".agents/guide.md" || f === ".agents/registers/expiring-items.md" ||
+    /^\.agents\/rules\/[^/]+\.md$/.test(f) || /^\.agents\/skills\/[^/]+\/SKILL\.md$/.test(f));
   const flagFiles = evidence.filter((f) => FLAG_DIRS.some((d) => f.startsWith(d)) || f === ".qa-scan/run-test.mjs");
   let flagCorpus = null;
   let codeCorpus = null;
@@ -314,7 +319,7 @@ export function lintRules(root, { files = listFiles(root), allow = [], claims = 
   for (const file of scope) {
     const lines = readText(root, file).split("\n");
     const skipLine = new Set();
-    if (file === ".claude/expiring-items.md") {
+    if (file === ".agents/registers/expiring-items.md") {
       lines.forEach((l, i) => { if (/（[^）]*已于 \d{4}-\d{2}-\d{2} 退役[^）]*）/.test(l)) skipLine.add(i + 1); });
     }
     const seen = new Set();

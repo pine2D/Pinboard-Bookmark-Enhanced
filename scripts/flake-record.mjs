@@ -2,7 +2,7 @@
 // Records one flake: a gate command or test page that failed, was retried once
 // (PBP_RETRY_FLAKY=1) and then passed. Appends one JSON line to
 // $PBP_QA_REPORT_DIR/flakes.jsonl (default ~/.local/share/pbp-qa-report), the
-// file .claude/flake-ledger.md tells people to copy from. Under GitHub Actions
+// file .agents/registers/flake-ledger.md tells people to copy from. Under GitHub Actions
 // it also prints a ::warning:: line and adds a line to $GITHUB_STEP_SUMMARY.
 //
 // Used by scripts/run-html-suites.mjs (import) and scripts/verify.sh (CLI):
@@ -46,7 +46,7 @@ export function recordFlake({ stage, target, output, root = ROOT, env = process.
   const file = join(dir, 'flakes.jsonl');
   appendFileSync(file, JSON.stringify(entry) + '\n');
   if (env.GITHUB_ACTIONS === 'true') {
-    out.write(`::warning title=${escapeProperty(`Flaky: ${stage}`)}::${escapeData(`${target} failed once and passed on retry. Add it to .claude/flake-ledger.md.`)}\n`);
+    out.write(`::warning title=${escapeProperty(`Flaky: ${stage}`)}::${escapeData(`${target} failed once and passed on retry. Add it to .agents/registers/flake-ledger.md.`)}\n`);
     if (env.GITHUB_STEP_SUMMARY) {
       appendFileSync(env.GITHUB_STEP_SUMMARY, `- Flaky (passed on retry): \`${stage}\` ${target.replace(/`/g, "'")}\n`);
     }

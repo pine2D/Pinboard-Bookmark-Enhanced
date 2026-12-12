@@ -218,7 +218,7 @@ for (const entry of LOOPBACK_ALLOWLIST) {
   }
 }
 
-// 4. STRUCTURAL layer (Codex final review; CLAUDE.md's grep-is-not-consumption
+// 4. STRUCTURAL layer (Codex final review; AGENTS.md's grep-is-not-consumption
 // rule): evaluate the provider registry the runtime actually dispatches
 // through and require every base host in it to be a disclosed exit. The text
 // scan above stays as the wide net (over-inclusive is safe — it can only

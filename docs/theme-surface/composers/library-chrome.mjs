@@ -13,7 +13,7 @@ const ROW_HIGHLIGHT_FILLS = ["row-current-bg", "row-current-bg-hover", "row-band
 // :root), so a row's dot and its excerpt's mark read as the same colour; dark
 // = the reader's dark highlighter set (md-preview.css --hl-1..5 dark half).
 // Declared here, not imported from either file: isolated contexts may repeat a
-// constant (CLAUDE.md), and the reader's palette must not move when the
+// constant (AGENTS.md), and the reader's palette must not move when the
 // library's does. Only the ALPHA is derived (deriveNoteMarks).
 export const LIB_NOTE_MARK_HUES_LIGHT = Object.freeze(["#facc15", "#4ade80", "#60a5fa", "#f87171", "#c084fc"]);
 export const LIB_NOTE_MARK_HUES_DARK = Object.freeze(["#D9A441", "#5E9C69", "#5689B6", "#B86F8C", "#8B72AF"]);

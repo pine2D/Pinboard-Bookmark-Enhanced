@@ -7,7 +7,7 @@ name: Weekly sentinel
 # findings.jsonl and scripts/sentinel-report.mjs writes the report. Only a
 # check that could not run at all fails the job (and is reported too).
 # With findings, a schedule or manual run replaces the body of the one open
-# issue labelled "sentinel" (user ruling 2026-11-11, .claude/decisions.md) and
+# issue labelled "sentinel" (user ruling 2026-11-11, .agents/registers/decisions.md) and
 # adds a short comment only when the set of findings differs from the last
 # report, so a finding that stays put notifies once. Without findings nothing is touched. A pull request
 # run, or a manual run with dry_run, only shows what it would write.

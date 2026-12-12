@@ -1,5 +1,5 @@
 #!/bin/sh
-# Enforces Conventional Commits message formatting (CLAUDE.md:60) so
+# Enforces Conventional Commits message formatting (.agents/guide.md) so
 # scripts/bump-version.sh and scripts/changelog.py can reliably classify every
 # commit. Auto-bumping manifest.json per commit remains DISABLED (cumulative
 # release mode: run scripts/bump-version.sh + scripts/release.sh when shipping).

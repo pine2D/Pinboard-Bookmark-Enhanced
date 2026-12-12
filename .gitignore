@@ -1,4 +1,6 @@
-.agents/
+.agents/worktrees/
+.agents/settings.local.json
+.agents/scheduled_tasks.lock
 .playwright-mcp/
 release/
 .qa-scan/*
@@ -9,13 +11,14 @@ release/
 
 # Claude Code local state
 .claude/settings.local.json
-# Project skills under .claude/skills/ are tracked one by one; anything else
-# installed there stays local.
-.claude/skills/*
-!.claude/skills/release/
-!.claude/skills/live-ai-test/
-!.claude/skills/theme-surface/
 .claude/scheduled_tasks.lock
+.claude/skills/
+
+# Track only the three repository skills. The release skill overrides release/ above.
+.agents/skills/*
+!.agents/skills/release/
+!.agents/skills/live-ai-test/
+!.agents/skills/theme-surface/
 
 # CodeGraph local index (regenerable; machine-local socket/pid/db)
 .codegraph/

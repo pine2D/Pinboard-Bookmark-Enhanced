@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Enforces the repository's Conventional Commits message contract
-// (CLAUDE.md:60, scripts/bump-version.sh, scripts/changelog.py).
+// (.agents/guide.md, scripts/bump-version.sh, scripts/changelog.py).
 //
 // Usage:
 //   node scripts/commit-msg-lint.mjs <path-to-COMMIT_EDITMSG>

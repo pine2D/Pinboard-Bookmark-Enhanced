@@ -383,10 +383,10 @@ render_audit_gate
 stage "[options-help-render] checking semantic roles and raster alignment"
 gate render node "scripts/options-help-render-audit.mjs"
 
-stage "[docs-lint] checking README x9 mirror + prose contracts + .claude/expiring-items.md 临时事项 expiry dates"
+stage "[docs-lint] checking README x9 mirror + prose contracts + .agents/registers/expiring-items.md 临时事项 expiry dates"
 gate static node "scripts/docs-lint.mjs"
 
-stage "[registers] checking .claude/ registers (decisions, acceptance debt, flake ledger, store ledger, freshness ledger) + lint self-tests"
+stage "[registers] checking .agents/registers/ registers (decisions, acceptance debt, flake ledger, store ledger, freshness ledger) + lint self-tests"
 gate static node "scripts/registers-lint.mjs"
 gate static node "tests/registers-lint-tests.mjs"
 
@@ -397,7 +397,7 @@ stage "[sentinel] checking the weekly sentinel's link check and report against l
 gate static node "tests/link-check-tests.mjs"
 gate static node "tests/sentinel-report-tests.mjs"
 
-stage "[rules-lint] checking CLAUDE.md index, rule files, skills, backticked references and number claims + lint self-tests"
+stage "[rules-lint] checking AGENTS.md index, rule files, skills, backticked references and number claims + lint self-tests"
 gate static node "scripts/rules-lint.mjs"
 gate static node "tests/rules-lint-tests.mjs"
 

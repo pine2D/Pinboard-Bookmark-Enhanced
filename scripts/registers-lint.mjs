@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Lint for the five registers under .claude/: decisions.md, acceptance-debt.md,
+// Lint for the five registers under .agents/registers/: decisions.md, acceptance-debt.md,
 // flake-ledger.md, store-ledger.md, freshness-ledger.md. Format contract: each file's header note and the Task 0
 // brief. Expiry uses the same 14-day grace window as docs-lint's 临时事项 check:
 // overdue 1-14 days WARNs, more than 14 days FAILs.
@@ -592,7 +592,7 @@ function main(argv) {
   const today = process.env.PBP_LINT_TODAY || localToday();
   if (parseDate(today) === null) { console.error(`[registers] PBP_LINT_TODAY "${today}" 不是合法日期`); return 2; }
   const repoRoot = process.env.PBP_REPO_ROOT || join(dirname(fileURLToPath(import.meta.url)), "..");
-  const dir = process.env.PBP_REGISTERS_DIR || join(repoRoot, ".claude");
+  const dir = process.env.PBP_REGISTERS_DIR || join(repoRoot, ".agents/registers");
   const cmpAt = argv.indexOf("--compare-freshness");
   if (cmpAt !== -1) {
     const [oldFile, newFile] = argv.slice(cmpAt + 1, cmpAt + 3);

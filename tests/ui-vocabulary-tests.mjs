@@ -3,7 +3,7 @@
 // (surface, class token) identities, so the contract to pin is "removals pass,
 // additions block, only --write-baseline writes", plus the extraction paths
 // (HTML class attributes AND JS class literals) and the wiring.
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync } from "node:fs";
+import { copyFileSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { tmpdir } from "node:os";
@@ -100,14 +100,38 @@ try {
   rmSync(temp, { recursive: true, force: true });
 }
 
-// wiring: the gate must be reachable from pre-commit (UI consumer group), verify.sh and the edit-time hook
+// wiring: the gate must be reachable from pre-commit (UI consumer group), verify.sh and the edit-time check
 const preCommit = readFileSync(resolve(root, "scripts/pre-commit-hook.sh"), "utf8");
 const verify = readFileSync(resolve(root, "scripts/verify.sh"), "utf8");
 check(preCommit.includes("scripts/ui-vocabulary-lint.mjs"), "pre-commit must run the ui-vocabulary gate");
 check(/UI_VOCAB_RE=.*\(popup\|options\|library\|md-preview\)\\\.html/.test(preCommit), "pre-commit must trigger the UI consumer group on the four surface HTML files");
 check(verify.includes('node "scripts/ui-vocabulary-lint.mjs"'), "verify must run the ui-vocabulary gate");
-const hookSettings = resolve(root, ".claude/settings.json");
-check(existsSync(hookSettings) && /ui-consumer-lint\.mjs/.test(readFileSync(hookSettings, "utf8")), ".claude/settings.json must wire scripts/ui-consumer-lint.mjs as a PostToolUse hook");
+const instructions = readFileSync(resolve(root, "AGENTS.md"), "utf8");
+check(instructions.includes("node scripts/ui-consumer-lint.mjs --file <路径>"), "AGENTS.md must give the edit-time command");
+const edit = mkdtempSync(resolve(tmpdir(), "pbp-edit-check-"));
+try {
+  const layout = "docs/theme-surface/tools/layout-lint.mjs";
+  const composer = "docs/theme-surface/composers/classic-list-v2.mjs";
+  mkdirSync(resolve(edit, "docs/theme-surface/composers"), { recursive: true });
+  mkdirSync(resolve(edit, "docs/theme-surface/tools"), { recursive: true });
+  mkdirSync(resolve(edit, "scripts"));
+  for (const f of [layout, composer, "scripts/ui-vocabulary-lint.mjs", "scripts/ui-consumer-lint.mjs"]) {
+    copyFileSync(resolve(root, f), resolve(edit, f));
+  }
+  for (const f of ["popup.css", "options.css", "library.css", "platinum-controls.css", "popup.html", "options.html", "library.html", "md-preview.html"]) writeFileSync(resolve(edit, f), "");
+  writeFileSync(resolve(edit, "docs/theme-surface/ui-vocabulary.json"), JSON.stringify({
+    version: 1, structuralPattern: "(-row)$",
+    surfaces: { demo: { files: ["popup.html"], exactStructural: [], primitives: ["fg"], regions: [], components: [] } },
+  }));
+  const inspect = () => spawnSync(process.execPath, ["scripts/ui-consumer-lint.mjs", "--file", "popup.html"], { cwd: edit, encoding: "utf8" });
+  const clean = inspect();
+  check(clean.status === 0, "manual check should accept a clean surface: " + clean.stderr);
+  writeFileSync(resolve(edit, "popup.html"), '<div class="unregistered-row"></div>');
+  const broken = inspect();
+  check(broken.status === 2 && /unregistered-row/.test(broken.stderr), "manual check must identify a new structural class: " + broken.stderr);
+} finally {
+  rmSync(edit, { recursive: true, force: true });
+}
 // the registry itself must parse and every registered surface file must exist
 const reg = JSON.parse(readFileSync(resolve(root, "docs/theme-surface/ui-vocabulary.json"), "utf8"));
 for (const [name, s] of Object.entries(reg.surfaces)) for (const f of s.files) check(existsSync(resolve(root, f)), `ui-vocabulary.json: surface ${name} lists missing file ${f}`);
@@ -129,7 +153,7 @@ const governedRe = regexFrom(consumerLint, /^const GOVERNED = \/(.+)\/;$/m, "GOV
 for (const [name, s] of Object.entries(reg.surfaces)) {
   for (const f of s.files) {
     check(uiVocabRe.test(f), `pre-commit UI_VOCAB_RE does not trigger on ${f} (surface ${name}); its class tokens would meet the vocabulary gate only in verify`);
-    check(governedRe.test(f), `ui-consumer-lint GOVERNED does not cover ${f} (surface ${name}); the edit-time hook would skip it`);
+    check(governedRe.test(f), `ui-consumer-lint GOVERNED does not cover ${f} (surface ${name}); the edit-time check would skip it`);
   }
 }
 check(Object.values(reg.surfaces).some((s) => s.files.includes("listbox.js")),
@@ -145,7 +169,7 @@ for (const f of ["md-dict.js", "library-vocab.js", ...dictFiles]) {
   check(uiHtmlRe.test(f), `pre-commit UI_HTML_RE does not trigger on ${f}; ui-contract would meet it only in verify/CI`);
 }
 check(!uiHtmlRe.test("md-dict.json") && !uiHtmlRe.test("tests/dict-entry.js"), "pre-commit UI_HTML_RE must stay anchored to root .js files");
-// The edit-time hook runs layout-lint and the vocabulary gate, never
+// The edit-time check runs layout-lint and the vocabulary gate, never
 // ui-contract, and layout-lint reads only the CSS and HTML files. So on the
 // JS side it governs exactly the files the commit-time vocabulary arm
 // (UI_VOCAB_RE) does: a dict-*.js module (no class tokens, not in the
@@ -153,7 +177,7 @@ check(!uiHtmlRe.test("md-dict.json") && !uiHtmlRe.test("tests/dict-entry.js"), "
 // would read it, while md-dict.js is in both (it mints the lookup's classes).
 for (const f of readdirSync(root).filter((name) => name.endsWith(".js"))) {
   check(governedRe.test(f) === uiVocabRe.test(f),
-    `ui-consumer-lint GOVERNED and pre-commit UI_VOCAB_RE disagree on ${f}; the edit-time hook and the commit-time vocabulary gate must cover the same JS`);
+    `ui-consumer-lint GOVERNED and pre-commit UI_VOCAB_RE disagree on ${f}; the edit-time check and the commit-time vocabulary gate must cover the same JS`);
 }
 for (const f of dictFiles) check(!governedRe.test(f), `ui-consumer-lint GOVERNED matches ${f}, but neither edit-time gate reads it`);
 check(governedRe.test("md-dict.js"), "ui-consumer-lint GOVERNED must cover md-dict.js (it mints the lookup's class tokens)");

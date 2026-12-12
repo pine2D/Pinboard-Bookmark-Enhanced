@@ -199,7 +199,7 @@ function countBareHex(css) {
 // `background: rgba(220, 80, 80, 0.08); /* no --lib-danger-bg token */` is
 // exactly this blind spot). box-shadow/text-shadow/outline etc. are excluded
 // on purpose: shadow rgba() is an existing, intentional convention in this
-// codebase (CLAUDE.md), not a missed token.
+// codebase (AGENTS.md), not a missed token.
 function countQualifyingRgba(css) {
   let hand = stripGeneratedRegions(css).replace(/\/\*[\s\S]*?\*\//g, "");
   hand = stripVarCalls(hand); // a var()-wrapped rgba() fallback is already token-routed, same treatment as hex
@@ -2290,7 +2290,7 @@ check(/\.regen-link:focus-visible \{ [^}]*\}/.test(popupCss) &&
 // omit outline-offset, swap declaration order, spell it in longhands, draw
 // the ring as a literal box-shadow, or delete the 1px core and keep only the
 // glow. All five are the same defect and a string blacklist can only ever
-// name the spellings someone already thought of (CLAUDE.md, "断言问得太窄
+// name the spellings someone already thought of (AGENTS.md, "断言问得太窄
 // 等于没门" -- ask what the simplest missed counter-example looks like).
 //
 // So: parse declarations instead of matching text. Comments are stripped,
@@ -2780,7 +2780,7 @@ check(focusShapeOffenders("@media (forced-colors: active) { .r.selected .b:not(:
     "ui-contract-tests.mjs: §7.3 accepts var(--opt-field-border-focus) on a non-value-box selector (GI-5: the field core is for value boxes and the key-wrap eye only) -- got [" + btnBad.join(" | ") + "]");
 }
 // The same-specificity deletion this sweep made must stay deleted -- it was
-// measured, not eyeballed (CLAUDE.md's two-way cascade rule). .lib-tab had
+// measured, not eyeballed (AGENTS.md's two-way cascade rule). .lib-tab had
 // TWO (0,2,0) :focus-visible rules; the later one won `outline` while the
 // earlier kept supplying `box-shadow`, shipping a hard rectangle with a glow
 // behind it. (The sweep's second deletion, the retired sort segment's shell
@@ -3108,7 +3108,7 @@ check(focusShapeOffenders("@media (forced-colors: active) { .r.selected .b:not(:
 // Comments stripped first, same as the class-level gate above: BOTH of these
 // name a selector that the surrounding prose also has every reason to
 // mention, and a scan over raw source cannot tell a rule from an explanation
-// of why that rule is gone. This is the same failure mode CLAUDE.md records
+// of why that rule is gone. This is the same failure mode AGENTS.md records
 // for contrast-audit's orphan guard, where a comment quoting "info-fg" made
 // the guard believe the token was already handled.
 {
@@ -3122,7 +3122,7 @@ check(focusShapeOffenders("@media (forced-colors: active) { .r.selected .b:not(:
 // @generated:ui-components); the hand-written region keeps geometry, the
 // focus ring and `outline: none`. Everything below reads the registry the
 // composer actually consumes and popup.html's real DOM -- no hand list of
-// selectors or ids (CLAUDE.md, 测试与夹具). This replaces the regex pins that
+// selectors or ids (AGENTS.md, 测试与夹具). This replaces the regex pins that
 // used to name each popup focus rule and its html[data-theme] twin (both
 // gone: the base rules moved into the generated region and the twins were
 // deleted in the same commit).
@@ -5069,7 +5069,7 @@ check(corrected.values.get("pp-theme") === "light" && corrected.values.get("pp-t
 // the expectation, which would just be diffing two copies against a third
 // copy instead of an independent source of truth. scripts/ui-render-audit.mjs
 // carries a fourth, deliberately hand-copied oracle (its own comment says
-// "not imported") that CLAUDE.md's theme-factory rule says must stay
+// "not imported") that AGENTS.md's theme-factory rule says must stay
 // independent of the implementation -- it is intentionally excluded here.
 // pinboard-style.js's PBP_ADAPTIVE_THEME_MAP and md-preview-theme-early.js
 // are excluded too: they resolve a different (adaptive -> CSS variant /
@@ -5269,7 +5269,7 @@ function expectedReaderResolve(mode) {
 // countingArea/countingLocalDual wrap a storage.get so a test can assert not
 // just the end VALUE (already covered above) but the CALL SHAPE -- how many
 // times, and with which defaults, chrome.storage.{local,sync}.get fired --
-// which is the actual product of this task (CLAUDE.md: assertions must
+// which is the actual product of this task (AGENTS.md: assertions must
 // question the category, and "was this hop skipped" can only be answered
 // from what the code actually called, not from the value it settled on).
 function countingArea(response) {
@@ -8194,7 +8194,7 @@ for (const f of readdirSync(root).filter((n) => n.endsWith(".js"))) {
 //
 // PBP_HL_LOCK_PREFIX_WRITERS below is the line that needs editing when
 // background.js's pbpClaimLegacyHighlightOwners() migration retires
-// (.claude/expiring-items.md, due 2026-12-31): deleting its inline "pbp-hl:"
+// (.agents/registers/expiring-items.md, due 2026-12-31): deleting its inline "pbp-hl:"
 // literal from background.js is meant to make this gate fail on purpose
 // (background.js drops out of the detected set while still being
 // registered here) until "background.js" is removed from this array too.
@@ -8611,7 +8611,7 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
 
 // ---- B+ field family, Task 2 (+ fix round 1): every HAND-WRITTEN colour
 // declaration on a value box reads the --opt-field-* family -- the class form
-// of "the stage-0 panel/--opt-border override stays gone" (CLAUDE.md: assert
+// of "the stage-0 panel/--opt-border override stays gone" (AGENTS.md: assert
 // the category, not the instance). "Value box" is the selector model above
 // (subject compound, each :is() argument on its own, ids harvested from
 // options.html), so a .fg / .key-wrap / .entry-block text control, textarea

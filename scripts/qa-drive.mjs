@@ -54,7 +54,7 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(SCRIPT_DIR, "..");
 const QA_SCAN = resolve(REPO, ".qa-scan");
 // Reports live outside the repo: Windows Chrome loads the repo root as the unpacked extension, and a big tree
-// there stalls its startup (2026-11-05). See CLAUDE.md "测试与夹具".
+// there stalls its startup (2026-11-05). See AGENTS.md "测试与夹具".
 const REPORT_ROOT = resolve(process.env.PBP_QA_REPORT_DIR || join(homedir(), ".local/share/pbp-qa-report"));
 const TIMEOUT_MS = 15_000;
 const argv = process.argv.slice(2);
@@ -1933,7 +1933,7 @@ async function driveThemes(context, worker, extId, rep) {
     // Removing both keys forces *-theme-early.js's async correction through
     // its prefers-color-scheme fallback, a branch no other shot exercises.
     // Covers the three surfaces that carry generated @generated:ui-themes
-    // regions (options/library/popup, CLAUDE.md). Only popup also gets the
+    // regions (options/library/popup, AGENTS.md). Only popup also gets the
     // OS-dark variant: options/library's no-preset dark fallback resolves to
     // the literal "flexoki-dark" data-theme (options-theme-early.js:26,
     // shared verbatim by library.html), byte-identical to the

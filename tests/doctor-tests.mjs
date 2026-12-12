@@ -45,9 +45,9 @@ function sandbox({ commit = true } = {}) {
   for (const rel of COPY) { mkdirSync(dirname(join(dir, rel)), { recursive: true }); copyFileSync(join(ROOT, rel), join(dir, rel)); chmodSync(join(dir, rel), statSync(join(ROOT, rel)).mode); }
   put(dir, 'shared.js', 'const SETTINGS_DEFAULTS = {};\n');
   put(dir, 'ai.js', 'const OPENAI_COMPAT_PROVIDERS = { alpha: { defaultModel: "a-1" } };\nconst _AI_BESPOKE_PROVIDERS = {};\n');
-  put(dir, '.claude/expiring-items.md', '# x\n\n## 临时事项\n\n- **远（到期日 2027-06-01）**\n');
-  put(dir, '.claude/acceptance-debt.md', '# x\n\n## 待验\n\n| 编号 | 登记日 | 来源 | 验什么 | 怎么验 | 到期日 |\n|---|---|---|---|---|---|\n\n## 已清\n\n| 编号 | 清账日 | 结果 |\n|---|---|---|\n');
-  put(dir, '.claude/freshness-ledger.md', `# x\n\n## 默认模型\n\n${FM}| alpha | a-1 | 未核实 | - |\n\n## 远端夹具\n\n${FF}| S | ai.js | 2026-11-01 | - |\n`);
+  put(dir, '.agents/registers/expiring-items.md', '# x\n\n## 临时事项\n\n- **远（到期日 2027-06-01）**\n');
+  put(dir, '.agents/registers/acceptance-debt.md', '# x\n\n## 待验\n\n| 编号 | 登记日 | 来源 | 验什么 | 怎么验 | 到期日 |\n|---|---|---|---|---|---|\n\n## 已清\n\n| 编号 | 清账日 | 结果 |\n|---|---|---|\n');
+  put(dir, '.agents/registers/freshness-ledger.md', `# x\n\n## 默认模型\n\n${FM}| alpha | a-1 | 未核实 | - |\n\n## 远端夹具\n\n${FF}| S | ai.js | 2026-11-01 | - |\n`);
   put(dir, 'scripts/slice-anchor-baseline.json', JSON.stringify({ total: 7, files: {} }));
   put(dir, 'scripts/eslint-suppressions.json', JSON.stringify({ 'a.js': { 'pbp/no-silent-catch': { count: 3 }, 'no-undef': { count: 2 } }, 'b.js': { 'pbp/no-silent-catch': { count: 4 } } }));
   put(dir, 'scripts/ui-vocabulary-baseline.json', JSON.stringify({ version: 1, entries: [{}, {}, {}] }));
@@ -154,10 +154,10 @@ test('tags: offline and no origin skip; missing release tags warn; an unreachabl
 test('due: an overdue or near item warns; a broken register is reported', () => {
   const d = sandbox();
   assert.equal(statusOf(d, 'due').status, 'ok');
-  put(d, '.claude/expiring-items.md', '# x\n\n## 临时事项\n\n- **近（到期日 2026-11-20）**\n');
+  put(d, '.agents/registers/expiring-items.md', '# x\n\n## 临时事项\n\n- **近（到期日 2026-11-20）**\n');
   const near = statusOf(d, 'due');
   assert.equal(near.status, 'warn'); assert.match(near.line, /1 register item.*0 overdue/); assert.match(near.fix, /--due-within 14/);
-  put(d, '.claude/freshness-ledger.md', `# x\n\n## 默认模型\n\n${FM}| alpha | a-0 | 未核实 | - |\n\n## 远端夹具\n\n${FF}`);
+  put(d, '.agents/registers/freshness-ledger.md', `# x\n\n## 默认模型\n\n${FM}| alpha | a-0 | 未核实 | - |\n\n## 远端夹具\n\n${FF}`);
   assert.match(statusOf(d, 'due').line, /register problem/);
 });
 

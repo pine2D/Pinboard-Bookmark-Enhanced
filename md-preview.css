@@ -721,7 +721,7 @@ body.ask-open #zen-bar { right: calc(480px + 12px); }
 .zen-btn svg { width: 13px; height: 13px; }
 /* "Aa" typography entry shares .zen-btn but is text, not an inline SVG --
    plain Latin glyphs ride the named --latin stack (no emoji/dingbat, no
-   slow-font fallback risk per the CLAUDE.md font iron rule). */
+   slow-font fallback risk per the AGENTS.md font iron rule). */
 #zen-typo-btn { font-size: 11px; font-weight: 600; }
 
 .content-view.hidden { display: none; }
@@ -1687,7 +1687,7 @@ body.tr-only #rendered-view blockquote blockquote > .pb-comment-body:first-child
    popup -- degrade, don't break. ::picker-icon is hidden because the closed
    control already draws its own data-URI chevron (above). ::checkmark is
    hidden deliberately: its UA content is a text checkmark glyph (U+2713),
-   the same slow-font-fallback trap as any literal dingbat (CLAUDE.md font
+   the same slow-font-fallback trap as any literal dingbat (AGENTS.md font
    section); checked state uses the same pressed vocabulary as
    .toggle-btn.active (md-preview.css ~:265 -- btn-hover fill +
    --link-on-raised text, D3 batch3 T1, dark-mode text fix

@@ -190,7 +190,7 @@
 
   /* One-off page-local tokens (design-uplift Task 13, var()-first hex/rgba
      migration). Real :root defaults only -- no var(--pp-X, literal) fallback
-     form (CLAUDE.md single-default-per-token discipline, options.css's
+     form (AGENTS.md single-default-per-token discipline, options.css's
      Task 12 precedent). The seven fallbacks that had drifted back in
      (--pp-popup-width, --pp-ok-fg x2, --pp-danger, --pp-divider, --pp-accent,
      --pp-tag-hover, --pp-on-accent) were removed 2026-09-18, audit N2:
@@ -741,7 +741,7 @@ html[data-section="login"] .quick-actions { display: none !important; }
 .fc-btn-secondary:active:not(:disabled) { transform: scale(0.97); }
 .fc-dismiss {
   background: transparent; border: 0; color: inherit;
-  cursor: pointer; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; /* the 24px hit floor: an x-only button is a dismiss icon (CLAUDE.md sanctions the U+00D7 glyph) */ font-size: 14px; line-height: 1; font-family: inherit;
+  cursor: pointer; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; /* the 24px hit floor: an x-only button is a dismiss icon (AGENTS.md sanctions the U+00D7 glyph) */ font-size: 14px; line-height: 1; font-family: inherit;
 }
 .fc-dismiss:hover { background: color-mix(in srgb, currentColor 18%, transparent); border-radius: var(--pp-radius-sm); }
 .fc-dismiss:active:not(:disabled) { transform: scale(0.97); }

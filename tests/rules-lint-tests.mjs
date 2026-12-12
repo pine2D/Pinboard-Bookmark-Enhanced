@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { lintRules, globToRegex, objectKeysFromSource, CLAIMS } from '../scripts/rules-lint.mjs';
+import { lintRules, rulesForFile, globToRegex, objectKeysFromSource, CLAIMS } from '../scripts/rules-lint.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'rules-lint.mjs');
 
@@ -22,16 +22,16 @@ function repo(files) {
 }
 test.after(() => { for (const r of made) rmSync(r, { recursive: true, force: true }); });
 
-const rule = (paths, body = '# rule\n') => `---\npaths:\n${paths.map((p) => `  - "${p}"`).join('\n')}\n---\n\n${body}`;
+const rule = (paths, body = '# rule\n') => '---\ntrigger: glob\nglobs: "' + paths.join(', ') + '"\n---\n\n' + body;
 const index = (...rows) => `# Proj\n\nintro\n\n## 规则与技能索引\n\n| 改这些文件 | 必读 |\n|---|---|\n${rows.join('\n')}\n`;
 const row = (first, ref) => `| ${first} | \`${ref}\` |`;
 
 // A tree that passes with no claims; tests break one thing at a time.
 const base = (over = {}) => ({
-  'CLAUDE.md': index(row('a.js、b.js', '.claude/rules/alpha.md'), row('发版', '.claude/skills/rel/SKILL.md'), row('迁移', '.claude/expiring-items.md')),
-  '.claude/rules/alpha.md': rule(['a.js', 'b.js']),
-  '.claude/skills/rel/SKILL.md': '---\nname: rel\n---\n\n# rel\n',
-  '.claude/expiring-items.md': '# items\n',
+  'AGENTS.md': index(row('a.js、b.js', '.agents/rules/alpha.md'), row('发版', '.agents/skills/rel/SKILL.md'), row('迁移', '.agents/registers/expiring-items.md')),
+  '.agents/rules/alpha.md': rule(['a.js', 'b.js']),
+  '.agents/skills/rel/SKILL.md': '---\nname: rel\n---\n\n# rel\n',
+  '.agents/registers/expiring-items.md': '# items\n',
   'a.js': 'const x = 1;\n',
   'b.js': 'const y = 2;\n',
   ...over,
@@ -49,56 +49,70 @@ test('baseline fixture passes', () => {
 
 // ---- A: index and rule files ----
 test('A: index names a rule file that does not exist', () => {
-  const e = errorsOf(base({ 'CLAUDE.md': index(row('a.js', '.claude/rules/alpha.md'), row('c.js', '.claude/rules/ghost.md')) }));
+  const e = errorsOf(base({ 'AGENTS.md': index(row('a.js', '.agents/rules/alpha.md'), row('c.js', '.agents/rules/ghost.md')) }));
   assert.ok(has(e, /ghost\.md.*不存在/), e.join('\n'));
 });
 test('A: a rule file missing from the index fails', () => {
-  const e = errorsOf(base({ '.claude/rules/orphan.md': rule(['a.js']) }));
-  assert.ok(has(e, /orphan\.md.*不在 CLAUDE\.md 的索引表里/), e.join('\n'));
+  const e = errorsOf(base({ '.agents/rules/orphan.md': rule(['a.js']) }));
+  assert.ok(has(e, /orphan\.md.*不在 AGENTS\.md 的索引表里/), e.join('\n'));
 });
 test('A: a file the row names but the frontmatter does not match fails', () => {
-  const e = errorsOf(base({ '.claude/rules/alpha.md': rule(['a.js']) }));
-  assert.ok(has(e, /b\.js.*不在它的 paths/), e.join('\n'));
+  const e = errorsOf(base({ '.agents/rules/alpha.md': rule(['a.js']) }));
+  assert.ok(has(e, /b\.js.*不在它的 globs/), e.join('\n'));
 });
 test('A: a wildcard in the row expands and every match must be covered', () => {
   const files = base({
-    'CLAUDE.md': index(row('md-*.js', '.claude/rules/alpha.md')),
-    '.claude/rules/alpha.md': rule(['md-one.js']),
+    'AGENTS.md': index(row('md-*.js', '.agents/rules/alpha.md')),
+    '.agents/rules/alpha.md': rule(['md-one.js']),
     'md-one.js': '', 'md-two.js': '',
   });
   const e = errorsOf(files);
-  assert.ok(has(e, /md-two\.js.*不在它的 paths/), e.join('\n'));
+  assert.ok(has(e, /md-two\.js.*不在它的 globs/), e.join('\n'));
   assert.ok(!has(e, /md-one\.js/), e.join('\n'));
   // covering the second file turns it green
-  assert.deepEqual(errorsOf({ ...files, '.claude/rules/alpha.md': rule(['md-*.js']) }), []);
+  assert.deepEqual(errorsOf({ ...files, '.agents/rules/alpha.md': rule(['md-*.js']) }), []);
 });
-test('A: a paths: glob that matches nothing fails; the allow-list excuses it', () => {
-  const files = base({ '.claude/rules/alpha.md': rule(['a.js', 'b.js', 'nothing/**']) });
+test('A: a globs: entry that matches nothing fails; the allow-list excuses it', () => {
+  const files = base({ '.agents/rules/alpha.md': rule(['a.js', 'b.js', 'nothing/**']) });
   assert.ok(has(errorsOf(files), /"nothing\/\*\*" 没有匹配任何已跟踪文件/));
-  const ok = errorsOf(files, { allow: [{ file: '.claude/rules/alpha.md', token: 'nothing/**', reason: 'gitignored' }] });
+  const ok = errorsOf(files, { allow: [{ file: '.agents/rules/alpha.md', token: 'nothing/**', reason: 'gitignored' }] });
   assert.deepEqual(ok, []);
 });
-test('A: a rule file without frontmatter paths fails', () => {
-  const e = errorsOf(base({ '.claude/rules/alpha.md': '# no frontmatter\n' }));
-  assert.ok(has(e, /alpha\.md: 没有 frontmatter paths/), e.join('\n'));
+test('A: invalid triggers, lists, empty patterns and duplicate fields are rejected by both entry points', () => {
+  for (const header of ['trigger: manual\nglobs: "a.js"', 'globs: "a.js"', 'trigger: glob\nglobs: [a.js]', 'trigger: glob\nglobs: "a.js, ,b.js"', 'trigger: glob\nglobs: "a.js"\nglobs: "b.js"']) {
+    const files = base({ '.agents/rules/alpha.md': '---\n' + header + '\n---\n' });
+    assert.ok(has(errorsOf(files), /需要 trigger: glob/), header);
+    assert.throws(() => rulesForFile(repo(files), 'a.js'), /globs/);
+  }
+});
+test('A: lookup includes multiple matches and recursive patterns, even for new files', () => {
+  const dir = repo(base({ '.agents/rules/beta.md': rule(['*.js', 'docs/**/*.md']) }));
+  assert.deepEqual(rulesForFile(dir, 'b.js'), ['.agents/rules/alpha.md', '.agents/rules/beta.md']);
+  for (const name of ['docs/new.md', 'docs/x/y/z.md']) assert.deepEqual(rulesForFile(dir, name), ['.agents/rules/beta.md']);
+  assert.deepEqual(rulesForFile(dir, 'src/b.js'), []);
+  assert.throws(() => rulesForFile(dir, '../oops.js'));
+});
+test('A: a rule file without a glob header fails', () => {
+  const e = errorsOf(base({ '.agents/rules/alpha.md': '# no frontmatter\n' }));
+  assert.ok(has(e, /alpha\.md: 需要 trigger: glob/), e.join('\n'));
 });
 test('A: rows for registers and skills are accepted; the frontmatter check only runs for rules', () => {
   const files = base({
-    'CLAUDE.md': index(row('a.js、b.js', '.claude/rules/alpha.md'), row('裁决 c.js', '.claude/decisions.md'), row('发版', '.claude/skills/rel/SKILL.md')),
-    '.claude/decisions.md': '# d\n', 'c.js': '',
+    'AGENTS.md': index(row('a.js、b.js', '.agents/rules/alpha.md'), row('裁决 c.js', '.agents/registers/decisions.md'), row('发版', '.agents/skills/rel/SKILL.md')),
+    '.agents/registers/decisions.md': '# d\n', 'c.js': '',
   });
   assert.deepEqual(errorsOf(files), []);
   const missing = { ...files };
-  delete missing['.claude/decisions.md'];
+  delete missing['.agents/registers/decisions.md'];
   assert.ok(has(errorsOf(missing), /decisions\.md.*不存在/));
 });
 test('A: file names inside parentheses in the row are checked too', () => {
-  const files = base({ 'CLAUDE.md': index(row('a.js（运行时创建时也读 c.js）', '.claude/rules/alpha.md')), 'c.js': '' });
-  assert.ok(has(errorsOf(files), /c\.js.*不在它的 paths/), 'c.js sits only in the parenthesis');
-  assert.deepEqual(errorsOf({ ...files, '.claude/rules/alpha.md': rule(['a.js', 'b.js', 'c.js']) }), []);
+  const files = base({ 'AGENTS.md': index(row('a.js（运行时创建时也读 c.js）', '.agents/rules/alpha.md')), 'c.js': '' });
+  assert.ok(has(errorsOf(files), /c\.js.*不在它的 globs/), 'c.js sits only in the parenthesis');
+  assert.deepEqual(errorsOf({ ...files, '.agents/rules/alpha.md': rule(['a.js', 'b.js', 'c.js']) }), []);
 });
 test('A: a name the index cannot resolve is an error', () => {
-  const rowFor = (first) => base({ 'CLAUDE.md': index(row(first, '.claude/rules/alpha.md')) });
+  const rowFor = (first) => base({ 'AGENTS.md': index(row(first, '.agents/rules/alpha.md')) });
   // misspelt name with a known extension
   assert.ok(has(errorsOf(rowFor('a.js、md-higlight.js')), /md-higlight\.js.*找不到/));
   // old shorthand with slashes
@@ -110,59 +124,59 @@ test('A: a name the index cannot resolve is an error', () => {
   // a name that resolves is fine, and a glob without an extension stays quiet
   assert.deepEqual(errorsOf({ ...rowFor('a.js、b.js、docs/**') }), []);
   // the allow-list excuses it
-  const entry = { file: 'CLAUDE.md', token: 'md-higlight.js', reason: 'test' };
+  const entry = { file: 'AGENTS.md', token: 'md-higlight.js', reason: 'test' };
   assert.deepEqual(errorsOf(rowFor('a.js、b.js、md-higlight.js'), { allow: [entry] }), []);
 });
 test('A: unresolved names are checked on register rows too', () => {
   const files = base({
-    'CLAUDE.md': index(row('a.js、b.js', '.claude/rules/alpha.md'), row('裁决 nope.js', '.claude/decisions.md')),
-    '.claude/decisions.md': '# d\n',
+    'AGENTS.md': index(row('a.js、b.js', '.agents/rules/alpha.md'), row('裁决 nope.js', '.agents/registers/decisions.md')),
+    '.agents/registers/decisions.md': '# d\n',
   });
   assert.ok(has(errorsOf(files), /nope\.js.*找不到/));
 });
 test('A: a bare name shared by two tracked files asks for the path', () => {
   const files = base({
-    'CLAUDE.md': index(row('a.js、b.js、smoke.mjs', '.claude/rules/alpha.md')),
-    '.claude/rules/alpha.md': rule(['a.js', 'b.js', 'scripts/smoke.mjs', 'tests/smoke.mjs']),
+    'AGENTS.md': index(row('a.js、b.js、smoke.mjs', '.agents/rules/alpha.md')),
+    '.agents/rules/alpha.md': rule(['a.js', 'b.js', 'scripts/smoke.mjs', 'tests/smoke.mjs']),
     'scripts/smoke.mjs': '', 'tests/smoke.mjs': '',
   });
   assert.ok(has(errorsOf(files), /smoke\.mjs.*2 个同名文件.*写出路径/), errorsOf(files).join('\n'));
   // with the path written out it passes
-  assert.deepEqual(errorsOf({ ...files, 'CLAUDE.md': index(row('a.js、b.js、scripts/smoke.mjs', '.claude/rules/alpha.md')) }), []);
+  assert.deepEqual(errorsOf({ ...files, 'AGENTS.md': index(row('a.js、b.js、scripts/smoke.mjs', '.agents/rules/alpha.md')) }), []);
 });
 test('A: a missing index table fails', () => {
-  const e = errorsOf(base({ 'CLAUDE.md': '# Proj\n' }));
+  const e = errorsOf(base({ 'AGENTS.md': '# Proj\n' }));
   assert.ok(has(e, /找不到.*索引表/), e.join('\n'));
 });
 test('A: a row naming a bare file resolves by unique basename in a folder', () => {
   const files = base({
-    'CLAUDE.md': index(row('a.js、smoke.mjs', '.claude/rules/alpha.md')),
-    '.claude/rules/alpha.md': rule(['a.js', 'scripts/smoke.mjs']),
+    'AGENTS.md': index(row('a.js、smoke.mjs', '.agents/rules/alpha.md')),
+    '.agents/rules/alpha.md': rule(['a.js', 'scripts/smoke.mjs']),
     'scripts/smoke.mjs': '',
   });
   assert.deepEqual(errorsOf(files), []);
-  assert.ok(has(errorsOf({ ...files, '.claude/rules/alpha.md': rule(['a.js']) }), /smoke\.mjs.*不在它的 paths/));
+  assert.ok(has(errorsOf({ ...files, '.agents/rules/alpha.md': rule(['a.js']) }), /smoke\.mjs.*不在它的 globs/));
 });
 
 // ---- B: backtick references ----
-const doc = (body) => base({ '.claude/rules/alpha.md': rule(['a.js', 'b.js'], body) });
+const doc = (body) => base({ '.agents/rules/alpha.md': rule(['a.js', 'b.js'], body) });
 test('B: a dangling path reference fails; an existing one passes', () => {
   assert.ok(has(errorsOf(doc('see `missing/file.js` here\n')), /alpha\.md:\d+:.*missing\/file\.js/));
   assert.deepEqual(errorsOf(doc('see `a.js` and `a.js:12` here\n')), []);
 });
 test('B: a directory ending in / and a wildcard need a match', () => {
-  const files = base({ 'docs/x/one.md': '', '.claude/rules/alpha.md': rule(['a.js', 'b.js'], 'dir `docs/x/` glob `docs/x/*.md`\n') });
+  const files = base({ 'docs/x/one.md': '', '.agents/rules/alpha.md': rule(['a.js', 'b.js'], 'dir `docs/x/` glob `docs/x/*.md`\n') });
   assert.deepEqual(errorsOf(files), []);
   assert.ok(has(errorsOf(doc('dir `docs/y/` here\n')), /docs\/y\//));
   assert.ok(has(errorsOf(doc('glob `docs/y/*.md` here\n')), /docs\/y\/\*\.md/));
 });
 test('B: a path relative to docs/theme-surface/ resolves', () => {
-  const files = base({ 'docs/theme-surface/tools/sync.mjs': '', '.claude/rules/alpha.md': rule(['a.js', 'b.js'], 'run `tools/sync.mjs`\n') });
+  const files = base({ 'docs/theme-surface/tools/sync.mjs': '', '.agents/rules/alpha.md': rule(['a.js', 'b.js'], 'run `tools/sync.mjs`\n') });
   assert.deepEqual(errorsOf(files), []);
   assert.ok(has(errorsOf(doc('run `tools/sync.mjs`\n')), /tools\/sync\.mjs/), 'without the file it must fail');
 });
 test('B: a sibling file in the same folder resolves', () => {
-  const files = base({ '.claude/rules/beta.md': rule(['b.js']), 'CLAUDE.md': index(row('a.js', '.claude/rules/alpha.md'), row('b.js', '.claude/rules/beta.md')), '.claude/rules/alpha.md': rule(['a.js'], 'see `beta.md`\n') });
+  const files = base({ '.agents/rules/beta.md': rule(['b.js']), 'AGENTS.md': index(row('a.js', '.agents/rules/alpha.md'), row('b.js', '.agents/rules/beta.md')), '.agents/rules/alpha.md': rule(['a.js'], 'see `beta.md`\n') });
   assert.deepEqual(errorsOf(files), []);
   assert.ok(has(errorsOf(doc('see `gamma.md`\n')), /gamma\.md/));
 });
@@ -200,7 +214,7 @@ test('B: a name family wildcard with no slash and no extension is not a path', (
 test('B: a name ending in .* is a path glob and needs a match', () => {
   assert.ok(has(errorsOf(doc('files `ghost.*` here\n')), /ghost\.\*/));
   assert.deepEqual(errorsOf({ ...doc('files `a.*` here\n') }), []);
-  const entry = { file: '.claude/rules/alpha.md', token: 'ghost.*', reason: 'a variable' };
+  const entry = { file: '.agents/rules/alpha.md', token: 'ghost.*', reason: 'a variable' };
   assert.deepEqual(errorsOf(doc('files `ghost.*` here\n'), { allow: [entry] }), []);
 });
 test('B: fenced code blocks are not scanned', () => {
@@ -208,38 +222,39 @@ test('B: fenced code blocks are not scanned', () => {
 });
 test('B: retired history lines in expiring-items.md are skipped, other lines are not', () => {
   const retired = '- 旧迁移（`gone/old.js` 已于 2026-01-01 退役）\n';
-  assert.deepEqual(errorsOf(base({ '.claude/expiring-items.md': retired })), []);
+  assert.deepEqual(errorsOf(base({ '.agents/registers/expiring-items.md': retired })), []);
   const live = '- 迁移 `gone/old.js` 到期 2027-01-01\n';
-  assert.ok(has(errorsOf(base({ '.claude/expiring-items.md': live })), /expiring-items\.md:1:.*gone\/old\.js/));
+  assert.ok(has(errorsOf(base({ '.agents/registers/expiring-items.md': live })), /expiring-items\.md:1:.*gone\/old\.js/));
   // the skip is for that line only
-  assert.ok(has(errorsOf(base({ '.claude/expiring-items.md': retired + live })), /expiring-items\.md:2:/));
+  assert.ok(has(errorsOf(base({ '.agents/registers/expiring-items.md': retired + live })), /expiring-items\.md:2:/));
 });
 test('B: the allow-list excuses a reference, and an unused entry is an error', () => {
   const files = doc('see `missing/file.js`\n');
-  const entry = { file: '.claude/rules/alpha.md', token: 'missing/file.js', reason: 'gitignored' };
+  const entry = { file: '.agents/rules/alpha.md', token: 'missing/file.js', reason: 'gitignored' };
   assert.deepEqual(errorsOf(files, { allow: [entry] }), []);
   const stale = errorsOf(doc('nothing odd\n'), { allow: [entry] });
   assert.ok(has(stale, /用不上/), stale.join('\n'));
   // an entry for the wrong file does not excuse it
-  assert.ok(has(errorsOf(files, { allow: [{ ...entry, file: 'CLAUDE.md' }] }), /missing\/file\.js/));
+  assert.ok(has(errorsOf(files, { allow: [{ ...entry, file: 'AGENTS.md' }] }), /missing\/file\.js/));
 });
 test('B: an allow-list entry without a reason is an error', () => {
-  const e = errorsOf(doc('see `missing/file.js`\n'), { allow: [{ file: '.claude/rules/alpha.md', token: 'missing/file.js' }] });
+  const e = errorsOf(doc('see `missing/file.js`\n'), { allow: [{ file: '.agents/rules/alpha.md', token: 'missing/file.js' }] });
   assert.ok(has(e, /缺 file、token 或 reason/), e.join('\n'));
 });
 test('B: AGENTS.md and skills are in scope', () => {
+  assert.ok(has(errorsOf(base({ '.agents/guide.md': 'see `nope/x.js`\n' })), /guide\.md:1:/));
   assert.ok(has(errorsOf(base({ 'AGENTS.md': 'see `nope/x.js`\n' })), /AGENTS\.md:1:/));
-  assert.ok(has(errorsOf(base({ '.claude/skills/rel/SKILL.md': '---\nname: rel\n---\nsee `nope/x.js`\n' })), /SKILL\.md:4:/));
+  assert.ok(has(errorsOf(base({ '.agents/skills/rel/SKILL.md': '---\nname: rel\n---\nsee `nope/x.js`\n' })), /SKILL\.md:4:/));
 });
 
 // ---- C: number claims ----
 const claimOf = (n, mode = 'exact') => [{
-  label: '测试页数', re: /(\d+)\+? 套页/g, mode, expect: { 'CLAUDE.md': 1 },
+  label: '测试页数', re: /(\d+)\+? 套页/g, mode, expect: { 'AGENTS.md': 1 },
   actual: (ctx) => ctx.files.filter((f) => /^tests\/.*-tests\.html$/.test(f)).length,
 }];
 const withClaim = (said, pages) => {
   const files = base();
-  files['CLAUDE.md'] += `\n共 ${said} 套页\n`;
+  files['AGENTS.md'] += `\n共 ${said} 套页\n`;
   for (let i = 0; i < pages; i++) files[`tests/p${i}-tests.html`] = '';
   return files;
 };
@@ -255,14 +270,14 @@ test('C: an "N+" claim fails only when the real value is below N', () => {
 });
 test('C: every occurrence of a claim is checked', () => {
   const files = withClaim(3, 3);
-  files['CLAUDE.md'] += '\n又写 5 套页\n';
-  const claims = [{ ...claimOf(3)[0], expect: { 'CLAUDE.md': 2 } }];
+  files['AGENTS.md'] += '\n又写 5 套页\n';
+  const claims = [{ ...claimOf(3)[0], expect: { 'AGENTS.md': 2 } }];
   assert.ok(has(errorsOf(files, { claims }), /写 5，实际是 3/));
 });
 test('C: a second occurrence in another file is found and its number checked', () => {
   const files = withClaim(3, 3);
-  files['.claude/rules/alpha.md'] = rule(['a.js', 'b.js'], '这里也写 5 套页\n');
-  const claims = [{ ...claimOf(3)[0], expect: { 'CLAUDE.md': 1, '.claude/rules/alpha.md': 1 } }];
+  files['.agents/rules/alpha.md'] = rule(['a.js', 'b.js'], '这里也写 5 套页\n');
+  const claims = [{ ...claimOf(3)[0], expect: { 'AGENTS.md': 1, '.agents/rules/alpha.md': 1 } }];
   assert.ok(has(errorsOf(files, { claims }), /alpha\.md:\d+:.*写 5，实际是 3/));
   // the same file, when the claim table does not list it, is a count error
   const e = errorsOf(files, { claims: claimOf(3) });
@@ -271,12 +286,12 @@ test('C: a second occurrence in another file is found and its number checked', (
 test('C: an occurrence count that differs from the expected one is an error', () => {
   const files = withClaim(3, 3);
   // one occurrence reworded away: the other still matches, but the count is off
-  const claims = [{ ...claimOf(3)[0], expect: { 'CLAUDE.md': 2 } }];
+  const claims = [{ ...claimOf(3)[0], expect: { 'AGENTS.md': 2 } }];
   const e = errorsOf(files, { claims });
-  assert.ok(has(e, /CLAUDE\.md.*找到 1 处（行 [^）]*），预期 2 处/), e.join('\n'));
+  assert.ok(has(e, /AGENTS\.md.*找到 1 处（行 [^）]*），预期 2 处/), e.join('\n'));
   // one extra occurrence
   const more = withClaim(3, 3);
-  more['CLAUDE.md'] += '\n再写 3 套页\n';
+  more['AGENTS.md'] += '\n再写 3 套页\n';
   assert.ok(has(errorsOf(more, { claims: claimOf(3) }), /找到 2 处（行 [^）]*），预期 1 处/));
 });
 test('C: a claim whose wording vanished from the doc is an error, not a silent skip', () => {
@@ -302,19 +317,20 @@ const _AI_BESPOKE_PROVIDERS = {
 // (plus one helper page that must not count), 3 pilots, 4 provider ids.
 function claimsTree() {
   const files = base({
-    'CLAUDE.md': base()['CLAUDE.md'] + '\n_locales/（2 locale）\n×2 locale\nREADME*.md ×2\nREADME×2\nHTML 测试页 2+ 套\n3 套站点主题\n3 套 pinboard.in 站点主题\n',
-    '.claude/rules/theme-factory.md': rule(['a.js'], '3 套 preset 渲染\n3 个站点主题\n3 套预设\n'),
-    '.claude/rules/l10n.md': rule(['a.js'], '×2 locale 镜像；README ×2 结构\n'),
-    '.claude/skills/release/SKILL.md': '---\nname: release\n---\n\nREADME×2\n',
+    'AGENTS.md': base()['AGENTS.md'] + '\n3 套 pinboard.in 站点主题\n',
+    '.agents/guide.md': '_locales/（2 locale）\n×2 locale\nREADME*.md ×2\nREADME×2\nHTML 测试页 2+ 套\n3 套站点主题\n',
+    '.agents/rules/theme-factory.md': rule(['a.js'], '3 套 preset 渲染\n3 个站点主题\n3 套预设\n'),
+    '.agents/rules/l10n.md': rule(['a.js'], '×2 locale 镜像；README ×2 结构\n'),
+    '.agents/skills/release/SKILL.md': '---\nname: release\n---\n\nREADME×2\n',
     'PRODUCT.md': '- AI providers (4, plus OpenAI-compatible endpoints)\n- 3 themes for pinboard.in plus custom CSS\n',
-    '.claude/rules/ui-fonts-icons.md': rule(['a.js'], '3/3 pilot 的字体栈\n'),
+    '.agents/rules/ui-fonts-icons.md': rule(['a.js'], '3/3 pilot 的字体栈\n'),
     'ai.js': AI_SRC,
     '_locales/en/messages.json': '{}', '_locales/ja/messages.json': '{}',
     'README.md': '', 'README.ja.md': '',
     'tests/a-tests.html': '', 'tests/b-tests.html': '', 'tests/helper.html': '',
     'docs/theme-surface/pilots/x.tokens.json': '{}', 'docs/theme-surface/pilots/y.tokens.json': '{}', 'docs/theme-surface/pilots/z.tokens.json': '{}',
   });
-  files['CLAUDE.md'] = files['CLAUDE.md'].replace('| 迁移 |', '| 主题 | `.claude/rules/theme-factory.md` |\n| 文案 | `.claude/rules/l10n.md` |\n| 字体 | `.claude/rules/ui-fonts-icons.md` |\n| 发 | `.claude/skills/release/SKILL.md` |\n| 迁移 |');
+  files['AGENTS.md'] = files['AGENTS.md'].replace('| 迁移 |', '| 主题 | `.agents/rules/theme-factory.md` |\n| 文案 | `.agents/rules/l10n.md` |\n| 字体 | `.agents/rules/ui-fonts-icons.md` |\n| 发 | `.agents/skills/release/SKILL.md` |\n| 迁移 |');
   return files;
 }
 test('C: the default claim table counts locales, themes and test pages from the file list', () => {
@@ -325,22 +341,22 @@ test('C: the default claim table counts locales, themes and test pages from the 
   assert.ok(has(e, /locale 数.*写 2，实际是 3/), e.join('\n'));
   // one README more
   assert.ok(has(errorsOf({ ...files, 'README.fr.md': '' }, { claims: CLAIMS }), /README 数.*写 2，实际是 3/));
-  // a pilot fewer: every theme occurrence (2 in CLAUDE.md, 3 in theme-factory.md, PRODUCT.md, ui-fonts-icons.md) goes red
+  // a pilot fewer: every theme occurrence (1 each in AGENTS.md and the guide, 3 in theme-factory.md, PRODUCT.md, ui-fonts-icons.md) goes red
   const f2 = { ...files };
   delete f2['docs/theme-surface/pilots/z.tokens.json'];
   const e2 = errorsOf(f2, { claims: CLAIMS });
   assert.equal(e2.filter((m) => /站点主题数.*写 3，实际是 2/.test(m)).length, 7, e2.join('\n'));
   // each wording is located: change one at a time in the other docs
   for (const [file, from, to] of [
-    ['CLAUDE.md', '3 套 pinboard.in 站点主题', '4 套 pinboard.in 站点主题'],
-    ['.claude/rules/theme-factory.md', '3 个站点主题', '4 个站点主题'],
-    ['.claude/rules/theme-factory.md', '3 套预设', '4 套预设'],
+    ['AGENTS.md', '3 套 pinboard.in 站点主题', '4 套 pinboard.in 站点主题'],
+    ['.agents/rules/theme-factory.md', '3 个站点主题', '4 个站点主题'],
+    ['.agents/rules/theme-factory.md', '3 套预设', '4 套预设'],
     ['PRODUCT.md', '3 themes for pinboard.in', '4 themes for pinboard.in'],
-    ['.claude/rules/ui-fonts-icons.md', '3/3 pilot', '4/4 pilot'],
-    ['CLAUDE.md', 'README×2', 'README×3'],
-    ['.claude/rules/l10n.md', 'README ×2', 'README ×3'],
-    ['.claude/skills/release/SKILL.md', 'README×2', 'README×3'],
-    ['.claude/rules/l10n.md', '×2 locale', '×3 locale'],
+    ['.agents/rules/ui-fonts-icons.md', '3/3 pilot', '4/4 pilot'],
+    ['.agents/guide.md', 'README×2', 'README×3'],
+    ['.agents/rules/l10n.md', 'README ×2', 'README ×3'],
+    ['.agents/skills/release/SKILL.md', 'README×2', 'README×3'],
+    ['.agents/rules/l10n.md', '×2 locale', '×3 locale'],
   ]) {
     assert.ok(files[file].includes(from), `${file} lacks ${from}`);
     const e = errorsOf({ ...files, [file]: files[file].replace(from, to) }, { claims: CLAIMS });
@@ -382,13 +398,13 @@ test('CLI: a good fixture exits 0 with PASS; a broken one exits 1', () => {
   const ok = spawnSync(process.execPath, [SCRIPT, '--root', good], { encoding: 'utf8' });
   assert.equal(ok.status, 0, ok.stderr);
   assert.match(ok.stdout, /PASS rules-lint/);
-  const bad = repo({ ...claimsTree(), '.claude/rules/orphan.md': rule(['a.js']) });
+  const bad = repo({ ...claimsTree(), '.agents/rules/orphan.md': rule(['a.js']) });
   const r = spawnSync(process.execPath, [SCRIPT, '--root', bad], { encoding: 'utf8' });
   assert.equal(r.status, 1);
   assert.match(r.stderr, /orphan\.md/);
 });
 test('CLI: PBP_RULES_LINT_ROOT works and an allow file beside the fixture is read', () => {
-  const root = repo({ ...claimsTree(), '.claude/rules/alpha.md': rule(['a.js', 'b.js'], 'see `missing/file.js`\n'), 'scripts/rules-lint-allow.json': JSON.stringify([{ file: '.claude/rules/alpha.md', token: 'missing/file.js', reason: 'test' }]) });
+  const root = repo({ ...claimsTree(), '.agents/rules/alpha.md': rule(['a.js', 'b.js'], 'see `missing/file.js`\n'), 'scripts/rules-lint-allow.json': JSON.stringify([{ file: '.agents/rules/alpha.md', token: 'missing/file.js', reason: 'test' }]) });
   const r = spawnSync(process.execPath, [SCRIPT], { encoding: 'utf8', env: { ...process.env, PBP_RULES_LINT_ROOT: root } });
   assert.equal(r.status, 0, r.stderr);
 });

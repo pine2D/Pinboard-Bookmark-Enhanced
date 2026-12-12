@@ -356,7 +356,7 @@ try {
           assert(shipped.some(f => live.globToRegExp(glob).test(f)), mod.id + ': ' + glob + ' matches no file');
         }
       }
-      for (const [path, product] of [['popup.js', true], ['manifest.json', true], ['_locales/de/messages.json', true], ['vendor/marked.min.js', true], ['icons/pin-default-16.png', true], ['tests/x.html', false], ['scripts/release.sh', false], ['README.md', false], ['docs/index.md', false], ['.claude/rules/l10n.md', false]]) assert.equal(live.isProductRuntimeFile(path), product, path);
+      for (const [path, product] of [['popup.js', true], ['manifest.json', true], ['_locales/de/messages.json', true], ['vendor/marked.min.js', true], ['icons/pin-default-16.png', true], ['tests/x.html', false], ['scripts/release.sh', false], ['README.md', false], ['docs/index.md', false], ['.agents/rules/l10n.md', false]]) assert.equal(live.isProductRuntimeFile(path), product, path);
       const route = files => live.routeChangedFiles(files);
       // A module covers every file its surfaces load, read from the tree
       // itself: the worker's importScripts, each page's script and

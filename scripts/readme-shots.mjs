@@ -46,7 +46,7 @@ const DSF = Number(flag("--dsf", "2"));
 const ASK_FLASH_MS = 1000; // the flash lasts 1.6 s; this leaves time for the scroll
 const START_T = Number(flag("--video-t", "95"));
 const ALL = ["popup", "popup-tags", "popup-linkding", "popup-save", "account", "reader", "ask", "lookup", "notes", "vocab", "questions", "themes", "video"];
-const OUT_ROOT = join(flag("--out-dir", process.env.PBP_QA_REPORT_DIR || join(homedir(), ".local/share/pbp-qa-report")), "readme-shots"); // outside the repo, see CLAUDE.md "测试与夹具"
+const OUT_ROOT = join(flag("--out-dir", process.env.PBP_QA_REPORT_DIR || join(homedir(), ".local/share/pbp-qa-report")), "readme-shots"); // outside the repo, see AGENTS.md "测试与夹具"
 const RAW = (scheme) => join(OUT_ROOT, "raw", scheme);
 const COMPOSED = join(OUT_ROOT, "out");
 const WEBP_DIR = join(REPO, "docs/screenshots/readme");

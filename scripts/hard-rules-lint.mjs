@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Mechanical gates for two high-consequence rules in `.claude/rules/storage-sync.md`
-// and `CLAUDE.md` (roadmap §7.2):
+// Mechanical gates for two high-consequence rules in `.agents/rules/storage-sync.md`
+// and `AGENTS.md` (roadmap §7.2):
 //   1. `chrome.storage.sync` writes (`set` / `remove` / `clear`) must check
 //      `chrome.runtime.lastError` when using callbacks, and must never fire an
 //      unawaited/unhandled Promise or sit outside `try/catch` inside a void
@@ -450,7 +450,7 @@ export function checkSyncWriteErrorHandling(options = {}) {
       if (lastArg && isFunctionNode(lastArg)) {
         if (!containsLastErrorRead(lastArg)) {
           errors.push(
-            `${filename}:${line}: callback passed to sync storage .${method}() must check chrome.runtime.lastError (.claude/rules/storage-sync.md)`
+            `${filename}:${line}: callback passed to sync storage .${method}() must check chrome.runtime.lastError (.agents/rules/storage-sync.md)`
           );
         }
         return;

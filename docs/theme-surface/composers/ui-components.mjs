@@ -339,7 +339,7 @@ function btnIcRules(ns) {
 // all -- popup.html's Delete button now carries `class="btn danger"` and
 // consumes it. (This comment said "options+library-only" for one commit too
 // long; a single source whose prose contradicts its own emitted bytes is the
-// exact failure mode CLAUDE.md's "文本 grep 覆盖判定必被注释击穿" is about.)
+// exact failure mode AGENTS.md's "文本 grep 覆盖判定必被注释击穿" is about.)
 function dangerRules(ns) {
   const solid = [
     // Solid tier -- the only allowed full-strength red. Self-paired.

@@ -43,8 +43,8 @@ AUDIT_CHANGED=$(printf '%s\n' "$STAGED" | grep -E '^(scripts/(audit[^/]*|ui-rend
 # Registers group: the five registers, the lint and its tests, plus the files
 # freshness-ledger.md is checked against (ai.js holds the provider registry,
 # shared.js loads before it) and docs-lint.mjs, whose 临时事项 parser the lint imports.
-REGISTERS_CHANGED=$(printf '%s\n' "$STAGED_WITH_DELETES" | grep -E '^(\.claude/(decisions|acceptance-debt|flake-ledger|store-ledger|freshness-ledger)\.md|scripts/(registers-lint|docs-lint)\.mjs|tests/registers-lint-tests\.mjs|ai\.js|shared\.js)$')
-RULES_CHANGED=$(printf '%s\n' "$STAGED_WITH_DELETES" | grep -E '^(CLAUDE\.md|AGENTS\.md|PRODUCT\.md|\.claude/rules/[^/]+\.md|\.claude/skills/.+|\.claude/expiring-items\.md|scripts/rules-lint(-allow)?\.(mjs|json)|tests/rules-lint-tests\.mjs)$')
+REGISTERS_CHANGED=$(printf '%s\n' "$STAGED_WITH_DELETES" | grep -E '^(\.agents/registers/(decisions|acceptance-debt|flake-ledger|store-ledger|freshness-ledger)\.md|scripts/(registers-lint|docs-lint)\.mjs|tests/registers-lint-tests\.mjs|ai\.js|shared\.js)$')
+RULES_CHANGED=$(printf '%s\n' "$STAGED_WITH_DELETES" | grep -E '^(AGENTS\.md|\.agents/guide\.md|PRODUCT\.md|\.agents/rules/[^/]+\.md|\.agents/skills/.+|\.agents/registers/expiring-items\.md|scripts/rules-(for|lint(-allow)?)\.(mjs|json)|tests/rules-lint-tests\.mjs)$')
 JS_CHANGED=$(printf '%s\n' "$STAGED" | grep -E '\.(js|mjs)$' | grep -vE '^vendor/')
 JS_ROOT_CHANGED=$(printf '%s\n' "$JS_CHANGED" | grep -E '^[^/]+\.js$')
 # Deletions count here too: dropping the baseline and adding it back later would let it grow.
@@ -80,17 +80,17 @@ fi
 REPO_ROOT=$(git rev-parse --show-toplevel)
 
 if [ -n "$REGISTERS_CHANGED" ]; then
-  echo "[registers] checking .claude/ registers and the lint self-tests"
+  echo "[registers] checking .agents/registers/ registers and the lint self-tests"
   if ! node "$REPO_ROOT/scripts/registers-lint.mjs" || ! node "$REPO_ROOT/tests/registers-lint-tests.mjs"; then
     echo ""
     echo "[registers] COMMIT BLOCKED — a register file breaks its format or expiry rule (see the message above)" >&2
     exit 1
   fi  # A changed default model must not keep the date that verified the old one.
   # The first commit of the ledger has no HEAD copy to compare with and passes.
-  if printf '%s\n' "$STAGED" | grep -qx '\.claude/freshness-ledger\.md' && git cat-file -e HEAD:.claude/freshness-ledger.md 2>/dev/null; then
+  if printf '%s\n' "$STAGED" | grep -qx '\.agents/registers/freshness-ledger\.md' && git cat-file -e HEAD:.agents/registers/freshness-ledger.md 2>/dev/null; then
     FRESH_TMP=$(mktemp -d)
-    git show HEAD:.claude/freshness-ledger.md > "$FRESH_TMP/old.md"
-    git show :.claude/freshness-ledger.md > "$FRESH_TMP/new.md"
+    git show HEAD:.agents/registers/freshness-ledger.md > "$FRESH_TMP/old.md"
+    git show :.agents/registers/freshness-ledger.md > "$FRESH_TMP/new.md"
     if ! node "$REPO_ROOT/scripts/registers-lint.mjs" --compare-freshness "$FRESH_TMP/old.md" "$FRESH_TMP/new.md"; then
       rm -rf "$FRESH_TMP"
       echo ""
@@ -129,7 +129,7 @@ if [ -n "$DIAG_ERRORS_CHANGED" ]; then
 fi
 
 if [ -n "$RULES_CHANGED" ]; then
-  echo "[rules-lint] checking the CLAUDE.md index, rule files, references and number claims"
+  echo "[rules-lint] checking the AGENTS.md index, rule files, references and number claims"
   if ! node "$REPO_ROOT/scripts/rules-lint.mjs" || ! node "$REPO_ROOT/tests/rules-lint-tests.mjs"; then
     echo ""
     echo "[rules-lint] COMMIT BLOCKED — a rule file, the index or a number claim is out of step (see the message above)" >&2

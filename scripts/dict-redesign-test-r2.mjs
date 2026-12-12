@@ -3,7 +3,7 @@
 //
 // Built, never run: a live run needs its own explicit authorization (provider,
 // models, data sent, request counts, retries, output caps and money caps), as
-// CLAUDE.md "真实 AI API 测试" requires. The frozen driver
+// AGENTS.md "真实 AI API 测试" requires. The frozen driver
 // scripts/dict-redesign-test.mjs stays archived unchanged as evidence; this
 // one drives the redesigned reader UI (the "usage points" block with its two
 // paid buttons, patterns and confusables, and the etymology block) and is

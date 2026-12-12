@@ -3066,7 +3066,7 @@ sweepSuggestCache().catch((e) => console.warn("[cache-sweep] startup sweep faile
 // logic has been shipping since v2.99 (2026-07-28) — far past the
 // two-release window it was waiting for — so every active device holds its
 // own local copy. Flag-gated one-shot; a failure retries on the next SW
-// evaluation. Retire by 2026-12-31 (.claude/expiring-items.md).
+// evaluation. Retire by 2026-12-31 (.agents/registers/expiring-items.md).
 async function pbpScrubLegacySyncWebhookUrls() {
   try {
     const { _webhookSyncScrubDone } = await chrome.storage.local.get("_webhookSyncScrubDone");
@@ -3098,12 +3098,12 @@ pbpScrubLegacySyncWebhookUrls();
 
 // One-shot rewrite of retired official DeepSeek model slugs ("deepseek-v4-flash"
 // and "deepseek-v4-flash-vision-exp" -> "deepseek-flash"). Defined in shared.js;
-// retire by 2027-01-15 (.claude/expiring-items.md, flag _retiredDeepseekModelsDone).
+// retire by 2027-01-15 (.agents/registers/expiring-items.md, flag _retiredDeepseekModelsDone).
 pbpMigrateRetiredDeepseekModels();
 
 // One-shot rewrite of retired official MiniMax M2/M2.5/M2.7 family (->
 // "MiniMax-M3.1-Flash") and Kimi "kimi-k2.6" (-> "kimi-k3.1-pro") model slugs.
-// Defined in shared.js; retire by 2027-01-15 (.claude/expiring-items.md, flag
+// Defined in shared.js; retire by 2027-01-15 (.agents/registers/expiring-items.md, flag
 // _retiredMinimaxKimiModelsDone).
 pbpMigrateRetiredMinimaxKimiModels();
 
@@ -3111,7 +3111,7 @@ pbpMigrateRetiredMinimaxKimiModels();
 // model slugs ("gpt-5.4-nano", "gpt-5.4-nano-2026-03-17", "gpt-5-nano",
 // "gpt-5-nano-2025-08-07", "gpt-4o-mini", "gpt-4o-mini-2024-07-18",
 // "gpt-4.1-mini", "gpt-4.1-mini-2025-04-14" -> "gpt-6-luna"). Defined in
-// shared.js; retire by 2027-01-15 (.claude/expiring-items.md, flag
+// shared.js; retire by 2027-01-15 (.agents/registers/expiring-items.md, flag
 // _retiredOpenaiModelsDone).
 pbpMigrateRetiredOpenaiModels();
 
@@ -3123,7 +3123,7 @@ pbpMigrateRetiredOpenaiModels();
 // cheaply on later SW evaluations. Each record's read-modify-write holds the
 // same per-record Web Lock the reader's commit path uses ("pbp-hl:<key>"), so
 // a concurrent highlight save cannot be clobbered. Retire by 2026-12-31
-// (.claude/expiring-items.md, flag _hlOwnerClaimDone).
+// (.agents/registers/expiring-items.md, flag _hlOwnerClaimDone).
 async function pbpClaimLegacyHighlightOwners() {
   try {
     const { _hlOwnerClaimDone } = await chrome.storage.local.get("_hlOwnerClaimDone");
@@ -3140,7 +3140,7 @@ async function pbpClaimLegacyHighlightOwners() {
     let aborted = false;
     for (const key of keys) {
       await navigator.locks.request("pbp-hl:" + key, async () => {
-        // Per-write owner re-validation (Codex review; CLAUDE.md: async
+        // Per-write owner re-validation (Codex review; AGENTS.md: async
         // write-backs re-check the owner EVERY time): an account switch
         // mid-walk must not keep claiming records for the departed account.
         // Abort without the done flag — the next wake retries cleanly.
@@ -4244,7 +4244,7 @@ pbpBootDriveSync({ throttleMs: PBP_VOCAB_BOOT_SYNC_MIN_MS }).catch((e) => {
 // connection. Placed after the top-level boot call on purpose: outside the
 // drive-scopes and boot test slices. Flag-gated; a refused or failed write
 // leaves the flag unset and the next worker generation retries (every step is
-// idempotent). Retire by 2027-01-15 (.claude/expiring-items.md).
+// idempotent). Retire by 2027-01-15 (.agents/registers/expiring-items.md).
 const PBP_DRIVE_SCOPE_RETIRE_FLAG = "_driveScopeKeysRetiredDone";
 const PBP_DRIVE_RETIRED_LOCAL_KEYS = Object.freeze(["driveSyncVocabulary", "driveSyncNotes", "_notesBootSyncTs"]);
 function pbpDriveHasConnectionError(row) {
@@ -4645,7 +4645,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 // writes four outer mutable flags (aiHostPermissionMissing / aiTagsResolved /
 // summaryResolved / aiPromises), so "equivalent extraction" there would be a
 // fake mechanical operation. This one is standalone and serves the popup
-// message only; CLAUDE.md explicitly tolerates a little duplication between
+// message only; AGENTS.md explicitly tolerates a little duplication between
 // isolated script contexts, and that duplication is the insurance premium here.
 
 // Structured clone drops the Error prototype and every non-enumerable field, so
@@ -4755,7 +4755,7 @@ async function pbpRunPopupAiCall(message) {
     if (summary) await setAICache(url, "summary", summary, cacheDuration, source, account, s);
     return { ok: true, tags, summary };
   } catch (e) {
-    // CLAUDE.md: log the raw shape before folding it into a product code. The
+    // AGENTS.md: log the raw shape before folding it into a product code. The
     // classification itself is handleAIError's, inside callAI — not re-done here.
     // A cache-write failure lands here too and yields ok:false, which matches
     // what the popup already does today (its own setAICache is awaited inside

@@ -4,7 +4,7 @@
 // runtime messaging contracts across all root `*.js` files:
 //   1. Bidirectional 1:1 parity between catalog entries, `sendMessage` senders,
 //      and `onMessage.addListener` handlers (no unknown or orphan messages).
-//   2. MV3 `onMessage` listener discipline (`.claude/rules/mv3.md`):
+//   2. MV3 `onMessage` listener discipline (`.agents/rules/mv3.md`):
 //      - `onMessage.addListener` callback must NEVER be `async`.
 //      - `responseMode: "async"` responder must contain `return true` and use `sendResponse`.
 //      - `responseMode: "sync"` responder must NOT `return true` and must use `sendResponse`.
@@ -790,10 +790,10 @@ export function syncRuntimeMessages({
           return undefined;
         }
 
-        // MV3 rule (.claude/rules/mv3.md): listener MUST NOT be async.
+        // MV3 rule (.agents/rules/mv3.md): listener MUST NOT be async.
         if (fnNode.async === true) {
           errors.push(
-            `${file}:${line}: chrome.runtime.onMessage.addListener callback must not be async (.claude/rules/mv3.md: return true keeps the channel open; async returns a Promise)`,
+            `${file}:${line}: chrome.runtime.onMessage.addListener callback must not be async (.agents/rules/mv3.md: return true keeps the channel open; async returns a Promise)`,
           );
         }
 

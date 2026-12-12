@@ -327,7 +327,7 @@ if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged)
       _notesRenderGen++;
       // Fail-closed NOW, not at the next view activation: an account switch
       // carries no pbp_hl_ write, so without this the old account's notes
-      // stay on screen indefinitely (Codex review P1; CLAUDE.md owner rule).
+      // stay on screen indefinitely (Codex review P1; AGENTS.md owner rule).
       // Harmless when the notes view is not the active one.
       if (typeof renderNotesPanel === "function") {
         // Drop what the previous account had on screen SYNCHRONOUSLY, then
@@ -2013,7 +2013,7 @@ function _pbpNotesLoadFailedText() {
 // A fifth producer exists too: background.js's
 // pbpClaimLegacyHighlightOwners() one-shot legacy-owner migration writes the
 // same "pbp-hl:" + key inline; it is scheduled to retire by 2026-12-31
-// (.claude/expiring-items.md) and must match until then. The helper is deliberately
+// (.agents/registers/expiring-items.md) and must match until then. The helper is deliberately
 // duplicated rather than hoisted into shared.js: these are isolated script
 // contexts and the shared thing is the string, not the function.
 const PBP_NOTES_RECORD_LOCK_PREFIX = "pbp-hl:";

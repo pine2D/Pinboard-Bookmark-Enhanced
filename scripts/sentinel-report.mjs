@@ -115,7 +115,7 @@ export function dueRecords(json, exit) {
   const out = json.items.map((i) => rec("due", "finding", i.where,
     `${i.what}: due ${i.due}, ${i.daysLeft < 0 ? `${-i.daysLeft} days overdue` : i.daysLeft === 0 ? "due today" : `in ${i.daysLeft} days`}`,
     `due|${i.where}|${i.what}|${i.due}`));
-  for (const p of json.problems) out.push(rec("due", "finding", ".claude/", p));
+  for (const p of json.problems) out.push(rec("due", "finding", ".agents/registers/", p));
   return out;
 }
 

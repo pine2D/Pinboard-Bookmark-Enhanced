@@ -4,7 +4,7 @@
 // Pure validation/parsing helpers live at the top so `tests/md-ocr-tests.html`
 // can exercise the real wire contracts without booting the Reader UI.
 //
-// Invariants (locked in `.claude/decisions.md` and Batch 3A spec):
+// Invariants (locked in `.agents/registers/decisions.md` and Batch 3A spec):
 //   1. Stateless upload only (DeepSeek: 2-field `multipart/form-data` to
 //      `/v1/tools/ocr`; Mistral: inline data-URI JSON to `/v1/ocr` with
 //      `include_image_base64: false`). Never call cloud Files APIs.

@@ -40,7 +40,7 @@ const args = process.argv.slice(2);
 const PRINT_TAG = args.includes('--print-tag');
 const KEEP_TMP = args.includes('--keep-tmp');
 
-const LEDGER_PATH = process.env.PBP_UPGRADE_LEDGER_PATH || join(ROOT, '.claude/store-ledger.md');
+const LEDGER_PATH = process.env.PBP_UPGRADE_LEDGER_PATH || join(ROOT, '.agents/registers/store-ledger.md');
 let ledgerText;
 try {
   ledgerText = readFileSync(LEDGER_PATH, 'utf8');

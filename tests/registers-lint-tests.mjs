@@ -313,10 +313,10 @@ test('freshness: the real registry has every provider row, and the real ledger m
   assert.ok(Object.keys(real).length >= 10, 'the real registry lists the built-in providers');
   assert.ok(!Object.hasOwn(real, 'custom'));
   for (const m of Object.values(real)) assert.ok(m.length > 0);
-  const r = lintFreshness(readFileSync(join(ROOT, '.claude/freshness-ledger.md'), 'utf8'), { today: realToday, providers: real, fileInfo: repoFileInfo(ROOT) });
+  const r = lintFreshness(readFileSync(join(ROOT, '.agents/registers/freshness-ledger.md'), 'utf8'), { today: realToday, providers: real, fileInfo: repoFileInfo(ROOT) });
   assert.deepEqual(r.errors, []);
   const dropOne = { ...real, zz_new_provider: 'zz-1' };
-  assert.match(lintFreshness(readFileSync(join(ROOT, '.claude/freshness-ledger.md'), 'utf8'), { today: realToday, providers: dropOne, fileInfo: repoFileInfo(ROOT) }).errors.join('\n'), /zz_new_provider/);
+  assert.match(lintFreshness(readFileSync(join(ROOT, '.agents/registers/freshness-ledger.md'), 'utf8'), { today: realToday, providers: dropOne, fileInfo: repoFileInfo(ROOT) }).errors.join('\n'), /zz_new_provider/);
 });
 
 // ---- 临时事项 parser shared with docs-lint, and the due-soon list ----
@@ -563,7 +563,7 @@ test('cli: --compare-freshness exits 1 on a kept date, 0 otherwise, 2 without tw
 }));
 test('the pre-commit hook calls the comparison with the HEAD copy of the ledger', () => {
   const hook = readFileSync(join(ROOT, 'scripts/pre-commit-hook.sh'), 'utf8');
-  assert.match(hook, /git show HEAD:\.claude\/freshness-ledger\.md/);
+  assert.match(hook, /git show HEAD:\.agents\/registers\/freshness-ledger\.md/);
   assert.match(hook, /registers-lint\.mjs" --compare-freshness/);
 });
 

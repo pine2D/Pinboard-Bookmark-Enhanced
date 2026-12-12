@@ -599,7 +599,7 @@ let _pbpHlLockWarned = false;
 // A fifth producer exists too: background.js's
 // pbpClaimLegacyHighlightOwners() one-shot legacy-owner migration writes the
 // same "pbp-hl:" + key inline; it is scheduled to retire by 2026-12-31
-// (.claude/expiring-items.md) and must match until then.
+// (.agents/registers/expiring-items.md) and must match until then.
 //
 // Degrades to a bare call where Web Locks are missing (direct-open test pages,
 // insecure contexts): this page's own queue still orders its own writes, which
@@ -809,7 +809,7 @@ async function _pbpHlCommit(patch, btn) {
       if (!stored) { _pbpHlToast(t("hlSaveFailed"), btn); return false; } // unreadable: [] here would wipe the page
       const next = patch(stored);
       if (!next) return false;
-      // Account gate on the WRITE, not only on the display (CLAUDE.md: owner is
+      // Account gate on the WRITE, not only on the display (AGENTS.md: owner is
       // re-validated on reads, async write-backs and UI commits alike). The
       // display filter cannot cover this path -- patch() is handed the FULL
       // stored array and every edit path resolves its target by id inside it --

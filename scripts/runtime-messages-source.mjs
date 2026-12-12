@@ -5,7 +5,7 @@
 // Consumed by `scripts/sync-runtime-messages.mjs` (`--check` / `--write`) to:
 //   1. Generate `@generated:runtime-messages` (`PBP_RUNTIME_MESSAGES`) in `shared.js`
 //   2. Verify 1:1 AST parity between every sender, every listener, and this catalog
-//   3. Enforce MV3 `onMessage` channel rules (`.claude/rules/mv3.md`: listeners must
+//   3. Enforce MV3 `onMessage` channel rules (`.agents/rules/mv3.md`: listeners must
 //      never be `async`; async responders must `return true`; passive observers must
 //      neither `return true` nor call `sendResponse`)
 //   4. Block hand-written second copies of the message table

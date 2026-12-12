@@ -30,11 +30,11 @@ tags against origin, register items due within 14 days, baseline sizes.
   --strict   exit 1 when a check warns (skip and info never fail)
   --help     this text`;
 
-// CLAUDE.md: keep the repo at about 20,000 files; Chrome loads it as an extension.
+// AGENTS.md: keep the repo at about 20,000 files; Chrome loads it as an extension.
 const FILE_LIMIT_DEFAULT = 20000;
 const DUE_WITHIN = 14;
 const HOOKS = [["pre-commit", "pre-commit-hook.sh"], ["commit-msg", "commit-msg-hook.sh"]];
-// .qa-scan/ holds tool dependencies and the promo video project (CLAUDE.md);
+// .qa-scan/ holds tool dependencies and the promo video project (AGENTS.md);
 // anything else untracked there belongs in $PBP_QA_REPORT_DIR.
 const QA_KEEP = new Set(["node_modules", "promo-video"]);
 
@@ -165,7 +165,7 @@ function localToday() {
 function checkDue() {
   const today = process.env.PBP_LINT_TODAY || localToday();
   let r;
-  try { r = dueItems({ dir: join(ROOT, ".claude"), root: ROOT, today, within: DUE_WITHIN }); }
+  try { r = dueItems({ dir: join(ROOT, ".agents/registers"), root: ROOT, today, within: DUE_WITHIN }); }
   catch (e) { return warn("due", `could not read the registers (${e.message})`, "node scripts/registers-lint.mjs"); }
   if (r.problems.length) return warn("due", `${r.problems.length} register problem(s), for example: ${r.problems[0]}`, "node scripts/registers-lint.mjs");
   if (!r.items.length) return ok("due", `nothing due within ${DUE_WITHIN} days in the registers`);

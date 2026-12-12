@@ -9,7 +9,7 @@ usage() {
     "  --build-only    Build and smoke-test the ZIP without publishing or syncing" \
     "  --overwrite     Rebuild a local ZIP or resume an exact-HEAD draft; published releases stay immutable" \
     "  --docs-ok       Skip the docs freshness gate" \
-    "  --accept-debt   Continue despite overdue items in .claude/acceptance-debt.md" \
+    "  --accept-debt   Continue despite overdue items in .agents/registers/acceptance-debt.md" \
     "  --skip-smoke    Skip ZIP install smoke (release-script debugging only)" \
     "  --no-overwrite  Deprecated no-op; immutable-by-default is now enforced" \
     "  -h, --help      Show this help"
@@ -291,7 +291,7 @@ fi
 # A release that ships features must not leave user-facing docs behind.
 # If the range since the previous tag contains feat commits while EVERY
 # watched doc is untouched, abort. Watched set: README.md + its 8 locale
-# mirrors, CLAUDE.md, docs/privacy.md, docs/index.md (Pages front door),
+# mirrors, AGENTS.md, docs/privacy.md, docs/index.md (Pages front door),
 # and the theme-factory docs (docs/theme-surface/README.md + NEW_THEME.md
 # — must move whenever factory mechanics change). After verifying the docs
 # are genuinely current, re-run with --docs-ok to proceed.
@@ -310,14 +310,14 @@ else
   if [ -n "${PREV_TAG}" ]; then
     FEAT_COUNT=$(git log "${PREV_TAG}..${HEAD_SHA}" --pretty=format:%s --no-merges | grep -c "^feat" || true)
     DOCS_TOUCHED=$(git diff --name-only "${PREV_TAG}..${HEAD_SHA}" -- \
-      README.md README.*.md CLAUDE.md docs/privacy.md docs/index.md \
+      README.md README.*.md AGENTS.md .agents/guide.md docs/privacy.md docs/index.md \
       docs/theme-surface/README.md docs/theme-surface/NEW_THEME.md | wc -l)
     if [ "${FEAT_COUNT}" -gt 0 ] && [ "${DOCS_TOUCHED}" -eq 0 ]; then
       echo "  ABORT: docs freshness gate."
       echo "  ${FEAT_COUNT} feat commit(s) since ${PREV_TAG}, but every watched doc is"
       echo "  untouched in that range. Checklist before overriding:"
       echo "    - README.md x9 locales   (user-facing features)"
-      echo "    - CLAUDE.md              (conventions / invariants / module map)"
+      echo "    - AGENTS.md and .agents/guide.md (conventions / invariants / module map)"
       echo "    - docs/privacy.md        (ANY new data exit: API, export target, AI surface)"
       echo "    - docs/index.md          (Pages front door)"
       echo "    - docs/theme-surface/README.md + NEW_THEME.md (factory mechanics)"
@@ -330,7 +330,7 @@ fi
 
 # ---- Step 0b: Acceptance debt gate ----
 #
-# .claude/acceptance-debt.md lists checks only a human can do. Every open item
+# .agents/registers/acceptance-debt.md lists checks only a human can do. Every open item
 # is printed; an overdue one aborts (node prints the reason) unless
 # --accept-debt is given. All logic lives in scripts/registers-lint.mjs.
 if [ "${BUILD_ONLY}" -eq 1 ]; then

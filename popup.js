@@ -120,7 +120,7 @@ let _archiveUserTouched = false;
 // permissions gate, leaving a permDenied row only the options archive log shows.
 // Mirror that gate here so neither the checkbox nor the "archive requested"
 // indicator can promise an archive that never leaves this device. Probe only:
-// automatic paths must never call permissions.request (CLAUDE.md host rule).
+// automatic paths must never call permissions.request (AGENTS.md host rule).
 let _waybackHostGranted = false;
 async function refreshWaybackHostPermission() {
   try {
@@ -1964,7 +1964,7 @@ async function extractLocalMarkdown(tabId) {
       func: () => {
         // Embedded-frame candidate (2026-08-25): twin of background.js's
         // extractPageForMarkdown helper (isolated script contexts may carry a
-        // small duplicate, CLAUDE.md). Origin only, https only, cross-origin
+        // small duplicate, AGENTS.md). Origin only, https only, cross-origin
         // only, opaque sandboxed frames excluded, must cover >= 40% of the
         // viewport -- the reader turns it into a one-click exact-origin grant.
         function dominantFrameOrigin() {

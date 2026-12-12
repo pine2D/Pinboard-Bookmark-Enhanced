@@ -4015,7 +4015,7 @@ async function pbpReadChunkedSyncResult(key, stored, defaultValue) {
     return pbpDecodeUnchunkedLargeResult(stored, defaultValue); // missing or pre-chunk migration data
   }
   const chunkKeys = pbpChunkStorageKeys(key, stored);
-  // CLAUDE.md "吞异常必须留痕": both ok:false exits hand back the DEFAULT
+  // AGENTS.md "吞异常必须留痕": both ok:false exits hand back the DEFAULT
   // value, which every caller then reads as "the user has none of these".
   // Without a line here that degrade is completely unobservable -- the only
   // difference between "empty" and "unreadable" lived in a flag most callers
@@ -4436,7 +4436,7 @@ async function pbpSyncSetLargeUnlocked(key, value, opts) {
       console.warn("[sync-large] partial chunk rollback failed:", key, err?.name, err?.message);
       await pbpRecordPendingOrphanChunksUnlocked(key, newChunkKeys);
     });
-    // CLAUDE.md "吞异常必须留痕": everything below folds the platform's own
+    // AGENTS.md "吞异常必须留痕": everything below folds the platform's own
     // reason into a product outcome (a local fallback record, or a restore of
     // the previous one) and the reason itself is gone. Shape only -- the kind,
     // the error's name and message; never the value being written.
@@ -5099,7 +5099,7 @@ function pbpCountBackupSecrets(data) {
 // pbpScrubLegacySyncWebhookUrls (background.js, one-shot, flag-gated)
 // rescues any sync-only secret into local and then full-strips the sync
 // copy. This tokens-only variant remains for the in-flight migration path
-// until that scrub retires (2026-12-31, .claude/expiring-items.md).
+// until that scrub retires (2026-12-31, .agents/registers/expiring-items.md).
 function pbpStripExportTargetTokensOnly(ets) {
   const cleaned = {};
   if (!ets || typeof ets !== "object") return cleaned;
@@ -5117,7 +5117,7 @@ function pbpStripExportTargetTokensOnly(ets) {
 // `aiProvider === "deepseek"` without a map entry): never touches
 // `deepseek-v4-pro`, `deepseek-reasoner`, custom gateways, or 3rd-party
 // routers like `commandcode` (`deepseek/deepseek-v4-flash`). Retire by
-// 2027-01-15 (.claude/expiring-items.md).
+// 2027-01-15 (.agents/registers/expiring-items.md).
 const PBP_RETIRED_DEEPSEEK_MODEL_FLAG = "_retiredDeepseekModelsDone";
 const PBP_RETIRED_DEEPSEEK_MODELS = Object.freeze([
   "deepseek-v4-flash",
@@ -5169,7 +5169,7 @@ async function pbpMigrateRetiredDeepseekModels() {
 // "kimi-k3.1-pro"). Scoped strictly to official `minimax` and `kimi` settings
 // (`minimaxModel` / `kimiModel`, `previewAiModelByProvider.{minimax,kimi}`, and
 // legacy `previewAiModel` when `aiProvider` matches without a map entry).
-// Retire by 2027-01-15 (.claude/expiring-items.md).
+// Retire by 2027-01-15 (.agents/registers/expiring-items.md).
 const PBP_RETIRED_MINIMAX_KIMI_MODEL_FLAG = "_retiredMinimaxKimiModelsDone";
 const PBP_RETIRED_MINIMAX_MODELS = Object.freeze([
   "MiniMax-M2",
@@ -5246,7 +5246,7 @@ async function pbpMigrateRetiredMinimaxKimiModels() {
 // chrome.storage.sync, which lacks CAS and could clobber concurrent remote
 // updates to previewAiModelByProvider or openaiBaseUrl); synced profiles
 // resolve retired defaults at read time in pbpReadSettingsUnlocked.
-// Retire by 2027-01-15 (.claude/expiring-items.md).
+// Retire by 2027-01-15 (.agents/registers/expiring-items.md).
 const PBP_RETIRED_OPENAI_MODEL_FLAG = "_retiredOpenaiModelsDone";
 const PBP_RETIRED_OPENAI_MODELS = Object.freeze([
   "gpt-5.4-nano",
@@ -5313,7 +5313,7 @@ async function pbpMigrateRetiredOpenaiModels() {
 // MiniMax ("MiniMax-M2*" -> "MiniMax-M3.1-Flash"), Kimi ("kimi-k2.6" ->
 // "kimi-k3.1-pro"), and official-endpoint OpenAI ("gpt-5.4-nano*", "gpt-5-nano*",
 // "gpt-4o-mini*", "gpt-4.1-mini*" -> "gpt-6-luna"). Background startup writers
-// (`pbpMigrateRetired*Models`, retiring 2027-01-15 per .claude/expiring-items.md)
+// (`pbpMigrateRetired*Models`, retiring 2027-01-15 per .agents/registers/expiring-items.md)
 // rewrite `chrome.storage.local` only and never write `chrome.storage.sync`, so
 // cloud profiles and legacy backups keep relying on `pbpApplyRetiredAiModelFallbacks`
 // on read (same permanent lifecycle as `pbpDictDefaultView`).

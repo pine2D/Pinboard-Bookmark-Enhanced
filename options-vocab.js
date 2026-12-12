@@ -1182,7 +1182,7 @@ function _pbpPackWire() {
     // whether a pack is installed; reading it as "none" skips the confirm and
     // the import then clears the pack the user still had. Treat an unreadable
     // store as INSTALLED and ask -- the worst case is one redundant confirm.
-    // CLAUDE.md "吞异常必须留痕": name/message only, never pack contents.
+    // AGENTS.md "吞异常必须留痕": name/message only, never pack contents.
     let meta = null;
     let metaUnreadable = false;
     try {

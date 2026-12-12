@@ -2247,7 +2247,7 @@ export function axeViolations(result, clean = v => v) {
   return (result?.violations || []).map(v => ({ id: v.id, impact: v.impact || '', nodes: (v.nodes || []).length, targets: (v.nodes || []).slice(0, AXE_NODES_KEPT).map(node) }));
 }
 
-// Impeccable modes per surface (CLAUDE.md design workflow: Operate for the
+// Impeccable modes per surface (AGENTS.md design workflow: Operate for the
 // popup, options and library, Read for the reader).
 export const REVIEW_MODES = Object.freeze({ popup: 'Operate', options: 'Operate', reader: 'Read' });
 // Pure: the review list from manifest entries with a file and the run's

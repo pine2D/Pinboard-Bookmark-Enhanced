@@ -4084,7 +4084,7 @@ function pbpAiErrorText(err) {
   // No message at all: a localized generic reason, never a hardcoded English
   // word mixed into a translated UI (it lands after "Translation failed - ").
   const msg = String((err && err.message) || "") || t("aiErrRequestFailed");
-  // CLAUDE.md "swallowed exceptions must leave a trace": log the raw shape
+  // AGENTS.md "swallowed exceptions must leave a trace": log the raw shape
   // before folding it into a product string (no keys/tokens in these fields).
   try { console.warn("[pbp-ai] request failed:", err && err.name, err && err.status, msg); } catch (_) { /* swallow-ok: console logger guard */ }
   if (err && err.name === "TimeoutError") return t("trErrTimeout");

@@ -126,9 +126,9 @@ const OLD_LABELS = [
   "[ui-vocabulary] checking structural class tokens against the registry and the legacy baseline",
   "[render-audit] checking hand-written render oracle (contrast + geometry + media preferences)",
   "[options-help-render] checking semantic roles and raster alignment",
-  "[docs-lint] checking README x9 mirror + prose contracts + .claude/expiring-items.md 临时事项 expiry dates",
-  "[registers] checking .claude/ registers (decisions, acceptance debt, flake ledger, store ledger) + lint self-tests",
-  "[rules-lint] checking CLAUDE.md index, rule files, skills, backticked references and number claims + lint self-tests",
+  "[docs-lint] checking README x9 mirror + prose contracts + .agents/registers/expiring-items.md 临时事项 expiry dates",
+  "[registers] checking .agents/registers/ registers (decisions, acceptance debt, flake ledger, store ledger) + lint self-tests",
+  "[rules-lint] checking AGENTS.md index, rule files, skills, backticked references and number claims + lint self-tests",
   "[store-descriptions] checking CWS store copy is regenerated from the READMEs",
   "[hooks] checking installed git hooks still delegate to the tracked scripts",
   "[theme] checking generated theme integrity",
@@ -140,7 +140,7 @@ const SLICE_LABEL = '[slice-anchor] counting tests that cut runtime source by a 
 const SLICE_COMMANDS = ['node scripts/slice-anchor-lint.mjs', 'node tests/slice-anchor-lint-tests.mjs'];
 const afterEslintBaseline = OLD_LABELS.findIndex((l) => l.startsWith('[eslint-baseline]')) + 1;
 // Reworded 2026-11-11: the registers stage names the fifth register, freshness-ledger.md.
-const REGISTERS_LABEL_OLD = "[registers] checking .claude/ registers (decisions, acceptance debt, flake ledger, store ledger) + lint self-tests";
+const REGISTERS_LABEL_OLD = "[registers] checking .agents/registers/ registers (decisions, acceptance debt, flake ledger, store ledger) + lint self-tests";
 const DOCTOR_LABEL = '[doctor] checking the read-only local setup doctor in throwaway repos';
 const SENTINEL_LABEL = "[sentinel] checking the weekly sentinel's link check and report against local fixtures";
 const UPGRADE_LABEL = '[upgrade-path] store baseline upgrade to current tree';
@@ -156,7 +156,7 @@ const HARD_RULES_LABEL = '[hard-rules] checking sync storage write error handlin
 const HARD_RULES_COMMANDS = ['node scripts/hard-rules-lint.mjs', 'node tests/hard-rules-lint-tests.mjs'];
 const DIAG_ERRORS_LABEL = '[diag-errors] checking sanitized local diagnostic error ring buffer and storage boundaries';
 const DIAG_ERRORS_COMMANDS = ['node tests/diag-errors-tests.mjs'];
-const REGISTERS_LABEL = "[registers] checking .claude/ registers (decisions, acceptance debt, flake ledger, store ledger, freshness ledger) + lint self-tests";
+const REGISTERS_LABEL = "[registers] checking .agents/registers/ registers (decisions, acceptance debt, flake ledger, store ledger, freshness ledger) + lint self-tests";
 const EXPECTED_LABELS = [OLD_LABELS[0], NEW_LABEL, ...OLD_LABELS.slice(1, afterEslintBaseline), SLICE_LABEL, ...OLD_LABELS.slice(afterEslintBaseline)]
   .map((l) => (l === REGISTERS_LABEL_OLD ? REGISTERS_LABEL : l))
   // Added 2026-11-11, right after the registers whose parser they share: the

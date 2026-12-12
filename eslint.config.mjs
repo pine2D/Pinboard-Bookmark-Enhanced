@@ -108,7 +108,7 @@ export default [
       "no-unsafe-negation": "error",
       "no-async-promise-executor": "error",
       "require-atomic-updates": "off",
-      // A catch must rethrow, log, or read the error (CLAUDE.md, "吞异常必须留痕").
+      // A catch must rethrow, log, or read the error (AGENTS.md, "吞异常必须留痕").
       // Old occurrences live in scripts/eslint-suppressions.json; new ones fail.
       "pbp/no-silent-catch": "error",
       // postMessage's targetOrigin must never be the literal "*" (K110):
