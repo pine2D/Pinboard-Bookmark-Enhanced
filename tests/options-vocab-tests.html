@@ -198,7 +198,7 @@ delete document.documentElement.dataset.theme;
   check("multilingual pack management exposes import preview and installed-source controls",
     typeof _pbpMultiPackPrepare === "function" && typeof _pbpMultiPackRefresh === "function");
   if (typeof _pbpMultiPackPrepare === "function") {
-    const names = ["pbpDictPackList", "pbpYomitanInspectFile", "pbpYomitanImportFile", "pbpDictPackSetEnabled", "pbpDictPackSetAiAllowed", "pbpDictPackDelete"];
+    const names = ["pbpDictPackList", "pbpYomitanInspectFile", "pbpYomitanImportFile", "pbpDictPackSetEnabled", "pbpDictPackDelete"];
     const originals = Object.fromEntries(names.map(name => [name, window[name]]));
     const realConfirm = showConfirmPopover;
     const pack = {id:"test-pack", activeGeneration:"reviewed-generation", title:"<img src=x onerror=alert(1)>", revision:"2026.10", sourceLanguage:"de", targetLanguage:"en", sourceUrl:"https://example.org/dictionary", license:"CC BY-SA 4.0\nAttribution preserved verbatim", entries:4, enabled:true, aiAllowed:false};
@@ -206,7 +206,6 @@ delete document.documentElement.dataset.theme;
     try {
       window.pbpDictPackList = async () => rows;
       window.pbpDictPackSetEnabled = async (id, value) => { writes.push(["enabled",id,value]); pack.enabled=value; };
-      window.pbpDictPackSetAiAllowed = async (id, value, generation) => { writes.push(["ai",id,value,generation]); pack.aiAllowed=value; };
       window.pbpDictPackDelete = async (id, generation) => { writes.push(["delete",id,generation]); rows=[]; };
       showConfirmPopover = (_button, spec) => { confirmed = spec; };
       await _pbpMultiPackRefresh();
@@ -230,7 +229,7 @@ delete document.documentElement.dataset.theme;
       $id("multi-pack-list").querySelector('[data-pack-action="enabled"]').click(); await task(); await task();
       check("enable action changes only the selected dictionary", JSON.stringify(writes[0])===JSON.stringify(["enabled","test-pack",false]));
       check("dictionary management exposes no AI-source authorization action", !$id("multi-pack-list").querySelector('[data-pack-action="ai"]'));
-      check("lookup enablement never changes legacy AI-source metadata", writes.length===1 && !writes.some(w=>w[0]==="ai") && pack.aiAllowed===false);
+      check("lookup enablement never changes legacy AI-source metadata", writes.length===1 && pack.aiAllowed===false);
       $id("multi-pack-list").querySelector('[data-pack-action="delete"]').click();
       check("deletion does not run before confirmation", !writes.some(w=>w[0]==="delete"));
       await confirmed.onConfirm();
@@ -290,7 +289,7 @@ delete document.documentElement.dataset.theme;
   // Real confirmer + independently ordered list responses reproduce the
   // local notification / explicit refresh / cross-page broadcast race.
   {
-    const names=["pbpDictPackList","pbpDictPackSetEnabled","pbpDictPackSetAiAllowed","pbpDictPackDelete"];
+    const names=["pbpDictPackList","pbpDictPackSetEnabled","pbpDictPackDelete"];
     const saved=Object.fromEntries(names.map(name=>[name,window[name]]));
     const section=$id("multi-pack-section"),wasOpen=section.open;
     const outside=document.createElement("button");outside.textContent="Other settings";document.body.appendChild(outside);
@@ -313,7 +312,6 @@ delete document.documentElement.dataset.theme;
       section.open=true;
       window.pbpDictPackList=()=>pending ? new Promise(resolve=>pending.push(resolve)) : Promise.resolve(snapshot());
       window.pbpDictPackSetEnabled=async(id,value)=>{rows[0].enabled=value;notify();};
-      window.pbpDictPackSetAiAllowed=async(id,value)=>{rows[0].aiAllowed=value;notify();};
       window.pbpDictPackDelete=async()=>{rows=[];notify();};
       await _pbpMultiPackRefresh();
       action("enabled").focus();pending=[];action("enabled").click();await finalRefresh();

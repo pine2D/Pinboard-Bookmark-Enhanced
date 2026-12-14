@@ -1534,7 +1534,9 @@ async function pbpDictPackList() {
     return await _pbpPackTx(db, "readonly", tx => { const r = tx.objectStore("packs").getAll(); return { value: () => r.result.sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id)) }; }, ["packs"]);
   } catch (error) { console.warn("[pack] multidict list failed:", error?.name, "Unable to read installed dictionaries"); throw _pbpYomitanError("storage", "Unable to read installed dictionaries"); }
 }
-async function _pbpMultiChange(id, field, value, expectedGeneration) {
+/** @param {{ enabled?: boolean, remove?: boolean, expectedGeneration?: string }} change */
+async function _pbpMultiChange(id, change) {
+  const { enabled, remove = false, expectedGeneration } = change;
   return navigator.locks.request(_PBP_MULTI_LOCK, async () => {
     let stale = false;
     try {
@@ -1543,18 +1545,18 @@ async function _pbpMultiChange(id, field, value, expectedGeneration) {
         const store = tx.objectStore("packs"), request = store.get(id);
         request.onsuccess = () => {
           const pack = request.result;
-          // The confirmation describes one version's data and license. A
-          // queued replacement must not inherit that previous consent.
+          // A delete confirmed for one version must not remove its replacement.
           if (expectedGeneration !== undefined && pack?.activeGeneration !== expectedGeneration) {
             stale = true; tx.abort(); return;
           }
           if (!pack) return;
           changed = true;
-          if (field === "delete") { store.delete(id); tx.objectStore("terms").delete(_pbpMultiRange(pack.activeGeneration)); tx.objectStore("generations").delete(pack.activeGeneration); }
-          else { pack[field] = value === true; store.put(pack); }
+          if (remove) { store.delete(id); tx.objectStore("terms").delete(_pbpMultiRange(pack.activeGeneration)); tx.objectStore("generations").delete(pack.activeGeneration); }
+          else { pack.enabled = enabled === true; store.put(pack); }
         };
-      }, field === "delete" ? ["packs", "terms", "generations"] : ["packs"]);
-      if (changed) _pbpMultiNotify(id, field); return changed;
+      }, remove ? ["packs", "terms", "generations"] : ["packs"]);
+      if (changed) _pbpMultiNotify(id, remove ? "delete" : "enabled");
+      return changed;
     } catch (error) {
       if (stale) throw _pbpYomitanError("stale_pack", "Dictionary version changed before confirmation");
       console.warn("[pack] multidict change failed:", error?.name, "Unable to update dictionary");
@@ -1562,9 +1564,8 @@ async function _pbpMultiChange(id, field, value, expectedGeneration) {
     }
   });
 }
-function pbpDictPackSetEnabled(id, enabled) { return _pbpMultiChange(id, "enabled", enabled); }
-function pbpDictPackSetAiAllowed(id, allowed, expectedGeneration) { return _pbpMultiChange(id, "aiAllowed", allowed, expectedGeneration); }
-function pbpDictPackDelete(id, expectedGeneration) { return _pbpMultiChange(id, "delete", undefined, expectedGeneration); }
+function pbpDictPackSetEnabled(id, enabled) { return _pbpMultiChange(id, { enabled }); }
+function pbpDictPackDelete(id, expectedGeneration) { return _pbpMultiChange(id, { remove: true, expectedGeneration }); }
 
 function pbpYomitanImportFile(file, options = {}) {
   // Acquire at invocation, before any parsing await: a subsequent delete/toggle
