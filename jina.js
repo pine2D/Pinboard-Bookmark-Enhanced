@@ -1,5 +1,5 @@
 // ============================================================
-// Pinboard Bookmark Enhanced - Jina Reader API Integration
+// Remote Markdown extraction via Jina Reader and DeepSeek, plus math detection
 // ============================================================
 
 function _jinaSafeErrName(e) {

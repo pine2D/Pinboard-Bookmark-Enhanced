@@ -4870,13 +4870,13 @@ check(popupWaybackStart >= 0 && popupWaybackEnd > popupWaybackStart &&
   !popupWayback.includes("permissions.contains"),
   "popup.js: Wayback grant is not the first await in the checkbox gesture");
 
-const markdownClickStart = popupJs.indexOf('jinaMdBtn.addEventListener("click", async () =>');
+const markdownClickStart = popupJs.indexOf('extractMarkdownButton.addEventListener("click", async () =>');
 const markdownClickEnd = popupJs.indexOf("// Fetch all user tags first", markdownClickStart);
 const markdownClick = popupJs.slice(markdownClickStart, markdownClickEnd);
 check(markdownClickStart >= 0 && markdownClickEnd > markdownClickStart &&
-  markdownClick.indexOf("jinaMdBtn.disabled = true") >= 0 &&
-  markdownClick.indexOf("jinaMdBtn.disabled = true") < markdownClick.indexOf("await chrome.permissions.request") &&
-  markdownClick.indexOf("jinaMdBtn.disabled = false") > markdownClick.indexOf("await chrome.permissions.request") &&
+  markdownClick.indexOf("extractMarkdownButton.disabled = true") >= 0 &&
+  markdownClick.indexOf("extractMarkdownButton.disabled = true") < markdownClick.indexOf("await chrome.permissions.request") &&
+  markdownClick.indexOf("extractMarkdownButton.disabled = false") > markdownClick.indexOf("await chrome.permissions.request") &&
   markdownClick.indexOf("await chrome.permissions.request({ origins: [remoteGrantPattern] })") === markdownClick.indexOf("await ") &&
   markdownClick.includes('result.code === "host_permission"') && markdownClick.includes('t("aiGrantRetry")'),
   "popup.js: Markdown host-permission recovery is not an exact-origin first-await grant and retry");

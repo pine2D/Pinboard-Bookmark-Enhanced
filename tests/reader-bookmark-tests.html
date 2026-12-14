@@ -624,17 +624,17 @@ async function popupPreviewDrafts() {
     const tabCreated = new Promise((r) => { resolveTabCreated = r; });
     cm.tabs.create = async () => { resolveTabCreated(); return {}; };
 
-    const jinaBtn = doc.getElementById("jina-md-btn");
-    jinaBtn.disabled = false;
+    const extractMarkdownButton = doc.getElementById("jina-md-btn");
+    extractMarkdownButton.disabled = false;
     if (which === "pending") {
       nextExtractResult = { error: "No content", frameOrigin: "https://frame.example", ...extractResult };
-      jinaBtn.click();
+      extractMarkdownButton.click();
       await tabCreated;
     } else {
       nextExtractResult = { markdown: "# md", ...extractResult };
       const prevBtn = doc.getElementById("md-strip-preview");
       prevBtn.onclick = null;
-      jinaBtn.click();
+      extractMarkdownButton.click();
       await until(() => typeof prevBtn.onclick === "function", "preview button handler");
       await prevBtn.onclick();
     }

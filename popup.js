@@ -916,10 +916,10 @@ document.addEventListener("DOMContentLoaded", async () => {
         typeof pbpReadSettingsWithSecrets === "function") {
       const changeGen = ++_popupOcrConfigGen;
       const syncMdBtnIdleLabel = (eng) => {
-        const mdBtn = $id("jina-md-btn");
-        if (mdBtn && !mdBtn.disabled) {
-          setBtnIcon(mdBtn, "doc", t("jinaMarkdownBtn"));
-          mdBtn.title = eng === "jina"
+        const extractMarkdownButton = $id("jina-md-btn");
+        if (extractMarkdownButton && !extractMarkdownButton.disabled) {
+          setBtnIcon(extractMarkdownButton, "doc", t("jinaMarkdownBtn"));
+          extractMarkdownButton.title = eng === "jina"
             ? t("jinaMarkdownTitleJina")
             : (eng === "deepseek" ? t("jinaMarkdownTitleDeepseek") : t("jinaMarkdownTitle"));
         }
@@ -1305,10 +1305,10 @@ async function showMain(token) {
     // button stayed full-strength while its click handler bailed on the
     // now-empty #url-input: no status line, no log, nothing. Same shape as the
     // save button two lines up, so it gets disabled in the same place.
-    const jinaBtn = $id("jina-md-btn");
-    if (jinaBtn) {
-      jinaBtn.disabled = true;
-      jinaBtn.title = t("jinaMdNonWebHint");
+    const extractMarkdownButton = $id("jina-md-btn");
+    if (extractMarkdownButton) {
+      extractMarkdownButton.disabled = true;
+      extractMarkdownButton.title = t("jinaMdNonWebHint");
     }
     return;
   }
@@ -1370,8 +1370,8 @@ async function showMain(token) {
   // tag add.
   if (typeof syncSuggestTagStates === "function") syncSuggestTagStates();
 
-  // ---- Markdown export button ----
-  const jinaMdBtn = $id("jina-md-btn");
+  // ---- Extract Markdown with the selected engine ----
+  const extractMarkdownButton = $id("jina-md-btn");
   // Video pages (T7.13): the preview strip's entry opens the caption
   // workbench, so its label says so. Detection is a URL parse (shared.js),
   // no permission probe and no video module load; the ATTRIBUTES are
@@ -1388,12 +1388,12 @@ async function showMain(token) {
       }
     }
   } catch (e) { console.warn("[popup] video strip button label setup failed:", e?.name); }
-  if (jinaMdBtn) {
+  if (extractMarkdownButton) {
     remoteGrantPattern = "";
     const effectivePreviewEngine = typeof pbpEffectiveExtractEngine === "function"
       ? pbpEffectiveExtractEngine(settings)
       : pbpNormalizeExtractEngine(settings.aiContentSource);
-    jinaMdBtn.title = effectivePreviewEngine === "jina"
+    extractMarkdownButton.title = effectivePreviewEngine === "jina"
       ? t("jinaMarkdownTitleJina")
       : (effectivePreviewEngine === "deepseek" ? t("jinaMarkdownTitleDeepseek") : t("jinaMarkdownTitle"));
     // Residual guard only: chrome://, about:, file://, the PDF viewer and the
@@ -1402,14 +1402,14 @@ async function showMain(token) {
     // to catch is a supported scheme that still produced an empty #url-input.
     const currentUrl = $id("url-input")?.value || "";
     if (!currentUrl.startsWith("http://") && !currentUrl.startsWith("https://")) {
-      jinaMdBtn.disabled = true;
-      jinaMdBtn.title = t("jinaMdNonWebHint");
+      extractMarkdownButton.disabled = true;
+      extractMarkdownButton.title = t("jinaMdNonWebHint");
     }
-    jinaMdBtn.addEventListener("click", async () => {
-      if (jinaMdBtn.disabled) return;
+    extractMarkdownButton.addEventListener("click", async () => {
+      if (extractMarkdownButton.disabled) return;
       const url = $id("url-input").value;
       if (!url) return;
-      jinaMdBtn.disabled = true;
+      extractMarkdownButton.disabled = true;
 
       const preEngine = typeof pbpEffectiveExtractEngine === "function"
         ? pbpEffectiveExtractEngine(settings)
@@ -1428,7 +1428,7 @@ async function showMain(token) {
         } catch (e) { console.warn("[popup] remote extractor permission request failed:", e?.name); }
         if (!granted) {
           showStatus("status-msg", t("aiErrorHostPermission", remoteGrantPattern.replace(/\/\*$/, "")), "error", { remedy: true });
-          jinaMdBtn.disabled = false;
+          extractMarkdownButton.disabled = false;
           return;
         }
         remoteGrantPattern = "";
@@ -1465,7 +1465,7 @@ async function showMain(token) {
       }
 
       const origLabel = t("jinaMarkdownBtn");
-      setBtnIcon(jinaMdBtn, "doc", t("jinaConverting"));
+      setBtnIcon(extractMarkdownButton, "doc", t("jinaConverting"));
 
       const extractConfigGen = _popupOcrConfigGen;
       let result;
@@ -1556,7 +1556,7 @@ async function showMain(token) {
             if (typeof pbpRecordDiagError === "function") pbpRecordDiagError({ surface: "popup", op: "reader_handoff", code: "storage", errorName: e?.name });
           }
           if (opened) {
-            setBtnIcon(jinaMdBtn, "doc", origLabel); jinaMdBtn.disabled = false; jinaMdBtn.title = "";
+            setBtnIcon(extractMarkdownButton, "doc", origLabel); extractMarkdownButton.disabled = false; extractMarkdownButton.title = "";
             return;
           }
         }
@@ -1566,17 +1566,17 @@ async function showMain(token) {
             : pbpNormalizeExtractEngine(settings.aiContentSource);
           if (configuredEngine === "deepseek" && (extractConfigGen !== _popupOcrConfigGen || _popupDeepseekKeyStale || liveEngAfter !== "deepseek")) {
             remoteGrantPattern = "";
-            setBtnIcon(jinaMdBtn, "doc", origLabel);
-            jinaMdBtn.title = liveEngAfter === "jina" ? t("jinaMarkdownTitleJina") : t("jinaMarkdownTitle");
-            jinaMdBtn.disabled = false;
+            setBtnIcon(extractMarkdownButton, "doc", origLabel);
+            extractMarkdownButton.title = liveEngAfter === "jina" ? t("jinaMarkdownTitleJina") : t("jinaMarkdownTitle");
+            extractMarkdownButton.disabled = false;
             return;
           }
           const reqPattern = pbpRemoteExtractOriginPattern(configuredEngine) || PBP_JINA_ORIGIN_PATTERN;
           remoteGrantPattern = reqPattern;
-          setBtnIcon(jinaMdBtn, "doc", t("aiGrantRetry"));
-          jinaMdBtn.title = t("aiErrorHostPermission", reqPattern.replace(/\/\*$/, ""));
-          jinaMdBtn.disabled = false;
-          showStatus("status-msg", jinaMdBtn.title, "error");
+          setBtnIcon(extractMarkdownButton, "doc", t("aiGrantRetry"));
+          extractMarkdownButton.title = t("aiErrorHostPermission", reqPattern.replace(/\/\*$/, ""));
+          extractMarkdownButton.disabled = false;
+          showStatus("status-msg", extractMarkdownButton.title, "error");
           return;
         }
         if (
@@ -1623,11 +1623,11 @@ async function showMain(token) {
             openedOcr = true;
           } catch (_) { /* swallow-ok: storage/tab failure falls through to standard error feedback */ }
           if (openedOcr) {
-            setBtnIcon(jinaMdBtn, "doc", origLabel); jinaMdBtn.disabled = false; jinaMdBtn.title = "";
+            setBtnIcon(extractMarkdownButton, "doc", origLabel); extractMarkdownButton.disabled = false; extractMarkdownButton.title = "";
             return;
           }
         }
-        jinaMdBtn.innerHTML = PBP_ICONS.cross + " " + t("jinaFailed");
+        extractMarkdownButton.innerHTML = PBP_ICONS.cross + " " + t("jinaFailed");
         const extractMessage = result.error === "site_target_missing" ? t("mdSiteTargetMissing")
           : result.error === "deepseek_key_missing" ? t("deepseekFetchKeyMissing")
           : result.error === "invalid_url" ? t("mdEngineDeepseekInvalidUrl")
@@ -1637,7 +1637,7 @@ async function showMain(token) {
               : (actualEngine === "jina" ? (t("mdPreviewNoContent") + " " + t("mdEngineJinaNoLogin")) : t("mdPreviewNoContent"))
           )
           : result.error;
-        jinaMdBtn.title = extractMessage;
+        extractMarkdownButton.title = extractMessage;
         // Persistent, specific status — so the user can tell API-key vs other failures
         if (result.error === "deepseek_key_missing") {
           showStatus("status-msg", t("deepseekFetchKeyMissing"), "error", { remedy: true });
@@ -1650,7 +1650,7 @@ async function showMain(token) {
         } else {
           showStatus("status-msg", t("jinaFailedDetail", extractMessage), "error");
         }
-        setTimeout(() => { setBtnIcon(jinaMdBtn, "doc", origLabel); jinaMdBtn.disabled = false; jinaMdBtn.title = ""; }, 2000);
+        setTimeout(() => { setBtnIcon(extractMarkdownButton, "doc", origLabel); extractMarkdownButton.disabled = false; extractMarkdownButton.title = ""; }, 2000);
         return;
       }
 
@@ -1920,8 +1920,8 @@ async function showMain(token) {
       }
 
       // No "Copied" state on the main button now — revert as soon as the strip is shown.
-      setBtnIcon(jinaMdBtn, "doc", origLabel);
-      jinaMdBtn.disabled = false;
+      setBtnIcon(extractMarkdownButton, "doc", origLabel);
+      extractMarkdownButton.disabled = false;
     });
   }
 
@@ -3074,7 +3074,7 @@ function setupSubmit(token) {
           : savePolicy.mode === "update" && result.mutation === "updated" ? t("bookmarkUpdated") : t("bookmarkSaved"), "success");
         setSubmitState("success");
         // Optimistic archive indicator (cosmetic only, never blocks save or auto-close)
-        // The dedup window is per Pinboard account, so probe _waybackAttempts with
+        // The dedup window is per bookmark account, so probe _waybackAttempts with
         // wayback.js's own composite key -- a bare URL never matches a stored entry
         // and would show the indicator on saves the background will dedup-skip.
         try {
