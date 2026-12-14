@@ -1970,40 +1970,39 @@ async function run() {
   check("E4 migration plan: wholly missing local exportTargets accepts the full sync copy",
     firstMigrationPlan.localPayload.exportTargets.github.token === "obf:first-token");
 
-  // -- pbpApplySecretOverlay: chrome undefined -> degrades to input, no throw.
-  // MUST be awaited: without await, this IIFE's continuation (restoring
-  // globalThis.chrome) fires mid-flight inside the next test's own two-step
-  // chrome.storage.local.get() chain, resetting globalThis.chrome to undefined
-  // between those two calls and spuriously failing that next test.
+  // Exercise the production reader. A failed routing or secret read must
+  // reject the whole snapshot, even when the cloud still holds credentials.
   await (async () => {
-    const prevChromeE4 = globalThis.chrome;
-    delete globalThis.chrome;
-    const degraded = await pbpApplySecretOverlay({ geminiApiKey: "obf:untouched" });
-    check("E4 pbpApplySecretOverlay: chrome undefined -> degrades to input, no throw", degraded.geminiApiKey === "obf:untouched");
-    globalThis.chrome = prevChromeE4;
-  })();
-
-  // -- pbpApplySecretOverlay: routing active -> real overlay from a stubbed chrome.storage.local --
-  await (async () => {
-    const prevChromeE4b = globalThis.chrome;
-    const localBacking = { optSyncEnabled: true, geminiApiKey: "obf:fromlocal" };
-    globalThis.chrome = {
-      storage: {
-        local: { get: (keys) => {
-          if (Array.isArray(keys)) {
-            const out = {}; keys.forEach((k) => { if (k in localBacking) out[k] = localBacking[k]; }); return Promise.resolve(out);
-          }
-          const out = Object.assign({}, keys);
-          Object.keys(keys).forEach((k) => { if (k in localBacking) out[k] = localBacking[k]; });
-          return Promise.resolve(out);
-        }, remove: () => Promise.resolve() },
-        sync: { get: () => Promise.resolve({ syncApiKeys: false }), set: () => Promise.resolve() },
-      },
-    };
-    const active = await pbpApplySecretOverlay({ geminiApiKey: "obf:stale-sync-value", optTheme: "nord" });
-    check("E4 pbpApplySecretOverlay: routing active -> geminiApiKey overlaid from local", active.geminiApiKey === "obf:fromlocal");
-    check("E4 pbpApplySecretOverlay: routing active -> non-secret field untouched", active.optTheme === "nord");
-    globalThis.chrome = prevChromeE4b;
+    const previousChrome = globalThis.chrome, previousCache = _settingsStorageCache;
+    const query = ["geminiApiKey", "optTheme", "exportTargets"];
+    const readFailure = () => pbpReadSettingsWithSecrets(query).then(() => "", error => error.message);
+    try {
+      const mock = pbpChromeMock.install({ storage: {
+        local: { optSyncEnabled: true, geminiApiKey: "obf:local" },
+        sync: { syncApiKeys: false, optTheme: "nord", geminiApiKey: "obf:cloud",
+          exportTargets: { github: { enabled: true, token: "obf:cloud-target" } } },
+      } });
+      const active = await pbpReadSettingsWithSecrets(query);
+      check("E4 credentials off: only local secrets are returned",
+        active.geminiApiKey === "obf:local" && !("token" in active.exportTargets.github));
+      check("E4 credentials off: regular settings still come from sync",
+        active.optTheme === "nord" && active.exportTargets.github.enabled);
+      for (const area of ["local", "sync"]) {
+        mock.failNext("storage." + area + ".get", area + " flags unavailable");
+        check("E4 rejects an unavailable " + area + " routing flag", await readFailure() === area + " flags unavailable");
+      }
+      const localGet = chrome.storage.local.get;
+      chrome.storage.local.get = keys => Array.isArray(keys) && keys.includes("geminiApiKey")
+        ? Promise.reject(new Error("local secrets unavailable")) : localGet(keys);
+      check("E4 local secret failure never falls back to sync residue", await readFailure() === "local secrets unavailable");
+      await chrome.storage.sync.set({ syncApiKeys: true });
+      const optedIn = await pbpReadSettingsWithSecrets(query);
+      check("E4 credentials on: synced credentials are used without reading local secrets",
+        optedIn.geminiApiKey === "obf:cloud" && optedIn.exportTargets.github.token === "obf:cloud-target");
+    } finally {
+      globalThis.chrome = previousChrome;
+      _settingsStorageCache = previousCache;
+    }
   })();
 
   await (async () => {
@@ -2035,49 +2034,6 @@ async function run() {
       const restored = await pbpReadSettingsWithSecrets({ pinboardToken: "" });
       check("E4 atomic settings read: requested local own secret restores over cleared residue",
         restored.pinboardToken === "obf:local-current" && !("openaiApiKey" in restored));
-    } finally {
-      globalThis.chrome = previousChrome;
-    }
-  })();
-
-  // -- pbpApplySecretOverlay: routing inactive (syncApiKeys:true) -> untouched --
-  await (async () => {
-    const prevChromeE4c = globalThis.chrome;
-    globalThis.chrome = {
-      storage: {
-        local: { get: () => Promise.resolve({ optSyncEnabled: true }), remove: () => Promise.resolve() },
-        sync: { get: () => Promise.resolve({ syncApiKeys: true }), set: () => Promise.resolve() },
-      },
-    };
-    const untouched = await pbpApplySecretOverlay({ geminiApiKey: "obf:should-stay" });
-    check("E4 pbpApplySecretOverlay: keys-on -> not overlaid (byte-identical passthrough)", untouched.geminiApiKey === "obf:should-stay");
-    globalThis.chrome = prevChromeE4c;
-  })();
-
-  // -- pbpApplySecretOverlay: unknown/failed local routing reads fail closed --
-  await (async () => {
-    const previousChrome = globalThis.chrome;
-    const stale = {
-      optTheme: "nord", geminiApiKey: "obf:stale",
-      exportTargets: { github: { enabled: true, token: "obf:stale-target" } },
-    };
-    try {
-      globalThis.chrome = { storage: { local: { get: () => Promise.reject(new Error("flags unavailable")) } } };
-      const unknown = await pbpApplySecretOverlay(stale);
-      check("E4 pbpApplySecretOverlay: unknown routing state clears stale sync credentials",
-        unknown.optTheme === "nord" && unknown.geminiApiKey === "" &&
-        !("token" in unknown.exportTargets.github));
-
-      let reads = 0;
-      globalThis.chrome = { storage: { local: { get: () => {
-        reads++;
-        return reads === 1
-          ? Promise.resolve({ optSyncEnabled: true })
-          : Promise.reject(new Error("local secrets unavailable"));
-      } }, sync: { get: () => Promise.resolve({ syncApiKeys: false }), set: () => Promise.resolve() } } };
-      const activeFailure = await pbpApplySecretOverlay(stale);
-      check("E4 pbpApplySecretOverlay: routing-active local read failure cannot revive sync residue",
-        activeFailure.geminiApiKey === "" && !("token" in activeFailure.exportTargets.github));
     } finally {
       globalThis.chrome = previousChrome;
     }

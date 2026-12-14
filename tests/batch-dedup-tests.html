@@ -295,7 +295,6 @@ async function createBatchClickHarness({ ai = true, contains = false, request = 
     win.showStatus = (id, message, kind) => calls.statuses.push({ id, message, kind });
     win.batchIsRunning = () => false;
     win.getSettingsStorage = async () => ({ get: async () => ({ pinboardToken: "token" }) });
-    win.pbpApplySecretOverlay = async (value) => value;
     win.pbpReadBookmarkConnection = async () => ({ service: "pinboard", token: "alice:token", account: "alice" });
     win.deobfuscateKey = (value) => value;
     win.settings = { aiProvider: "openai", batchAiTags: ai, batchAiSummary: false, batchSkipExisting: skip };

@@ -5490,26 +5490,6 @@ function pbpRequestedSecretKeys(query, settings) {
   return new Set(keys.filter((key) => key === "exportTargets" || API_KEY_FIELDS.includes(key)));
 }
 
-// Compatibility/test overlay for an already-read settings object. Production
-// readers use pbpReadSettingsWithSecrets() so area selection and overlay are
-// atomic. Unknown/failed routing clears credentials rather than reviving stale
-// sync residue. Must run before deobfuscate.
-async function pbpApplySecretOverlay(s) {
-  if (typeof chrome === "undefined" || !chrome.storage || !chrome.storage.local) return s;
-  try {
-    return await pbpWithSecretStorageLock(async () => {
-      const flags = await pbpReadSecretSyncStateUnlocked();
-      if (!pbpSecretRoutingActive(flags.optSyncEnabled, flags.syncApiKeys)) return s;
-      const requested = pbpRequestedSecretKeys(undefined, s);
-      const localVals = await chrome.storage.local.get([...requested]);
-      return pbpOverlaySecrets(pbpClearSecrets(s), localVals, requested);
-    });
-  } catch (error) {
-    console.warn("[settings] secret overlay failed, clearing secrets:", error?.name, error?.message);
-    return pbpClearSecrets(s);
-  }
-}
-
 // Atomic settings read: storage-area selection, main read, and optional local
 // secret overlay all share the same origin lock as migrations/toggles.
 async function pbpReadSettingsWithSecrets(query, options) {
