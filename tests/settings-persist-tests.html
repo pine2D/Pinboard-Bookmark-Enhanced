@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="640"><title>Settings Persistence Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="642"><title>Settings Persistence Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 900px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -7614,34 +7614,36 @@ async function run() {
         document.body.appendChild(wrap);
         const previous = { create: URL.createObjectURL, confirm: showConfirmPopover, t: globalThis.t };
         try {
-          pbpChromeMock.install({ storage: {
-            local: { optSyncEnabled: true, bookmarkServiceActive: "karakeep", karakeepToken: karakeep().karakeepToken },
-            sync: { syncApiKeys: false, bookmarkService: "linkding", karakeepUrl: KK },
-          }, permissions: { origins: [ORIGINS[0]] } });
-          _settingsStorageCache = null;
           globalThis.t = key => key;
           let blob, plain;
           URL.createObjectURL = value => { blob = value; return "blob:pbp-test"; };
           showConfirmPopover = (button, options) => options.onConfirm();
           setupBackup({ exportableKeys: keys });
-          for (const includeSecrets of [false, true]) {
+          for (const optSyncEnabled of [true, false]) for (const includeSecrets of [false, true]) {
+            // Give the inactive area a third value to catch a read from the wrong area.
+            pbpChromeMock.install({ storage: {
+              local: { optSyncEnabled, ...karakeep(), bookmarkServiceActive: "karakeep",
+                bookmarkService: optSyncEnabled ? "pinboard" : "linkding" },
+              sync: { syncApiKeys: false, bookmarkService: optSyncEnabled ? "linkding" : "pinboard", karakeepUrl: KK },
+            }, permissions: { origins: [ORIGINS[0]] } });
+            _settingsStorageCache = null;
             blob = null;
             $id("opt-backup-include-secrets").checked = includeSecrets;
             $id("export-settings").click();
             for (let i = 0; i < 100 && !blob; i++) await new Promise(resolve => setTimeout(resolve, 10));
             const file = JSON.parse(await blob.text());
-            check("G28 export keeps the synced choice and leaves runtime reads on this device (secrets " + includeSecrets + ")",
+            check(`G28 export keeps the chosen service and runtime reads keep the active one (sync ${optSyncEnabled}, secrets ${includeSecrets})`,
               file.bookmarkService === "linkding" && !("bookmarkServiceActive" in file) &&
               Object.hasOwn(file, "karakeepToken") === includeSecrets && await service() === "karakeep");
-            if (!includeSecrets) plain = file;
+            if (optSyncEnabled && !includeSecrets) plain = file;
           }
-          const target = { bookmarkService: "linkding", bookmarkServiceActive: "linkding", ...karakeep(), ...linkding() };
+          const target = { bookmarkService: "karakeep", bookmarkServiceActive: "karakeep", ...karakeep(), ...linkding() };
           install(target, {});
           const result = await pbpApplyBackupPayload(plain, {
             exportableKeys: keys, saveOverlayWithFallback: async () => {},
             sections: { settings: true, themes: false, highlights: false, vocabulary: false, secrets: false },
           });
-          check("G28 a settings-only round trip does not redirect saves to the exporting device's active service",
+          check("G28 a settings-only round trip switches the recipient to the chosen service",
             result.settings === "applied" && !result.bookmarkServiceKept &&
             target.bookmarkService === "linkding" && target.bookmarkServiceActive === "linkding");
         } finally {
