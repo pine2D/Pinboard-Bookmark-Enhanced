@@ -1064,13 +1064,10 @@ function pbpTrCacheApplyWrite(prev, blocksMap, meta) {
   out.meta = next;
   return out;
 }
-// Owner-scoped like the tr_/trview_/gloss_ families (account-isolation
-// invariant): ask Q&A is account-derived data — an ownerless key let a
-// later Pinboard login on this machine read (and clear) the previous
-// user's threads. URL-normalized like skim: fragment/tracker variants of
-// one article share one thread. Legacy ownerless "ask_<rawhash>" entries
-// are NOT adopted (adoption would be the same cross-account leak); the
-// restore path deletes them on sight and the LRU ages out the rest.
+// Ask history is scoped to a personal library, like tr_, trview_ and gloss_.
+// Legacy ask_<rawhash> keys had no owner and could expose another user's
+// thread after a Pinboard login. Restore drops them and LRU ages out the
+// rest. Fragment and tracker variants share the same normalized URL.
 function _pbpAskHistKey(url, account) {
   return "ask_" + _pbpTrOwnerScope(account) + "_" + pbpAiHash(pbpAiCacheUrlNorm(url));
 }

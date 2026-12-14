@@ -1771,16 +1771,11 @@ function pbpCleanHighlightBackup(highlights) {
   return out;
 }
 
-// Brings one restored file's items into the importing account's scope.
-// Ownerless items are adopted by that account: the file may predate per-item
-// owners, and leaving them ownerless would make the restored notes readable and
-// deletable by every Pinboard account on the device (the same claim
-// background.js's pbpClaimLegacyHighlightOwners makes for stored legacy items).
-// Items naming a DIFFERENT account are dropped -- a backup file is untrusted
-// input, and the only account whose highlights a restore may create is the one
-// restoring. A record left with no item is dropped rather than written empty,
-// since an empty record restores as "this page has no highlights". Logged out
-// (ownerScope "") nothing is claimed, so a legacy file stays legacy. Pure.
+// Adopt ownerless highlights into the restoring personal library, just
+// as pbpClaimLegacyHighlightOwners does for old local records. Discard
+// items belonging to another owner. Skip records left empty, since writing
+// an empty record would clear that page's highlights. An empty ownerScope
+// leaves legacy items unclaimed.
 function pbpScopeHighlightBackupImport(highlights, ownerScope) {
   const scope = String(ownerScope || "");
   const out = {};
@@ -3072,11 +3067,9 @@ function pbpReadDiagErrors() {
 // (Pinboard login, Karakeep or linkding Connect, or a switch between services
 // this device already has connected), so a choice made on another device or
 // restored from a backup never points this device at a service it holds no
-// credentials for. pbpReadSettingsWithSecrets() returns it AS bookmarkService,
-// so every reader (popup, reader, quick save, Batch, offline replay, Settings)
-// gets the device's service from that one read. A missing key (a release
-// before this one) falls back to the chosen service, which is what that
-// release used.
+// credentials for. By default pbpReadSettingsWithSecrets returns the active
+// service as bookmarkService, falling back to the chosen service on older
+// profiles. JSON export passes useChosenBookmarkService to keep the choice.
 const PBP_BOOKMARK_SERVICES = Object.freeze(["pinboard", "karakeep", "linkding"]);
 const PBP_BOOKMARK_ACTIVE_KEY = "bookmarkServiceActive";
 // Local-only proof that this device tested its Pinboard token

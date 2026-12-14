@@ -2186,8 +2186,7 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
   // Current video identity for per-video persistence (audit U4). Set at
   // mount; null on non-video defensive mounts.
   let _detectedNow = null;
-  // Owner scope for that persistence (closing review M7): view choices are
-  // per-Pinboard-account, like every other account-derived record.
+  // Video view preferences belong to the personal library used by the reader.
   let _ownerNow = "ownerless";
   // One spelling of the scope, shared by the mount and the switch below (it
   // matches md-ai-core.js's _pbpTrOwnerScope; kept local so this file has no

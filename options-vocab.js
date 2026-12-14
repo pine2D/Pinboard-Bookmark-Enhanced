@@ -1,11 +1,8 @@
 // ============================================================
 // Pinboard Bookmark Enhanced - options-vocab.js
-// Settings-side Google Drive sync (General), vocabulary export/Anki/Eudic
-// sends (Vocabulary), and the two offline dictionary
-// packs. The word LIST itself (search / filter / sort / selection / batch
-// bar) lives on the standalone library page, in library-vocab.js.
-// Every action here is scoped to ALL of the current Pinboard owner's rows,
-// never to a UI selection, so nothing on this page needs the list's state.
+// Settings for Drive sync, vocabulary export and device-local dictionaries.
+// Export and send actions use the whole personal library vocabulary. Row
+// selection and batch actions belong to library-vocab.js.
 // ============================================================
 
 // var, not let: library-vocab.js declares these two names as well (its
@@ -1348,7 +1345,7 @@ function _pbpEcdictWire() {
 }
 _pbpEcdictWire();
 
-// Multilingual packages are device resources, independent of Pinboard owners.
+// Multilingual packages are shared by all personal libraries on this device.
 // Inspection is read-only. The importer activates a replacement atomically;
 // cancelling or failing never deletes an installed package.
 let _pbpMultiPackPending = null;

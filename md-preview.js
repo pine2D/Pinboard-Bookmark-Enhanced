@@ -3402,11 +3402,11 @@ const _pbpReaderBoot = (async function () {
   }
   async function exportJobOwnerCurrent(job) {
     if (!exportJobCurrent(job)) return false;
-    // Storage events are asynchronous: check the effective credential itself
-    // immediately before an output, including every Send-to dispatch.
-    const account = await pbpPersonalLibraryAccount();
+    // Storage events arrive asynchronously. Recheck both the personal
+    // library and the bookmark connection immediately before each output.
+    const currentLibraryOwner = await pbpPersonalLibraryAccount();
     const connection = await pbpReadBookmarkConnection();
-    if (!exportJobCurrent(job) || account !== job.libraryOwner || connection.account !== job.bookmarkAccount) return false;
+    if (!exportJobCurrent(job) || currentLibraryOwner !== job.libraryOwner || connection.account !== job.bookmarkAccount) return false;
     if (job.includeAsk) {
       // Another reader can clear IDB without this document receiving its
       // notification yet. Re-read the data at the actual output boundary.
@@ -4588,6 +4588,8 @@ const _pbpReaderBoot = (async function () {
   const _isForumPage = (typeof pbpForumShouldMark === "function")
     ? !!pbpForumShouldMark(info, renderedView) : !!info.forum;
   await pbpDeferredScriptsReady;
+  // For pbp:rendered, account is the personal library owner. The slot's
+  // account is passed separately as bookmarkAccount on this event.
   document.dispatchEvent(new CustomEvent("pbp:rendered", { detail: { url, bookmarkUrl, title, forum: _isForumPage, account: libraryOwner, bookmarkAccount, bookmark: { tags, notes: bookmarkNotes, sourceTabId: srcTabId, sourceTabUrl, draft: bookmarkDraft } } }));
 
   // Raw view populated lazily on first switch

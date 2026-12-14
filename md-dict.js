@@ -1979,7 +1979,7 @@ function _pbpDictFailureCode(error) {
 // Local failure ledger (2026-10-26 ruling): each row is exactly an error code,
 // a stage, a category and a time -- never the term, a definition, model output
 // or an arbitrary provider string. One chrome.storage.local key per owner,
-// named by the owner's SHA-256 because the owner string carries the plaintext
+// named by the owner's SHA-256 because a personal library may still use a
 // Pinboard username. It is neither a setting (outside SETTINGS_DEFAULTS, so no
 // backup and no sync routing) nor archive data (outside pbp-dict-archive, so no
 // Drive), and the options storage panel reclaims it with the "misc" category.

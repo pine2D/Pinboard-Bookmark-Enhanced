@@ -859,8 +859,8 @@ function pbpLibWireNotesHeaderFit(pane) {
 // (rules/drive-sync.md: recovery always names an on-screen button, and that
 // screen is settings). Not connected, unavailable or unreadable: nothing at
 // all; this page never suggests connecting.
-// Account isolation: the worker reports the Pinboard account its status is
-// for; the line shows only when that is still the account this page reads.
+// Show the worker's Drive status only while its personal library owner
+// matches the one this page reads.
 let _libDriveGen = 0;
 // Whether the header's Drive line is up, i.e. this device syncs the account on
 // screen: a delete then travels to the user's other devices as a tombstone,

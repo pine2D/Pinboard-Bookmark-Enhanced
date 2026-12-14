@@ -6883,21 +6883,14 @@ function _pbpAskOnArticleReplaced(detail) {
 }
 
 // ============================================================
-// Live Pinboard account switch (md-preview.js's credential listener; same
-// frozen {account} detail the article events carry).
+// A personal library switch arrives via pbp:account-changed. Its account
+// field has the same meaning as in the article events.
 // ============================================================
-// The ARTICLE is unchanged, so nothing article-derived is torn down: the
-// panel, the block index, st.ctx and the composed question all survive. What
-// moves is the history partition -- ask_<owner>_<url> -- and with it the two
-// things that read it: the persisted transcript on screen and st.records,
-// which is exactly what the export button copies. Showing (or exporting, or
-// feeding back into the next prompt) the previous account's questions under
-// the new login is the leak this handler exists to stop; the mirror-image
-// leak, filing the new account's questions into the old partition, is closed
-// by re-pointing st.account plus _pbpAskRun's runAccount fence.
-//
-// Nothing is ERASED: pbpAskHistSet is never called here. Both accounts keep
-// their own transcript; only which one this page displays changes.
+// Keep the article, panel, block index and composed question. The visible
+// transcript, export records and prompt history must follow the new
+// library. The runAccount check in _pbpAskRun keeps new questions out
+// of the previous library's history.
+// Each library keeps its own transcript. This handler never writes history.
 function _pbpAskOnAccountChanged(account) {
   const acct = String(account || "");
   _pbpExplainPage.account = acct;

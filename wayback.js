@@ -10,10 +10,9 @@ const WAYBACK_AUTH_TIMEOUT_MS = 10000;
 
 // ---- Pure functions (no chrome.*, no document) ----
 
-// Dedup key for one attempt. The 24h window is per Pinboard account: the same
-// URL saved from a second account must still reach the archive, and the log
-// rows keyed alongside it must not outlive an account switch. A Pinboard
-// username cannot contain a newline, so the separator stays unambiguous.
+// The 24-hour deduplication window belongs to the bookmark account that
+// requested the archive. The same URL saved by another account gets its
+// own attempt. Keep the newline separator for existing stored keys.
 function pbpWaybackAttemptKey(account, url) {
   return (account || "") + "\n" + (url || "");
 }
@@ -105,9 +104,8 @@ async function _pbpWaybackRollbackAttempt(key) {
 }
 
 // Best-effort, non-atomic read-modify-write: concurrent callers may drop one entry. Acceptable for an advisory log.
-// `account` is the non-secret Pinboard owner the save ran under ("" when logged
-// out). Rows carry it because the log lists bookmark URLs, private ones
-// included; readers must filter to the account currently signed in.
+// Store the non-secret bookmark account used for the save ("" for
+// anonymous saves). Readers must filter by it because URLs may be private.
 async function _pbpWaybackLog(url, outcome, account) {
   try {
     const stored = await chrome.storage.local.get({ _waybackLog: [] });

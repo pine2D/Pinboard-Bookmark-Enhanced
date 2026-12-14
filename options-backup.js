@@ -368,14 +368,10 @@ function pbpBackupHighlightWithRecordLock(key, work) {
 //
 // ownerScope is decided once, before the first record; from there each record
 // costs its own lock and its own storage round trip, so a fifty-page restore
-// spans enough time for the user to switch Pinboard accounts in another tab.
-// verifyOwner is the caller's re-read of the live account and must throw when it
-// no longer matches -- without it the tail of the loop would keep claiming the
-// file's ownerless items for an account that is no longer signed in, and keep
-// deciding which stored items count as "somebody else's" by the old scope. It is
-// required, not optional: a caller that forgets it fails loudly instead of
-// writing unverified. Same cadence as the vocabulary import, which re-checks
-// before and after every batch.
+// can span a change of personal library owner in another tab. verifyOwner
+// must re-read the owner and throw on a mismatch. Otherwise later records
+// could be assigned to the old library or filtered against the wrong owner.
+// Vocabulary imports do the same check before and after every batch.
 // addMissing (restoring a restore point): pbpAddMissingHighlightBackupRecord
 // instead of the per-article replace, and a record with nothing missing is
 // not written at all.
@@ -957,7 +953,7 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
   };
   secretsToggle?.addEventListener("change", syncSecretsWarning);
   syncSecretsWarning();
-  const readOwner = async () => {
+  const readLibraryOwner = async () => {
     return pbpPersonalLibraryAccount({initialize:false});
   };
   const setPreviewText = (id, text) => {
@@ -1171,7 +1167,7 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
     }
     let points = null;
     try {
-      points = typeof pbpRestorePointList === "function" ? await pbpRestorePointList(await readOwner()) : [];
+      points = typeof pbpRestorePointList === "function" ? await pbpRestorePointList(await readLibraryOwner()) : [];
     } catch (error) {
       console.warn("[backup] restore point list failed:", error?.name, error?.message);
     }
@@ -1220,7 +1216,7 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
       noText: t("cancel"),
       onConfirm: async () => {
         try {
-          await pbpRestorePointClear(await readOwner());
+          await pbpRestorePointClear(await readLibraryOwner());
         } catch (error) {
           console.warn("[backup] restore point clear failed:", error?.name, error?.message);
           setStatusIcon($id("import-status"), false, t("restorePointsClearFailed"));
@@ -1285,7 +1281,7 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
       let owner = "";
       let ownerRead = false;
       if (backupSettings.backupIncludeHighlights !== false || includeVocabulary || includeAsk || includeDict) {
-        try { owner = pbpCanonicalBackupOwner(await readOwner()); ownerRead = true; }
+        try { owner = pbpCanonicalBackupOwner(await readLibraryOwner()); ownerRead = true; }
         catch (e) { console.warn("[export] account read failed:", e && e.name, e && e.message); }
       }
       // Account-scoped sections re-check the live account after their own
@@ -1297,15 +1293,15 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
       // switch that never happened.
       const confirmOwner = async () => {
         let live;
-        try { live = pbpCanonicalBackupOwner(await readOwner()); }
+        try { live = pbpCanonicalBackupOwner(await readLibraryOwner()); }
         catch (e) {
           console.warn("[export] account re-read failed:", e && e.name, e && e.message);
-          throw new Error("Pinboard account could not be re-read during backup");
+          throw new Error("Personal library owner could not be re-read during backup");
         }
         if (live === owner) return;
         throw new Error(ownerRead
-          ? "Pinboard account changed during backup"
-          : "Pinboard account could not be read during backup");
+          ? "Personal library owner changed during backup"
+          : "Personal library owner could not be read during backup");
       };
       let highlightsOwnerDropped = false;
       if (backupSettings.backupIncludeHighlights !== false) {
@@ -1447,7 +1443,7 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
       const data = JSON.parse(text);
       const prepared = pbpPreflightBackupPayload(data, exportableKeys);
       const [currentOwner, local] = await Promise.all([
-        readOwner().catch((error) => {
+        readLibraryOwner().catch((error) => {
           console.warn("[import] preview owner read failed:", error?.name, error?.message);
           return "";
         }),
@@ -1526,7 +1522,7 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
     const token = beginSelection();
     let payload = null;
     try {
-      payload = await pbpRestorePointRead(id, await readOwner());
+      payload = await pbpRestorePointRead(id, await readLibraryOwner());
     } catch (error) {
       console.warn("[backup] restore point read failed:", error?.name, error?.message);
     }

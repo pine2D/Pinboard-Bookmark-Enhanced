@@ -924,8 +924,8 @@ async function pbpBuildSanitizedDiagnostics() {
       ...(storageEst?.indexedDB !== undefined ? { indexedDB: storageEst.indexedDB } : {}),
     },
     // Counts only -- pbpAiCacheStats() never returns a key, since dict2_/
-    // dictctx2_ keys embed the looked-up word and summary_owner_ embeds the
-    // Pinboard account name.
+    // dictctx2_ keys embed the looked-up word and summary_owner_ embeds
+    // the bookmark account and URL.
     aiCache: aiCacheStats,
     ocrDocs: ocrDocsStats,
     state: {
@@ -7637,12 +7637,9 @@ function waybackErrorKey(detail) {
   return null;
 }
 
-// The signed-in Pinboard owner the archive log is scoped by: "" when signed
-// out (logged-out saves are logged with account ""), or null when the settings
-// read itself failed. Render and Clear MUST agree on this value -- when they
-// drifted apart, Clear wiped rows the list had never shown. Callers that
-// DELETE must treat null as "unknown, do nothing" rather than folding it into
-// the signed-out "" bucket, which would take the logged-out rows with it.
+// Render and Clear must use the same bookmark account or Clear could
+// remove rows the list never showed. An empty string selects anonymous
+// saves. A failed settings read returns null and must abort deletion.
 async function pbpWaybackLogAccount() {
   try {
     return (await pbpReadBookmarkConnection()).account;
@@ -7676,11 +7673,9 @@ async function renderWaybackLog() {
 
   container.replaceChildren();
 
-  // Owner gate: every row is a page URL this account asked archive.org to keep,
-  // so it must never surface under a different (or signed-out) Pinboard login.
-  // Derived the one correct way -- the secret-aware settings read, never the
-  // token form field. Entries written before the log carried an owner have no
-  // account at all and stay hidden from everyone, signed out included.
+  // Archive rows contain page URLs. Use the active bookmark connection
+  // to filter them. Legacy rows with no account field stay hidden even
+  // when viewing anonymous saves.
   // null (the read itself failed) is UNKNOWN, never signed-out: folding it into
   // "" would hand the anonymous rows -- background.js logs archive_url saves
   // with account "" when no token is set -- to whoever hits a transient storage

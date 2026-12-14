@@ -1,11 +1,8 @@
 // ============================================================
 // Pinboard Bookmark Enhanced - library-vocab.js
-// Library page, Vocabulary view: the master list of the current Pinboard
-// owner's pbp-vocab records (search / filter / sort / selection / batch
-// bar), moved here from options-vocab.js. The row builder is the only
-// adapted piece: rows no longer expand in place, they activate the detail
-// pane on the right (_pbpVocabOnRowActivate). Everything Drive / export /
-// dictionary-pack stays in options-vocab.js -- this file owns the list.
+// Vocabulary for the current personal library. This page owns the list,
+// selection, batch actions, detail pane and export menu. vocab-send.js
+// handles TSV export and sends to Anki and Eudic.
 // ============================================================
 
 // var, not let, for the two names this file shares with options-vocab.js:
@@ -47,7 +44,7 @@ async function _pbpVocabExitSettle() {
 let _vocabLastSelectedId = null;
 let _vocabRenderLimit = 100;
 let _vocabBatchBusy = false;
-let _vocabOwnerLabel = ""; // decoded non-secret Pinboard username for visible scope copy
+let _vocabOwnerLabel = ""; // Localized label for the current personal library
 // Raw owner scope of the last successfully committed render (renderVocabPanel
 // or _pbpVocabReloadAfterMutation's success path). Read by _pbpVocabSoftReload
 // (I3) to tell "the account under me actually changed" apart from "nothing
@@ -2940,7 +2937,7 @@ async function _pbpVocabReloadAfterMutation(expectedOwner, requestedGen, broadca
   }
 }
 
-// Re-reads the whole list for the current Pinboard owner. Runs on every
+// Re-reads the vocabulary for the current personal library on every
 // activation of the Vocabulary view (rescans every time, no "already inited"
 // guard -- same convention renderNotesPanel uses). _vocabRenderGen guards a
 // slow fetch that's still in flight when the account changes again (or the

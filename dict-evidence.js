@@ -398,12 +398,10 @@ async function pbpDictEvidenceFetch({ term, sourceLanguage, kind, signal, before
 // outside the paid dictionary path and the Drive pre-sync gate and reads no AI
 // setting, so it works with AI off, with no key and with no AI entry. Nothing
 // is archived, synced or cached: retrieval is free and simply runs again.
-// Before every request it re-checks the query's signal and isCurrent, the live
-// Pinboard owner against the query's owner, then the caller's own
-// beforeRequest, which is required. A failed owner read or an empty live owner
-// fails closed. Signed out ("ownerless") compares equal to a query owner of
-// "": the examples are public data, so they stay available without an
-// account; any change between two accounts still cancels.
+// Each request checks the signal, active query and personal library owner
+// before running the caller's required beforeRequest guard. A failed or
+// empty owner read cancels the request. For these public examples the legacy
+// "ownerless" scope matches an empty query owner.
 // Returns [{sentence, author, work, location, url, revision, truncated}], []
 // for a clean miss, or {unsupported: true} for a language without a supported
 // Wikisource edition.

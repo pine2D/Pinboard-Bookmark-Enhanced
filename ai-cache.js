@@ -471,7 +471,7 @@ async function pbpAiCacheClearReclaimable() {
 // One readonly transaction, counting with the SAME range helpers
 // _pbpAiPruneWrittenPool already relies on, so this can never drift from the
 // real pool boundaries. Returns COUNTS ONLY -- dict2_/dictctx2_ keys embed
-// the looked-up word and summary_owner_ embeds the Pinboard account name, so
+// the looked-up word and summary_owner_ embeds the bookmark account and URL, so
 // this must never surface a key, only a number. Diagnostics JSON is meant to
 // be pasted into a bug report.
 async function pbpAiCacheStats() {

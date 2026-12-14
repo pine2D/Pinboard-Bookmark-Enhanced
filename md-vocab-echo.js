@@ -295,11 +295,8 @@ function _echoClearAll() {
   _echoHl = null;
 }
 
-// Fail-closed exit from _echoRestart. Since the rebuild now clears LATE, a
-// bare _echoStandDown() would leave the outgoing generation's underlines
-// painted -- and for the live-account branch that means showing one Pinboard
-// account's vocabulary to whoever is logged in now, which is the exact thing
-// that check exists to prevent. Clear the pixels first, then stand down.
+// _echoRestart normally clears underlines late. If the library owner
+// changes or cannot be verified, clear the old vocabulary immediately.
 function _echoBailClosed() {
   _echoClearAll();
   _echoStandDown();
@@ -711,11 +708,8 @@ document.addEventListener("pbp:rendered", (e) => _echoOnArticle((e && e.detail) 
 // Deliberately NOT {once:true}: one page life can see any number of
 // replacements (track switch, AI punctuation, promotion).
 document.addEventListener("pbp:article-replaced", (e) => _echoOnArticle((e && e.detail) || null));
-// Live Pinboard account switch (md-preview.js's credential listener), carrying
-// the same {account} detail. The response is the same full rebuild: the
-// previous owner's underlines must come down synchronously and the term set be
-// re-read for whoever is logged in now. Re-binding the click handlers is a
-// no-op here (addEventListener dedups an identical fn on the same element).
+// On a personal library switch, clear the old underlines synchronously
+// and load terms for the new owner. Rebinding the same listener is a no-op.
 document.addEventListener("pbp:account-changed", (e) => _echoOnArticle((e && e.detail) || null));
 
 document.addEventListener("pbp:vocab-changed", (e) => {

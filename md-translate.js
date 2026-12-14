@@ -4464,20 +4464,9 @@ function _pbpTrOnArticleReplaced(detail) {
   }).catch(() => { /* swallow-ok: callee manages its own UI error state and owner fences; suppress duplicate unhandled rejection */ });
 }
 
-// Live Pinboard account switch (md-preview.js's credential listener, same
-// frozen {account} detail the article events carry). st.account is the owner
-// half of EVERY key this file writes -- tr_ block cache, gloss_ auto-glossary,
-// trview_ remembered view mode -- and it was frozen at pbpTrInit, so without
-// this a translation started after the switch was paid for by the new reader
-// and filed under the previous account: they never hit that cache again, and
-// the previous account gets a free ride on the next open.
-//
-// Deliberately NOT a teardown. Unlike will-replace, the ARTICLE did not
-// change: the translations on screen, st.work, st.trMd and the view mode are
-// all article-derived and stay exactly as the reader left them. Only the key
-// owner moves, so the NEXT read and the next write use the account that is
-// actually signed in -- the same "re-point, don't rebuild" response md-dict.js
-// gives this event.
+// A personal library switch changes the owner used by the tr_, gloss_
+// and trview_ keys. Keep the current article, translated blocks and view
+// mode on screen. Subsequent cache reads and writes follow the new owner.
 function _pbpTrOnAccountChanged(account) {
   const st = _pbpTrState;
   if (!st) return;                          // AI off / entry hidden: no keys exist yet
