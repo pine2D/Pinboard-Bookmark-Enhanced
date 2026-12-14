@@ -3513,63 +3513,6 @@ function pbpAskExportHtml(snapshot, opts = {}) {
   return root.outerHTML;
 }
 
-// Pure: compose the copied markdown = answer body + footnote block from
-// the parsed cites. Inline [Pn] tokens become [^k] references matching
-// the footnote definitions (they used to stay literal, leaving every
-// definition an orphan no renderer links); quotes stay verbatim. Cites
-// are deduped by paragraph (first quote wins, same rule as the chip
-// pass) so each definition is referenced; [Pn] tokens without a CITES
-// line keep their literal form (no definition to point at). `prefix`
-// namespaces the labels ("2-" -> [^2-1]) so the multi-round thread
-// export does not collide identical [^1] definitions across answers.
-function _pbpAskBuildCopyText(body, cites, prefix) {
-  const b = String(body == null ? "" : body).trim();
-  const list = Array.isArray(cites) ? cites : [];
-  if (!list.length) return b;
-  const pre = String(prefix == null ? "" : prefix);
-  const idxByP = new Map();
-  const uniq = [];
-  for (const c of list) {
-    if (!idxByP.has(c.p)) {
-      idxByP.set(c.p, uniq.length + 1);
-      uniq.push(c);
-    }
-  }
-  const label = (k) => "[^" + pre + k + "]";
-  const linked = _pbpAskExportMapProse(b, (text) => _pbpAskSplitCiteTokens(text)
-    .map((seg) => {
-      if (seg.kind !== "cite") return seg.text;
-      return idxByP.has(seg.p) ? label(idxByP.get(seg.p)) : seg.token;
-    })
-    .join(""), true);
-  const foot = uniq
-    .map((c, i) => label(i + 1) + ': "' + _pbpAskExportEscape(c.quote) + '" — P' + c.p)
-    .join("\n");
-  return linked + "\n\n" + foot;
-}
-
-function _pbpAskBuildThreadExport(rounds, page) {
-  const list = Array.isArray(rounds) ? rounds : [];
-  const meta = page || {};
-  const parts = [];
-  const title = String(meta.title || "").trim();
-  const url = String(meta.url || "").trim();
-  if (title) parts.push("# " + _pbpAskExportEscape(title));
-  if (url) parts.push(url);
-  list.forEach((r, i) => {
-    const parsed = pbpAiParseCites(String((r && r.a) || ""));
-    parts.push([
-      "## Q" + (i + 1),
-      "**Q:** " + _pbpAskExportEscape(String((r && r.q) || "").trim()),
-      "**A:**",
-      // Per-round label prefix: without it, every answer's footnotes
-      // restart at [^1] and collide inside the single exported document.
-      _pbpAskBuildCopyText(parsed.body, parsed.cites, (i + 1) + "-")
-    ].join("\n\n"));
-  });
-  return parts.join("\n\n").trim();
-}
-
 async function _pbpAskCopyThread() {
   const st = _pbpAskState;
   const btn = document.getElementById("ask-export");

@@ -163,13 +163,6 @@ function pbpTrParseGlossaryJsonStrict(full) {
   return out;
 }
 
-// Parse the terminology-extraction model reply (spec T1). Tolerant wrapper over
-// the strict parser: bad JSON -> {}. Empty translation ("") = keep source
-// untranslated (same semantics as the user glossary).
-function pbpTrParseGlossaryJson(full) {
-  return pbpTrParseGlossaryJsonStrict(full) || Object.create(null);
-}
-
 // Merge auto-extracted + user glossary; the USER entry always wins (spec decision).
 function pbpTrMergeGlossary(auto, user) {
   return Object.assign(Object.create(null), auto || {}, user || {});

@@ -3444,50 +3444,48 @@ suiteIf("ask chip pass", "pbpAskBuildContext", () => {
 });
 </script>
 <script>
-// ============ Task 15: ask copy text builder ============
-suiteIf("ask copy text builder", "pbpAskBuildContext", () => {
-  test("no cites -> trimmed body only", () => {
-    assertEq(_pbpAskBuildCopyText("  Answer body.  ", []), "Answer body.", "body only");
+// Copy and export share the Markdown serializer.
+suiteIf("Ask Markdown citations", "pbpAskExportMarkdown", () => {
+  const one = (a, cites) => pbpAskExportMarkdown({ rounds: [{ q: "Question", a, cites }] });
+  test("plain answers have no source definitions", () => {
+    const out = one("  Answer body.  ", []);
+    assert(out.endsWith("\nAnswer body.") && !out.includes("[^"), "trimmed answer");
   });
-  test("inline tokens become footnote references matching the definitions", () => {
-    const out = _pbpAskBuildCopyText("Body [P7].", [
-      { p: 7, quote: "exact words" },
-      { p: 2, quote: "another quote" }
+  test("reference numbers follow the prose and unused sources stay out", () => {
+    const out = one("Body [P7].", [{ p: 2, quote: "unused" }, { p: 7, quote: "exact words" }]);
+    assert(out.includes("Body [^pbp-ask-r1-1].") && out.includes('[^pbp-ask-r1-1]: "exact words" — P7'), "linked footnote");
+    assert(!out.includes("unused"), "orphan definition");
+  });
+  test("two references to one paragraph share the first definition", () => {
+    const out = one("A [P3] and again [P3].", [
+      { p: 3, quote: "first wins" }, { p: 3, quote: "second ignored" }
     ]);
-    assertEq(out, 'Body [^1].\n\n[^1]: "exact words" — P7\n[^2]: "another quote" — P2', "linked footnotes");
+    assert(out.includes("A [^pbp-ask-r1-1] and again [^pbp-ask-r1-1].") && out.includes("first wins") &&
+      !out.includes("second ignored") && out.match(/^\[\^.+?\]:/gm)?.length === 1, "deduplicate by paragraph");
   });
-  test("duplicate CITES for one paragraph dedupe to a single definition", () => {
-    const out = _pbpAskBuildCopyText("A [P3] and again [P3].", [
-      { p: 3, quote: "first wins" },
-      { p: 3, quote: "second ignored" }
-    ]);
-    assertEq(out, 'A [^1] and again [^1].\n\n[^1]: "first wins" — P3', "dedupe + both tokens linked");
+  test("unknown tokens stay literal", () => {
+    assert(one("Known [P1] unknown [P9].", [{ p: 1, quote: "q" }]).includes("Known [^pbp-ask-r1-1] unknown [P9]."), "orphan token");
   });
-  test("token without a CITES line keeps its literal form", () => {
-    const out = _pbpAskBuildCopyText("Known [P1] unknown [P9].", [{ p: 1, quote: "q" }]);
-    assertEq(out, 'Known [^1] unknown [P9].\n\n[^1]: "q" — P1', "orphan token untouched");
+  test("Markdown in a quoted source cannot create another citation", () => {
+    const out = one("[P7]", [{ p: 7, quote: "[^other] <tag> *text*" }]);
+    assert(out.includes("\\[^other\\] &lt;tag&gt; \\*text\\*"), "escaped source");
   });
-  test("prefix namespaces footnote labels for multi-round export", () => {
-    const out = _pbpAskBuildCopyText("Body [P7].", [{ p: 7, quote: "w" }], "2-");
-    assertEq(out, 'Body [^2-1].\n\n[^2-1]: "w" — P7', "prefixed labels");
+  test("missing citation metadata leaves the answer readable", () => {
+    assert(one("x [P1]", null).endsWith("x [P1]"), "null cites");
   });
-  test("non-array cites tolerated", () => {
-    assertEq(_pbpAskBuildCopyText("x", null), "x", "null cites");
+  test("an empty answer has no orphan definitions", () => {
+    const out = one("", [{ p: 1, quote: "unused" }]);
+    assert(!out.includes("[^") && !out.includes("unused"), "no cited prose");
   });
-  test("empty body with cites still emits footnotes", () => {
-    assertEq(_pbpAskBuildCopyText("", [{ p: 1, quote: "q" }]), '\n\n[^1]: "q" — P1', "empty body");
-  });
-  test("thread export includes page metadata and all rounds", () => {
-    const out = _pbpAskBuildThreadExport([
+  test("each round links its own source even for the same paragraph", () => {
+    const out = pbpAskExportMarkdown({ url: "https://example.test/article", rounds: [
       { q: "What is alpha?", a: "Alpha is first. [P1]\n\nCITES:\nP1: \"Alpha\"" },
-      { q: "What next?", a: "Beta." }
-    ], { title: "Demo", url: "https://example.test" });
-    assert(out.indexOf("# Demo") !== -1, "title");
-    assert(out.indexOf("https://example.test") !== -1, "url");
-    assert(out.indexOf("## Q1") !== -1 && out.indexOf("## Q2") !== -1, "round headers");
-    assert(out.indexOf("**Q:** What is alpha?") !== -1, "question");
-    assert(out.indexOf('[^1-1]: "Alpha" — P1') !== -1, "round-prefixed cites footnote");
-    assert(out.indexOf("first. [^1-1]") !== -1, "inline token linked to the round-prefixed label");
+      { q: "What next?", a: "Beta. [P1]\n\nCITES:\nP1: \"Beta\"" }
+    ] });
+    assert(out.includes("https://example.test/article") && out.includes("### Q1\n\nWhat is alpha?") &&
+      out.includes("### Q2\n\nWhat next?"), "source URL and questions");
+    assert(out.includes("first. [^pbp-ask-r1-1]") && out.includes('[^pbp-ask-r1-1]: "Alpha"'), "first round");
+    assert(out.includes("Beta. [^pbp-ask-r2-1]") && out.includes('[^pbp-ask-r2-1]: "Beta"'), "second round");
   });
 });
 </script>
@@ -3789,18 +3787,19 @@ suiteIf("pbpShouldRestoreCachedSummary", "pbpShouldRestoreCachedSummary", () => 
 
 <script>
 // ============ Task 2: glossary parse/merge/match trio ============
-suiteIf("pbpTrParseGlossaryJson / pbpTrMergeGlossary / pbpTrMatchGlossary", "pbpTrParseGlossaryJson", () => {
+suiteIf("pbpTrParseGlossaryJsonStrict / pbpTrMergeGlossary / pbpTrMatchGlossary", "pbpTrParseGlossaryJsonStrict", () => {
   test("parseGlossaryJson: normal object", () => {
-    const g = pbpTrParseGlossaryJson('{"terms":[{"term":"Transformer","translation":"变换器"},{"term":"Token","translation":""}]}');
+    const g = pbpTrParseGlossaryJsonStrict('{"terms":[{"term":"Transformer","translation":"变换器"},{"term":"Token","translation":""}]}');
     assertEq(g.Transformer, "变换器", "term");
     assertEq(g.Token, "", "empty keep-source preserved");
   });
   test("parseGlossaryJson: fenced json", () => {
-    const g = pbpTrParseGlossaryJson('```json\n{"terms":[{"term":"GPU","translation":"GPU"}]}\n```');
+    const g = pbpTrParseGlossaryJsonStrict('```json\n{"terms":[{"term":"GPU","translation":"GPU"}]}\n```');
     assertEq(g.GPU, "GPU", "fence stripped");
   });
-  test("parseGlossaryJson: garbage -> empty", () => {
-    assertEq(Object.keys(pbpTrParseGlossaryJson("sorry, no json here")).length, 0, "no throw, empty");
+  test("parseGlossaryJson: failed extraction differs from an empty result", () => {
+    assertEq(pbpTrParseGlossaryJsonStrict("sorry, no json here"), null, "invalid JSON is not cacheable");
+    assertEq(Object.keys(pbpTrParseGlossaryJsonStrict('{"terms":[]}')).length, 0, "valid empty glossary");
   });
   test("mergeGlossary: user wins", () => {
     const g = pbpTrMergeGlossary({ Token: "标记", Model: "模型" }, { Token: "令牌" });
