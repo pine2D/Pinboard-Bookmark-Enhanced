@@ -86,10 +86,6 @@ function pbpCaptureBookmarkAuth(settingsOrToken) {
   return {...pbpBookmarkConnection(settings), epoch:_pinboardAuthEpoch};
 }
 
-function pbpBookmarkAuthEpoch() {
-  return _pinboardAuthEpoch;
-}
-
 function pbpBookmarkAuthIsCurrent(auth) {
   return !!auth?.account && auth.epoch === _pinboardAuthEpoch;
 }
@@ -193,6 +189,13 @@ async function getCurrentBookmarkAuth() {
     const connection = await pbpReadBookmarkConnection();
     if (epoch === _pinboardAuthEpoch) return {...connection, epoch};
   }
+}
+
+// Re-read on every call, including after a network wait. If the connection
+// changed while this caller resumed, cancel the pending operation.
+async function pbpReadFreshBookmarkAuthForAccount(account) {
+  const auth = await getCurrentBookmarkAuth();
+  return pbpBookmarkAuthIsCurrent(auth) && auth.account === account ? auth : null;
 }
 
 // Reading data and Drive have a stable identity, independent of bookmark keys.
@@ -439,17 +442,6 @@ async function pbpSweepExpiredUndo() {
   if (Object.keys(map).length) chrome.alarms.create(PBP_UNDO_ALARM, { delayInMinutes: PBP_UNDO_ALARM_DELAY_MIN });
 }
 
-async function pbpReadFreshBookmarkAuthForAccount(account) {
-  while (true) {
-    const epoch = pbpBookmarkAuthEpoch();
-    const query = Object.fromEntries(PBP_BOOKMARK_SETTING_KEYS.map(key => [key, SETTINGS_DEFAULTS[key]]));
-    const raw = await pbpReadSettingsWithSecrets(query);
-    if (epoch !== pbpBookmarkAuthEpoch()) continue;
-    const auth = {...pbpBookmarkConnection(raw), epoch};
-    return auth.account && auth.account === account ? auth : null;
-  }
-}
-
 // An automatic auth reset may arrive after another surface replaced the token.
 // Take the draft lock before the secret lock, matching pbpRunPopupDraft, so
 // in-flight draft writes finish before cleanup and cannot recreate it later.
@@ -558,12 +550,7 @@ function setIcon(tabId, state, pageUrl) {
   } catch (_) { /* swallow-ok: synchronous throw on closed tab or stubbed action API */ }
 }
 
-// ---- 检查 URL 是否已收藏 (uses cached token, direct fetch for latency) ----
-// The boolean view (null for a failed self-hosted check, which callers read as
-// "not known to be saved" without touching the icon).
-async function checkBookmarked(url, capturedAuth = null) {
-  return (await pbpCheckBookmarkStatus(url, capturedAuth)).bookmarked;
-}
+// ---- 检查 URL 是否已收藏 ----
 // Resolves {bookmarked, failure?}. Pinboard folds every failure into
 // bookmarked:false (lookup_bookmark's second request is how a 401 reaches the
 // popup). A self-hosted failure answers bookmarked:null plus its non-secret
@@ -594,7 +581,7 @@ async function pbpCheckBookmarkStatus(url, capturedAuth = null) {
   } catch (e) {
     // "Failed to fetch" is expected on network loss or API downtime — only warn for unexpected errors
     if (e?.code !== "account_changed" && !(e instanceof TypeError && /failed to fetch/i.test(e.message))) {
-      console.warn("checkBookmarked error:", e);
+      console.warn("pbpCheckBookmarkStatus error:", e);
     }
     return { bookmarked: false };
   }
@@ -821,7 +808,7 @@ async function pbpDeliverSelfHosted(intent, auth, settings, tagVocab, prefetched
     // linkding answers an update or a create with the whole bookmark as it now
     // stands, so a form can take this as what it has loaded. Karakeep changes
     // tags and Read Later after its answer: the form loads it again instead.
-    const version = auth.service === "linkding" ? pbpBookmarkAsPost(result.bookmark).version : undefined;
+    const version = auth.service === "linkding" ? pbpBookmarkVersion(result.bookmark) : undefined;
     return {result:{status:"saved", mutation:result.mutation, ...(version !== undefined ? {version} : {})}, persisted:{...plan.fields, private:result.bookmark.private, toread:result.bookmark.toread}, retryable:false};
   } catch (error) {
     // linkding writes a new bookmark before its tags, so a tag the server
@@ -1214,9 +1201,9 @@ async function applySaveResultSideEffects(envelope, settings, {
   } catch (e) { console.warn("[save] wayback dispatch failed:", e?.name, e?.message); }
 }
 
-function queueRecordFromSaveIntent(intent, token, service) {
+function queueRecordFromSaveIntent(intent, { account, service }) {
   return {
-    account: pbpPinboardAccountFromToken(token),
+    account,
     mode: intent.mode === "create" ? "merge" : intent.mode,
     url: intent.url,
     title: intent.title,
@@ -1481,7 +1468,9 @@ function submitSaveIntent(intent, { deferBadge = false, expectedAccount = "", re
     if ((readerAction === "read" || readerAction === "later") && intent.mode === "update") return envelope.result;
 
     try {
-      const queueId = await enqueueOfflineSave({...queueRecordFromSaveIntent(intent, deliverySettings.pinboardToken, deliveryAuth.service), account:deliveryAuth.account});
+      const queueId = await enqueueOfflineSave(queueRecordFromSaveIntent(intent, {
+        account: deliveryAuth.account, service: deliveryAuth.service,
+      }));
       await pbpHoldSummaryOwnership(queueId, intent, deliveryAuth, ownershipRange);
       // cause lets the popup say why: Pinboard answered 429/5xx ("server")
       // or the request never got an HTTP answer ("network").
@@ -2539,7 +2528,7 @@ function _scheduleCurrentTabRefresh(tabId, expectedUrl) {
       const currentTab = await _getFocusedActiveTab(tab.id, tab.url);
       if (!currentTab) { await _resetIconForAnotherPage(tab.id); return; }
       if (status && typeof status.bookmarked === "boolean") {
-        // checkBookmarked (via debouncedCheck) just wrote the cache entry; re-derive
+        // pbpCheckBookmarkStatus (via debouncedCheck) just wrote the cache entry; re-derive
         // the current auth to read it back atomically (same account/epoch). The key
         // is debouncedCheck's target (K0: the cleaned URL whenever urlClean applies),
         // never the raw tab URL — reading back a key nothing wrote returns null and
@@ -5157,10 +5146,10 @@ function handleRuntimeMessage(message, sender, sendResponse) {
         // failed (a failed self-hosted check was answered above) — one fresh
         // lookup settles both, and its result is what gets cached.
         // This is also the ONLY path that can surface a 401 to the caller:
-        // checkBookmarked() (inside _dedupedBookmarkCheck) folds !resp.ok into
-        // a plain `false`, so an expired token never reaches here as an error
-        // above. It never fires for a genuinely unbookmarked page, though --
-        // checkBookmarked() still writes `posts: []` on success, and `[]` is
+        // pbpCheckBookmarkStatus() (inside _dedupedBookmarkCheck) folds !resp.ok into
+        // `{ bookmarked: false }` without caching posts. An unbookmarked page
+        // never needs this extra request, though --
+        // pbpCheckBookmarkStatus() still writes `posts: []` on success, and `[]` is
         // truthy, so freshPosts() returns it and this second request is skipped.
         const resp = await (pbpSelfHostedAuth(auth) ? pbpBookmarkPostsResponse(auth, url) : pinboardFetch(`https://api.pinboard.in/v1/posts/get?auth_token=${auth.token}&format=json&url=${encodeURIComponent(url)}`));
         if (!resp.ok) {

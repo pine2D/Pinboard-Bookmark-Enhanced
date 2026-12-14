@@ -110,7 +110,7 @@ async function bootRealms() {
       "submitPopupSaveIntent", "notifySaveFailure", "handleBatchSave", "handleSaveTabSet",
       "loadSettings", "pbpWaybackArchive", "pbpIsAllowedPinboardApiUrl", "pbpAuthorizePinboardApiUrl",
       "pinboardFetch", "pinboardFetchImmediate", "retryOfflineItem", "readOfflineQueueWithIds",
-      "mutateOfflineQueue", "checkBookmarked", "extractForPreview", "pbpImgFixInstallRule",
+      "mutateOfflineQueue", "extractForPreview", "pbpImgFixInstallRule",
       "pbpImgFixRemoveRules", "pbpImgFixSweepRules", "_imgFixIsPreviewUrl", "deobfuscateKey",
       "showNotification", "t", "pbpWithLargeStorageLock", "pbpReadLargeWithFallbackUnlocked",
       "getSettingsStorage",
@@ -320,7 +320,6 @@ function buildRouterHarness(opts) {
   rw.retryOfflineItem = spy("retryItem", Promise.resolve({ ok: true, result: {} }));
   rw.readOfflineQueueWithIds = spy("readQueue", Promise.resolve([]));
   rw.mutateOfflineQueue = spy("mutQueue", Promise.resolve([]));
-  rw.checkBookmarked = spy("checkBm", Promise.resolve(null));
   rw.extractForPreview = spy("extract", Promise.resolve({ error: "empty" }));
   rw.pbpImgFixInstallRule = spy("imgInstall", Promise.resolve(786001));
   rw.pbpImgFixRemoveRules = spy("imgRemove", Promise.resolve());

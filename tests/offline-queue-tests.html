@@ -49,6 +49,7 @@ async function queueIntentHarness() {
     queueRecordFromSaveIntent: sw.win.queueRecordFromSaveIntent,
   };
 }
+const LINKDING_OWNER = Object.freeze({ service: "linkding", account: "linkding:https://ld.example/:conn-ld-77" });
 const SAVE_INTENT = Object.freeze({ mode: "create", url: "https://example.com/a", title: "Title",
   notes: "Note", tags: "tag", private: false, toread: true, archive: false });
 
@@ -222,7 +223,7 @@ await suite("offline queue", async () => {
     const h = await queueIntentHarness();
     const prepared = { ...SAVE_INTENT, summary: "  Description\nsecond line  ", token: "discard", sharingEnabled: true,
       gateway: { token: "discard" }, connectionCapabilities: { sharing: true } };
-    const record = { ...h.queueRecordFromSaveIntent(prepared, "alice:fixture", "linkding"), queueId: "summary", queuedAt: 123 };
+    const record = { ...h.queueRecordFromSaveIntent(prepared, LINKDING_OWNER), queueId: "summary", queuedAt: 123 };
     const queue = pbpOfflineQueueReduce([], { kind: "enqueue", item: record });
     const expectedKeys = ["account", "mode", "url", "title", "notes", "summary", "tags", "private", "toread", "archive", "time", "queueId", "queuedAt"].sort();
     assert(JSON.stringify(Object.keys(queue[0]).sort()) === JSON.stringify(expectedKeys), "only the exact queue whitelist is persisted");
@@ -230,13 +231,13 @@ await suite("offline queue", async () => {
     assert(normalized.summary === prepared.summary, "description is preserved verbatim");
     assert(normalized.notes === SAVE_INTENT.notes && normalized.mode === "merge", "notes and create replay semantics preserved");
     assert(h.validateSaveIntent(normalized) === null, "round-tripped intent is valid");
-    assert(queue[0].account === "alice", "non-secret owner binding preserved");
+    assert(queue[0].account === LINKDING_OWNER.account, "the full connection owner survives");
   });
   await test("optional explicit sharing round-trips and rejects nonboolean queue fields", async () => {
     const h=await queueIntentHarness();
     for(const sharedExplicit of [undefined,false,true,"true",1,null]) {
       const prepared={...SAVE_INTENT,...(sharedExplicit===undefined?{}:{sharedExplicit})};
-      const record=h.queueRecordFromSaveIntent(prepared,"alice:fixture");
+      const record=h.queueRecordFromSaveIntent(prepared,{ account:"alice", service:"pinboard" });
       const expected=["account","mode","url","title","notes","tags","private","toread","archive","time",...(sharedExplicit===undefined?[]:["sharedExplicit"])].sort();
       assert(JSON.stringify(Object.keys(record).sort())===JSON.stringify(expected),"sharing widened the queue whitelist");
       const restored=h.normalizeOfflineSaveIntent(record,{});
@@ -251,7 +252,7 @@ await suite("offline queue", async () => {
     for (const summary of [undefined, ""]) {
       const prepared = { ...SAVE_INTENT, ...(summary === undefined ? {} : { summary }) };
       assert(h.validateSaveIntent(prepared) === null, "legacy and empty descriptions remain valid");
-      const record = { ...h.queueRecordFromSaveIntent(prepared, "alice:fixture", "linkding"), queueId: "q", queuedAt: 1 };
+      const record = { ...h.queueRecordFromSaveIntent(prepared, LINKDING_OWNER), queueId: "q", queuedAt: 1 };
       const stored = JSON.parse(JSON.stringify(pbpOfflineQueueReduce([], { kind: "enqueue", item: record })[0]));
       const expectedKeys = ["account", "mode", "url", "title", "notes", ...(summary === undefined ? [] : ["summary"]), "tags", "private", "toread", "archive", "queueId", "queuedAt"].sort();
       assert(JSON.stringify(Object.keys(stored).sort()) === JSON.stringify(expectedKeys), "queued fields for " + JSON.stringify(summary) + ": " + Object.keys(stored).sort().join());
@@ -267,7 +268,9 @@ await suite("offline queue", async () => {
   await test("only a linkding queue record keeps a Description", async () => {
     const h = await queueIntentHarness();
     for (const service of ["linkding", "karakeep", "pinboard", undefined]) for (const summary of ["Server summary\nsecond line", ""]) {
-      const stored = JSON.parse(JSON.stringify(h.queueRecordFromSaveIntent({ ...SAVE_INTENT, summary }, "alice:fixture", service)));
+      const account = service === "linkding" ? LINKDING_OWNER.account : service === "karakeep" ? "karakeep:https://kk.example/:u1" : "alice";
+      const stored = JSON.parse(JSON.stringify(h.queueRecordFromSaveIntent({ ...SAVE_INTENT, summary }, { account, service })));
+      assert(stored.account === account, "the queue changed the connection owner");
       const expectedKeys = ["account", "mode", "url", "title", "notes", ...(service === "linkding" ? ["summary"] : []), "tags", "private", "toread", "archive"].sort();
       assert(JSON.stringify(Object.keys(stored).sort()) === JSON.stringify(expectedKeys), String(service) + " queued " + Object.keys(stored).sort().join());
       assert(service !== "linkding" || stored.summary === summary, "the linkding Description changed in the queue");
@@ -278,7 +281,7 @@ await suite("offline queue", async () => {
     for (const summary of [null, false, 0, [], {}, ["description"]]) {
       const prepared = { ...SAVE_INTENT, summary };
       assert(h.validateSaveIntent(prepared)?.reason === "invalid", "non-string live description must fail closed");
-      const restored = h.normalizeOfflineSaveIntent(h.queueRecordFromSaveIntent(prepared, "alice:fixture", "linkding"), {});
+      const restored = h.normalizeOfflineSaveIntent(h.queueRecordFromSaveIntent(prepared, LINKDING_OWNER), {});
       assert(h.validateSaveIntent(restored)?.reason === "invalid", "normalization must not hide an invalid description");
     }
   });

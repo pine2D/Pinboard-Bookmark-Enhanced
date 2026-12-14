@@ -38,7 +38,7 @@ const EXT_URL = `chrome-extension://${EXT_ID}/popup.html`;
 const SW_FNS = [
   "_getFocusedActiveTab", "_scheduleCurrentTabRefresh", "_scheduleTabCheck", "noteActivity",
   "debouncedCheck", "setIcon", "_writeCurrentTabMirror", "getCurrentBookmarkAuth", "pbpStatusCacheGet",
-  "pbpStatusCacheSet", "pbpStatusCacheDelete", "checkBookmarked", "getSettingsStorage", "pinboardFetch",
+  "pbpStatusCacheSet", "pbpStatusCacheDelete", "getSettingsStorage", "pinboardFetch",
   "pinboardFetchImmediate", "pbpBookmarkAuthIsCurrent", "pbpMigrateLegacyWildcardPermission",
   "saveFromBackground", "resolvePrefixSettings", "loadSettings", "pbpLoadTagVocab", "showNotification",
   "pbpSaveFailure", "getPageInfoFromTab", "buildAutoNotes", "pbpNotesDescription", "pbpPageInfoReadable",
@@ -167,7 +167,6 @@ function buildStatusChainHarness(_source, { urlClean, warm = true, posts = [], h
   return {
     api: {
       debouncedCheck: w.debouncedCheck,
-      checkBookmarked: w.checkBookmarked,
       statusCache: sw.get("statusCache"),
       pendingChecks: sw.get("_pendingChecks"),
       pbpStatusCacheGet: w.pbpStatusCacheGet,

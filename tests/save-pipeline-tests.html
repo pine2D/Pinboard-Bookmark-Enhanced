@@ -69,7 +69,7 @@ function response(status, data, parseFails) {
 const SW_OVERRIDE_KEYS = [
   "chrome", "console", "setTimeout", "pinboardFetch", "cleanupStatusCache", "loadSettings",
   "setIcon", "updateBadge", "pbpWaybackArchive", "pbpCaptureBookmarkAuth", "pbpBookmarkAuthIsCurrent",
-  "pbpBookmarkAuthEpoch", "pbpStatusCacheGet", "pbpStatusCacheSet", "getCurrentBookmarkAuth",
+  "pbpStatusCacheGet", "pbpStatusCacheSet", "getCurrentBookmarkAuth",
   "pbpReadSettingsWithSecrets", "deobfuscateKey", "pbpLoadTagVocab", "pbpSaveFailure", "showNotification",
   "t", "getPageInfoFromTab", "buildAutoNotes", "hasAIKey", "submitSaveIntent", "submitPopupSaveIntent",
   "processOfflineQueue", "pbpI18nReady", "_newBatchRunId", "_removeBatchRecordIfOwned", "_writeBatchProgress",
@@ -133,7 +133,7 @@ async function createStatusCacheHarness(initialToken, initialFetch) {
     epoch: sw.get("_pinboardAuthEpoch"),
   });
   return {
-    checkBookmarked: (...args) => sw.win.checkBookmarked(...args),
+    pbpCheckBookmarkStatus: (...args) => sw.win.pbpCheckBookmarkStatus(...args),
     invokeBookmarkData(message, sendResponse) {
       return sw.win.handleRuntimeMessage(message, extSender(sw), sendResponse);
     },
@@ -229,7 +229,6 @@ async function createHarness(options) {
     account: pbpPinboardAccountFromToken(authState.token),
     epoch: authState.epoch,
   });
-  sw.win.pbpBookmarkAuthEpoch = () => authState.epoch;
   sw.win.pbpReadSettingsWithSecrets = async () => ({ pinboardToken: authState.token ? obfuscateKey(authState.token) : "" });
   return {
     validateSaveIntent: (...args) => sw.win.validateSaveIntent(...args),
@@ -680,11 +679,11 @@ await suite("unified save pipeline", async () => {
         posts: [{ description: "Alice private notes" }],
       })); });
     });
-    const pending = h.checkBookmarked(BASE_INTENT.url);
+    const pending = h.pbpCheckBookmarkStatus(BASE_INTENT.url);
     await fetchStarted;
     h.setAuth("bob:new");
     releaseFetch();
-    equal(await pending, false, "stale account check returned account A status");
+    equal((await pending).bookmarked, false, "stale account check returned account A status");
     equal(h.rawCache.has(BASE_INTENT.url), false, "stale account response refilled the cleared cache");
   });
 
@@ -2050,7 +2049,7 @@ await suite("unified save pipeline", async () => {
 
     const sw = await acquireCallerSw();
     let currentToken = "";
-    let authEpoch = 0;
+    const bumpEpoch = () => sw.set("_pinboardAuthEpoch", sw.get("_pinboardAuthEpoch") + 1);
     let switchDuringRead = false;
     const deleteCalls = [];
     const toasts = [];
@@ -2073,31 +2072,20 @@ await suite("unified save pipeline", async () => {
       const tokenAtRead = currentToken;
       if (switchDuringRead) {
         switchDuringRead = false;
-        authEpoch++;
+        bumpEpoch();
         currentToken = "bob:after-race";
       }
       return { pinboardToken: tokenAtRead ? obfuscateKey(tokenAtRead) : "" };
     };
     sw.win.deobfuscateKey = deobfuscateKey;
-    sw.win.pbpBookmarkAuthEpoch = () => authEpoch;
-    sw.win.pbpBookmarkAuthIsCurrent = (auth) => !!auth?.account && auth.epoch === authEpoch;
     sw.win.pinboardFetch = async (url) => {
       const answer = deleteAnswer();
       deleteCalls.push(url);
       if (answer instanceof Error) throw answer;
       return answer;
     };
-    sw.win.getCurrentBookmarkAuth = async () => ({
-      token: currentToken, account: pbpPinboardAccountFromToken(currentToken), epoch: authEpoch,
-    });
     sw.win.getSettingsStorage = async () => ({ get: async (defaults) => defaults });
     const rawCache = sw.get("statusCache");
-    sw.win.pbpCaptureBookmarkAuth = (token) => ({ account: pbpPinboardAccountFromToken(token), epoch: authEpoch });
-    sw.win.pbpStatusCacheSet = (url, auth, value) => {
-      if (!auth?.account || auth.epoch !== authEpoch) return false;
-      rawCache.set(url, { ...value, account: auth.account });
-      return true;
-    };
     sw.win.t = (key) => key;
     sw.win.setTimeout = () => 0;
     sw.win.pbpReleaseDroppedSummaryHolds = async () => {};
@@ -2109,7 +2097,7 @@ await suite("unified save pipeline", async () => {
     };
 
     recent.set("logout", { url: BASE_INTENT.url, account: "alice" });
-    authEpoch++;
+    bumpEpoch();
     currentToken = "";
     await clickHandler("logout", 0);
     await settled();
@@ -2119,7 +2107,7 @@ await suite("unified save pipeline", async () => {
     equal(toasts[0].message, "pinboardErrorAuth");
 
     recent.set("switched", { url: BASE_INTENT.url, account: captured.account });
-    authEpoch++;
+    bumpEpoch();
     currentToken = "bob:current";
     await clickHandler("switched", 0);
     await settled();
@@ -2127,14 +2115,15 @@ await suite("unified save pipeline", async () => {
     equal(toasts.length, 1, "a cross-account cancel stays silent, like every other isolation cancel");
 
     recent.set("switch-during-read", { url: BASE_INTENT.url, account: "alice" });
-    authEpoch++;
+    bumpEpoch();
     currentToken = "alice:stale-read";
     switchDuringRead = true;
     await clickHandler("switch-during-read", 0);
+    equal(switchDuringRead, false, "Undo must re-read the connection");
     equal(deleteCalls.length, 0, "account switch during the fresh read reused its stale token");
 
     recent.set("rotated", { url: BASE_INTENT.url, account: "alice" });
-    authEpoch++;
+    bumpEpoch();
     currentToken = "alice:rotated";
     await clickHandler("rotated", 0);
     await settled();
@@ -2160,7 +2149,7 @@ await suite("unified save pipeline", async () => {
       const before = toasts.length;
       deleteAnswer = answer;
       recent.set(id, { url: BASE_INTENT.url, account: "alice" });
-      authEpoch++;
+      bumpEpoch();
       currentToken = "alice:rotated";
       await clickHandler(id, 0);
       await settled();
@@ -2175,7 +2164,7 @@ await suite("unified save pipeline", async () => {
     const beforeGone = toasts.length;
     deleteAnswer = () => ({ ok: true, status: 200, json: async () => ({ result_code: "item not found" }) });
     recent.set("already-gone", { url: BASE_INTENT.url, account: "alice" });
-    authEpoch++;
+    bumpEpoch();
     currentToken = "alice:rotated";
     await clickHandler("already-gone", 0);
     await settled();

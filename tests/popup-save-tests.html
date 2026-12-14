@@ -5770,7 +5770,7 @@ async function withPopupSubmitFixture(options, check) {
     // Both halves built from shipped source in ONE scope: the popup's
     // checkExistingBookmark, and the worker's get_bookmark_data /
     // lookup_bookmark branches sitting on the real statusCache +
-    // checkBookmarked. A stubbed worker reply would only prove the popup reads
+    // pbpCheckBookmarkStatus. A stubbed worker reply would only prove the popup reads
     // a field; what has to hold is that the popup's prefetch miss and the
     // toolbar icon's own check collapse into ONE posts/get, that the answer is
     // left in the cache, and that neither account guard can be talked past.
@@ -5800,13 +5800,13 @@ async function withPopupSubmitFixture(options, check) {
       const cacheEnd = pbpIdxOf(backgroundSource, "async function getCurrentBookmarkAuth() {", cacheStart);
       const checkStart = backgroundSource.indexOf("async function debouncedCheck(url) {");
       const checkEnd = pbpIdxOf(backgroundSource, "// ---- Load settings with deobfuscation", checkStart);
-      const bookmarkStart = backgroundSource.indexOf("async function checkBookmarked(url, capturedAuth = null) {");
+      const bookmarkStart = backgroundSource.indexOf("async function pbpCheckBookmarkStatus(url, capturedAuth = null) {");
       const bookmarkEnd = pbpIdxOf(backgroundSource, "// ---- Badge: unread count ----", bookmarkStart);
       const branchStart = backgroundSource.indexOf('if (message.type === "get_bookmark_data" && message.url) {');
       const branchEnd = pbpIdxOf(backgroundSource, 'if (message.type === "get_offline_queue")', branchStart);
       assert(cacheStart >= 0 && cacheEnd > cacheStart, "worker status cache primitives not found");
       assert(checkStart >= 0 && checkEnd > checkStart, "worker debouncedCheck not found");
-      assert(bookmarkStart >= 0 && bookmarkEnd > bookmarkStart, "worker checkBookmarked not found");
+      assert(bookmarkStart >= 0 && bookmarkEnd > bookmarkStart, "worker pbpCheckBookmarkStatus not found");
       assert(branchStart >= 0 && branchEnd > branchStart, "worker bookmark message branches not found");
 
       const fetches = [];
@@ -5996,8 +5996,8 @@ async function withPopupSubmitFixture(options, check) {
 
     await testAsync("K1: a TTL cache hit carrying no posts is refreshed with exactly one posts/get", async () => {
       // The save / quick-save / batch / offline-queue call sites write status
-      // entries that carry `bookmarked` and no posts. checkBookmarked's TTL
-      // branch answers `true` off one of those without going to the network, so
+      // entries that carry `bookmarked` and no posts. pbpCheckBookmarkStatus's TTL
+      // branch answers `{ bookmarked: true }` off one of those without going to the network, so
       // the boolean alone can never fill tags/notes -- the handler owes one
       // fresh request, and exactly one.
       const h = createWorkerLookupHarness({ seedCache: { bookmarked: true } });
