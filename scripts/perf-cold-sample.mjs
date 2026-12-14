@@ -296,10 +296,13 @@ function pageReady(args) {
   if (args.scenario === "options") {
     const panel = document.getElementById("panel-general");
     return !!panel && panel.classList.contains("active")
+      && document.getElementById("tab-general")?.getAttribute("aria-selected") === "true"
+      && document.querySelector('#panel-general input[name="bookmark-service"]:checked')?.value === "pinboard"
       && document.getElementById("opt-lang")?.value === "zh_CN"
       && document.getElementById("opt-theme")?.value === "light"
       && document.getElementById("opt-ai-provider")?.value === "gemini"
       && document.getElementById("opt-pinboard-token")?.value === args.fakeToken
+      && document.getElementById("opt-pinboard-token")?.dataset.autosaveReady === "1"
       && !!document.getElementById("auto-save-status")?.textContent.trim()
       && document.documentElement.lang === "zh-Hans";
   }
@@ -561,7 +564,12 @@ async function measurePopupOpen(activePage, worker, browserCdp, extensionId, pha
     })})`, true);
     const wallReadyMs = performance.now() - wallStart;
     const readyNowMs = await targetEvaluate(session, "performance.now()");
-    await waitUntil(async () => targetEvaluate(session, 'document.activeElement?.id === "tags-input"'), "toolbar popup form did not become usable");
+    // Native autofocus can precede draft restoration and submit binding.
+    await waitUntil(async () => targetEvaluate(session, `(
+      document.activeElement?.id === "tags-input" && !document.activeElement.readOnly
+      && _popupDraftContext?.ready === true && _pageInfoReady === true
+      && document.getElementById("submit-btn")?.disabled === false
+    )`), "toolbar popup form did not become usable");
     const formReadyWallMs = performance.now() - wallStart;
     const formReadyNowMs = await targetEvaluate(session, "performance.now()");
     await waitUntil(async () => targetEvaluate(session, 'document.readyState === "complete"'), "toolbar popup navigation did not complete");
@@ -668,9 +676,9 @@ async function measurePageOpen(context, extensionId, scenario, phase, capture, f
       previewTitle: PREVIEW_TITLE,
     }, { polling: "raf", timeout: TIMEOUT_MS });
     const geometryProof = scenario === "options" ? await page.evaluate(intersectionGeometryProof, {
-      // The select stores the value but listbox.js hides it; the actual control
-      // whose paint we must prove is the enhanced combobox button.
-      selectors: ["#panel-general", "#opt-lang-btn", "#opt-pinboard-token", "#auto-save-status"],
+      // Locale is checked by value above. Its picker lives on Appearance,
+      // so prove geometry with the active Account panel and its controls.
+      selectors: ["#panel-general", "#tab-general", "#opt-pinboard-token", "#auto-save-status"],
       timeout: TIMEOUT_MS,
     }) : null;
     const wallReadyMs = performance.now() - wallStart;
