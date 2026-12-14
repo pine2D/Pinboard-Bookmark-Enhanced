@@ -1688,7 +1688,7 @@ function _pbpZenCaptureAnchor() {
   if (window.scrollY === 0) return null;
   const blocks = _pbpZenScrollBlocks();
   if (!blocks.length) return null;
-  const rects = blocks.map((b) => (typeof trOnlyScrollTarget === "function" ? trOnlyScrollTarget(b.el) : b.el).getBoundingClientRect());
+  const rects = pbpReaderCollectAnchorRects(blocks, (b) => (typeof trOnlyScrollTarget === "function" ? trOnlyScrollTarget(b.el) : b.el).getBoundingClientRect());
   return typeof pbpReaderPickScrollAnchor === "function" ? pbpReaderPickScrollAnchor(rects) : null;
 }
 

@@ -2,15 +2,6 @@
 // Pinboard Bookmark Enhanced - Tag Governance Engine (Pure)
 // ============================================================
 
-// Test-only instrumentation hook: counts Levenshtein calls made by _findTypoGroups.
-// Guarded so it is a no-op in production (window exists in popup/options, but only
-// test pages set __PBP_TYPO_CMP_INC / __PBP_TYPO_CMP_COUNT).
-if (typeof window !== "undefined" && !window.__PBP_TYPO_CMP_COUNT) {
-  let _c = 0;
-  window.__PBP_TYPO_CMP_INC = () => _c++;
-  window.__PBP_TYPO_CMP_COUNT = () => _c;
-}
-
 // Pinboard tags/get returns an object mapping tag names to usage counts. Real
 // clients have observed both JSON numbers and integer strings, so accept both
 // and normalize once. Any malformed member rejects the WHOLE snapshot: tag
@@ -249,54 +240,48 @@ function _findTypoGroups(counts, used) {
   // pass eats part of the family ({Design:40, design:2, designs:1} — plural takes
   // Design+designs), the leftover fragment lands in a size-1 separator bucket with
   // no sibling left to recognise it by, and leaks to "design -> resign".
-  const lcOf = new Map();
+  const byLen = new Map();
   const lcSeen = new Set();
   const lcDupes = new Set();
-  for (const t of Object.keys(counts)) {
-    if (t.startsWith(".")) continue;
-    const lc = t.toLowerCase();
-    lcOf.set(t, lc);
+  for (const tag of Object.keys(counts)) {
+    if (tag.startsWith(".")) continue;
+    const lc = tag.toLowerCase();
     if (lcSeen.has(lc)) lcDupes.add(lc);
     else lcSeen.add(lc);
+    if (used.has(tag) || tag.length < 5) continue;
+    if (!byLen.has(tag.length)) byLen.set(tag.length, []);
+    byLen.get(tag.length).push({ tag, lc, count: counts[tag] });
   }
-
-  const tags = Object.keys(counts)
-    .filter(t => !t.startsWith(".") && !used.has(t) && t.length >= 5
-      && !lcDupes.has(lcOf.get(t)));
-
-  const byLen = new Map();
-  for (const tag of tags) {
-    const L = tag.length;
-    if (!byLen.has(L)) byLen.set(L, []);
-    byLen.get(L).push(tag);
+  // A later spelling can disqualify an earlier one. Compact only after
+  // seeing every tag, including siblings consumed by previous passes.
+  for (const bucket of byLen.values()) {
+    let kept = 0;
+    for (const entry of bucket) {
+      if (!lcDupes.has(entry.lc)) bucket[kept++] = entry;
+    }
+    bucket.length = kept;
   }
   const lengths = [...byLen.keys()].sort((a, b) => a - b);
 
-  const tryPair = (tag1, tag2) => {
-    if (used.has(tag1) || used.has(tag2)) return;
-    const lc1 = lcOf.get(tag1), lc2 = lcOf.get(tag2);
-    if (typeof window !== "undefined" && window.__PBP_TYPO_CMP_INC) window.__PBP_TYPO_CMP_INC();
-    const dist = pbpTagGovLevenshtein(lc1, lc2);
-    if (dist === 1 && lc1.length >= 5 && lc2.length >= 5) {
-      const count1 = counts[tag1], count2 = counts[tag2];
-      const minC = Math.min(count1, count2), maxC = Math.max(count1, count2);
-      if (minC <= 2 && maxC >= 5 * minC) {
-        const members = [
-          { tag: tag1, count: count1 },
-          { tag: tag2, count: count2 }
-        ];
-        members.sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
-        const canonical = members[0].tag;
-        groups.push({
-          id: [tag1, tag2].sort().join("|"),
-          kind: "typo",
-          members,
-          suggestedCanonical: canonical
-        });
-        used.add(tag1);
-        used.add(tag2);
-      }
-    }
+  const tryPair = (a, b) => {
+    // Zero is a valid count. Preserve the exact ratio test even then.
+    const minC = Math.min(a.count, b.count);
+    if (!(minC <= 2 && Math.max(a.count, b.count) >= 5 * minC)) return;
+    if (used.has(a.tag) || used.has(b.tag)) return;
+    if (a.lc.length < 5 || b.lc.length < 5 || pbpTagGovLevenshtein(a.lc, b.lc) !== 1) return;
+    const members = [
+      { tag: a.tag, count: a.count },
+      { tag: b.tag, count: b.count }
+    ];
+    members.sort((x, y) => y.count - x.count || x.tag.localeCompare(y.tag));
+    groups.push({
+      id: [a.tag, b.tag].sort().join("|"),
+      kind: "typo",
+      members,
+      suggestedCanonical: members[0].tag
+    });
+    used.add(a.tag);
+    used.add(b.tag);
   };
 
   for (const L of lengths) {

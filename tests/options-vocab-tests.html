@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="225"><title>options-vocab Tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="227"><title>options-vocab Tests</title>
 <link rel="stylesheet" href="../options.css">
 <style>
 body{font-family:monospace;padding:16px}.case{padding:5px;border-bottom:1px solid #ddd}.pass{color:#176}.fail{color:#b00}
@@ -633,6 +633,17 @@ delete document.documentElement.dataset.theme;
   };
   try {
     HTMLAnchorElement.prototype.click = () => {};
+    resetActions();
+    let reads = 0;
+    const send = $id("vocab-eudic-btn");
+    pbpVocabAll = async () => { reads++; return actionRows; };
+    await _pbpVocabRefreshEudicConfigured();
+    await _pbpVocabUpdateExternalActions();
+    check("configured Eudic checks supported rows and shows the action", reads === 1 && !send.hidden);
+    pbpReadSettingsWithSecrets = async () => ({ dictEudicToken: "" });
+    await _pbpVocabRefreshEudicConfigured();
+    await _pbpVocabUpdateExternalActions();
+    check("removing Eudic hides the action without another vocabulary scan", reads === 1 && send.hidden);
     resetActions();
     let exportedRows = null;
     pbpDictTsv = (rows) => { exportedRows = rows; return "tsv"; };

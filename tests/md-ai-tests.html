@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1310"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1311"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -6607,6 +6607,26 @@ suiteIf("pbpReaderScrollNearEnd", "pbpReaderScrollNearEnd", () => {
 // its own 8-test suite above at "R9") and confirm it picks the identical
 // {n, frac} a dense `.map()` over every block would have.
 suiteIf("pbpReaderCollectAnchorRects", "pbpReaderCollectAnchorRects", () => {
+  test("layout changes stop measuring once the first visible block is found", () => {
+    const scroll = Object.getOwnPropertyDescriptor(window, "scrollY");
+    const original = window._pbpZenScrollBlocks;
+    let reads = 0;
+    try {
+      Object.defineProperty(window, "scrollY", { configurable: true, value: 150 });
+      window._pbpZenScrollBlocks = () => [-150, -50, 50].map(top => ({
+        el: { getBoundingClientRect() { reads++; return { top, bottom: top + 100 }; } }
+      }));
+      const anchor = _pbpZenCaptureAnchor();
+      assertEq(anchor.n, 2, "second block");
+      assertEq(anchor.frac, 0.5, "fraction");
+      assertEq(reads, 2, "unseen tail was not measured");
+    } finally {
+      window._pbpZenScrollBlocks = original;
+      if (scroll) Object.defineProperty(window, "scrollY", scroll);
+      else delete window.scrollY;
+    }
+  });
+
   function spyRectOf(rectsByIndex) {
     const calls = [];
     const fn = (b, i) => { calls.push(i); return rectsByIndex[i]; };

@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="593"><title>library-vocab Tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="596"><title>library-vocab Tests</title>
 <link rel="stylesheet" href="../library.css">
 <style>
 body{font-family:monospace;padding:16px}.case{padding:5px;border-bottom:1px solid #ddd}.pass{color:#176}.fail{color:#b00}
@@ -213,6 +213,18 @@ check("account-switch clearing removes the previous owner scope before the next 
   check("no freeze, or an empty one, leaves the sorted rows alone",
     ids(pbpVocabApplyFrozenOrder([r("c"), r("a")], null)) === "c,a" &&
     ids(pbpVocabApplyFrozenOrder([r("c"), r("a")], new Map())) === "c,a");
+}
+{
+  let groupReads = 0, contextReads = 0;
+  const row = { id: "probe", term: "hello", lemma: "world", status: "known",
+    get groups() { groupReads++; return []; },
+    get contexts() { contextReads++; return []; } };
+  check("empty search and status rejection do not inspect groups",
+    ids(pbpVocabFilterSort([row], "", "", "latest")) === "probe" &&
+    !pbpVocabFilterSort([row], "hello", "", "latest", "new").length && groupReads === 0);
+  check("term matches skip context materialization",
+    ids(pbpVocabFilterSort([row], "hello")) === "probe" && contextReads === 0);
+  check("matches cannot span fields", !pbpVocabFilterSort([row], "hello world").length);
 }
 check("search matches term case-insensitively", ids(pbpVocabFilterSort(sample,"DÉFENSE","","latest")) === "a");
 check("search matches lemma", ids(pbpVocabFilterSort(sample,"défendre","","latest")) === "a");

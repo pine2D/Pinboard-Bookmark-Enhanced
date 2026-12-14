@@ -6,8 +6,6 @@
 /// <reference types="chrome" />
 
 interface Window {
-  __PBP_TYPO_CMP_COUNT?: () => number;
-  __PBP_TYPO_CMP_INC?: () => number;
   __pp_urlShimInstalled?: boolean;
 }
 

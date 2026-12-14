@@ -80,16 +80,17 @@ function pbpVocabFilterSort(rows, query, group, sortMode, status, language) {
   // to new/known, and records predating the flag read as "new" here.
   const wantStatus = status === "known" || status === "new" ? status : "";
   const wantLanguage = pbpDictPrimaryLang(language);
+  const matches = value => pbpVocabSearchText(value).includes(needle);
   const filtered = (Array.isArray(rows) ? rows : []).filter((row) => {
-    const groups = typeof pbpVocabGroups === "function" ? pbpVocabGroups(row) : [];
     if (wantLanguage && (pbpDictPrimaryLang(row && row.language) || "und") !== wantLanguage) return false;
-    if (groupName && !groups.includes(groupName)) return false;
     if (wantStatus && (String((row && row.status) || "new") === "known" ? "known" : "new") !== wantStatus) return false;
+    if (!groupName && !needle) return true;
+    const groups = typeof pbpVocabGroups === "function" ? pbpVocabGroups(row) : [];
+    if (groupName && !groups.includes(groupName)) return false;
     if (!needle) return true;
-    const contexts = Array.isArray(row && row.contexts) ? row.contexts : [];
-    const fields = [row && row.term, row && row.lemma, row && row.gloss, row && row.note,
-      ...groups, ...contexts.flatMap((ctx) => [ctx && ctx.quote, ctx && ctx.articleTitle])];
-    return fields.some((value) => pbpVocabSearchText(value).includes(needle));
+    if (matches(row?.term) || matches(row?.lemma) || matches(row?.gloss) || matches(row?.note)
+        || groups.some(matches)) return true;
+    return Array.isArray(row?.contexts) && row.contexts.some(ctx => matches(ctx?.quote) || matches(ctx?.articleTitle));
   }).map((row, index) => ({ row, index }));
 
   const mode = ["oldest", "az", "za"].includes(sortMode) ? sortMode : "latest";
