@@ -5480,23 +5480,13 @@ function pbpClearSecrets(s) {
   return out;
 }
 
-function pbpRequestedSecretKeys(query, settings) {
-  if (query === null) return new Set(API_KEY_FIELDS.concat(["exportTargets"]));
-  const keys = typeof query === "string"
-    ? [query]
-    : Array.isArray(query)
-      ? query
-      : (query && typeof query === "object" ? Object.keys(query) : Object.keys(settings || {}));
-  return new Set(keys.filter((key) => key === "exportTargets" || API_KEY_FIELDS.includes(key)));
-}
-
 // Atomic settings read: storage-area selection, main read, and optional local
 // secret overlay all share the same origin lock as migrations/toggles.
 async function pbpReadSettingsWithSecrets(query, options) {
   return pbpWithSecretStorageLock(() => pbpReadSettingsUnlocked(query, options));
 }
 
-// True when a storage.get-shaped query (null, a key, a key list or a
+// True when a storage.get-shaped query (omitted, null, a key, a key list or a
 // defaults object) asks for `key`.
 function pbpQueryRequestsKey(query, key) {
   if (query == null) return true;
@@ -5550,7 +5540,7 @@ async function pbpReadSettingsUnlocked(query, { useChosenBookmarkService = false
   const chunkedBasis = _pbpChunkedSettingsBasis.get(resolvedChunked);
   settings = resolvedChunked;
   if (pbpSecretRoutingActive(state.optSyncEnabled, state.syncApiKeys)) {
-    const requested = pbpRequestedSecretKeys(query, settings);
+    const requested = new Set([...API_KEY_FIELDS, "exportTargets"].filter(key => pbpQueryRequestsKey(query, key)));
     const localSecrets = await chrome.storage.local.get([...requested]);
     settings = pbpOverlaySecrets(pbpClearSecrets(settings), localSecrets, requested);
   }

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="642"><title>Settings Persistence Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="644"><title>Settings Persistence Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 900px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -1999,6 +1999,29 @@ async function run() {
       const optedIn = await pbpReadSettingsWithSecrets(query);
       check("E4 credentials on: synced credentials are used without reading local secrets",
         optedIn.geminiApiKey === "obf:cloud" && optedIn.exportTargets.github.token === "obf:cloud-target");
+
+      // Full reads must also find fields that have never existed in sync.
+      const isolated = pbpChromeMock.install({ storage: {
+        local: { optSyncEnabled: true, openaiApiKey: "obf:device-only",
+          exportTargets: { github: { token: "obf:device-target" } } },
+        sync: { syncApiKeys: false, optTheme: "nord" },
+      } });
+      const full = await pbpReadSettingsWithSecrets();
+      const fromNull = await pbpReadSettingsWithSecrets(null);
+      check("E4 omitted and null queries both include local-only credentials and synced preferences",
+        [full, fromNull].every(s => s.openaiApiKey === "obf:device-only" &&
+          s.exportTargets?.github?.token === "obf:device-target" && s.optTheme === "nord"));
+      const start = isolated.calls.length;
+      const themeOnly = await pbpReadSettingsWithSecrets("optTheme");
+      const localReads = isolated.calls.slice(start).filter(call => call.api === "storage.local.get");
+      const readSecrets = localReads.some(({ args: [keys] }) => {
+        if (keys == null) return true;
+        const fields = typeof keys === "string" ? [keys] : Array.isArray(keys) ? keys : Object.keys(keys);
+        return fields.some(key => key === "exportTargets" || API_KEY_FIELDS.includes(key));
+      });
+      check("E4 a single preference never reads or returns local credentials",
+        localReads.length > 0 && !readSecrets && themeOnly.optTheme === "nord" &&
+        !("openaiApiKey" in themeOnly) && !("exportTargets" in themeOnly));
     } finally {
       globalThis.chrome = previousChrome;
       _settingsStorageCache = previousCache;
