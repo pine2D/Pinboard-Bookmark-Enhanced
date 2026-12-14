@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="637"><title>Settings Persistence Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="640"><title>Settings Persistence Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 900px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -7601,6 +7601,56 @@ async function run() {
         install({ bookmarkServiceActive: "linkding" }, {});
         const read = await pbpReadSettingsWithSecrets({ optTheme: "auto" });
         check("G28 read: the device service is added only when bookmarkService is asked for", !("bookmarkService" in read));
+      }
+
+      // Export through the actual button, then restore the file on a device
+      // with both services ready. No credential is needed to switch there.
+      {
+        const keys = Object.keys(SETTINGS_DEFAULTS).filter(key => !API_KEY_FIELDS.includes(key));
+        const wrap = document.createElement("div");
+        wrap.innerHTML = '<button id="export-settings"></button><span id="import-status"></span>' +
+          ["highlights", "vocabulary", "ask", "dict", "secrets"].map(name =>
+            '<input type="checkbox" id="opt-backup-include-' + name + '">').join("");
+        document.body.appendChild(wrap);
+        const previous = { create: URL.createObjectURL, confirm: showConfirmPopover, t: globalThis.t };
+        try {
+          pbpChromeMock.install({ storage: {
+            local: { optSyncEnabled: true, bookmarkServiceActive: "karakeep", karakeepToken: karakeep().karakeepToken },
+            sync: { syncApiKeys: false, bookmarkService: "linkding", karakeepUrl: KK },
+          }, permissions: { origins: [ORIGINS[0]] } });
+          _settingsStorageCache = null;
+          globalThis.t = key => key;
+          let blob, plain;
+          URL.createObjectURL = value => { blob = value; return "blob:pbp-test"; };
+          showConfirmPopover = (button, options) => options.onConfirm();
+          setupBackup({ exportableKeys: keys });
+          for (const includeSecrets of [false, true]) {
+            blob = null;
+            $id("opt-backup-include-secrets").checked = includeSecrets;
+            $id("export-settings").click();
+            for (let i = 0; i < 100 && !blob; i++) await new Promise(resolve => setTimeout(resolve, 10));
+            const file = JSON.parse(await blob.text());
+            check("G28 export keeps the synced choice and leaves runtime reads on this device (secrets " + includeSecrets + ")",
+              file.bookmarkService === "linkding" && !("bookmarkServiceActive" in file) &&
+              Object.hasOwn(file, "karakeepToken") === includeSecrets && await service() === "karakeep");
+            if (!includeSecrets) plain = file;
+          }
+          const target = { bookmarkService: "linkding", bookmarkServiceActive: "linkding", ...karakeep(), ...linkding() };
+          install(target, {});
+          const result = await pbpApplyBackupPayload(plain, {
+            exportableKeys: keys, saveOverlayWithFallback: async () => {},
+            sections: { settings: true, themes: false, highlights: false, vocabulary: false, secrets: false },
+          });
+          check("G28 a settings-only round trip does not redirect saves to the exporting device's active service",
+            result.settings === "applied" && !result.bookmarkServiceKept &&
+            target.bookmarkService === "linkding" && target.bookmarkServiceActive === "linkding");
+        } finally {
+          URL.createObjectURL = previous.create;
+          showConfirmPopover = previous.confirm;
+          if (previous.t === undefined) delete globalThis.t;
+          else globalThis.t = previous.t;
+          wrap.remove();
+        }
       }
 
       // JSON backup: the restored choice switches only to a connected service.

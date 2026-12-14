@@ -1243,21 +1243,22 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
       // than trusting what the click handler saw, so a box unticked while the
       // confirmation was open still produces a credential-free file.
       const includeSecrets = $id("opt-backup-include-secrets")?.checked === true;
-      const raw = await pbpReadSettingsWithSecrets(
-        includeSecrets ? Object.keys(SETTINGS_DEFAULTS) : exportableKeys);
+      const backupSettings = await pbpReadSettingsWithSecrets(
+        includeSecrets ? Object.keys(SETTINGS_DEFAULTS) : exportableKeys,
+        { useChosenBookmarkService: true });
       // K117: the four chunked settings (prompts, glossary, tag presets) come
       // back through the same degrade-to-default reader as the themes below,
       // and a backup that silently drops a long custom prompt is just as
       // hollow. Abort the export instead of writing one.
-      await pbpAssertChunkedSettingsComplete(raw);
+      await pbpAssertChunkedSettingsComplete(backupSettings);
       const includeHighlightsEl = $id("opt-backup-include-highlights");
-      if (includeHighlightsEl) raw.backupIncludeHighlights = !!includeHighlightsEl.checked;
+      if (includeHighlightsEl) backupSettings.backupIncludeHighlights = !!includeHighlightsEl.checked;
       const includeVocabulary = $id("opt-backup-include-vocabulary")?.checked !== false;
       const includeAskEl = $id("opt-backup-include-ask");
-      if (includeAskEl) raw.backupIncludeAsk = !!includeAskEl.checked;
+      if (includeAskEl) backupSettings.backupIncludeAsk = !!includeAskEl.checked;
       const includeDictEl = $id("opt-backup-include-dict");
-      if (includeDictEl) raw.backupIncludeDict = !!includeDictEl.checked;
-      const includeAsk = raw.backupIncludeAsk !== false, includeDict = raw.backupIncludeDict !== false;
+      if (includeDictEl) backupSettings.backupIncludeDict = !!includeDictEl.checked;
+      const includeAsk = backupSettings.backupIncludeAsk !== false, includeDict = backupSettings.backupIncludeDict !== false;
       // Read overlay from sync OR local fallback (preserve user data either
       // way — including a legacy oversize overlay, which is why there is no
       // size assert here: a backup that refuses to carry the user's own data
@@ -1283,7 +1284,7 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
       let askArchive = null, dictArchive = null;
       let owner = "";
       let ownerRead = false;
-      if (raw.backupIncludeHighlights !== false || includeVocabulary || includeAsk || includeDict) {
+      if (backupSettings.backupIncludeHighlights !== false || includeVocabulary || includeAsk || includeDict) {
         try { owner = pbpCanonicalBackupOwner(await readOwner()); ownerRead = true; }
         catch (e) { console.warn("[export] account read failed:", e && e.name, e && e.message); }
       }
@@ -1307,7 +1308,7 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
           : "Pinboard account could not be read during backup");
       };
       let highlightsOwnerDropped = false;
-      if (raw.backupIncludeHighlights !== false) {
+      if (backupSettings.backupIncludeHighlights !== false) {
         // The read restore points use too (shared.js). It keeps
         // pbp_hl_last_color, which this backup must carry:
         // pbpBuildHighlightBackup writes it into the export below. Do NOT
@@ -1345,7 +1346,7 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
         dictArchive = { owner, records: await pbpDictArchiveExport(scope) };
         await confirmOwner();
       }
-      const exportData = pbpBuildBackupSnapshot(raw, {
+      const exportData = pbpBuildBackupSnapshot(backupSettings, {
         overlay,
         savedThemes: savedThemesData,
         highlights,

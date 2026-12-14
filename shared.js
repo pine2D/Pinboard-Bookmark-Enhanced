@@ -5513,8 +5513,8 @@ async function pbpApplySecretOverlay(s) {
 
 // Atomic settings read: storage-area selection, main read, and optional local
 // secret overlay all share the same origin lock as migrations/toggles.
-async function pbpReadSettingsWithSecrets(query) {
-  return pbpWithSecretStorageLock(() => pbpReadSettingsUnlocked(query));
+async function pbpReadSettingsWithSecrets(query, options) {
+  return pbpWithSecretStorageLock(() => pbpReadSettingsUnlocked(query, options));
 }
 
 // True when a storage.get-shaped query (null, a key, a key list or a
@@ -5527,7 +5527,7 @@ function pbpQueryRequestsKey(query, key) {
 }
 
 // The body of pbpReadSettingsWithSecrets; callers hold the secret lock.
-async function pbpReadSettingsUnlocked(query) {
+async function pbpReadSettingsUnlocked(query, { useChosenBookmarkService = false } = {}) {
   const state = await pbpReadSecretSyncStateUnlocked();
   const mainArea = state.optSyncEnabled ? chrome.storage.sync : chrome.storage.local;
   _settingsStorageCache = mainArea;
@@ -5575,8 +5575,9 @@ async function pbpReadSettingsUnlocked(query) {
     const localSecrets = await chrome.storage.local.get([...requested]);
     settings = pbpOverlaySecrets(pbpClearSecrets(settings), localSecrets, requested);
   }
-  // The device's own service replaces the chosen one (PBP_BOOKMARK_ACTIVE_KEY).
-  if (pbpQueryRequestsKey(query, "bookmarkService")) {
+  // Manual backups keep the choice from this same storage snapshot. Runtime
+  // callers save to the service that is actually connected on this device.
+  if (!useChosenBookmarkService && pbpQueryRequestsKey(query, "bookmarkService")) {
     const local = await chrome.storage.local.get(PBP_BOOKMARK_ACTIVE_KEY);
     const active = local && local[PBP_BOOKMARK_ACTIVE_KEY];
     if (PBP_BOOKMARK_SERVICES.includes(active)) settings.bookmarkService = active;

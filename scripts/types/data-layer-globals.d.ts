@@ -280,6 +280,7 @@ declare function resolveCacheMs(cacheDuration: unknown): number;
 declare function getSettingsStorage(): Promise<chrome.storage.StorageArea>;
 declare function pbpReadSettingsWithSecrets(
   query?: string | readonly string[] | Record<string, any> | null,
+  options?: { useChosenBookmarkService?: boolean },
 ): Promise<Record<string, any>>;
 declare function deobfuscateKey(val: unknown): string;
 declare function deobfuscateSettings<T extends Record<string, any>>(s: T): T;
