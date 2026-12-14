@@ -2180,8 +2180,6 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
   // Punctuation-state note beside the picker (audit U1): says WHY the AI
   // button is or is not on offer for the current track.
   let _aiNoteEl = null;
-  // Status element for module-level writers (seek preannounce, audit U12).
-  let _statusEl = null;
   // Retry control, module-level so loadFlow successes can retire it and
   // every failure catch can surface it (closing review M2/F3).
   let _retryBtnEl = null;
@@ -2235,10 +2233,6 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
       const e = rec[_videoViewKey(d)];
       return (e && typeof e === "object") ? e : null;
     } catch (_) { /* swallow-ok: advisory local UI state/preference persistence degrades without interrupting reader */  return null; }
-  }
-  async function pbpVideoSavedView(d) {
-    const e = await pbpVideoSavedRecord(d);
-    return e && (e.view === "reading" || e.view === "timeline") ? e.view : null;
   }
   // Merge-write: each caller patches only its own field (view / trackKey /
   // t); same owner-scoped key, same 50-entry LRU, local-only.
@@ -4882,7 +4876,6 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
     _trackSelEl = trackSel;
     _aiBtnEl = aiBtn || null;
     _listEl = bodyEl;
-    _statusEl = statusEl;
     const isBili = detected.provider === "bilibili";
     const cached = window.pbpVideoSession;
     const session = (cached && pbpVideoSessionMatches(cached, detected) && cached.segments && cached.segments.length)

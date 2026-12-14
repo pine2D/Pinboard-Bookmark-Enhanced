@@ -67,7 +67,6 @@ function pbpHasDeepseekKey(s) {
   const raw = typeof deobfuscateKey === "function" ? deobfuscateKey(s.deepseekApiKey) : s.deepseekApiKey;
   return !!String(raw || "").trim();
 }
-const pbpHasDeepseekFetchKey = pbpHasDeepseekKey;
 
 function pbpHasMistralKey(s) {
   if (!s || typeof s.mistralApiKey !== "string" || !s.mistralApiKey.trim()) return false;
@@ -3378,7 +3377,7 @@ function pbpKarakeepReadLaterBinding(settings, account, foundId) {
 // untouched even when nothing was found (duplicate lists, a failed lists request)
 // or the previous connection was not ready, so Connect never unbinds a device
 // that still works.
-function pbpKarakeepConnectBindingPatch(settings, oldAccount, newAccount, foundId) {
+function pbpKarakeepConnectBindingPatch(settings, newAccount, foundId) {
   const patch = {};
   const owner = settings?.karakeepReadLaterListOwner;
   if ((owner || settings?.karakeepReadLaterListId) && owner !== newAccount) {

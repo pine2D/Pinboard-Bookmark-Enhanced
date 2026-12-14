@@ -186,16 +186,7 @@ function cleanupStatusCache() {
   toRemove.forEach(([key]) => statusCache.delete(key));
 }
 
-// ---- P2: Cached token + invalidation ----
-let _cachedToken = null;
-
-async function getCachedToken() {
-  if (_cachedToken) return _cachedToken;
-  const s = await loadSettings();
-  _cachedToken = s.pinboardToken || null;
-  return _cachedToken;
-}
-
+// ---- Current bookmark connection ----
 async function getCurrentBookmarkAuth() {
   while (true) {
     const epoch = _pinboardAuthEpoch;
@@ -234,7 +225,6 @@ const _pendingChecks = new Map(); // auth epoch + URL -> Promise
 
 function invalidateBookmarkAuthState() {
   _pinboardAuthEpoch++;
-  _cachedToken = null;
   try {
     Promise.resolve(chrome.storage.session.remove("_currentTab")).catch((e) => console.warn("[tab-mirror] auth-reset clear failed:", e?.name, e?.message));
   } catch (_) { /* swallow-ok: session storage unavailable in stubbed context */ }
@@ -264,8 +254,7 @@ function pbpResetBookmarkStatusView() {
   }).catch((e) => console.warn("[bookmark-status] tab reset query failed:", e?.name, e?.message));
 }
 
-let _authChangeTail = Promise.resolve();
-function scheduleEffectiveAuthRefresh(changes, area) {
+function scheduleEffectiveAuthRefresh(changes) {
   if (!(pbpBookmarkSettingsChanged(changes) || changes.syncApiKeys || changes.optSyncEnabled)) return;
   invalidateBookmarkAuthState();
 }
@@ -274,32 +263,8 @@ async function debouncedCheck(url) {
   if (!url || !url.startsWith("http")) {
     return;
   }
-  // Check if bookmark status icon is enabled. optCheckBookmarkStatus is a plain
-  // key in SETTINGS_DEFAULTS, so it is invalidated by the exact same path as every
-  // other setting: storage.onChanged -> pbpSettingsKeysChanged -> invalidateSettingsCache
-  // (verified — no key of SETTINGS_DEFAULTS escapes that check). So when
-  // _settingsCache is already warm, take the value from it instead of issuing a
-  // second, redundant storage.get: this callback's own next step
-  // (_writeCurrentTabMirror -> getCurrentBookmarkAuth -> getCachedToken) calls
-  // loadSettings() unconditionally a few lines down, so a warm cache here can
-  // never skip a settings read that would otherwise not happen. A cold cache
-  // keeps today's single-key get rather than forcing a full loadSettings() read
-  // this early (deliberately not calling loadSettings() itself, so a read
-  // failure stays fail-open through this same catch instead of throwing).
-  // This is a different judgment than extractForPreview's jinaApiKey "Fresh
-  // read — do NOT use loadSettings()" comment further down: that one guards an
-  // API credential handed to an outbound request moments after the user pastes
-  // it into options.js, where the async gap before onChanged's invalidation
-  // lands is exactly the window that matters (same class of concern as this
-  // file's Pinboard-token reread-before-dispatch rule). optCheckBookmarkStatus
-  // is a UI toggle driven by navigation events, not a just-edited credential;
-  // a stale read here at worst runs (or skips) one icon check that self-heals
-  // on the very next navigation, with no security or externally-visible cost.
-  // K0: `urlClean` rides that SAME read (warm cache, or the one cold single-key
-  // get widened by one key) — the query URL below has to come from the same
-  // settings snapshot as the on/off decision, and no extra round-trip is spent
-  // to get it. A read failure leaves the shipped defaults in place, which is
-  // also what popup.js's _loadUrlCleanSettings falls back to.
+  // Read the three browsing preferences together. A warm settings cache is
+  // sufficient for these toggles, but always re-read the connection below.
   // linkding: every check makes the server fetch the page (and log its
   // address), so a tab event asks it only with "Check pages while browsing"
   // (linkdingPreload, default off) on, whatever optCheckBookmarkStatus says.
@@ -4436,7 +4401,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     }).catch((e) => console.warn("[bookmark-status] connection read failed:", e?.name, e?.message));
   }
   if (area === "sync" || area === "local") {
-    scheduleEffectiveAuthRefresh(changes, area);
+    scheduleEffectiveAuthRefresh(changes);
     pbpOfflinePauseOnCredentialChange(changes);
   }
   if ((area === "sync" || area === "local") && (changes.personalLibraryAccount || changes.optSyncEnabled)) {

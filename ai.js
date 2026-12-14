@@ -500,9 +500,6 @@ function _aiClassifyRejection(body, detail) {
   }
   return { paramHint: best, refusalKind: best ? (_aiIsFieldRefusal(param, detail) ? "field" : "value") : null, maxTokensHint };
 }
-function _aiRejectedParam(body, detail) {
-  return _aiClassifyRejection(body, detail).paramHint;
-}
 
 function _aiSliceUtf8Bytes(str, maxBytes) {
   const s = String(str || "");

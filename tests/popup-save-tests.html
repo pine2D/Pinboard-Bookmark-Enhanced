@@ -5797,7 +5797,7 @@ async function withPopupSubmitFixture(options, check) {
 
     function createWorkerLookupHarness({ posts = [K1_POST], token = "alice:token", workerAccount = "alice", seedCache = null, hold = false, brokenWorker = false, unauthorized = false } = {}) {
       const cacheStart = backgroundSource.indexOf("const statusCache = new Map();");
-      const cacheEnd = pbpIdxOf(backgroundSource, "// ---- P2: Cached token + invalidation ----", cacheStart);
+      const cacheEnd = pbpIdxOf(backgroundSource, "async function getCurrentBookmarkAuth() {", cacheStart);
       const checkStart = backgroundSource.indexOf("async function debouncedCheck(url) {");
       const checkEnd = pbpIdxOf(backgroundSource, "// ---- Load settings with deobfuscation", checkStart);
       const bookmarkStart = backgroundSource.indexOf("async function checkBookmarked(url, capturedAuth = null) {");
