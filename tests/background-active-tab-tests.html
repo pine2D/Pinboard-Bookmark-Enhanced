@@ -86,7 +86,7 @@ function resetSw(snap) {
   sw.get("_lastCheckedUrl").clear();
   const imgData = sw.get("_iconImageData");
   for (const k of Object.keys(imgData)) delete imgData[k];
-  sw.set("_pinboardAuthEpoch", 0);
+  sw.set("_bookmarkAuthEpoch", 0);
   sw.set("_settingsCache", null);
   sw.set("_statusMirrorTail", w.Promise.resolve());
   return sw;

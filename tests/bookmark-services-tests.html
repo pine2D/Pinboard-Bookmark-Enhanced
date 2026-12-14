@@ -21,8 +21,8 @@ const ldMergedPost = {id:11,url:pageUrl,title:"T",description:"",notes:"",web_ar
 const kk = {id:"bk1", firstCreatedAt:"2026-10-01T10:00:00.000Z", createdAt:"2026-10-01T10:00:00Z", modifiedAt:"2026-10-01T10:00:00.000Z", title:"Saved title", archived:true, favourited:false, taggingStatus:"pending", summarizationStatus:"pending", embeddingStatus:"pending", note:"My note", summary:null, source:"extension", userId:"user1", tags:[{id:"tag1",name:"work",attachedBy:"human"}], content:{type:"link",url:pageUrl,title:"Crawled title",description:"Website summary",imageUrl:null,favicon:null,htmlContent:null,readerViewStatus:null,readerViewScore:null,preferredPreview:"reader_view",crawledAt:null,crawlStatus:"pending",author:null,publisher:null,datePublished:null,dateModified:null}, assets:[]};
 // What a popup that loaded ld / kk has as their loaded state: the read-side
 // projection of those server answers, as a lookup gives it to the form.
-const LD_LOADED = pbpBookmarkAsPost(pbpBookmarkNormalize("linkding", ld)).version;
-const KK_LOADED = pbpBookmarkAsPost(pbpBookmarkNormalize("karakeep", kk)).version;
+const LD_LOADED = pbpBookmarkAsPinboardPost(pbpBookmarkNormalize("linkding", ld)).version;
+const KK_LOADED = pbpBookmarkAsPinboardPost(pbpBookmarkNormalize("karakeep", kk)).version;
 // Django 6.0 with DEBUG off answers an unhandled database error with its stock
 // page (django/views/defaults.py server_error; linkding v1.47.0 ships no
 // 500.html, verified 2026-11-23 on linkding-pg + postgres:18). linkding on
@@ -77,7 +77,7 @@ test("linkding update patches requested fields without rewriting scraped descrip
 const ldScraped = {id:18,url:pageUrl,title:"T",description:"Meta description",notes:"Meta description\nMy note",web_archive_snapshot_url:"https://web.archive.org/web/20261030030122/https://example.com/article",favicon_url:null,preview_image_url:null,is_archived:false,unread:false,shared:false,tag_names:[],date_added:"2026-10-30T03:01:22.656384Z",date_modified:"2026-10-30T03:01:22.656384Z",website_title:null,website_description:null};
 const ldUnscraped = {id:19,url:pageUrl,title:"T",description:"",notes:"Meta description\nMy note",web_archive_snapshot_url:"https://web.archive.org/web/20261030030222/https://example.com/article",favicon_url:null,preview_image_url:null,is_archived:false,unread:false,shared:false,tag_names:[],date_added:"2026-10-30T03:02:22.656384Z",date_modified:"2026-10-30T03:02:22.656384Z",website_title:null,website_description:null};
 test("service post projection keeps summary separate from title and notes",()=>{
-  const post=pbpBookmarkAsPost(pbpBookmarkNormalize("linkding",ldScraped));
+  const post=pbpBookmarkAsPinboardPost(pbpBookmarkNormalize("linkding",ldScraped));
   equal([post.description,post.extended,post.summary],["T","Meta description\nMy note","Meta description"]);
 });
 test("linkding create sends a known Description with disable_scraping and leaves an unknown one to the server",async()=>{
@@ -653,7 +653,7 @@ const KK_SUMMARY = "A plain summary paragraph.";
 const kkRecord = (id, note) => ({id, createdAt:"2026-11-01T09:00:00Z", modifiedAt:"2026-11-01T09:00:00Z", title:"Title", archived:false, favourited:false,
   taggingStatus:"pending", summarizationStatus:"pending", embeddingStatus:"pending", note, summary:null, source:"extension", userId:"user1", tags:[], content:{type:"link",url:pageUrl,title:"Example Domain",description:null}, assets:[], alreadyExists:false});
 const kkPopup = async (h, notes) => pbpFixturePopupSummary({service:"karakeep", account:(await h.auth()).account, url:pageUrl, notes,
-  existingBookmark:pbpBookmarkAsPost(pbpBookmarkNormalize("karakeep", kkRecord("bk-new", notes)))});
+  existingBookmark:pbpBookmarkAsPinboardPost(pbpBookmarkNormalize("karakeep", kkRecord("bk-new", notes)))});
 test("Karakeep quick-save and Batch summaries are replaced and removed in place once the AI cache is gone", async()=>{
   for (const [label, run, stored, kept] of [
     ["quick save", p=>p.quickSave(), "Auto notes\n\n" + KK_SUMMARY, "Auto notes"],
@@ -858,7 +858,7 @@ test("a save stopped by duplicate Read Later lists keeps the cause in its result
 // against the bookmark as the server holds it at delivery, in the duplicate
 // check delivery makes anyway, and stops when it differs.
 test("the loaded state follows linkding's last-modified stamp and the fields an update writes back", ()=>{
-  const version=(service,row)=>pbpBookmarkAsPost(pbpBookmarkNormalize(service,row)).version;
+  const version=(service,row)=>pbpBookmarkAsPinboardPost(pbpBookmarkNormalize(service,row)).version;
   equal([pbpBookmarkNormalize("linkding",ld).modified, pbpBookmarkNormalize("karakeep",kk).modified],[ld.date_modified, kk.modifiedAt]);
   // Karakeep 0.34.1 lets modifiedAt be null; that is a value, not a missing state.
   equal(pbpBookmarkNormalize("karakeep",{...kk,modifiedAt:null}).modified,null);
@@ -900,7 +900,7 @@ test("a form loads a self-hosted bookmark from the cache only with a state of th
   ok(formPosts(cached(undefined), {service:"pinboard"}), "Pinboard has no loaded state to check");
 });
 test("the loaded state stays short however many tags the bookmark has, and any tag change changes it", ()=>{
-  const version=row=>pbpBookmarkAsPost(pbpBookmarkNormalize("linkding",row)).version;
+  const version=row=>pbpBookmarkAsPinboardPost(pbpBookmarkNormalize("linkding",row)).version;
   // 130 tags of 60 characters: the full list alone is over 8000 characters.
   const many=Array.from({length:130},(_,i)=>("long-tag-"+String(i).padStart(3,"0")+"-").padEnd(60,"x"));
   const loaded=version({...ld,tag_names:many});
@@ -917,14 +917,14 @@ test("a popup update stops, writing nothing, when the bookmark changed elsewhere
   const ldStopped=await workerHarness("linkding",[[200,{bookmark:elsewhere,metadata:null,auto_tags:[]}]]);
   const stopped=await ldStopped.submitPopupSaveIntent(update,(await ldStopped.auth()).account,null,undefined,LD_LOADED);
   equal([stopped.status,stopped.reason,stopped.unverified,methods(ldStopped)],["failed","changed_elsewhere",undefined,["GET bookmarks/check/"]]);
-  equal([stopped.latestPost?.extended,stopped.latestPost?.version],["Changed elsewhere",pbpBookmarkAsPost(pbpBookmarkNormalize("linkding",elsewhere)).version],"the stop does not carry the bookmark as it is now");
+  equal([stopped.latestPost?.extended,stopped.latestPost?.version],["Changed elsewhere",pbpBookmarkAsPinboardPost(pbpBookmarkNormalize("linkding",elsewhere)).version],"the stop does not carry the bookmark as it is now");
   equal(ldStopped.state.queue.length,0,"a stopped update was queued");
   // The state it carries is the next press's base: that press is written.
   const ldSaved=await workerHarness("linkding",[[200,{bookmark:elsewhere,metadata:null,auto_tags:[]}],[200,{...elsewhere,title:"My title",date_modified:"2026-10-02T08:01:00.000001Z"}]]);
   const saved=await ldSaved.submitPopupSaveIntent(update,(await ldSaved.auth()).account,null,undefined,stopped.latestPost.version);
   equal([saved.status,methods(ldSaved)],["saved",["GET bookmarks/check/","PATCH bookmarks/7/"]]);
   // linkding's answer is the bookmark as it now stands: the popup's next base.
-  equal(saved.version,pbpBookmarkAsPost(pbpBookmarkNormalize("linkding",{...elsewhere,title:"My title",date_modified:"2026-10-02T08:01:00.000001Z"})).version);
+  equal(saved.version,pbpBookmarkAsPinboardPost(pbpBookmarkNormalize("linkding",{...elsewhere,title:"My title",date_modified:"2026-10-02T08:01:00.000001Z"})).version);
   // No loaded state is never a match: the form loads the bookmark again first.
   const ldBlind=await workerHarness("linkding",[[200,{bookmark:ld,metadata:null,auto_tags:[]}]]);
   const blind=await ldBlind.submitPopupSaveIntent(update,(await ldBlind.auth()).account,null);
@@ -1172,7 +1172,7 @@ test("synced URL cannot send this device's existing credential to another server
 test("tags with spaces round-trip through the reader and offline intent format",()=>{
   const names=["machine learning", "simple", 'a"b', "日本語"];
   equal(pbpBookmarkParseTags(pbpBookmarkFormatTags(names)),names);
-  equal(pbpBookmarkAsPost({...pbpBookmarkNormalize("karakeep",kk),tags:names}).tagNames,names);
+  equal(pbpBookmarkAsPinboardPost({...pbpBookmarkNormalize("karakeep",kk),tags:names}).tagNames,names);
 });
 test("a concurrent Karakeep create is saved without a deletion undo account",async()=>{
   const h=await workerHarness("karakeep",[[200,{bookmarkId:null}],[200,{...kk,alreadyExists:true,archived:false}]]);

@@ -1314,7 +1314,7 @@ try{
     for(const summary of [undefined,'Custom description','Changed description','']){
       const result=await client.save({...fields,url:customUrl,summary},existing);summaries.push(result.bookmark.summary);existing=result.bookmark;
     }
-    return {unknown:unknown.bookmark,empty:empty.bookmark,custom:custom.bookmark,summaries,post:pbpBookmarkAsPost(custom.bookmark)};
+    return {unknown:unknown.bookmark,empty:empty.bookmark,custom:custom.bookmark,summaries,post:pbpBookmarkAsPinboardPost(custom.bookmark)};
   },{origin,url:descriptionUrl,emptyUrl:emptyDescriptionUrl,customUrl:customDescriptionUrl});
   const descriptionCalls=requests.slice(descriptionStart), customPatch=['PATCH','bookmarks/'+descriptions.custom.id+'/',''];
   assert.deepEqual(descriptionCalls.map(r=>[r.method,r.path,r.query]),[['POST','bookmarks/',''],['POST','bookmarks/','?disable_scraping'],['POST','bookmarks/','?disable_scraping'],customPatch,customPatch,customPatch,customPatch]);
@@ -2218,10 +2218,10 @@ try{
     // 5. Switching it off drops the copy and the icon. It is a display
     // setting, not a connection change: saves already on their way keep
     // the connection they were sent with (the auth epoch stays).
-    const epochBefore=await worker.evaluate(()=>_pinboardAuthEpoch);
+    const epochBefore=await worker.evaluate(()=>_bookmarkAuthEpoch);
     await worker.evaluate(()=>chrome.storage.local.set({linkdingPreload:false}));
     await until(async()=>!(await worker.evaluate(()=>chrome.storage.session.get('_linkdingStatus').then(row=>!!row._linkdingStatus)))&&await articleIcon()==='default','switching off dropped the copy and the icon');
-    assert.equal(await worker.evaluate(()=>_pinboardAuthEpoch),epochBefore,'switching browsing checks counted as a connection change');
+    assert.equal(await worker.evaluate(()=>_bookmarkAuthEpoch),epochBefore,'switching browsing checks counted as a connection change');
     console.log('linkding browsing checks: off asks only on popup open; on asks once per page, shows the icon and serves the popup, across a worker restart');
   });
   await block('linkding page information from the browser or the server',['linkding'],async()=>{

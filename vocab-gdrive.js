@@ -1156,10 +1156,9 @@ function pbpCreateDriveSyncRunner({
       // checked: a control-flow exit, never an error to persist or render.
       if (!await isEnabled()) return { ok: false, error: "not_connected", retryable: false };
       startAuth = await getCurrentLibraryAuth();
-      // Distinct from "auth": there is no Pinboard account to scope the
-      // vocabulary to, so no Google call has been made and reconnecting Drive
-      // cannot help. Reported before ownerHash exists, so it is never persisted
-      // to a preflight row.
+      // The legacy code "pinboard_auth" means the personal library owner
+      // is unavailable. This check precedes any Google call and owner hash,
+      // so it leaves no preflight row.
       if (!startAuth?.account || !libraryAuthIsCurrent(startAuth)) {
         return { ok: false, error: "pinboard_auth", retryable: false };
       }

@@ -79,15 +79,17 @@ function _ensureIconDecode() {
 const statusCache = new Map();
 const CACHE_TTL = 5 * 60 * 1000;
 const MAX_CACHE_SIZE = 500;
-let _pinboardAuthEpoch = 0;
+// A connection change invalidates in-flight work for any bookmark service.
+// The personal library has its own epoch.
+let _bookmarkAuthEpoch = 0;
 
 function pbpCaptureBookmarkAuth(settingsOrToken) {
   const settings = typeof settingsOrToken === "object" ? settingsOrToken : {pinboardToken:settingsOrToken};
-  return {...pbpBookmarkConnection(settings), epoch:_pinboardAuthEpoch};
+  return {...pbpBookmarkConnection(settings), epoch:_bookmarkAuthEpoch};
 }
 
 function pbpBookmarkAuthIsCurrent(auth) {
-  return !!auth?.account && auth.epoch === _pinboardAuthEpoch;
+  return !!auth?.account && auth.epoch === _bookmarkAuthEpoch;
 }
 
 function pbpStatusCacheGet(url, auth) {
@@ -146,12 +148,12 @@ function pbpStatusMirrorWrite(url, auth, value) {
   if (auth?.service !== "linkding") return;
   const epoch = auth.epoch;
   pbpStatusMirrorQueue(async () => {
-    if (epoch !== _pinboardAuthEpoch) return;
+    if (epoch !== _bookmarkAuthEpoch) return;
     const row = (await chrome.storage.session.get(PBP_STATUS_MIRROR_KEY))?.[PBP_STATUS_MIRROR_KEY];
     const entries = row?.account === auth.account && row.entries && typeof row.entries === "object" ? { ...row.entries } : {};
     if (value) entries[url] = value; else delete entries[url];
     const kept = Object.entries(entries).sort((a, b) => (b[1]?.timestamp || 0) - (a[1]?.timestamp || 0)).slice(0, PBP_STATUS_MIRROR_MAX);
-    if (epoch !== _pinboardAuthEpoch) return;
+    if (epoch !== _bookmarkAuthEpoch) return;
     await chrome.storage.session.set({ [PBP_STATUS_MIRROR_KEY]: { account: auth.account, entries: Object.fromEntries(kept) } });
   });
 }
@@ -185,9 +187,9 @@ function cleanupStatusCache() {
 // ---- Current bookmark connection ----
 async function getCurrentBookmarkAuth() {
   while (true) {
-    const epoch = _pinboardAuthEpoch;
+    const epoch = _bookmarkAuthEpoch;
     const connection = await pbpReadBookmarkConnection();
-    if (epoch === _pinboardAuthEpoch) return {...connection, epoch};
+    if (epoch === _bookmarkAuthEpoch) return {...connection, epoch};
   }
 }
 
@@ -227,7 +229,7 @@ function _scheduleTabCheck(tabId, fn, delay) {
 const _pendingChecks = new Map(); // auth epoch + URL -> Promise
 
 function invalidateBookmarkAuthState() {
-  _pinboardAuthEpoch++;
+  _bookmarkAuthEpoch++;
   try {
     Promise.resolve(chrome.storage.session.remove("_currentTab")).catch((e) => console.warn("[tab-mirror] auth-reset clear failed:", e?.name, e?.message));
   } catch (_) { /* swallow-ok: session storage unavailable in stubbed context */ }
@@ -241,7 +243,7 @@ function invalidateBookmarkAuthState() {
 // display setting (linkding's browsing checks) only needs this half, so saves
 // already on their way keep the connection they were sent with.
 function pbpResetBookmarkStatusView() {
-  const epoch = _pinboardAuthEpoch;
+  const epoch = _bookmarkAuthEpoch;
   statusCache.clear();
   _pendingChecks.clear();
   _lastIconState.clear();
@@ -249,7 +251,7 @@ function pbpResetBookmarkStatusView() {
   _lastCheckedUrl.clear();
   pbpStatusMirrorClear();
   chrome.tabs.query({}).then((tabs) => {
-    if (epoch !== _pinboardAuthEpoch) return;
+    if (epoch !== _bookmarkAuthEpoch) return;
     for (const tab of tabs) {
       if (typeof tab?.id === "number") setIcon(tab.id, "default");
       if (tab?.active && tab.url?.startsWith("http")) _scheduleCurrentTabRefresh(tab.id, tab.url);
@@ -257,7 +259,7 @@ function pbpResetBookmarkStatusView() {
   }).catch((e) => console.warn("[bookmark-status] tab reset query failed:", e?.name, e?.message));
 }
 
-function scheduleEffectiveAuthRefresh(changes) {
+function invalidateBookmarkAuthOnChange(changes) {
   if (!(pbpBookmarkSettingsChanged(changes) || changes.syncApiKeys || changes.optSyncEnabled)) return;
   invalidateBookmarkAuthState();
 }
@@ -320,7 +322,7 @@ async function debouncedCheck(url) {
 // share one request, and a self-hosted failure's cause reaches the popup
 // without a second request against the same server.
 function _dedupedBookmarkCheck(url, capturedAuth = null) {
-  const pendingKey = _pinboardAuthEpoch + "\n" + url;
+  const pendingKey = _bookmarkAuthEpoch + "\n" + url;
   const inFlight = _pendingChecks.get(pendingKey);
   if (inFlight) return inFlight;
   const promise = pbpCheckBookmarkStatus(url, capturedAuth);
@@ -674,7 +676,7 @@ async function pbpVerifyBookmarkConnection({service, baseUrl, token, gateway}) {
 async function pbpBookmarkPostsResponse(auth, url) {
   if (!pbpSelfHostedAuth(auth)) return pinboardFetch(`https://api.pinboard.in/v1/posts/get?auth_token=${auth.token}&format=json&url=${encodeURIComponent(url)}`);
   const {bookmark, metadata} = await pbpBookmarkClient(auth).check(url);
-  return {ok:true, status:200, json:async () => ({posts:bookmark ? [pbpBookmarkAsPost(bookmark)] : [], metadata})};
+  return {ok:true, status:200, json:async () => ({posts:bookmark ? [pbpBookmarkAsPinboardPost(bookmark)] : [], metadata})};
 }
 async function pbpBookmarkDeleteResponse(auth, url) {
   if (!pbpSelfHostedAuth(auth)) return pinboardFetch(`https://api.pinboard.in/v1/posts/delete?auth_token=${auth.token}&url=${encodeURIComponent(url)}&format=json`);
@@ -884,7 +886,7 @@ async function fetchExistingBookmark(url, token, auth = pbpCaptureBookmarkAuth(t
       // metadata: what linkding read from the page (popup prefill when the
       // browser's own title and description are turned off); null otherwise.
       const {bookmark, metadata} = await pbpBookmarkClient(auth).check(url);
-      const posts = bookmark ? [pbpBookmarkAsPost(bookmark)] : [];
+      const posts = bookmark ? [pbpBookmarkAsPinboardPost(bookmark)] : [];
       if (!pbpStatusCacheSet(url, auth, {bookmarked:!!bookmark, timestamp:Date.now(), posts, metadata})) throw pbpBookmarkServiceError("account_changed");
       return {exists:!!bookmark, lookupFailed:false, post:posts[0] || null, bookmark};
     }
@@ -2018,7 +2020,7 @@ async function pbpBookmarkApiRequest(message) {
   let data;
   if (message.action === "tags") data = await pbpBookmarkTagCounts(auth);
   else if (message.action === "lookup") data = await (await pbpBookmarkPostsResponse(auth, message.url)).json();
-  else if (message.action === "recent" && client) data = {posts:(await client.recent(5)).map(pbpBookmarkAsPost)};
+  else if (message.action === "recent" && client) data = {posts:(await client.recent(5)).map(pbpBookmarkAsPinboardPost)};
   else if (message.action === "delete") {
     if (!pbpBookmarkWebUrl(message.url)) return {ok:false,status:0,error:"invalid_request"};
     const result = await pbpDeleteBookmarkInOrder(auth.account, message.url);
@@ -3069,12 +3071,9 @@ pbpMigrateRetiredMinimaxKimiModels();
 // _retiredOpenaiModelsDone).
 pbpMigrateRetiredOpenaiModels();
 
-// One-shot claim migration (roadmap #19, approved 2026-08-29): pre-existing
-// highlight items carry no owner field — claim them for the CURRENT Pinboard
-// account so the new per-account visibility rule has a defined baseline
-// (mirrors the offline queue's legacy-token rewrite). Waits until an account
-// exists: logged-out leaves items unclaimed (= visible to all) and re-checks
-// cheaply on later SW evaluations. Each record's read-modify-write holds the
+// One-shot claim migration (roadmap #19, approved 2026-08-29). Assign legacy
+// highlights to the current personal library. If its owner is unavailable,
+// retry on a later worker start. Each record's read-modify-write holds the
 // same per-record Web Lock the reader's commit path uses ("pbp-hl:<key>"), so
 // a concurrent highlight save cannot be clobbered. Retire by 2026-12-31
 // (.agents/registers/expiring-items.md, flag _hlOwnerClaimDone).
@@ -3083,7 +3082,7 @@ async function pbpClaimLegacyHighlightOwners() {
     const { _hlOwnerClaimDone } = await chrome.storage.local.get("_hlOwnerClaimDone");
     if (_hlOwnerClaimDone) return;
     const scope = await pbpVocabCurrentOwner();
-    if (!scope || scope === "ownerless") return; // no account yet — retry on a later wake
+    if (!scope || scope === "ownerless") return;
     let keys;
     if (typeof chrome.storage.local.getKeys === "function") {
       keys = (await chrome.storage.local.getKeys()).filter((k) => k.startsWith("pbp_hl_") && k !== "pbp_hl_last_color");
@@ -3356,30 +3355,33 @@ const askArchiveDriveClient = PBP_VOCAB_DRIVE_CAPABLE
       beforeRequest: pbpDriveEnabled }) : null;
 // Used only by the explicit Connect action, which authorizes before any round.
 const driveConnectClient = PBP_VOCAB_DRIVE_CAPABLE ? pbpCreateDriveClient() : null;
-async function pbpNotesDriveCurrentOwner({ requireDriveAccount = true, dataset = "notes" } = {}) {
+
+// Notes, dictionary entries and Ask share this store guard. Vocabulary
+// uses the sync runner's default store. The Drive permission ID
+// identifies the Google account for the current sync session.
+async function pbpDriveDatasetOwner({ requireDriveAccount = true, dataset = "notes" } = {}) {
   if (!await pbpDriveEnabled()) return "";
   const session = driveSession.type === dataset ? driveSession : null;
-  const auth = await getCurrentLibraryAuth();
-  if (!auth?.account || !pbpLibraryAuthIsCurrent(auth) ||
+  const libraryAuth = await getCurrentLibraryAuth();
+  if (!libraryAuth?.account || !pbpLibraryAuthIsCurrent(libraryAuth) ||
       (session?.auth && (!pbpLibraryAuthIsCurrent(session.auth) ||
-        auth.account !== session.auth.account))) return "";
+        libraryAuth.account !== session.auth.account))) return "";
   if (requireDriveAccount && session?.permissionId) {
-    const current = await (dataset === "ask" ? askArchiveDriveClient : dataset === "dictionary" ? dictArchiveDriveClient : notesDriveClient).about();
-    if (!current.ok) {
+    const driveIdentity = await (dataset === "ask" ? askArchiveDriveClient : dataset === "dictionary" ? dictArchiveDriveClient : notesDriveClient).about();
+    if (!driveIdentity.ok) {
       const error = new Error("Drive identity verification unavailable");
-      error.code = current.error || "remote";
-      error.retryable = current.retryable === true;
+      error.code = driveIdentity.error || "remote";
+      error.retryable = driveIdentity.retryable === true;
       throw error;
     }
-    if (current.permissionId !== session.permissionId) return "";
+    if (driveIdentity.permissionId !== session.permissionId) return "";
   }
-  if (!await pbpDriveEnabled() || !pbpLibraryAuthIsCurrent(auth)) return "";
-  return pbpDictOwnerScope(auth.account);
+  if (!await pbpDriveEnabled() || !pbpLibraryAuthIsCurrent(libraryAuth)) return "";
+  return pbpDictOwnerScope(libraryAuth.account);
 }
 
-// Shared connection-layer state, one record per Pinboard owner. Runners read
-// and write it only through this store; a write lands only while the round
-// that started it is still current for the same owner and epoch.
+// One Drive connection record per personal library owner. A runner can
+// write it only while its sync round, owner and epoch are still current.
 const PBP_DRIVE_CONN_STATE_PREFIX = "driveConnState:";
 let driveRoundContext = null;
 function pbpDriveNormalizeConnState(state) {
@@ -3443,10 +3445,10 @@ const driveConnectionStore = {
 };
 
 const notesDriveStore = PBP_VOCAB_DRIVE_CAPABLE
-  ? pbpCreateNotesSyncStore({ getCurrentOwner: pbpNotesDriveCurrentOwner }) : null;
+  ? pbpCreateNotesSyncStore({ getCurrentOwner: pbpDriveDatasetOwner }) : null;
 const dictArchiveDriveStore = PBP_VOCAB_DRIVE_CAPABLE
   ? pbpCreateDictArchiveStore({
-      getCurrentOwner: options => pbpNotesDriveCurrentOwner({ ...options, dataset: "dictionary" }),
+      getCurrentOwner: options => pbpDriveDatasetOwner({ ...options, dataset: "dictionary" }),
       getWriteGuard: () => {
         const epoch = driveScopeEpoch, auth = driveSession.auth;
         return () => driveScopeEpoch === epoch && (!auth || pbpLibraryAuthIsCurrent(auth));
@@ -3454,7 +3456,7 @@ const dictArchiveDriveStore = PBP_VOCAB_DRIVE_CAPABLE
     }) : null;
 const askArchiveDriveStore = PBP_VOCAB_DRIVE_CAPABLE
   ? pbpCreateAskArchiveStore({
-      getCurrentOwner: options => pbpNotesDriveCurrentOwner({ ...options, dataset: "ask" }),
+      getCurrentOwner: options => pbpDriveDatasetOwner({ ...options, dataset: "ask" }),
       getWriteGuard: () => {
         const epoch = driveScopeEpoch, auth = driveSession.auth;
         return () => driveScopeEpoch === epoch && (!auth || pbpLibraryAuthIsCurrent(auth));
@@ -3613,8 +3615,8 @@ async function pbpReconcileDriveAlarms() {
       return "";
     }) : "";
   if (!ownerHash) {
-    // No Pinboard owner yet: nothing is blocked or backing off, and the
-    // periodic alarm is what picks the device up after sign-in.
+    // Without a library owner we cannot check backoff. Retry on the
+    // next periodic alarm.
     await pbpDriveEnsurePeriodic(chrome.alarms);
     return null;
   }
@@ -4243,11 +4245,9 @@ async function pbpScrubDriveConnectionRows() {
     if (!pbpDriveHasConnectionError(row) || !canonicalAccountRow(row)) continue;
     if (!await sameOwner() || !await pbpVocabPutAccountState(pbpDriveScrubbedRow(row))) return false;
   }
-  // Notes: a dedicated store whose owner is "this Pinboard account, still
-  // current". notesDriveStore cannot be used — its owner is "" whenever Drive is
-  // not enabled, and a disconnected device must be scrubbed too. Every write
-  // still passes the store's checkHash boundary; a refused owner throws
-  // account_changed (stateFailure re-throws it) and aborts the whole scrub.
+  // Scrub notes even on a disconnected device. notesDriveStore requires
+  // Drive to be enabled, so this store checks the personal library owner
+  // directly. A failed checkHash throws account_changed and stops the scrub.
   const notesStore = pbpCreateNotesSyncStore({
     getCurrentOwner: async () => (await sameOwner() ? ownerScope : "")
   });
@@ -4390,7 +4390,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     }).catch((e) => console.warn("[bookmark-status] connection read failed:", e?.name, e?.message));
   }
   if (area === "sync" || area === "local") {
-    scheduleEffectiveAuthRefresh(changes);
+    invalidateBookmarkAuthOnChange(changes);
     pbpOfflinePauseOnCredentialChange(changes);
   }
   if ((area === "sync" || area === "local") && (changes.personalLibraryAccount || changes.optSyncEnabled)) {

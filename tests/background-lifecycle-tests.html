@@ -86,7 +86,7 @@ async function bootRealms() {
       "pbpImgFixSweepRules", "_syncBadgeAlarm", "handleSaveTabSet", "loadSettings",
       "pbpBookmarkServiceId", "updateBadge", "processOfflineQueue", "ensureKeepAlive",
       "_maybeReleaseKeepaliveAlarm", "prewarmTagsNow", "primeSettings", "pbpMigrateSecretsToLocal",
-      "scheduleEffectiveAuthRefresh", "pbpOfflinePauseOnCredentialChange", "syncPrewarmTagsAlarm",
+      "invalidateBookmarkAuthOnChange", "pbpOfflinePauseOnCredentialChange", "syncPrewarmTagsAlarm",
       "pbpSyncSiteThemeScript", "pbpReconcileBookmarkService", "pbpReadBookmarkConnection", "fetch", "setTimeout",
     ].map((k) => [k, cw[k]])),
     consoleWarn: cw.console.warn.bind(cw.console),
@@ -894,7 +894,7 @@ function buildImgFixSweepHarness(opts) {
       cw.loadSettings = async () => settings;
       cw.pbpBookmarkServiceId = bookmarkServiceOf;
       cw.updateBadge = async () => { badgeUpdates.push(1); };
-      cw.scheduleEffectiveAuthRefresh = () => {};
+      cw.invalidateBookmarkAuthOnChange = () => {};
       cw.pbpOfflinePauseOnCredentialChange = () => {};
       cw.syncPrewarmTagsAlarm = async () => {};
       cw.pbpSyncSiteThemeScript = () => {};

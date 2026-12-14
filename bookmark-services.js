@@ -102,12 +102,12 @@ const PBP_BOOKMARK_VERSION_FORM = "2";
 function pbpBookmarkVersion(bookmark) {
   const tags = [...(bookmark?.tags || [])].sort();
   return PBP_BOOKMARK_VERSION_FORM + JSON.stringify([typeof bookmark?.versionStamp === "string" ? bookmark.versionStamp.slice(0, 64) : null,
-    tags.length, pbpBookmarkTagDigest(JSON.stringify(tags)), bookmark?.toread === true,
-    pbpBookmarkTagDigest(JSON.stringify([bookmark?.titleFromContent ? "" : String(bookmark?.title ?? ""), String(bookmark?.notes ?? "")]))]);
+    tags.length, pbpBookmarkFieldDigest(JSON.stringify(tags)), bookmark?.toread === true,
+    pbpBookmarkFieldDigest(JSON.stringify([bookmark?.titleFromContent ? "" : String(bookmark?.title ?? ""), String(bookmark?.notes ?? "")]))]);
 }
-// Two 32-bit FNV-1a passes with different offsets: stable across workers and
-// pages, synchronous, and a change to any tag changes it.
-function pbpBookmarkTagDigest(text) {
+// The version uses this synchronous digest for the tag list and for the
+// title/notes pair. Workers and pages must compute the same value.
+function pbpBookmarkFieldDigest(text) {
   let a = 0x811c9dc5, b = 0x050c5d1f;
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i);
@@ -118,9 +118,9 @@ function pbpBookmarkTagDigest(text) {
   return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0");
 }
 
-// The current save planner/UI consumes this projection. Provider-specific IDs
-// stay in bookmark; no provider credential is ever shaped like a Pinboard key.
-function pbpBookmarkAsPost(bookmark) {
+// The save planner and UI expect Pinboard-style posts. The title goes in
+// description and notes in extended. linkding's Description stays in summary.
+function pbpBookmarkAsPinboardPost(bookmark) {
   return {
     href: bookmark.url, description: bookmark.title, extended: bookmark.notes, summary: bookmark.summary,
     tags: pbpBookmarkFormatTags(bookmark.tags), tagNames:bookmark.tags.slice(), shared: bookmark.private ? "no" : "yes",

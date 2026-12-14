@@ -5369,7 +5369,7 @@ async function withPopupSubmitFixture(options, check) {
       };
     }
     // Worker lookup_bookmark projection shapes (pbpBookmarkPostsResponse over
-    // pbpBookmarkAsPost, verified 2026-11-23 against live --target temp
+    // pbpBookmarkAsPinboardPost, verified 2026-11-23 against live --target temp
     // linkding 1.47.0 and Karakeep 0.34.1 containers).
     const fragmentPost = (service) => service === "pinboard"
       ? { href: URL, description: "Saved original", extended: "Original notes", tags: "kept", shared: "no", toread: "no", time: "2026-01-01T00:00:00Z" }
@@ -5812,7 +5812,7 @@ async function withPopupSubmitFixture(options, check) {
       const fetches = [];
       let release = () => {};
       const gate = hold ? new Promise((resolve) => { release = resolve; }) : Promise.resolve();
-      // epoch 0 matches the `let _pinboardAuthEpoch = 0` the sliced cache block declares.
+      // epoch 0 matches the `let _bookmarkAuthEpoch = 0` the sliced cache block declares.
       const workerAuth = { token: workerAccount + ":secret", account: workerAccount, epoch: 0 };
       const workerFetch = async (requestUrl) => {
         fetches.push(requestUrl);

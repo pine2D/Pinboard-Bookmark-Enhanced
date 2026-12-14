@@ -100,7 +100,7 @@ function resetManagedSw(state) {
   sw.win.console = console;
   sw.get("statusCache").clear();
   sw.get("_recentSaves").clear();
-  sw.set("_pinboardAuthEpoch", 0);
+  sw.set("_bookmarkAuthEpoch", 0);
   sw.set("_batchRunning", false);
   sw.set("_settingsCache", null);
   sw.set("_settingsStorageCache", null);
@@ -130,7 +130,7 @@ async function createStatusCacheHarness(initialToken, initialFetch) {
   sw.win.getCurrentBookmarkAuth = async () => ({
     token: currentToken || "",
     account: pbpPinboardAccountFromToken(currentToken),
-    epoch: sw.get("_pinboardAuthEpoch"),
+    epoch: sw.get("_bookmarkAuthEpoch"),
   });
   return {
     pbpCheckBookmarkStatus: (...args) => sw.win.pbpCheckBookmarkStatus(...args),
@@ -139,7 +139,7 @@ async function createStatusCacheHarness(initialToken, initialFetch) {
     },
     rawCache,
     setAuth(token) {
-      sw.set("_pinboardAuthEpoch", sw.get("_pinboardAuthEpoch") + 1);
+      sw.set("_bookmarkAuthEpoch", sw.get("_bookmarkAuthEpoch") + 1);
       currentToken = token;
       rawCache.clear();
     },
@@ -2049,7 +2049,7 @@ await suite("unified save pipeline", async () => {
 
     const sw = await acquireCallerSw();
     let currentToken = "";
-    const bumpEpoch = () => sw.set("_pinboardAuthEpoch", sw.get("_pinboardAuthEpoch") + 1);
+    const bumpEpoch = () => sw.set("_bookmarkAuthEpoch", sw.get("_bookmarkAuthEpoch") + 1);
     let switchDuringRead = false;
     const deleteCalls = [];
     const toasts = [];

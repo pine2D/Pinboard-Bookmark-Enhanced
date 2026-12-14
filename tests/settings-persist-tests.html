@@ -2519,9 +2519,9 @@ async function run() {
     releaseStale();
     const [freshA, freshB] = await Promise.all([invalidatedA, invalidatedB]);
     const cached = await invalidatedCache.loadSettings();
-    const epochBefore = swCache.get("_pinboardAuthEpoch");
+    const epochBefore = swCache.get("_bookmarkAuthEpoch");
     swCache.mock.chrome.storage.onChanged.dispatch({ optSyncEnabled: { oldValue: false, newValue: true } }, "local");
-    const syncRerouteInvalidated = swCache.get("_settingsCache") === null && swCache.get("_pinboardAuthEpoch") > epochBefore;
+    const syncRerouteInvalidated = swCache.get("_settingsCache") === null && swCache.get("_bookmarkAuthEpoch") > epochBefore;
     check("E4 background settings cache: pending invalidation causes exactly one fresh reread for every caller",
       reads === 2 && freshA.pinboardToken === "alice:new" && freshB === freshA && cached === freshA &&
       syncRerouteInvalidated);
@@ -2648,7 +2648,7 @@ async function run() {
         swK11.set("_settingsLoadPromise", null);
         swK11.set("_settingsCache", null);
         swK11.get("_pendingChecks").clear();
-        swK11.win.getCurrentBookmarkAuth = async () => ({ service: "pinboard", token: "alice:secret", account: "alice", epoch: swK11.get("_pinboardAuthEpoch") });
+        swK11.win.getCurrentBookmarkAuth = async () => ({ service: "pinboard", token: "alice:secret", account: "alice", epoch: swK11.get("_bookmarkAuthEpoch") });
         swK11.win.getSettingsStorage = getStorageImpl;
         swK11.win.pbpReadSettingsWithSecrets = readSecretsImpl;
         swK11.win.pbpCheckBookmarkStatus = checkImpl;

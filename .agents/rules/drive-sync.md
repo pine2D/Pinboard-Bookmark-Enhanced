@@ -17,7 +17,7 @@ globs: "vocab-gdrive.js, notes-gdrive.js, dict-archive-gdrive.js, ask-archive-gd
 ## Drive 身份缓存
 
 - vocab-gdrive.js 模块级按 token 缓存 Drive 身份 `token → { permissionId, emailAddress, displayName }`（最多 2 条，SW 回收即清空，vocab / notes / dictionary / ask / connect client 共享）。依据：Drive 账号变化必然伴随 Chrome 返回不同 token，token 相同即账号相同。
-- 读缓存的只有顶层 `client.about()`：runner `stillCurrent` 的 `getCurrentPermissionId`、`pbpNotesDriveCurrentOwner`、`pbpRefreshDriveConnectionAccount`。流程是静默取 token，命中缓存零 HTTP；未命中发 `about.get`，并以实际所用 token（含 401 续签后的新 token）写缓存。缓存命中仍要先过 client 的 `beforeRequest` 门（已连接且可选权限仍在），断开或撤权后不得凭缓存返回旧身份。缓存只在 SW 内存：不落盘、不打日志、不出现在任何返回值里。
+- 读缓存的只有顶层 `client.about()`：runner `stillCurrent` 的 `getCurrentPermissionId`、`pbpDriveDatasetOwner`、`pbpRefreshDriveConnectionAccount`。流程是静默取 token，命中缓存零 HTTP；未命中发 `about.get`，并以实际所用 token（含 401 续签后的新 token）写缓存。缓存命中仍要先过 client 的 `beforeRequest` 门（已连接且可选权限仍在），断开或撤权后不得凭缓存返回旧身份。缓存只在 SW 内存：不落盘、不打日志、不出现在任何返回值里。
 - 不读缓存、强制 HTTP 并刷新缓存：`openSession` 的首次 about、401 续签后的探测、本轮收尾 `session.about()`、交互式 `connect()`。每轮因此至少有开头与收尾两次真实核验；新增读身份的调用点必须先归入这两类之一，真实核验路径不得改走缓存。
 - 失效：401 与 `removeCachedAuthToken` 删除对应条目；断开、`permissions.onRemoved`、`clearAllCachedAuthTokens`、重新授权调用 `pbpVocabDriveForgetIdentity()` 清空。测试在用例之间也要调用，否则共用 `"token-a"` 的用例会互相命中缓存。
 
