@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="51"><title>options-notes Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="52"><title>options-notes Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -46,6 +46,13 @@ section("pbpNotesRow — normal record");
   assertEq(row.noteCount, 1, "noteCount counts only the one non-blank note (blank/whitespace notes excluded)");
   assertEq(row.lastTs, 300, "lastTs = max(items[].ts)");
   assert(typeof row.bytes === "number" && row.bytes > 0, "bytes is a positive number");
+}
+
+{
+  let serialized = 0;
+  const rec = { items: [{ note: "kept", ts: 42 }], toJSON() { serialized++; return {}; } };
+  const row = pbpNotesRow("pbp_hl_test", rec, { includeBytes: false });
+  assert(serialized === 0 && row.noteCount === 1 && row.lastTs === 42, "list summary skips serialization");
 }
 
 section("pbpNotesRow — old record (no url/title)");

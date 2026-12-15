@@ -14,7 +14,7 @@ function _pbpNotesEntryBytes(key, rec) {
 
 // Builds the summary row model for one pbp_hl_* storage entry, or null for
 // a malformed record (spec 6.1: bad records are skipped, never thrown).
-function pbpNotesRow(key, rec) {
+function pbpNotesRow(key, rec, { includeBytes = true } = {}) {
   if (!rec || typeof rec !== "object" || !Array.isArray(rec.items)) return null;
   let noteCount = 0;
   let lastTs = 0;
@@ -31,7 +31,7 @@ function pbpNotesRow(key, rec) {
     hlCount: rec.items.length,
     noteCount,
     lastTs,
-    bytes: _pbpNotesEntryBytes(key, rec),
+    bytes: includeBytes ? _pbpNotesEntryBytes(key, rec) : undefined,
   };
 }
 
@@ -417,7 +417,7 @@ async function _pbpNotesScan() {
       rec = { ...rec, items: rec.items.filter(_itemVisible) };
       if (!rec.items.length) continue; // page fully foreign: no row at all
     }
-    const row = pbpNotesRow(key, rec);
+    const row = pbpNotesRow(key, rec, { includeBytes: false });
     if (row) rows.push({ row, rec });
   }
   rows.sort((a, b) => b.row.lastTs - a.row.lastTs);

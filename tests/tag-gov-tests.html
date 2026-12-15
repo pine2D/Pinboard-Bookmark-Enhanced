@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="80"><title>Tag Governance Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="81"><title>Tag Governance Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -679,16 +679,16 @@ suite("_findTypoGroups: bucketing", () => {
     }
     const n = Object.keys(counts).length;
     const bruteForcePairs = n * (n - 1) / 2;
-    const cmp = (window.__PBP_TYPO_CMP_COUNT && window.__PBP_TYPO_CMP_COUNT()) || null;
-    _findTypoGroups(counts, new Set());
-    const after = (window.__PBP_TYPO_CMP_COUNT && window.__PBP_TYPO_CMP_COUNT());
-    if (after === null || after === undefined) {
-      // no instrumentation hook — still assert correctness ran without throwing
-      assert(true, "ran without throwing (no cmp counter exposed)");
-    } else {
-      assert(after < bruteForcePairs,
-        "bucketed comparisons " + after + " should be < brute " + bruteForcePairs);
-    }
+    const distance = pbpTagGovLevenshtein;
+    let calls = 0;
+    pbpTagGovLevenshtein = (a, b) => { calls++; return distance(a, b); };
+    try {
+      _findTypoGroups(counts, new Set());
+      assert(calls === 0, "no pair can meet the frequency gate");
+      for (const key of Object.keys(counts)) counts[key] = 0;
+      _findTypoGroups(counts, new Set());
+      assert(calls > 0 && calls < bruteForcePairs, "eligible pairs still use length buckets");
+    } finally { pbpTagGovLevenshtein = distance; }
   });
 });
 
@@ -740,6 +740,12 @@ suite("pbpTagGovFindGroups: memo", () => {
     }
     return counts;
   }
+  test("zero counts and competing candidates preserve greedy order", () => {
+    const counts = { kubernetes: 2, kubernetex: 0, kubernetez: 10, books: 0, looks: 0 };
+    const want = refTypoGroups(counts, new Set());
+    assert(want.length === 2 && JSON.stringify(_findTypoGroups(counts, new Set())) === JSON.stringify(want),
+      "zero-count ratio or winner changed");
+  });
   test("lowercase-once scan returns the same groups, in the same order, as before", () => {
     const counts = seeded(500);
     const want = refTypoGroups(counts, new Set());
@@ -748,7 +754,9 @@ suite("pbpTagGovFindGroups: memo", () => {
     assert(JSON.stringify(got) === JSON.stringify(want), "groups differ");
   });
   test("same content in a fresh object skips the typo scan; any change recomputes", () => {
-    let n = 0; window.__PBP_TYPO_CMP_INC = () => { n++; };
+    const distance = pbpTagGovLevenshtein;
+    let n = 0;
+    pbpTagGovLevenshtein = (a, b) => { n++; return distance(a, b); };
     try {
       const a = seeded(300);
       const first = pbpTagGovFindGroups(a);
@@ -763,7 +771,7 @@ suite("pbpTagGovFindGroups: memo", () => {
       const before = n;
       pbpTagGovFindGroups({ ...bumped, "brand-new-tag": 4 });
       assert(n > before, "a new tag recomputes");
-    } finally { delete window.__PBP_TYPO_CMP_INC; }
+    } finally { pbpTagGovLevenshtein = distance; }
   });
   test("callers mutating a returned group cannot poison the memo", () => {
     const a = seeded(300);

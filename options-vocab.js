@@ -76,6 +76,10 @@ async function _pbpVocabRefreshEudicConfigured() {
 async function _pbpVocabUpdateExternalActions() {
   const eudicBtn = $id("vocab-eudic-btn");
   if (!eudicBtn) return;
+  if (!_vocabEudicConfigured || typeof pbpEudicPartition !== "function") {
+    eudicBtn.hidden = true;
+    return;
+  }
   let rows = [];
   try {
     rows = await pbpVocabAll(await pbpVocabCurrentOwner());
