@@ -38,7 +38,7 @@
 //   - --host-resolver-rules="MAP * ~NOTFOUND" blackholes everything else at
 //     DNS level (literal-IP loopback is unaffected), so nothing escapes.
 
-import { startQa } from './qa-session.mjs';
+import { guardProfile, startQa } from './qa-session.mjs';
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
@@ -3754,6 +3754,7 @@ if (existsSync(runDir)) {
 mkdirSync(runDir, { recursive: true });
 const rep = new Reporter(runDir);
 const profile = join(runDir, ".profile");
+const cleanupProfile = guardProfile(profile, CONFIG.keepProfile);
 
 const needsOptionalHosts = !AUDIT || AUDIT.selected.some(row => row.needsNetwork);
 const { server: aiServer, port: aiPort, requests: aiRequests } = needsOptionalHosts
@@ -3883,5 +3884,5 @@ try {
   await context?.close().catch(() => {});
   aiServer?.close();
   try { AUDIT?.finish(); } catch (error) { console.error(`[qa-drive] coverage: ${error.message}`); process.exitCode = 2; }
-  if (!CONFIG.keepProfile) rmSync(profile, { recursive: true, force: true });
+  cleanupProfile();
 }

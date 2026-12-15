@@ -1,9 +1,9 @@
 // Isolated Chromium smoke: real settings/popup/reader/worker against a loopback
 // API fixture. No credentials, profiles or remote services from the user.
-import { startQa } from '../scripts/qa-session.mjs';
+import { guardProfile, startQa } from '../scripts/qa-session.mjs';
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
-import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -261,6 +261,7 @@ const server=createServer(async(req,res)=>{
   return reply(200,service==='linkding'?serialize(row):row);
 });
 const profile=mkdtempSync(join(tmpdir(),'pbp-bookmark-runtime-'));
+const cleanupProfile = guardProfile(profile);
 let ctx;
 try{
   await new Promise((r, reject) => {
@@ -2741,6 +2742,6 @@ try{
   try { await ctx?.close(); }
   finally {
     if (server.listening) await new Promise(r => server.close(r));
-    rmSync(profile,{recursive:true,force:true});
+    cleanupProfile();
   }
 }

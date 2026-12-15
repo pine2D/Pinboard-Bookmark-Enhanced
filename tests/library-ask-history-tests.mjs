@@ -1,7 +1,7 @@
 // Real extension UI against an isolated production archive. All network is blocked.
-import { startQa } from '../scripts/qa-session.mjs';
+import { guardProfile, startQa } from '../scripts/qa-session.mjs';
 import { createRequire } from 'node:module';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,6 +15,7 @@ const out = process.env.PBP_ASK_LIBRARY_QA_OUT || mkdtempSync(join(reportBase, '
 mkdirSync(out, { recursive: true });
 const { chromium } = createRequire(root + '/.qa-scan/package.json')('playwright');
 const profile = mkdtempSync(join(tmpdir(), 'pbp-ask-library-'));
+const cleanupProfile = guardProfile(profile);
 let context;
 const checks = [], errors = [];
 function check(name, ok, detail) { checks.push({ name, ok, detail }); writeFileSync(out + '/results.json', JSON.stringify({ checks, errors }, null, 2)); if (!ok) throw new Error(name + ': ' + JSON.stringify(detail)); }
@@ -344,9 +345,11 @@ try {
   console.log(JSON.stringify({ checks: checks.length, ok: true, out }));
 } catch (error) {
   const page = context?.pages().find(page => page.url().includes('library.html'));
-  if (page) { await page.screenshot({ path: out + '/failure.png' }); console.error(await page.evaluate(() => [...document.querySelectorAll('.confirm-popover, .confirm-no, .ask-library-delete')].map(el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return { html: el.outerHTML, rect: { x: r.x, y: r.y, width: r.width, height: r.height }, z: s.zIndex, pointer: s.pointerEvents, hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.outerHTML.slice(0, 150) }; }))); }
+  try {
+    if (page) { await page.screenshot({ path: out + '/failure.png' }); console.error(await page.evaluate(() => [...document.querySelectorAll('.confirm-popover, .confirm-no, .ask-library-delete')].map(el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return { html: el.outerHTML, rect: { x: r.x, y: r.y, width: r.width, height: r.height }, z: s.zIndex, pointer: s.pointerEvents, hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.outerHTML.slice(0, 150) }; }))); }
+  } catch (diagnostic) { console.error('Could not capture failure details:', diagnostic.message); }
   throw error;
 } finally {
   try { await context?.close(); }
-  finally { rmSync(profile, { recursive: true, force: true }); }
+  finally { cleanupProfile(); }
 }

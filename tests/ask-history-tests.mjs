@@ -1,6 +1,6 @@
-import { startQa } from '../scripts/qa-session.mjs';
+import { guardProfile, startQa } from '../scripts/qa-session.mjs';
 import {createRequire} from 'node:module';
-import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,writeFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -15,6 +15,7 @@ const out=process.env.PBP_ASK_QA_OUT||mkdtempSync(join(reportBase,'ask-history-e
 mkdirSync(out,{recursive:true});
 const {chromium}=createRequire(root+'/.qa-scan/package.json')('playwright');
 const profile=mkdtempSync(join(tmpdir(),'pbp-ask-durable-'));
+const cleanupProfile = guardProfile(profile);
 // The official Xvfb run can verify which native window received focus.
 const headed = process.argv.includes('--headed') || (!!process.env.DISPLAY && !process.argv.includes('--headless'));
 let context;
@@ -535,5 +536,5 @@ try{
  check('no browser exceptions',errors.length===0,errors);console.log(JSON.stringify({checks:checks.length,ok:true,out}));
 } finally {
   try { await context?.close(); }
-  finally { rmSync(profile, { recursive: true, force: true }); }
+  finally { cleanupProfile(); }
 }

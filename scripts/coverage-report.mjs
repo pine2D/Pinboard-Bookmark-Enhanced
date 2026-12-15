@@ -27,8 +27,7 @@
 // Exit 0 when the report was written, even if some pages failed (they are
 // named in the report; their coverage up to the failure still counts).
 import { listPages } from './run-html-suites.mjs';
-import { isInside, startQa } from './qa-session.mjs';
-import { spawnSync } from 'node:child_process';
+import { isInside, runQaChild, startQa } from './qa-session.mjs';
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -174,7 +173,7 @@ export function renderMarkdown(summary, { failedPages = [], date = new Date().to
   return lines.join('\n') + '\n';
 }
 
-function main(argv) {
+async function main(argv) {
   const pages = listPages(argv.filter(arg => arg !== '--plan'));
   if (argv.includes('--plan')) {
     console.log(JSON.stringify({ browserStarts: pages.length, pages, v8Coverage: true }, null, 2));
@@ -187,13 +186,15 @@ function main(argv) {
   const rawDir = join(outDir, 'raw');
   rmSync(rawDir, { recursive: true, force: true });
   mkdirSync(rawDir, { recursive: true });
-  const run = spawnSync(process.execPath, ['scripts/run-html-suites.mjs', ...argv], {
-    cwd: ROOT, encoding: 'utf8', env: { ...process.env, PBP_COVERAGE_DIR: rawDir, PBP_VERIFY_DRY: '' }, maxBuffer: 1 << 28,
+  const run = await runQaChild(process.execPath, ['scripts/run-html-suites.mjs', ...argv], {
+    // Detailed output already lives in html-suites. Only parse the failure list.
+    cwd: ROOT, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, PBP_COVERAGE_DIR: rawDir, PBP_VERIFY_DRY: '' },
   });
   const failedPages = [...(run.stderr || '').matchAll(/^\s+(tests\/\S+\.html)\s+\(log:/gm)].map((m) => m[1]);
   scope.failedPages = failedPages;
-  if (run.status !== 0 && !failedPages.length) {
-    process.stderr.write(run.stdout + run.stderr);
+  if (run.interrupted) return run.interrupted;
+  if (run.code !== 0 && !failedPages.length) {
+    process.stderr.write(run.error || run.stderr);
     console.error('[coverage] the page runner failed before any page ran');
     return 1;
   }
@@ -213,4 +214,4 @@ function main(argv) {
   return 0;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) process.exit(main(process.argv.slice(2)));
+if (process.argv[1] === fileURLToPath(import.meta.url)) process.exitCode = await main(process.argv.slice(2));

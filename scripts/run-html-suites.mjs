@@ -24,7 +24,8 @@
 // any page finally fails; the failed pages are listed at the end.
 import { pageJobs, startQa } from './qa-session.mjs';
 import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { recordFlake, reportDir } from './flake-record.mjs';
@@ -51,9 +52,20 @@ export function listPages(args) {
 
 const children = new Set();
 let interrupted = 0;
-function runOnce(page, live) {
+// Playwright can still be deleting its temporary profile when the runner exits
+// on a signal. The parent owns only this attempt's scratch directory.
+async function runOnce(page, live) {
+  const scratch = mkdtempSync(join(tmpdir(), 'pbp-html-'));
+  try { return await runBrowser(page, live, scratch); }
+  finally { rmSync(scratch, { recursive: true, force: true }); }
+}
+
+function runBrowser(page, live, scratch) {
   return new Promise((done) => {
-    const child = spawn(process.execPath, [RUNNER, page], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [RUNNER, page], {
+      cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, TMPDIR: scratch },
+      detached: process.platform === 'linux', // the worker pool forwards cancellation once
+    });
     children.add(child);
     let output = '';
     const take = (stream) => (chunk) => {

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Explicit development audit entry point; verify.sh without args remains the CI gate.
-import { isInside, startQa } from './qa-session.mjs';
-import { spawn, execFileSync } from 'node:child_process';
+import { isInside, runQaChild, startQa } from './qa-session.mjs';
+import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, writeFileSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -90,11 +90,8 @@ async function main(argv) {
     const invocation = jobInvocation(job, detailFile, index);
     console.log(`[audit ${index + 1}/${plan.jobs.length}] ${job.runner}: ${job.scenarios.join(', ')}`);
     const began = performance.now();
-    const result = await new Promise(resolveResult => {
-      const child = spawn(invocation.command, invocation.args, { cwd: ROOT, env: invocation.env, stdio: 'inherit' });
-      child.once('error', error => resolveResult({ code: null, error: error.message }));
-      child.once('close', (code, signal) => resolveResult({ code, signal }));
-    });
+    const result = await runQaChild(invocation.command, invocation.args, { cwd: ROOT, env: invocation.env });
+    if (result.interrupted) process.exitCode = result.interrupted;
     let coverage = null;
     if (result.code === 0 && !['node', 'html'].includes(job.runner)) {
       try {
@@ -115,7 +112,7 @@ async function main(argv) {
   report.passed = !failed && !report.missing.length && report.jobs.length === plan.jobs.length;
   writeReport();
   console.log(`[audit] ${report.passed ? 'PASS' : 'FAIL'} ${report.completed.length}/${report.expected.length}; ${report.durationMs}ms; ${output}`);
-  if (!report.passed) process.exitCode = 1;
+  if (!report.passed) process.exitCode ||= 1;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { isInside, startQa } from './qa-session.mjs';
+import { guardProfile, isInside, startQa } from './qa-session.mjs';
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -1024,6 +1024,7 @@ function summarize(samples) {
 
 mkdirSync(config.outDir, { recursive: true });
 const profileRoot = mkdtempSync(join(config.outDir, `.${config.label}-profiles-`));
+const cleanupProfile = guardProfile(profileRoot, config.keepProfiles);
 const templateProfile = join(profileRoot, "template");
 const rawPath = join(config.outDir, `${config.label}-raw.json`);
 const summaryPath = join(config.outDir, `${config.label}-summary.json`);
@@ -1076,6 +1077,7 @@ try {
   for (let run = 1; run <= config.runs; run += 1) {
     for (const scenario of config.scenarios) {
       console.log(`[perf-cold] ${scenario} ${run}/${config.runs}`);
+      if (process.exitCode) throw new Error("Sampling interrupted");
       const sample = await runSample(templateProfile, scenario, run, template.fakeToken);
       raw.samples.push(sample);
       writeJson(rawPath, raw);
@@ -1122,5 +1124,5 @@ try {
   process.exitCode = 1;
 } finally {
   if (config.keepProfiles) console.log(`[perf-cold] profiles kept: ${profileRoot}`);
-  else rmSync(profileRoot, { recursive: true, force: true });
+  cleanupProfile();
 }

@@ -2,7 +2,7 @@
 // No browser, plan, or disk activity just from importing this module.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -104,6 +104,68 @@ export function startQa(kind, details = {}) {
   return run;
 }
 
+const signals = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 };
+
+// Playwright owns graceful browser shutdown. On SIGINT it can call process.exit()
+// without resuming an async finally. Keep a synchronous fallback until close completes.
+export function guardProfile(dir, keep = false) {
+  let interrupted = 0;
+  function onSignal(sig) {
+    interrupted ||= signals[sig];
+    process.exitCode = interrupted;
+    if (process.listenerCount(sig) === 1) process.exit(interrupted);
+  }
+  function remove() {
+    if (!keep) rmSync(dir, { recursive: true, force: true });
+  }
+  process.once('exit', remove);
+  for (const sig of Object.keys(signals)) process.on(sig, onSignal);
+  return () => {
+    for (const sig of Object.keys(signals)) process.off(sig, onSignal);
+    process.off('exit', remove);
+    remove();
+    if (interrupted) process.exit(interrupted); // Do not start the next sample.
+  };
+}
+
+// The lock owner must outlive the active job. Isolate the group so Ctrl-C reaches
+// it once, via TERM (a background sh job can inherit SIGINT ignored).
+export async function runQaChild(command, args, options = {}) {
+  const grouped = process.platform === 'linux';
+  const child = spawn(command, args, { stdio: 'inherit', ...options, detached: grouped });
+  let interrupted = 0, error, stderr = '';
+  if (child.stderr) child.stderr.setEncoding('utf8').on('data', text => { stderr += text; });
+  function groupSignal(signal) {
+    try { return process.kill(-child.pid, signal); }
+    catch (err) { if (err.code !== 'ESRCH') throw err; return false; }
+  }
+  function stop(sig) {
+    if (interrupted || !child.pid) return;
+    interrupted = signals[sig];
+    if (grouped) groupSignal('SIGTERM');
+    else child.kill(sig);
+  }
+  for (const sig of Object.keys(signals)) process.on(sig, stop);
+  child.once('error', err => { error = err.message; });
+  const result = await new Promise(resolveResult => {
+    child.once('close', (code, signal) => resolveResult({ code, signal }));
+  });
+  if (grouped && interrupted) {
+    // verify waits for its shards. A one-off driver may have exited before its workers.
+    const deadline = Date.now() + 5000;
+    while (groupSignal(0)) {
+      if (Date.now() >= deadline) {
+        console.error('[qa] The interrupted group still exists. Check its workers before restarting.');
+        break;
+      }
+      await new Promise(r => setTimeout(r, 50));
+    }
+  }
+  for (const sig of Object.keys(signals)) process.off(sig, stop);
+  return { ...result, ...(error && { error }), ...(interrupted && { interrupted, code: interrupted }),
+    ...(child.stderr && { stderr }) };
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === self) {
   const [kind, ...args] = process.argv.slice(2);
   const verify = kind === 'verify';
@@ -117,16 +179,9 @@ if (process.argv[1] && resolve(process.argv[1]) === self) {
   } else {
     throw new Error('Usage: node scripts/qa-session.mjs research <driver.cjs> [args...]');
   }
-  // Forward cancellation to the whole group, including in-flight render shards.
-  const grouped = process.platform === 'linux';
-  const child = spawn(verify ? 'sh' : process.execPath, verify ? [join(root, 'scripts/verify.sh'), ...args] : args, {
-    stdio: 'inherit', detached: grouped, env: verify ? { ...process.env, PBP_VERIFY_CHILD: '1' } : process.env,
-  });
-  let interrupted = 0;
-  for (const [sig, status] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) process.once(sig, () => {
-    interrupted = status;
-    if (grouped) process.kill(-child.pid, sig);
-    else child.kill(sig);
-  });
-  child.once('exit', (code, signal) => { process.exitCode = interrupted || (code ?? (signal === 'SIGINT' ? 130 : 143)); });
+  const result = await runQaChild(verify ? 'sh' : process.execPath,
+    verify ? [join(root, 'scripts/verify.sh'), ...args] : args,
+    { env: verify ? { ...process.env, PBP_VERIFY_CHILD: '1' } : process.env });
+  if (result.error) console.error('[qa] ' + result.error);
+  process.exitCode = result.code ?? signals[result.signal] ?? 1;
 }

@@ -95,6 +95,9 @@ if [ "$DRY" != 1 ] && [ "${PBP_VERIFY_CHILD:-}" != 1 ]; then
   exec node scripts/qa-session.mjs verify "$@"
 fi
 unset PBP_VERIFY_CHILD
+# The session forwards TERM to the process group. Reap background shards before
+# returning to the lock owner, including an interrupt during an explicit wait.
+trap 'trap "" TERM INT HUP; wait; exit 143' TERM INT HUP
 RETRY=${PBP_RETRY_FLAKY:-}
 REPORT_DIR=${PBP_QA_REPORT_DIR:-$HOME/.local/share/pbp-qa-report}
 

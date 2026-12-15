@@ -25,10 +25,10 @@
 // the smoke flags leave background networking and component updates running,
 // which shows up as noise in wall-clock and heap.
 
-import { recordPhase, startQa } from './qa-session.mjs';
+import { guardProfile, recordPhase, startQa } from './qa-session.mjs';
 import { parseArgs } from "node:util";
 import { createRequire } from "node:module";
-import { accessSync, constants, readFileSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { accessSync, constants, readFileSync, mkdtempSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -111,6 +111,7 @@ function fReal() {
 // ---- One measured run -----------------------------------------------------
 async function runOnce(fixture, runIdx) {
   const userDataDir = mkdtempSync(path.join(tmpdir(), "ecdict-perf-"));
+  const cleanupProfile = guardProfile(userDataDir);
   let ctx, sampler, sampling = false;
   try {
     ctx = await chromium.launchPersistentContext(userDataDir, {
@@ -290,7 +291,7 @@ async function runOnce(fixture, runIdx) {
     try { await ctx?.close(); }
     finally {
       try { await sampler; }
-      finally { rmSync(userDataDir, { recursive: true, force: true }); }
+      finally { cleanupProfile(); }
     }
   }
 }
@@ -302,6 +303,7 @@ async function runOnce(fixture, runIdx) {
 // has no way to exhaust a quota.
 async function runQuotaAbort() {
   const userDataDir = mkdtempSync(path.join(tmpdir(), "ecdict-quota-"));
+  const cleanupProfile = guardProfile(userDataDir);
   const ARGS = [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`,
     "--no-first-run", "--no-default-browser-check", "--disable-component-update"];
   let ctx;
@@ -377,7 +379,7 @@ async function runQuotaAbort() {
     // and then hung until the outer timeout killed it, because the browser was
     // still open -- which is what made this gate look like a deadlock.
     try { await ctx?.close(); }
-    finally { rmSync(userDataDir, { recursive: true, force: true }); }
+    finally { cleanupProfile(); }
   }
 }
 

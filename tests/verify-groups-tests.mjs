@@ -6,7 +6,7 @@
 // once or always and checks what verify.sh and the page runner do.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -360,6 +360,17 @@ appendFileSync(join(state, 'calls.log'), key + '\\n');
 const has = (name) => (process.env[name] || '').split('|').includes(key);
 const leaked = Object.keys(process.env).filter((k) => k.startsWith('GIT_'));
 if (leaked.length) { console.log('stub: git variable reached a gate: ' + leaked.join(' ') + ' in ' + key); process.exit(5); }
+if (process.env.STUB_DRAIN && key.startsWith('scripts/ui-render-audit.mjs --shard=')) {
+  const mark = stage => writeFileSync(join(state, stage + process.argv[2].split('/')[0]), '');
+  const timeout = setTimeout(() => process.exit(9), 8000);
+  process.once('SIGTERM', async () => {
+    mark('stopping');
+    while (!existsSync(join(state, 'release'))) await new Promise(r => setTimeout(r, 20));
+    mark('closed');
+    clearTimeout(timeout);
+  });
+  mark('ready');
+}
 if (has('STUB_SLOW')) await new Promise((r) => setTimeout(r, 700));
 if (has('STUB_FAIL_ALWAYS')) { console.log('stub: always failing ' + key); process.exit(3); }
 if (has('STUB_FAIL_ONCE')) {
@@ -438,6 +449,32 @@ function run(args, extra = {}) {
 }
 const retry = { PBP_RETRY_FLAKY: '1' };
 const times = (calls, k) => calls.filter((c) => c === k).length;
+
+test('cancel keeps the lock until both background render shards finish cleanup', { skip: process.platform !== 'linux' }, async () => {
+  const state = mkdtempSync(join(home, 'drain-'));
+  const env = cleanEnv({ HOME: home, STUB_STATE: state, STUB_DRAIN: '1', PBP_RENDER_SHARDS: '2' });
+  const proc = spawn('sh', ['scripts/verify.sh', '--group=render'], { cwd: box, env, stdio: 'ignore' });
+  const done = new Promise(resolve => proc.once('close', resolve));
+  const locked = () => spawnSync('flock', ['-n', '-E', '75', join(home, '.local/state/pbp-qa/heavy.lock'), 'true']).status;
+  const both = stage => [0, 1].every(i => existsSync(join(state, stage + '--shard=' + i)));
+  const waitFor = async stage => {
+    const deadline = Date.now() + 5000;
+    while (!both(stage) && Date.now() < deadline) await new Promise(r => setTimeout(r, 20));
+    assert.ok(both(stage), 'both shards reached ' + stage);
+  };
+  try {
+    await waitFor('ready');
+    proc.kill('SIGINT');
+    await waitFor('stopping');
+    assert.equal(locked(), 75);
+  } finally {
+    writeFileSync(join(state, 'release'), '');
+    await done;
+  }
+  assert.equal(proc.exitCode, 130);
+  assert.ok(both('closed'));
+  assert.equal(locked(), 0);
+});
 
 test('stub repo: every group passes when nothing fails', () => {
   for (const g of GROUPS) {

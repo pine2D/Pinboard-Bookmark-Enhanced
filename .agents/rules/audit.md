@@ -22,7 +22,7 @@ globs: "scripts/audit*.mjs, tests/audit*-tests.mjs, scripts/qa-drive.mjs, script
 ## 单机执行与留证
 
 - 一名主代理安排本轮的浏览器、覆盖率和性能任务，其他工作树先查已有证据。先用计划确认改动、依赖和漏项，再跑命中的场景或组。共享改动无法界定、合入或发版时保留完整验收，局部通过不能代替全套。只在代码（含暂存、未提交和未跟踪输入）、夹具、浏览器与字体环境、参数、覆盖清单和成功记录都对得上时复用结果。仅凭提交号或退出码不能认定通过。
-- 本机默认 `PBP_PAGE_JOBS=1`、`PBP_RENDER_SHARDS=1`，显式值优先，GitHub Actions 保留原并发。WSL/Linux 的 verify 的重型分组、audit 执行、HTML 套件、覆盖率、qa-drive、渲染和两项性能工具共用用户目录下的 `flock`。争用时退出 75，等已有任务结束再决定是否要跑。纯 static、干跑和计划不争锁。锁只约束接入的入口，其他脚本由主代理错开。不要删除锁文件或手动传内部会话变量。
+- 本机默认 `PBP_PAGE_JOBS=1`、`PBP_RENDER_SHARDS=1`，显式值优先，GitHub Actions 保留原并发。在 WSL/Linux 上，verify 的重型分组、audit 执行、HTML 套件、覆盖率、qa-drive、ui-render-audit 和两项性能工具通过 `flock` 共用一把用户级锁。争用时退出 75，等已有任务结束再决定是否要跑。纯 static、干跑和计划不争锁。锁只约束接入的入口，其他脚本由主代理错开。不要删除锁文件或手动传内部会话变量。
 - 默认报告按工作树、任务分目录。直接运行 qa-drive 时标签就是任务名，同名保留一代 `-prev`。显式 `PBP_QA_REPORT_DIR` 保留原来的相对布局，多个任务各指向不同的仓外目录。每次入口在 stderr 给出本次摘要文件 summary.json 的路径，记录范围、提交、已跟踪差异摘要、改动清单、环境、耗时和退出码。中断、缺样本、跳过、只生成报告都不能算通过。核对 audit 的完成与缺失清单、verify 阶段和原始日志。覆盖率工具写出报告即可退出 0，另查 `failedPages`、`missingPages`。只留必要的原始结果、失败现场和复现条件。
 - 先看 `node scripts/ecdict-import-perf.mjs --plan`、`node scripts/perf-cold-sample.mjs --plan` 或 `node scripts/coverage-report.mjs --plan`。临时 Node 实验用 `node scripts/qa-session.mjs research <驱动路径> [参数]`，驱动读 `PBP_QA_REPORT_DIR`。动手前列场景、重复数、每轮浏览器启动和复制次数、输入行数与逻辑字节。从已有同条件记录或一个获准的代表样本估算各阶段总耗时和写入区间，另报峰值内存、误差和未知项。新专项预计至少 10 分钟或反复大规模写库，扩跑前先请用户确认。常规已授权门禁照常执行。
 - 准备夹具、计时、重启核账分开。可共用只读输入，保留正常冷启动、新 profile、真实磁盘、断言和预定重复数。每组结束落盘原始样本与完成状态，停跑要注明缺口。必要时在组间看已有 hw-health 的最近一次 I/O 报告 与温度、内存记录，出现持续压力先暂停下一组。进程写入、取消写入、逻辑载荷、整盘主机写入分开报告，不能互相抵扣或归因。

@@ -83,6 +83,18 @@ test('research drivers share the session, preserve errors and omit their argumen
   assert.ok(!JSON.stringify(summary).includes('private-argument'));
 });
 
+test('profile cleanup survives a browser driver exiting before finally and honors keep', t => {
+  const { home, run } = sandbox(t);
+  const profile = join(home, 'profile');
+  mkdirSync(profile);
+  for (const keep of [true, false]) {
+    const code = 'import { guardProfile } from ' + JSON.stringify(session) +
+      '; guardProfile("profile", ' + keep + '); process.exit(130);';
+    assert.equal(run(['--input-type=module', '-e', code]).status, 130);
+    assert.equal(existsSync(profile), keep);
+  }
+});
+
 test('plans count launches without reading fixtures or creating reports', t => {
   const { home, run } = sandbox(t);
   const perf = join(root, 'scripts/ecdict-import-perf.mjs');

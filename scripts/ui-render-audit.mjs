@@ -78,9 +78,9 @@
 //       so it is neither a pass nor a product verdict. With any SETUP row,
 //       --update-known-failures refuses to write and exits 2.
 
-import { isInside, startQa } from './qa-session.mjs';
+import { guardProfile, isInside, startQa } from './qa-session.mjs';
 import { createRequire } from "node:module";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve, dirname, join, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
@@ -11040,6 +11040,7 @@ async function main() {
       `${movedOut.length ? ` - relocated out: ${movedOut.map((r) => `${rowName(r)} -> shard ${relocatedTarget(r)}`).join(", ")}` : ""}`);
   }
   const userDataDir = mkdtempSync(join(tmpdir(), "pbp-render-audit-"));
+  const cleanupProfile = guardProfile(userDataDir);
   let ctx;
   try {
     // Unpacked source tree, not a ZIP (this audits the working tree, not a
@@ -11061,7 +11062,7 @@ async function main() {
     console.error(`[render-audit] Chromium launch failed: ${e.message}`);
     console.error("  If running headless on a server, try installing X virtual framebuffer:");
     console.error("    sudo apt install xvfb && xvfb-run -a node scripts/ui-render-audit.mjs");
-    rmSync(userDataDir, { recursive: true, force: true });
+    cleanupProfile();
     process.exit(2);
   }
 
@@ -11077,7 +11078,7 @@ async function main() {
     try { await ctx.close(); }
     finally {
       ctx = null;
-      rmSync(userDataDir, { recursive: true, force: true });
+      cleanupProfile();
     }
   }
 }
