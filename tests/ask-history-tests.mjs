@@ -1,13 +1,15 @@
+import { startQa } from '../scripts/qa-session.mjs';
 import {createRequire} from 'node:module';
 import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
-import {tmpdir,homedir} from 'node:os';
+import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {installAskHistoryFixture} from '../scripts/audit-ask-history-fixture.mjs';
 import {cr, parseRgba} from '../docs/theme-surface/tools/contrast-audit.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url)).replace(/\/$/, '');
 // Evidence goes under $PBP_QA_REPORT_DIR, outside the repo and the system temp dir.
-const reportBase=process.env.PBP_QA_REPORT_DIR||join(homedir(),'.local/share/pbp-qa-report');
+startQa('ask-history');
+const reportBase = process.env.PBP_QA_REPORT_DIR;
 mkdirSync(reportBase,{recursive:true});
 const out=process.env.PBP_ASK_QA_OUT||mkdtempSync(join(reportBase,'ask-history-evidence-'));
 mkdirSync(out,{recursive:true});
@@ -15,7 +17,7 @@ const {chromium}=createRequire(root+'/.qa-scan/package.json')('playwright');
 const profile=mkdtempSync(join(tmpdir(),'pbp-ask-durable-'));
 // The official Xvfb run can verify which native window received focus.
 const headed = process.argv.includes('--headed') || (!!process.env.DISPLAY && !process.argv.includes('--headless'));
-const context=await chromium.launchPersistentContext(profile,{headless:!headed,executablePath:chromium.executablePath(),args:[`--disable-extensions-except=${root}`,`--load-extension=${root}`,'--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
+let context;
 const checks=[]; const errors=[];
 function check(name,ok,detail){checks.push({name,ok,detail});writeFileSync(out+'/results.json',JSON.stringify({checks,errors},null,2));if(!ok)throw new Error(name+': '+JSON.stringify(detail));}
 
@@ -339,6 +341,7 @@ async function checkLibraryRouting(reader, openReader, sw, base, first) {
  await reader.bringToFront();
 }
 try{
+ context=await chromium.launchPersistentContext(profile,{headless:!headed,executablePath:chromium.executablePath(),args:[`--disable-extensions-except=${root}`,`--load-extension=${root}`,'--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
  await context.route(/^https?:/,route=>route.abort());
  const sw=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker');const base='chrome-extension://'+new URL(sw.url()).hostname;
  await sw.evaluate(()=>chrome.storage.local.set({pinboardToken:'obf:'+btoa('ask-fixture:only-test'),optSyncEnabled:false,optLang:'zh_TW',previewAiEnabled:true,aiProvider:'openai',openaiApiKey:'fixture',md_preview_data_asktest:{markdown:'# A reading example\n\nThe surface of the table is scratched.\n\nA second paragraph supports discussion.',contentHtml:'',title:'Reading',url:'https://example.com/ask-history',baseUrl:'https://example.com/',account:'ask-fixture',tags:[],tokens:0,hasApiKey:true,source:'local',math:false,forum:false,ts:Date.now()}}));
@@ -530,4 +533,7 @@ try{
  await sw.evaluate(()=>chrome.storage.local.set({vocabDriveConnected:false}));
  await checkLibrarySearch(base);
  check('no browser exceptions',errors.length===0,errors);console.log(JSON.stringify({checks:checks.length,ok:true,out}));
-}finally{await context.close();rmSync(profile,{recursive:true,force:true});}
+} finally {
+  try { await context?.close(); }
+  finally { rmSync(profile, { recursive: true, force: true }); }
+}

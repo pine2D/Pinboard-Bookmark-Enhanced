@@ -1,9 +1,10 @@
 // Isolated Chromium smoke: real settings/popup/reader/worker against a loopback
 // API fixture. No credentials, profiles or remote services from the user.
+import { startQa } from '../scripts/qa-session.mjs';
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
 import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
-import {tmpdir,homedir} from 'node:os';
+import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
@@ -68,9 +69,9 @@ if(only.length&&!BLOCKS.some(selected)){console.error('PBP_RUNTIME_ONLY='+proces
 const filterNote=only.length?'Only ran '+BLOCKS.filter(selected).length+'/'+BLOCKS.length+' blocks (PBP_RUNTIME_ONLY='+process.env.PBP_RUNTIME_ONLY+'): '+BLOCKS.filter(selected).join('; '):'';
 if(filterNote)console.log(filterNote.replace('Only ran','Running only'));
 const {chromium}=createRequire(resolve(root,'.qa-scan/package.json'))('playwright');
-const profile=mkdtempSync(join(tmpdir(),'pbp-bookmark-runtime-'));
+startQa('bookmark-runtime', { blocks: BLOCKS.filter(selected) });
 // Screenshots are evidence: keep them under $PBP_QA_REPORT_DIR, not the system temp dir.
-const reportBase=process.env.PBP_QA_REPORT_DIR||join(homedir(),'.local/share/pbp-qa-report');
+const reportBase=process.env.PBP_QA_REPORT_DIR;
 mkdirSync(reportBase,{recursive:true});
 const evidenceDir=mkdtempSync(join(reportBase,'bookmark-service-runtime-evidence-'));
 const records={linkding:new Map(),karakeep:new Map()}, requests=[], membership=new Set(), wire=[];
@@ -116,6 +117,8 @@ const checkDown={linkding:false};
 const tagsDown={karakeep:false};
 const tooLongForPostgres=names=>postgres.linkding&&(names||[]).some(name=>String(name).split(',').some(part=>Array.from(part.trim()).length>64));
 const DJANGO_500='\n<!doctype html>\n<html lang="en">\n<head>\n  <title>Server Error (500)</title>\n</head>\n<body>\n  <h1>Server Error (500)</h1><p></p>\n</body>\n</html>\n';
+// Shared by the server's redirect/scrape handlers and the browser checks.
+let origin, unreadOrigin;
 const server=createServer(async(req,res)=>{
   const url=new URL(req.url,'http://localhost');
   wire.push({method:req.method,path:url.pathname,hasCookie:!!req.headers.cookie});
@@ -257,30 +260,34 @@ const server=createServer(async(req,res)=>{
   if(req.method==='PATCH'){Object.assign(row,data);row.modifiedAt=karakeepNow();}
   return reply(200,service==='linkding'?serialize(row):row);
 });
-await new Promise(r=>server.listen(0,'127.0.0.1',r));
-const origin='http://127.0.0.1:'+server.address().port;
-// The same pages under a name the extension is never granted, so it cannot read them.
-const unreadOrigin='http://localhost:'+server.address().port;
-// URL cleaning leaves IP hosts and the bare `localhost` alone as OAuth-like
-// (shared.js _isOAuthCallback), and plain HTTP is only ever granted for those
-// loopback names (manifest optional_host_permissions). A page meant to be
-// cleaned is therefore an https one: the browser never reaches the network (see
-// the route in the cleaning case), the grant is the manifest's https wildcard.
-const cleanOrigin='https://cleaning.test';
-const launch=()=>chromium.launchPersistentContext(profile,{headless:true,executablePath:chromium.executablePath(),viewport:{width:1280,height:900},args:[`--disable-extensions-except=${root}`,`--load-extension=${root}`,'--no-first-run','--disable-background-networking','--disable-component-update','--disable-sync','--no-pings','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost']});
-const getWorker=async ctx=>ctx.serviceWorkers().find(w=>w.url().startsWith('chrome-extension://'))||ctx.waitForEvent('serviceworker');
+const profile=mkdtempSync(join(tmpdir(),'pbp-bookmark-runtime-'));
 let ctx;
-const errors=[];
-// "Saved" stays on the button for 1.2 s. Polling every 100 ms can miss it on a
-// busy runner, so watch the class from before the click and wait for the flag.
-const watchSaved=popup=>popup.evaluate(()=>{const b=document.getElementById('submit-btn');window.__pbpSavedSeen=false;window.__pbpSavedObs?.disconnect();window.__pbpSavedObs=new MutationObserver(()=>{if(b.classList.contains('saved-success'))window.__pbpSavedSeen=true;});window.__pbpSavedObs.observe(b,{attributes:true,attributeFilter:['class']});});
-const sawSaved=popup=>popup.evaluate(()=>window.__pbpSavedSeen===true||document.getElementById('submit-btn').classList.contains('saved-success'));
-async function until(read, label) {
-  const deadline=Date.now()+15000;
-  while(Date.now()<deadline){if(await read())return;await new Promise(r=>setTimeout(r,100));}
-  throw new Error('Timed out: '+label+'; page errors: '+errors.join('; '));
-}
 try{
+  await new Promise((r, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => { server.off('error', reject); r(); });
+  });
+  origin='http://127.0.0.1:'+server.address().port;
+  // The same pages under a name the extension is never granted, so it cannot read them.
+  unreadOrigin='http://localhost:'+server.address().port;
+  // URL cleaning leaves IP hosts and the bare `localhost` alone as OAuth-like
+  // (shared.js _isOAuthCallback), and plain HTTP is only ever granted for those
+  // loopback names (manifest optional_host_permissions). A page meant to be
+  // cleaned is therefore an https one: the browser never reaches the network (see
+  // the route in the cleaning case), the grant is the manifest's https wildcard.
+  const cleanOrigin='https://cleaning.test';
+  const launch=()=>chromium.launchPersistentContext(profile,{headless:true,executablePath:chromium.executablePath(),viewport:{width:1280,height:900},args:[`--disable-extensions-except=${root}`,`--load-extension=${root}`,'--no-first-run','--disable-background-networking','--disable-component-update','--disable-sync','--no-pings','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost']});
+  const getWorker=async ctx=>ctx.serviceWorkers().find(w=>w.url().startsWith('chrome-extension://'))||ctx.waitForEvent('serviceworker');
+  const errors=[];
+  // "Saved" stays on the button for 1.2 s. Polling every 100 ms can miss it on a
+  // busy runner, so watch the class from before the click and wait for the flag.
+  const watchSaved=popup=>popup.evaluate(()=>{const b=document.getElementById('submit-btn');window.__pbpSavedSeen=false;window.__pbpSavedObs?.disconnect();window.__pbpSavedObs=new MutationObserver(()=>{if(b.classList.contains('saved-success'))window.__pbpSavedSeen=true;});window.__pbpSavedObs.observe(b,{attributes:true,attributeFilter:['class']});});
+  const sawSaved=popup=>popup.evaluate(()=>window.__pbpSavedSeen===true||document.getElementById('submit-btn').classList.contains('saved-success'));
+  async function until(read, label) {
+    const deadline=Date.now()+15000;
+    while(Date.now()<deadline){if(await read())return;await new Promise(r=>setTimeout(r,100));}
+    throw new Error('Timed out: '+label+'; page errors: '+errors.join('; '));
+  }
   ctx=await launch();let worker=await getWorker(ctx);const extId=new URL(worker.url()).hostname;
   await worker.evaluate(async()=>{await primeSettings();await chrome.storage.local.set({optSyncEnabled:false,optAiAutoTags:false,previewAiEnabled:false,optAutoCloseAfterSave:false,optLang:'en',optCheckBookmarkStatus:false});});
   await ctx.close();ctx=null;
@@ -2731,5 +2738,9 @@ try{
   console.log('bookmark service runtime smoke passed; synthetic loopback APIs only');
   if(filterNote)console.log(filterNote);
 }finally{
-  if(ctx)await ctx.close();await new Promise(r=>server.close(r));rmSync(profile,{recursive:true,force:true});
+  try { await ctx?.close(); }
+  finally {
+    if (server.listening) await new Promise(r => server.close(r));
+    rmSync(profile,{recursive:true,force:true});
+  }
 }

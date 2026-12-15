@@ -7,7 +7,7 @@
 // user-visible surfaces (options tabs, md-preview reader interactions,
 // toolbar popup, pinboard.in site theme, the library vocab/notes page)
 // taking screenshots and collecting console/pageerror evidence
-// into $PBP_QA_REPORT_DIR/<label>/ (default ~/.local/share/pbp-qa-report) for human + AI review.
+// into $PBP_QA_REPORT_DIR/<label>/ (direct runs: per-worktree folder under ~/.local/share/pbp-qa-report) for human + AI review.
 //
 // Unlike zip-install-smoke.mjs (release gate: pass/fail) this is a REPORTER:
 // surface-level breakage is recorded as a finding, not an exit code. Only
@@ -38,11 +38,12 @@
 //   - --host-resolver-rules="MAP * ~NOTFOUND" blackholes everything else at
 //     DNS level (literal-IP loopback is unaffected), so nothing escapes.
 
+import { startQa } from './qa-session.mjs';
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isolatedFontconfigEnv, parityProbeEnv } from "./ci-fonts-env.mjs";
@@ -55,7 +56,6 @@ const REPO = resolve(SCRIPT_DIR, "..");
 const QA_SCAN = resolve(REPO, ".qa-scan");
 // Reports live outside the repo: Windows Chrome loads the repo root as the unpacked extension, and a big tree
 // there stalls its startup (2026-11-05). See AGENTS.md "测试与夹具".
-const REPORT_ROOT = resolve(process.env.PBP_QA_REPORT_DIR || join(homedir(), ".local/share/pbp-qa-report"));
 const TIMEOUT_MS = 15_000;
 const argv = process.argv.slice(2);
 const flag = (name, fallback) => {
@@ -116,7 +116,7 @@ if (AUDIT) {
   if (CONFIG.headless && AUDIT.selected.some(row => row.headed)) throw new Error("Selected QA scenario needs a headed browser; remove --headless or exclude toolbar/drafts");
   CONFIG.surfaces = [...new Set(AUDIT.selected.map(row => row.driver))];
 }
-if (!/^[A-Za-z0-9._-]+$/.test(CONFIG.label)) {
+if (!/^[A-Za-z0-9._-]+$/.test(CONFIG.label) || [".", ".."].includes(CONFIG.label)) {
   console.error("[qa-drive] --label may contain only letters, numbers, dot, underscore, hyphen");
   process.exit(2);
 }
@@ -3742,7 +3742,8 @@ async function drivePopupDrafts(context, worker, extId, rep) {
 }
 
 
-const runDir = join(REPORT_ROOT, CONFIG.label);
+startQa('drive', { label: CONFIG.label, surfaces: CONFIG.surfaces, check: CONFIG.check, headless: CONFIG.headless });
+const runDir = join(process.env.PBP_QA_REPORT_DIR, CONFIG.label);
 // Same label overwrites, but the previous run survives one generation as
 // <label>-prev (Codex review: silent rm of a kept baseline is a footgun).
 const prevDir = `${runDir}-prev`;

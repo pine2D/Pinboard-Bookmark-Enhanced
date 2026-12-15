@@ -1,6 +1,6 @@
 ---
 trigger: glob
-globs: "scripts/audit*.mjs, tests/audit*-tests.mjs, scripts/qa-drive.mjs, scripts/ci-fonts-env.mjs, scripts/ci-fonts.conf, scripts/verify.sh, scripts/run-html-suites.mjs, scripts/flake-record.mjs, tests/verify-groups-tests.mjs, .qa-scan/run-test.mjs, scripts/slice-anchor-lint.mjs, scripts/coverage-report.mjs, tests/fixtures/chrome-mock.js, tests/upgrade-path-tests.mjs"
+globs: "scripts/audit*.mjs, tests/audit*-tests.mjs, scripts/qa-drive.mjs, scripts/qa-session.mjs, scripts/ecdict-import-perf.mjs, scripts/perf-cold-sample.mjs, scripts/ci-fonts-env.mjs, scripts/ci-fonts.conf, scripts/verify.sh, scripts/run-html-suites.mjs, scripts/flake-record.mjs, tests/verify-groups-tests.mjs, .qa-scan/run-test.mjs, scripts/slice-anchor-lint.mjs, scripts/coverage-report.mjs, tests/fixtures/chrome-mock.js, tests/upgrade-path-tests.mjs"
 ---
 
 # 开发审计：按场景选择与 CI 字体环境
@@ -19,13 +19,21 @@ globs: "scripts/audit*.mjs, tests/audit*-tests.mjs, scripts/qa-drive.mjs, script
 - 真实调度层是 `scripts/audit-*-scenarios.mjs`；新增场景在此注册并提供实际 opener/driver。运行报告比较计划/完成 ID，记录各任务耗时，子进程失败、漏执行、打开失败均不能通过。局部审计禁写全局基线、不做全局 STALE 清理。`--sweep` 仍是发现模式，不能替代正式选中场景的门禁。
 - 改几何须对受影响场景补 `--font=ci`；native/ci 可同轴选取，入口分别设置字体环境。站点主题保持 native，不套扩展 UI 的 CI 字体配置。共同设置/基线前置允许保留，不能因此运行未选页面。同一轮已通过检查除非有新改动或新问题，不重复执行。
 
+## 单机执行与留证
+
+- 一名主代理安排本轮的浏览器、覆盖率和性能任务，其他工作树先查已有证据。先用计划确认改动、依赖和漏项，再跑命中的场景或组。共享改动无法界定、合入或发版时保留完整验收，局部通过不能代替全套。只在代码（含暂存、未提交和未跟踪输入）、夹具、浏览器与字体环境、参数、覆盖清单和成功记录都对得上时复用结果。仅凭提交号或退出码不能认定通过。
+- 本机默认 `PBP_PAGE_JOBS=1`、`PBP_RENDER_SHARDS=1`，显式值优先，GitHub Actions 保留原并发。WSL/Linux 的 verify 的重型分组、audit 执行、HTML 套件、覆盖率、qa-drive、渲染和两项性能工具共用用户目录下的 `flock`。争用时退出 75，等已有任务结束再决定是否要跑。纯 static、干跑和计划不争锁。锁只约束接入的入口，其他脚本由主代理错开。不要删除锁文件或手动传内部会话变量。
+- 默认报告按工作树、任务分目录。直接运行 qa-drive 时标签就是任务名，同名保留一代 `-prev`。显式 `PBP_QA_REPORT_DIR` 保留原来的相对布局，多个任务各指向不同的仓外目录。每次入口在 stderr 给出本次摘要文件 summary.json 的路径，记录范围、提交、已跟踪差异摘要、改动清单、环境、耗时和退出码。中断、缺样本、跳过、只生成报告都不能算通过。核对 audit 的完成与缺失清单、verify 阶段和原始日志。覆盖率工具写出报告即可退出 0，另查 `failedPages`、`missingPages`。只留必要的原始结果、失败现场和复现条件。
+- 先看 `node scripts/ecdict-import-perf.mjs --plan`、`node scripts/perf-cold-sample.mjs --plan` 或 `node scripts/coverage-report.mjs --plan`。临时 Node 实验用 `node scripts/qa-session.mjs research <驱动路径> [参数]`，驱动读 `PBP_QA_REPORT_DIR`。动手前列场景、重复数、每轮浏览器启动和复制次数、输入行数与逻辑字节。从已有同条件记录或一个获准的代表样本估算各阶段总耗时和写入区间，另报峰值内存、误差和未知项。新专项预计至少 10 分钟或反复大规模写库，扩跑前先请用户确认。常规已授权门禁照常执行。
+- 准备夹具、计时、重启核账分开。可共用只读输入，保留正常冷启动、新 profile、真实磁盘、断言和预定重复数。每组结束落盘原始样本与完成状态，停跑要注明缺口。必要时在组间看已有 hw-health 的最近一次 I/O 报告 与温度、内存记录，出现持续压力先暂停下一组。进程写入、取消写入、逻辑载荷、整盘主机写入分开报告，不能互相抵扣或归因。
+
 ## verify 分组与抖动重跑
 
 - `scripts/verify.sh` 不带参数或只带 `--all` 时，照旧跑全部门。`--group=<组名>` 只跑一组，可以写多次，也可以用逗号连写。组名只有 `static`、`pages`、`render`、`journeys`，写错直接报错退出。`--group` 不能和交给 `scripts/audit.mjs` 的参数混用。
 - `static` 不开浏览器，或者只做很轻的浏览器检查。`pages` 是 `tests/*-tests.html` 测试页。`render` 是看真实渲染结果的门。`journeys` 是真扩展的 node 测试和 qa-drive 契约。CI 每组一个任务，并行跑。
 - 新加的门在 `scripts/verify.sh` 里写成 `gate <组名> <命令>`，只归一个组。设 `PBP_VERIFY_DRY=1` 会列出每条命令和所属的组，不执行。`tests/verify-groups-tests.mjs` 用它检查四个组合起来不多不少。干跑只管 `--group` 这条路，`--changed` 等参数仍会真的运行 `scripts/audit.mjs`。
-- 改了 `scripts/verify.sh`、`scripts/run-html-suites.mjs`、`scripts/flake-record.mjs` 或 `tests/verify-groups-tests.mjs`，提交前钩子会跑 `tests/verify-groups-tests.mjs`，失败就拦下。
-- 测试页由 `scripts/run-html-suites.mjs` 并行跑。`PBP_PAGE_JOBS` 改同时跑的页数，设成 1 就一页接一页跑。每页的完整输出和 render-audit 各分片的日志都存在报告目录里。
+- 改了 `scripts/verify.sh`、`scripts/qa-session.mjs`、`scripts/run-html-suites.mjs`、`scripts/flake-record.mjs` 或 `tests/verify-groups-tests.mjs`，提交前钩子会跑 `tests/verify-groups-tests.mjs`，失败就拦下。
+- `PBP_PAGE_JOBS` 同时约束 HTML 套件和计数自测，计数自测最多四路。每页的完整输出和 render-audit 各分片的日志都存在报告目录里。
 - 设了 `PBP_RETRY_FLAKY=1`，`pages`、`render`、`journeys` 里失败的命令会再跑一次。第二次通过算通过，但要记一条抖动。第二次还失败就是失败。`static` 从不重跑。本机默认不重跑，CI 会设这个变量。
 - 抖动写进报告目录的 `flakes.jsonl`，一行一条，有日期、阶段、用例、提交号和第一次失败的最后几行。CI 里还会打出警告，并写进运行摘要。每组的报告目录都会作为运行产物上传。
 - 看到抖动，按 `.agents/registers/flake-ledger.md` 的规则补记一行，不能当没发生。

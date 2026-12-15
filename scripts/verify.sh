@@ -90,6 +90,11 @@ for git_var in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do
   unset "$git_var"
 done
 DRY=${PBP_VERIFY_DRY:-}
+# One session owns the lock for the whole group run, including retries and shards.
+if [ "$DRY" != 1 ] && [ "${PBP_VERIFY_CHILD:-}" != 1 ]; then
+  exec node scripts/qa-session.mjs verify "$@"
+fi
+unset PBP_VERIFY_CHILD
 RETRY=${PBP_RETRY_FLAKY:-}
 REPORT_DIR=${PBP_QA_REPORT_DIR:-$HOME/.local/share/pbp-qa-report}
 
@@ -117,6 +122,9 @@ stage() {
 show_stage() {
   if [ "$STAGE_SHOWN" -eq 0 ]; then
     printf '%s\n' "$STAGE_LABEL"
+    if [ "$DRY" != 1 ]; then
+      printf '%s\n' "$STAGE_NAME" >> "$PBP_QA_RUN_DIR/stages.log"
+    fi
     STAGE_SHOWN=1
   fi
 }
@@ -300,16 +308,18 @@ stage "[render-audit] checking hand-written render oracle (contrast + geometry +
 # Chromium and the per-shard fixed cost (launch + shard 0's sweep) stops
 # paying past that; 1 shard means no --shard flag at all, i.e. exactly the
 # invocation this line used to be.
-# PBP_RENDER_SHARDS lets CI override the shard count (e.g. a constrained
-# runner) without editing this script; it must be a positive integer or the
-# computed default below is used instead.
+# Local runs default to one browser. GitHub keeps the historical CPU cap.
+# Set PBP_RENDER_SHARDS to a positive integer to override either default.
 # Shard logs go to $PBP_QA_REPORT_DIR/render-audit/ and stay there, so CI can
 # upload them when a shard fails. With PBP_RETRY_FLAKY=1 a failed shard runs
 # once more on its own after all shards finish.
 render_audit_gate() {
   selected render || return 0
   show_stage
-  RENDER_SHARDS_DEFAULT=$(node -e 'const n=(require("node:os").cpus()||[]).length||1;process.stdout.write(String(Math.max(1,Math.min(4,n))))')
+  RENDER_SHARDS_DEFAULT=1
+  if [ "${GITHUB_ACTIONS:-}" = true ]; then
+    RENDER_SHARDS_DEFAULT=$(node -e 'const n=(require("node:os").cpus()||[]).length||1;process.stdout.write(String(Math.max(1,Math.min(4,n))))')
+  fi
   case "${PBP_RENDER_SHARDS:-}" in
     '')
       RENDER_SHARDS="$RENDER_SHARDS_DEFAULT"

@@ -2,6 +2,7 @@
 // as finished because the row count paused (a case that waits a second or two),
 // and it must still notice rows beyond the registered number. Runs a copy of the
 // runner against synthetic pages in a temp tree (Node + bundled Chromium).
+import { pageJobs, startQa } from '../scripts/qa-session.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, symlinkSync, rmSync } from 'node:fs';
@@ -11,6 +12,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
+const POOL = Math.min(4, pageJobs());
+startQa('print-counts', { jobs: POOL });
 const tree = mkdtempSync(join(tmpdir(), 'pbp-print-counts-'));
 mkdirSync(join(tree, '.qa-scan')); mkdirSync(join(tree, 'tests'));
 symlinkSync(join(repo, '.qa-scan/node_modules'), join(tree, '.qa-scan/node_modules'));
@@ -107,7 +110,6 @@ page('short-tests.html', [[0, 'pass']]);
 // One run per page (several cases read different facts from the same output), all started up front with at most POOL at a time: each
 // run is mostly waiting on a timer, so overlapping them keeps the suite short, and the pool stays small so a busy machine does not delay
 // a 100ms poll enough to move a row across a quiet window.
-const POOL = 4;
 const runs = new Map();
 const waiting = [];
 let active = 0;

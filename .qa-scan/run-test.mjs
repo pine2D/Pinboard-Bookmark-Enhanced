@@ -165,6 +165,7 @@ async function bounded(label, timeoutMs, task) {
 }
 
 let browser;
+let closing = false;
 let browserDisconnected = false;
 const runtimeErrors = [];
 const blockedExternal = [];     // DOM subresources: blocked + reported, non-fatal
@@ -184,6 +185,7 @@ try {
   const dom = await bounded("test", TEST_TIMEOUT_MS, async () => {
     const taskStartedAt = Date.now();
     browser = await (browserExecutable ? chromium.launch({ executablePath: browserExecutable }) : chromium.launch());
+    if (closing) { await browser.close(); throw new Error("Chromium launched after the test deadline"); }
     browser.once("disconnected", () => { browserDisconnected = true; });
     const page = await browser.newPage();
     page.on("pageerror", (error) => runtimeErrors.push("PAGEERROR: " + error.message));
@@ -334,9 +336,13 @@ try {
     // would otherwise hang this call forever instead of letting the outer
     // "test timed out" message (and whatever this sample already gathered)
     // surface. A failed sample must not swallow the stall signal itself.
+    // The diagnostic and optional coverage collection share the remaining time.
+    // Never shorten the wait for the test itself or let coverage eat the stall report.
+    const remaining = () => Math.max(1, Math.min(CLEANUP_TIMEOUT_MS,
+      TEST_TIMEOUT_MS - (Date.now() - taskStartedAt) - SAFETY_MARGIN_MS));
     let dom;
     try {
-      dom = await bounded("diagnostic sample", CLEANUP_TIMEOUT_MS, () => page.evaluate(() => {
+      dom = await bounded("diagnostic sample", remaining(), () => page.evaluate(() => {
         let pass = 0, fail = 0, skip = 0;
         const failures = [];
         const rows = document.querySelectorAll(".pass, .fail, .skip");
@@ -358,7 +364,7 @@ try {
     }
     if (coverageDir) {
       try {
-        const entries = await bounded("coverage", CLEANUP_TIMEOUT_MS, () => page.coverage.stopJSCoverage());
+        const entries = await bounded("coverage", remaining(), () => page.coverage.stopJSCoverage());
         const slim = entries.map((e) => ({ url: e.url, functions: e.functions }));
         await mkdir(coverageDir, { recursive: true });
         await writeFile(resolve(coverageDir, rel.split("/").pop().replace(/\.html$/, ".json")), JSON.stringify({ page: rel, entries: slim }));
@@ -424,6 +430,7 @@ try {
   if (runtimeErrors.length) console.error("errors:\n  " + runtimeErrors.slice(0, 25).join("\n  "));
   process.exitCode = 1;
 } finally {
+  closing = true;
   const cleanupErrors = [];
   if (browser) {
     try {

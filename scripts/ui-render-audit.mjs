@@ -78,6 +78,7 @@
 //       so it is neither a pass nor a product verdict. With any SETUP row,
 //       --update-known-failures refuses to write and exits 2.
 
+import { isInside, startQa } from './qa-session.mjs';
 import { createRequire } from "node:module";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { resolve, dirname, join, isAbsolute } from "node:path";
@@ -11027,6 +11028,8 @@ function checkFontconfigParity() {
 }
 
 async function main() {
+  if (JSON_OUT && isInside(JSON_OUT, ROOT)) throw new Error('Use --json outside the repo');
+  startQa('render', { shard: SHARD, output: JSON_OUT });
   checkFontconfigParity();
   if (SHARD) {
     const rowName = (r) => `${r.surface} ${r.state} (${r.theme || "default"})`;
@@ -11062,13 +11065,30 @@ async function main() {
     process.exit(2);
   }
 
+  // Include worker discovery, seeding and CDP setup in the same lifetime as the checks.
+  // report() exits synchronously, so close the browser before calling it.
+  try {
+    await runChecks(ctx, closeBrowser);
+  } finally {
+    await closeBrowser();
+  }
+  async function closeBrowser() {
+    if (!ctx) return;
+    try { await ctx.close(); }
+    finally {
+      ctx = null;
+      rmSync(userDataDir, { recursive: true, force: true });
+    }
+  }
+}
+
+async function runChecks(ctx, closeBrowser) {
   let sw = ctx.serviceWorkers()[0];
   if (!sw) sw = await ctx.waitForEvent("serviceworker", { timeout: TIMEOUT_MS }).catch(() => null);
   if (!sw) {
     console.error("[render-audit] no service worker registered within 15s");
-    await ctx.close().catch(() => {});
-    rmSync(userDataDir, { recursive: true, force: true });
-    process.exit(2);
+    process.exitCode = 2;
+    return;
   }
   const extId = new URL(sw.url()).hostname;
   const extBase = `chrome-extension://${extId}/`;
@@ -11129,9 +11149,8 @@ async function main() {
   }, { owner: SEED_OWNER, seed: LIB_SEED, fillers: LIB_SEED_FILLER_TERMS });
   if (libSeedError) {
     console.error(`[render-audit] library seed failed: ${libSeedError}`);
-    await ctx.close().catch(() => {});
-    rmSync(userDataDir, { recursive: true, force: true });
-    process.exit(2);
+    process.exitCode = 2;
+    return;
   }
 
   const seeded = await sw.evaluate(async (owner) => {
@@ -11158,9 +11177,8 @@ async function main() {
   }, SEED_OWNER);
   if (!seeded) {
     console.error("[render-audit] vocab seed failed (pbpVocabSaveWord returned no id)");
-    await ctx.close().catch(() => {});
-    rmSync(userDataDir, { recursive: true, force: true });
-    process.exit(2);
+    process.exitCode = 2;
+    return;
   }
 
   // Tag governance first reads cached_user_tags. Long render runs can pass
@@ -11289,9 +11307,8 @@ async function main() {
   ].filter(Boolean);
   if (seedProblems.length) {
     console.error(`[render-audit] library seed shape wrong: ${seedProblems.join("; ")}`);
-    await ctx.close().catch(() => {});
-    rmSync(userDataDir, { recursive: true, force: true });
-    process.exit(2);
+    process.exitCode = 2;
+    return;
   }
 
   // One offline-queue record so popup's #offline-queue-bar (and its
@@ -11337,8 +11354,7 @@ async function main() {
       hits = await runSweep(page, sw, extBase);
     } finally {
       await page.close().catch(() => {});
-      await ctx.close().catch(() => {});
-      rmSync(userDataDir, { recursive: true, force: true });
+      await closeBrowser();
     }
     finishAudit();
     console.log(`[render-audit] navigated surfaces: ${[...navigatedSurfaces].join(", ")}`);
@@ -11489,8 +11505,7 @@ async function main() {
   } finally {
     await mediaSession.detach().catch(() => {});
     await page.close().catch(() => {});
-    await ctx.close().catch(() => {});
-    rmSync(userDataDir, { recursive: true, force: true });
+    await closeBrowser();
   }
 
   // Denominator is what THIS process ran: MEDIA_THEMES for a full run (all

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { isInside, startQa } from './qa-session.mjs';
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -12,7 +13,6 @@ import { fileURLToPath } from "node:url";
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(SCRIPT_DIR, "..");
 const QA_SCAN = resolve(REPO, ".qa-scan");
-const DEFAULT_OUT_DIR = "/tmp/pbp-batch5-perf";
 const ACTIVE_URL = "http://127.0.0.1:43123/batch5-active";
 const ACTIVE_TITLE = "Batch 5 synthetic page";
 const PREVIEW_TITLE = "Batch 5 中文冷启动样本";
@@ -35,10 +35,11 @@ function usage() {
 
   --runs <n>              independent cold processes per scenario (default: 20)
   --label <name>          output prefix, e.g. baseline or repeat (default: baseline)
-  --out-dir <path>        evidence directory (default: ${DEFAULT_OUT_DIR})
+  --out-dir <path>        evidence directory (default: per-run QA directory)
   --scenarios <list>      popup,options,preview,worker (sw aliases worker)
   --headless              run without Popup (Popup needs an active headed desktop)
   --keep-profiles         preserve generated template/sample profiles
+  --plan                  count launches and copies without opening a browser
   --self-test             run pure parser/statistics checks only
   --help                  show this help
 
@@ -50,7 +51,7 @@ function parseArgs(argv) {
   const config = {
     runs: 20,
     label: "baseline",
-    outDir: DEFAULT_OUT_DIR,
+    outDir: null,
     scenarios: [...ALL_SCENARIOS],
     headless: false,
     keepProfiles: false,
@@ -61,6 +62,7 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (arg === "--headless") config.headless = true;
     else if (arg === "--keep-profiles") config.keepProfiles = true;
+    else if (arg === "--plan") config.plan = true;
     else if (arg === "--self-test") config.selfTest = true;
     else if (arg === "--help" || arg === "-h") config.help = true;
     else if (["--runs", "--label", "--out-dir", "--scenarios"].includes(arg)) {
@@ -84,7 +86,7 @@ function parseArgs(argv) {
   if (config.headless && config.scenarios.includes("popup")) {
     throw new Error("Popup requires an active headed desktop; omit popup or run headed");
   }
-  config.outDir = resolve(config.outDir);
+  if (config.outDir) config.outDir = resolve(config.outDir);
   return config;
 }
 
@@ -163,6 +165,19 @@ if (config.selfTest) {
   runSelfTest();
   process.exit(0);
 }
+
+const samples = config.runs * config.scenarios.length;
+const plan = { label: config.label, scenarios: config.scenarios, runs: config.runs,
+  headless: config.headless, keepProfiles: config.keepProfiles, browserStarts: 1 + samples,
+  templateCopies: samples, coldSamples: samples, warmSamples: samples };
+if (config.plan) {
+  console.log(JSON.stringify(plan, null, 2));
+  process.exit(0);
+}
+if (config.outDir && isInside(config.outDir, REPO)) throw new Error("Use --out-dir outside the repo");
+const session = startQa("cold", plan);
+config.outDir ??= session;
+plan.outDir = config.outDir;
 
 let chromium;
 try {

@@ -39,7 +39,7 @@ UI_HTML_CHANGED=$(printf '%s
 UI_VOCAB_CHANGED=$(printf '%s
 ' "$STAGED" | grep -E "$UI_VOCAB_RE")
 READER_CONTRAST_CHANGED=$(printf '%s\n' "$STAGED" | grep -E '^(md-preview\.css|platinum-controls\.css|tests/md-preview-contrast-tests\.mjs)$')
-AUDIT_CHANGED=$(printf '%s\n' "$STAGED" | grep -E '^(scripts/(audit[^/]*|ui-render-audit|qa-drive|options-help-render-audit)\.mjs|tests/(audit[^/]*-tests|pinboard-theme-render-tests|render-audit-checklist)\.mjs|scripts/(verify|pre-commit-hook)\.sh)$')
+AUDIT_CHANGED=$(printf '%s\n' "$STAGED" | grep -E '^(scripts/(audit[^/]*|ui-render-audit|qa-drive|qa-session|ecdict-import-perf|perf-cold-sample|options-help-render-audit)\.mjs|tests/(audit[^/]*-tests|pinboard-theme-render-tests|render-audit-checklist)\.mjs|scripts/(verify|pre-commit-hook)\.sh)$')
 # Registers group: the five registers, the lint and its tests, plus the files
 # freshness-ledger.md is checked against (ai.js holds the provider registry,
 # shared.js loads before it) and docs-lint.mjs, whose 临时事项 parser the lint imports.
@@ -56,7 +56,7 @@ DOCTOR_CHANGED=$(printf '%s\n' "$STAGED" | grep -E '^(scripts/(doctor|registers-
 # Sentinel group: the weekly sentinel's workflow, its two scripts and their self-tests.
 SENTINEL_CHANGED=$(printf '%s\n' "$STAGED" | grep -E '^(scripts/(link-check|sentinel-report)\.mjs|tests/(link-check|sentinel-report)-tests\.mjs|\.github/workflows/sentinel\.yml)$')
 DIAG_ERRORS_CHANGED=$(printf '%s\n' "$STAGED" | grep -E '^(shared\.js|options\.js|jina\.js|ai\.js|dict-pack\.js|tests/diag-errors-tests\.mjs)$')
-VERIFY_GROUPS_CHANGED=$(printf '%s\n' "$STAGED" | grep -E '^(scripts/(verify\.sh|run-html-suites\.mjs|flake-record\.mjs)|tests/verify-groups-tests\.mjs)$')
+VERIFY_GROUPS_CHANGED=$(printf '%s\n' "$STAGED" | grep -E '^(scripts/(verify\.sh|run-html-suites\.mjs|qa-session\.mjs|flake-record\.mjs)|tests/verify-groups-tests\.mjs)$')
 # Slice-anchor group: any test file, the lint, its self-test or its baseline
 # (deletions too: dropping the baseline and adding it back would reset it).
 SLICE_CHANGED=$(printf '%s\n' "$STAGED_WITH_DELETES" | grep -E '^(tests/.+\.(html|mjs|js)|scripts/slice-anchor-(lint\.mjs|baseline\.json))$')

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Explicit development audit entry point; verify.sh without args remains the CI gate.
+import { isInside, startQa } from './qa-session.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, writeFileSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
-import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { getAuditCatalog } from './audit-catalog.mjs';
 import { createAuditPlan, inferAuditImpact, parseAuditArgs } from './audit-plan.mjs';
@@ -72,7 +72,11 @@ async function main(argv) {
   }
   const plan = createAuditPlan(catalog, options, impact);
   if (options.plan || options.list) { writeFileSync(1, JSON.stringify(plan, null, 2) + '\n'); return; }
-  const output = options.report ? resolve(options.report) : resolve(mkdtempSync(resolve(tmpdir(), 'pbp-audit-')), 'report.json');
+  if (options.report && isInside(options.report, ROOT)) throw new Error('Use --report outside the repo');
+  const scope = { scenarios: plan.scenarios.map(r => r.id), jobs: plan.jobs.length };
+  const run = startQa('audit', scope);
+  const output = options.report ? resolve(options.report) : resolve(run, 'report.json');
+  scope.report = output;
   mkdirSync(dirname(output), { recursive: true });
   const evidence = mkdtempSync(output + '.runs-');
   const report = { schemaVersion: 1, plan, expected: plan.scenarios.map(r => r.id), completed: [], jobs: [], missing: [], passed: false };

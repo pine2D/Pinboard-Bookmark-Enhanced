@@ -1,19 +1,21 @@
 // Real extension UI against an isolated production archive. All network is blocked.
+import { startQa } from '../scripts/qa-session.mjs';
 import { createRequire } from 'node:module';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { tmpdir, homedir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { installAskHistoryFixture } from '../scripts/audit-ask-history-fixture.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url)).replace(/\/$/, '');
 // Evidence (screenshots, results.json) goes under $PBP_QA_REPORT_DIR, outside the repo and the system temp dir.
-const reportBase = process.env.PBP_QA_REPORT_DIR || join(homedir(), '.local/share/pbp-qa-report');
+startQa('ask-library');
+const reportBase = process.env.PBP_QA_REPORT_DIR;
 mkdirSync(reportBase, { recursive: true });
 const out = process.env.PBP_ASK_LIBRARY_QA_OUT || mkdtempSync(join(reportBase, 'ask-library-evidence-'));
 mkdirSync(out, { recursive: true });
 const { chromium } = createRequire(root + '/.qa-scan/package.json')('playwright');
 const profile = mkdtempSync(join(tmpdir(), 'pbp-ask-library-'));
-const context = await chromium.launchPersistentContext(profile, { headless: true, executablePath: chromium.executablePath(), args: [`--disable-extensions-except=${root}`, `--load-extension=${root}`, '--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND'] });
+let context;
 const checks = [], errors = [];
 function check(name, ok, detail) { checks.push({ name, ok, detail }); writeFileSync(out + '/results.json', JSON.stringify({ checks, errors }, null, 2)); if (!ok) throw new Error(name + ': ' + JSON.stringify(detail)); }
 // Verify the shared library handoff end-to-end with the real on-device OCR
@@ -96,6 +98,7 @@ async function checkNotesReader(base) {
   await notes.close();
 }
 try {
+  context = await chromium.launchPersistentContext(profile, { headless: true, executablePath: chromium.executablePath(), args: [`--disable-extensions-except=${root}`, `--load-extension=${root}`, '--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND'] });
   await context.route(/^https?:/, route => route.abort());
   const sw = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const base = 'chrome-extension://' + new URL(sw.url()).hostname;
@@ -340,7 +343,10 @@ try {
   check('no browser exceptions', errors.length === 0, errors);
   console.log(JSON.stringify({ checks: checks.length, ok: true, out }));
 } catch (error) {
-  const page = context.pages().find(page => page.url().includes('library.html'));
+  const page = context?.pages().find(page => page.url().includes('library.html'));
   if (page) { await page.screenshot({ path: out + '/failure.png' }); console.error(await page.evaluate(() => [...document.querySelectorAll('.confirm-popover, .confirm-no, .ask-library-delete')].map(el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return { html: el.outerHTML, rect: { x: r.x, y: r.y, width: r.width, height: r.height }, z: s.zIndex, pointer: s.pointerEvents, hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.outerHTML.slice(0, 150) }; }))); }
   throw error;
-} finally { await context.close(); rmSync(profile, { recursive: true, force: true }); }
+} finally {
+  try { await context?.close(); }
+  finally { rmSync(profile, { recursive: true, force: true }); }
+}

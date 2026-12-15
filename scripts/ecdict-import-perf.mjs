@@ -8,7 +8,7 @@
 //
 //   node scripts/ecdict-import-perf.mjs [--fixture entry|bytes|real|quota|all]
 //                                       [--csv <path to ecdict.csv[.gz]>]
-//                                       [--runs 3]
+//                                       [--runs 3] [--rung R1|R2|R3] [--plan]
 //
 // The `real` fixture needs the user-supplied ecdict.csv; `entry` and `bytes`
 // are synthesized, so the harness runs without it.
@@ -25,8 +25,10 @@
 // the smoke flags leave background networking and component updates running,
 // which shows up as noise in wall-clock and heap.
 
+import { recordPhase, startQa } from './qa-session.mjs';
+import { parseArgs } from "node:util";
 import { createRequire } from "node:module";
-import { readFileSync, mkdtempSync, rmSync } from "node:fs";
+import { accessSync, constants, readFileSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -34,23 +36,17 @@ import zlib from "node:zlib";
 // Same resolution base as scripts/zip-install-smoke.mjs: playwright lives in
 // .qa-scan/node_modules, not anywhere above this file.
 const EXT = process.cwd();
-let chromium;
-try {
-  const req = createRequire(path.resolve(EXT, ".qa-scan", "package.json"));
-  ({ chromium } = req("playwright"));
-} catch {
-  console.error("[perf] playwright missing. Install: cd .qa-scan && npm install && npx playwright install chromium");
+const { values } = parseArgs({ options: {
+  fixture: { type: "string", default: "all" }, runs: { type: "string", default: "3" },
+  csv: { type: "string" }, rung: { type: "string", default: "R1" }, plan: { type: "boolean" },
+} });
+const { fixture: WHICH, csv: CSV, rung: RUNG } = values;
+const RUNS = Number(values.runs);
+if (!["all", "entry", "bytes", "real", "quota"].includes(WHICH) || (WHICH === "real" && !CSV)
+    || !Number.isSafeInteger(RUNS) || RUNS < 1) {
+  console.error("[perf] expected --fixture all|entry|bytes|real|quota (real requires --csv) and a positive --runs");
   process.exit(2);
 }
-
-const argv = process.argv.slice(2);
-const arg = (name, dflt) => { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] ? argv[i + 1] : dflt; };
-const WHICH = arg("--fixture", "all");
-const CSV = arg("--csv", "");
-const RUNS = Number(arg("--runs", "3"));
-// The rung the measured import runs at. Only the resource gates read it; the
-// quota fixture stays on R1 because it is testing abort structure, not volume.
-const RUNG = arg("--rung", "R1");
 if (!["R1", "R2", "R3"].includes(RUNG)) { console.error(`[perf] bad --rung ${RUNG}`); process.exit(2); }
 
 // ---- Gates (pre-registered; see spec §10.3) -------------------------------
@@ -84,14 +80,17 @@ function fEntry() {
 // Must track PBP_ECDICT_MAX_PAYLOAD_BYTES in dict-pack.js. A hardcoded record
 // count silently stops testing the boundary the moment that constant moves.
 const MAX_PAYLOAD_BYTES = 24 * 1024 * 1024;
+const WIDE_BYTES = MAX_WORD * 2 + MAX_TRANS * 3;
+const WIDE_COUNT = Math.floor(MAX_PAYLOAD_BYTES / WIDE_BYTES);
+const REAL_COUNT = { R1: 59_137, R2: 124_281, R3: 181_921 }[RUNG];
+const SMALL_COUNT = 500, REPLACEMENT_COUNT = 20_000;
 
 function fBytes() {
   // Maxes the PAYLOAD ceiling with the widest record the parser accepts.
   // Widest is 256 B key + 256 B word (ASCII) + 4096 units x 3 B of CJK = 12,800 B.
   // Note this is NOT (256+256+4096)x3: the word and key are ASCII, one byte per
   // unit, so an earlier draft's 13,824 B over-counted them.
-  const perRecord = MAX_WORD + MAX_WORD + MAX_TRANS * 3;
-  const count = Math.floor(MAX_PAYLOAD_BYTES / perRecord);
+  const count = WIDE_COUNT;
   const word = "w".repeat(MAX_WORD);
   const tr = "甲".repeat(MAX_TRANS);
   const out = [HDR];
@@ -102,33 +101,32 @@ function fBytes() {
 }
 
 function fReal() {
-  if (!CSV) { console.error("[perf] --fixture real needs --csv <ecdict.csv[.gz]>"); process.exit(2); }
   const raw = readFileSync(CSV);
   const csv = (CSV.endsWith(".gz") ? zlib.gunzipSync(raw) : raw).toString("utf8");
   // Counts are the fixed sample's, per rung. They are the measured admission
   // of the pinned artifact, so a mismatch means the predicate moved.
-  const expect = { R1: 59_137, R2: 124_281, R3: 181_921 }[RUNG];
-  return { name: `F-real (${RUNG})`, csv, expectEntries: expect };
+  return { name: `F-real (${RUNG})`, csv, expectEntries: REAL_COUNT };
 }
 
 // ---- One measured run -----------------------------------------------------
 async function runOnce(fixture, runIdx) {
   const userDataDir = mkdtempSync(path.join(tmpdir(), "ecdict-perf-"));
-  const ctx = await chromium.launchPersistentContext(userDataDir, {
-    headless: false,
-    args: [
-      `--disable-extensions-except=${EXT}`,
-      `--load-extension=${EXT}`,
-      "--no-first-run", "--no-default-browser-check", "--disable-default-apps",
-      // Cold-measurement baseline: keep the browser from doing its own work.
-      "--disable-background-networking", "--disable-component-update",
-      "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
-      "--metrics-recording-only", "--no-pings",
-      // Without this the heap figures are coarse and lag behind reality.
-      "--enable-precise-memory-info",
-    ],
-  });
+  let ctx, sampler, sampling = false;
   try {
+    ctx = await chromium.launchPersistentContext(userDataDir, {
+      headless: false,
+      args: [
+        `--disable-extensions-except=${EXT}`,
+        `--load-extension=${EXT}`,
+        "--no-first-run", "--no-default-browser-check", "--disable-default-apps",
+        // Cold-measurement baseline: keep the browser from doing its own work.
+        "--disable-background-networking", "--disable-component-update",
+        "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
+        "--metrics-recording-only", "--no-pings",
+        // Without this the heap figures are coarse and lag behind reality.
+        "--enable-precise-memory-info",
+      ],
+    });
     let sw = ctx.serviceWorkers()[0];
     if (!sw) sw = await ctx.waitForEvent("serviceworker", { timeout: 20_000 });
     const extId = new URL(sw.url()).host;
@@ -192,8 +190,9 @@ async function runOnce(fixture, runIdx) {
       catch (_) { return 0; }
     };
     const heapBase = await heapNow();
-    let heapPeak = heapBase, sampling = true;
-    const sampler = (async () => {
+    let heapPeak = heapBase;
+    sampling = true;
+    sampler = (async () => {
       while (sampling) {
         heapPeak = Math.max(heapPeak, await heapNow());
         await new Promise((r) => setTimeout(r, 100));
@@ -234,6 +233,7 @@ async function runOnce(fixture, runIdx) {
     // kills the CDP session, so the numbers have to be taken from a fresh
     // attach against the same profile directory.
     await ctx.close();
+    ctx = null;
     const ctx2 = await chromium.launchPersistentContext(userDataDir, {
       headless: false,
       args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`, "--no-first-run", "--disable-component-update"],
@@ -286,7 +286,12 @@ async function runOnce(fixture, runIdx) {
       idbRatio: payload ? (idbAfter - idbBefore) / payload : 0,
     };
   } finally {
-    rmSync(userDataDir, { recursive: true, force: true });
+    sampling = false;
+    try { await ctx?.close(); }
+    finally {
+      try { await sampler; }
+      finally { rmSync(userDataDir, { recursive: true, force: true }); }
+    }
   }
 }
 
@@ -299,8 +304,9 @@ async function runQuotaAbort() {
   const userDataDir = mkdtempSync(path.join(tmpdir(), "ecdict-quota-"));
   const ARGS = [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`,
     "--no-first-run", "--no-default-browser-check", "--disable-component-update"];
-  const ctx = await chromium.launchPersistentContext(userDataDir, { headless: false, args: ARGS });
+  let ctx;
   try {
+    ctx = await chromium.launchPersistentContext(userDataDir, { headless: false, args: ARGS });
     let sw = ctx.serviceWorkers()[0];
     if (!sw) sw = await ctx.waitForEvent("serviceworker", { timeout: 20_000 });
     const origin = `chrome-extension://${new URL(sw.url()).host}`;
@@ -370,8 +376,8 @@ async function runQuotaAbort() {
     // Closing BEFORE deleting the profile. Without this the run finished its work
     // and then hung until the outer timeout killed it, because the browser was
     // still open -- which is what made this gate look like a deadlock.
-    try { await ctx.close(); } catch (_) {}
-    rmSync(userDataDir, { recursive: true, force: true });
+    try { await ctx?.close(); }
+    finally { rmSync(userDataDir, { recursive: true, force: true }); }
   }
 }
 
@@ -407,19 +413,62 @@ function fHighEntropy() {
   if (distinct < 14 || topShare > 0.12) {
     throw new Error(`quota fixture generator is degenerate: ${distinct} distinct chars, top ${(topShare * 100).toFixed(1)}%`);
   }
-  for (let i = 0; i < 20_000; i++) out.push(`h${String(i).padStart(6, "0")},,,n. ${hex(190)},,,,,0,1,,,`);
-  return { name: "F-entropy", csv: out.join("\n"), expectEntries: 20_000 };
+  for (let i = 0; i < REPLACEMENT_COUNT; i++) out.push(`h${String(i).padStart(6, "0")},,,n. ${hex(190)},,,,,0,1,,,`);
+  return { name: "F-entropy", csv: out.join("\n"), expectEntries: REPLACEMENT_COUNT };
 }
 
 function fSmall() {
   const out = [HDR];
-  for (let i = 0; i < 500; i++) out.push(`q${String(i).padStart(6, "0")},,,n. ${"甲".repeat(20)},,,,,0,1,,,`);
-  return { name: "F-small", csv: out.join("\n"), expectEntries: 500 };
+  for (let i = 0; i < SMALL_COUNT; i++) out.push(`q${String(i).padStart(6, "0")},,,n. ${"甲".repeat(20)},,,,,0,1,,,`);
+  return { name: "F-small", csv: out.join("\n"), expectEntries: SMALL_COUNT };
 }
 
 // ---- Drive ---------------------------------------------------------------
+const jobs = {
+  entry: { build: fEntry, entries: MAX_ENTRIES, payloadBytes: MAX_ENTRIES * 103 },
+  bytes: { build: fBytes, entries: WIDE_COUNT, payloadBytes: WIDE_COUNT * WIDE_BYTES },
+  real: { build: fReal, entries: REAL_COUNT, payloadBytes: null },
+};
+const chosen = WHICH === "all" ? ["entry", "bytes", ...(CSV ? ["real"] : [])] : WHICH === "quota" ? [] : [WHICH];
+const quota = WHICH === "all" || WHICH === "quota";
+const skipped = WHICH === "all" && !CSV ? ["F-real (needs --csv)"] : [];
+// Two launches per measured import: re-open the same profile for quota accounting.
+// Counts are planned input and logical payload, never estimates of physical writes.
+const plan = {
+  rung: RUNG, runsPerFixture: chosen.length ? RUNS : 0, browserStarts: chosen.length * RUNS * 2 + Number(quota),
+  freshProfiles: chosen.length * RUNS + Number(quota),
+  fixtures: chosen.map(name => ({ name, expectedEntries: jobs[name].entries, payloadBytesPerRun: jobs[name].payloadBytes })),
+  quotaInputRows: quota ? [SMALL_COUNT, REPLACEMENT_COUNT] : [], skipped,
+};
+if (values.plan) {
+  console.log(JSON.stringify(plan, null, 2));
+  process.exit(0);
+}
+// Validate the path before starting the synthetic runs in --fixture all.
+// Defer the large allocation until the real fixture is actually needed.
+if (chosen.includes("real")) {
+  accessSync(CSV, constants.R_OK);
+  if (!statSync(CSV).isFile()) throw new Error("--csv needs a readable file");
+}
+startQa("ecdict", plan);
+let chromium;
+try {
+  const req = createRequire(path.resolve(EXT, ".qa-scan", "package.json"));
+  ({ chromium } = req("playwright"));
+} catch {
+  console.error("[perf] playwright missing. Install: cd .qa-scan && npm install && npx playwright install chromium");
+  process.exit(2);
+}
+
+async function measureQuota() {
+  const result = await runQuotaAbort();
+  recordPhase("quota", { passed: result });
+  if (result === null) skipped.push("quota abort (override does not bind extension origins)");
+  return result;
+}
+
 if (WHICH === "quota") {
-  const ok = await runQuotaAbort();
+  const ok = await measureQuota();
   // null means the gate could not be measured on this platform; that is neither
   // a pass to celebrate nor a failure to fix here.
   process.exitCode = ok === false ? 1 : 0;
@@ -428,20 +477,23 @@ if (WHICH === "quota") {
 // "all" used to run only the two synthetic fixtures and still print "all gates
 // passed", hiding both the quota gate and the only fixture whose IDB ratio means
 // anything. It now runs everything it can and says what it could not.
-const skipped = [];
-const chosen = WHICH === "all"
-  ? [fEntry(), fBytes(), ...(CSV ? [fReal()] : (skipped.push("F-real (needs --csv)"), []))]
-  : [{ entry: fEntry, bytes: fBytes, real: fReal }[WHICH]()];
 const mib = (n) => (n / 1048576).toFixed(2) + " MiB";
 let failed = 0;
 
-for (const fx of chosen) {
+for (const name of chosen) {
+  const started = performance.now();
+  const fx = jobs[name].build();
+  recordPhase("prepare", { fixture: name, ms: Math.round(performance.now() - started), csvBytes: Buffer.byteLength(fx.csv) });
   console.log(`\n=== ${fx.name} (${RUNS} cold runs) ===`);
   const rows = [];
   for (let i = 1; i <= RUNS; i++) {
     process.stdout.write(`  run ${i}/${RUNS} ... `);
-    try { const r = await runOnce(fx, i); rows.push(r); console.log(`${r.entries} entries, wall ${r.wallMs}ms (parse ${r.parseMs}ms), gap ${r.gapMs}ms (parse-phase ${r.gapParseMs}ms), heap ${mib(r.heapBytes)}, idb ${r.idbAfter}B x${r.idbRatio.toFixed(2)} (settled ${r.idbSettleMs}ms, in-page ${r.idbInPage}B)`); }
-    catch (e) { console.log(`FAILED: ${e.message}`); failed++; }
+    try {
+      const r = await runOnce(fx, i);
+      recordPhase("sample", { fixture: name, ...r });
+      rows.push(r);
+      console.log(`${r.entries} entries, wall ${r.wallMs}ms (parse ${r.parseMs}ms), gap ${r.gapMs}ms (parse-phase ${r.gapParseMs}ms), heap ${mib(r.heapBytes)}, idb ${r.idbAfter}B x${r.idbRatio.toFixed(2)} (settled ${r.idbSettleMs}ms, in-page ${r.idbInPage}B)`); }
+    catch (e) { recordPhase("error", { fixture: name, run: i, error: e.name }); console.log(`FAILED: ${e.message}`); failed++; }
   }
   if (!rows.length) continue;
   const max = (k) => Math.max(...rows.map((r) => r[k]));
@@ -467,9 +519,8 @@ for (const fx of chosen) {
 }
 
 if (WHICH === "all") {
-  const quotaOk = await runQuotaAbort();
+  const quotaOk = await measureQuota();
   if (quotaOk === false) failed++;
-  if (quotaOk === null) skipped.push("quota abort (override does not bind extension origins)");
 }
 if (skipped.length) console.log(`\nNOT RUN: ${skipped.join(", ")} -- "all gates passed" below excludes these`);
 console.log(failed ? `\n${failed} gate(s)/run(s) failed` : "\nall gates passed");

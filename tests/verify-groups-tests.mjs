@@ -376,11 +376,11 @@ function makeSandbox() {
     writeFileSync(join(dir, rel), body);
     if (mode) chmodSync(join(dir, rel), mode);
   };
-  for (const rel of ['scripts/verify.sh', 'scripts/run-html-suites.mjs', 'scripts/flake-record.mjs']) {
+  for (const rel of ['scripts/verify.sh', 'scripts/qa-session.mjs', 'scripts/run-html-suites.mjs', 'scripts/flake-record.mjs']) {
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
     copyFileSync(join(ROOT, rel), join(dir, rel));
   }
-  const real = new Set(['scripts/verify.sh', 'scripts/run-html-suites.mjs', 'scripts/flake-record.mjs']);
+  const real = new Set(['scripts/verify.sh', 'scripts/qa-session.mjs', 'scripts/run-html-suites.mjs', 'scripts/flake-record.mjs']);
   for (const c of full.commands) {
     for (const token of c.command.split(' ')) {
       if (!/^(tests|scripts|docs)\/\S+\.(mjs|sh)$/.test(token) || real.has(token)) continue;
@@ -413,15 +413,19 @@ if (process.env.PBP_VG_SELFCHECK === '1') {
 }
 test.after(() => rmSync(box, { recursive: true, force: true }));
 
+// Keep mock sessions independent of an outer verify's lock and real reports.
+const home = mkdtempSync(join(tmpdir(), 'pbp-verify-home-'));
+test.after(() => rmSync(home, { recursive: true, force: true }));
+
 function run(args, extra = {}) {
   const state = join(box, '.state');
-  const report = join(box, '.report');
+  const report = join(home, '.report');
   rmSync(state, { recursive: true, force: true });
   rmSync(report, { recursive: true, force: true });
   mkdirSync(state);
   if (extra.prepare) extra.prepare(report);
   const env = cleanEnv({
-    PATH: `${join(box, '.bin')}:${process.env.PATH}`, STUB_STATE: state, PBP_QA_REPORT_DIR: report,
+    PATH: `${join(box, '.bin')}:${process.env.PATH}`, STUB_STATE: state, HOME: home, PBP_QA_REPORT_DIR: report,
     PBP_RENDER_SHARDS: '4', PBP_PAGE_JOBS: '2', GITHUB_SHA: 'sandbox-sha', ...extra.env,
   });
   const r = verify(box, args, env);

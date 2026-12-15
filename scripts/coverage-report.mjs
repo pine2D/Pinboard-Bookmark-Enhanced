@@ -8,7 +8,7 @@
 // PBP_COVERAGE_DIR set, so .qa-scan/run-test.mjs records Playwright's V8 JS
 // coverage per page (same runner, same verdicts). Then it merges the pages and
 // writes, under $PBP_QA_REPORT_DIR/coverage/ (default
-// ~/.local/share/pbp-qa-report/coverage/, never inside the repo):
+// a fresh per-run folder under ~/.local/share/pbp-qa-report, never inside the repo):
 //   never-run.md   per runtime root script: functions never executed (name,
 //                  line) and per-file totals
 //   summary.json   the same as data
@@ -26,8 +26,10 @@
 // page loaded is listed with all its functions and marked "not loaded".
 // Exit 0 when the report was written, even if some pages failed (they are
 // named in the report; their coverage up to the failure still counts).
+import { listPages } from './run-html-suites.mjs';
+import { isInside, startQa } from './qa-session.mjs';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -41,16 +43,7 @@ const require = createRequire(join(ROOT, '.qa-scan', 'package.json'));
 export function reportDir(env = process.env, cwd = process.cwd()) {
   return resolve(cwd, env.PBP_QA_REPORT_DIR || join(homedir(), '.local/share/pbp-qa-report'), 'coverage');
 }
-// Inside the repo, after following symlinks: the nearest folder of dir that
-// exists is resolved, so a link pointing into the repo is caught too.
-export function isInside(dir, root) {
-  const real = (p) => { try { return realpathSync(p); } catch { return null; } };
-  let base = dir; const rest = [];
-  while (!existsSync(base) && dirname(base) !== base) { rest.unshift(base.slice(dirname(base).length + 1)); base = dirname(base); }
-  const full = join(real(base) || base, ...rest);
-  const r = real(root) || root;
-  return full === r || full.startsWith(r + '/');
-}
+export { isInside };
 
 export function runtimeScripts(root = ROOT) {
   return readdirSync(root).filter((n) => n.endsWith('.js') && statSync(join(root, n)).isFile()).sort();
@@ -182,15 +175,23 @@ export function renderMarkdown(summary, { failedPages = [], date = new Date().to
 }
 
 function main(argv) {
+  const pages = listPages(argv.filter(arg => arg !== '--plan'));
+  if (argv.includes('--plan')) {
+    console.log(JSON.stringify({ browserStarts: pages.length, pages, v8Coverage: true }, null, 2));
+    return 0;
+  }
+  if (isInside(reportDir(), ROOT)) { console.error('[coverage] refusing to write inside the repo; set PBP_QA_REPORT_DIR outside it'); return 2; }
+  const scope = { pages, failedPages: null, missingPages: null };
+  startQa('coverage', scope);
   const outDir = reportDir();
   const rawDir = join(outDir, 'raw');
-  if (isInside(outDir, ROOT)) { console.error(`[coverage] refusing to write inside the repo (${outDir}); set PBP_QA_REPORT_DIR outside it`); return 2; }
   rmSync(rawDir, { recursive: true, force: true });
   mkdirSync(rawDir, { recursive: true });
   const run = spawnSync(process.execPath, ['scripts/run-html-suites.mjs', ...argv], {
     cwd: ROOT, encoding: 'utf8', env: { ...process.env, PBP_COVERAGE_DIR: rawDir, PBP_VERIFY_DRY: '' }, maxBuffer: 1 << 28,
   });
   const failedPages = [...(run.stderr || '').matchAll(/^\s+(tests\/\S+\.html)\s+\(log:/gm)].map((m) => m[1]);
+  scope.failedPages = failedPages;
   if (run.status !== 0 && !failedPages.length) {
     process.stderr.write(run.stdout + run.stderr);
     console.error('[coverage] the page runner failed before any page ran');
@@ -198,8 +199,11 @@ function main(argv) {
   }
   const docs = readdirSync(rawDir).filter((n) => n.endsWith('.json')).sort().map((n) => JSON.parse(readFileSync(join(rawDir, n), 'utf8')));
   if (!docs.length) { console.error('[coverage] no page wrote coverage'); return 1; }
+  const recorded = new Set(docs.map(doc => doc.page));
+  scope.missingPages = pages.filter(page => !recorded.has(page));
+  if (scope.missingPages.length) console.error('[coverage] missing samples: ' + scope.missingPages.join(', '));
   const summary = mergeCoverage(docs);
-  writeFileSync(join(outDir, 'summary.json'), JSON.stringify({ ...summary, failedPages }, null, 2));
+  writeFileSync(join(outDir, 'summary.json'), JSON.stringify({ ...summary, failedPages, missingPages: scope.missingPages }, null, 2));
   writeFileSync(join(outDir, 'never-run.md'), renderMarkdown(summary, { failedPages }));
   let tot = 0, never = 0;
   for (const s of Object.values(summary.files)) { tot += s.total; never += s.neverRun.length; }
