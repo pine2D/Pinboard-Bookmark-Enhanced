@@ -3515,14 +3515,26 @@ document.addEventListener("DOMContentLoaded", async () => {
     // linkding sharing hint (which only makes sense once connected) and, on
     // load, the status line -- a reopened page would otherwise show nothing
     // but the Disconnect button. Never requests a permission.
+    const connectionQuery = {
+      [service + "Url"]: SETTINGS_DEFAULTS[service + "Url"],
+      [service + "Token"]: SETTINGS_DEFAULTS[service + "Token"],
+    };
+    let connectionStateSeq = 0;
+    let initialStatusPending = true;
     const syncConnectionState = async ({ initial = false } = {}) => {
-      const fresh = await pbpReadSettingsWithSecrets(SETTINGS_DEFAULTS);
+      if (initial) initialStatusPending = true;
+      const seq = ++connectionStateSeq;
+      const fresh = await pbpReadSettingsWithSecrets(connectionQuery);
+      if (seq !== connectionStateSeq) return;
       const connection = pbpBookmarkConnection({...fresh, bookmarkService:service});
       disconnectButton.hidden = !connection.account;
       const ready = !!connection.account && await pbpBookmarkServiceReadyHere(fresh, service);
+      if (seq !== connectionStateSeq) return;
+      const paintInitial = initialStatusPending;
+      initialStatusPending = false;
       const sharingHint = $id("linkding-sharing-hint");
       if (sharingHint && service === "linkding") sharingHint.hidden = !ready;
-      if (initial && ready && !lastConnectStatus) {
+      if (paintInitial && ready && !lastConnectStatus) {
         let host = "";
         try { host = new URL(connection.baseUrl).host; } catch (_) { /* swallow-ok: unreadable server URL suppresses host status */ }
         if (host) setConnectStatus("ok", () => t("bookmarkConnectedHost", host));
