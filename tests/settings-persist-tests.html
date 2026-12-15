@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="644"><title>Settings Persistence Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="648"><title>Settings Persistence Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 900px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -7763,6 +7763,112 @@ async function run() {
           }
         }
         check("G28 copy: the switch notes exist in all nine locales with both service names: " + missing.join(", "), missing.length === 0);
+      }
+      // C1 atomic snapshot & write-lock re-verification regressions:
+      {
+        const NEW_KK = "https://new-keep.example/";
+        const newKarakeepToken = pbpBookmarkCredentialSeal({ baseUrl: NEW_KK, token: "kk-new", connectionId: "k2", userId: "u2" });
+        const countGets = async (local, sync) => {
+          const mock = pbpChromeMock.install({ storage: { local, sync }, permissions: { origins: ORIGINS } });
+          _settingsStorageCache = null;
+          const state = await pbpReadBookmarkServiceState();
+          const gets = mock.calls.filter((entry) => entry.api === "storage.local.get" || entry.api === "storage.sync.get");
+          const bareChoiceGets = mock.calls.filter((entry) => entry.api === "storage.sync.get" && entry.args[0] === "bookmarkService");
+          return { state, getCount: gets.length, bareChoiceCount: bareChoiceGets.length };
+        };
+        const localMode = await countGets({ optSyncEnabled: false, bookmarkService: "karakeep", bookmarkServiceActive: "bogus", ...karakeep() }, {});
+        const syncKeysOn = await countGets({ optSyncEnabled: true, bookmarkServiceActive: "linkding" }, { syncApiKeys: true, bookmarkService: "karakeep", ...karakeep(), ...linkding() });
+        const syncKeysOff = await countGets({ optSyncEnabled: true, bookmarkServiceActive: "linkding", ...karakeep(), ...linkding() }, { syncApiKeys: false, bookmarkService: "karakeep", karakeepUrl: KK, linkdingUrl: LD });
+        check("G28 C1 snapshot: single main-area read (3/4/5 gets, no second bare bookmarkService get) and malformed activeStored falls back to chosen",
+          localMode.getCount === 3 && syncKeysOn.getCount === 4 && syncKeysOff.getCount === 5
+          && syncKeysOn.bareChoiceCount === 0 && syncKeysOff.bareChoiceCount === 0
+          && localMode.state.activeStored === false && localMode.state.active === "karakeep" && localMode.state.chosen === "karakeep");
+
+        // Window 1: concurrent Sync batch arriving right after mainArea.get cannot stitch old KK grant with new chosen service.
+        {
+          const mock = pbpChromeMock.install({
+            storage: {
+              local: { optSyncEnabled: true, bookmarkServiceActive: "linkding", ...karakeep(), ...linkding() },
+              sync: { syncApiKeys: true, bookmarkService: "linkding", ...karakeep(), ...linkding() },
+            },
+            permissions: { origins: ORIGINS },
+          });
+          _settingsStorageCache = null;
+          const origLocalGet = chrome.storage.local.get.bind(chrome.storage.local);
+          let injected = false;
+          chrome.storage.local.get = async (keys, ...rest) => {
+            if (!injected && Array.isArray(keys) && keys.includes("bookmarkServiceActive")) {
+              injected = true;
+              await chrome.storage.sync.set({ bookmarkService: "karakeep", karakeepUrl: NEW_KK, karakeepToken: newKarakeepToken });
+            }
+            return origLocalGet(keys, ...rest);
+          };
+          const first = await pbpReconcileBookmarkService();
+          const second = await pbpReconcileBookmarkService({
+            bookmarkService: { oldValue: "linkding", newValue: "karakeep" },
+            karakeepUrl: { oldValue: KK, newValue: NEW_KK },
+            karakeepToken: { newValue: newKarakeepToken },
+          }, "sync");
+          const settled = await pbpReadBookmarkServiceState();
+          check("G28 C1 Window 1: Sync update interleaved mid-read never activates ungranted new Karakeep using old origin readiness",
+            injected && !first.changed && !second.changed
+            && mock.storageData("local").bookmarkServiceActive === "linkding"
+            && settled.active === "linkding" && settled.chosen === "karakeep" && settled.ready.karakeep === false);
+        }
+
+        // Window 2a: target URL swaps to ungranted origin while unlocked inside permissions.contains before write commits.
+        {
+          const mock = pbpChromeMock.install({
+            storage: {
+              local: { optSyncEnabled: true, bookmarkServiceActive: "linkding", ...karakeep(), ...linkding() },
+              sync: { syncApiKeys: true, bookmarkService: "karakeep", ...karakeep(), ...linkding() },
+            },
+            permissions: { origins: ORIGINS },
+          });
+          _settingsStorageCache = null;
+          const origContains = chrome.permissions.contains.bind(chrome.permissions);
+          let swapped = false;
+          chrome.permissions.contains = async (query, ...rest) => {
+            const ans = await origContains(query, ...rest);
+            if (!swapped && query?.origins?.[0] === "https://keep.example/*") {
+              swapped = true;
+              await chrome.storage.sync.set({ karakeepUrl: NEW_KK, karakeepToken: newKarakeepToken });
+            }
+            return ans;
+          };
+          const first = await pbpReconcileBookmarkService({ bookmarkService: { oldValue: "linkding", newValue: "karakeep" } }, "sync");
+          const second = await pbpReconcileBookmarkService({ karakeepUrl: { oldValue: KK, newValue: NEW_KK } }, "sync");
+          const settled = await pbpReadBookmarkServiceState();
+          check("G28 C1 Window 2: Sync URL replacement during unlocked permission check aborts stale bookmarkServiceActive write",
+            swapped && !first.changed && first.active === "linkding" && !second.changed
+            && mock.storageData("local").bookmarkServiceActive === "linkding"
+            && settled.active === "linkding" && settled.ready.karakeep === false);
+        }
+
+        // Window 2b: target host permission revoked before write-lock commit aborts switch even when storage bytes match.
+        {
+          let allowOldKk = true;
+          const local = { optSyncEnabled: true, bookmarkServiceActive: "linkding", ...karakeep(), ...linkding() };
+          const sync = { syncApiKeys: false, bookmarkService: "karakeep", karakeepUrl: KK, linkdingUrl: LD };
+          install(local, sync);
+          let checks = 0;
+          chrome.permissions.contains = async ({ origins }) => {
+            const origin = origins[0];
+            if (origin === "https://links.example/*") return true;
+            if (origin === "https://keep.example/*") {
+              checks++;
+              if (checks === 1) {
+                allowOldKk = false;
+                return true;
+              }
+              return allowOldKk;
+            }
+            return false;
+          };
+          const res = await pbpReconcileBookmarkService({ bookmarkService: { oldValue: "linkding", newValue: "karakeep" } }, "sync");
+          check("G28 C1 Window 2 grant check: host permission lost before write lock fails closed without writing active service",
+            checks >= 2 && !res.changed && res.active === "linkding" && local.bookmarkServiceActive === "linkding");
+        }
       }
       {
         const local = {

@@ -3446,33 +3446,53 @@ async function pbpBookmarkServiceReadyHere(settings, service, verified) {
     return false;
   }
 }
+const _pbpBookmarkServiceStateBasis = new WeakMap();
+
+async function _pbpReadBookmarkServiceSnapshotUnlocked() {
+  const query = Object.fromEntries(PBP_BOOKMARK_SETTING_KEYS.map(key => [key, SETTINGS_DEFAULTS[key]]));
+  const { settings, state: flags } = await _pbpReadSettingsUnlockedWithState(query, { useChosenBookmarkService: true });
+  const local = (await chrome.storage.local.get([...PBP_BOOKMARK_DEVICE_KEYS])) || {};
+  return { settings, flags, local };
+}
+
+function _pbpSameBookmarkServiceValue(a, b) {
+  return Object.is(a, b) || (!!a && !!b && typeof a === "object" && typeof b === "object" && JSON.stringify(a) === JSON.stringify(b));
+}
+
+function _pbpSameBookmarkServiceSnapshot(a, b) {
+  if (!a || !b) return false;
+  if (a.flags.optSyncEnabled !== b.flags.optSyncEnabled || a.flags.syncApiKeys !== b.flags.syncApiKeys) return false;
+  for (const key of PBP_BOOKMARK_SETTING_KEYS) {
+    if (!_pbpSameBookmarkServiceValue(a.settings[key], b.settings[key])) return false;
+  }
+  return _pbpSameBookmarkServiceValue(a.local[PBP_BOOKMARK_ACTIVE_KEY], b.local[PBP_BOOKMARK_ACTIVE_KEY])
+    && _pbpSameBookmarkServiceValue(a.local[PBP_PINBOARD_VERIFIED_KEY], b.local[PBP_PINBOARD_VERIFIED_KEY]);
+}
+
 // One locked read of everything the switch rules need: the service this
 // device uses (active), the chosen one (the synced / backed-up setting),
 // whether the device key exists yet, and which services are connected here
 // (checked after the lock: permission lookups need no storage lock).
 async function pbpReadBookmarkServiceState() {
-  const read = await pbpWithSecretStorageLock(async () => {
-    const query = Object.fromEntries(PBP_BOOKMARK_SETTING_KEYS.map(key => [key, SETTINGS_DEFAULTS[key]]));
-    const settings = await pbpReadSettingsUnlocked(query);
-    const flags = await pbpReadSecretSyncStateUnlocked();
-    const mainArea = flags.optSyncEnabled ? chrome.storage.sync : chrome.storage.local;
-    const raw = await mainArea.get("bookmarkService");
-    const local = await chrome.storage.local.get([...PBP_BOOKMARK_DEVICE_KEYS]);
-    return {settings, flags, raw, local: local || {}};
-  });
+  const read = await pbpWithSecretStorageLock(_pbpReadBookmarkServiceSnapshotUnlocked);
   const stored = read.local[PBP_BOOKMARK_ACTIVE_KEY];
   const verified = read.local[PBP_PINBOARD_VERIFIED_KEY];
+  const activeStored = PBP_BOOKMARK_SERVICES.includes(stored);
+  const chosen = pbpBookmarkServiceId(read.settings) || "pinboard";
+  const active = activeStored ? stored : chosen;
   const ready = {};
   for (const service of PBP_BOOKMARK_SERVICES) ready[service] = await pbpBookmarkServiceReadyHere(read.settings, service, verified);
-  return {
-    active: pbpBookmarkServiceId(read.settings) || "pinboard",
-    chosen: pbpBookmarkServiceId(read.raw || {}) || "pinboard",
-    activeStored: PBP_BOOKMARK_SERVICES.includes(stored),
+  const state = {
+    active,
+    chosen,
+    activeStored,
     area: read.flags.optSyncEnabled ? "sync" : "local",
     pinboardToken: read.settings.pinboardToken || "",
     pinboardVerified: typeof verified === "string" && !!verified,
     ready,
   };
+  _pbpBookmarkServiceStateBasis.set(state, read);
+  return state;
 }
 // Makes `service` this device's service and the chosen one, in one write
 // with any credential patch that made it usable (`extra`).
@@ -3493,9 +3513,10 @@ const pbpReconcileBookmarkService = (() => {
   return (changes, area) => queue(async () => {
     const state = await pbpReadBookmarkServiceState();
     let active = state.active;
+    let previous = "";
     if (!state.activeStored) {
       const change = area === state.area && changes ? changes.bookmarkService : null;
-      const previous = change && Object.prototype.hasOwnProperty.call(change, "oldValue")
+      previous = change && Object.prototype.hasOwnProperty.call(change, "oldValue")
         ? pbpBookmarkServiceId({bookmarkService:change.oldValue}) : "";
       active = previous && !state.ready[state.chosen] ? previous : state.chosen;
     }
@@ -3507,8 +3528,22 @@ const pbpReconcileBookmarkService = (() => {
     if (!state.activeStored && active === "pinboard" && !state.pinboardVerified && state.pinboardToken) {
       Object.assign(patch, await pbpPinboardVerifiedPatch(state.pinboardToken));
     }
-    const saved = await persistSettings(patch);
-    if (!saved.ok) throw saved.error || new Error("bookmark service write failed");
+    const basis = _pbpBookmarkServiceStateBasis.get(state);
+    const requireReady = state.activeStored || (Boolean(previous) && active === state.chosen);
+    const committed = await pbpWithSecretStorageLock(async () => {
+      if (!basis) return false;
+      if (requireReady && !(await pbpBookmarkServiceReadyHere(basis.settings, active, basis.local[PBP_PINBOARD_VERIFIED_KEY]))) {
+        return false;
+      }
+      const current = await _pbpReadBookmarkServiceSnapshotUnlocked();
+      if (!_pbpSameBookmarkServiceSnapshot(basis, current)) return false;
+      await chrome.storage.local.set(patch);
+      return true;
+    });
+    if (!committed) {
+      const latest = await pbpReadBookmarkServiceState();
+      return {changed:false, active:latest.active};
+    }
     return {changed:active !== state.active, active};
   });
 })();
@@ -5489,7 +5524,7 @@ function pbpQueryRequestsKey(query, key) {
 }
 
 // The body of pbpReadSettingsWithSecrets; callers hold the secret lock.
-async function pbpReadSettingsUnlocked(query, { useChosenBookmarkService = false } = {}) {
+async function _pbpReadSettingsUnlockedWithState(query, { useChosenBookmarkService = false } = {}) {
   const state = await pbpReadSecretSyncStateUnlocked();
   const mainArea = state.optSyncEnabled ? chrome.storage.sync : chrome.storage.local;
   _settingsStorageCache = mainArea;
@@ -5547,7 +5582,11 @@ async function pbpReadSettingsUnlocked(query, { useChosenBookmarkService = false
   if (chunkedBasis && settings && typeof settings === "object") {
     _pbpChunkedSettingsBasis.set(settings, chunkedBasis);
   }
-  return settings;
+  return { settings, state };
+}
+
+async function pbpReadSettingsUnlocked(query, options) {
+  return (await _pbpReadSettingsUnlockedWithState(query, options)).settings;
 }
 
 // Builds the only safe routing-active migration plan. Sync is an old source:
