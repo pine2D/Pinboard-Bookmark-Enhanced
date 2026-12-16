@@ -2703,6 +2703,22 @@ function _pbpHlEnsureCard() {
   note.dir = "auto";
   note.rows = 4;
   note.addEventListener("blur", _pbpHlCommitNote);
+  note.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+    e.preventDefault();
+    if (typeof window.pbpSpeechCancelTarget === "function") window.pbpSpeechCancelTarget("hl-note");
+    const itemAtKey = _pbpHlCardItemId;
+    if (!itemAtKey || !_pbpHlState) return;
+    const closeIfCurrent = () => {
+      if (card.matches(":popover-open") && _pbpHlCardItemId === itemAtKey && !_pbpHlNoteDirty) {
+        try { card.hidePopover(); } catch (_) { /* swallow-ok: popover state transition or selector guard on detached/closed element */ }
+      }
+    };
+    const commit = _pbpHlCommitNote();
+    if (commit) commit.then((ok) => { if (ok) closeIfCurrent(); });
+    else closeIfCurrent();
+  });
   card.appendChild(note);
 
   const voiceStatus = document.createElement("div");
@@ -2733,7 +2749,16 @@ function _pbpHlEnsureCard() {
   save.className = "hl-card-save";
   save.addEventListener("click", () => {
     if (typeof window.pbpSpeechCancelTarget === "function") window.pbpSpeechCancelTarget("hl-note");
-    _pbpHlCommitNote();
+    const itemAtClick = _pbpHlCardItemId;
+    if (!itemAtClick || !_pbpHlState) return;
+    const flashSaved = () => {
+      if (typeof flashButtonLabel === "function" && card.matches(":popover-open") && _pbpHlCardItemId === itemAtClick) {
+        flashButtonLabel(save, t("readerBookmarkSaved"));
+      }
+    };
+    const commit = _pbpHlCommitNote();
+    if (commit) commit.then((ok) => { if (ok) flashSaved(); });
+    else if (!_pbpHlNoteDirty) flashSaved();
   });
   foot.appendChild(save);
   card.appendChild(foot);
@@ -2871,7 +2896,12 @@ function _pbpHlApplyCardI18n(card) {
     dot.setAttribute("aria-label", label);
   });
   card.querySelector(".hl-card-note").placeholder = t("hlNotePlaceholder");
-  card.querySelector(".hl-card-save").textContent = t("hlSave");
+  const saveBtn = card.querySelector(".hl-card-save");
+  clearTimeout(saveBtn._copyTimer);
+  saveBtn._copyTimer = null;
+  saveBtn._copyOrig = null;
+  saveBtn.classList.remove("copied");
+  saveBtn.textContent = t("hlSave");
   // Icon-only controls (icon audit P0): delete folds to the shared cross
   // (matching the Notebook list's hl-item-del), and the AI trio wears the
   // same explain/translate/ask icons as the explain-pop. Labels ride

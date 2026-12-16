@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="292"><title>md-highlight commit tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="298"><title>md-highlight commit tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1100px; }
 h2 { margin-top: 24px; font-size: 15px; }
@@ -1876,6 +1876,90 @@ function selectionRange(n, start, end) {
       await flush();
       check("direct Save click after malformed-slot recovery commits the preserved draft",
         STORE[KEY].items.find((it) => it.id === "h-alpha").note === "Alice draft after malformed slot");
+
+      // Ctrl/Cmd+Enter shortcut & .hl-card-save feedback contract:
+      // 1) IME composition / plain Enter / Shift+Enter do not commit or close;
+      // 2) Ctrl+Enter cancels speech, commits dirty note, and closes #pb-hl-card;
+      // 3) Ctrl+Enter on failed write keeps #pb-hl-card open with retryable draft;
+      // 4) .hl-card-save flashes readerBookmarkSaved on direct save and post-blur save, never on failure, while keeping #pb-hl-card open.
+      const savedFlash = window.flashButtonLabel;
+      const savedSpeechCancel = window.pbpSpeechCancelTarget;
+      const flashed = [];
+      let cancelledTargets = [];
+      window.flashButtonLabel = (btn, msg, ok = true) => { flashed.push({ cls: btn?.className || "", msg, ok }); };
+      window.pbpSpeechCancelTarget = (target) => { cancelledTargets.push(target); };
+      try {
+        _realOpenCard("h-alpha");
+        noteEl.value = "Alice keyboard draft";
+        noteEl.dispatchEvent(new Event("input", { bubbles: true }));
+        const imeEv = new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, isComposing: true, bubbles: true, cancelable: true });
+        noteEl.dispatchEvent(imeEv);
+        const shiftEv = new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true, cancelable: true });
+        noteEl.dispatchEvent(shiftEv);
+        await flush();
+        check("IME composition Ctrl+Enter and Shift+Enter do not commit or close #pb-hl-card",
+          !imeEv.defaultPrevented && !shiftEv.defaultPrevented &&
+          realCard.matches(":popover-open") && _pbpHlNoteDirty === true &&
+          STORE[KEY].items.find((it) => it.id === "h-alpha").note === "Alice draft after malformed slot");
+
+        ON_SET = () => { throw new Error("QUOTA_BYTES quota exceeded"); };
+        flashed.length = 0;
+        const failKeyEv = new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true });
+        noteEl.dispatchEvent(failKeyEv);
+        await flush();
+        ON_SET = null;
+        check("Ctrl+Enter keeps #pb-hl-card open and preserves retryable draft when storage write fails",
+          failKeyEv.defaultPrevented && realCard.matches(":popover-open") &&
+          _pbpHlNoteDirty === true && noteEl.value === "Alice keyboard draft" &&
+          !flashed.some((f) => f.msg === t("readerBookmarkSaved")));
+
+        cancelledTargets = [];
+        const okKeyEv = new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true });
+        noteEl.dispatchEvent(okKeyEv);
+        await flush();
+        check("Ctrl+Enter cancels speech, persists dirty note, and closes #pb-hl-card on success",
+          okKeyEv.defaultPrevented && cancelledTargets.includes("hl-note") &&
+          !realCard.matches(":popover-open") &&
+          STORE[KEY].items.find((it) => it.id === "h-alpha").note === "Alice keyboard draft");
+
+        _realOpenCard("h-alpha");
+        const cmdCloseEv = new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true, cancelable: true });
+        noteEl.dispatchEvent(cmdCloseEv);
+        await tick();
+        check("Cmd+Enter on clean note card closes #pb-hl-card without extra write",
+          cmdCloseEv.defaultPrevented && !realCard.matches(":popover-open"));
+
+        _realOpenCard("h-alpha");
+        flashed.length = 0;
+        noteEl.value = "Alice save button flash";
+        noteEl.dispatchEvent(new Event("input", { bubbles: true }));
+        ON_SET = () => { throw new Error("QUOTA_BYTES quota exceeded"); };
+        realCard.querySelector(".hl-card-save").click();
+        await flush();
+        ON_SET = null;
+        const noSavedFlashOnFail = !flashed.some((f) => f.msg === t("readerBookmarkSaved"));
+        flashed.length = 0;
+        realCard.querySelector(".hl-card-save").click();
+        await flush();
+        check(".hl-card-save flashes Saved feedback only on success and keeps #pb-hl-card open",
+          noSavedFlashOnFail && realCard.matches(":popover-open") &&
+          flashed.length === 1 && flashed[0].cls === "hl-card-save" &&
+          flashed[0].msg === t("readerBookmarkSaved"));
+
+        flashed.length = 0;
+        noteEl.value = "Alice blur before mouseup click";
+        noteEl.dispatchEvent(new Event("input", { bubbles: true }));
+        noteEl.dispatchEvent(new Event("blur"));
+        await flush();
+        realCard.querySelector(".hl-card-save").click();
+        await tick();
+        check(".hl-card-save still flashes Saved when mousedown blur committed right before click",
+          STORE[KEY].items.find((it) => it.id === "h-alpha").note === "Alice blur before mouseup click" &&
+          flashed.length === 1 && flashed[0].msg === t("readerBookmarkSaved"));
+      } finally {
+        window.flashButtonLabel = savedFlash;
+        window.pbpSpeechCancelTarget = savedSpeechCancel;
+      }
 
       OWNER_NOW = savedOwnerNow;
       await _pbpHlRefreshOwner();
