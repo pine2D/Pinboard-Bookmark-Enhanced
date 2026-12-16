@@ -245,6 +245,7 @@ test('direct isolateQaDisplay forwards PID-targeted SIGTERM and SIGINT without r
       const exited = new Promise(resolve => child.once('close', (code, signal) => resolve({ code, signal })));
       let innerPid = 0;
       let waitTimer = 0;
+      let settled = false;
       try {
         const deadline = Date.now() + 5000;
         while (!existsSync(readyLog) && child.exitCode === null && Date.now() < deadline) {
@@ -261,13 +262,16 @@ test('direct isolateQaDisplay forwards PID-targeted SIGTERM and SIGINT without r
         assert.equal(outcome.code, expectedCode, sig + ' exit code');
         assert.ok(existsSync(stopLog), 'inner child received forwarded TERM on ' + sig);
         assert.equal(readFileSync(bodyLog, 'utf8'), ':119\n');
+        settled = true;
       } finally {
         clearTimeout(waitTimer);
-        if (child.exitCode === null && child.signalCode === null) {
-          try { child.kill('SIGKILL'); } catch {}
-        }
-        if (innerPid && innerPid !== child.pid) {
-          try { process.kill(innerPid, 'SIGKILL'); } catch {}
+        if (!settled) {
+          if (child.exitCode === null && child.signalCode === null) {
+            try { child.kill('SIGKILL'); } catch {}
+          }
+          if (innerPid && innerPid !== child.pid) {
+            try { process.kill(innerPid, 'SIGKILL'); } catch {}
+          }
         }
       }
     }
