@@ -38,7 +38,7 @@
 //   - --host-resolver-rules="MAP * ~NOTFOUND" blackholes everything else at
 //     DNS level (literal-IP loopback is unaffected), so nothing escapes.
 
-import { guardProfile, startQa } from './qa-session.mjs';
+import { guardProfile, isolateQaDisplay, startQa } from './qa-session.mjs';
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
@@ -3742,7 +3742,9 @@ async function drivePopupDrafts(context, worker, extId, rep) {
 }
 
 
-startQa('drive', { label: CONFIG.label, surfaces: CONFIG.surfaces, check: CONFIG.check, headless: CONFIG.headless });
+const qaDetails = { label: CONFIG.label, surfaces: CONFIG.surfaces, check: CONFIG.check, headless: CONFIG.headless };
+await isolateQaDisplay('drive', qaDetails);
+startQa('drive', qaDetails);
 const runDir = join(process.env.PBP_QA_REPORT_DIR, CONFIG.label);
 // Same label overwrites, but the previous run survives one generation as
 // <label>-prev (Codex review: silent rm of a kept baseline is a footgun).

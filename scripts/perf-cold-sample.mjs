@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { guardProfile, isInside, startQa } from './qa-session.mjs';
+import { guardProfile, isInside, isolateQaDisplay, startQa } from './qa-session.mjs';
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -175,6 +175,7 @@ if (config.plan) {
   process.exit(0);
 }
 if (config.outDir && isInside(config.outDir, REPO)) throw new Error("Use --out-dir outside the repo");
+await isolateQaDisplay("cold", plan);
 const session = startQa("cold", plan);
 config.outDir ??= session;
 plan.outDir = config.outDir;

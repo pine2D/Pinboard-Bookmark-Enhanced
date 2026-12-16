@@ -2099,6 +2099,14 @@ async function _pbpNotesStoreRecord(key, record, owner, revision) {
     if (committed && !sawSyncEcho) {
       const hasStored = !!(written && ((Array.isArray(written.items) && written.items.length) || written.notesSync));
       _notesRecentSelfEcho.set(key, hasStored ? _pbpNotesSelfEchoSignature(written) : "");
+    } else if (!committed && sawSyncEcho) {
+      clearTimeout(_notesHlRefreshTimer);
+      _notesHlRefreshTimer = setTimeout(() => {
+        _notesHlRefreshTimer = 0;
+        const view = $id("view-notes");
+        if (!view || view.hidden) return;
+        _pbpNotesRefreshPreservingState();
+      }, 250);
     }
   }
 }

@@ -78,7 +78,7 @@
 //       so it is neither a pass nor a product verdict. With any SETUP row,
 //       --update-known-failures refuses to write and exits 2.
 
-import { guardProfile, isInside, startQa } from './qa-session.mjs';
+import { guardProfile, isInside, isolateQaDisplay, startQa } from './qa-session.mjs';
 import { createRequire } from "node:module";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve, dirname, join, isAbsolute } from "node:path";
@@ -11029,7 +11029,9 @@ function checkFontconfigParity() {
 
 async function main() {
   if (JSON_OUT && isInside(JSON_OUT, ROOT)) throw new Error('Use --json outside the repo');
-  startQa('render', { shard: SHARD, output: JSON_OUT });
+  const qaDetails = { shard: SHARD, output: JSON_OUT };
+  await isolateQaDisplay('render', qaDetails);
+  startQa('render', qaDetails);
   checkFontconfigParity();
   if (SHARD) {
     const rowName = (r) => `${r.surface} ${r.state} (${r.theme || "default"})`;

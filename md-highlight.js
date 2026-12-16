@@ -2709,9 +2709,10 @@ function _pbpHlEnsureCard() {
     e.preventDefault();
     if (typeof window.pbpSpeechCancelTarget === "function") window.pbpSpeechCancelTarget("hl-note");
     const itemAtKey = _pbpHlCardItemId;
+    const openSeq = _pbpHlCardOpenSeq;
     if (!itemAtKey || !_pbpHlState) return;
     const closeIfCurrent = () => {
-      if (card.matches(":popover-open") && _pbpHlCardItemId === itemAtKey && !_pbpHlNoteDirty) {
+      if (card.matches(":popover-open") && _pbpHlCardItemId === itemAtKey && _pbpHlCardOpenSeq === openSeq && !_pbpHlNoteDirty) {
         try { card.hidePopover(); } catch (_) { /* swallow-ok: popover state transition or selector guard on detached/closed element */ }
       }
     };
@@ -2750,9 +2751,11 @@ function _pbpHlEnsureCard() {
   save.addEventListener("click", () => {
     if (typeof window.pbpSpeechCancelTarget === "function") window.pbpSpeechCancelTarget("hl-note");
     const itemAtClick = _pbpHlCardItemId;
+    const openSeq = _pbpHlCardOpenSeq;
     if (!itemAtClick || !_pbpHlState) return;
     const flashSaved = () => {
-      if (typeof flashButtonLabel === "function" && card.matches(":popover-open") && _pbpHlCardItemId === itemAtClick) {
+      if (typeof flashButtonLabel === "function" && card.matches(":popover-open") &&
+          _pbpHlCardItemId === itemAtClick && _pbpHlCardOpenSeq === openSeq && !_pbpHlNoteDirty) {
         flashButtonLabel(save, t("readerBookmarkSaved"));
       }
     };
@@ -2897,6 +2900,10 @@ function _pbpHlApplyCardI18n(card) {
   });
   card.querySelector(".hl-card-note").placeholder = t("hlNotePlaceholder");
   const saveBtn = card.querySelector(".hl-card-save");
+  if (saveBtn._copyTimer) {
+    const cs = document.getElementById("copy-status");
+    if (cs && cs.textContent === saveBtn.textContent) cs.textContent = "";
+  }
   clearTimeout(saveBtn._copyTimer);
   saveBtn._copyTimer = null;
   saveBtn._copyOrig = null;
@@ -2958,6 +2965,7 @@ function _pbpHlOpenCard(id, anchorOverride) {
   }
   _pbpHlApplyCardI18n(card);
   _pbpHlCardItemId = id;
+  _pbpHlCardOpenSeq++;
   const quoteEl = card.querySelector(".hl-card-quote");
   quoteEl.textContent = item.quote || ""; // textContent only (spec sec.6)
   const quoteLang = item.side === "tr"
@@ -3012,6 +3020,7 @@ function _pbpHlOpenCard(id, anchorOverride) {
 // The anchor rect of the open card, kept so a late height change (the AI row
 // settling on first open) can re-place it against the same highlight.
 let _pbpHlCardAnchor = null;
+let _pbpHlCardOpenSeq = 0;
 let _pbpHlCardOpener = null;
 let _pbpHlCardOpenerRowId = "";
 let _pbpHlCardOpenerClass = "";

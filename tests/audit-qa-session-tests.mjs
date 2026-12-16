@@ -1,6 +1,6 @@
 // Exercise real entry points in child processes. No browser, real CSV or shared HOME.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { cpus, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -187,6 +187,8 @@ test('display isolation strips unusable or Xvfb-conflicting WAYLAND_DISPLAY and 
     assert.equal(needsIsolatedDisplay('ask-history', {}, { ...baseEnv, XAUTHORITY: '/tmp/xvfb-run.fake/Xauthority' }), false);
     assert.equal(needsIsolatedDisplay('verify', { groups: ['static', 'pages'] }, baseEnv), false);
     assert.equal(needsIsolatedDisplay('verify', { groups: ['journeys'] }, baseEnv), true);
+    assert.equal(needsIsolatedDisplay('verify', { groups: ['render'] }, baseEnv), true);
+    assert.equal(needsIsolatedDisplay('verify', { groups: ['all'] }, baseEnv), true);
     assert.equal(needsIsolatedDisplay('drive', { headless: true }, baseEnv), false);
     assert.equal(needsIsolatedDisplay('drive', { headless: false }, baseEnv), true);
 
@@ -199,4 +201,59 @@ test('display isolation strips unusable or Xvfb-conflicting WAYLAND_DISPLAY and 
     assert.equal(proc.status, 0, proc.stderr);
     assert.equal(proc.stdout, 'OUT::109:none\n');
     assert.equal(proc.output[3], 'ERR:kept\n');
+  });
+
+test('direct isolateQaDisplay forwards PID-targeted SIGTERM and SIGINT without running parent body twice',
+  { skip: process.platform !== 'linux' }, async t => {
+    const { home } = sandbox(t);
+    const fakeBin = join(home, 'bin');
+    mkdirSync(fakeBin);
+    writeFileSync(join(fakeBin, 'xvfb-run'), [
+      '#!/bin/sh',
+      'shift',
+      'DISPLAY=:119 XAUTHORITY=/tmp/xvfb-run.fake/Xauthority exec "$@" 2>&1',
+    ].join('\n') + '\n', { mode: 0o755 });
+    const driver = join(home, 'direct-headed.mjs');
+    writeFileSync(driver, [
+      'import { appendFileSync, writeFileSync } from "node:fs";',
+      'import { isolateQaDisplay, startQa } from ' + JSON.stringify(session) + ';',
+      'await isolateQaDisplay("ask-history");',
+      'startQa("ask-history");',
+      'appendFileSync(process.env.BODY_LOG, process.env.DISPLAY + "\\n");',
+      'process.on("SIGTERM", () => { writeFileSync(process.env.STOP_LOG, "stopped"); process.exit(143); });',
+      'writeFileSync(process.env.READY_LOG, String(process.pid));',
+      'setInterval(() => {}, 1000);',
+    ].join('\n'));
+
+    for (const [sig, expectedCode] of [['SIGTERM', 143], ['SIGINT', 130]]) {
+      const readyLog = join(home, 'ready-' + sig);
+      const stopLog = join(home, 'stop-' + sig);
+      const bodyLog = join(home, 'body-' + sig);
+      const child = spawn(process.execPath, [driver], {
+        cwd: home,
+        env: {
+          ...process.env,
+          HOME: home,
+          TMPDIR: home,
+          PATH: `${fakeBin}:${process.env.PATH}`,
+          DISPLAY: ':0',
+          WAYLAND_DISPLAY: 'wayland-0',
+          READY_LOG: readyLog,
+          STOP_LOG: stopLog,
+          BODY_LOG: bodyLog,
+        },
+        stdio: 'ignore',
+      });
+      const exited = new Promise(resolve => child.once('close', (code, signal) => resolve({ code, signal })));
+      const deadline = Date.now() + 5000;
+      while (!existsSync(readyLog) && Date.now() < deadline) await new Promise(r => setTimeout(r, 20));
+      assert.ok(existsSync(readyLog), 'isolated child reached ready state for ' + sig);
+      const innerPid = Number(readFileSync(readyLog, 'utf8').trim());
+      assert.notEqual(innerPid, child.pid);
+      child.kill(sig);
+      const outcome = await exited;
+      assert.equal(outcome.code, expectedCode, sig + ' exit code');
+      assert.ok(existsSync(stopLog), 'inner child received forwarded TERM on ' + sig);
+      assert.equal(readFileSync(bodyLog, 'utf8'), ':119\n');
+    }
   });

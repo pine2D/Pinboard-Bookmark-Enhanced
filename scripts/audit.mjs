@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Explicit development audit entry point; verify.sh without args remains the CI gate.
-import { isInside, runQaChild, startQa } from './qa-session.mjs';
+import { isInside, isolateQaDisplay, runQaChild, startQa } from './qa-session.mjs';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, writeFileSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
@@ -76,6 +76,7 @@ async function main(argv) {
   const headed = plan.jobs.some(j => j.headed || j.runner === 'render' ||
     (j.runner === 'node' && ['tests/ask-history-tests.mjs', 'tests/upgrade-path-tests.mjs'].includes(j.file)));
   const scope = { scenarios: plan.scenarios.map(r => r.id), jobs: plan.jobs.length, headed };
+  await isolateQaDisplay('audit', scope);
   const run = startQa('audit', scope);
   const output = options.report ? resolve(options.report) : resolve(run, 'report.json');
   scope.report = output;

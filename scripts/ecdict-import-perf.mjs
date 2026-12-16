@@ -25,7 +25,7 @@
 // the smoke flags leave background networking and component updates running,
 // which shows up as noise in wall-clock and heap.
 
-import { guardProfile, recordPhase, startQa } from './qa-session.mjs';
+import { guardProfile, isolateQaDisplay, recordPhase, startQa } from './qa-session.mjs';
 import { parseArgs } from "node:util";
 import { createRequire } from "node:module";
 import { accessSync, constants, readFileSync, mkdtempSync, statSync } from "node:fs";
@@ -452,6 +452,7 @@ if (chosen.includes("real")) {
   accessSync(CSV, constants.R_OK);
   if (!statSync(CSV).isFile()) throw new Error("--csv needs a readable file");
 }
+await isolateQaDisplay("ecdict", plan);
 startQa("ecdict", plan);
 let chromium;
 try {

@@ -89,7 +89,7 @@ export function needsIsolatedDisplay(kind, details = {}, env = process.env) {
   if (!hasXvfbRun(env)) return false;
   const playwrightBase = kind === 'ecdict' ? process.cwd() : root;
   if (!existsSync(join(playwrightBase, '.qa-scan/node_modules/playwright/package.json'))) return false;
-  if (kind === 'verify') return Array.isArray(details.groups) && details.groups.some(g => g === 'render' || g === 'journeys');
+  if (kind === 'verify') return Array.isArray(details.groups) && details.groups.some(g => g === 'all' || g === 'render' || g === 'journeys');
   if (kind === 'audit') return !!details.headed;
   if (kind === 'drive' || kind === 'cold') return !details.headless;
   if (kind === 'research') return details.driver === 'upgrade-path-tests.mjs';
@@ -105,15 +105,17 @@ export function withIsolatedDisplay(command, args, env = process.env) {
   };
 }
 
+export async function isolateQaDisplay(kind, details = {}) {
+  const env = sanitizeDisplayEnv(process.env);
+  if (!needsIsolatedDisplay(kind, details, env)) return;
+  const launch = withIsolatedDisplay(process.execPath, [...process.execArgv, ...process.argv.slice(1)], env);
+  const result = await runQaChild(launch.command, launch.args, launch.options);
+  if (result.error) console.error('[qa] ' + result.error);
+  process.exit(result.code ?? signals[result.signal] ?? 1);
+}
+
 export function startQa(kind, details = {}) {
   const env = sanitizeDisplayEnv(process.env);
-  if (kind !== 'verify' && kind !== 'research' && needsIsolatedDisplay(kind, details, env)) {
-    const wrapped = withIsolatedDisplay(process.execPath, [...process.execArgv, ...process.argv.slice(1)], env);
-    const noop = () => {};
-    for (const sig of Object.keys(signals)) process.on(sig, noop);
-    const res = spawnSync(wrapped.command, wrapped.args, wrapped.options);
-    process.exit(res.status ?? (res.signal ? (signals[res.signal] || 1) : 1));
-  }
   if (env.PBP_QA_OWNER) {
     if (!/^\d+\/\d+$/.test(env.PBP_QA_OWNER)) throw new Error('Invalid inherited QA session');
     const [pid, fd] = env.PBP_QA_OWNER.split('/');

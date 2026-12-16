@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="369"><title>library-notes Tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="370"><title>library-notes Tests</title>
 <link rel="stylesheet" href="../library.css">
 <style>
 body{font-family:monospace;padding:16px}.case{padding:5px;border-bottom:1px solid #ddd}.pass{color:#176}.fail{color:#b00}
@@ -2576,6 +2576,26 @@ const fireStorageChange = (changes, area) => { for (const fn of onChangedListene
         await renderNotesPanel();
         check('external highlight storage change arms 250ms refresh and explicit renderNotesPanel cancels the pending timer',
           armed && _notesHlRefreshTimer === 0);
+      }
+      {
+        chrome.storage.local.set = async () => {
+          fireStorageChange({ [key]: { newValue: store[key] } }, 'local');
+          throw new Error('QA write failed after delayed external event');
+        };
+        try {
+          noteEntry().click();
+          input = detail().querySelector('textarea');
+          input.value = 'failed save with concurrent change';
+          input.dispatchEvent(new Event('input'));
+          await _pbpNotesSaveNote(_notesEditSessions.get(realHit.key));
+          const rearmed = _notesHlRefreshTimer !== 0;
+          _pbpNotesCancelNoteEdit(_notesEditSessions.get(realHit.key));
+          clearTimeout(_notesHlRefreshTimer);
+          _notesHlRefreshTimer = 0;
+          check('failed note write re-arms 250ms refresh if an onChanged event arrived while in flight', rearmed);
+        } finally {
+          chrome.storage.local.set = setFn;
+        }
       }
       reset();store[key].items[1]={...item,id:'peer',quote:'Second quote',note:'second note',ts:124};await renderNotesPanel();
       _pbpNotesBeginNoteEdit(_pbpNotesHits().find(h=>h.item.id==='editable'));

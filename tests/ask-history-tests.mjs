@@ -1,4 +1,4 @@
-import { guardProfile, startQa } from '../scripts/qa-session.mjs';
+import { guardProfile, isolateQaDisplay, startQa } from '../scripts/qa-session.mjs';
 import {createRequire} from 'node:module';
 import {mkdtempSync,mkdirSync,writeFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
@@ -8,6 +8,7 @@ import {installAskHistoryFixture} from '../scripts/audit-ask-history-fixture.mjs
 import {cr, parseRgba} from '../docs/theme-surface/tools/contrast-audit.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url)).replace(/\/$/, '');
 // Evidence goes under $PBP_QA_REPORT_DIR, outside the repo and the system temp dir.
+await isolateQaDisplay('ask-history');
 startQa('ask-history');
 const reportBase = process.env.PBP_QA_REPORT_DIR;
 mkdirSync(reportBase,{recursive:true});
