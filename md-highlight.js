@@ -596,10 +596,6 @@ let _pbpHlLockWarned = false;
 // is the lock NAME, so _pbpHlLockName, _pbpNotesRecordLockName and
 // pbpBackupHighlightLockName must keep producing the same string for the
 // same storage key. notes-sync.js uses the same prefix for remote merges and durable queue updates.
-// A fifth producer exists too: background.js's
-// pbpClaimLegacyHighlightOwners() one-shot legacy-owner migration writes the
-// same "pbp-hl:" + key inline; it is scheduled to retire by 2026-12-31
-// (.agents/registers/expiring-items.md) and must match until then.
 //
 // Degrades to a bare call where Web Locks are missing (direct-open test pages,
 // insecure contexts): this page's own queue still orders its own writes, which

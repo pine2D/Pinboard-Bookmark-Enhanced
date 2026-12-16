@@ -542,7 +542,7 @@ async function seedOldVersion({ sw, base, context }) {
   };
 }
 
-// Reopens a closed seeded profile running the old tag, clears the three live
+// Reopens a closed seeded profile running the old tag, clears the four live
 // one-shot migration flags so the new worker runs them cleanly, replaces the
 // extension folder with the new working tree, and clicks Developer Mode Reload
 // (`#dev-reload-button`) on `chrome://extensions` so Chromium flushes the SW
@@ -553,8 +553,6 @@ async function runUpgradeRound(profileDir, oldStageDir, workExtDir, oldVersion, 
   try {
     await launch.sw.evaluate(async () => {
       await chrome.storage.local.remove([
-        '_webhookSyncScrubDone',
-        '_hlOwnerClaimDone',
         '_driveScopeKeysRetiredDone',
         '_retiredDeepseekModelsDone',
         '_retiredMinimaxKimiModelsDone',
@@ -614,8 +612,6 @@ async function verifyPostUpgrade(launch, snapshot, { label }) {
   for (let i = 0; i < 60; i++) {
     swState = await sw.evaluate(async ({ account }) => {
       const flags = await chrome.storage.local.get([
-        '_webhookSyncScrubDone',
-        '_hlOwnerClaimDone',
         '_driveScopeKeysRetiredDone',
         '_retiredDeepseekModelsDone',
         '_retiredMinimaxKimiModelsDone',
@@ -629,9 +625,7 @@ async function verifyPostUpgrade(launch, snapshot, { label }) {
         points,
       };
     }, { account: snapshot.account });
-    const allFlags = swState.flags._webhookSyncScrubDone === true &&
-      swState.flags._hlOwnerClaimDone === true &&
-      swState.flags._driveScopeKeysRetiredDone === true &&
+    const allFlags = swState.flags._driveScopeKeysRetiredDone === true &&
       swState.flags._retiredDeepseekModelsDone === true &&
       swState.flags._retiredMinimaxKimiModelsDone === true &&
       swState.flags._retiredOpenaiModelsDone === true;
@@ -646,8 +640,6 @@ async function verifyPostUpgrade(launch, snapshot, { label }) {
     snapshot.manifestVersion,
     `[${label}] upgraded manifest.version did not advance from ${snapshot.manifestVersion}`,
   );
-  assert.equal(swState.flags._webhookSyncScrubDone, true, `[${label}] _webhookSyncScrubDone not set`);
-  assert.equal(swState.flags._hlOwnerClaimDone, true, `[${label}] _hlOwnerClaimDone not set`);
   assert.equal(swState.flags._driveScopeKeysRetiredDone, true, `[${label}] _driveScopeKeysRetiredDone not set`);
   assert.equal(swState.flags._retiredDeepseekModelsDone, true, `[${label}] _retiredDeepseekModelsDone not set`);
   assert.equal(swState.flags._retiredMinimaxKimiModelsDone, true, `[${label}] _retiredMinimaxKimiModelsDone not set`);

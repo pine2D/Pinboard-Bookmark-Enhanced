@@ -3015,43 +3015,6 @@ ensurePeriodicAlarm("storage-warm", 5);
 
 sweepSuggestCache().catch((e) => console.warn("[cache-sweep] startup sweep failed:", e?.name, e?.message));
 
-// One-shot legacy scrub (roadmap #24; retires shared.js's "two-release
-// cleanup" TODO): keys-off migration used to strip only the token field,
-// leaving a legacy plaintext webhook capability URL in chrome.storage.sync
-// indefinitely after the user turned credential sync off. The local-fill
-// logic has been shipping since v2.99 (2026-07-28) — far past the
-// two-release window it was waiting for — so every active device holds its
-// own local copy. Flag-gated one-shot; a failure retries on the next SW
-// evaluation. Retire by 2026-12-31 (.agents/registers/expiring-items.md).
-async function pbpScrubLegacySyncWebhookUrls() {
-  try {
-    const { _webhookSyncScrubDone } = await chrome.storage.local.get("_webhookSyncScrubDone");
-    if (_webhookSyncScrubDone) return;
-    await pbpWithSecretStorageLock(async () => {
-      // Re-read INSIDE the lock. keys-on means the sync copy is LIVE data
-      // owned by credential sync — nothing to scrub (a later keys-off runs
-      // pbpDisableSyncApiKeys' full strip anyway), just mark done.
-      const flags = await pbpReadSecretSyncStateUnlocked({ includeGlobalWhenSyncOff: true });
-      if (!flags.syncApiKeys) {
-        const { exportTargets } = await chrome.storage.sync.get("exportTargets");
-        if (pbpExportTargetsHaveSecrets(exportTargets)) {
-          // Rescue before scrub: fill any secret slot local does not hold, so
-          // this scrub can never destroy the account's last copy.
-          const { exportTargets: localTargets } = await chrome.storage.local.get("exportTargets");
-          const filled = pbpMergeExportTargetSecrets(localTargets, exportTargets, { fillWins: false });
-          await chrome.storage.local.set({ exportTargets: filled });
-          await chrome.storage.sync.set({ exportTargets: pbpStripExportTargetTokens(exportTargets) });
-          console.info("[secrets-migration] legacy sync webhook capability URLs scrubbed");
-        }
-      }
-      await chrome.storage.local.set({ _webhookSyncScrubDone: true });
-    });
-  } catch (e) {
-    console.warn("legacy webhook sync scrub failed:", e?.name, e?.message);
-  }
-}
-pbpScrubLegacySyncWebhookUrls();
-
 // One-shot rewrite of retired official DeepSeek model slugs ("deepseek-v4-flash"
 // and "deepseek-v4-flash-vision-exp" -> "deepseek-flash"). Defined in shared.js;
 // retire by 2027-01-15 (.agents/registers/expiring-items.md, flag _retiredDeepseekModelsDone).
@@ -3070,62 +3033,6 @@ pbpMigrateRetiredMinimaxKimiModels();
 // shared.js; retire by 2027-01-15 (.agents/registers/expiring-items.md, flag
 // _retiredOpenaiModelsDone).
 pbpMigrateRetiredOpenaiModels();
-
-// One-shot claim migration (roadmap #19, approved 2026-08-29). Assign legacy
-// highlights to the current personal library. If its owner is unavailable,
-// retry on a later worker start. Each record's read-modify-write holds the
-// same per-record Web Lock the reader's commit path uses ("pbp-hl:<key>"), so
-// a concurrent highlight save cannot be clobbered. Retire by 2026-12-31
-// (.agents/registers/expiring-items.md, flag _hlOwnerClaimDone).
-async function pbpClaimLegacyHighlightOwners() {
-  try {
-    const { _hlOwnerClaimDone } = await chrome.storage.local.get("_hlOwnerClaimDone");
-    if (_hlOwnerClaimDone) return;
-    const scope = await pbpVocabCurrentOwner();
-    if (!scope || scope === "ownerless") return;
-    let keys;
-    if (typeof chrome.storage.local.getKeys === "function") {
-      keys = (await chrome.storage.local.getKeys()).filter((k) => k.startsWith("pbp_hl_") && k !== "pbp_hl_last_color");
-    } else {
-      keys = Object.keys(await chrome.storage.local.get(null)).filter((k) => k.startsWith("pbp_hl_") && k !== "pbp_hl_last_color");
-    }
-    let claimed = 0;
-    let aborted = false;
-    for (const key of keys) {
-      await navigator.locks.request("pbp-hl:" + key, async () => {
-        // Per-write owner re-validation (Codex review; AGENTS.md: async
-        // write-backs re-check the owner EVERY time): an account switch
-        // mid-walk must not keep claiming records for the departed account.
-        // Abort without the done flag — the next wake retries cleanly.
-        if ((await pbpVocabCurrentOwner()) !== scope) { aborted = true; return; }
-        const d = await chrome.storage.local.get(key);
-        const rec = d && d[key];
-        if (!rec || typeof rec !== "object" || Array.isArray(rec) || !Array.isArray(rec.items)) return;
-        let changed = false;
-        const items = rec.items.map((it) => {
-          if (it && typeof it === "object" && !Array.isArray(it) && typeof it.owner !== "string") {
-            changed = true;
-            return { ...it, owner: scope };
-          }
-          return it;
-        });
-        if (changed) { await chrome.storage.local.set({ [key]: { ...rec, items } }); claimed++; }
-      });
-      if (aborted) break;
-    }
-    if (aborted) {
-      console.warn("[hl-owner] claim aborted: account changed mid-walk; will retry");
-      return;
-    }
-    // Final gate before the flag for the same reason.
-    if ((await pbpVocabCurrentOwner()) !== scope) return;
-    await chrome.storage.local.set({ _hlOwnerClaimDone: true });
-    if (claimed) console.info(`[hl-owner] claimed legacy highlight items on ${claimed} page record(s)`);
-  } catch (e) {
-    console.warn("highlight owner claim failed:", e?.name, e?.message);
-  }
-}
-pbpClaimLegacyHighlightOwners();
 
 // Conditional site-theme payload (roadmap #37, dynamic-registration variant):
 // pinboard-themes.js is a 704KB generated constant that every pinboard.in

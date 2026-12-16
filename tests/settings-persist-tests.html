@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="648"><title>Settings Persistence Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="643"><title>Settings Persistence Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 900px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -2281,63 +2281,6 @@ async function run() {
         disabledSettingsSync.geminiApiKey === "" &&
         disabledSettingsSync.exportTargets.github.enabled === true &&
         !("token" in disabledSettingsSync.exportTargets.github));
-
-      // E4b: one-shot legacy webhook-URL scrub (background.js, roadmap #24).
-      // Slice the named function and drive it against the same install()
-      // fixture; the shared.js helpers it calls are the page globals.
-      {
-        const swScrub = await pbpSwRealm.boot();
-        try {
-          check("E4b scrub: slice found", typeof swScrub.win.pbpScrubLegacySyncWebhookUrls === "function");
-          const runScrub = async () => {
-            const prevChromeSw = swScrub.win.chrome;
-            swScrub.win.chrome = globalThis.chrome;
-            try { await swScrub.win.pbpScrubLegacySyncWebhookUrls(); }
-            finally { swScrub.win.chrome = prevChromeSw; }
-          };
-
-          const scrubLocal1 = { optSyncEnabled: false };
-          const scrubSync1 = {
-            syncApiKeys: false,
-            exportTargets: { webhook: { enabled: true, url: "https://hook.example/cap-secret", token: "obf:hook-tok" } },
-          };
-          install(scrubLocal1, scrubSync1);
-          await runScrub();
-          check("E4b scrub: rescued sync-only webhook secrets into local",
-            scrubLocal1.exportTargets.webhook.url === "https://hook.example/cap-secret" &&
-            scrubLocal1.exportTargets.webhook.token === "obf:hook-tok");
-          check("E4b scrub: sync copy keeps ordinary fields but loses url+token",
-            scrubSync1.exportTargets.webhook.enabled === true &&
-            !("url" in scrubSync1.exportTargets.webhook) &&
-            !("token" in scrubSync1.exportTargets.webhook) &&
-            scrubLocal1._webhookSyncScrubDone === true);
-
-          const scrubLocal2 = { optSyncEnabled: true };
-          const scrubSync2 = {
-            syncApiKeys: true,
-            exportTargets: { webhook: { enabled: true, url: "https://hook.example/live" } },
-          };
-          install(scrubLocal2, scrubSync2);
-          const scrubSync2Before = JSON.stringify(scrubSync2);
-          await runScrub();
-          check("E4b scrub: keys-on sync copy untouched, flag set",
-            JSON.stringify(scrubSync2) === scrubSync2Before &&
-            scrubSync2.exportTargets.webhook.url === "https://hook.example/live" &&
-            scrubLocal2._webhookSyncScrubDone === true);
-
-          const scrubLocal3 = { optSyncEnabled: false, _webhookSyncScrubDone: true };
-          const scrubSync3 = {
-            syncApiKeys: false,
-            exportTargets: { webhook: { enabled: true, url: "https://hook.example/left" } },
-          };
-          install(scrubLocal3, scrubSync3);
-          await runScrub();
-          check("E4b scrub: done flag short-circuits, legacy sync value untouched",
-            scrubSync3.exportTargets.webhook.url === "https://hook.example/left");
-        } finally {
-          swScrub.dispose();
-        }
-      }
 
       // Regression (602062f review): enabling key sync from a device that
       // holds NO credentials must not publish "" tombstones over values other

@@ -1771,8 +1771,7 @@ function pbpCleanHighlightBackup(highlights) {
   return out;
 }
 
-// Adopt ownerless highlights into the restoring personal library, just
-// as pbpClaimLegacyHighlightOwners does for old local records. Discard
+// Adopt ownerless highlights into the restoring personal library. Discard
 // items belonging to another owner. Skip records left empty, since writing
 // an empty record would clear that page's highlights. An empty ownerScope
 // leaves legacy items unclaimed.
@@ -5121,12 +5120,9 @@ function pbpCountBackupSecrets(data) {
 
 // Migration-scrub variant: removes tokens only, leaving a legacy plaintext
 // webhook URL in the sync copy. See pbpPlanSecretMigration for why deleting
-// that URL account-wide would strand late-upgrading devices.
-// The long-standing "two-release cleanup" TODO here is now DONE:
-// pbpScrubLegacySyncWebhookUrls (background.js, one-shot, flag-gated)
-// rescues any sync-only secret into local and then full-strips the sync
-// copy. This tokens-only variant remains for the in-flight migration path
-// until that scrub retires (2026-12-31, .agents/registers/expiring-items.md).
+// that URL account-wide during pbpMigrateSecretsToLocal would strand
+// late-upgrading devices (the one-shot sync scrub retired 2026-12-16;
+// explicit keys-off disable still full-strips via pbpStripExportTargetTokens).
 function pbpStripExportTargetTokensOnly(ets) {
   const cleaned = {};
   if (!ets || typeof ets !== "object") return cleaned;

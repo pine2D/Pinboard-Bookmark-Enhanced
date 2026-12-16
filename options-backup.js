@@ -327,10 +327,6 @@ function pbpBackupImportResultKey(result) {
 // and library-notes.js's _pbpNotesRecordLockName -- "pbp-hl:" + the storage key
 // -- and all three resident copies must keep producing the same string or the
 // mutual exclusion silently stops existing. notes-sync.js uses the same prefix for remote merges and durable queue updates.
-// A fifth producer exists too:
-// background.js's pbpClaimLegacyHighlightOwners() one-shot legacy-owner
-// migration writes the same "pbp-hl:" + key inline; it is scheduled to
-// retire by 2026-12-31 (.agents/registers/expiring-items.md) and must match until then.
 // Duplicated rather than hoisted into shared.js for the same reason those
 // two are: isolated script contexts, and the shared thing is the string,
 // not the function.
@@ -1308,8 +1304,7 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
         // The read restore points use too (shared.js). It keeps
         // pbp_hl_last_color, which this backup must carry:
         // pbpBuildHighlightBackup writes it into the export below. Do NOT
-        // copy background.js's pbpClaimLegacyHighlightOwners filter
-        // (`k !== "pbp_hl_last_color"`) here.
+        // filter out `pbp_hl_last_color` here.
         const allLocal = await pbpReadHighlightBackupSource();
         // Either path is a real round trip another tab can switch accounts
         // across. The same re-check the vocabulary branch below makes after

@@ -2010,12 +2010,8 @@ function _pbpNotesLoadFailedText() {
 // _pbpHlLockName and options-backup.js's pbpBackupHighlightLockName --
 // "pbp-hl:" + the storage key, per record so one page's delete never blocks
 // another's. notes-sync.js uses the same prefix for remote merges and durable queue updates.
-// A fifth producer exists too: background.js's
-// pbpClaimLegacyHighlightOwners() one-shot legacy-owner migration writes the
-// same "pbp-hl:" + key inline; it is scheduled to retire by 2026-12-31
-// (.agents/registers/expiring-items.md) and must match until then. The helper is deliberately
-// duplicated rather than hoisted into shared.js: these are isolated script
-// contexts and the shared thing is the string, not the function.
+// The helper is deliberately duplicated rather than hoisted into shared.js:
+// these are isolated script contexts and the shared thing is the string, not the function.
 const PBP_NOTES_RECORD_LOCK_PREFIX = "pbp-hl:";
 function _pbpNotesRecordLockName(key) { return PBP_NOTES_RECORD_LOCK_PREFIX + key; }
 

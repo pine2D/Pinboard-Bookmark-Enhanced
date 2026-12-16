@@ -8169,10 +8169,9 @@ for (const f of readdirSync(root).filter((n) => n.endsWith(".js"))) {
   }
 }
 
-// K25: the pbp-hl:<key> Web Lock prefix has five writers -- four resident
+// K25: the pbp-hl:<key> Web Lock prefix has four resident writers
 // (md-highlight.js's reader commit path, library-notes.js's delete path,
-// options-backup.js's backup restore, notes-sync.js's sync store) plus background.js's retiring
-// pbpClaimLegacyHighlightOwners() one-shot legacy-owner migration -- that
+// options-backup.js's backup restore, notes-sync.js's sync store) that
 // coordinate purely by each independently producing the SAME string
 // literal. The writer contract comments document this set; this gate makes
 // the set of files doing so machine-checked rather than relying on comments.
@@ -8191,13 +8190,6 @@ for (const f of readdirSync(root).filter((n) => n.endsWith(".js"))) {
 // writer, and the scan only counts the literal quoted exactly as "pbp-hl:"
 // or 'pbp-hl:' (covers both the bare assignment and the "pbp-hl:" + key
 // concatenation form) in the remaining, non-comment code.
-//
-// PBP_HL_LOCK_PREFIX_WRITERS below is the line that needs editing when
-// background.js's pbpClaimLegacyHighlightOwners() migration retires
-// (.agents/registers/expiring-items.md, due 2026-12-31): deleting its inline "pbp-hl:"
-// literal from background.js is meant to make this gate fail on purpose
-// (background.js drops out of the detected set while still being
-// registered here) until "background.js" is removed from this array too.
 {
   // Self-test the shared scanner against exactly the string-boundary hazard
   // this gate depends on it handling, before trusting it (same discipline as
@@ -8226,7 +8218,7 @@ for (const f of readdirSync(root).filter((n) => n.endsWith(".js"))) {
   check(countPbpHl(selfCheckDanger) === 1,
     'ui-contract: the pbp-hl: writer-set gate\'s comment stripper is broken on the `x + "/*"` string-boundary hazard -- it swallowed a real "pbp-hl:" literal that sits between that string and a later unrelated block comment (this is the exact background.js:3020/:1820 shape, reproduced in isolation so it does not depend on that file\'s current line order); a regex-based stripper without string tracking fails this case, which is why this gate must reuse the character-scanning stripJsComments defined above instead of rolling its own');
 
-  const PBP_HL_LOCK_PREFIX_WRITERS = ["background.js", "library-notes.js", "md-highlight.js", "notes-sync.js", "options-backup.js"];
+  const PBP_HL_LOCK_PREFIX_WRITERS = ["library-notes.js", "md-highlight.js", "notes-sync.js", "options-backup.js"];
   const pbpHlLiteralRe = /["']pbp-hl:["']/;
   const detected = readdirSync(root)
     .filter((n) => n.endsWith(".js"))
