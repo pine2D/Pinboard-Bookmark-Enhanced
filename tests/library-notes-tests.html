@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="366"><title>library-notes Tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="369"><title>library-notes Tests</title>
 <link rel="stylesheet" href="../library.css">
 <style>
 body{font-family:monospace;padding:16px}.case{padding:5px;border-bottom:1px solid #ddd}.pass{color:#176}.fail{color:#b00}
@@ -2539,6 +2539,44 @@ const fireStorageChange = (changes, area) => { for (const fn of onChangedListene
       noteEntry().click();
       _pbpNotesCancelNoteEdit(_notesEditSessions.get(realHit.key));
       check('cancel from an empty note restores its single focused add-note entry',!detail().querySelector('textarea')&&noteEntry()?.textContent===t('libraryNotePlaceholderShort')&&document.activeElement===noteEntry());
+      for (const delayedEcho of [false, true]) {
+        let scans = 0;
+        const origScan = _pbpNotesScan;
+        _pbpNotesScan = async (...a) => { scans++; return origScan(...a); };
+        chrome.storage.local.set = async (patch) => {
+          await setFn(patch);
+          const changes = Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, { newValue: v }]));
+          if (delayedEcho) setTimeout(() => fireStorageChange(changes, 'local'), 15);
+          else fireStorageChange(changes, 'local');
+        };
+        try {
+          noteEntry().click();
+          input = detail().querySelector('textarea');
+          input.value = delayedEcho ? 'saved with delayed echo' : 'saved with sync echo';
+          input.dispatchEvent(new Event('input'));
+          scans = 0;
+          await _pbpNotesSaveNote(_notesEditSessions.get(realHit.key));
+          const btnAfterSave = noteEntry();
+          await new Promise(r => setTimeout(r, 280));
+          check('note save suppresses 250ms self-echo refresh (' + (delayedEcho ? 'delayed' : 'sync') + ' onChanged) and keeps edit button identity/focus',
+            scans === 1 && _notesHlRefreshTimer === 0 && noteEntry() === btnAfterSave && document.activeElement === btnAfterSave);
+        } finally {
+          _pbpNotesScan = origScan;
+          chrome.storage.local.set = setFn;
+          clearTimeout(_notesHlRefreshTimer);
+          _notesHlRefreshTimer = 0;
+          _notesRecentSelfEcho.clear();
+        }
+      }
+      {
+        const extRec = { ...store[key], items: [{ ...store[key].items[0], note: 'from another reader tab' }] };
+        store[key] = extRec;
+        fireStorageChange({ [key]: { newValue: extRec } }, 'local');
+        const armed = _notesHlRefreshTimer !== 0;
+        await renderNotesPanel();
+        check('external highlight storage change arms 250ms refresh and explicit renderNotesPanel cancels the pending timer',
+          armed && _notesHlRefreshTimer === 0);
+      }
       reset();store[key].items[1]={...item,id:'peer',quote:'Second quote',note:'second note',ts:124};await renderNotesPanel();
       _pbpNotesBeginNoteEdit(_pbpNotesHits().find(h=>h.item.id==='editable'));
       _pbpNotesBeginNoteEdit(_pbpNotesHits().find(h=>h.item.id==='peer'));

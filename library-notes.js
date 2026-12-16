@@ -923,6 +923,26 @@ function _pbpNotesTakeReaderRequest() {
     .catch(e => { console.warn("[library-notes] reader request unavailable:", e?.name); return null; });
 }
 let _notesReaderRequest = _pbpNotesTakeReaderRequest();
+let _notesHlRefreshTimer = 0;
+const _notesInflightSelfWrites = new Map();
+const _notesRecentSelfEcho = new Map();
+
+function _pbpNotesSelfEchoSignature(rec) {
+  return rec && typeof rec === "object" ? JSON.stringify(rec) : "";
+}
+
+function _pbpNotesConsumeSelfEcho(hlKeys, changes) {
+  if (!hlKeys.every((key) => (_notesInflightSelfWrites.get(key) || 0) > 0 ||
+      (_notesRecentSelfEcho.has(key) && _notesRecentSelfEcho.get(key) === _pbpNotesSelfEchoSignature(changes[key]?.newValue)))) {
+    for (const key of hlKeys) _notesRecentSelfEcho.delete(key);
+    return false;
+  }
+  for (const key of hlKeys) {
+    if ((_notesInflightSelfWrites.get(key) || 0) > 0) _notesInflightSelfWrites.set(key, -Math.abs(_notesInflightSelfWrites.get(key)));
+    else _notesRecentSelfEcho.delete(key);
+  }
+  return true;
+}
 
 // Narrow (single-pane) mode. Mirrors library.css's 860px threshold -- the CSS
 // is the source of truth; this is the same number, not a second layout rule.
@@ -2048,17 +2068,39 @@ async function _pbpNotesWriteOwnerMatches(ownerAtOpen, revision) {
   return owner === ownerAtOpen && revision === _notesAuthRevision;
 }
 async function _pbpNotesStoreRecord(key, record, owner, revision) {
-  if (typeof pbpNotesWriteRecord === "function") {
-    try {
-      await pbpNotesWriteRecord(key,record,owner,{locked:true,getCurrentOwner:async()=>
-        await _pbpNotesWriteOwnerMatches(owner,revision) ? owner : null});
-    } catch (error) {
-      if (error.code === "account_changed") return "changed";
-      throw error;
+  const prevInflight = Math.abs(_notesInflightSelfWrites.get(key) || 0);
+  _notesInflightSelfWrites.set(key, prevInflight + 1);
+  let written = null;
+  let committed = false;
+  try {
+    if (typeof pbpNotesWriteRecord === "function") {
+      try {
+        written = await pbpNotesWriteRecord(key,record,owner,{locked:true,getCurrentOwner:async()=>
+          await _pbpNotesWriteOwnerMatches(owner,revision) ? owner : null});
+        committed = true;
+      } catch (error) {
+        if (error.code === "account_changed") return "changed";
+        throw error;
+      }
+    } else if (record.items.length) {
+      await chrome.storage.local.set({[key]:record});
+      written = record;
+      committed = true;
+    } else {
+      await chrome.storage.local.remove(key);
+      committed = true;
     }
-  } else if (record.items.length) await chrome.storage.local.set({[key]:record});
-  else await chrome.storage.local.remove(key);
-  return "saved";
+    return "saved";
+  } finally {
+    const raw = _notesInflightSelfWrites.get(key) || 0;
+    const sawSyncEcho = raw < 0;
+    if (prevInflight > 0) _notesInflightSelfWrites.set(key, prevInflight);
+    else _notesInflightSelfWrites.delete(key);
+    if (committed && !sawSyncEcho) {
+      const hasStored = !!(written && ((Array.isArray(written.items) && written.items.length) || written.notesSync));
+      _notesRecentSelfEcho.set(key, hasStored ? _pbpNotesSelfEchoSignature(written) : "");
+    }
+  }
 }
 async function _pbpNotesWriteItem(hit, patch, ownerAtOpen) {
   if (!hit?.item || !hit.row?.key) return "gone";
@@ -2520,6 +2562,8 @@ function _pbpNotesFocusAfterDelete(position) {
 async function renderNotesPanel(beforeRender) {
   const list = $id("notes-list");
   if (!list) return false;
+  clearTimeout(_notesHlRefreshTimer);
+  _notesHlRefreshTimer = 0;
   const gen = ++_notesRenderGen;
   _pbpNotesBuildColorFilters();
   // The scan is a real storage round trip (getKeys + get over every pbp_hl_
@@ -2828,13 +2872,14 @@ document.addEventListener("pbp-lib-view", (e) => {
 // DOM that nothing has rebuilt in the meantime. Visibility is re-checked
 // there too: the user may have left for the vocabulary view mid-burst, and
 // that view's own activation will re-scan on the way back.
-let _notesHlRefreshTimer = 0;
 if (typeof $id === "function" && typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged) {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
-    if (!Object.keys(changes).some((key) => key.startsWith("pbp_hl_") && key !== "pbp_hl_last_color")) return;
+    const hlKeys = Object.keys(changes).filter((key) => key.startsWith("pbp_hl_") && key !== "pbp_hl_last_color");
+    if (!hlKeys.length || _pbpNotesConsumeSelfEcho(hlKeys, changes)) return;
     clearTimeout(_notesHlRefreshTimer);
     _notesHlRefreshTimer = setTimeout(() => {
+      _notesHlRefreshTimer = 0;
       const view = $id("view-notes");
       if (!view || view.hidden) return;
       _pbpNotesRefreshPreservingState();

@@ -73,7 +73,9 @@ async function main(argv) {
   const plan = createAuditPlan(catalog, options, impact);
   if (options.plan || options.list) { writeFileSync(1, JSON.stringify(plan, null, 2) + '\n'); return; }
   if (options.report && isInside(options.report, ROOT)) throw new Error('Use --report outside the repo');
-  const scope = { scenarios: plan.scenarios.map(r => r.id), jobs: plan.jobs.length };
+  const headed = plan.jobs.some(j => j.headed || j.runner === 'render' ||
+    (j.runner === 'node' && ['tests/ask-history-tests.mjs', 'tests/upgrade-path-tests.mjs'].includes(j.file)));
+  const scope = { scenarios: plan.scenarios.map(r => r.id), jobs: plan.jobs.length, headed };
   const run = startQa('audit', scope);
   const output = options.report ? resolve(options.report) : resolve(run, 'report.json');
   scope.report = output;

@@ -6,7 +6,7 @@ import { cpus, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { pageJobs } from '../scripts/qa-session.mjs';
+import { isIsolatedXvfb, needsIsolatedDisplay, pageJobs, sanitizeDisplayEnv, withIsolatedDisplay } from '../scripts/qa-session.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const session = new URL('../scripts/qa-session.mjs', import.meta.url).href;
@@ -150,3 +150,53 @@ test('ECDICT stops heap polling and removes the profile on launch, import or clo
   }
   assert.equal(readFileSync(join(home, 'closed'), 'utf8'), 'xx');
 });
+
+test('display isolation strips unusable or Xvfb-conflicting WAYLAND_DISPLAY and preserves stderr',
+  { skip: process.platform !== 'linux' }, t => {
+    const { home } = sandbox(t);
+    const sockDir = join(home, 'runtime');
+    mkdirSync(sockDir);
+    writeFileSync(join(sockDir, 'wayland-0'), '');
+
+    const missingRuntime = sanitizeDisplayEnv({ WAYLAND_DISPLAY: 'wayland-0', DISPLAY: ':0' });
+    assert.equal('WAYLAND_DISPLAY' in missingRuntime, false);
+
+    const underXvfbAuth = sanitizeDisplayEnv({
+      WAYLAND_DISPLAY: 'wayland-0',
+      XDG_RUNTIME_DIR: sockDir,
+      XAUTHORITY: '/tmp/xvfb-run.abc123/Xauthority',
+      DISPLAY: ':99',
+    });
+    assert.equal(isIsolatedXvfb(underXvfbAuth), true);
+    assert.equal('WAYLAND_DISPLAY' in underXvfbAuth, false);
+
+    const liveDesktop = sanitizeDisplayEnv({
+      WAYLAND_DISPLAY: 'wayland-0',
+      XDG_RUNTIME_DIR: sockDir,
+      DISPLAY: ':0',
+    });
+    assert.equal(liveDesktop.WAYLAND_DISPLAY, 'wayland-0');
+
+    const fakeBin = join(home, 'bin');
+    mkdirSync(fakeBin);
+    const fakeXvfb = join(fakeBin, 'xvfb-run');
+    writeFileSync(fakeXvfb, '#!/bin/sh\nshift\nDISPLAY=:109 XAUTHORITY=/tmp/xvfb-run.fake/Xauthority "$@" 2>&1\n', { mode: 0o755 });
+    const baseEnv = { PATH: `${fakeBin}:${process.env.PATH}`, DISPLAY: ':0', WAYLAND_DISPLAY: 'wayland-0', XDG_RUNTIME_DIR: sockDir };
+    assert.equal(needsIsolatedDisplay('ask-history', {}, baseEnv), true);
+    assert.equal(needsIsolatedDisplay('ask-history', {}, { ...baseEnv, PBP_REAL_DISPLAY: '1' }), false);
+    assert.equal(needsIsolatedDisplay('ask-history', {}, { ...baseEnv, XAUTHORITY: '/tmp/xvfb-run.fake/Xauthority' }), false);
+    assert.equal(needsIsolatedDisplay('verify', { groups: ['static', 'pages'] }, baseEnv), false);
+    assert.equal(needsIsolatedDisplay('verify', { groups: ['journeys'] }, baseEnv), true);
+    assert.equal(needsIsolatedDisplay('drive', { headless: true }, baseEnv), false);
+    assert.equal(needsIsolatedDisplay('drive', { headless: false }, baseEnv), true);
+
+    const wrapped = withIsolatedDisplay(process.execPath, ['-e', 'console.log("OUT:" + process.env.DISPLAY + ":" + (process.env.WAYLAND_DISPLAY || "none")); console.error("ERR:kept");'], baseEnv);
+    const proc = spawnSync(wrapped.command, wrapped.args, {
+      env: wrapped.options.env,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
+    });
+    assert.equal(proc.status, 0, proc.stderr);
+    assert.equal(proc.stdout, 'OUT::109:none\n');
+    assert.equal(proc.output[3], 'ERR:kept\n');
+  });

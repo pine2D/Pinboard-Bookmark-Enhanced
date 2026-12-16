@@ -67,8 +67,53 @@ export function recordPhase(phase, result) {
     JSON.stringify({ at: new Date().toISOString(), phase, ...result }) + '\n', { mode: 0o600 });
 }
 
+const signals = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 };
+
+export function isIsolatedXvfb(env = process.env) {
+  return env.PBP_XVFB_ISOLATED === '1' || /(?:^|\/)xvfb-run\./.test(env.XAUTHORITY || '');
+}
+
+export function sanitizeDisplayEnv(env = process.env) {
+  if (process.platform !== 'linux' || !env.WAYLAND_DISPLAY) return env;
+  const missingSocket = !env.XDG_RUNTIME_DIR || !existsSync(join(env.XDG_RUNTIME_DIR, env.WAYLAND_DISPLAY));
+  if (isIsolatedXvfb(env) || missingSocket) delete env.WAYLAND_DISPLAY;
+  return env;
+}
+
+function hasXvfbRun(env = process.env) {
+  return (env.PATH || '').split(':').filter(Boolean).some(dir => existsSync(join(dir, 'xvfb-run')));
+}
+
+export function needsIsolatedDisplay(kind, details = {}, env = process.env) {
+  if (process.platform !== 'linux' || env.PBP_QA_OWNER || env.PBP_REAL_DISPLAY === '1' || isIsolatedXvfb(env)) return false;
+  if (!hasXvfbRun(env)) return false;
+  const playwrightBase = kind === 'ecdict' ? process.cwd() : root;
+  if (!existsSync(join(playwrightBase, '.qa-scan/node_modules/playwright/package.json'))) return false;
+  if (kind === 'verify') return Array.isArray(details.groups) && details.groups.some(g => g === 'render' || g === 'journeys');
+  if (kind === 'audit') return !!details.headed;
+  if (kind === 'drive' || kind === 'cold') return !details.headless;
+  if (kind === 'research') return details.driver === 'upgrade-path-tests.mjs';
+  return kind === 'ask-history' || kind === 'render' || kind === 'ecdict';
+}
+
+export function withIsolatedDisplay(command, args, env = process.env) {
+  const nextEnv = sanitizeDisplayEnv({ ...env, PBP_XVFB_ISOLATED: '1' });
+  return {
+    command: 'xvfb-run',
+    args: ['-a', 'sh', '-c', 'exec "$@" 2>&3', 'sh', command, ...args],
+    options: { stdio: ['inherit', 'inherit', 'inherit', 2], env: nextEnv },
+  };
+}
+
 export function startQa(kind, details = {}) {
-  const env = process.env;
+  const env = sanitizeDisplayEnv(process.env);
+  if (kind !== 'verify' && kind !== 'research' && needsIsolatedDisplay(kind, details, env)) {
+    const wrapped = withIsolatedDisplay(process.execPath, [...process.execArgv, ...process.argv.slice(1)], env);
+    const noop = () => {};
+    for (const sig of Object.keys(signals)) process.on(sig, noop);
+    const res = spawnSync(wrapped.command, wrapped.args, wrapped.options);
+    process.exit(res.status ?? (res.signal ? (signals[res.signal] || 1) : 1));
+  }
   if (env.PBP_QA_OWNER) {
     if (!/^\d+\/\d+$/.test(env.PBP_QA_OWNER)) throw new Error('Invalid inherited QA session');
     const [pid, fd] = env.PBP_QA_OWNER.split('/');
@@ -103,8 +148,6 @@ export function startQa(kind, details = {}) {
   console.error('[qa] ' + file);
   return run;
 }
-
-const signals = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 };
 
 // Playwright owns graceful browser shutdown. On SIGINT it can call process.exit()
 // without resuming an async finally. Keep a synchronous fallback until close completes.
@@ -169,19 +212,26 @@ export async function runQaChild(command, args, options = {}) {
 if (process.argv[1] && resolve(process.argv[1]) === self) {
   const [kind, ...args] = process.argv.slice(2);
   const verify = kind === 'verify';
+  let details;
   if (verify) {
     const groups = args.flatMap(arg => arg.slice('--group='.length).split(','));
-    startQa(kind, { groups: groups.length ? [...new Set(groups)] : ['all'], retry: process.env.PBP_RETRY_FLAKY === '1' });
+    details = { groups: groups.length ? [...new Set(groups)] : ['all'], retry: process.env.PBP_RETRY_FLAKY === '1' };
   } else if (kind === 'research' && args.length) {
     // One-off Node drivers share the lock. Never record arbitrary argv or environment.
     args[0] = resolve(args[0]);
-    startQa(kind, { driver: basename(args[0]) });
+    details = { driver: basename(args[0]) };
   } else {
     throw new Error('Usage: node scripts/qa-session.mjs research <driver.cjs> [args...]');
   }
-  const result = await runQaChild(verify ? 'sh' : process.execPath,
-    verify ? [join(root, 'scripts/verify.sh'), ...args] : args,
-    { env: verify ? { ...process.env, PBP_VERIFY_CHILD: '1' } : process.env });
+  const isolate = needsIsolatedDisplay(kind, details, process.env);
+  startQa(kind, details);
+  const childCmd = verify ? 'sh' : process.execPath;
+  const childArgs = verify ? [join(root, 'scripts/verify.sh'), ...args] : args;
+  const childEnv = verify ? { ...process.env, PBP_VERIFY_CHILD: '1' } : process.env;
+  const launch = isolate
+    ? withIsolatedDisplay(childCmd, childArgs, childEnv)
+    : { command: childCmd, args: childArgs, options: { env: childEnv } };
+  const result = await runQaChild(launch.command, launch.args, launch.options);
   if (result.error) console.error('[qa] ' + result.error);
   process.exitCode = result.code ?? signals[result.signal] ?? 1;
 }
