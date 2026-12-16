@@ -15,13 +15,13 @@ function sandbox(t) {
   const home = mkdtempSync(join(tmpdir(), 'pbp-session-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const env = { ...process.env, HOME: home, TMPDIR: home };
-  for (const key of Object.keys(env)) if (/^(PBP_|GIT_)/.test(key)) delete env[key];
+  for (const key of Object.keys(env)) if (/^(PBP_|GIT_|XAUTHORITY$|WAYLAND_DISPLAY$|DISPLAY$)/.test(key)) delete env[key];
   const run = (args, extra = {}) => spawnSync(process.execPath, args, {
     cwd: home, env: { ...env, ...extra }, encoding: 'utf8', timeout: 10000,
   });
   const enter = (code, extra) => run(['--input-type=module', '-e',
     'import { startQa } from ' + JSON.stringify(session) + '; const dir = startQa("test", { scope: "one" }); ' + code], extra);
-  return { home, run, enter };
+  return { home, env, run, enter };
 }
 
 test('local page limit also constrains the print-counts pool', () => {
@@ -205,7 +205,7 @@ test('display isolation strips unusable or Xvfb-conflicting WAYLAND_DISPLAY and 
 
 test('direct isolateQaDisplay forwards PID-targeted SIGTERM and SIGINT without running parent body twice',
   { skip: process.platform !== 'linux' }, async t => {
-    const { home } = sandbox(t);
+    const { home, env } = sandbox(t);
     const fakeBin = join(home, 'bin');
     mkdirSync(fakeBin);
     writeFileSync(join(fakeBin, 'xvfb-run'), [
@@ -222,7 +222,7 @@ test('direct isolateQaDisplay forwards PID-targeted SIGTERM and SIGINT without r
       'appendFileSync(process.env.BODY_LOG, process.env.DISPLAY + "\\n");',
       'process.on("SIGTERM", () => { writeFileSync(process.env.STOP_LOG, "stopped"); process.exit(143); });',
       'writeFileSync(process.env.READY_LOG, String(process.pid));',
-      'setInterval(() => {}, 1000);',
+      'setTimeout(() => process.exit(2), 8000);',
     ].join('\n'));
 
     for (const [sig, expectedCode] of [['SIGTERM', 143], ['SIGINT', 130]]) {
@@ -232,10 +232,8 @@ test('direct isolateQaDisplay forwards PID-targeted SIGTERM and SIGINT without r
       const child = spawn(process.execPath, [driver], {
         cwd: home,
         env: {
-          ...process.env,
-          HOME: home,
-          TMPDIR: home,
-          PATH: `${fakeBin}:${process.env.PATH}`,
+          ...env,
+          PATH: `${fakeBin}:${env.PATH || ''}`,
           DISPLAY: ':0',
           WAYLAND_DISPLAY: 'wayland-0',
           READY_LOG: readyLog,
@@ -245,15 +243,32 @@ test('direct isolateQaDisplay forwards PID-targeted SIGTERM and SIGINT without r
         stdio: 'ignore',
       });
       const exited = new Promise(resolve => child.once('close', (code, signal) => resolve({ code, signal })));
-      const deadline = Date.now() + 5000;
-      while (!existsSync(readyLog) && Date.now() < deadline) await new Promise(r => setTimeout(r, 20));
-      assert.ok(existsSync(readyLog), 'isolated child reached ready state for ' + sig);
-      const innerPid = Number(readFileSync(readyLog, 'utf8').trim());
-      assert.notEqual(innerPid, child.pid);
-      child.kill(sig);
-      const outcome = await exited;
-      assert.equal(outcome.code, expectedCode, sig + ' exit code');
-      assert.ok(existsSync(stopLog), 'inner child received forwarded TERM on ' + sig);
-      assert.equal(readFileSync(bodyLog, 'utf8'), ':119\n');
+      let innerPid = 0;
+      let waitTimer = 0;
+      try {
+        const deadline = Date.now() + 5000;
+        while (!existsSync(readyLog) && child.exitCode === null && Date.now() < deadline) {
+          await new Promise(r => setTimeout(r, 20));
+        }
+        assert.ok(existsSync(readyLog), 'isolated child reached ready state for ' + sig);
+        innerPid = Number(readFileSync(readyLog, 'utf8').trim());
+        assert.notEqual(innerPid, child.pid);
+        child.kill(sig);
+        const outcome = await Promise.race([
+          exited,
+          new Promise((_, reject) => { waitTimer = setTimeout(() => reject(new Error(sig + ' wait timed out')), 5000); }),
+        ]);
+        assert.equal(outcome.code, expectedCode, sig + ' exit code');
+        assert.ok(existsSync(stopLog), 'inner child received forwarded TERM on ' + sig);
+        assert.equal(readFileSync(bodyLog, 'utf8'), ':119\n');
+      } finally {
+        clearTimeout(waitTimer);
+        if (child.exitCode === null && child.signalCode === null) {
+          try { child.kill('SIGKILL'); } catch {}
+        }
+        if (innerPid && innerPid !== child.pid) {
+          try { process.kill(innerPid, 'SIGKILL'); } catch {}
+        }
+      }
     }
   });
