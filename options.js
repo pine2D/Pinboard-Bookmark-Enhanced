@@ -3155,10 +3155,10 @@ document.addEventListener("DOMContentLoaded", async () => {
       const stop = visible.find((b) => b.classList.contains("active")) || visible[0];
       document.querySelectorAll(".tab-btn").forEach((b) => { b.tabIndex = b === stop ? 0 : -1; });
     }
-    for (const id of ["opt-show-search", "opt-show-badge", "opt-show-suggest-tags"]) {
-      const row = $id(id)?.closest(".pref-row");
-      if (row) row.hidden = service !== "pinboard";
-    }
+    const badge = $id("opt-show-badge")?.closest(".pref-row");
+    if (badge) badge.hidden = service !== "pinboard";
+    const suggestions = $id("opt-show-suggest-tags")?.closest(".pref-row");
+    if (suggestions) suggestions.hidden = service === "karakeep";
     // linkding's browsing checks have their own switch in its connection
     // settings; the general one would only contradict it there.
     // One row, so the note keeps the switch as its owner control; .hidden, as

@@ -3600,14 +3600,59 @@ function pbpBookmarkParseTags(text) {
 function pbpBookmarkHome(settings, unread = false) {
   const connection = pbpBookmarkConnection(settings);
   if (connection.service === "pinboard") return "https://pinboard.in/u:" + encodeURIComponent(connection.account) + (unread ? "/unread/" : "/");
-  // Navigation never carries credentials; the service owns its web filters.
-  if (connection.service === "karakeep" && unread && connection.readLaterListId) {
-    return connection.baseUrl + "dashboard/lists/" + encodeURIComponent(connection.readLaterListId);
+  return (unread && pbpBookmarkViewUrl(connection, "unread")) || connection.baseUrl || "";
+}
+
+// These are web pages, opened with the browser's own session. Keep the
+// configured subpath and never copy API credentials or gateway headers.
+function pbpBookmarkDetailId(service, id) {
+  if (typeof id !== "string") return false;
+  if (service === "linkding") return /^[1-9][0-9]*$/.test(id) && Number.isSafeInteger(Number(id));
+  return service === "karakeep" && /^[a-zA-Z0-9_-]{1,128}$/.test(id);
+}
+
+function pbpBookmarkViewUrl(connection, view, value) {
+  const {service, account, baseUrl, readLaterListId, sharingEnabled} = connection;
+  if (view === "search") {
+    const query = typeof value === "string" ? value.trim() : "";
+    if (!query || !account) return "";
+    if (service === "pinboard") return "https://pinboard.in/search/u:" + encodeURIComponent(account) + "?query=" + encodeURIComponent(query);
+    if (!baseUrl || !pbpSelfHostedAuth(connection)) return "";
+    const url = new URL(baseUrl + (service === "karakeep" ? "dashboard/search" : "bookmarks"));
+    url.searchParams.set("q", query);
+    return url.href;
   }
-  if (connection.service === "linkding" && unread && connection.baseUrl) {
-    return connection.baseUrl + "bookmarks?unread=yes";
+  if (!baseUrl || !pbpSelfHostedAuth(connection)) return "";
+  if (view === "detail") {
+    if (!account || !pbpBookmarkDetailId(service, value)) return "";
+    return baseUrl + (service === "karakeep" ? "dashboard/preview/" : "bookmarks?details=") + value;
   }
-  return connection.baseUrl || "";
+  if (service === "karakeep") {
+    if (view === "all") return baseUrl + "dashboard/bookmarks";
+    if (view === "favourites") return baseUrl + "dashboard/favourites";
+    if (view === "archive") return baseUrl + "dashboard/archive";
+    if (view === "lists") return baseUrl + "dashboard/lists";
+    if (view === "unread" && typeof readLaterListId === "string" && readLaterListId.trim() && !/^\.{1,2}$/.test(readLaterListId)) {
+      return baseUrl + "dashboard/lists/" + encodeURIComponent(readLaterListId);
+    }
+  } else {
+    if (view === "all") return baseUrl + "bookmarks";
+    if (view === "unread") return baseUrl + "bookmarks?unread=yes";
+    if (view === "archive") return baseUrl + "bookmarks/archived";
+    if (view === "shared" && sharingEnabled) return baseUrl + "bookmarks/shared";
+  }
+  return "";
+}
+
+async function pbpOpenBookmarkView(account, view, value, active = true) {
+  try {
+    const fresh = await pbpReadBookmarkConnection();
+    if (!account || fresh.account !== account) return;
+    const url = pbpBookmarkViewUrl(fresh, view, value);
+    if (url) await chrome.tabs.create({url, active});
+  } catch (error) {
+    console.warn("[bookmarks] could not open view", error?.name);
+  }
 }
 
 // Adopt the active legacy library once; switching bookmark credentials never

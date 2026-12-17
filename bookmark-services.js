@@ -247,9 +247,8 @@ function pbpCreateBookmarkServiceClient(config) {
     return readLaterListId;
   };
   // {bookmark, metadata}: the stored bookmark (or null) and, for linkding, the
-  // page's title and description as its server read them (routes.py check():
-  // website_loader's WebsiteMetadata, each a string or null; null as a whole
-  // when the answer carries none). Karakeep's check reads no page: null.
+  // title, description and rule tags from the same check. auto_tags is a
+  // sibling of metadata in linkding; it can exist without page information.
   const check = async url => {
     if (!pbpBookmarkWebUrl(url)) throw pbpBookmarkServiceError("invalid_request");
     if (service === "linkding") {
@@ -257,8 +256,14 @@ function pbpCreateBookmarkServiceClient(config) {
       if (!data || !Object.hasOwn(data,"bookmark")) throw pbpBookmarkServiceError("invalid_response");
       const meta = data.metadata;
       const text = value => typeof value === "string" ? value : null;
+      const metadata = meta && typeof meta === "object" && !Array.isArray(meta)
+        ? {title:text(meta.title),description:text(meta.description)} : {};
+      if (Array.isArray(data.auto_tags)) {
+        const tags = data.auto_tags.filter(tag => typeof tag === "string" && tag.trim()).map(tag => tag.trim());
+        if (tags.length) metadata.autoTags = tags;
+      }
       return {bookmark:data.bookmark === null ? null : pbpBookmarkNormalize(service,data.bookmark),
-        metadata:meta && typeof meta === "object" && !Array.isArray(meta) ? {title:text(meta.title),description:text(meta.description)} : null};
+        metadata:Object.keys(metadata).length ? metadata : null};
     }
     return {bookmark:await lookup(url), metadata:null};
   };

@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="190"><title>Bookmark Services Tests</title></head><body>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="195"><title>Bookmark Services Tests</title></head><body>
 <h1>Bookmark services</h1><div id="results"></div><div id="summary"></div>
 <script src="../shared.js"></script><script src="../bookmark-services.js"></script>
 <script src="../options-backup.js"></script>
@@ -57,6 +57,57 @@ test("quick links keep service-specific unread destinations and configured subpa
   const pinboard = {bookmarkService:"pinboard",pinboardToken:obfuscateKey("fixture-user:fixture-token")};
   equal(pbpBookmarkHome(pinboard),"https://pinboard.in/u:fixture-user/");
   equal(pbpBookmarkHome(pinboard,true),"https://pinboard.in/u:fixture-user/unread/");
+});
+test("Karakeep offers an unread view only with a list bound to this account", () => {
+  const baseUrl = "https://example.org/bookmarks/";
+  const settings = {bookmarkService:"karakeep",karakeepUrl:baseUrl,karakeepReadLaterListId:"later",
+    karakeepToken:pbpBookmarkCredentialSeal({baseUrl,token:"fixture",connectionId:"test",userId:"me"})};
+  for (const owner of ["", "other", pbpBookmarkConnection(settings).account]) {
+    const connection = pbpBookmarkConnection({...settings,karakeepReadLaterListOwner:owner});
+    equal(pbpBookmarkViewUrl(connection,"unread"),owner === connection.account ? baseUrl+"dashboard/lists/later" : "");
+  }
+});
+test("web views preserve subpaths, escape searches and keep unsupported views closed",()=>{
+  const baseUrl="https://books.example/sub/path/", query="c++ & #标签?=x/ü";
+  const kk={service:"karakeep",account:"karakeep:test",baseUrl};
+  const ld={service:"linkding",account:"linkding:test",baseUrl};
+  for(const [connection,path] of [[kk,"dashboard/search"],[ld,"bookmarks"]]){
+    const target=new URL(pbpBookmarkViewUrl(connection,"search"," "+query+" "));
+    equal(target.origin+target.pathname,baseUrl+path);
+    equal([...target.searchParams],[["q",query]]);
+    equal(target.hash,"");
+    equal(pbpBookmarkViewUrl(connection,"search","  "),"");
+    equal(pbpBookmarkViewUrl({...connection,account:""},"search",query),"");
+    equal(pbpBookmarkViewUrl(connection,"unexpected"),"");
+    for(const id of ["",0,7,null,"..","/other","x?redirect","x#part","%2e%2e","x".repeat(129)]){
+      equal(pbpBookmarkViewUrl(connection,"detail",id),"");
+    }
+  }
+  equal(pbpBookmarkViewUrl(kk,"detail","id_1-2"),baseUrl+"dashboard/preview/id_1-2");
+  equal(pbpBookmarkViewUrl(ld,"detail","21"),baseUrl+"bookmarks?details=21");
+  for(const bad of ["-1","0","x","1e3","9007199254740992"])equal(pbpBookmarkViewUrl(ld,"detail",bad),"");
+  equal(pbpBookmarkViewUrl(kk,"unread"),"");
+  equal(pbpBookmarkViewUrl(ld,"shared"),"");
+  equal(pbpBookmarkViewUrl({...ld,sharingEnabled:true},"shared"),baseUrl+"bookmarks/shared");
+  equal(pbpBookmarkViewUrl(kk,"shared"),"");
+  equal(pbpBookmarkViewUrl(ld,"lists"),"");
+  const pin={service:"pinboard",account:"a+b",baseUrl:"https://pinboard.in/"};
+  equal(pbpBookmarkViewUrl(pin,"detail","1"),"");
+  equal(pbpBookmarkViewUrl(pin,"search",query),"https://pinboard.in/search/u:a%2Bb?query="+encodeURIComponent(query));
+});
+test("linkding rule tags come from check, without replacing a saved bookmark's tags",async()=>{
+  // v1.47.0 bookmarks/tests/test_bookmarks_api.py: check returns auto_tags beside metadata.
+  const {client,calls}=harness("linkding",[[200,{bookmark:ld,metadata:{url:pageUrl,title:null,description:"Intro",preview_image:null},auto_tags:["work","Study notes"]}]]);
+  const result=await client.check(pageUrl);
+  equal(result.metadata,{title:null,description:"Intro",autoTags:["work","Study notes"]});
+  equal(result.bookmark.tags,["work"]);
+  equal(calls.length,1);
+});
+test("linkding optional rule tags tolerate missing metadata and malformed entries",async()=>{
+  for(const [auto_tags,expected] of [[null,null],["a",null],[[null," ",{}],null],[[" A ","B",7],{autoTags:["A","B"]}]]){
+    const {client}=harness("linkding",[[200,{bookmark:null,metadata:null,auto_tags}]]);
+    equal(await client.check(pageUrl),{bookmark:null,metadata:expected});
+  }
 });
 test("linkding lookup preserves independent notes, summary, unread and visibility", async()=>{const {client,calls}=harness("linkding",[[200,{bookmark:ld,metadata:{},auto_tags:[]}]]);const b=await client.lookup(pageUrl);equal([b.id,b.url,b.title,b.notes,b.summary,b.tags,b.toread,b.private],["7",pageUrl,"Saved title","My note","Website summary",["work"],true,true]);equal(calls[0].url,"https://bookmarks.example/base/api/bookmarks/check/?url=https%3A%2F%2Fexample.com%2Farticle");equal(calls[0].headers.get("Authorization"),"Token fixture-token");equal(calls[0].redirect,"manual");equal(calls[0].credentials,"omit");});
 // routes.py check() (v1.47): metadata is website_loader's WebsiteMetadata,
@@ -910,20 +961,28 @@ test("the loaded state stays short however many tags the bookmark has, and any t
   for (const [label, tags] of [["one tag renamed", [...many.slice(0,-1),many.at(-1).slice(0,-1)+"y"]], ["one tag dropped", many.slice(1)],
     ["one tag added", [...many,"extra"]], ["two tags swapped for others", [...many.slice(2),"a","b"]]]) ok(version({...ld,tag_names:tags})!==loaded, label+" did not change the loaded state");
 });
+test("a skipped save keeps rule tags with the cached linkding record without another fetch",async()=>{
+  const h=await workerHarness("linkding",[[200,{bookmark:ld,metadata:null,auto_tags:["rule"]}]]);
+  const account=(await h.auth()).account;
+  equal((await h.submitSaveIntent({...saveIntent,mode:"skip"},{expectedAccount:account})).status,"skipped");
+  const row=h.state.cache.get(pageUrl);
+  equal([row?.account,row?.posts[0]?.bookmarkId,row?.metadata,h.state.calls.length],[account,"7",{autoTags:["rule"]},1]);
+});
 test("a popup update stops, writing nothing, when the bookmark changed elsewhere since it was loaded", async()=>{
   const update={...saveIntent,mode:"update",time:ld.date_added,title:"My title",tags:"work",notes:"My note"};
   const methods=h=>h.state.calls.map(c=>c.method+" "+new URL(c.url).pathname.replace("/base/api/","").replace("v1/",""));
   // linkding: another client changed the notes; its PATCH stamped date_modified.
   const elsewhere={...ld,notes:"Changed elsewhere",date_modified:"2026-10-02T08:00:00.123456Z"};
-  const ldStopped=await workerHarness("linkding",[[200,{bookmark:elsewhere,metadata:null,auto_tags:[]}]]);
+  const ldStopped=await workerHarness("linkding",[[200,{bookmark:elsewhere,metadata:null,auto_tags:["changed-rule"]}]]);
   const stopped=await ldStopped.submitPopupSaveIntent(update,(await ldStopped.auth()).account,null,undefined,LD_LOADED);
   equal([stopped.status,stopped.reason,stopped.unverified,methods(ldStopped)],["failed","changed_elsewhere",undefined,["GET bookmarks/check/"]]);
   equal([stopped.latestPost?.extended,stopped.latestPost?.version],["Changed elsewhere",pbpBookmarkAsPinboardPost(pbpBookmarkNormalize("linkding",elsewhere)).version],"the stop does not carry the bookmark as it is now");
+  equal(stopped.latestMetadata,{autoTags:["changed-rule"]},"a conflict discarded the latest URL rule tags");
   equal(ldStopped.state.queue.length,0,"a stopped update was queued");
   // The state it carries is the next press's base: that press is written.
   const ldSaved=await workerHarness("linkding",[[200,{bookmark:elsewhere,metadata:null,auto_tags:[]}],[200,{...elsewhere,title:"My title",date_modified:"2026-10-02T08:01:00.000001Z"}]]);
   const saved=await ldSaved.submitPopupSaveIntent(update,(await ldSaved.auth()).account,null,undefined,stopped.latestPost.version);
-  equal([saved.status,methods(ldSaved)],["saved",["GET bookmarks/check/","PATCH bookmarks/7/"]]);
+  equal([saved.status,saved.bookmarkId,methods(ldSaved)],["saved","7",["GET bookmarks/check/","PATCH bookmarks/7/"]]);
   // linkding's answer is the bookmark as it now stands: the popup's next base.
   equal(saved.version,pbpBookmarkAsPinboardPost(pbpBookmarkNormalize("linkding",{...elsewhere,title:"My title",date_modified:"2026-10-02T08:01:00.000001Z"})).version);
   // No loaded state is never a match: the form loads the bookmark again first.
@@ -940,7 +999,7 @@ test("a popup update stops, writing nothing, when the bookmark changed elsewhere
   // Unchanged: delivered as before, with no read beyond the duplicate check.
   const kkSaved=await workerHarness("karakeep",[[200,{bookmarkId:"bk1"}],[200,kk],[200,{id:"bk1",title:"My title",note:"My note"}]]);
   const kkResult=await kkSaved.submitPopupSaveIntent({...update,time:kk.createdAt},(await kkSaved.auth()).account,null,undefined,KK_LOADED);
-  equal([kkResult.status,kkResult.version,methods(kkSaved)],["saved",undefined,["GET bookmarks/check-url","GET bookmarks/bk1","PATCH bookmarks/bk1"]]);
+  equal([kkResult.status,kkResult.bookmarkId,kkResult.version,methods(kkSaved)],["saved","bk1",undefined,["GET bookmarks/check-url","GET bookmarks/bk1","PATCH bookmarks/bk1"]]);
 });
 test("saves without a loaded form keep their rules when the bookmark changed elsewhere", async()=>{
   // A quick save, Batch or replay merges into the bookmark as it is now.

@@ -771,7 +771,8 @@ async function pbpDeliverSelfHosted(intent, auth, settings, tagVocab, prefetched
     // request; unverified marks a form that had no loaded state to compare.
     if (verify && intent.mode === "update" && lookup.post?.version !== verify.expectedVersion) {
       return {result:{...pbpSaveFailure("changed_elsewhere"), ...(typeof verify.expectedVersion !== "string" ? {unverified:true} : {}),
-        ...(lookup.post ? {latestPost:lookup.post} : {})}, persisted:null, retryable:false};
+        ...(lookup.post ? {latestPost:lookup.post} : {}),
+        ...(lookup.metadata?.autoTags ? {latestMetadata:lookup.metadata} : {})}, persisted:null, retryable:false};
     }
     const plan = pbpResolveSavePlan(intent, lookup);
     if (plan.action === "failed") return {result:plan.result, persisted:null, retryable:false};
@@ -819,7 +820,9 @@ async function pbpDeliverSelfHosted(intent, auth, settings, tagVocab, prefetched
     // tags and Read Later after its answer: the form loads it again instead.
     const version = auth.service === "linkding" ? pbpBookmarkVersion(result.bookmark) : undefined;
     return {...(singleFile ? {singleFile:true} : {}),
-      result:{status:"saved", mutation:result.mutation, ...(version !== undefined ? {version} : {})}, persisted:{...plan.fields, private:result.bookmark.private, toread:result.bookmark.toread}, retryable:false};
+      result:{status:"saved", mutation:result.mutation, ...(version !== undefined ? {version} : {}),
+        ...(verify ? {bookmarkId:result.bookmark.id} : {})},
+      persisted:{...plan.fields, private:result.bookmark.private, toread:result.bookmark.toread}, retryable:false};
   } catch (error) {
     // linkding writes a new bookmark before its tags, so a tag the server
     // could not store may have left the bookmark behind without them.
@@ -891,12 +894,12 @@ function validateSaveIntent(intent) {
 async function fetchExistingBookmark(url, token, auth = pbpCaptureBookmarkAuth(token)) {
   try {
     if (pbpSelfHostedAuth(auth)) {
-      // metadata: what linkding read from the page (popup prefill when the
-      // browser's own title and description are turned off); null otherwise.
+      // Keep linkding's page prefill and URL rule tags with the lookup that
+      // supplied them, including a conflict that reloads the popup form.
       const {bookmark, metadata} = await pbpBookmarkClient(auth).check(url);
       const posts = bookmark ? [pbpBookmarkAsPinboardPost(bookmark)] : [];
       if (!pbpStatusCacheSet(url, auth, {bookmarked:!!bookmark, timestamp:Date.now(), posts, metadata})) throw pbpBookmarkServiceError("account_changed");
-      return {exists:!!bookmark, lookupFailed:false, post:posts[0] || null, bookmark};
+      return {exists:!!bookmark, lookupFailed:false, post:posts[0] || null, bookmark, metadata};
     }
 
     const resp = await pinboardFetch(`https://api.pinboard.in/v1/posts/get?auth_token=${token}&format=json&url=${encodeURIComponent(url)}`);
@@ -1191,12 +1194,12 @@ async function applySaveResultSideEffects(envelope, settings, {
   if (!persisted || (result?.status !== "saved" && result?.status !== "skipped")) return;
 
   try {
-    const cachedPosts = result.status === "skipped" ? pbpStatusCacheGet(persisted.url, auth)?.posts : undefined;
+    const cached = result.status === "skipped" ? pbpStatusCacheGet(persisted.url, auth) : null;
     const cacheUpdated = pbpStatusCacheSet(persisted.url, auth, {
       bookmarked: true,
       timestamp: Date.now(),
       toreadHint: persisted.toread === true,           // display stub — posts only ever come from a real posts/get response
-      ...(cachedPosts ? { posts: cachedPosts } : {}),
+      ...(cached?.posts ? { posts: cached.posts, metadata: cached.metadata } : {}),
     });
     if (cacheUpdated) {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -2083,7 +2086,8 @@ function pbpReaderStateBookmark(context, post) {
   const fields = pbpBookmarkFieldsFromPost(post, context.bookmarkUrl);
   if (!fields) return null;
   const tagNames = Array.isArray(post.tagNames) ? post.tagNames.slice() : fields.tags.split(/\s+/).filter(Boolean);
-  return { ...fields, tagNames, ...(typeof post.version === "string" ? { version: post.version } : {}) };
+  return { ...fields, tagNames, ...(typeof post.version === "string" ? { version: post.version } : {}),
+    ...(pbpBookmarkDetailId(pbpBookmarkAccountService(context.account), post.bookmarkId) ? {bookmarkId:post.bookmarkId} : {}) };
 }
 
 async function pbpReaderBookmarkRequest(message, sender) {

@@ -451,6 +451,9 @@
   "suggestPopular": {
     "message": "Beliebt:"
   },
+  "suggestAuto": {
+    "message": "Automatische Tags"
+  },
   "suggestRecommended": {
     "message": "Empfohlen:"
   },
@@ -1261,7 +1264,7 @@
     "message": "Hat ein Tag mehrere Schreibweisen, etwa JavaScript und javascript, wird die verwendet, die du am häufigsten nutzt. Tags, die schon an einem Lesezeichen stehen, ändern sich nicht."
   },
   "optShowSuggestTags": {
-    "message": "Pinboard-Tagvorschläge im Popup anzeigen"
+    "message": "Tagvorschläge im Popup anzeigen"
   },
   "optShowAiSummary": {
     "message": "KI-Zusammenfassung-Schaltfläche im Popup anzeigen"
@@ -2147,8 +2150,23 @@
   "qlUnreadTitle": {
     "message": "Deine ungelesenen Lesezeichen („Später lesen“)"
   },
-  "qlUnreadTitleKarakeep": {
-    "message": "Karakeep öffnen"
+  "qlAll": {
+    "message": "Alle"
+  },
+  "qlFavourites": {
+    "message": "Favoriten"
+  },
+  "qlArchive": {
+    "message": "Archiv"
+  },
+  "qlLists": {
+    "message": "Listen"
+  },
+  "qlShared": {
+    "message": "Geteilt"
+  },
+  "bookmarkOpenDetails": {
+    "message": "Lesezeichendetails öffnen"
   },
   "qlNotesTitle": {
     "message": "Deine Pinboard-Notizen"

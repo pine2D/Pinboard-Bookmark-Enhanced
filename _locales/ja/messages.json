@@ -451,6 +451,9 @@
   "suggestPopular": {
     "message": "人気："
   },
+  "suggestAuto": {
+    "message": "自動タグ"
+  },
   "suggestRecommended": {
     "message": "個人："
   },
@@ -1261,7 +1264,7 @@
     "message": "同じタグに複数の表記がある場合（JavaScript と javascript など）、いちばんよく使う表記にそろえます。ブックマークに付いているタグは変わりません。"
   },
   "optShowSuggestTags": {
-    "message": "ポップアップに Pinboard のおすすめタグを表示"
+    "message": "ポップアップにおすすめのタグを表示"
   },
   "optShowAiSummary": {
     "message": "ポップアップに AI 要約ボタンを表示"
@@ -2147,8 +2150,23 @@
   "qlUnreadTitle": {
     "message": "未読（あとで読む）のブックマーク"
   },
-  "qlUnreadTitleKarakeep": {
-    "message": "Karakeep を開く"
+  "qlAll": {
+    "message": "すべて"
+  },
+  "qlFavourites": {
+    "message": "お気に入り"
+  },
+  "qlArchive": {
+    "message": "アーカイブ"
+  },
+  "qlLists": {
+    "message": "リスト"
+  },
+  "qlShared": {
+    "message": "共有"
+  },
+  "bookmarkOpenDetails": {
+    "message": "ブックマークの詳細を開く"
   },
   "qlNotesTitle": {
     "message": "Pinboard のメモ"

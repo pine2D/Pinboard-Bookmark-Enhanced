@@ -451,6 +451,9 @@
   "suggestPopular": {
     "message": "热门："
   },
+  "suggestAuto": {
+    "message": "自动标签"
+  },
   "suggestRecommended": {
     "message": "个人："
   },
@@ -1261,7 +1264,7 @@
     "message": "同一个标签有几种写法时（如 JavaScript 和 javascript），用你最常用的那种。书签上已有的标签不变。"
   },
   "optShowSuggestTags": {
-    "message": "在弹窗中显示 Pinboard 推荐标签"
+    "message": "在弹窗中显示推荐标签"
   },
   "optShowAiSummary": {
     "message": "在弹窗中显示 AI 摘要按钮"
@@ -2147,8 +2150,23 @@
   "qlUnreadTitle": {
     "message": "你的稍后阅读书签"
   },
-  "qlUnreadTitleKarakeep": {
-    "message": "打开 Karakeep"
+  "qlAll": {
+    "message": "全部"
+  },
+  "qlFavourites": {
+    "message": "收藏"
+  },
+  "qlArchive": {
+    "message": "已归档"
+  },
+  "qlLists": {
+    "message": "列表"
+  },
+  "qlShared": {
+    "message": "已分享"
+  },
+  "bookmarkOpenDetails": {
+    "message": "查看书签详情"
   },
   "qlNotesTitle": {
     "message": "你的 Pinboard 笔记"

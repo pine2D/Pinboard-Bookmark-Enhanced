@@ -451,6 +451,9 @@
   "suggestPopular": {
     "message": "popularne:"
   },
+  "suggestAuto": {
+    "message": "Tagi automatyczne"
+  },
   "suggestRecommended": {
     "message": "polecane:"
   },
@@ -1261,7 +1264,7 @@
     "message": "Gdy tag ma kilka pisowni, np. JavaScript i javascript, używana jest ta, której używasz najczęściej. Tagi już przypisane do zakładki się nie zmieniają."
   },
   "optShowSuggestTags": {
-    "message": "Pokaż sugerowane tagi Pinboard w okienku"
+    "message": "Pokaż sugerowane tagi w okienku"
   },
   "optShowAiSummary": {
     "message": "Pokaż przycisk podsumowania AI w okienku"
@@ -2147,8 +2150,23 @@
   "qlUnreadTitle": {
     "message": "Twoje nieprzeczytane zakładki (Przeczytaj później)"
   },
-  "qlUnreadTitleKarakeep": {
-    "message": "Otwórz Karakeep"
+  "qlAll": {
+    "message": "Wszystkie"
+  },
+  "qlFavourites": {
+    "message": "Ulubione"
+  },
+  "qlArchive": {
+    "message": "Archiwum"
+  },
+  "qlLists": {
+    "message": "Listy"
+  },
+  "qlShared": {
+    "message": "Udostępnione"
+  },
+  "bookmarkOpenDetails": {
+    "message": "Otwórz szczegóły zakładki"
   },
   "qlNotesTitle": {
     "message": "Twoje notki w Pinboard"

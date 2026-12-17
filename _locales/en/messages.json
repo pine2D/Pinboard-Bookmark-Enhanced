@@ -455,6 +455,9 @@
   "suggestPopular": {
     "message": "popular:"
   },
+  "suggestAuto": {
+    "message": "Auto tags"
+  },
   "suggestRecommended": {
     "message": "recommended:"
   },
@@ -1270,7 +1273,7 @@
     "message": "Picks the spelling you use most when a tag has several, such as JavaScript and javascript. Tags already on a bookmark don't change."
   },
   "optShowSuggestTags": {
-    "message": "Show Pinboard suggested tags in popup"
+    "message": "Show suggested tags in the popup"
   },
   "optShowAiSummary": {
     "message": "Show AI summary button in popup"
@@ -2157,8 +2160,23 @@
   "qlUnreadTitle": {
     "message": "Your unread (Read Later) bookmarks"
   },
-  "qlUnreadTitleKarakeep": {
-    "message": "Open Karakeep"
+  "qlAll": {
+    "message": "All"
+  },
+  "qlFavourites": {
+    "message": "Favourites"
+  },
+  "qlArchive": {
+    "message": "Archive"
+  },
+  "qlLists": {
+    "message": "Lists"
+  },
+  "qlShared": {
+    "message": "Shared"
+  },
+  "bookmarkOpenDetails": {
+    "message": "Open bookmark details"
   },
   "qlNotesTitle": {
     "message": "Your Pinboard notes"

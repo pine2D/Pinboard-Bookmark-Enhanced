@@ -82,11 +82,38 @@ async function fetchPinboardSuggestTags(token, url) {
     }
   }
 
+  if (pbpPopupTagAccountIsCurrent(account)) {
+    pbpRenderSuggestedTags(container, data?.[0]?.popular || [], data?.[1]?.recommended || []);
+  }
+  } finally {
+    container.setAttribute("aria-busy", "false");
+    // A mid-flight bail-out (account drifted) writes nothing, and the skeleton
+    // is no longer wiped up front -- it would pulse for the life of the popup.
+    if (container.querySelector(".tag-skel")) container.replaceChildren();
+    // Every exit path (chips rendered, empty, auth/429/network error) re-slots
+    // Alt+N across both rows -- AI chips may already be on screen and must
+    // keep working digits + the hint even when suggest came back empty.
+    pbpAssignAltNumBadges();
+  }
+}
+
+// linkding sends URL rule matches with the existing bookmark check. A new
+// lookup retires the whole group, including its keyboard shortcuts.
+function pbpPopupRuleTags(tags) {
+  const container = $id("pinboard-suggest-tags");
+  const row = $id("suggest-row");
+  if (!tags.length && !container.childElementCount && row.classList.contains("hidden")) return;
+  if (!tags.length) container.replaceChildren();
+  container.classList.remove("muted");
+  container.setAttribute("aria-busy", "false");
+  row.classList.toggle("hidden", !tags.length);
+  if (tags.length) pbpRenderSuggestedTags(container, [], pbpAlignIncomingTags(tags, [], null, false), true);
+  pbpAssignAltNumBadges();
+}
+
+function pbpRenderSuggestedTags(container, popular, recommended, ruleTags = false) {
   try {
-    if (!pbpPopupTagAccountIsCurrent(account)) return;
-    while (container.firstChild) container.removeChild(container.firstChild);
-    const popular = data[0]?.popular || [];
-    const recommended = data[1]?.recommended || [];
+    container.replaceChildren();
     if (!popular.length && !recommended.length) {
       container.textContent = t("emptyTagSuggestions");
       container.classList.add("muted");
@@ -101,8 +128,9 @@ async function fetchPinboardSuggestTags(token, url) {
       const lbl = document.createElement("span");
       lbl.className = "group-label";
       lbl.textContent = label;
+      if (ruleTags) lbl.dataset.i18n = "suggestAuto";
       g.appendChild(lbl);
-      // Alt+1..9 hint now rides pbpAssignAltNumBadges (finally-block below):
+      // Alt+1..9 hint rides pbpAssignAltNumBadges in the caller:
       // it must exist even when this function never runs (no suggestions but
       // AI chips present), so it can't live here anymore.
       // Resolve tags then sort: matched (by count desc) first, unmatched keep original order
@@ -138,7 +166,7 @@ async function fetchPinboardSuggestTags(token, url) {
           // hand focus back when the click actually came from this chip
           // (Tab+Enter), never on the Alt+N synthetic .click() path.
           const hadFocus = document.activeElement === el;
-          addTag(resolved);
+          addTag(resolved, {literal:ruleTags});
           el.classList.add("used");
           el.disabled = true;
           if (hadFocus) $id("tags-input")?.focus({ preventScroll: true });
@@ -163,9 +191,10 @@ async function fetchPinboardSuggestTags(token, url) {
     // recommended's tail); popular-only responses now get a batch entry too
     // instead of a silent gap, without moving the button out of its group.
     if (popular.length) container.appendChild(buildSuggestGroup(t("suggestPopular"), popular, recommended.length ? null : "add-all-suggest"));
-    if (recommended.length) container.appendChild(buildSuggestGroup(t("suggestRecommended"), recommended, "add-all-suggest"));
+    if (recommended.length) container.appendChild(buildSuggestGroup(t(ruleTags ? "suggestAuto" : "suggestRecommended"), recommended, "add-all-suggest"));
 
     const addAllSuggest = $id("add-all-suggest");
+    if (ruleTags && addAllSuggest) addAllSuggest.dataset.ruleTags = "true";
     addAllSuggest?.addEventListener("click", () => {
       // K71: same hadFocus guard as the chip handler above -- capture before
       // any chip (or this button) gets disabled.
@@ -174,25 +203,14 @@ async function fetchPinboardSuggestTags(token, url) {
       // groups showing it rides the personal "recommended" tail, and adding
       // the popular group too smuggled the noisier tags in under it.
       const scope = addAllSuggest.closest(".suggest-group") || container;
-      scope.querySelectorAll(".stag:not(.used)").forEach((el) => { addTag(el.dataset.tag); el.classList.add("used"); });
-      if (addAllSuggest) { addAllSuggest.innerHTML = PBP_ICONS.check; addAllSuggest.disabled = true; addAllSuggest.classList.add("tag-copied-flash"); }
+      scope.querySelectorAll(".stag:not(.used)").forEach((el) => { addTag(el.dataset.tag, {literal:ruleTags}); el.classList.add("used"); });
+      if (!ruleTags && addAllSuggest) { addAllSuggest.innerHTML = PBP_ICONS.check; addAllSuggest.disabled = true; addAllSuggest.classList.add("tag-copied-flash"); }
       if (hadFocus) $id("tags-input")?.focus({ preventScroll: true });
     });
   } catch (e) {
-    if (!pbpPopupTagAccountIsCurrent(account)) return;
     console.error("suggest tags error:", e);
     container.textContent = t("suggestFailed", e.message || String(e));
     container.classList.add("muted");
-  }
-  } finally {
-    container.setAttribute("aria-busy", "false");
-    // A mid-flight bail-out (account drifted) writes nothing, and the skeleton
-    // is no longer wiped up front -- it would pulse for the life of the popup.
-    if (container.querySelector(".tag-skel")) container.replaceChildren();
-    // Every exit path (chips rendered, empty, auth/429/network error) re-slots
-    // Alt+N across both rows -- AI chips may already be on screen and must
-    // keep working digits + the hint even when suggest came back empty.
-    pbpAssignAltNumBadges();
   }
 }
 
@@ -758,6 +776,10 @@ function syncSuggestTagStates() {
     if (usedTags.has(tag)) { el.classList.add("used"); el.disabled = true; }
     else { el.classList.remove("used"); el.disabled = false; }
   });
+  // A saved linkding bookmark may already have every rule tag. Removing
+  // one from the form makes the batch action useful again.
+  const ruleAll = document.querySelector("#add-all-suggest[data-rule-tags]");
+  if (ruleAll) ruleAll.disabled = !document.querySelector("#pinboard-suggest-tags .stag:not(.used)");
   pbpSyncRovingToolbars();
 }
 

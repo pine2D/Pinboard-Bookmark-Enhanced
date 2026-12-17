@@ -451,6 +451,9 @@
   "suggestPopular": {
     "message": "populaire :"
   },
+  "suggestAuto": {
+    "message": "Tags automatiques"
+  },
   "suggestRecommended": {
     "message": "recommandé :"
   },
@@ -1261,7 +1264,7 @@
     "message": "Si un tag s’écrit de plusieurs façons, comme JavaScript et javascript, la forme que vous utilisez le plus est retenue. Les tags déjà présents sur un favori ne changent pas."
   },
   "optShowSuggestTags": {
-    "message": "Afficher les tags suggérés par Pinboard dans le popup"
+    "message": "Afficher les suggestions de tags dans le popup"
   },
   "optShowAiSummary": {
     "message": "Afficher le bouton résumé IA dans le popup"
@@ -2147,8 +2150,23 @@
   "qlUnreadTitle": {
     "message": "Vos signets non lus (À lire)"
   },
-  "qlUnreadTitleKarakeep": {
-    "message": "Ouvrir Karakeep"
+  "qlAll": {
+    "message": "Tous"
+  },
+  "qlFavourites": {
+    "message": "Favoris"
+  },
+  "qlArchive": {
+    "message": "Archives"
+  },
+  "qlLists": {
+    "message": "Listes"
+  },
+  "qlShared": {
+    "message": "Partagés"
+  },
+  "bookmarkOpenDetails": {
+    "message": "Ouvrir les détails du signet"
   },
   "qlNotesTitle": {
     "message": "Vos notes Pinboard"

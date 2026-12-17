@@ -17,6 +17,7 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const BLOCKS=[
   'archive explanation and JSON restore',
   'services: connect, save, reader',
+  'web views and linkding rule tags',
   'access gateway form',
   'linkding sharing capability',
   'Karakeep create race',
@@ -123,6 +124,11 @@ let origin, unreadOrigin;
 const server=createServer(async(req,res)=>{
   const url=new URL(req.url,'http://localhost');
   wire.push({method:req.method,path:url.pathname,hasCookie:!!req.headers.cookie});
+  if(url.pathname.startsWith('/linkding/bookmarks')||url.pathname.startsWith('/karakeep/dashboard/')){
+    res.setHeader('Content-Type','text/html');
+    res.end(req.headers.authorization||req.headers['cf-access-client-id']?'unexpected API credentials':'Bookmark web UI');
+    return;
+  }
   const probe=url.pathname.match(/^\/probe\/([a-z]+)\/api\//);
   if(probe){
     // Hand-written gateway shapes (design section 5); the redirect target must never be requested.
@@ -187,7 +193,8 @@ const server=createServer(async(req,res)=>{
     if(service!=='linkding')return reply(200,{bookmarkId:row===undefined?null:row.id});
     // routes.py check(): the page's metadata is loaded whether or not it is saved.
     const meta=scrapeMetadata(url.searchParams.get('url'));
-    return reply(200,{bookmark:row?serialize(row):null,metadata:{url:url.searchParams.get('url'),title:meta.title,description:meta.description,preview_image:null},auto_tags:[]});
+    const auto_tags=url.searchParams.get('url')===origin+'/article-rules'?['Study notes','reading','docs','Reading']:[];
+    return reply(200,{bookmark:row?serialize(row):null,metadata:{url:url.searchParams.get('url'),title:meta.title,description:meta.description,preview_image:null},auto_tags});
   }
   if(path==='tags/'||path==='tags')return reply(200,service==='linkding'?{count:0,next:null,previous:null,results:[]}:{tags:[],nextCursor:null});
   if(path==='lists'&&req.method==='GET')return reply(200,{lists:listCreated?[list]:[]});
@@ -310,6 +317,14 @@ try{
   const openOnTab=async()=>{await article.bringToFront();const opened=ctx.waitForEvent('page');await worker.evaluate(url=>chrome.tabs.create({url,active:false}),pageUrl+'popup.html');const popup=await opened;
     await popup.waitForFunction(()=>typeof _popupDraftContext!=='undefined'&&_popupDraftContext?.ready===true&&!document.getElementById('submit-btn').disabled);
     await popup.evaluate(()=>{settings.optAutoCloseAfterSave=false;});return popup;};
+  const checkWebTab=async(action,target)=>{
+    const [tab]=await Promise.all([ctx.waitForEvent('page',{timeout:8000}),action()]);
+    try{
+      await tab.waitForLoadState('domcontentloaded');
+      assert.equal(tab.url(),target);
+      assert.equal(await tab.locator('body').textContent(),'Bookmark web UI');
+    }finally{await tab.close();}
+  };
   const settled=(popup,status)=>popup.waitForFunction(status=>bookmarkLookup.status===status,status);
   // Between blocks of a filtered run: everything a block may leave behind in
   // the worker, the server fixture and the browser, so a block never depends on
@@ -462,11 +477,12 @@ try{
     let popup=await popupPromise;await popup.waitForLoadState();
     await popup.locator('#main-section:not(.hidden)').waitFor({timeout:10000}).catch(async error=>{console.error({errors,popupUrl:popup.url(),body:(await popup.locator('body').innerText()).slice(0,1200),connection:await popup.evaluate(async()=>{const c=await pbpReadBookmarkConnection();return {service:c.service,connected:!!c.account};})});throw error;});
     await popup.waitForFunction(()=>typeof _popupDraftContext!=='undefined'&&_popupDraftContext?.ready===true&&!document.getElementById('submit-btn').disabled);
-    // Off Pinboard only the unread link stays; the Pinboard-only links and
-    // Tab Set are hidden, which their own display rules must not undo.
-    const pinboardOnly=await popup.evaluate(()=>[...document.querySelectorAll('.quick-links > *'),document.getElementById('save-tabset-btn')].filter(el=>el&&el.id!=='unread-link').map(el=>({id:el.id||el.textContent.trim(),hidden:el.hidden,display:getComputedStyle(el).display})));
-    assert(pinboardOnly.length>=2&&pinboardOnly.every(row=>row.hidden&&row.display==='none'),service+' popup still shows Pinboard-only links: '+JSON.stringify(pinboardOnly));
-    assert(await popup.locator('#unread-link').isVisible(),service+' popup hid the unread link');
+    assert(await popup.locator('#save-tabset-btn').isHidden(),service+' shows Pinboard Tab Sets');
+    const links=await popup.locator('.quick-links a').evaluateAll(nodes=>nodes.map(a=>a.href));
+    const views=service==='linkding'?['bookmarks','bookmarks?unread=yes','bookmarks/archived','bookmarks/shared']
+      :['dashboard/bookmarks','dashboard/favourites','dashboard/archive','dashboard/lists'];
+    assert.deepEqual(links,views.map(path=>origin+'/'+service+'/'+path));
+    assert.equal(await popup.locator('#unread-link').isVisible(),service==='linkding','no Karakeep list is bound yet');
     if(service==='linkding'){
       assert(await popup.locator('#private-check').isHidden());assert(await popup.locator('#share-check').isVisible());assert(!await popup.locator('#share-check').isChecked());
       await popup.keyboard.press('Alt+p');assert(await popup.locator('#private-check').isChecked(),'Alt+P toggled hidden supported Private');assert(!await popup.locator('#share-check').isChecked(),'Alt+P changed visible Share');
@@ -483,6 +499,9 @@ try{
     await watchSaved(popup);await popup.locator('#submit-btn').click();
     await until(()=>sawSaved(popup),'popup save success').catch(async error=>{console.error({requests:requests.map(r=>({path:r.path,method:r.method})),status:await popup.locator('body').innerText()});throw error;});
     assert.equal(records[service].size,1,service+' popup did not save');
+    await settled(popup,'found');
+    const detailUrl=origin+(service==='linkding'?'/linkding/bookmarks?details=1':'/karakeep/dashboard/preview/b1');
+    await checkWebTab(()=>popup.locator('#existing-banner .action-link').click({timeout:5000}),detailUrl);
     if(service==='linkding'){
       const latestWrite=()=>requests.filter(r=>r.service==='linkding'&&['POST','PATCH'].includes(r.method)).at(-1);
       assert.equal(latestWrite().method,'POST');assert.equal(latestWrite().data.shared,false);
@@ -535,6 +554,8 @@ try{
     await worker.evaluate(async data=>chrome.storage.local.set({md_preview_data_services:{markdown:'# Runtime article\n\nA synthetic article for the reader.',title:'Runtime article',url:data.url,baseUrl:data.url,account:data.account,tags:[],description:'',source:'local',ts:Date.now()}}),{url:origin+'/article',account});
     const reader=await ctx.newPage();await reader.goto(pageUrl+'md-preview.html?k=services');
     await reader.waitForFunction(()=>document.getElementById('reader-bookmark-later')?.getAttribute('aria-busy')==='false');
+    await checkWebTab(()=>reader.locator('#reader-bookmark-open').click({timeout:5000}),detailUrl);
+    await checkWebTab(()=>reader.locator('#reader-bookmark-footer-open').click({timeout:5000}),detailUrl);
     await reader.locator('#reader-bookmark-later').click();
     await reader.waitForFunction(()=>document.getElementById('reader-bookmark-later')?.getAttribute('aria-pressed')==='true');
     assert(service==='linkding'?[...records.linkding.values()][0].unread:membership.size===1);
@@ -564,6 +585,7 @@ try{
     }
     await reader.locator('#reader-bookmark-delete').click();await reader.locator('.confirm-yes').click();
     await reader.waitForFunction(()=>document.getElementById('reader-bookmark-status')?.textContent==='Bookmark deleted');
+    for(const action of ['open','footer-open'])assert(await reader.locator('#reader-bookmark-'+action).isHidden(),'reader kept a deleted bookmark link');
     assert.equal(records[service].size,0);await reader.close();
     assert.equal(await worker.evaluate(()=>pbpVocabCurrentOwner()),personalOwner);
     if(service==='karakeep'){
@@ -578,6 +600,130 @@ try{
     }
     console.log(service+': settings, popup save, reader Read Later/delete, shared vocabulary passed');
   }
+  });
+  await block('web views and linkding rule tags',['karakeep','linkding'],async()=>{
+    const flags={optShowSearch:true,optShowSuggestTags:true,optShowQuickLinks:true,optLang:'en'};
+    const prior=await worker.evaluate(keys=>chrome.storage.local.get(keys),Object.keys(flags));
+    const address=origin+'/article-rules';
+    const checks=()=>requests.filter(r=>r.path==='bookmarks/check/'&&new URLSearchParams(r.query).get('url')===address).length;
+    await worker.evaluate(values=>chrome.storage.local.set(values),flags);
+    try{
+      await article.goto(address);
+      const before=checks();
+      let popup=await openOnTab();await settled(popup,'missing');
+      const tags='#pinboard-suggest-tags .stag';
+      assert.deepEqual(await popup.locator(tags).evaluateAll(nodes=>nodes.map(el=>el.dataset.tag)),['Study notes','reading','docs']);
+      assert.deepEqual(await popup.evaluate(()=>currentTags),[],'rule hints silently edited the draft');
+      assert.equal(await popup.locator('#pinboard-suggest-tags').getAttribute('aria-busy'),'false');
+      assert(!await popup.locator('#existing-banner .action-link').count());
+      await popup.setViewportSize({width:420,height:780});
+      await popup.screenshot({path:join(evidenceDir,'pbp-linkding-rules.png')});
+      await popup.close();
+      // A worker restart restores its session copy. This must not reload the page on linkding.
+      await worker.evaluate(async()=>{await _statusMirrorTail;statusCache.clear();});
+      popup=await openOnTab();await settled(popup,'missing');
+      assert.equal(await popup.locator(tags).count(),3);
+      assert.equal(checks()-before,1,'suggestions requested the page a second time');
+      await popup.locator(tags).first().click();
+      assert.deepEqual(await popup.evaluate(()=>currentTags),['Study notes']);
+      await popup.locator('#add-all-suggest').click();
+      assert.deepEqual(await popup.evaluate(()=>currentTags),['Study notes','reading','docs']);
+      assert.equal(await popup.locator(tags+':disabled').count(),3);
+      assert(await popup.locator('#add-all-suggest').isDisabled());
+      await popup.evaluate(()=>removeTag('reading'));
+      assert(await popup.locator('#add-all-suggest').isEnabled());
+      await popup.locator('#add-all-suggest').click();
+      // Hold a direct refresh until after the address changes. The new form
+      // must not acquire either the old suggestions or the old details button.
+      const now=serverNow();
+      records.linkding.set('17',{id:17,url:address,title:'Saved',notes:'',description:'',tag_names:['reading'],
+        shared:false,unread:false,is_archived:false,date_added:now,date_modified:now});
+      const fresh=()=>popup.evaluate(url=>checkExistingBookmark(pbpBookmarkConnection(settings).token,url,null,true),address);
+      await fresh();
+      assert.equal(await popup.locator(tags).count(),3,'direct response lost rule tags');
+      assert(await popup.locator('#existing-banner .action-link').isVisible());
+      assert(await popup.locator(tags+'[data-tag="reading"]').isDisabled(),'a stored tag was offered again');
+      let release;
+      holdLinkdingCheck={url:address,promise:new Promise(resolve=>{release=resolve;})};
+      const mark=checks();
+      const late=fresh();
+      try{
+        await until(()=>checks()>mark,'held linkding refresh');
+        await popup.locator('#url-input').fill(origin+'/article-other');
+      }finally{holdLinkdingCheck=null;release();}
+      assert.equal((await late).status,'stale');
+      assert(await popup.locator('#suggest-row').isHidden());
+      assert.equal(await popup.locator(tags).count(),0,'old tags kept keyboard shortcuts');
+      assert.equal(await popup.locator('#existing-banner .action-link').count(),0,'late response restored a stale detail button');
+      // The address edit belongs to a draft. Discard it so the next popup
+      // exercises the disabled switch on the actual rule-matching page.
+      assert(await popup.evaluate(()=>pbpDiscardPopupDraft()));
+      await popup.close();
+      await worker.evaluate(()=>chrome.storage.local.set({optShowSuggestTags:false}));
+      await article.goto(origin+'/article-rules');
+      await forgetLookups();
+      popup=await openOnTab();await settled(popup,'found');
+      assert(await popup.locator('#suggest-row').isHidden());
+      assert.equal(await popup.locator(tags).count(),0);
+      await popup.locator('#delete-btn').click();
+      await popup.locator('.confirm-yes').click();
+      await popup.locator('#existing-banner .action-link').waitFor({state:'detached'});
+      assert(!records.linkding.has('17'));
+      await popup.close();
+      await worker.evaluate(()=>chrome.storage.local.set({optShowSuggestTags:true}));
+      const previous=await worker.evaluate(async()=>(await pbpReadBookmarkConnection()).account);
+      for(const service of ['linkding','karakeep']){
+        await ensureConnected(service);
+        const options=await openOptions();
+        const hidden=await options.evaluate(()=>['opt-show-search','opt-show-suggest-tags','opt-show-badge'].map(id=>document.getElementById(id).closest('.pref-row').hidden));
+        assert.deepEqual(hidden,[false,service==='karakeep',true]);
+        await options.close();
+        await article.goto(origin+'/article-search');
+        popup=await openOnTab();await settled(popup,'missing');
+        await popup.setViewportSize({width:420,height:780});
+        const locales=['de','fr','ja','pl','ru','zh_CN','zh_HK','zh_TW','en'];
+        const layouts=await popup.evaluate(async locales=>{
+          const results=[];
+          for(const optLang of locales){
+            await chrome.storage.local.set({optLang});await _refreshI18nAsync();
+            const row=document.querySelector('.quick-links');
+            const box=row.getBoundingClientRect();
+            const links=[...row.querySelectorAll('a')];
+            results.push({lang:_i18nMessagesLang,fit:links.every(a=>{
+              const b=a.getBoundingClientRect();
+              return a.textContent&&b.width>0&&b.left>=box.left-1&&b.right<=box.right+1;
+            })});
+          }
+          return results;
+        },locales);
+        assert.deepEqual(layouts,locales.map(lang=>({lang,fit:true})),service+' narrow web links');
+        const search=popup.locator('#search-input');
+        assert(await search.isVisible());
+        const query='c++ & #标签?=x/ü';
+        await search.fill(' '+query+' ');
+        const count=ctx.pages().length;
+        await search.dispatchEvent('keydown',{key:'Enter',isComposing:true});
+        await search.dispatchEvent('keydown',{key:'Enter',repeat:true});
+        if(service==='karakeep'){
+          await popup.evaluate(async account=>{
+            await pbpOpenBookmarkView(account,'search','stale');
+            await pbpOpenBookmarkView(account,'detail','9');
+          },previous);
+        }
+        assert.equal(ctx.pages().length,count,'unexpected navigation during input or from a previous owner');
+        await popup.screenshot({path:join(evidenceDir,'pbp-'+service+'-views.png')});
+        const path=service==='linkding'?'/linkding/bookmarks':'/karakeep/dashboard/search';
+        await checkWebTab(()=>search.press('Enter'),origin+path+'?'+new URLSearchParams({q:query}));
+        await checkWebTab(()=>popup.locator('.quick-links [data-i18n="qlArchive"]').click(),origin+(service==='linkding'?'/linkding/bookmarks/archived':'/karakeep/dashboard/archive'));
+        await popup.close();
+      }
+    }finally{
+      await worker.evaluate(async({flags,prior})=>{
+        await chrome.storage.local.remove(Object.keys(flags).filter(key=>!Object.hasOwn(prior,key)));
+        await chrome.storage.local.set(prior);
+      },{flags,prior});
+    }
+    console.log('web views: search, quick links, stale owners, linkding rule tags and session reuse passed');
   });
   await block('access gateway form',['linkding'],async()=>{
     // Access gateway form: validation before any request, Cloudflare headers
@@ -1498,7 +1644,7 @@ try{
   await block('switch isolation across open surfaces',['karakeep','linkding'],async()=>{
     const active=await worker.evaluate(()=>getCurrentBookmarkAuth().then(({account})=>account));
     const saved=await worker.evaluate(()=>chrome.storage.local.get(['optShowSearch','optShowRecent','optShowQuickLinks','optShowQuickRow','pinboardToken','karakeepToken']));
-    const flags={optShowSearch:true,optShowRecent:false,optShowQuickLinks:false,optShowQuickRow:false};
+    const flags={optShowSearch:false,optShowRecent:false,optShowQuickLinks:false,optShowQuickRow:false};
     const item=(queueId, account)=>({queueId,account,queuedAt:1,mode:'merge',url:origin+'/'+queueId,title:'Queued',notes:'',tags:'',private:true,toread:false});
     const ids=()=>worker.evaluate(()=>chrome.storage.local.get('offlineQueue').then(r=>r.offlineQueue.map(i=>i.queueId)));
     await worker.evaluate(values=>chrome.storage.local.set(values),{...flags,offlineQueue:[item('own',active),item('foreign','alice')]});

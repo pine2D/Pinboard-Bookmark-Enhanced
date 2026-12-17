@@ -72,8 +72,11 @@
     btn.type = "button";
     btn.id = "reader-bookmark-" + name;
     btn.className = "action-btn reader-bookmark-ic";
-    iconLabel(btn, key, { save: "bookmarkPlus", later: "clock", edit: "pencil" }[action]);
-    btn.addEventListener("click", () => window.pbpReaderBookmarkAction(action));
+    iconLabel(btn, key, { save: "bookmarkPlus", later: "clock", edit: "pencil", open: "extOpen" }[action]);
+    if (action === "open") {
+      btn.hidden = true;
+      btn.addEventListener("click", () => pbpOpenBookmarkView(context?.bookmarkAccount, "detail", state.bookmark?.bookmarkId));
+    } else btn.addEventListener("click", () => window.pbpReaderBookmarkAction(action));
     parent.appendChild(btn);
     buttons.push({ btn, action });
     return btn;
@@ -92,6 +95,10 @@
         iconLabel(btn, "readerBookmarkLater", "clock");
         btn.setAttribute("aria-pressed", String(state.known && state.bookmarked && state.bookmark?.toread === true));
         btn.setAttribute("aria-keyshortcuts", "l");
+      } else if (action === "open") {
+        btn.hidden = !(context?.bookmarkAccount && state.account === context.bookmarkAccount
+          && !deleting && state.known && state.bookmarked && state.bookmark?.bookmarkId);
+        btn.disabled = btn.hidden || inflight;
       } else if (action === "edit") btn.setAttribute("aria-keyshortcuts", "Shift+S");
     }
     const meta = id("meta");
@@ -195,6 +202,7 @@
     button(row, "save", "readerBookmarkSave", "save");
     button(row, "later", "readerBookmarkLater", "later");
     button(row, "edit", "readerBookmarkEdit", "edit");
+    button(row, "open", "bookmarkOpenDetails", "open");
     section.appendChild(row);
     const meta = document.createElement("button");
     meta.type = "button";
@@ -217,6 +225,7 @@
     button(footerRow, "footer-save", "readerBookmarkSave", "save");
     button(footerRow, "footer-later", "readerBookmarkLater", "later");
     button(footerRow, "footer-edit", "readerBookmarkEdit", "edit");
+    button(footerRow, "footer-open", "bookmarkOpenDetails", "open");
     const exportBtn = document.createElement("button");
     exportBtn.type = "button";
     exportBtn.id = "reader-bookmark-footer-export";

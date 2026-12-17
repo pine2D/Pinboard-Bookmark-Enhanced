@@ -451,6 +451,9 @@
   "suggestPopular": {
     "message": "популярные:"
   },
+  "suggestAuto": {
+    "message": "Автоматические метки"
+  },
   "suggestRecommended": {
     "message": "рекомендуемые:"
   },
@@ -1261,7 +1264,7 @@
     "message": "Если у метки несколько написаний, например JavaScript и javascript, выбирается то, которое вы используете чаще всего. Метки, уже добавленные к закладке, не меняются."
   },
   "optShowSuggestTags": {
-    "message": "Показывать рекомендуемые метки Pinboard во всплывающем окне"
+    "message": "Показывать рекомендуемые метки во всплывающем окне"
   },
   "optShowAiSummary": {
     "message": "Показывать кнопку AI-резюме во всплывающем окне"
@@ -2147,8 +2150,23 @@
   "qlUnreadTitle": {
     "message": "Ваши непрочитанные закладки («Напочитать»)"
   },
-  "qlUnreadTitleKarakeep": {
-    "message": "Открыть Karakeep"
+  "qlAll": {
+    "message": "Все"
+  },
+  "qlFavourites": {
+    "message": "Избранное"
+  },
+  "qlArchive": {
+    "message": "Архив"
+  },
+  "qlLists": {
+    "message": "Списки"
+  },
+  "qlShared": {
+    "message": "Общие"
+  },
+  "bookmarkOpenDetails": {
+    "message": "Открыть сведения о закладке"
   },
   "qlNotesTitle": {
     "message": "Ваши заметки в Pinboard"

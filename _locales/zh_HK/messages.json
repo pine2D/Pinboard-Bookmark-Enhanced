@@ -451,6 +451,9 @@
   "suggestPopular": {
     "message": "熱門："
   },
+  "suggestAuto": {
+    "message": "自動標籤"
+  },
   "suggestRecommended": {
     "message": "個人："
   },
@@ -1261,7 +1264,7 @@
     "message": "同一個標籤有幾種寫法時（例如 JavaScript 和 javascript），會採用你最常用的那種。書籤上已有的標籤不變。"
   },
   "optShowSuggestTags": {
-    "message": "在彈出視窗中顯示 Pinboard 推薦標籤"
+    "message": "在彈出視窗中顯示推薦標籤"
   },
   "optShowAiSummary": {
     "message": "在彈出視窗中顯示 AI 摘要按鈕"
@@ -2147,8 +2150,23 @@
   "qlUnreadTitle": {
     "message": "你的稍後閱讀書籤"
   },
-  "qlUnreadTitleKarakeep": {
-    "message": "開啟 Karakeep"
+  "qlAll": {
+    "message": "全部"
+  },
+  "qlFavourites": {
+    "message": "最愛"
+  },
+  "qlArchive": {
+    "message": "已封存"
+  },
+  "qlLists": {
+    "message": "清單"
+  },
+  "qlShared": {
+    "message": "已分享"
+  },
+  "bookmarkOpenDetails": {
+    "message": "查看書籤詳情"
   },
   "qlNotesTitle": {
     "message": "你的 Pinboard 筆記"

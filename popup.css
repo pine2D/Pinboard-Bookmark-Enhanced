@@ -780,6 +780,9 @@ html[data-section="login"] .quick-actions { display: none !important; }
      is already on screen replays. Do not add one back behind motion-ready. */
 }
 
+/* Detail action shares the banner's foreground on every theme. */
+html .existing-banner button.action-link { color: inherit; text-decoration: underline; }
+
 /* URL Warning */
 /* Neutral, not warning (impeccable critique 2026-10-15): new tabs, chrome://
    and extension pages are where a popup lands every day, and nothing went
@@ -1932,6 +1935,7 @@ html[data-theme] .batch-progress-text {
 /* Quick Links */
 .quick-links {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: var(--pp-sp-1);
@@ -1942,6 +1946,7 @@ html[data-theme] .batch-progress-text {
    links that measured 15px (critique 2026-10-21). The row gives back the
    added height below so the strip keeps its footprint. */
 .quick-links a {
+  white-space: nowrap;
   color: var(--pp-link);
   text-decoration: none;
   display: inline-flex;
@@ -1953,9 +1958,8 @@ html[data-theme] .batch-progress-text {
   text-decoration: underline;
 }
 .quick-links a:focus-visible { outline: 1px solid var(--pp-accent); outline-offset: 2px; box-shadow: var(--pp-focus-ring); }
-/* popup.js hides the Pinboard-only links and the Tab Set button off Pinboard;
-   their own display:inline-flex would otherwise keep them on screen. */
-.quick-links > [hidden], .qbtn[hidden] { display: none; }
+/* The Tab Set button's own display:inline-flex would override hidden. */
+.qbtn[hidden] { display: none; }
 .ql-sep {
   /* Decorative punctuation, not text: --pp-fg-hint alone out-weighed the
      links it separates (4.99:1 vs the links' 4.78:1 on the default surface,

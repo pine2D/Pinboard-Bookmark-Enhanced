@@ -131,9 +131,7 @@ async function refreshWaybackHostPermission() {
   }
   return _waybackHostGranted;
 }
-// Hints that only hold for Pinboard: the private box (and so Alt+P) is hidden on
-// self-hosted services, and an unbound Karakeep Read Later entry opens the home
-// page, not an unread list. The keys ride data-i18n so applyI18n keeps them.
+// Only Pinboard has a Private box and Alt+P. Keep the language key in sync.
 function pbpPopupServiceHints() {
   const service = pbpBookmarkServiceId(settings);
   const hint = $id("bottom-kb-hint");
@@ -144,14 +142,40 @@ function pbpPopupServiceHints() {
     hint.textContent = t(key);
     hint.title = t(key);
   }
-  const unbound = service === "karakeep" && !pbpBookmarkConnection(settings).readLaterListId;
-  const unread = $id("unread-link");
-  if (unread) {
-    const key = unbound ? "qlUnreadTitleKarakeep" : "qlUnreadTitle";
-    unread.setAttribute("data-i18n-title", key);
-    unread.title = t(key);
+}
+
+function pbpPopupBookmarkViews(connection, unreadLink) {
+  const links = document.querySelector(".quick-links");
+  const {account} = connection;
+  links.replaceChildren();
+  for (const [view, key] of [["all","qlAll"], ["unread","qlUnread"], ["favourites","qlFavourites"],
+    ["archive","qlArchive"], ["lists","qlLists"], ["shared","qlShared"]]) {
+    const url = pbpBookmarkViewUrl(connection, view);
+    if (!url) continue;
+    if (links.childElementCount) {
+      const sep = document.createElement("span");
+      sep.className = "ql-sep";
+      sep.setAttribute("aria-hidden", "true");
+      sep.textContent = "·";
+      links.appendChild(sep);
+    }
+    const link = view === "unread" && unreadLink ? unreadLink : document.createElement("a");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.dataset.i18n = key;
+    link.textContent = t(key);
+    const open = event => {
+      if (event.type === "auxclick" && event.button !== 1) return;
+      event.preventDefault();
+      pbpOpenBookmarkView(account, view, undefined, !(event.ctrlKey || event.metaKey || event.button === 1));
+    };
+    link.addEventListener("click", open);
+    link.addEventListener("auxclick", open);
+    links.appendChild(link);
   }
 }
+
 // Self-hosted sign-out also drops the access gateway credential. linkding has no
 // user ID, so reconnecting makes a new connection; Karakeep's owner includes the
 // verified user ID, so the same account keeps its queue and gets no such warning.
@@ -290,6 +314,9 @@ function invalidateBookmarkLookup() {
     formLoaded: false,
   };
   existingBookmark = null;
+  if (typeof settings === "object" && pbpBookmarkServiceId(settings) === "linkding" && settings.optShowSuggestTags) {
+    pbpPopupRuleTags([]);
+  }
   // The #fragment hint belongs to the lookup it came from.
   if (typeof pbpDismissFragmentMatch === "function") pbpDismissFragmentMatch();
   const banner = $id("existing-banner");
@@ -1125,15 +1152,16 @@ async function showMain(token) {
   userInfo.appendChild(pbLink);
   if (username) userInfo.appendChild(document.createTextNode(` \u2014 ${username}`));
   const unreadLink = $id("unread-link");
-  if (unreadLink) unreadLink.href = pbpBookmarkHome(settings, true);
-  $id("save-tabset-btn").hidden = service !== "pinboard";
-  if (service !== "pinboard") {
-    for (const el of document.querySelectorAll(".quick-links > *")) el.hidden = el !== unreadLink;
+  if (service === "pinboard") {
+    if (unreadLink) unreadLink.href = pbpBookmarkHome(settings, true);
+  } else {
+    pbpPopupBookmarkViews(pbpBookmarkConnection(settings), unreadLink);
   }
+  $id("save-tabset-btn").hidden = service !== "pinboard";
   pbpPopupBookmarkPrivacy();
   pbpPopupServiceHints();
 
-  if (!settings.optShowSearch || pbpBookmarkServiceId(settings) !== "pinboard") {
+  if (!settings.optShowSearch) {
     const searchRow = document.querySelector(".search-row");
     if (searchRow) searchRow.classList.add("hidden");
   }
@@ -1196,13 +1224,13 @@ async function showMain(token) {
   };
   syncStripDivider();
   const searchInput = $id("search-input");
-  if (searchInput) {
-    searchInput.addEventListener("keydown", (e) => {
-      if (e.isComposing || e.keyCode === 229) return;
-      if (e.key === "Enter" && searchInput.value.trim()) {
-        chrome.tabs.create({ url: `https://pinboard.in/search/u:${username}?query=${enc(searchInput.value.trim())}` });
-      }
-    });
+  if (searchInput && settings.optShowSearch) {
+    searchInput.onkeydown = (e) => {
+      if (e.isComposing || e.keyCode === 229 || e.repeat || e.key !== "Enter") return;
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      if (searchInput.value.trim()) pbpOpenBookmarkView(sessionAccount, "search", searchInput.value);
+    };
   }
 
   // Reuse the tab resolved at DOMContentLoaded; re-query only if that read failed.
@@ -2195,7 +2223,7 @@ async function pbpProbeFragmentlessBookmark(token, lookupUrl, generation) {
           input.dispatchEvent(new Event("input", { bubbles: true }));
           const account = pbpBookmarkConnection(settings).account;
           // The probe already holds that bookmark: no request is made again.
-          await checkExistingBookmark(token, baseUrl, { prefetchUrl: baseUrl, prefetchPromise: Promise.resolve({ posts, account }) });
+          await checkExistingBookmark(token, baseUrl, { prefetchUrl: baseUrl, prefetchPromise: Promise.resolve({ posts, account, metadata: data.metadata }) });
           $id("title-input")?.focus({ preventScroll: true });
         },
       },
@@ -2338,6 +2366,22 @@ async function checkExistingBookmark(token, url, prefetch, forceFresh = false, s
           // Brackets and separator come from the catalogue: CJK UIs use full-width ones.
           if (parts.length) info = t("editingExistingDetails", info, parts.join(t("editingExistingDetailSep")));
           banner.textContent = info;
+          const {bookmarkId} = existingBookmark;
+          if (bookmarkId && pbpBookmarkDetailId(pbpBookmarkServiceId(settings), bookmarkId)) {
+            const {account} = pbpBookmarkConnection(settings);
+            const open = document.createElement("button");
+            open.type = "button";
+            open.className = "action-link";
+            open.textContent = t("bookmarkOpenDetails");
+            open.dataset.i18n = "bookmarkOpenDetails";
+            open.addEventListener("click", () => {
+              if (bookmarkLookup.generation === generation && $id("url-input").value.trim() === lookupUrl) {
+                pbpOpenBookmarkView(account, "detail", existingBookmark?.bookmarkId);
+              }
+            });
+            banner.append(" · ", open);
+          }
+          if (document.body?.dataset?.editMode === "1") pbpAppendEditCancel(banner);
           banner.classList.remove("hidden");
         }
         bookmarkLookup = { status: "found", url: lookupUrl, generation, promise: null, formLoaded: true };
@@ -2374,6 +2418,9 @@ async function checkExistingBookmark(token, url, prefetch, forceFresh = false, s
         }
       }
 
+      if (data.metadata?.autoTags?.length && pbpBookmarkServiceId(settings) === "linkding" && settings.optShowSuggestTags) {
+        pbpPopupRuleTags(data.metadata.autoTags);
+      }
       // B4: Write only public page identity for next-popup prefill. Existing-bookmark
       // state is account-specific and must come from the guarded background lookup.
       try {
@@ -2473,7 +2520,7 @@ function pbpPopupApplyServerMetadata(metadata) {
     if (typeof updateCharCount === "function") updateCharCount();
   }
   const input = $id("linkding-description-input");
-  if (settings.optAutoDescription === false || _linkdingPageDescription === null || _linkdingDescriptionPending
+  if (!Object.hasOwn(metadata, "description") || settings.optAutoDescription === false || _linkdingPageDescription === null || _linkdingDescriptionPending
       || !shouldUpdateField("linkding-description-input") || input.value !== _linkdingPageDescription) return;
   input.value = pbpBookmarkDescriptionLine(typeof metadata.description === "string" ? metadata.description : "");
   _linkdingDescriptionKnown = true;
@@ -2920,7 +2967,7 @@ function setupSubmit(token) {
         _tagsUserTouched = _tagsUserTouched || tagsTouchedAtSubmit;
         const latest = result.latestPost && typeof result.latestPost === "object" ? result.latestPost : null;
         const reloadPromise = checkExistingBookmark(token, url,
-          latest ? { prefetchUrl: url, prefetchPromise: Promise.resolve({ posts: [latest], account: submitAccount }) } : null, !latest, undefined, true);
+          latest ? { prefetchUrl: url, prefetchPromise: Promise.resolve({ posts: [latest], account: submitAccount, metadata: result.latestMetadata }) } : null, !latest, undefined, true);
         const reloadGeneration = bookmarkLookup.generation;
         const reloaded = await reloadPromise;
         if (!ownsSubmitUi()) return;
@@ -3053,6 +3100,7 @@ function setupSubmit(token) {
         if (savePolicy.mode === "update") {
           existingBookmark = {
             href: url,
+            ...(existingBookmark?.bookmarkId ? {bookmarkId:result.bookmarkId ?? existingBookmark.bookmarkId} : {}),
             description: title,
             extended,
             // The Description as this popup last knew it: the line it just
@@ -3304,8 +3352,12 @@ function setupSubmit(token) {
           if (deleted) chrome.runtime.sendMessage({ type: "bookmark_deleted", url: deleteUrl, account: submitAccount })?.catch?.(() => { /* swallow-ok: fire-and-forget worker cache invalidation */ });
           if (!ownsDeleteForm()) return;
           if (deleted) {
+            invalidateBookmarkLookup();
+            const clearedGeneration = bookmarkLookup.generation;
             showStatus("status-msg", t("deleted"), "success");
-            setTimeout(() => { if (ownsDeleteForm()) window.close(); }, 800);
+            setTimeout(() => {
+              if (bookmarkLookup.generation === clearedGeneration && $id("url-input").value.trim() === deleteUrl) window.close();
+            }, 800);
           } else showStatus("status-msg", pbpDeleteCodeText(data), "error");
         } catch (e) {
           console.warn("[popup] bookmark delete failed:", e?.name);
@@ -3373,24 +3425,23 @@ async function loadBookmarkForEdit(url, token) {
     if (lookup.status === "failed") showStatus("status-msg", t("networkError"), "error");
     return;
   }
-  // Append cancel affordance to banner using safe DOM APIs (no innerHTML)
-  const banner = $id("existing-banner");
-  if (banner && !banner.querySelector(".edit-cancel")) {
-    const cancel = document.createElement("button");
-    cancel.type = "button";
-    cancel.className = "edit-cancel";
-    cancel.textContent = "×";
-    cancel.title = t("editCancelTitle");
-    cancel.setAttribute("aria-label", t("editCancelTitle"));
-    cancel.addEventListener("click", exitEditMode);
-    banner.appendChild(document.createTextNode(" "));
-    banner.appendChild(cancel);
-  }
   // Scroll form into view. preventScroll on the focus so it does not do its own
   // instant jump first and leave the explicit scroll animating from there --
   // two scrolls were fighting over one event.
   $id("title-input")?.focus({ preventScroll: true });
   pbpScrollIntoView($id("title-input"), { behavior: "smooth", block: "center" });
+}
+
+// Rebuild alongside the detail action even after a conflict refresh.
+function pbpAppendEditCancel(banner) {
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "edit-cancel";
+  cancel.textContent = "×";
+  cancel.title = t("editCancelTitle");
+  cancel.setAttribute("aria-label", t("editCancelTitle"));
+  cancel.addEventListener("click", exitEditMode);
+  banner.append(" ", cancel);
 }
 
 async function exitEditMode() {
@@ -3519,6 +3570,7 @@ async function fetchRecentBookmarks(token) {
               const data = await resp.json();
               if (data.result_code === "done" || data.result_code === "item not found") {
                 if (typeof pbpDismissRemedyStatus === "function") pbpDismissRemedyStatus("recentDeleteFailed");
+                if (bookmarkLookup.url === p.href) invalidateBookmarkLookup();
                 pbpRemoveRecentRow(row);
                 // Promise form: an unhandled rejection here (no receiver) would
                 // escape this handler entirely.
