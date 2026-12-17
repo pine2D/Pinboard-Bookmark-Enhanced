@@ -167,18 +167,13 @@ function pbpPopupBookmarkViews(connection, unreadLink) {
       links.appendChild(sep);
     }
     const link = view === "unread" && unreadLink ? unreadLink : document.createElement("a");
+    if (view === "unread") link.id = "unread-link";
     link.href = url;
     link.target = "_blank";
     link.rel = "noopener noreferrer";
     link.dataset.i18n = key;
     link.textContent = t(key);
-    const open = event => {
-      if (event.type === "auxclick" && event.button !== 1) return;
-      event.preventDefault();
-      pbpOpenBookmarkView(account, view, undefined, !(event.ctrlKey || event.metaKey || event.button === 1));
-    };
-    link.addEventListener("click", open);
-    link.addEventListener("auxclick", open);
+    pbpBindBookmarkOpen(link, active => pbpOpenBookmarkView(account, view, undefined, active));
     links.appendChild(link);
   }
 }
@@ -329,7 +324,7 @@ function invalidateBookmarkLookup() {
   if (typeof pbpDismissFragmentMatch === "function") pbpDismissFragmentMatch();
   const banner = $id("existing-banner");
   if (banner) {
-    banner.textContent = "";
+    (banner.querySelector?.("#existing-info") || banner).textContent = "";
     banner.classList.add("hidden");
   }
   try { localStorage.removeItem("pp-last-tab"); } catch (_) { /* swallow-ok: localStorage unavailable */ }
@@ -346,11 +341,13 @@ function invalidateBookmarkLookup() {
     pbpDismissActiveConfirm(deleteBtn);
     deleteBtn.disabled = false;
     deleteBtn.classList.remove("loading");
+    deleteBtn.setAttribute("data-i18n","delete");
     deleteBtn.textContent = t("delete");
     deleteBtn.classList.add("hidden");
   }
   const submitBtn = $id("submit-btn");
   if (submitBtn && !submitBtn.classList.contains("loading") && !submitBtn.classList.contains("saved-success") && !submitBtn.classList.contains("save-error")) {
+    submitBtn.setAttribute("data-i18n","submit");
     submitBtn.textContent = t("submit");
   }
 }
@@ -484,8 +481,10 @@ function pbpPopupDraftRestoredField(key) {
 function pbpPopupDraftSnapshot() {
   const baseVersion = typeof pbpPopupExpectedVersion === "function" ? pbpPopupExpectedVersion($id("url-input").value.trim()) : undefined;
   const baseTags = baseVersion !== undefined && typeof pbpPopupLoadedTagNames === "function" ? pbpPopupLoadedTagNames($id("url-input").value.trim()) : null;
+  const organize = globalThis.pbpNativeBookmarks?.draftChanges($id("url-input").value.trim());
   const changed = _popupDraftRestoredFields === null ? null
     : [...new Set([..._popupDraftRestoredFields, ..._popupDraftChangedFields, ...(_tagsUserTouched ? ["tags"] : [])])].sort();
+  if (changed && organize) { changed.push("organize"); changed.sort(); }
   // The Description's AI paragraph, beside the Description it is part of.
   const summaryAi = typeof pbpAiLinkdingSummaryText === "function" ? pbpAiLinkdingSummaryText() : "";
   return { url: $id("url-input").value, title: $id("title-input").value,
@@ -494,7 +493,7 @@ function pbpPopupDraftSnapshot() {
     private: $id("private-check").checked, toread: $id("readlater-check").checked,
     archive: $id("archive-check").checked, archiveTouched: _archiveUserTouched, ...(changed ? { changed } : {}),
     ...(_popupDraftUrlSource ? { urlSource: _popupDraftUrlSource } : {}),
-    ...(baseVersion !== undefined ? { baseVersion } : {}), ...(baseTags ? { baseTags } : {}) };
+    ...(organize ? { organize } : {}), ...(baseVersion !== undefined ? { baseVersion } : {}), ...(baseTags ? { baseTags } : {}) };
 }
 // A draft write is needed when the user's edits change, or the loaded state
 // they were made on does (the lookup answered after the first keystroke).
@@ -513,9 +512,11 @@ function pbpPopupDraftEdits(d) {
 function pbpPopupDescriptionKnown() {
   return _linkdingDescriptionKnown || pbpBookmarkDescriptionLine($id("linkding-description-input")?.value) !== "";
 }
-function pbpRememberPopupDraft() {
+function pbpRememberPopupDraft({reconcileChoices = false} = {}) {
   if (!_popupDraftContext) return;
-  if (!pbpPopupFormIsDirty() && !_popupDraftEdited && !$id("tags-input").value) return;
+  // A restored star/list change may now match the server, be undone, or
+  // target a replaced bookmark. Retire it even if the form is otherwise clean.
+  if (!reconcileChoices && !pbpPopupFormIsDirty() && !$id("tags-input").value) return;
   if (_tagsUserTouched) _popupDraftChangedFields.add("tags");
   const draft = pbpPopupDraftSnapshot();
   const snapshot = pbpPopupDraftKey(draft);
@@ -559,7 +560,29 @@ async function pbpDiscardPopupDraft(allOwner = false) {
   }
   if (typeof pbpDismissRemedyStatus === "function") pbpDismissRemedyStatus("popupDraftDiscardFailed");
   _popupDraftLastSnapshot = "";
+  globalThis.pbpNativeBookmarks?.stageDraft();
   return true;
+}
+function pbpShowDraftStatus(message) {
+  showStatus("status-msg", message, "info");
+  if (!_popupDraftRestored) return;
+  // A restored draft used to be a one-way door: starting over meant
+  // clearing every field by hand (critique 2026-10-21). Discarding clears
+  // the stored draft, then reopens the form from the page as on a first
+  // open -- the same init path, not a hand-rolled reset.
+  const statusEl = $id("status-msg");
+  if (statusEl?.appendChild) {
+    const discard = document.createElement("button");
+    discard.type = "button";
+    discard.className = "action-link";
+    discard.textContent = t("popupDraftDiscard");
+    discard.addEventListener("click", async () => {
+      discard.disabled = true;
+      if (await pbpDiscardPopupDraft()) window.location.reload();
+      else discard.disabled = false;
+    });
+    statusEl.append(" · ", discard);
+  }
 }
 function pbpPopupDraftFieldEdited(id) {
   if (id === "share-check") {
@@ -582,7 +605,7 @@ function pbpPopupDraftFieldEdited(id) {
     fieldDirtyFlags["private-check"] = true;
   }
   if (id in fieldDirtyFlags) fieldDirtyFlags[id] = true;
-  if (id === "url-input") { _popupDraftUserUrl = true; if (_popupDraftUrlSource !== "recent") _popupDraftUrlSource = "typed"; }
+  if (id === "url-input") { globalThis.pbpNativeBookmarks?.stageDraft(); _popupDraftUserUrl = true; if (_popupDraftUrlSource !== "recent") _popupDraftUrlSource = "typed"; }
   if (id === "archive-check") _archiveUserTouched = true;
   if (id === "linkding-description-input") { _linkdingDescriptionKnown = true; _linkdingDescriptionPending = true; pbpPopupRenderDescriptionHint(); }
   const key = { "url-input": "url", "title-input": "title", "description-input": "notes", "linkding-description-input": "summary", "tags-input": "tagInput",
@@ -692,6 +715,11 @@ async function initPopupDraft(account, tab) {
         }
       }
       _popupDraftRestored = true;
+      // Native choices only count while there is still an actual delta.
+      if (take("organize") && !_popupDraftChangedFields.has("url")) {
+        globalThis.pbpNativeBookmarks?.stageDraft(account,d.url,d.organize);
+      }
+      restored?.delete("organize");
       _popupDraftRestoredFields = restored;
       // The restored edits were made on the bookmark as that open loaded it,
       // not on what this open's lookup shows (A01).
@@ -710,24 +738,7 @@ async function initPopupDraft(account, tab) {
       if (revision === _popupDraftRevision) _popupDraftLastSnapshot = pbpPopupDraftKey(pbpPopupDraftSnapshot());
       context.ready = true;
       renderTags();
-      showStatus("status-msg", t("popupDraftRestored"), "info");
-      // A restored draft used to be a one-way door: starting over meant
-      // clearing every field by hand (critique 2026-10-21). Discarding clears
-      // the stored draft, then reopens the form from the page as on a first
-      // open -- the same init path, not a hand-rolled reset.
-      const statusEl = $id("status-msg");
-      if (statusEl?.appendChild) {
-        const discard = document.createElement("button");
-        discard.type = "button";
-        discard.className = "action-link";
-        discard.textContent = t("popupDraftDiscard");
-        discard.addEventListener("click", async () => {
-          discard.disabled = true;
-          if (await pbpDiscardPopupDraft()) window.location.reload();
-          else discard.disabled = false;
-        });
-        statusEl.append(" · ", discard);
-      }
+      pbpShowDraftStatus(t("popupDraftRestored"));
     }
     context.ready = true;
     if (revision !== _popupDraftRevision) pbpRememberPopupDraft();
@@ -870,6 +881,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   // the tab/session IPCs below overlap it instead of queueing in front of it.
   const settingsPromise = pbpReadSettingsWithSecrets(SETTINGS_DEFAULTS);
   document.querySelectorAll(".btn-ic[data-ic]").forEach(s => { s.innerHTML = PBP_ICONS[s.dataset.ic] || ""; });
+  document.addEventListener("pbp:i18n-applied", () => {
+    globalThis.pbpNativeBookmarks?.localize();
+    if (!existingBookmark || bookmarkLookup.status !== "found") return;
+    pbpRenderExistingBanner(bookmarkLookup.url,bookmarkLookup.generation);
+  });
   initI18n();
   applyI18n();
   setupSecretToggles();
@@ -943,10 +959,31 @@ document.addEventListener("DOMContentLoaded", async () => {
   $id("login-service-settings")?.addEventListener("click", () => pbpOpenOptionsTab("general"));
   chrome.storage.onChanged.addListener((changes, area) => {
     if ((area === "local" || area === "sync") && pbpBookmarkConnectionChanged(changes, pbpBookmarkServiceId(settings))) {
-      $id("search-input").onkeydown = null;
-      globalThis.pbpNativeBookmarks?.disconnect();
-      window.location.reload();
-      return;
+      const reload = () => {
+        $id("search-input").onkeydown = null;
+        globalThis.pbpNativeBookmarks?.disconnect();
+        window.location.reload();
+      };
+      const active = pbpBookmarkConnection(settings);
+      // A synced choice need not be active here. Credentials and actual
+      // switches still invalidate the form immediately, even in mixed events.
+      if (!pbpBookmarkConnectionChanged({...changes,bookmarkService:undefined},active.service)) {
+        pbpReadBookmarkConnection().then(fresh => {
+          if (fresh.service !== active.service || fresh.account !== active.account) reload();
+        }).catch(error => {
+          console.warn("[popup] connection refresh failed:",error?.name);
+          reload();
+        });
+      } else { reload(); return; }
+    }
+    if ((changes.karakeepReadLaterListId || changes.karakeepReadLaterListOwner)
+        && pbpBookmarkServiceId(settings) === "karakeep") {
+      const owner = pbpBookmarkConnection(settings).account;
+      pbpReadBookmarkConnection().then(fresh => {
+        if (owner && fresh.account === owner && pbpBookmarkConnection(settings).account === owner) {
+          pbpPopupBookmarkViews(fresh);
+        }
+      }).catch(error => console.warn("[popup] Read Later link refresh failed:", error?.name));
     }
     if ((area === "local" || area === "sync") &&
         (changes.deepseekApiKey || changes.mistralApiKey || changes.aiContentSource || changes.optSyncEnabled || changes.syncApiKeys) &&
@@ -1238,15 +1275,17 @@ async function showMain(token) {
     const wayback = $id("archive-check").nextElementSibling;
     wayback.removeAttribute("data-i18n");
     wayback.textContent = "Wayback";
+    wayback.parentElement.title = "Alt+A · Wayback";
   }
   if (searchInput && settings.optShowSearch) {
     globalThis.pbpNativeBookmarks?.setupSearch(sessionAccount,service,searchInput);
     searchInput.onkeydown = (e) => {
       if (e.isComposing || e.keyCode === 229 || e.repeat || e.key !== "Enter") return;
-      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      const background = e.ctrlKey || e.metaKey;
+      if (e.shiftKey || e.altKey || (background && service === "pinboard")) return;
       e.preventDefault();
       if (globalThis.pbpNativeBookmarks?.searchBundle()) return;
-      if (searchInput.value.trim()) pbpOpenBookmarkView(sessionAccount, "search", searchInput.value);
+      if (searchInput.value.trim()) pbpOpenBookmarkView(sessionAccount, "search", searchInput.value, !background);
     };
   }
 
@@ -2310,7 +2349,10 @@ async function checkExistingBookmark(token, url, prefetch, forceFresh = false, s
 
   const promise = (async () => {
     try {
-      const data = await pbpPopupLookupPosts(token, lookupUrl, prefetch, forceFresh);
+      // Cold drafts bypass the cache. A conflict already supplies the fresh
+      // post from the worker's pre-write check, along with the tag baseline.
+      const freshDraft = !preserveLiveTags && !!globalThis.pbpNativeBookmarks?.hasDraft();
+      const data = await pbpPopupLookupPosts(token, lookupUrl, prefetch, forceFresh || freshDraft);
 
       if (bookmarkLookup.generation !== generation || bookmarkLookup.url !== lookupUrl || $id("url-input").value.trim() !== lookupUrl) {
         return { status: "stale", url: lookupUrl };
@@ -2351,56 +2393,11 @@ async function checkExistingBookmark(token, url, prefetch, forceFresh = false, s
         }
         renderTags();
         $id("submit-btn").textContent = t("update");
+        $id("submit-btn").setAttribute("data-i18n","update");
         $id("delete-btn").classList.remove("hidden");
         updateCharCount();
         setTimeout(() => autoResizeTextarea($id("description-input")), 50);
-        const banner = $id("existing-banner");
-        const timeStr = existingBookmark.time;
-        if (banner) {
-          let info = t("editingExisting");
-          const parts = [];
-          if (timeStr) {
-            const d = new Date(timeStr);
-            // Format for the extension UI language, not the browser's: this
-            // date is embedded in a t() sentence, and en-US 9/2/2026 beside a
-            // German banner is the mismatch users read first. uiLangToBCP47()
-            // ends in split("-")[0] over an arbitrary stored tag, so a
-            // malformed one can reach Intl and throw -- fall back to the
-            // browser default rather than losing the whole banner.
-            const dOpts = { year: "numeric", month: "short", day: "numeric" };
-            let dateStr;
-            try {
-              const locale = typeof uiLangToBCP47 === "function" ? uiLangToBCP47() : undefined;
-              dateStr = d.toLocaleDateString(locale, dOpts);
-            } catch (_) {
-              /* swallow-ok: unsupported Intl locale falls back to default toLocaleDateString */
-              dateStr = d.toLocaleDateString(undefined, dOpts);
-            }
-            parts.push(t("savedOnDate", dateStr));
-          }
-          const tagCount = existingBookmark.tagNames?.length ?? (existingBookmark.tags?.trim() ? existingBookmark.tags.trim().split(/\s+/).length : 0);
-          if (tagCount > 0) parts.push(tagCount > 1 ? t("tagCountPlural", String(tagCount)) : t("tagCount", String(tagCount)));
-          // Brackets and separator come from the catalogue: CJK UIs use full-width ones.
-          if (parts.length) info = t("editingExistingDetails", info, parts.join(t("editingExistingDetailSep")));
-          banner.textContent = info;
-          const {bookmarkId} = existingBookmark;
-          if (bookmarkId && pbpBookmarkDetailId(pbpBookmarkServiceId(settings), bookmarkId)) {
-            const {account} = pbpBookmarkConnection(settings);
-            const open = document.createElement("button");
-            open.type = "button";
-            open.className = "action-link";
-            open.textContent = t("bookmarkOpenDetails");
-            open.dataset.i18n = "bookmarkOpenDetails";
-            open.addEventListener("click", () => {
-              if (bookmarkLookup.generation === generation && $id("url-input").value.trim() === lookupUrl) {
-                pbpOpenBookmarkView(account, "detail", existingBookmark?.bookmarkId);
-              }
-            });
-            banner.append(" · ", open);
-          }
-          if (document.body?.dataset?.editMode === "1") pbpAppendEditCancel(banner);
-          banner.classList.remove("hidden");
-        }
+        pbpRenderExistingBanner(lookupUrl,generation);
         bookmarkLookup = { status: "found", url: lookupUrl, generation, promise: null, formLoaded: true };
         // Edits typed before this answer were made on this bookmark: their
         // draft now records it as the loaded state.
@@ -2420,7 +2417,7 @@ async function checkExistingBookmark(token, url, prefetch, forceFresh = false, s
         if (typeof pbpPopupDraftOfDeletedRecent === "function" && pbpPopupDraftOfDeletedRecent(lookupUrl)) {
           const banner = $id("existing-banner");
           if (banner) {
-            banner.textContent = t("popupDraftRecentDeleted");
+            (banner.querySelector?.("#existing-info") || banner).textContent = t("popupDraftRecentDeleted");
             banner.classList.remove("hidden");
           }
         }
@@ -2436,6 +2433,12 @@ async function checkExistingBookmark(token, url, prefetch, forceFresh = false, s
       }
 
       globalThis.pbpNativeBookmarks?.render(lookupUrl, existingBookmark);
+      let choicesLost = false;
+      if (globalThis.pbpNativeBookmarks?.hasDraft()) {
+        choicesLost = !await globalThis.pbpNativeBookmarks.restoreDraft(lookupUrl);
+        if (bookmarkLookup.generation !== generation) return { status:"stale", url:lookupUrl };
+        if (choicesLost && !preserveLiveTags) pbpShowDraftStatus(t("bookmarkCheckChoices"));
+      }
       if (data.metadata?.autoTags?.length && pbpBookmarkServiceId(settings) === "linkding" && settings.optShowSuggestTags) {
         pbpPopupRuleTags(data.metadata.autoTags);
       }
@@ -2455,7 +2458,7 @@ async function checkExistingBookmark(token, url, prefetch, forceFresh = false, s
           localStorage.setItem("pp-last-tab", JSON.stringify(mirror));
         }
       } catch (_) { /* swallow-ok: localStorage tab mirror write optional */ }
-      return { status: bookmarkLookup.status, url: lookupUrl };
+      return { status: bookmarkLookup.status, url: lookupUrl, ...(choicesLost ? {choicesLost:true} : {}) };
     } catch (e) {
       if (bookmarkLookup.generation === generation && bookmarkLookup.url === lookupUrl && $id("url-input").value.trim() === lookupUrl) {
         // failure: the non-secret cause, so a save stopped by this lookup can name it.
@@ -2641,17 +2644,74 @@ async function pbpPopupLookupPosts(token, lookupUrl, prefetch, forceFresh) {
   return data;
 }
 
+// Also refresh the localized date and count after an in-place update or
+// a late language load. The archive control is owned by the native form.
+function pbpRenderExistingBanner(lookupUrl, generation) {
+  const banner = $id("existing-banner");
+  const timeStr = existingBookmark.time;
+  if (banner) {
+    const content = banner.querySelector?.("#existing-info") || banner;
+    let info = t("editingExisting");
+    const parts = [];
+    if (timeStr) {
+      const d = new Date(timeStr);
+      // Format for the extension UI language, not the browser's: this
+      // date is embedded in a t() sentence, and en-US 9/2/2026 beside a
+      // German banner is the mismatch users read first. uiLangToBCP47()
+      // ends in split("-")[0] over an arbitrary stored tag, so a
+      // malformed one can reach Intl and throw -- fall back to the
+      // browser default rather than losing the whole banner.
+      const dOpts = { year: "numeric", month: "short", day: "numeric" };
+      let dateStr;
+      try {
+        const locale = typeof uiLangToBCP47 === "function" ? uiLangToBCP47() : undefined;
+        dateStr = d.toLocaleDateString(locale, dOpts);
+      } catch (_) {
+        /* swallow-ok: unsupported Intl locale falls back to default toLocaleDateString */
+        dateStr = d.toLocaleDateString(undefined, dOpts);
+      }
+      parts.push(t("savedOnDate", dateStr));
+    }
+    const tagCount = existingBookmark.tagNames?.length ?? (existingBookmark.tags?.trim() ? existingBookmark.tags.trim().split(/\s+/).length : 0);
+    if (tagCount > 0) parts.push(tagCount > 1 ? t("tagCountPlural", String(tagCount)) : t("tagCount", String(tagCount)));
+    // Brackets and separator come from the catalogue: CJK UIs use full-width ones.
+    if (parts.length) info = t("editingExistingDetails", info, parts.join(t("editingExistingDetailSep")));
+    const {bookmarkId} = existingBookmark;
+    if (bookmarkId && pbpBookmarkDetailId(pbpBookmarkServiceId(settings), bookmarkId)) {
+      const details = document.createElement("span");
+      details.textContent = info;
+      content.replaceChildren(details);
+      const {account} = pbpBookmarkConnection(settings);
+      const open = document.createElement("button");
+      open.type = "button";
+      open.className = "action-link";
+      open.textContent = t("bookmarkOpenDetails");
+      open.dataset.i18n = "bookmarkOpenDetails";
+      pbpBindBookmarkOpen(open, active => {
+        if (bookmarkLookup.generation === generation && $id("url-input").value.trim() === lookupUrl) {
+          pbpOpenBookmarkView(account, "detail", existingBookmark?.bookmarkId, active);
+        }
+      });
+      content.append(open);
+    } else content.textContent = info;
+    if (document.body?.dataset?.editMode === "1") pbpAppendEditCancel(content);
+    banner.classList.remove("hidden");
+  }
+}
+
 // ===================== Submit / Delete =====================
 function setupSubmit(token) {
   let autoCloseTimer = null;
   // The live auto-close's own cancel (bar + status note + pointer listener),
   // so the Escape handler below undoes all of it, not just the timer.
   let cancelPendingAutoClose = null;
-
   // Submit state machine: idle -> loading -> success -> idle / loading -> error -> idle (user retry resets)
   const btn = $id("submit-btn");
   if (btn._pbpSubmitBound) return;
   btn._pbpSubmitBound = true;
+  // Tab may already have reached search while the save was in flight.
+  const usingSearch = () => !!document.activeElement?.closest?.("#search-tools, .search-row");
+  document.addEventListener("focusin", () => { if (usingSearch()) cancelPendingAutoClose?.(); });
   const submitAccount = pbpBookmarkConnection(typeof settings === "object" ? settings : {pinboardToken:token}).account;
   let submitErrorResetTimer = null;
   let submitAttemptSeq = 0;
@@ -2707,6 +2767,9 @@ function setupSubmit(token) {
     // the widest label shown so far.
     const widthBefore = btn.getBoundingClientRect().width;
     btn.classList.remove("loading", "saved-success", "save-error");
+    // A late dictionary refresh must not overwrite a transient save label.
+    const transient = {loading:"saving", success:"savedSuccess", error:"saveRetry"};
+    btn.setAttribute("data-i18n",label ? "" : transient[state] || "");
     if (state === "loading") {
       btn.disabled = true;
       btn.classList.add("loading");
@@ -2727,9 +2790,9 @@ function setupSubmit(token) {
     } else { // idle
       btn.disabled = false;
       const currentUrl = $id("url-input").value.trim();
-      btn.textContent = bookmarkLookup.status === "found" && bookmarkLookup.url === currentUrl && bookmarkLookup.formLoaded
-        ? t("update")
-        : t("submit");
+      const key = bookmarkLookup.status === "found" && bookmarkLookup.url === currentUrl && bookmarkLookup.formLoaded ? "update" : "submit";
+      btn.setAttribute("data-i18n",key);
+      btn.textContent = t(key);
       updateCharCount();
     }
     const widest = Math.max(parseFloat(btn.style.minWidth) || 0, widthBefore, btn.getBoundingClientRect().width);
@@ -2737,6 +2800,8 @@ function setupSubmit(token) {
   }
 
   $id("submit-btn").addEventListener("click", async () => {
+    if (globalThis.pbpNativeBookmarks?.busy()) return;
+    cancelPendingAutoClose?.();
     const submitAttempt = ++submitAttemptSeq;
     const ownsSubmitUi = () => submitAttempt === submitAttemptSeq;
     // Snapshotted here, not re-read in the success branch: save is an await
@@ -2773,6 +2838,7 @@ function setupSubmit(token) {
         await lookupPromise;
       }
       if (!ownsSubmitUi()) return;
+      if (globalThis.pbpNativeBookmarks?.busy()) { setSubmitState("idle"); return; }
       if (bookmarkLookup.generation !== lookupGenerationAtWait || bookmarkLookup.url !== url || $id("url-input").value.trim() !== url) {
         setSubmitState("idle");
         return;
@@ -2978,16 +3044,22 @@ function setupSubmit(token) {
         return;
       }
 
-      // A review reload or a partial save may have to read memberships too.
-      // Keep both awaits and any subsequent feedback tied to this same form.
-      async function reviewReload(lookup, bookmarkId) {
+      // Keep the choices in the draft while the form is absent, including
+      // edits typed during the membership request. A partial create now has
+      // a real ID. Reuse the same identity checks as a reopened popup.
+      async function reviewReload(bookmarkId, latest) {
+        if (organize) {
+          globalThis.pbpNativeBookmarks.stageDraft(submitAccount,url,{...organize,bookmarkId});
+          if (bookmarkId !== organize.bookmarkId) pbpRememberPopupDraft({reconcileChoices:true});
+        }
+        const prefetch = latest ? { prefetchUrl: url, prefetchPromise: Promise.resolve({
+          posts:[latest], account:submitAccount, metadata:result.latestMetadata
+        }) } : null;
+        const lookup = checkExistingBookmark(token,url,prefetch,!latest,undefined,result.reason === "changed_elsewhere");
         const generation = bookmarkLookup.generation;
         const current = () => bookmarkLookup.generation === generation && bookmarkLookup.url === url
           && $id("url-input").value.trim() === url;
         const loaded = await lookup;
-        if (organize && loaded.status === "found" && ownsSubmitUi() && current()) {
-          await globalThis.pbpNativeBookmarks.restore(organize,bookmarkId);
-        }
         if (!ownsSubmitUi()) return null;
         if (!current()) { setSubmitState("idle"); return null; }
         return loaded;
@@ -3002,9 +3074,7 @@ function setupSubmit(token) {
         for (const id of Object.keys(fieldDirtyFlags)) fieldDirtyFlags[id] = fieldDirtyFlags[id] || dirtyAtSubmit[id] === true;
         _tagsUserTouched = _tagsUserTouched || tagsTouchedAtSubmit;
         const latest = result.latestPost && typeof result.latestPost === "object" ? result.latestPost : null;
-        const reloadPromise = checkExistingBookmark(token, url,
-          latest ? { prefetchUrl: url, prefetchPromise: Promise.resolve({ posts: [latest], account: submitAccount, metadata: result.latestMetadata }) } : null, !latest, undefined, true);
-        const reloaded = await reviewReload(reloadPromise,organize?.bookmarkId);
+        const reloaded = await reviewReload(organize?.bookmarkId,latest);
         if (!reloaded) return;
         if (reloaded.status === "found") {
           currentTags = pbpRebaseLoadedTags(loadedTagsAtSubmit, currentTags, existingBookmark?.tagNames);
@@ -3015,7 +3085,9 @@ function setupSubmit(token) {
         // when known, differently from what the form loaded) keeps the user's
         // text; the server's value is named so the next press is made knowing it.
         const theirs = reloaded.status === "found" && existingBookmark ? pbpPopupServerFieldNotes(fieldDirtyFlags, loadedFieldsAtSubmit) : "";
-        showStatus("status-msg", t(result.unverified ? "saveNeedsReview" : "bookmarkChangedElsewhere") + (theirs ? " " + theirs : ""), "info");
+        const notice = t(result.unverified ? "saveNeedsReview" : "bookmarkChangedElsewhere") + (theirs ? " " + theirs : "");
+        if (reloaded.choicesLost) pbpShowDraftStatus(notice + " " + t("bookmarkCheckChoices"));
+        else showStatus("status-msg", notice, "info");
         setSubmitState("idle");
         return;
       }
@@ -3035,7 +3107,7 @@ function setupSubmit(token) {
         Object.keys(fieldDirtyFlags).forEach(id => { fieldDirtyFlags[id] = true; });
         _tagsUserTouched = true;
         _popupDraftBase = null;
-        if (!await reviewReload(checkExistingBookmark(token, url, null, true),result.bookmarkId)) return;
+        if (!await reviewReload(result.bookmarkId)) return;
         setSubmitState("idle"); showSaveError(result);
         if (result.reason === "tag_too_long") markInvalidTag(result.tag);
         return;
@@ -3140,14 +3212,15 @@ function setupSubmit(token) {
             shared: isPrivate ? "no" : "yes",
             toread: isReadLater ? "yes" : "no",
             time: intent.time,
-            // The bookmark as linkding answered this update; without it (Karakeep)
-            // a further update here loads the bookmark again first.
+            // The saved state the next update must still match.
             ...(typeof result.version === "string" ? { version: result.version } : {}),
           };
           globalThis.pbpNativeBookmarks?.saved(existingBookmark);
+          if (existingBookmark.bookmarkId) pbpRenderExistingBanner(url,lookupGenerationAtSave);
         } else {
           checkExistingBookmark(token, url, null, true, tags);
         }
+        if (settings.optShowRecent && pbpBookmarkServiceId(settings) !== "pinboard") void fetchRecentBookmarks(token);
         showStatus("status-msg", result.mutation === "merged"
           ? pbpBookmarkMergedText(pbpBookmarkServiceId(settings), t)
           : savePolicy.mode === "update" && result.mutation === "updated" ? t("bookmarkUpdated") : t("bookmarkSaved"), "success");
@@ -3196,7 +3269,7 @@ function setupSubmit(token) {
         }
         // A merge tells the user what the service did to a bookmark it already
         // had, so the popup stays open for it (user decision 2026-11-02).
-        if (settings.optAutoCloseAfterSave && !tagDraftAtClick && !singleFileSilent && result.mutation !== "merged" && formMatchesSubmitted()) {
+        if (settings.optAutoCloseAfterSave && !usingSearch() && !tagDraftAtClick && !singleFileSilent && result.mutation !== "merged" && formMatchesSubmitted()) {
           const autoCloseGeneration = bookmarkLookup.generation;
           const bar = document.createElement("div");
           bar.className = "auto-close-bar";
@@ -3278,8 +3351,11 @@ function setupSubmit(token) {
   });
 
   document.addEventListener("keydown", function onPopupShortcut(e) {
+    if (e.key !== "Escape" && typeof cancelPendingAutoClose === "function") cancelPendingAutoClose();
     // Candidate selection can bubble here even after the field's own IME guard.
     if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Enter" && e.target?.closest?.("#existing-banner, #native-bookmark, .quick-actions")
+        && pbpBookmarkServiceId(settings) !== "pinboard") return;
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
       const mainSection = $id("main-section");
       if (!mainSection.classList.contains("hidden")) {
@@ -3333,11 +3409,6 @@ function setupSubmit(token) {
     }
   });
 
-  const hintSpan = document.createElement("span");
-  hintSpan.className = "submit-hint";
-  hintSpan.textContent = t("hintCtrlEnter");
-  document.querySelector(".submit-bar")?.appendChild(hintSpan);
-
   $id("delete-btn").addEventListener("click", () => {
     const delBtn = $id("delete-btn");
     const deleteUrl = $id("url-input").value.trim();
@@ -3362,7 +3433,7 @@ function setupSubmit(token) {
       noText: t("cancel"),
       onConfirm: async () => {
         if (!ownsDeleteForm()) return;
-        const delOrig = delBtn.textContent;
+        delBtn.setAttribute("data-i18n","deleting");
         delBtn.disabled = true; delBtn.classList.add("loading"); delBtn.textContent = t("deleting");
         try {
           const resp = await pbpPopupBookmarkApi("delete", deleteUrl);
@@ -3398,7 +3469,7 @@ function setupSubmit(token) {
           // from inside the try, and a trailing restore would never run on it
           // and leave a permanently disabled "Deleting..." button behind.
           if (ownsDeleteForm()) {
-            delBtn.disabled = false; delBtn.classList.remove("loading"); delBtn.textContent = delOrig;
+            delBtn.disabled = false; delBtn.classList.remove("loading"); delBtn.setAttribute("data-i18n","delete"); delBtn.textContent = t("delete");
           }
         }
       },
@@ -3445,6 +3516,7 @@ async function loadBookmarkForEdit(url, token) {
   _linkdingSharedExplicit = false;
   $id("readlater-check").checked = false;
   $id("submit-btn").textContent = t("submit");
+  $id("submit-btn").setAttribute("data-i18n","submit");
   $id("delete-btn").classList.add("hidden");
   // Mark edit mode so banner shows cancel affordance
   document.body.dataset.editMode = "1";
@@ -3604,7 +3676,18 @@ async function fetchRecentBookmarks(token) {
               const data = await resp.json();
               if (data.result_code === "done" || data.result_code === "item not found") {
                 if (typeof pbpDismissRemedyStatus === "function") pbpDismissRemedyStatus("recentDeleteFailed");
-                if (bookmarkLookup.url === p.href) invalidateBookmarkLookup();
+                if (bookmarkLookup.url === p.href) {
+                  const hadChoices = globalThis.pbpNativeBookmarks?.changes();
+                  invalidateBookmarkLookup();
+                  if (deleteService === "karakeep") {
+                    // New choices now belong to a create. An idle lookup on
+                    // submit would rebuild the form and forget those choices.
+                    bookmarkLookup.status = "missing";
+                    bookmarkLookup.url = p.href;
+                    globalThis.pbpNativeBookmarks?.render(p.href,null);
+                    if (hadChoices) pbpRememberPopupDraft({reconcileChoices:true});
+                  }
+                }
                 pbpRemoveRecentRow(row);
                 // Promise form: an unhandled rejection here (no receiver) would
                 // escape this handler entirely.
@@ -3976,17 +4059,17 @@ const pbpShowKbdHints = (on) => document.documentElement.classList.toggle("pp-kb
 document.addEventListener("keydown", (e) => { if (e.key === "Alt") pbpShowKbdHints(true); });
 document.addEventListener("keyup", (e) => { if (e.key === "Alt") pbpShowKbdHints(false); });
 window.addEventListener("blur", () => pbpShowKbdHints(false));
-// The two row-sharing hints shrink before they push their row's control, and
+// The row-sharing hints shrink before they push their row's control, and
 // an ellipsis left "Umschalt+Eingabe f…" -- a fragment that names neither
 // key nor action (critique 2026-10-21). A hint that doesn't fit is hidden
 // whole instead; its box keeps its size, so hiding it can't re-trigger this.
 if (typeof ResizeObserver === "function") {
   const clipObserver = new ResizeObserver((entries) => {
     for (const { target } of entries) {
-      target.classList.toggle("kb-clipped", target.clientWidth > 0 && target.scrollWidth > target.clientWidth + 1);
+      target.classList.toggle("kb-clipped", target.scrollWidth > target.clientWidth + 1);
     }
   });
-  for (const id of ["ai-summary-hint", "bottom-kb-hint"]) {
+  for (const id of ["ai-summary-hint", "bottom-kb-hint", "submit-hint"]) {
     const hint = document.getElementById(id);
     if (hint) clipObserver.observe(hint);
   }

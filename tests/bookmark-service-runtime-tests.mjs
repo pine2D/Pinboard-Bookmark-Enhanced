@@ -101,7 +101,7 @@ const karakeepNow=()=>new Date(Math.floor(Date.now()/1000)*1000).toISOString();
 const list={id:'later1',name:'Read Later',description:'Pinboard Bookmark Enhanced: Read Later',icon:'\u{1F516}',parentId:null,type:'manual',query:null,public:false,hasCollaborators:false,userRole:'owner'};
 let listCreated=false;
 const privateLists=[],listMembers=new Set();
-let searchWait=null, unavailableList=null;
+let searchWait=null, listsWait=null, unavailableList=null;
 const bundle={id:3,name:'Reading',search:'',any_tags:'',all_tags:'',excluded_tags:'',filter_unread:'',filter_shared:'',order:0,
   date_created:'2026-10-01T00:00:00.000000Z',date_modified:'2026-10-01T00:00:00.000000Z'};
 let holdLinkdingPatch = null;
@@ -206,7 +206,10 @@ const server=createServer(async(req,res)=>{
   if(path==='bundles/3/')return reply(200,bundle);
   if(url.searchParams.get('q')==='slow'&&searchWait)await searchWait;
   if(path==='bookmarks/search')return reply(200,{bookmarks:[...store.values()],nextCursor:null});
-  if(path==='lists'&&req.method==='GET')return reply(200,{lists:[...privateLists,...(listCreated?[list]:[])]});
+  if(path==='lists'&&req.method==='GET'){
+    if(listsWait)await listsWait;
+    return reply(200,{lists:[...privateLists,...(listCreated?[list]:[])]});
+  }
   const listPath=/^lists\/([^/]+)(?:\/bookmarks\/([^/]+))?$/.exec(path);
   const selectedList=listPath&&privateLists.find(item=>item.id===listPath[1]);
   if(selectedList){
@@ -421,7 +424,10 @@ try{
     await backupPage.locator(`input[name="bookmark-service"][value="${service}"]`).check();
     await backupPage.locator('#tab-archive').click();
     assert.equal(await archiveHint.isVisible(),false,service+' form changed the active archive explanation');
-    if(service==='linkding')assert(await backupPage.locator('#opt-linkding-singlefile').isDisabled(),'unconnected SingleFile can be enabled');
+    if(service==='linkding'){
+      assert(await backupPage.locator('#opt-linkding-singlefile').isDisabled(),'unconnected SingleFile can be enabled');
+      assert.equal(await backupPage.locator('#opt-linkding-singlefile-label').getAttribute('data-i18n'),'optLinkdingSingleFileConnect');
+    }
     assert(await backupPage.locator('#tab-tags').isVisible(),service+' form hid Pinboard tags');
   }
   console.log('archive explanation and Tags stay on the active service while viewing other forms');
@@ -529,7 +535,7 @@ try{
     assert.equal(records[service].size,1,service+' popup did not save');
     await settled(popup,'found');
     const detailUrl=origin+(service==='linkding'?'/linkding/bookmarks?details=1':'/karakeep/dashboard/preview/b1');
-    await checkWebTab(()=>popup.locator('#existing-banner .action-link').click({timeout:5000}),detailUrl);
+    await checkWebTab(()=>popup.locator('#existing-info .action-link').click({timeout:5000}),detailUrl);
     if(service==='linkding'){
       const latestWrite=()=>requests.filter(r=>r.service==='linkding'&&['POST','PATCH'].includes(r.method)).at(-1);
       assert.equal(latestWrite().method,'POST');assert.equal(latestWrite().data.shared,false);
@@ -579,7 +585,7 @@ try{
     }
     await popup.close();
     const account=(await worker.evaluate(()=>getCurrentBookmarkAuth())).account;
-    await worker.evaluate(async data=>chrome.storage.local.set({md_preview_data_services:{markdown:'# Runtime article\n\nA synthetic article for the reader.',title:'Runtime article',url:data.url,baseUrl:data.url,account:data.account,tags:[],description:'',source:'local',ts:Date.now()}}),{url:origin+'/article',account});
+    await worker.evaluate(async data=>chrome.storage.local.set({md_preview_data_services:{markdown:'# Runtime article\n\n'+'A synthetic article for the reader.\n\n'.repeat(55),title:'Runtime article',url:data.url,baseUrl:data.url,account:data.account,tags:[],description:'',source:'local',ts:Date.now()}}),{url:origin+'/article',account});
     const reader=await ctx.newPage();await reader.goto(pageUrl+'md-preview.html?k=services');
     await reader.waitForFunction(()=>document.getElementById('reader-bookmark-later')?.getAttribute('aria-busy')==='false');
     await checkWebTab(()=>reader.locator('#reader-bookmark-open').click({timeout:5000}),detailUrl);
@@ -591,7 +597,28 @@ try{
       assert(await button.evaluate(el=>el.querySelector('svg') && !!el.title && el.getAttribute('aria-label')===el.title),id+' lacks a named icon');
     }
     for(const [button,desired] of [['archive',true],['footer-archive',false]]){
-      await reader.locator('#reader-bookmark-'+button+'[aria-busy="false"]').click();
+      // Native auto-popover dismissal precedes click. An action invoked by
+      // pointer must leave both the editor and its uncommitted input in place.
+      if(!desired)await reader.locator('#reader-bookmark-footer').evaluate(el=>el.scrollIntoView({block:'end',behavior:'instant'}));
+      await reader.locator('#reader-bookmark-'+button.replace('archive','edit')).click();
+      const editor=reader.locator('#reader-bookmark-editor:popover-open');
+      await editor.waitFor();
+      await reader.locator('#reader-bookmark-title').fill('Pending reader title');
+      await reader.locator('#reader-bookmark-tags').fill('pending-tag');
+      const before=requests.length;
+      const archive=reader.locator('#reader-bookmark-'+button+'[aria-busy="false"]');
+      await archive.click();
+      assert(await editor.isVisible(),button+' dismissed a dirty editor');
+      for(const action of ['edit','later','save']){
+        const other=reader.locator('#reader-bookmark-'+button.replace('archive',action));
+        if(await other.isVisible() && await other.isEnabled())await other.click();
+        assert(await editor.isVisible(),action+' dismissed a dirty editor');
+      }
+      assert.equal(await reader.locator('#reader-bookmark-title').inputValue(),'Pending reader title');
+      assert.equal(await reader.locator('#reader-bookmark-tags').inputValue(),'pending-tag');
+      await reader.locator('#reader-bookmark-cancel').click();
+      assert(!requests.slice(before).some(r=>r.method!=='GET'));
+      await archive.click();
       await reader.waitForFunction(desired=>['archive','footer-archive'].every(id=>{
         const btn=document.getElementById('reader-bookmark-'+id);
         return btn.getAttribute('aria-busy')==='false'&&btn.getAttribute('aria-pressed')===String(desired);
@@ -709,21 +736,48 @@ try{
           assert.equal(await popup.locator('#service-summary').textContent(),stored.summary);
           assert.equal(await popup.locator('#service-summary b').count(),0);
           await popup.locator('#bookmark-lists').click();
-          const lists=popup.locator('#manual-lists input');
+          let lists=popup.locator('#manual-lists input');
           await lists.first().waitFor();
           assert.deepEqual(await lists.evaluateAll(items=>items.map(el=>el.checked)),[true,true,false]);
           listMembers.add('other/'+stored.id); // A concurrent addition after load.
           await lists.first().uncheck();await popup.locator('#bookmark-star').uncheck();
+          const choices={bookmarkId:stored.id,favourited:false,lists:[{id:'a',add:false}]};
+          await until(()=>worker.evaluate(async address=>Object.values(await chrome.storage.session.get(null))
+            .some(row=>row?.pageUrl===address && row.draft?.organize?.favourited===false),address),'organization draft');
+          await popup.close();
+          popup=await openOnTab();await settled(popup,'found');
+          await popup.waitForFunction(()=>!pbpNativeBookmarks.busy());
+          lists=popup.locator('#manual-lists input');
+          assert.deepEqual(await popup.evaluate(()=>pbpNativeBookmarks.changes()),choices);
+          assert.deepEqual(await lists.evaluateAll(items=>items.map(el=>el.checked)),[false,true,true]);
           const from=requests.length;
           stored.note='Remote edit';
           const generation=await popup.evaluate(()=>bookmarkLookup.generation);
-          await popup.locator('#submit-btn').click();
+          let releaseLists;
+          listsWait=new Promise(resolve=>{releaseLists=resolve;});
+          try{
+            await popup.locator('#submit-btn').click();
+            await until(()=>requests.slice(from).some(r=>r.path==='lists'&&r.method==='GET'),'reviewing list memberships');
+            // An unrelated keystroke during the review writes a full draft.
+            // Closing before memberships return must not lose the selections.
+            await popup.locator('#title-input').fill('Edited during reload');
+            const draft=()=>worker.evaluate(async url=>Object.values(await chrome.storage.session.get(null))
+              .find(r=>r?.pageUrl===url)?.draft,address);
+            await until(async()=>(await draft())?.title==='Edited during reload','draft during review');
+            assert.deepEqual((await draft()).organize,choices);
+          }finally{releaseLists();listsWait=null;}
           await popup.waitForFunction(gen=>bookmarkLookup.generation>gen && bookmarkLookup.status==='found' &&
             !document.getElementById('submit-btn').classList.contains('loading'),generation);
           assert.equal((await popup.locator('#description-input').inputValue()),'Remote edit');
           assert.equal(await popup.locator('#bookmark-star').isChecked(),false);
           assert.deepEqual(await lists.evaluateAll(items=>items.map(el=>el.checked)),[false,true,true]);
           assert(!requests.slice(from).some(r=>r.method!=='GET'));
+          await popup.close();
+          popup=await openOnTab();await settled(popup,'found');
+          await popup.waitForFunction(()=>!pbpNativeBookmarks.busy());
+          assert.deepEqual(await popup.evaluate(()=>pbpNativeBookmarks.changes()),choices);
+          assert.equal(await popup.locator('#title-input').inputValue(),'Edited during reload');
+          await popup.locator('#title-input').fill('Bookmarks & more');
           await save();
           assert.equal(stored.favourited,false);
           assert.equal(stored.summary,'<b>Summary</b>\nLine two');
@@ -732,6 +786,32 @@ try{
             [['bookmarks/'+stored.id,'PATCH'],['lists/a/bookmarks/'+stored.id,'DELETE']]);
         }
         const archive=popup.locator('#bookmark-archive');
+        if(kk){
+          // A second update must use the state the preceding update wrote.
+          await popup.locator('#description-input').fill('Another update');
+          await save();
+          assert.equal(stored.note,'Another update');
+        }else{
+          const before=requests.length;
+          await popup.locator('#description-input').fill('Pending note');
+          await archive.click();
+          await popup.getByText(en.bookmarkSaveBeforeArchive.message,{exact:true}).waitFor();
+          assert(!requests.slice(before).some(r=>r.method!=='GET'));
+          assert.equal(await popup.locator('#description-input').inputValue(),'Pending note');
+          await save();
+          assert.equal(stored.notes,'Pending note');
+          // A real description-only edit still advances date_modified.
+          stored.description='Edited elsewhere';
+          stored.date_modified=serverNow();
+          const afterSave=requests.length;
+          await popup.locator('#title-input').fill('Revised title');
+          await popup.locator('#submit-btn').click();
+          await popup.locator('#status-msg').filter({hasText:en.bookmarkChangedElsewhere.message}).waitFor();
+          assert(!requests.slice(afterSave).some(r=>r.method!=='GET'));
+          assert.equal(await popup.locator('#linkding-description-input').inputValue(),stored.description);
+          await popup.locator('#title-input').fill('Bookmarks & more');
+          await save();
+        }
         // Seed a previously seen URL alias and an unrelated record. A
         // linkding alias can live only in the session mirror after SW sleep.
         const alias=address+(kk?'#intro':'/');
@@ -773,7 +853,19 @@ try{
         }
         const result=popup.locator('#inline-results button');
         await result.first().waitFor();
-        assert.equal(await result.first().getAttribute('title'),address);
+        assert.equal(await result.first().getAttribute('title'),'Bookmarks & more\n'+address);
+        const beforeOpen=requests.length;
+        for(const [gesture,active] of [['middle',false],['Control+Enter',false],['Shift+Enter',true]]){
+          const [opened]=await Promise.all([ctx.waitForEvent('page',{timeout:5000}),
+            gesture==='middle'?result.first().click({button:'middle'}):result.first().press(gesture)]);
+          try{
+            await opened.waitForLoadState('domcontentloaded');
+            assert.equal(opened.url(),address);
+            assert.equal(await worker.evaluate(async url=>(await chrome.tabs.query({})).filter(t=>t.url===url)
+              .sort((a,b)=>b.id-a.id)[0]?.active,address),active,gesture);
+          }finally{await opened.close();}
+        }
+        assert(!requests.slice(beforeOpen).some(r=>r.method!=='GET'),'search result triggered a write');
         const lastSearch=()=>requests.filter(r=>r.service===service&&r.path===(kk?'bookmarks/search':'bookmarks/')&&r.method==='GET').at(-1);
         const params=new URLSearchParams(lastSearch().query);
         assert.equal(params.get('q'),'Bookmarks & more');assert.equal(params.get('bundle'),kk?null:'3');
@@ -784,6 +876,7 @@ try{
           for(const optLang of ['de','fr','ja','pl','ru','zh_CN','zh_HK','zh_TW','en']){
             await chrome.storage.local.set({optLang});await _refreshI18nAsync();
             if(_i18nMessagesLang!==optLang || document.documentElement.scrollWidth>innerWidth)failures.push(optLang);
+            if(document.getElementById('search-status').textContent!==t('bookmarkSearchResults',String(document.querySelectorAll('#inline-results button').length)))failures.push(optLang+'/results');
             for(const row of document.querySelectorAll('#native-actions, #search-actions')){
               const outer=row.getBoundingClientRect();
               for(const button of row.querySelectorAll('button:not([hidden]), label:not([hidden])')){
@@ -796,6 +889,29 @@ try{
           return failures;
         });
         assert.deepEqual(overflow,[],service+' native buttons must fit in all languages');
+        assert.equal((await popup.locator('#submit-btn').textContent()).trim(),en.update.message);
+        // The two shortcut hints must yield to Update/Delete. Long Platinum
+        // labels can consume even the space normally left for Ctrl+Enter.
+        const hintWidths=await popup.evaluate(async()=>{
+          const html=document.documentElement;
+          const theme=html.dataset.theme;
+          const learn=html.classList.contains('pp-kbd-show');
+          html.classList.add('pp-kbd-show');
+          const failures=[];
+          for(const [optLang,skin] of [['fr','platinum-light'],['fr','platinum-dark'],['en','']]){
+            if(skin)html.dataset.theme=skin;else delete html.dataset.theme;
+            await chrome.storage.local.set({optLang});await _refreshI18nAsync();
+            await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+            const ctrl=document.getElementById('submit-hint');
+            if(html.scrollWidth>innerWidth || (optLang==='en' && getComputedStyle(ctrl).visibility!=='visible')
+                || [ctrl,document.getElementById('bottom-kb-hint')].some(el=>
+                  getComputedStyle(el).visibility==='visible' && el.scrollWidth>el.clientWidth+1))failures.push(optLang+'/'+skin);
+          }
+          html.classList.toggle('pp-kbd-show',learn);
+          if(theme)html.dataset.theme=theme;else delete html.dataset.theme;
+          return failures;
+        });
+        assert.deepEqual(hintWidths,[],service+' clipped or missing shortcuts');
         // Check actual keyboard focus against each scrollport, including a
         // single result with no neighbours to give an outer ring any room.
         const clipped=[];
@@ -839,6 +955,12 @@ try{
         }
         assert.deepEqual(clipped,[],service+' keyboard focus must fit its scrollport');
         if(!kk){
+          const bundle=popup.locator('#bookmark-bundles');
+          const selected=await popup.locator('#bundle-options button').textContent();
+          await bundle.click();
+          assert(await popup.locator('#bundle-options').isHidden());
+          assert.equal(await bundle.textContent(),selected);
+          assert.equal(await result.count(),1);
           await query.fill('');
           await query.press('Enter');
           await result.first().waitFor();
@@ -864,6 +986,28 @@ try{
           && !document.getElementById('search-status').textContent && !document.getElementById('search-input').value));
         assert(await popup.evaluate(()=>pbpDiscardPopupDraft()));
         await popup.close();
+        if(kk){
+          // A different record at the same address must not inherit a star.
+          popup=await openOnTab();await settled(popup,'found');
+          await popup.locator('#title-input').fill('Mixed draft');
+          await popup.locator('#bookmark-star').check();
+          await until(()=>worker.evaluate(async url=>Object.values(await chrome.storage.session.get(null))
+            .some(r=>r?.pageUrl===url && r.draft?.organize?.favourited===true),address),'star draft');
+          await popup.close();
+          records[service].delete(String(stored.id));
+          stored.id='newid';
+          records[service].set(stored.id,stored);
+          popup=await openOnTab();await settled(popup,'found');
+          await popup.locator('#status-msg').filter({hasText:en.bookmarkCheckChoices.message}).waitFor();
+          assert.equal(await popup.locator('#title-input').inputValue(),'Mixed draft');
+          assert(await popup.locator('#status-msg button').filter({hasText:en.popupDraftDiscard.message}).isVisible());
+          assert(!await popup.locator('#bookmark-star').isChecked());
+          assert.equal(await popup.evaluate(()=>pbpNativeBookmarks.changes()),undefined);
+          await until(()=>worker.evaluate(async url=>Object.values(await chrome.storage.session.get(null))
+            .every(r=>r?.pageUrl!==url || !r.draft?.organize),address),'retire stale choices');
+          assert(await popup.evaluate(()=>pbpDiscardPopupDraft()));
+          await popup.close();
+        }
         // The older popup cannot keep offering archive after another client
         // deletes the record. A clean form refreshes to Save without a write.
         await forgetLookups();
@@ -895,8 +1039,19 @@ try{
       assert.deepEqual(await popup.locator(tags).evaluateAll(nodes=>nodes.map(el=>el.dataset.tag)),['Study notes','reading','docs']);
       assert.deepEqual(await popup.evaluate(()=>currentTags),[],'rule hints silently edited the draft');
       assert.equal(await popup.locator('#pinboard-suggest-tags').getAttribute('aria-busy'),'false');
-      assert(!await popup.locator('#existing-banner .action-link').count());
+      assert(!await popup.locator('#existing-info .action-link').count());
       await popup.setViewportSize({width:420,height:780});
+      // A delayed dictionary must update the action, its accessible name
+      // and the adjacent shortcut without re-fetching the rule tags.
+      assert(await popup.evaluate(async()=>{
+        for(const optLang of ['zh_CN','ru','en']){
+          await chrome.storage.local.set({optLang});await _refreshI18nAsync();
+          const add=document.getElementById('add-all-suggest');
+          if(add.textContent!==t('addAll') || add.getAttribute('aria-label')!==t('addAll')
+              || document.querySelector('#pinboard-suggest-tags .alt-num-hint')?.textContent!==t('kbdAltTagHint'))return false;
+        }
+        return true;
+      }),'mixed-language rule actions');
       await popup.screenshot({path:join(evidenceDir,'pbp-linkding-rules.png')});
       await popup.close();
       // A worker restart restores its session copy. This must not reload the page on linkding.
@@ -921,7 +1076,7 @@ try{
       const fresh=()=>popup.evaluate(url=>checkExistingBookmark(pbpBookmarkConnection(settings).token,url,null,true),address);
       await fresh();
       assert.equal(await popup.locator(tags).count(),3,'direct response lost rule tags');
-      assert(await popup.locator('#existing-banner .action-link').isVisible());
+      assert(await popup.locator('#existing-info .action-link').isVisible());
       assert(await popup.locator(tags+'[data-tag="reading"]').isDisabled(),'a stored tag was offered again');
       let release;
       holdLinkdingCheck={url:address,promise:new Promise(resolve=>{release=resolve;})};
@@ -934,7 +1089,7 @@ try{
       assert.equal((await late).status,'stale');
       assert(await popup.locator('#suggest-row').isHidden());
       assert.equal(await popup.locator(tags).count(),0,'old tags kept keyboard shortcuts');
-      assert.equal(await popup.locator('#existing-banner .action-link').count(),0,'late response restored a stale detail button');
+      assert.equal(await popup.locator('#existing-info .action-link').count(),0,'late response restored a stale detail button');
       // The address edit belongs to a draft. Discard it so the next popup
       // exercises the disabled switch on the actual rule-matching page.
       assert(await popup.evaluate(()=>pbpDiscardPopupDraft()));
@@ -947,7 +1102,7 @@ try{
       assert.equal(await popup.locator(tags).count(),0);
       await popup.locator('#delete-btn').click();
       await popup.locator('.confirm-yes').click();
-      await popup.locator('#existing-banner .action-link').waitFor({state:'detached'});
+      await popup.locator('#existing-info .action-link').waitFor({state:'detached'});
       assert(!records.linkding.has('17'));
       await popup.close();
       await worker.evaluate(()=>chrome.storage.local.set({optShowSuggestTags:true}));
@@ -2884,6 +3039,7 @@ try{
     await options.locator('#tab-general').click();
     const toggle=options.locator('#opt-linkding-singlefile');
     assert.equal(await toggle.isChecked(),false,'the SingleFile switch does not start off');
+    assert.equal(await options.locator('#opt-linkding-singlefile-label').getAttribute('data-i18n'),'optLinkdingSingleFile');
     await worker.evaluate(()=>chrome.storage.local.set({linkdingSingleFile:true}));
     // Playwright can dispatch the click before its own scroll reaches the
     // document. A scroll intentionally dismisses an open confirmation.
@@ -3071,15 +3227,14 @@ try{
     await pressSaved(popup,writes,'Karakeep after the AI tag');
     assert(!requests.some(r=>r.service==='karakeep'&&r.method==='DELETE'&&r.path==='bookmarks/kk51/tags'),'the update removed the AI tag');
     assert.deepEqual([row().title,row().tags.map(tag=>tag.name)],['My title',['kept','ai-tag']]);
-    // Karakeep changes tags and Read Later after it answers, so a second
-    // update from the same form loads the bookmark again first.
+    // Recheck the last successful write, with no extra confirmation when
+    // it still matches. A real edit must still stop this very same form.
     await popup.locator('#title-input').fill('Same-form title');
-    await pressStopped(popup,writes,'saveNeedsReview','Karakeep second update from one form');
-    await pressSaved(popup,writes,'Karakeep second update after loading again');
+    readAt=reads().length;
+    await pressSaved(popup,writes,'Karakeep second update from one form');
+    assert.deepEqual(reads().slice(readAt).map(r=>r.path),['bookmarks/check-url','bookmarks/kk51']);
     assert.equal(row().title,'Same-form title');
-    await popup.close();
     // A client edits the note: modifiedAt is stamped.
-    popup=await openOnTab();await settled(popup,'found');
     Object.assign(row(),{note:'Note from elsewhere',modifiedAt:'2026-10-30T04:00:00.000Z'});
     await popup.locator('#title-input').fill('Second title');
     await pressStopped(popup,writes,'bookmarkChangedElsewhere','Karakeep note edit');

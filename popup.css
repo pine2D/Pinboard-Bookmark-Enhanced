@@ -769,6 +769,10 @@ html[data-section="login"] .quick-actions { display: none !important; }
 
 /* Existing Bookmark Banner */
 .existing-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--pp-sp-2) var(--pp-sp-4);
   padding: var(--pp-sp-2) var(--pp-sp-5);
   background: var(--pp-banner-bg);
   border-bottom: 1px solid var(--pp-banner-bd);
@@ -780,6 +784,11 @@ html[data-section="login"] .quick-actions { display: none !important; }
      is already on screen replays. Do not add one back behind motion-ready. */
 }
 
+/* Keep the date/count together and wrap actions without stray separators. */
+#existing-info { display: contents; }
+#existing-info > span { flex-basis: 100%; }
+.existing-banner [hidden] { display: none; }
+.existing-banner .edit-cancel { margin-left: 0; order: 1; }
 /* Detail action shares the banner's foreground on every theme. */
 html .existing-banner button.action-link { color: inherit; text-decoration: underline; }
 
@@ -1012,7 +1021,7 @@ button.action-link:focus-visible, button.clear-all-link:focus-visible,
 button.offline-clear:focus-visible, button.offline-toggle:focus-visible { outline: 1px solid var(--pp-accent); outline-offset: 2px; box-shadow: var(--pp-focus-ring); border-radius: var(--pp-radius-sm); }
 
 .action-link { font-size: 11px; color: var(--pp-accent2); cursor: pointer; }
-.action-link:hover { text-decoration: underline; }
+.action-link:hover:not(:disabled) { text-decoration: underline; }
 .action-link.loading, .action-link.disabled-link { color: var(--pp-disabled-fg); pointer-events: none; }
 .action-link.loading::before, .submit-bar button.loading::before {
   content: "";
@@ -1203,17 +1212,17 @@ html:not(.pp-kbd-learn):not(.pp-kbd-show) :is(.kb-hint, .submit-hint) { display:
    that gives way (de "KI-Zusammenfassung" broke in two at 420px). */
 #ai-summary-btn { flex-shrink: 0; white-space: nowrap; }
 /* The Alt+P/R/A hint shares the Save row's hint line with Ctrl+Enter
-   (popup.js appends .submit-hint after it): in .bottom-bar a long locale
+   (.submit-hint follows it): in .bottom-bar a long locale
    wrapped it onto a row of its own under the checkboxes (critique
    2026-10-20). It takes the row's free space and ellipsizes first; its
    title carries the full text. Both hints show and hide together. */
-#bottom-kb-hint { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#bottom-kb-hint + .submit-hint { margin-left: 0; white-space: nowrap; }
+#bottom-kb-hint { flex: 1 1 0; text-align: end; min-width: 0; overflow: hidden; white-space: nowrap; }
+#bottom-kb-hint + .submit-hint { margin-left: 0; min-width: 0; overflow: hidden; white-space: nowrap; }
 #bottom-kb-hint + .submit-hint::before { content: "\00B7"; margin-right: var(--pp-sp-4); }
 /* popup.js marks a hint that would ellipsize; it goes invisible whole (and
    takes the dot that joins it to Ctrl+Enter along). visibility, not display:
    the row keeps its layout, so the measurement that set this stays true. */
-.kb-hint.kb-clipped, #bottom-kb-hint.kb-clipped + .submit-hint::before { visibility: hidden; }
+.kb-hint.kb-clipped, .submit-hint.kb-clipped, #bottom-kb-hint.kb-clipped + .submit-hint::before { visibility: hidden; }
 
 /* The line under the tag field holds Copy / Clear all or Last used, never both.
    The relationship owns the 4px gap, and the fixed height keeps the popup still
@@ -1332,8 +1341,12 @@ html:not(.pp-kbd-learn):not(.pp-kbd-show) :is(.kb-hint, .submit-hint) { display:
 html:not(.pp-kbd-learn):not(.pp-kbd-show) .stag .stag-num { display: none; }
 .stag.used .stag-num { visibility: hidden; }
 .add-all-link { display: inline-flex; align-items: center; justify-content: center; border: 0; background: none; padding: 0; font-family: inherit; color: var(--pp-fg-muted); font-size: 11px; line-height: 14px; cursor: pointer; white-space: nowrap; }
-.add-all-link:hover { text-decoration: underline; color: var(--pp-fg); }
-.add-all-link:disabled { cursor: default; text-decoration: none; }
+.add-all-link:hover:not(:disabled) { text-decoration: underline; color: var(--pp-fg); }
+html:not([data-theme^="platinum-"]) button:is(.action-link, .add-all-link):disabled {
+  color: var(--pp-disabled-fg);
+  cursor: default;
+  text-decoration: none;
+}
 .add-all-link svg { width: 12px; height: 12px; }
 .add-all-link:focus-visible { outline: 1px solid var(--pp-accent); outline-offset: 2px; box-shadow: var(--pp-focus-ring); }
 .muted { color: var(--pp-fg-hint); font-size: 11px; }   /* upright: CJK has no true italic */
@@ -1344,6 +1357,16 @@ html:not(.pp-kbd-learn):not(.pp-kbd-show) .stag .stag-num { display: none; }
   align-items: center;
   gap: var(--pp-sp-2) var(--pp-sp-4);
   flex-wrap: wrap;
+}
+/* Plain bookmark commands use the link color. Platinum supplies its own
+   button faces, pressed state and focus bevels. */
+html:not([data-theme^="platinum-"]) :where(#native-bookmark, #search-tools) button.action-link:enabled {
+  color: var(--pp-link);
+}
+html:not([data-theme^="platinum-"]) :where(#native-bookmark, #search-tools) button.action-link[aria-expanded="true"] {
+  text-decoration: underline;
+  text-underline-offset: var(--pp-sp-1);
+  font-weight: 600;
 }
 /* Reserve the same column as the form labels, without repeating the header. */
 #native-bookmark::before { content: ""; flex: 0 0 var(--pp-label-w); }
@@ -1373,7 +1396,15 @@ html:not(.pp-kbd-learn):not(.pp-kbd-show) .stag .stag-num { display: none; }
 }
 #service-summary { white-space: pre-wrap; line-height: 1.5; }
 #manual-lists, #bundle-options { scroll-padding: var(--pp-sp-2); }
+#manual-lists { flex: 1 0 100%; min-width: 0; }
 #manual-lists label { padding-inline: var(--pp-sp-2); }
+#native-actions > label { padding-inline-start: var(--pp-sp-2); }
+#service-summary:not([hidden]) { margin-top: var(--pp-sp-2); }
+#search-tools { line-height: 1.5; }
+#search-tools > :is(#search-status, #inline-results):not(:empty) { margin-top: var(--pp-sp-2); }
+#search-tools #inline-results { max-height: calc(5 * var(--pp-control-h)); }
+#search-actions button { max-width: 100%; }
+#bookmark-bundles:not([data-i18n]) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #bundle-options [aria-pressed="true"] { font-weight: 700; text-decoration: underline; }
 button.recent-bm-item {
   width: 100%;
@@ -1469,6 +1500,7 @@ html[data-theme] #submit-btn:disabled { background: var(--pp-btn-bg); border-col
 
 /* Search Bar */
 .search-row { padding: 0 var(--pp-sp-5) var(--pp-sp-4); }
+.search-row[data-inline] { padding-bottom: var(--pp-sp-2); }
 .search-field {
   width: 100%; padding: var(--pp-sp-2) var(--pp-sp-4);
   border-width: 1px; border-style: solid; border-radius: var(--pp-radius-md);

@@ -32,7 +32,10 @@
     </div>
 
     <div class="form-body">
-      <div id="existing-banner" class="existing-banner hidden" role="status" aria-live="polite"></div>
+      <div id="existing-banner" class="existing-banner hidden" role="status" aria-live="polite">
+        <div id="existing-info"></div>
+        <button type="button" class="action-link" id="bookmark-archive" hidden></button>
+      </div>
       <div id="url-warning" class="url-warning hidden" role="status">
         <span class="btn-ic" data-ic="info"></span><span data-i18n="urlWarning">This page can't be bookmarked.</span>
       </div>
@@ -118,10 +121,9 @@
           <div id="native-actions">
             <label hidden><input type="checkbox" id="bookmark-star" /> <span data-i18n="bookmarkStar">Favorite</span></label>
             <button type="button" class="action-link" id="bookmark-lists" hidden aria-expanded="false" aria-controls="manual-lists" data-i18n="bookmarkPrivateLists">Private lists</button>
+            <div id="manual-lists" role="group" aria-labelledby="bookmark-lists" hidden></div>
             <button type="button" class="action-link" id="bookmark-summary" hidden aria-expanded="false" aria-controls="service-summary" data-i18n="bookmarkServerSummary">Saved summary</button>
-            <button type="button" class="action-link" id="bookmark-archive" hidden></button>
           </div>
-          <div id="manual-lists" role="group" aria-labelledby="bookmark-lists" hidden></div>
           <div id="service-summary" dir="auto" hidden></div>
         </div>
       </div>
@@ -135,6 +137,7 @@
         <button id="submit-btn" class="btn" data-i18n="submit">Save</button>
         <button id="delete-btn" class="btn danger del-btn hidden" data-i18n="delete">Delete</button>
         <span id="bottom-kb-hint" class="kb-hint" data-i18n="kbdAltCheckHint" data-i18n-title="kbdAltCheckHint"></span>
+        <span id="submit-hint" class="submit-hint" data-i18n="hintCtrlEnter"></span>
       </div>
       <p id="status-msg" class="status-msg hidden" role="status" aria-live="polite"></p>
     </div>
@@ -148,7 +151,7 @@
     </div>
     <div id="search-tools" class="recent-bm-area hidden">
       <div id="search-actions">
-        <button type="button" class="action-link" id="inline-search" data-i18n="bookmarkSearchHere">Search here</button>
+        <button type="button" class="action-link" id="inline-search" data-i18n="bookmarkSearchHere">Search bookmarks</button>
         <button type="button" class="action-link" id="bookmark-bundles" aria-expanded="false" aria-controls="bundle-options" hidden data-i18n="bookmarkBundles">Bundles</button>
         <button type="button" class="action-link" id="clear-search" hidden data-i18n="clear">Clear</button>
       </div>

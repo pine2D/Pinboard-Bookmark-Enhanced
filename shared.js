@@ -3646,6 +3646,21 @@ function pbpBookmarkViewUrl(connection, view, value) {
   return "";
 }
 
+// Commands that open a bookmark behave like the quick-view links. Claim
+// modified Enter here before the popup's save and AI shortcuts can see it.
+function pbpBindBookmarkOpen(control, open) {
+  const activate = event => {
+    if (event.type === "auxclick" && event.button !== 1) return;
+    if (event.type === "keydown") {
+      if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+      event.stopPropagation();
+    }
+    event.preventDefault();
+    if (!event.repeat && !event.altKey) open(!(event.ctrlKey || event.metaKey || event.button === 1));
+  };
+  for (const type of ["click", "auxclick", "keydown"]) control.addEventListener(type, activate);
+}
+
 async function pbpOpenBookmarkView(account, view, value, active = true) {
   try {
     const fresh = await pbpReadBookmarkConnection();

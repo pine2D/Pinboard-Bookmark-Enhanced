@@ -86,7 +86,7 @@
     "message": "Alt+P/R/A переключает"
   },
   "kbdAltCheckHintSelfHosted": {
-    "message": "Alt+R/A переключает"
+    "message": "Alt+R На потом · Alt+A Wayback"
   },
   "lastUsedTagsLabel": {
     "message": "Недавние:"
@@ -2170,13 +2170,17 @@
   "bookmarkServerSummary": {"message": "Сохранённая сводка"},
   "bookmarkArchive": {"message": "В архив"},
   "bookmarkUnarchive": {"message": "Вернуть из архива"},
+  "bookmarkSaveBeforeArchive": {"message": "Сохраните изменения, прежде чем отправить закладку в архив или вернуть её оттуда."},
+  "bookmarkCheckChoices": {"message": "Часть настроек не удалось восстановить. Проверьте отметку «Избранное» и выбранные списки."},
+  "bookmarkLoading": {"message": "Загрузка…"},
+  "optLinkdingSingleFileConnect": {"message": "Подключитесь к linkding, чтобы включить SingleFile"},
   "bookmarkNoPrivateLists": {"message": "Нет доступных личных списков."},
   "bookmarkPartialLists": {"message": "Закладка сохранена. Проверьте выбранные списки и сохраните ещё раз."},
-  "bookmarkSearchHere": {"message": "Искать здесь"},
+  "bookmarkSearchHere": {"message": "Поиск по закладкам"},
   "bookmarkBundles": {"message": "Подборки"},
   "bookmarkNoBundles": {"message": "Нет доступных подборок."},
-  "bookmarkSearchResults": {"message": "Ссылок на странице: $COUNT$", "placeholders": {"count": {"content": "$1"}}},
-  "bookmarkNoResults": {"message": "На этой странице нет ссылок."},
+  "bookmarkSearchResults": {"message": "Показано закладок: $COUNT$", "placeholders": {"count": {"content": "$1"}}},
+  "bookmarkNoResults": {"message": "Подходящих закладок нет."},
   "bookmarkActionFailed": {"message": "Не удалось выполнить запрос. Повторите попытку."},
   "bookmarkOpenDetails": {
     "message": "Открыть сведения о закладке"
@@ -2885,7 +2889,7 @@
     "message": "Никогда не архивировать в archive.org закладки, сохранённые как приватные"
   },
   "waybackSelfHostedPrivateHint": {
-    "message": "Закладки Karakeep и закладки linkding без общего доступа считаются приватными, поэтому не архивируются автоматически. Отметьте «архив» при сохранении или отключите «Никогда не архивировать в archive.org закладки, сохранённые как приватные»."
+    "message": "Закладки Karakeep и закладки linkding без общего доступа считаются приватными, поэтому не архивируются автоматически. Отметьте «Wayback» при сохранении или отключите «Никогда не архивировать в archive.org закладки, сохранённые как приватные»."
   },
   "waybackPermDenied": {
     "message": "Для архивирования нужен доступ к web.archive.org, но он не предоставлен. Снова включите архивирование, чтобы запросить его."

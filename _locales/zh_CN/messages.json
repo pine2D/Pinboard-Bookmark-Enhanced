@@ -86,7 +86,7 @@
     "message": "Alt+P/R/A 切换"
   },
   "kbdAltCheckHintSelfHosted": {
-    "message": "Alt+R/A 切换"
+    "message": "Alt+R 稍后阅读 · Alt+A Wayback"
   },
   "lastUsedTagsLabel": {
     "message": "上次使用："
@@ -2170,13 +2170,17 @@
   "bookmarkServerSummary": {"message": "已有摘要"},
   "bookmarkArchive": {"message": "归档书签"},
   "bookmarkUnarchive": {"message": "取消归档"},
+  "bookmarkSaveBeforeArchive": {"message": "请先保存修改，再归档或取消归档。"},
+  "bookmarkCheckChoices": {"message": "部分选择未能恢复，请核对星标和列表。"},
+  "bookmarkLoading": {"message": "加载中…"},
+  "optLinkdingSingleFileConnect": {"message": "请先连接 linkding，再启用 SingleFile"},
   "bookmarkNoPrivateLists": {"message": "暂无可选的私有列表。"},
   "bookmarkPartialLists": {"message": "书签已保存。请检查列表选择并重新保存。"},
-  "bookmarkSearchHere": {"message": "在此搜索"},
+  "bookmarkSearchHere": {"message": "搜索书签"},
   "bookmarkBundles": {"message": "书签集"},
   "bookmarkNoBundles": {"message": "暂无书签集。"},
-  "bookmarkSearchResults": {"message": "本页有 $COUNT$ 个链接", "placeholders": {"count": {"content": "$1"}}},
-  "bookmarkNoResults": {"message": "本页没有匹配的链接。"},
+  "bookmarkSearchResults": {"message": "显示 $COUNT$ 条匹配的书签", "placeholders": {"count": {"content": "$1"}}},
+  "bookmarkNoResults": {"message": "暂无匹配的书签。"},
   "bookmarkActionFailed": {"message": "操作未完成，请重试。"},
   "bookmarkOpenDetails": {
     "message": "查看书签详情"
@@ -2885,7 +2889,7 @@
     "message": "保存为私密的书签一律不提交到 archive.org"
   },
   "waybackSelfHostedPrivateHint": {
-    "message": "Karakeep 书签和未共享的 linkding 书签都算私密，默认不自动存档。可在保存时勾选「存档」，或关闭「保存为私密的书签一律不提交到 archive.org」。"
+    "message": "Karakeep 书签和未共享的 linkding 书签都算私密，默认不自动存档。可在保存时勾选「Wayback」，或关闭「保存为私密的书签一律不提交到 archive.org」。"
   },
   "waybackPermDenied": {
     "message": "存档需要 web.archive.org 的访问权限，目前尚未授予。重新开启存档即可再次申请。"

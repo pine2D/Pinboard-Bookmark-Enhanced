@@ -1004,7 +1004,8 @@ test("a popup update stops, writing nothing, when the bookmark changed elsewhere
   // Unchanged: delivered as before, with no read beyond the duplicate check.
   const kkSaved=await workerHarness("karakeep",[[200,{bookmarkId:"bk1"}],[200,kk],[200,{id:"bk1",title:"My title",note:"My note"}]]);
   const kkResult=await kkSaved.submitPopupSaveIntent({...update,time:kk.createdAt},(await kkSaved.auth()).account,null,undefined,KK_LOADED);
-  equal([kkResult.status,kkResult.bookmarkId,kkResult.version,methods(kkSaved)],["saved","bk1",undefined,["GET bookmarks/check-url","GET bookmarks/bk1","PATCH bookmarks/bk1"]]);
+  const written=pbpBookmarkNormalize("karakeep",{...kk,title:"My title",note:"My note"});
+  equal([kkResult.status,kkResult.bookmarkId,kkResult.version,methods(kkSaved)],["saved","bk1",pbpBookmarkVersion(written),["GET bookmarks/check-url","GET bookmarks/bk1","PATCH bookmarks/bk1"]]);
 });
 test("saves without a loaded form keep their rules when the bookmark changed elsewhere", async()=>{
   // A quick save, Batch or replay merges into the bookmark as it is now.

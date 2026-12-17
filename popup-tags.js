@@ -194,7 +194,11 @@ function pbpRenderSuggestedTags(container, popular, recommended, ruleTags = fals
     if (recommended.length) container.appendChild(buildSuggestGroup(t(ruleTags ? "suggestAuto" : "suggestRecommended"), recommended, "add-all-suggest"));
 
     const addAllSuggest = $id("add-all-suggest");
-    if (ruleTags && addAllSuggest) addAllSuggest.dataset.ruleTags = "true";
+    if (ruleTags && addAllSuggest) {
+      addAllSuggest.dataset.ruleTags = "true";
+      addAllSuggest.dataset.i18n = "addAll";
+      addAllSuggest.dataset.i18nAria = "addAll";
+    }
     addAllSuggest?.addEventListener("click", () => {
       // K71: same hadFocus guard as the chip handler above -- capture before
       // any chip (or this button) gets disabled.
@@ -947,6 +951,7 @@ function pbpAssignAltNumBadges() {
   if (!host) return;
   const hint = document.createElement("span");
   hint.className = "kb-hint alt-num-hint";
+  hint.dataset.i18n = "kbdAltTagHint";
   hint.textContent = t("kbdAltTagHint");
   // At the END of that area's last row, right-aligned (popup.css): placed
   // after the group label it pushed that row's chips right of the next

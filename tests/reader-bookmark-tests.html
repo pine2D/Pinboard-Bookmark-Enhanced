@@ -1542,6 +1542,7 @@ await test("runtime script implements guarded shared keyboard and action state",
   const frame = document.createElement("iframe"); document.body.append(frame); const w = frame.contentWindow;
   w.document.body.innerHTML = '<aside id="action-rail"><div class="rail-badges"></div></aside><div id="rendered-view"></div>';
   const calls = []; w.chrome = { runtime: { id: "test-id", getURL: p => "chrome-extension://test-id/" + p, sendMessage: async msg => { calls.push(msg); return msg.type === "mdReaderBookmarkState" ? { known: true, bookmarked: false, account: "alice" } : { status: "queued", account: "alice" }; }, onMessage: { addListener: fn => { w._runtimeHandler = fn; } } } };
+  await loadShared(w);
   w.t = k => k; await loadMdBookmark(w); w.document.dispatchEvent(new w.CustomEvent("pbp:rendered", { detail: { url: URL_ARTICLE, title: "Article", account: "alice", bookmark: { tags: [], notes: "" } } })); await new Promise(r => setTimeout(r, 20));
   for (const opts of [{ repeat: true }, { ctrlKey: true }, { metaKey: true }, { altKey: true }, { isComposing: true }, { keyCode: 229 }]) w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "s", bubbles: true, ...opts })); equal(calls.filter(x => x.type === "mdReaderBookmarkSave").length, 0);
   const input = w.document.createElement("input"); w.document.body.append(input); input.focus(); input.dispatchEvent(new w.KeyboardEvent("keydown", { key: "s", bubbles: true })); equal(calls.filter(x => x.type === "mdReaderBookmarkSave").length, 0); input.blur();

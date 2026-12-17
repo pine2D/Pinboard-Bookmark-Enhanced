@@ -86,7 +86,7 @@
     "message": "Alt+P/R/A przełącza"
   },
   "kbdAltCheckHintSelfHosted": {
-    "message": "Alt+R/A przełącza"
+    "message": "Alt+R Na później · Alt+A Wayback"
   },
   "lastUsedTagsLabel": {
     "message": "Ostatnie:"
@@ -2170,13 +2170,17 @@
   "bookmarkServerSummary": {"message": "Zapisane podsumowanie"},
   "bookmarkArchive": {"message": "Archiwizuj zakładkę"},
   "bookmarkUnarchive": {"message": "Przywróć z archiwum"},
+  "bookmarkSaveBeforeArchive": {"message": "Zapisz zmiany przed przeniesieniem zakładki do archiwum lub przywróceniem jej."},
+  "bookmarkCheckChoices": {"message": "Nie udało się przywrócić wszystkich ustawień. Sprawdź oznaczenie gwiazdką i wybrane listy."},
+  "bookmarkLoading": {"message": "Wczytywanie…"},
+  "optLinkdingSingleFileConnect": {"message": "Połącz się z linkding, aby włączyć SingleFile"},
   "bookmarkNoPrivateLists": {"message": "Brak dostępnych list prywatnych."},
   "bookmarkPartialLists": {"message": "Zapisano zakładkę. Sprawdź wybrane listy i zapisz ponownie."},
-  "bookmarkSearchHere": {"message": "Szukaj tutaj"},
+  "bookmarkSearchHere": {"message": "Szukaj w zakładkach"},
   "bookmarkBundles": {"message": "Zestawy"},
   "bookmarkNoBundles": {"message": "Brak dostępnych zestawów."},
-  "bookmarkSearchResults": {"message": "Liczba linków na tej stronie: $COUNT$", "placeholders": {"count": {"content": "$1"}}},
-  "bookmarkNoResults": {"message": "Brak linków na tej stronie."},
+  "bookmarkSearchResults": {"message": "Liczba wyświetlonych zakładek: $COUNT$", "placeholders": {"count": {"content": "$1"}}},
+  "bookmarkNoResults": {"message": "Brak pasujących zakładek."},
   "bookmarkActionFailed": {"message": "Nie udało się wykonać operacji. Spróbuj ponownie."},
   "bookmarkOpenDetails": {
     "message": "Otwórz szczegóły zakładki"
@@ -2885,7 +2889,7 @@
     "message": "Nigdy nie archiwizuj w archive.org zakładek zapisanych jako prywatne"
   },
   "waybackSelfHostedPrivateHint": {
-    "message": "Zakładki Karakeep i nieudostępnione zakładki linkding są traktowane jako prywatne, więc nie są archiwizowane automatycznie. Zaznacz „archiwizuj” przy zapisywaniu albo wyłącz opcję „Nigdy nie archiwizuj w archive.org zakładek zapisanych jako prywatne”."
+    "message": "Zakładki Karakeep i nieudostępnione zakładki linkding są traktowane jako prywatne, więc nie są archiwizowane automatycznie. Zaznacz „Wayback” przy zapisywaniu albo wyłącz opcję „Nigdy nie archiwizuj w archive.org zakładek zapisanych jako prywatne”."
   },
   "waybackPermDenied": {
     "message": "Archiwizacja wymaga dostępu do web.archive.org, którego nie przyznano. Włącz archiwizację ponownie, aby o niego poprosić."

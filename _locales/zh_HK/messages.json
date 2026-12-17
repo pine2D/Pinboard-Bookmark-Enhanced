@@ -86,7 +86,7 @@
     "message": "Alt+P/R/A 切換"
   },
   "kbdAltCheckHintSelfHosted": {
-    "message": "Alt+R/A 切換"
+    "message": "Alt+R 稍後閱讀 · Alt+A Wayback"
   },
   "lastUsedTagsLabel": {
     "message": "上次使用："
@@ -2170,13 +2170,17 @@
   "bookmarkServerSummary": {"message": "已儲存的摘要"},
   "bookmarkArchive": {"message": "封存書籤"},
   "bookmarkUnarchive": {"message": "取消封存"},
+  "bookmarkSaveBeforeArchive": {"message": "請先儲存變更，再封存或取消封存。"},
+  "bookmarkCheckChoices": {"message": "部分選項未能還原，請檢查星號和清單。"},
+  "bookmarkLoading": {"message": "載入中…"},
+  "optLinkdingSingleFileConnect": {"message": "請先連接 linkding，再啟用 SingleFile"},
   "bookmarkNoPrivateLists": {"message": "沒有可選的私人清單。"},
   "bookmarkPartialLists": {"message": "已儲存書籤。請檢查所選的清單，再儲存一次。"},
-  "bookmarkSearchHere": {"message": "在此搜尋"},
+  "bookmarkSearchHere": {"message": "搜尋書籤"},
   "bookmarkBundles": {"message": "書籤集"},
   "bookmarkNoBundles": {"message": "暫時沒有書籤集。"},
-  "bookmarkSearchResults": {"message": "本頁有 $COUNT$ 條連結", "placeholders": {"count": {"content": "$1"}}},
-  "bookmarkNoResults": {"message": "本頁沒有相符的連結。"},
+  "bookmarkSearchResults": {"message": "顯示 $COUNT$ 個相符的書籤", "placeholders": {"count": {"content": "$1"}}},
+  "bookmarkNoResults": {"message": "沒有相符的書籤。"},
   "bookmarkActionFailed": {"message": "未能完成操作，請再試一次。"},
   "bookmarkOpenDetails": {
     "message": "查看書籤詳情"
@@ -2885,7 +2889,7 @@
     "message": "凡儲存為私密的書籤，一律不提交到 archive.org"
   },
   "waybackSelfHostedPrivateHint": {
-    "message": "Karakeep 書籤及未分享的 linkding 書籤都算私密，預設不會自動封存。可在儲存時勾選「封存」，或關閉「凡儲存為私密的書籤，一律不提交到 archive.org」。"
+    "message": "Karakeep 書籤及未分享的 linkding 書籤都算私密，預設不會自動封存。可在儲存時勾選「Wayback」，或關閉「凡儲存為私密的書籤，一律不提交到 archive.org」。"
   },
   "waybackPermDenied": {
     "message": "存檔需要 web.archive.org 的存取權限，目前尚未授予。重新開啟存檔即可再次申請。"

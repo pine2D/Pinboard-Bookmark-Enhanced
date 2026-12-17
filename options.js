@@ -3358,7 +3358,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     pending.hidden = (pbpBookmarkEndpoint(urlRaw) || urlRaw) === connectStored[service].url &&
       $id("opt-" + service + "-token").value.trim() === connectStored[service].token &&
       read.ok && JSON.stringify(read.gateway) === JSON.stringify(gatewayStored[service] || null);
-    if (service === "linkding") singleFileToggle.disabled = !pending.hidden || !singleFileReady;
+    if (service === "linkding") {
+      singleFileToggle.disabled = !pending.hidden || !singleFileReady;
+      const label = $id("opt-linkding-singlefile-label");
+      label.dataset.i18n = singleFileToggle.disabled ? "optLinkdingSingleFileConnect" : "optLinkdingSingleFile";
+      label.textContent = t(label.dataset.i18n);
+    }
     if (pending.hidden && pbpConnectFailed.delete(service)) void renderConnectionOverview();
   }
   function pbpOptGatewayFill(service, connection) {

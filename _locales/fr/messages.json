@@ -86,7 +86,7 @@
     "message": "Alt+P/R/A bascule"
   },
   "kbdAltCheckHintSelfHosted": {
-    "message": "Alt+R/A bascule"
+    "message": "Alt+R À lire · Alt+A Wayback"
   },
   "lastUsedTagsLabel": {
     "message": "Derniers :"
@@ -2168,15 +2168,19 @@
   "bookmarkStar": {"message": "Favori"},
   "bookmarkPrivateLists": {"message": "Listes privées"},
   "bookmarkServerSummary": {"message": "Résumé enregistré"},
-  "bookmarkArchive": {"message": "Archiver le favori"},
-  "bookmarkUnarchive": {"message": "Désarchiver le favori"},
+  "bookmarkArchive": {"message": "Archiver le signet"},
+  "bookmarkUnarchive": {"message": "Désarchiver le signet"},
+  "bookmarkSaveBeforeArchive": {"message": "Enregistrez vos modifications avant de changer le statut d’archivage."},
+  "bookmarkCheckChoices": {"message": "Certains choix n’ont pas pu être rétablis. Vérifiez la case « Favori » et les listes."},
+  "bookmarkLoading": {"message": "Chargement…"},
+  "optLinkdingSingleFileConnect": {"message": "Connectez-vous à linkding pour activer SingleFile"},
   "bookmarkNoPrivateLists": {"message": "Aucune liste privée disponible."},
-  "bookmarkPartialLists": {"message": "Favori enregistré. Vérifiez les listes sélectionnées et enregistrez à nouveau."},
-  "bookmarkSearchHere": {"message": "Rechercher ici"},
+  "bookmarkPartialLists": {"message": "Signet enregistré. Vérifiez les listes sélectionnées et enregistrez à nouveau."},
+  "bookmarkSearchHere": {"message": "Rechercher dans les signets"},
   "bookmarkBundles": {"message": "Collections"},
   "bookmarkNoBundles": {"message": "Aucune collection disponible."},
-  "bookmarkSearchResults": {"message": "Liens sur cette page : $COUNT$", "placeholders": {"count": {"content": "$1"}}},
-  "bookmarkNoResults": {"message": "Aucun lien sur cette page."},
+  "bookmarkSearchResults": {"message": "Signets affichés : $COUNT$", "placeholders": {"count": {"content": "$1"}}},
+  "bookmarkNoResults": {"message": "Aucun signet ne correspond à la recherche."},
   "bookmarkActionFailed": {"message": "Échec de la demande. Réessayez."},
   "bookmarkOpenDetails": {
     "message": "Ouvrir les détails du signet"
@@ -2801,7 +2805,7 @@
     "message": "Un par ligne. Par exemple, tag pour conserver les tags d'affiliation."
   },
   "emptyRecentBookmarks": {
-    "message": "Aucun favori récent"
+    "message": "Aucun signet récent"
   },
   "emptyTagSuggestions": {
     "message": "Aucune suggestion de tag"
@@ -2882,10 +2886,10 @@
     "message": "Avec une clé de compte archive.org gratuite, l'archivage utilise l'API authentifiée : quota supérieur, dédupplication côté serveur, résultats fiables."
   },
   "waybackSkipPrivate": {
-    "message": "Ne jamais archiver sur archive.org les favoris enregistrés comme privés"
+    "message": "Ne jamais archiver sur archive.org les signets enregistrés comme privés"
   },
   "waybackSelfHostedPrivateHint": {
-    "message": "Les favoris Karakeep et les favoris linkding non partagés sont considérés comme privés, donc ils ne sont pas archivés automatiquement. Cochez « archiver » à l’enregistrement, ou désactivez « Ne jamais archiver sur archive.org les favoris enregistrés comme privés »."
+    "message": "Les signets Karakeep et les signets linkding non partagés sont considérés comme privés, donc ils ne sont pas archivés automatiquement. Cochez « Wayback » à l’enregistrement, ou désactivez « Ne jamais archiver sur archive.org les signets enregistrés comme privés »."
   },
   "waybackPermDenied": {
     "message": "L’archivage nécessite l’accès à web.archive.org, qui n’a pas été accordé. Réactivez l’archivage pour le demander."

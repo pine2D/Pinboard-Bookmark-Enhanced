@@ -86,7 +86,7 @@
     "message": "Alt+P/R/A で切り替え"
   },
   "kbdAltCheckHintSelfHosted": {
-    "message": "Alt+R/A で切り替え"
+    "message": "Alt+R あとで読む · Alt+A Wayback"
   },
   "lastUsedTagsLabel": {
     "message": "前回："
@@ -2170,13 +2170,17 @@
   "bookmarkServerSummary": {"message": "保存済みの要約"},
   "bookmarkArchive": {"message": "ブックマークをアーカイブ"},
   "bookmarkUnarchive": {"message": "アーカイブを解除"},
+  "bookmarkSaveBeforeArchive": {"message": "アーカイブの状態を変更する前に、編集内容を保存してください。"},
+  "bookmarkCheckChoices": {"message": "一部の選択を復元できませんでした。お気に入りとリストを確認してください。"},
+  "bookmarkLoading": {"message": "読み込み中…"},
+  "optLinkdingSingleFileConnect": {"message": "SingleFile を有効にするには linkding に接続してください"},
   "bookmarkNoPrivateLists": {"message": "選択できる非公開リストがありません。"},
   "bookmarkPartialLists": {"message": "ブックマークを保存しました。リストの選択を確認して、もう一度保存してください。"},
-  "bookmarkSearchHere": {"message": "ここで検索"},
+  "bookmarkSearchHere": {"message": "ブックマークを検索"},
   "bookmarkBundles": {"message": "バンドル"},
   "bookmarkNoBundles": {"message": "バンドルはありません。"},
-  "bookmarkSearchResults": {"message": "このページのリンク数：$COUNT$ 件", "placeholders": {"count": {"content": "$1"}}},
-  "bookmarkNoResults": {"message": "このページに該当するリンクはありません。"},
+  "bookmarkSearchResults": {"message": "表示中のブックマークは $COUNT$ 件です", "placeholders": {"count": {"content": "$1"}}},
+  "bookmarkNoResults": {"message": "一致するブックマークはありません。"},
   "bookmarkActionFailed": {"message": "操作を完了できませんでした。もう一度お試しください。"},
   "bookmarkOpenDetails": {
     "message": "ブックマークの詳細を開く"
@@ -2885,7 +2889,7 @@
     "message": "非公開で保存したブックマークは archive.org に送信しない"
   },
   "waybackSelfHostedPrivateHint": {
-    "message": "Karakeepのブックマークと共有していないlinkdingのブックマークは非公開扱いのため、自動ではアーカイブされません。保存時に「アーカイブ」を選ぶか、「非公開で保存したブックマークは archive.org に送信しない」をオフにしてください。"
+    "message": "Karakeepのブックマークと共有していないlinkdingのブックマークは非公開扱いのため、自動ではアーカイブされません。保存時に「Wayback」を選ぶか、「非公開で保存したブックマークは archive.org に送信しない」をオフにしてください。"
   },
   "waybackPermDenied": {
     "message": "アーカイブには web.archive.org へのアクセス権が必要ですが、許可されていません。アーカイブを有効にし直すと、もう一度リクエストできます。"

@@ -840,10 +840,12 @@ async function pbpDeliverSelfHosted(intent, auth, settings, tagVocab, prefetched
         ...(result.failedStep === "read_later" && result.error === "read_later_list" ? {error:"read_later_list"} : {})}, persisted:null, retryable:false,
         ...(result.failedStep !== "bookmark" ? {notesDelivered:{notes:fields.notes, mutation:result.mutation}} : {})};
     }
-    // linkding answers an update or a create with the whole bookmark as it now
-    // stands, so a form can take this as what it has loaded. Karakeep changes
-    // tags and Read Later after its answer: the form loads it again instead.
-    const version = auth.service === "linkding" ? pbpBookmarkVersion(result.bookmark) : undefined;
+    // linkding returns the whole bookmark. A verified Karakeep update has
+    // finished writing tags and Read Later too. Compare that intended state
+    // on the next save, never a fresh read the user has not seen.
+    const version = auth.service === "linkding" ? pbpBookmarkVersion(result.bookmark)
+      : verify && intent.mode === "update" ? pbpBookmarkVersion({...result.bookmark,
+        titleFromContent:lookup.bookmark.titleFromContent && fields.title === lookup.bookmark.title}) : undefined;
     return {...(singleFile ? {singleFile:true} : {}),
       result:{status:"saved", mutation:result.mutation, ...(version !== undefined ? {version} : {}),
         ...(verify ? {bookmarkId:result.bookmark.id, archived:result.bookmark.archived,
@@ -1597,7 +1599,7 @@ async function pbpClearReplayedPopupDraft(item) {
     } catch (_) { /* swallow-ok: unparseable tag string fails draft equality check safely */ return null; }
   };
   const holdsQueued = (draft) => {
-    if (!draft || draft.url !== url || typeof draft.tagInput !== "string" || draft.tagInput.trim()) return false;
+    if (!draft || draft.organize || draft.url !== url || typeof draft.tagInput !== "string" || draft.tagInput.trim()) return false;
     const queued = names(item.tags);
     const drafted = Array.isArray(draft.tags) ? draft.tags.map((n) => String(n).toLowerCase()).sort() : null;
     const queuedToread = item.toread === true || item.toread === "yes";
@@ -1791,6 +1793,19 @@ function retryOfflineItem(queueId) {
   });
 }
 
+// Only bookmark IDs and explicit changes may travel in a session draft.
+// Rebuild the object rather than persisting arbitrary properties or list names.
+function pbpKarakeepChoices(value, account) {
+  if (!value || pbpBookmarkAccountService(account) !== "karakeep") return null;
+  const {bookmarkId, favourited, lists} = value;
+  if ((bookmarkId !== null && !pbpBookmarkDetailId("karakeep",bookmarkId))
+      || (favourited !== undefined && typeof favourited !== "boolean")
+      || !Array.isArray(lists) || (favourited === undefined && !lists.length)
+      || lists.some(item => !pbpBookmarkDetailId("karakeep",item?.id) || typeof item.add !== "boolean" || (!bookmarkId && !item.add))
+      || new Set(lists.map(item => item.id)).size !== lists.length) return null;
+  return {bookmarkId, ...(favourited === undefined ? {} : {favourited}), lists:lists.map(({id,add}) => ({id,add}))};
+}
+
 // summaryRange: the popup's AI summary block in intent.notes; null when its
 // ownership check found none of its own; absent when it cannot tell, which
 // leaves the page's receipt alone.
@@ -1809,16 +1824,9 @@ function submitPopupSaveIntent(intent, expectedAccount, summaryRange, singleFile
   if (intent.mode === "create" && intent.time !== undefined) {
     return Promise.resolve(pbpSaveFailure("invalid"));
   }
-  if (organize !== undefined) {
-    const {bookmarkId, favourited, lists} = organize || {};
-    if (pbpBookmarkAccountService(expectedAccount) !== "karakeep"
-        || (intent.mode === "create" ? bookmarkId !== null : intent.mode !== "update" || !pbpBookmarkDetailId("karakeep",bookmarkId))
-        || (favourited !== undefined && typeof favourited !== "boolean")
-        || !Array.isArray(lists) || (favourited === undefined && !lists.length)
-        || lists.some(item => !pbpBookmarkDetailId("karakeep",item?.id) || typeof item.add !== "boolean" || (!bookmarkId && !item.add))
-        || new Set(lists.map(item => item.id)).size !== lists.length) {
-      return Promise.resolve(pbpSaveFailure("invalid"));
-    }
+  if (organize !== undefined && (!pbpKarakeepChoices(organize,expectedAccount)
+      || intent.mode !== (organize.bookmarkId === null ? "create" : "update"))) {
+    return Promise.resolve(pbpSaveFailure("invalid"));
   }
   return submitSaveIntent(intent, { expectedAccount, summaryRange, interactive: true,
     ...(intent.mode === "update" || organize ? { verify: { expectedVersion: pbpLoadedVersion(expectedVersion), organize } } : {}),
@@ -4755,7 +4763,7 @@ async function pbpRunPopupDraft(message) {
   // The draft fields some popup open actually changed. Only those are restored;
   // a row without the list predates it and restores the whole form.
   const changedKeys = ["url", "title", "notes", "summary", "summaryTouched", "sharedExplicit", "tags", "tagInput",
-    "private", "toread", "archive", "archiveTouched"];
+    "private", "toread", "archive", "archiveTouched", "organize"];
   const clean = (d) => {
     if (!d || typeof d.url !== "string" || d.url.length > 16384 || typeof d.title !== "string" || typeof d.notes !== "string"
         || typeof d.tagInput !== "string" || !Array.isArray(d.tags) || d.tags.length > 1000
@@ -4772,13 +4780,18 @@ async function pbpRunPopupDraft(message) {
           || !d.changed.every((k) => changedKeys.includes(k))))) return null;
     const out = { url: d.url, title: d.title, notes: d.notes, tags: d.tags.slice(), tagInput: d.tagInput,
       private: d.private, toread: d.toread, archive: d.archive, archiveTouched: d.archiveTouched };
+    if (d.organize !== undefined) {
+      const choices = pbpKarakeepChoices(d.organize,message.account);
+      if (!choices || !safeUrl(d.url.trim())) return null;
+      out.organize = choices;
+    }
     if (d.summary !== undefined) out.summary = d.summary;
     // The Description's AI paragraph (popup.js _popupDraftSummaryAi): kept
     // only beside the Description it belongs to, and never an edit itself.
     if (d.summary !== undefined && d.summaryAi !== undefined) out.summaryAi = d.summaryAi;
     if (d.summaryTouched !== undefined) out.summaryTouched = d.summaryTouched;
     if (d.sharedExplicit !== undefined) out.sharedExplicit = d.sharedExplicit;
-    if (d.changed !== undefined) out.changed = [...new Set(d.changed)].sort();
+    if (d.changed !== undefined) out.changed = [...new Set(d.changed)].filter(k => k !== "organize" || out.organize).sort();
     // The self-hosted bookmark the edits were made on (popup.js
     // pbpPopupExpectedVersion); not an edit of its own.
     // How the draft's address differs from the opened page (popup.js
@@ -4836,7 +4849,7 @@ async function pbpRunPopupDraft(message) {
           // The address's provenance travels with the address: a typed edit
           // merged onto a recent draft must not keep "recent".
           if (previous) draft = clean({ ...previous, ...Object.fromEntries(message.fields.map((k) => [k, draft[k]])),
-            ...(message.fields.includes("url") ? { urlSource: draft.urlSource } : {}),
+            ...(message.fields.includes("url") ? { urlSource: draft.urlSource, organize: draft.organize } : {}),
             changed: previous.changed && draft.changed ? [...previous.changed, ...draft.changed] : undefined });
           if (!draft) return { ok: false, error: "invalid" };
         }

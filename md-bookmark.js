@@ -67,6 +67,17 @@
     }
   }
 
+  function bindEditorAction(btn, action, focusTarget) {
+    btn.addEventListener("click", event => {
+      event.preventDefault();
+      if (editor?.matches(":popover-open")) {
+        id(focusTarget || "title").focus({preventScroll:true});
+        return;
+      }
+      window.pbpReaderBookmarkAction(action, focusTarget);
+    });
+  }
+
   function button(parent, name, key, action) {
     const btn = document.createElement("button");
     btn.type = "button";
@@ -75,8 +86,8 @@
     iconLabel(btn, key, { save: "bookmarkPlus", later: "clock", edit: "pencil", archive: "archive", open: "extOpen" }[action]);
     if (action === "open") {
       btn.hidden = true;
-      btn.addEventListener("click", () => pbpOpenBookmarkView(context?.bookmarkAccount, "detail", state.bookmark?.bookmarkId));
-    } else btn.addEventListener("click", () => window.pbpReaderBookmarkAction(action));
+      pbpBindBookmarkOpen(btn, active => pbpOpenBookmarkView(context?.bookmarkAccount, "detail", state.bookmark?.bookmarkId, active));
+    } else bindEditorAction(btn, action);
     parent.appendChild(btn);
     buttons.push({ btn, action });
     return btn;
@@ -217,7 +228,7 @@
     meta.id = "reader-bookmark-meta";
     meta.className = "bookmark-badge";
     meta.hidden = true;
-    meta.addEventListener("click", () => window.pbpReaderBookmarkAction("edit", "tags"));
+    bindEditorAction(meta, "edit", "tags");
     section.appendChild(meta);
     const status = document.createElement("div");
     status.id = "reader-bookmark-status";
@@ -381,6 +392,14 @@
     cancel.id = "reader-bookmark-cancel"; cancel.type = "button"; cancel.className = "action-btn";
     label(cancel, "readerBookmarkCancel"); cancel.addEventListener("click", closeEditor);
     submit.append(apply, cancel); row.appendChild(submit); editor.appendChild(row); document.body.appendChild(editor);
+    editor.addEventListener("beforetoggle", event => {
+      // Native invokers are inside the light-dismiss boundary. An outside
+      // pointer would otherwise close the editor before our click handler.
+      const target = event.newState === "open" ? editor : null;
+      for (const {btn} of buttons) btn.popoverTargetElement = target;
+      const meta = id("meta");
+      if (meta) meta.popoverTargetElement = target;
+    });
     editor.addEventListener("toggle", event => {
       if (event.newState === "closed" && typeof pbpDismissActiveConfirm === "function") pbpDismissActiveConfirm(remove);
       if (event.newState === "closed" && editor.contains(document.activeElement) && editorSource?.isConnected) editorSource.focus({ preventScroll: true });

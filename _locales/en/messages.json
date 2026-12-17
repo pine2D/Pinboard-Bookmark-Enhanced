@@ -86,7 +86,7 @@
     "message": "Alt+P/R/A toggles"
   },
   "kbdAltCheckHintSelfHosted": {
-    "message": "Alt+R/A toggles"
+    "message": "Alt+R Read later · Alt+A Wayback"
   },
   "lastUsedTagsLabel": {
     "message": "Last used:"
@@ -2180,13 +2180,17 @@
   "bookmarkServerSummary": {"message": "Saved summary"},
   "bookmarkArchive": {"message": "Archive bookmark"},
   "bookmarkUnarchive": {"message": "Unarchive bookmark"},
+  "bookmarkSaveBeforeArchive": {"message": "Save your changes before changing the archive status."},
+  "bookmarkCheckChoices": {"message": "Check your star and list selections. Some choices couldn’t be restored."},
+  "bookmarkLoading": {"message": "Loading…"},
+  "optLinkdingSingleFileConnect": {"message": "Connect to linkding to enable SingleFile"},
   "bookmarkNoPrivateLists": {"message": "No private lists available."},
   "bookmarkPartialLists": {"message": "Bookmark saved. Check your list selections and save again."},
-  "bookmarkSearchHere": {"message": "Search here"},
+  "bookmarkSearchHere": {"message": "Search bookmarks"},
   "bookmarkBundles": {"message": "Bundles"},
   "bookmarkNoBundles": {"message": "No bundles available."},
-  "bookmarkSearchResults": {"message": "Links on this page: $COUNT$", "placeholders": {"count": {"content": "$1"}}},
-  "bookmarkNoResults": {"message": "No links on this page."},
+  "bookmarkSearchResults": {"message": "Bookmarks shown: $COUNT$", "placeholders": {"count": {"content": "$1"}}},
+  "bookmarkNoResults": {"message": "No matching bookmarks."},
   "bookmarkActionFailed": {"message": "Couldn’t complete the request. Try again."},
   "bookmarkOpenDetails": {
     "message": "Open bookmark details"
@@ -2898,7 +2902,7 @@
     "message": "Never archive bookmarks you save as private"
   },
   "waybackSelfHostedPrivateHint": {
-    "message": "Karakeep bookmarks and unshared linkding bookmarks count as private, so they aren't archived automatically. Tick “archive” when saving, or turn off “Never archive bookmarks you save as private”."
+    "message": "Karakeep bookmarks and unshared linkding bookmarks count as private, so they aren't archived automatically. Tick “Wayback” when saving, or turn off “Never archive bookmarks you save as private”."
   },
   "waybackPermDenied": {
     "message": "Archiving needs access to web.archive.org, which hasn't been granted. Re-enable archiving to request it."

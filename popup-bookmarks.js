@@ -1,7 +1,17 @@
-// Server-only choices live with one popup lookup. Drafts, batch operations
-// and the offline queue never replay them into a different bookmark.
+// A session draft can put choices back on a verified form. Batch operations
+// and the offline queue never replay them.
 globalThis.pbpNativeBookmarks = (() => {
   let form = null;
+  let draft = null;
+  let archiving = false;
+
+  function stageDraft(account, url, organize) {
+    draft = organize ? {account, url:url.trim(), organize} : null;
+  }
+  function draftChanges(url) {
+    if (draft?.url === url) return draft.organize;
+    if (form?.url === url) return changes();
+  }
   let searchSession = null;
   const toggle = (button, panel, open) => {
     panel.hidden = !open;
@@ -12,7 +22,10 @@ globalThis.pbpNativeBookmarks = (() => {
     return pbpBookmarkFailureText(error, service, t) || t("bookmarkActionFailed");
   };
   function reset() {
+    if (form?.restoring) $id("native-bookmark").inert = $id("submit-btn").classList.contains("loading");
     form = null;
+    $id("bookmark-archive").hidden = true;
+    $id("bookmark-archive").onclick = null;
     $id("native-bookmark").classList.add("hidden");
     $id("manual-lists").replaceChildren();
     $id("service-summary").textContent = "";
@@ -48,15 +61,28 @@ globalThis.pbpNativeBookmarks = (() => {
     const button = $id("bookmark-archive");
     button.hidden = !current.bookmarkId || typeof current.post?.archived !== "boolean";
     button.dataset.i18n = current.post?.archived ? "bookmarkUnarchive" : "bookmarkArchive";
+    if (archiving) button.dataset.i18n = "saving";
     button.textContent = t(button.dataset.i18n);
-    button.disabled = current.archiving;
+    button.disabled = archiving;
+    button.setAttribute("aria-busy", String(archiving));
   }
 
   async function archive(current) {
-    if (form !== current || current.archiving || !current.bookmarkId || typeof current.post?.archived !== "boolean") return;
+    if (form !== current || archiving || !current.bookmarkId || typeof current.post?.archived !== "boolean") return;
     const canRefresh = () => form === current && !pbpPopupFormIsDirty() && !$id("tags-input").value
+      && !(linkding && (_popupDraftRestored || _linkdingDescriptionPending))
       && !$id("submit-btn").classList.contains("loading");
-    current.archiving = true;
+    // Archiving advances linkding's date_modified, including when another
+    // client changed only Description. Never accept a new stamp over edits.
+    const linkding = current.service === "linkding";
+    if (linkding && !canRefresh()) {
+      showStatus("status-msg", t("bookmarkSaveBeforeArchive"), "info");
+      return;
+    }
+    const body = $id("bookmark-archive").closest(".form-body");
+    const focused = document.activeElement === $id("bookmark-archive");
+    if (linkding) body.inert = true;
+    archiving = true;
     paintArchive(current);
     try {
       const data = await pbpPopupNativeRequest(current.account, "archive", {
@@ -65,9 +91,7 @@ globalThis.pbpNativeBookmarks = (() => {
       if (form !== current) return;
       current.post.archived = data.archived;
       if (settings.optShowRecent) void fetchRecentBookmarks(pbpBookmarkConnection(settings).token);
-      // linkding advances date_modified. Only refresh a pristine form;
-      // an edited one keeps its original version for the normal rebase.
-      if (current.service === "linkding" && canRefresh()) {
+      if (linkding && canRefresh()) {
         await checkExistingBookmark(pbpBookmarkConnection(settings).token,current.url,null,true);
       }
     } catch (error) {
@@ -81,17 +105,25 @@ globalThis.pbpNativeBookmarks = (() => {
         }
       } else if (form === current) showStatus("status-msg", failure(error,current.service), "error");
     } finally {
-      current.archiving = false;
-      if (form === current) paintArchive(current);
+      if (linkding) body.inert = false;
+      archiving = false;
+      if (form) paintArchive(form);
+      if (focused && document.activeElement === document.body && form?.url === current.url) {
+        $id("bookmark-archive").focus({preventScroll:true});
+      }
     }
   }
 
   // Reapply only the user's deltas to a fresh set of private memberships.
   // The old URL alone is not enough: another client may have replaced the record.
   async function restore(pending, bookmarkId) {
-    if (!pending || !bookmarkId || form?.bookmarkId !== bookmarkId || form.service !== "karakeep") return;
-    if (typeof pending.favourited === "boolean") $id("bookmark-star").checked = pending.favourited;
-    if (pending.lists.length) await loadLists(form,pending.lists);
+    const current = form;
+    if (!pending || current?.bookmarkId !== bookmarkId || current?.service !== "karakeep") return false;
+    const star = $id("bookmark-star");
+    if (pending.favourited !== undefined && !star.parentElement.hidden) star.checked = pending.favourited;
+    if (pending.lists.length) await loadLists(current,pending.lists);
+    return current === form && (pending.favourited === undefined || !star.parentElement.hidden)
+      && pending.lists.every(change => current.items.some(item => item.id === change.id));
   }
 
   async function loadLists(current, pending = []) {
@@ -99,7 +131,7 @@ globalThis.pbpNativeBookmarks = (() => {
     const panel = $id("manual-lists");
     toggle(button, panel, panel.hidden);
     if (panel.hidden || current.loaded || current.loading) return;
-    panel.textContent = t("loading");
+    panel.textContent = t("bookmarkLoading");
     current.loading = true;
     try {
       const rows = await pbpPopupNativeRequest(current.account, "lists", {bookmarkId:current.bookmarkId});
@@ -140,18 +172,42 @@ globalThis.pbpNativeBookmarks = (() => {
     const {account,service} = pbpBookmarkConnection(settings);
     if (service === "pinboard" || !account || (post && !pbpBookmarkDetailId(service,post.bookmarkId))) return;
     const current = form = {url,post,account,service,bookmarkId:post?.bookmarkId ?? null,
-      favourited:post?.favourited === true, items:[], archiving:false};
+      favourited:post?.favourited === true, items:[]};
     const karakeep = service === "karakeep";
     const star = $id("bookmark-star");
     star.parentElement.hidden = !karakeep || !!(post && typeof post.favourited !== "boolean");
     star.checked = current.favourited;
+    $id("native-bookmark").onchange = () => pbpRememberPopupDraft({reconcileChoices:true});
     const lists = $id("bookmark-lists");
     lists.hidden = !karakeep;
     lists.onclick = () => loadLists(current);
     paintSummary(current);
     paintArchive(current);
     $id("bookmark-archive").onclick = () => archive(current);
-    $id("native-bookmark").classList.toggle("hidden", !karakeep && $id("bookmark-archive").hidden);
+    $id("native-bookmark").classList.toggle("hidden", !karakeep);
+  }
+
+  async function restoreDraft(url) {
+    const saved = draft;
+    const current = form;
+    const matches = current && current.url === saved.url && url === saved.url
+      && current.account === saved.account && current.bookmarkId === saved.organize.bookmarkId;
+    if (matches) {
+      current.restoring = true;
+      const root = $id("native-bookmark");
+      root.inert = true;
+      const restored = await restore(saved.organize,current.bookmarkId);
+      current.restoring = false;
+      if (form !== current || draft !== saved) return;
+      root.inert = $id("submit-btn").classList.contains("loading");
+      draft = null;
+      pbpRememberPopupDraft({reconcileChoices:true});
+      return restored;
+    }
+    // Never silently transfer changes to a different record.
+    draft = null;
+    pbpRememberPopupDraft({reconcileChoices:true});
+    return false;
   }
 
   // The regular Enter shortcut still opens the service. Searching here is
@@ -166,11 +222,15 @@ globalThis.pbpNativeBookmarks = (() => {
     const status = $id("search-status");
     let sequence = 0, bundle, loading = false;
     root.classList.toggle("hidden", service === "pinboard");
+    input.closest(".search-row").toggleAttribute("data-inline",service !== "pinboard");
+    bundleButton.textContent = t("bookmarkBundles");
+    bundleButton.dataset.i18n = "bookmarkBundles";
     if (service === "pinboard") return;
     bundleButton.hidden = service !== "linkding";
     const invalidate = () => {
       sequence++;
       results.replaceChildren();
+      session.localize = null;
       status.textContent = "";
       clear.hidden = !bundle;
       $id("inline-search").disabled = !input.value.trim() && !bundle;
@@ -184,32 +244,43 @@ globalThis.pbpNativeBookmarks = (() => {
       if (!query && !bundle) return;
       const generation = sequence;
       const fresh = () => session === searchSession && generation === sequence && query === input.value.trim();
-      status.textContent = t("loading");
+      status.textContent = t("bookmarkLoading");
       clear.hidden = false;
       try {
         const rows = await pbpPopupNativeRequest(account,"search",{query,bundle});
         if (!fresh()) return;
-        status.textContent = rows.length ? t("bookmarkSearchResults",String(rows.length)) : t("bookmarkNoResults");
+        session.localize = () => {
+          status.textContent = rows.length ? t("bookmarkSearchResults",String(rows.length)) : t("bookmarkNoResults");
+        };
+        session.localize();
         for (const {title,url} of rows) {
           const button = document.createElement("button");
           button.type = "button";
           button.className = "recent-bm-item";
-          button.title = url;
+          button.title = title === url ? url : title + "\n" + url;
           button.dir = "auto";
           button.textContent = title;
           const domain = document.createElement("span");
           domain.className = "recent-bm-domain";
-          domain.textContent = " " + new URL(url).hostname;
+          domain.textContent = " " + new URL(url).hostname.replace(/^www\./i,"");
           button.appendChild(domain);
-          button.onclick = async event => {
+          const open = async active => {
             try {
               if ((await pbpReadBookmarkConnection()).account !== account || !fresh()) return;
-              await chrome.tabs.create({url,active:!(event.ctrlKey || event.metaKey)});
+              await chrome.tabs.create({url,active});
             } catch (error) {
-              if (fresh()) status.textContent = failure(error,service);
+              if (fresh()) {
+                session.localize = null;
+                status.textContent = failure(error,service);
+              }
             }
           };
+          pbpBindBookmarkOpen(button, open);
           results.appendChild(button);
+        }
+        // Reveal the answer without stealing focus or following a stale query.
+        if (root.contains(document.activeElement) || document.activeElement === input) {
+          (results.firstElementChild || status).scrollIntoView({block:"nearest"});
         }
       } catch (error) {
         if (fresh()) status.textContent = failure(error,service);
@@ -223,6 +294,11 @@ globalThis.pbpNativeBookmarks = (() => {
     };
     function select(id) {
       bundle = id;
+      const selected = [...options.children].find(item => item.value === String(id));
+      bundleButton.title = selected?.textContent || "";
+      bundleButton.textContent = selected ? selected.textContent : t("bookmarkBundles");
+      if (selected) bundleButton.removeAttribute("data-i18n");
+      else bundleButton.dataset.i18n = "bookmarkBundles";
       for (const choice of options.querySelectorAll("button")) choice.setAttribute("aria-pressed",String(choice.value === String(id)));
       invalidate();
     }
@@ -233,10 +309,9 @@ globalThis.pbpNativeBookmarks = (() => {
       input.focus();
     };
     bundleButton.onclick = async () => {
-      if (!options.hidden && bundle) select(undefined);
       toggle(bundleButton,options,options.hidden);
       if (options.hidden || loading || options.childElementCount) return;
-      options.textContent = t("loading");
+      options.textContent = t("bookmarkLoading");
       loading = true;
       try {
         const rows = await pbpPopupNativeRequest(account,"bundles");
@@ -263,10 +338,17 @@ globalThis.pbpNativeBookmarks = (() => {
       }
     };
   }
-  return {reset,render,changes,saved,restore,setupSearch,
+  return {reset,render,changes,saved,setupSearch,stageDraft,draftChanges,restoreDraft,
+    hasDraft:() => !!draft,
+    busy:() => archiving || !!form?.restoring,
     searchBundle:() => searchSession?.searchBundle?.(),
-    saving:busy => { $id("native-bookmark").inert = busy; },
+    localize:() => searchSession?.localize?.(),
+    saving:busy => {
+      $id("native-bookmark").inert = busy || !!form?.restoring;
+      $id("bookmark-archive").inert = busy;
+    },
     disconnect() {
+      draft = null;
       searchSession = null;
       reset();
       const input = $id("search-input");
@@ -275,7 +357,14 @@ globalThis.pbpNativeBookmarks = (() => {
       $id("search-tools").classList.add("hidden");
       $id("search-status").textContent = "";
       $id("clear-search").hidden = true;
-      toggle($id("bookmark-bundles"),$id("bundle-options"),false);
+      const bundles = $id("bookmark-bundles");
+      toggle(bundles,$id("bundle-options"),false);
+      bundles.dataset.i18n = "bookmarkBundles";
+      bundles.textContent = t("bookmarkBundles");
+      bundles.title = "";
+      bundles.onclick = null;
+      $id("clear-search").onclick = null;
+      $id("inline-search").onclick = null;
       $id("inline-results").replaceChildren();
       $id("bundle-options").replaceChildren();
     }};

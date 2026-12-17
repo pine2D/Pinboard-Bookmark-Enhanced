@@ -86,7 +86,7 @@
     "message": "Alt+P/R/A schaltet um"
   },
   "kbdAltCheckHintSelfHosted": {
-    "message": "Alt+R/A schaltet um"
+    "message": "Alt+R Später lesen · Alt+A Wayback"
   },
   "lastUsedTagsLabel": {
     "message": "Zuletzt:"
@@ -2170,13 +2170,17 @@
   "bookmarkServerSummary": {"message": "Gespeicherte Zusammenfassung"},
   "bookmarkArchive": {"message": "Lesezeichen archivieren"},
   "bookmarkUnarchive": {"message": "Aus dem Archiv holen"},
+  "bookmarkSaveBeforeArchive": {"message": "Speichere deine Änderungen, bevor du den Archivstatus änderst."},
+  "bookmarkCheckChoices": {"message": "Prüfe Favoriten und Listen. Nicht alle Einstellungen konnten wiederhergestellt werden."},
+  "bookmarkLoading": {"message": "Wird geladen…"},
+  "optLinkdingSingleFileConnect": {"message": "Zum Aktivieren von SingleFile mit linkding verbinden"},
   "bookmarkNoPrivateLists": {"message": "Keine privaten Listen verfügbar."},
   "bookmarkPartialLists": {"message": "Lesezeichen gespeichert. Prüfe die ausgewählten Listen und speichere erneut."},
-  "bookmarkSearchHere": {"message": "Hier suchen"},
+  "bookmarkSearchHere": {"message": "Lesezeichen suchen"},
   "bookmarkBundles": {"message": "Sammlungen"},
   "bookmarkNoBundles": {"message": "Keine Sammlungen verfügbar."},
-  "bookmarkSearchResults": {"message": "Links auf dieser Seite: $COUNT$", "placeholders": {"count": {"content": "$1"}}},
-  "bookmarkNoResults": {"message": "Keine Links auf dieser Seite."},
+  "bookmarkSearchResults": {"message": "Angezeigte Lesezeichen: $COUNT$", "placeholders": {"count": {"content": "$1"}}},
+  "bookmarkNoResults": {"message": "Keine passenden Lesezeichen."},
   "bookmarkActionFailed": {"message": "Anfrage fehlgeschlagen. Versuche es erneut."},
   "bookmarkOpenDetails": {
     "message": "Lesezeichendetails öffnen"
@@ -2885,7 +2889,7 @@
     "message": "Als privat gespeicherte Lesezeichen nie bei archive.org archivieren"
   },
   "waybackSelfHostedPrivateHint": {
-    "message": "Karakeep-Lesezeichen und nicht geteilte linkding-Lesezeichen gelten als privat und werden daher nicht automatisch archiviert. Wähle beim Speichern „Archivieren“ oder schalte „Als privat gespeicherte Lesezeichen nie bei archive.org archivieren“ aus."
+    "message": "Karakeep-Lesezeichen und nicht geteilte linkding-Lesezeichen gelten als privat und werden daher nicht automatisch archiviert. Wähle beim Speichern „Wayback“ oder schalte „Als privat gespeicherte Lesezeichen nie bei archive.org archivieren“ aus."
   },
   "waybackPermDenied": {
     "message": "Zum Archivieren ist Zugriff auf web.archive.org nötig, der nicht erteilt wurde. Aktiviere das Archivieren erneut, um ihn anzufordern."
