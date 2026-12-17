@@ -51,7 +51,11 @@
 | 2026-12-17 | tests/bookmark-service-runtime-tests.mjs：linkding SingleFile 确认框 | 单独跑通过，整组等待取消按钮超时。窗口高 520px 时连续 3 次复现自动滚动事件晚于点击，导致确认框收起。改为先把开关滚到视口中央，等两帧再点击，3 次对照和完整流程均通过。 | 已根治 34e3c55d | - |
 | 2026-12-17 | tests/options-listbox-tests.html：串行验收等待页面完成 | 26f17f1a 依次在 57、58、57 行超时。同轮另有五页超时，期间宿主机负载升高，根因未确定。等 CPU 空闲后按原时限单页运行，59/59 通过 | 未处理 | - |
 | 2026-12-17 | tests/popup-offline-tests.html：串行验收等待页面完成 | 26f17f1a 已显示 16/16，运行器仍报停滞。保持原时限串行复测，16/16 通过 | 未处理 | - |
-| 2026-12-17 | tests/reader-bookmark-tests.html：串行验收等待页面完成 | 26f17f1a 依次在 35、88、95 行超时。等 CPU 空闲后按原时限单页运行，114/114 通过 | 未处理 | - |
+| 2026-12-17 | tests/reader-bookmark-tests.html：串行验收等待页面完成 | 26f17f1a 依次在 35、88、95 行超时。等 CPU 空闲后按原时限单页运行，114/114 通过 | 已隔离 | 2026-12-31 |
 | 2026-12-17 | tests/save-pipeline-tests.html：串行验收等待页面完成 | 26f17f1a 在首行结果出现前超时。保持原时限串行复测，126/126 通过 | 未处理 | - |
 | 2026-12-17 | tests/settings-persist-tests.html：串行验收等待页面完成 | 26f17f1a 依次在 99、359、99 行超时。等 CPU 空闲后按原时限单页运行，643/643 通过 | 未处理 | - |
 | 2026-12-17 | tests/tag-gov-entity-tests.html：串行验收等待页面完成 | 26f17f1a 在第 5 行后超时。保持原时限串行复测，25/25 通过 | 未处理 | - |
+| 2026-12-17 | tests/mutate-check-tests.mjs：并行副本中 process.exit() while mutated still restores the file | 静态验收第一轮内层用例耗时 15.39 秒后失败。低负载时用原时限重跑完整文件，30/30 通过 | 未处理 | - |
+| 2026-12-17 | tests/mutate-check-tests.mjs：并行副本中 a test command that exits while a background child keeps running returns at once | 静态验收第二轮内层用例耗时 1.55 秒后失败。低负载时用原时限重跑完整文件，30/30 通过 | 未处理 | - |
+| 2026-12-17 | tests/reader-bookmark-tests.html：串行验收等待页面完成 | 本轮再次在第 88 行超时。错误提示矩阵改等编辑框和操作完成信号，负载波动时拆出该矩阵单验，再低负载单独跑完整页。原时限、全量断言及 CI 保持不变 | 已隔离 | 2026-12-31 |
+| 2026-12-17 | tests/offline-queue-tests.html：串行验收等待页面完成 | 8f950bd0 上的功能工作树首次在首行出现前超时。按原时限单页串行复测，40/40 通过 | 未处理 | - |
