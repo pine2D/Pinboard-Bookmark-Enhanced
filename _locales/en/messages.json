@@ -2175,6 +2175,19 @@
   "qlShared": {
     "message": "Shared"
   },
+  "bookmarkStar": {"message": "Favorite"},
+  "bookmarkPrivateLists": {"message": "Private lists"},
+  "bookmarkServerSummary": {"message": "Saved summary"},
+  "bookmarkArchive": {"message": "Archive bookmark"},
+  "bookmarkUnarchive": {"message": "Unarchive bookmark"},
+  "bookmarkNoPrivateLists": {"message": "No private lists available."},
+  "bookmarkPartialLists": {"message": "Bookmark saved. Check your list selections and save again."},
+  "bookmarkSearchHere": {"message": "Search here"},
+  "bookmarkBundles": {"message": "Bundles"},
+  "bookmarkNoBundles": {"message": "No bundles available."},
+  "bookmarkSearchResults": {"message": "Links on this page: $COUNT$", "placeholders": {"count": {"content": "$1"}}},
+  "bookmarkNoResults": {"message": "No links on this page."},
+  "bookmarkActionFailed": {"message": "Couldn’t complete the request. Try again."},
   "bookmarkOpenDetails": {
     "message": "Open bookmark details"
   },

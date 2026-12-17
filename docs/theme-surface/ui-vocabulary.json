@@ -9,6 +9,7 @@
         "popup.js",
         "popup-ai.js",
         "popup-batch.js",
+        "popup-bookmarks.js",
         "popup-offline.js",
         "popup-tags.js"
       ],

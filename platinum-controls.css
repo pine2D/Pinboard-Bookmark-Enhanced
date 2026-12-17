@@ -1825,7 +1825,7 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
 }
 
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
-  :is(.key-toggle, .vocab-group-chip .chip-remove):focus-visible {
+  :is(.key-toggle, .vocab-group-chip .chip-remove, button.recent-bm-item):focus-visible {
   outline: 2px solid var(--pt-focus);
   outline-offset: -2px;
   box-shadow: none;
@@ -2027,7 +2027,7 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
   color: var(--pt-ink-muted);
 }
 
-html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .bottom-bar input[type="checkbox"] {
+html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) :is(.bottom-bar, :where(#native-bookmark)) input[type="checkbox"] {
   -webkit-appearance: none;
   appearance: none;
   box-sizing: border-box;
@@ -2043,14 +2043,14 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .bottom-bar
   cursor: pointer;
 }
 
-html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .bottom-bar input[type="checkbox"]:is(:checked, :indeterminate):not(:disabled) {
+html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) :is(.bottom-bar, :where(#native-bookmark)) input[type="checkbox"]:is(:checked, :indeterminate):not(:disabled) {
   background: var(--pt-pressed-bg);
   color: var(--pt-pressed-fg);
   border-color: var(--pt-edge);
   box-shadow: var(--pt-btn-pressed-shadow);
 }
 
-html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .bottom-bar input[type="checkbox"]:checked:not(:indeterminate)::after {
+html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) :is(.bottom-bar, :where(#native-bookmark)) input[type="checkbox"]:checked:not(:indeterminate)::after {
   content: "";
   box-sizing: border-box;
   position: absolute;
@@ -2063,7 +2063,7 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .bottom-bar
   transform: rotate(45deg);
 }
 
-html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .bottom-bar input[type="checkbox"]:indeterminate::after {
+html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) :is(.bottom-bar, :where(#native-bookmark)) input[type="checkbox"]:indeterminate::after {
   content: "";
   box-sizing: border-box;
   position: absolute;
@@ -2074,7 +2074,7 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .bottom-bar
   border-top: 2px solid currentColor;
 }
 
-html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .bottom-bar input[type="checkbox"]:disabled {
+html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) :is(.bottom-bar, :where(#native-bookmark)) input[type="checkbox"]:disabled {
   opacity: 1;
   background: var(--pt-win);
   color: var(--pt-ink-muted);
@@ -2083,7 +2083,7 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .bottom-bar
   cursor: not-allowed;
 }
 
-html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .bottom-bar label:has(> input[type="checkbox"]:disabled) {
+html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) :is(.bottom-bar, :where(#native-bookmark)) label:has(> input[type="checkbox"]:disabled) {
   opacity: 1;
   color: var(--pt-ink-muted);
   cursor: not-allowed;

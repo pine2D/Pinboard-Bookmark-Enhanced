@@ -17,6 +17,7 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const BLOCKS=[
   'archive explanation and JSON restore',
   'services: connect, save, reader',
+  'native lists, favorites, summaries, archives and inline search',
   'web views and linkding rule tags',
   'access gateway form',
   'linkding sharing capability',
@@ -99,6 +100,10 @@ const serverNow=()=>new Date().toISOString().replace(/Z$/,'000Z');
 const karakeepNow=()=>new Date(Math.floor(Date.now()/1000)*1000).toISOString();
 const list={id:'later1',name:'Read Later',description:'Pinboard Bookmark Enhanced: Read Later',icon:'\u{1F516}',parentId:null,type:'manual',query:null,public:false,hasCollaborators:false,userRole:'owner'};
 let listCreated=false;
+const privateLists=[],listMembers=new Set();
+let searchWait=null, unavailableList=null;
+const bundle={id:3,name:'Reading',search:'',any_tags:'',all_tags:'',excluded_tags:'',filter_unread:'',filter_shared:'',order:0,
+  date_created:'2026-10-01T00:00:00.000000Z',date_modified:'2026-10-01T00:00:00.000000Z'};
 let holdLinkdingPatch = null;
 // holdLinkdingCheck: {url, promise}: a linkding /check/ for that address waits on the promise.
 let holdLinkdingCheck = null;
@@ -197,7 +202,21 @@ const server=createServer(async(req,res)=>{
     return reply(200,{bookmark:row?serialize(row):null,metadata:{url:url.searchParams.get('url'),title:meta.title,description:meta.description,preview_image:null},auto_tags});
   }
   if(path==='tags/'||path==='tags')return reply(200,service==='linkding'?{count:0,next:null,previous:null,results:[]}:{tags:[],nextCursor:null});
-  if(path==='lists'&&req.method==='GET')return reply(200,{lists:listCreated?[list]:[]});
+  if(path==='bundles/')return reply(200,{count:1,next:null,previous:null,results:[bundle]});
+  if(path==='bundles/3/')return reply(200,bundle);
+  if(url.searchParams.get('q')==='slow'&&searchWait)await searchWait;
+  if(path==='bookmarks/search')return reply(200,{bookmarks:[...store.values()],nextCursor:null});
+  if(path==='lists'&&req.method==='GET')return reply(200,{lists:[...privateLists,...(listCreated?[list]:[])]});
+  const listPath=/^lists\/([^/]+)(?:\/bookmarks\/([^/]+))?$/.exec(path);
+  const selectedList=listPath&&privateLists.find(item=>item.id===listPath[1]);
+  if(selectedList){
+    if(req.method==='GET'&&!listPath[2])return reply(200,selectedList);
+    if(!listPath[2]||!['PUT','DELETE'].includes(req.method))return reply(400);
+    if(unavailableList===selectedList.id)return reply(503);
+    const key=selectedList.id+'/'+listPath[2];
+    if(req.method==='PUT')listMembers.add(key);else listMembers.delete(key);
+    return reply(204);
+  }
   if(path==='lists'&&req.method==='POST'){listCreated=true;return reply(201,list);}
   if(path==='lists/later1')return reply(200,list);
   if(path.startsWith('lists/later1/bookmarks/')){
@@ -205,7 +224,12 @@ const server=createServer(async(req,res)=>{
   }
   if(/^bookmarks\/?$/.test(path)){
     // queries.py query_bookmarks: newest first unless the request sorts otherwise.
-    if(req.method==='GET')return reply(200,service==='linkding'?{count:store.size,next:null,previous:null,results:[...store.values()].sort((a,b)=>(Date.parse(b.date_added)||0)-(Date.parse(a.date_added)||0)).map(serialize)}:{bookmarks:[...store.values()],nextCursor:null});
+    if(req.method==='GET'){
+      if(service!=='linkding')return reply(200,{bookmarks:[...store.values()],nextCursor:null});
+      const results=[...store.values()].filter(item=>!item.is_archived)
+        .sort((a,b)=>(Date.parse(b.date_added)||0)-(Date.parse(a.date_added)||0)).map(serialize);
+      return reply(200,{count:results.length,next:null,previous:null,results});
+    }
     const race=raceCreates.get(service+':'+data.url);
     if(race){store.set(String(race.record.id),structuredClone(race.record));return reply(race.status,race.record);}
     if(service==='linkding'&&holdLinkdingCreate)await holdLinkdingCreate;
@@ -238,7 +262,7 @@ const server=createServer(async(req,res)=>{
     const id='b'+(store.size+1);
     const createdAt='2026-10-01T00:00:00.000Z';
     // Hand-authored Karakeep 0.34.1 API record schema (verified 2026-11-23), independently filled from HTTP input.
-    const row={id,firstCreatedAt:createdAt,createdAt,modifiedAt:karakeepNow(),title:data.title===undefined?null:data.title,archived:false,favourited:false,taggingStatus:'pending',summarizationStatus:'pending',embeddingStatus:'pending',note:data.note===undefined?null:data.note,summary:null,source:data.source===undefined?'api':data.source,userId:'u1',tags:[],content:{type:'link',url:data.url,title:'Site title',description:null,imageUrl:null,favicon:null,htmlContent:null,readerViewStatus:null,readerViewScore:null,preferredPreview:'reader_view',crawledAt:null,crawlStatus:'pending',author:null,publisher:null,datePublished:null,dateModified:null},assets:[]};
+    const row={id,firstCreatedAt:createdAt,createdAt,modifiedAt:karakeepNow(),title:data.title===undefined?null:data.title,archived:false,favourited:data.favourited===true,taggingStatus:'pending',summarizationStatus:'pending',embeddingStatus:'pending',note:data.note===undefined?null:data.note,summary:null,source:data.source===undefined?'api':data.source,userId:'u1',tags:[],content:{type:'link',url:data.url,title:'Site title',description:null,imageUrl:null,favicon:null,htmlContent:null,readerViewStatus:null,readerViewScore:null,preferredPreview:'reader_view',crawledAt:null,crawlStatus:'pending',author:null,publisher:null,datePublished:null,dateModified:null},assets:[]};
     store.set(String(id),row);return reply(201,{...row,alreadyExists:false});
   }
   const id=path.split('/')[1],row=store.get(id);
@@ -248,7 +272,11 @@ const server=createServer(async(req,res)=>{
     res.end(path.startsWith('lists/')?'List not found':'Bookmark not found');
     return;
   }
-  if(path.endsWith('/lists'))return reply(200,{lists:membership.has(id)?[list]:[]});
+  if(path.endsWith('/lists'))return reply(200,{lists:[...privateLists.filter(item=>listMembers.has(item.id+'/'+id)),...(membership.has(id)?[list]:[])]});
+  if(service==='linkding'&&req.method==='POST'&&/\/(un)?archive\/$/.test(path)){
+    row.is_archived=path.endsWith('/archive/');row.date_modified=serverNow();
+    return reply(204);
+  }
   if(path.endsWith('/tags')){
     if(tagsDown.karakeep&&req.method==='POST'){res.writeHead(500,{'Content-Type':'text/plain;charset=UTF-8'});res.end('Internal Server Error');return;}
     row.modifiedAt=karakeepNow();
@@ -556,6 +584,22 @@ try{
     await reader.waitForFunction(()=>document.getElementById('reader-bookmark-later')?.getAttribute('aria-busy')==='false');
     await checkWebTab(()=>reader.locator('#reader-bookmark-open').click({timeout:5000}),detailUrl);
     await checkWebTab(()=>reader.locator('#reader-bookmark-footer-open').click({timeout:5000}),detailUrl);
+    for (const id of ['archive','open','footer-archive','footer-open']) {
+      const button=reader.locator('#reader-bookmark-'+id);
+      const box=await button.boundingBox();
+      assert(box && Math.abs(box.width-20)<1 && Math.abs(box.height-20)<1,id+' does not fit the reader rail or footer');
+      assert(await button.evaluate(el=>el.querySelector('svg') && !!el.title && el.getAttribute('aria-label')===el.title),id+' lacks a named icon');
+    }
+    for(const [button,desired] of [['archive',true],['footer-archive',false]]){
+      await reader.locator('#reader-bookmark-'+button+'[aria-busy="false"]').click();
+      await reader.waitForFunction(desired=>['archive','footer-archive'].every(id=>{
+        const btn=document.getElementById('reader-bookmark-'+id);
+        return btn.getAttribute('aria-busy')==='false'&&btn.getAttribute('aria-pressed')===String(desired);
+      }),desired);
+      const row=[...records[service].values()][0];
+      assert.equal(service==='linkding'?row.is_archived:row.archived,desired);
+      assert.equal(service==='linkding'?row.unread:membership.size>0,false);
+    }
     await reader.locator('#reader-bookmark-later').click();
     await reader.waitForFunction(()=>document.getElementById('reader-bookmark-later')?.getAttribute('aria-pressed')==='true');
     assert(service==='linkding'?[...records.linkding.values()][0].unread:membership.size===1);
@@ -600,6 +644,242 @@ try{
     }
     console.log(service+': settings, popup save, reader Read Later/delete, shared vocabulary passed');
   }
+  });
+  await block('native lists, favorites, summaries, archives and inline search',[],async()=>{
+    const en=JSON.parse(readFileSync(new URL('../_locales/en/messages.json',import.meta.url),'utf8'));
+    const flags={optShowSearch:true,optShowRecent:true,optLang:'en'};
+    const prior=await worker.evaluate(keys=>chrome.storage.local.get(keys),Object.keys(flags));
+    await worker.evaluate(values=>chrome.storage.local.set(values),flags);
+    const safeList=(id,name,overrides={})=>({id,name,description:null,icon:'A',parentId:null,type:'manual',query:null,public:false,hasCollaborators:false,userRole:'owner',...overrides});
+    privateLists.push(safeList('a','Study'),safeList('b','Research'),safeList('other','Elsewhere'),
+      safeList('public','Public',{public:true}),safeList('smart','Smart',{type:'smart'}),safeList('shared','Shared',{hasCollaborators:true}));
+    try{
+      for(const service of ['karakeep','linkding']){
+        await ensureConnected(service);
+        const kk=service==='karakeep';
+        const address=origin+'/article-native-'+service;
+        await article.goto(address);
+        const marker=requests.length;
+        let popup=await openOnTab();await settled(popup,'missing');
+        const save=async()=>{
+          await watchSaved(popup);
+          await popup.locator('#submit-btn').click();
+          await until(()=>sawSaved(popup),'native save '+service);
+          await settled(popup,'found');
+        };
+        assert(await popup.locator('#bookmark-archive').isHidden(),'cannot archive a missing record');
+        assert.equal(await popup.locator('#bookmark-star').isVisible(),kk);
+        assert.equal(await popup.locator('#bookmark-bundles').isVisible(),!kk);
+        assert(!requests.slice(marker).some(r=>['lists','bundles/','bookmarks/search'].includes(r.path)),'popup prefetched optional data');
+        await popup.locator('#title-input').fill('Bookmarks & more');
+        if(kk){
+          await popup.locator('#bookmark-star').check();
+          await popup.locator('#bookmark-lists').click();
+          const lists=popup.locator('#manual-lists input');
+          await lists.first().waitFor();
+          assert.equal(await lists.count(),3);
+          await lists.nth(0).check();await lists.nth(1).check();
+          // The create and first membership land. Only the second membership
+          // should still need a write after the popup reloads that same ID.
+          unavailableList='b';
+          try{
+            await popup.locator('#submit-btn').click();
+            await popup.getByText(en.bookmarkPartialLists.message,{exact:true}).waitFor();
+          }finally{unavailableList=null;}
+          const row=[...records.karakeep.values()].find(r=>r.content.url===address);
+          assert(row&&row.favourited);
+          assert.deepEqual([...listMembers],['a/'+row.id]);
+          assert.deepEqual(await popup.evaluate(()=>pbpNativeBookmarks.changes()),
+            {bookmarkId:row.id,lists:[{id:'b',add:true}]});
+          assert.deepEqual(await worker.evaluate(async()=>(await chrome.storage.local.get('offlineQueue')).offlineQueue||[]),[]);
+        }
+        await save();
+        const stored=[...records[service].values()].find(r=>(kk?r.content.url:r.url)===address);
+        assert(stored);
+        if(kk){
+          assert.equal(stored.favourited,true);
+          assert.equal(requests.slice(marker).filter(r=>r.path==='bookmarks'&&r.method==='POST').length,1);
+          assert.equal(requests.slice(marker).filter(r=>r.path==='lists/a/bookmarks/'+stored.id&&r.method==='PUT').length,1);
+          assert.deepEqual([...listMembers].sort(),['a/'+stored.id,'b/'+stored.id]);
+          stored.summary='<b>Summary</b>\nLine two';
+          await popup.close();await forgetLookups();
+          popup=await openOnTab();await settled(popup,'found');
+          assert(await popup.locator('#bookmark-star').isChecked());
+          await popup.locator('#bookmark-summary').click();
+          assert.equal(await popup.locator('#service-summary').textContent(),stored.summary);
+          assert.equal(await popup.locator('#service-summary b').count(),0);
+          await popup.locator('#bookmark-lists').click();
+          const lists=popup.locator('#manual-lists input');
+          await lists.first().waitFor();
+          assert.deepEqual(await lists.evaluateAll(items=>items.map(el=>el.checked)),[true,true,false]);
+          listMembers.add('other/'+stored.id); // A concurrent addition after load.
+          await lists.first().uncheck();await popup.locator('#bookmark-star').uncheck();
+          const from=requests.length;
+          stored.note='Remote edit';
+          const generation=await popup.evaluate(()=>bookmarkLookup.generation);
+          await popup.locator('#submit-btn').click();
+          await popup.waitForFunction(gen=>bookmarkLookup.generation>gen && bookmarkLookup.status==='found' &&
+            !document.getElementById('submit-btn').classList.contains('loading'),generation);
+          assert.equal((await popup.locator('#description-input').inputValue()),'Remote edit');
+          assert.equal(await popup.locator('#bookmark-star').isChecked(),false);
+          assert.deepEqual(await lists.evaluateAll(items=>items.map(el=>el.checked)),[false,true,true]);
+          assert(!requests.slice(from).some(r=>r.method!=='GET'));
+          await save();
+          assert.equal(stored.favourited,false);
+          assert.equal(stored.summary,'<b>Summary</b>\nLine two');
+          assert.deepEqual([...listMembers].sort(),['b/'+stored.id,'other/'+stored.id]);
+          assert.deepEqual(requests.slice(from).filter(r=>r.method!=='GET').map(r=>[r.path,r.method]),
+            [['bookmarks/'+stored.id,'PATCH'],['lists/a/bookmarks/'+stored.id,'DELETE']]);
+        }
+        const archive=popup.locator('#bookmark-archive');
+        // Seed a previously seen URL alias and an unrelated record. A
+        // linkding alias can live only in the session mirror after SW sleep.
+        const alias=address+(kk?'#intro':'/');
+        await worker.evaluate(async({alias,id,kk})=>{
+          const auth=await getCurrentBookmarkAuth();
+          for(const [url,bookmarkId] of [[alias,id],[alias+'other',id+'0']]){
+            pbpStatusCacheSet(url,auth,{bookmarked:true,timestamp:Date.now(),posts:[{bookmarkId,archived:false}]});
+          }
+          await _statusMirrorTail;
+          if(!kk)statusCache.delete(alias);
+        },{alias,id:String(stored.id),kk});
+        const from=requests.length;
+        const archived=()=>kk?stored.archived:stored.is_archived;
+        for(const value of [true,false]){
+          await archive.click();
+          await until(()=>archived()===value,'native archive '+value);
+          await popup.waitForFunction(text=>{
+            const btn=document.getElementById('bookmark-archive');
+            return !btn.disabled && btn.textContent===text && bookmarkLookup.status==='found';
+          },value?en.bookmarkUnarchive.message:en.bookmarkArchive.message);
+          await popup.waitForFunction(({address,value})=>[...document.querySelectorAll('#recent-bookmarks .recent-bm-item')]
+            .some(item=>item.href===address)===!value,{address,value});
+        }
+        assert.deepEqual(await worker.evaluate(async alias=>{
+          const auth=await getCurrentBookmarkAuth();
+          await pbpStatusCacheRestore(alias,auth);
+          return [alias,alias+'other'].map(url=>!!pbpStatusCacheGet(url,auth));
+        },alias),[false,true],'archive must retire cached aliases of only this record');
+        const writes=requests.slice(from).filter(r=>r.method!=='GET').map(r=>[r.method,r.path,r.data]);
+        assert.deepEqual(writes,kk?[['PATCH','bookmarks/'+stored.id,{archived:true}],['PATCH','bookmarks/'+stored.id,{archived:false}]]
+          :[['POST','bookmarks/'+stored.id+'/archive/',{}],['POST','bookmarks/'+stored.id+'/unarchive/',{}]]);
+        const query=popup.locator('#search-input');
+        await query.fill('Bookmarks & more');
+        assert(!requests.slice(from).some(r=>r.path==='bookmarks/search'||r.query.includes('q=')),'typing sent search terms');
+        if(kk)await popup.locator('#inline-search').click();
+        else{
+          await popup.locator('#bookmark-bundles').click();
+          await popup.locator('#bundle-options button').click();
+        }
+        const result=popup.locator('#inline-results button');
+        await result.first().waitFor();
+        assert.equal(await result.first().getAttribute('title'),address);
+        const lastSearch=()=>requests.filter(r=>r.service===service&&r.path===(kk?'bookmarks/search':'bookmarks/')&&r.method==='GET').at(-1);
+        const params=new URLSearchParams(lastSearch().query);
+        assert.equal(params.get('q'),'Bookmarks & more');assert.equal(params.get('bundle'),kk?null:'3');
+        await popup.setViewportSize({width:420,height:780});
+        await popup.screenshot({path:join(evidenceDir,'pbp-'+service+'-native.png'),fullPage:true});
+        const overflow=await popup.evaluate(async()=>{
+          const failures=[];
+          for(const optLang of ['de','fr','ja','pl','ru','zh_CN','zh_HK','zh_TW','en']){
+            await chrome.storage.local.set({optLang});await _refreshI18nAsync();
+            if(_i18nMessagesLang!==optLang || document.documentElement.scrollWidth>innerWidth)failures.push(optLang);
+            for(const row of document.querySelectorAll('#native-actions, #search-actions')){
+              const outer=row.getBoundingClientRect();
+              for(const button of row.querySelectorAll('button:not([hidden]), label:not([hidden])')){
+                const box=button.getBoundingClientRect();
+                if(!button.textContent.trim() || !box.width || box.left<outer.left-1 || box.right>outer.right+1
+                    || button.scrollWidth>button.clientWidth+1)failures.push(optLang+'/'+(button.id||'star'));
+              }
+            }
+          }
+          return failures;
+        });
+        assert.deepEqual(overflow,[],service+' native buttons must fit in all languages');
+        // Check actual keyboard focus against each scrollport, including a
+        // single result with no neighbours to give an outer ring any room.
+        const clipped=[];
+        async function checkRings(theme){
+          await popup.keyboard.press('Tab');
+          const failures=await popup.evaluate(()=>{
+            const errors=[];
+            for(const el of document.querySelectorAll('#inline-results button, #manual-lists input, #bundle-options button')){
+              el.focus();
+              const panel=el.closest('#inline-results, #manual-lists, #bundle-options');
+              const style=getComputedStyle(el), box=el.getBoundingClientRect(), port=panel.getBoundingClientRect();
+              const width=parseFloat(style.outlineWidth), outside=width+parseFloat(style.outlineOffset);
+              const gaps=[box.left-port.left, port.right-box.right, box.top-port.top, port.bottom-box.bottom];
+              if(!el.matches(':focus-visible') || !width || Math.min(...gaps)<outside-0.5){
+                errors.push({panel:panel.id,width,outside,gaps});
+              }
+            }
+            return errors;
+          });
+          if(failures.length)clipped.push({theme,failures});
+        }
+        await checkRings('native');
+        // Real custom controls in both modes, including a keyboard-focused
+        // bundle, flat result rows and every dynamically mounted checkbox.
+        for(const theme of ['platinum-light','platinum-dark']){
+          await popup.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
+          await checkRings(theme);
+          await popup.locator(kk?'#bookmark-star':'#bundle-options button').first().focus();
+          await popup.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations===1).map(a=>a.finished.catch(()=>{}))));
+          const view=await popup.evaluate(()=>{
+            const row=document.querySelector('#inline-results button');
+            const focused=document.activeElement;
+            const boxes=[...document.querySelectorAll('#native-bookmark input')].filter(el=>el.offsetWidth);
+            return {flat:getComputedStyle(row).boxShadow==='none' && getComputedStyle(row).backgroundColor==='rgba(0, 0, 0, 0)',
+              focused:focused.matches(':focus-visible') && getComputedStyle(focused).boxShadow!=='none',
+              boxes:boxes.map(el=>[getComputedStyle(el).appearance,getComputedStyle(el).borderRadius]),
+              fits:document.documentElement.scrollWidth<=innerWidth};
+          });
+          assert.deepEqual(view,{flat:true,focused:true,boxes:kk?Array(4).fill(['none','0px']):[],fits:true},service+' '+theme);
+          await popup.screenshot({path:join(evidenceDir,'pbp-'+service+'-'+theme+'.png'),fullPage:true});
+        }
+        assert.deepEqual(clipped,[],service+' keyboard focus must fit its scrollport');
+        if(!kk){
+          await query.fill('');
+          await query.press('Enter');
+          await result.first().waitFor();
+          assert.equal(new URLSearchParams(lastSearch().query).get('bundle'),'3');
+          assert(!new URLSearchParams(lastSearch().query).has('q'));
+        }
+        await popup.locator('#clear-search').click();
+        assert.equal(await result.count(),0);
+        await query.fill('slow');
+        let release;
+        searchWait=new Promise(resolve=>{release=resolve;});
+        try{
+          await popup.locator('#inline-search').click();
+          await until(()=>new URLSearchParams(lastSearch()?.query).get('q')==='slow','held search');
+          await query.fill('new term');
+        }finally{release();searchWait=null;}
+        await popup.locator('#url-input').fill(origin+'/article-other');
+        assert(await popup.locator('#native-bookmark').isHidden());
+        assert.equal(await popup.locator('#service-summary').textContent(),'');
+        assert.equal(await result.count(),0);
+        await popup.evaluate(()=>pbpNativeBookmarks.disconnect());
+        assert(await popup.evaluate(()=>document.getElementById('search-tools').classList.contains('hidden')&&document.getElementById('bundle-options').hidden
+          && !document.getElementById('search-status').textContent && !document.getElementById('search-input').value));
+        assert(await popup.evaluate(()=>pbpDiscardPopupDraft()));
+        await popup.close();
+        // The older popup cannot keep offering archive after another client
+        // deletes the record. A clean form refreshes to Save without a write.
+        await forgetLookups();
+        popup=await openOnTab();await settled(popup,'found');
+        records[service].delete(String(stored.id));
+        const deletedAt=requests.length;
+        await popup.locator('#bookmark-archive').click();
+        await settled(popup,'missing');
+        assert(await popup.locator('#bookmark-archive').isHidden());
+        assert(!requests.slice(deletedAt).some(r=>r.method!=='GET'));
+        await popup.close();
+      }
+    }finally{
+      privateLists.length=0;listMembers.clear();
+      await worker.evaluate(async({keys,prior})=>{await chrome.storage.local.remove(keys);await chrome.storage.local.set(prior);},{keys:Object.keys(flags),prior});
+    }
   });
   await block('web views and linkding rule tags',['karakeep','linkding'],async()=>{
     const flags={optShowSearch:true,optShowSuggestTags:true,optShowQuickLinks:true,optLang:'en'};

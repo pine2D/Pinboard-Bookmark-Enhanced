@@ -18,7 +18,7 @@ const runtimeAxes = { dpr: ['1'], font: ['native', 'ci'] };
 const narrowAxes = { locale: QA_LOCALES, viewport: ['320', '420'], scheme: ['light', 'dark'], density: ['comfortable', 'compact'] };
 const files = {
   options: ['options.html', 'options.js', 'options.css', 'platinum-controls.css', 'options-connectivity.js', 'options-backup.js', 'options-vocab.js'],
-  popup: ['popup.html', 'popup.js', 'popup.css', 'platinum-controls.css', 'popup-ai.js', 'popup-tags.js', 'popup-offline.js'],
+  popup: ['popup.html', 'popup.js', 'popup.css', 'platinum-controls.css', 'popup-ai.js', 'popup-bookmarks.js', 'popup-tags.js', 'popup-offline.js'],
   library: ['library.html', 'library.js', 'library.css', 'platinum-controls.css', 'library-notes.js', 'library-vocab.js'],
   reader: ['md-preview.html', 'md-preview.js', 'md-preview.css', 'platinum-controls.css', 'md-preview-theme-early.js', 'md-reader.js', 'md-ask.js', 'md-translate.js', 'md-highlight.js'],
   site: ['pinboard-style.js', 'pinboard-sort.js', 'pinboard-themes.js'],

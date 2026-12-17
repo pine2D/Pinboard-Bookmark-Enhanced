@@ -113,6 +113,18 @@
         </div>
         <button type="button" id="ai-error-dismiss" class="fc-dismiss" title="" data-i18n-title="aiErrorDismiss" data-i18n-aria="aiErrorDismiss">×</button>
       </div>
+      <div class="row hidden" id="native-bookmark" role="group" aria-labelledby="user-info">
+        <div class="field">
+          <div id="native-actions">
+            <label hidden><input type="checkbox" id="bookmark-star" /> <span data-i18n="bookmarkStar">Favorite</span></label>
+            <button type="button" class="action-link" id="bookmark-lists" hidden aria-expanded="false" aria-controls="manual-lists" data-i18n="bookmarkPrivateLists">Private lists</button>
+            <button type="button" class="action-link" id="bookmark-summary" hidden aria-expanded="false" aria-controls="service-summary" data-i18n="bookmarkServerSummary">Saved summary</button>
+            <button type="button" class="action-link" id="bookmark-archive" hidden></button>
+          </div>
+          <div id="manual-lists" role="group" aria-labelledby="bookmark-lists" hidden></div>
+          <div id="service-summary" dir="auto" hidden></div>
+        </div>
+      </div>
       <div class="bottom-bar">
         <label><input type="checkbox" id="private-check" disabled aria-keyshortcuts="Alt+P" /> <span data-i18n="private">private</span></label>
         <label hidden><input type="checkbox" id="share-check" disabled /> <span data-i18n="bookmarkShare">Share</span></label>
@@ -133,6 +145,16 @@
     <hr class="divider">
     <div class="search-row">
       <input type="text" id="search-input" placeholder="Search your bookmarks…" class="search-field" aria-label="Search bookmarks" data-i18n-placeholder="placeholderSearchBookmarks" data-i18n-aria="placeholderSearchBookmarks" />
+    </div>
+    <div id="search-tools" class="recent-bm-area hidden">
+      <div id="search-actions">
+        <button type="button" class="action-link" id="inline-search" data-i18n="bookmarkSearchHere">Search here</button>
+        <button type="button" class="action-link" id="bookmark-bundles" aria-expanded="false" aria-controls="bundle-options" hidden data-i18n="bookmarkBundles">Bundles</button>
+        <button type="button" class="action-link" id="clear-search" hidden data-i18n="clear">Clear</button>
+      </div>
+      <div id="bundle-options" role="group" aria-labelledby="bookmark-bundles" hidden></div>
+      <div id="search-status" role="status" aria-live="polite"></div>
+      <div id="inline-results"></div>
     </div>
     <div class="quick-links">
       <a id="tabs-link" href="https://pinboard.in/tabs/" target="_blank" title="Your saved tab sets on Pinboard" data-i18n="qlSets" data-i18n-title="qlSetsTitle" rel="noopener">Sets</a>
@@ -206,6 +228,7 @@
   <script defer src="popup-batch.js"></script>
   <script defer src="popup-offline.js"></script>
   <script defer src="wayback.js"></script>
+  <script defer src="popup-bookmarks.js"></script>
   <script defer src="popup.js"></script>
 </body>
 </html>

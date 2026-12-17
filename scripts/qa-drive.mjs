@@ -2699,13 +2699,19 @@ async function driveReaderControls(context, worker, extId, rep) {
             fail(lb.left >= row.left - 1 && lb.right <= row.right + 1 && cb.right <= lb.right + 1 && caption.scrollWidth <= caption.clientWidth + 1, "checkbox group or full label clips");
           }
           const icons = [...document.querySelectorAll("#reader-bookmark-section .reader-bookmark-ic,#reader-bookmark-footer .reader-bookmark-ic")];
-          fail(icons.length === 7, "rail/footer icon control missing");
+          // This Pinboard fixture has neither a server detail ID nor an archive flag.
+          // Check both conditional controls without counting hidden boxes as visible.
+          const visible = new Set(["save", "later", "edit", "footer-save", "footer-later", "footer-edit", "footer-export"]);
+          const optional = new Set(["open", "archive", "footer-open", "footer-archive"]);
           for (const btn of icons) {
+            const name = btn.id.replace(/^reader-bookmark-/, "");
             const r = btn.getBoundingClientRect(), key = btn.getAttribute("data-i18n-aria");
-            fail(Math.abs(r.width - 20) < 1 && Math.abs(r.height - 20) < 1, btn.id + " is not 20px");
+            if (optional.delete(name)) fail(btn.hidden && !r.width && !r.height, btn.id + " is visible on Pinboard");
+            else fail(visible.delete(name) && !btn.hidden && Math.abs(r.width - 20) < 1 && Math.abs(r.height - 20) < 1, btn.id + " missing or not 20px");
             fail(!!btn.querySelector("svg") && !btn.textContent.trim(), btn.id + " lost icon-only presentation");
             fail(!!key && btn.title === t(key) && btn.getAttribute("aria-label") === t(key), btn.id + " lacks complete localized title/name");
           }
+          fail(!visible.size && !optional.size, "rail/footer icon control missing");
           const remove = document.getElementById("reader-bookmark-delete");
           fail(!remove.hidden && remove.textContent === t("readerBookmarkDelete"), "saved bookmark delete is missing or untranslated");
           for (const btn of document.querySelectorAll("#reader-bookmark-actions button")) {

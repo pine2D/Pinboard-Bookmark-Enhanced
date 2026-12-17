@@ -2165,6 +2165,19 @@
   "qlShared": {
     "message": "已分享"
   },
+  "bookmarkStar": {"message": "加星"},
+  "bookmarkPrivateLists": {"message": "私有列表"},
+  "bookmarkServerSummary": {"message": "已有摘要"},
+  "bookmarkArchive": {"message": "归档书签"},
+  "bookmarkUnarchive": {"message": "取消归档"},
+  "bookmarkNoPrivateLists": {"message": "暂无可选的私有列表。"},
+  "bookmarkPartialLists": {"message": "书签已保存。请检查列表选择并重新保存。"},
+  "bookmarkSearchHere": {"message": "在此搜索"},
+  "bookmarkBundles": {"message": "书签集"},
+  "bookmarkNoBundles": {"message": "暂无书签集。"},
+  "bookmarkSearchResults": {"message": "本页有 $COUNT$ 个链接", "placeholders": {"count": {"content": "$1"}}},
+  "bookmarkNoResults": {"message": "本页没有匹配的链接。"},
+  "bookmarkActionFailed": {"message": "操作未完成，请重试。"},
   "bookmarkOpenDetails": {
     "message": "查看书签详情"
   },

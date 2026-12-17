@@ -2165,6 +2165,19 @@
   "qlShared": {
     "message": "Partagés"
   },
+  "bookmarkStar": {"message": "Favori"},
+  "bookmarkPrivateLists": {"message": "Listes privées"},
+  "bookmarkServerSummary": {"message": "Résumé enregistré"},
+  "bookmarkArchive": {"message": "Archiver le favori"},
+  "bookmarkUnarchive": {"message": "Désarchiver le favori"},
+  "bookmarkNoPrivateLists": {"message": "Aucune liste privée disponible."},
+  "bookmarkPartialLists": {"message": "Favori enregistré. Vérifiez les listes sélectionnées et enregistrez à nouveau."},
+  "bookmarkSearchHere": {"message": "Rechercher ici"},
+  "bookmarkBundles": {"message": "Collections"},
+  "bookmarkNoBundles": {"message": "Aucune collection disponible."},
+  "bookmarkSearchResults": {"message": "Liens sur cette page : $COUNT$", "placeholders": {"count": {"content": "$1"}}},
+  "bookmarkNoResults": {"message": "Aucun lien sur cette page."},
+  "bookmarkActionFailed": {"message": "Échec de la demande. Réessayez."},
   "bookmarkOpenDetails": {
     "message": "Ouvrir les détails du signet"
   },

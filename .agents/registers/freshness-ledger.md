@@ -45,14 +45,14 @@
 | Pinboard | tests/settings-persist-tests.html | 2026-11-23 | 2026-11-23 对照 api.pinboard.in/v1 实测复核 text/json 响应头及 posts/get、posts/all、tags/get 实体解码边界 |
 | Pinboard | tests/tag-gov-tests.html | 2026-11-23 | 2026-11-23 对照 api.pinboard.in/v1 实测核实 tags/get 数值计数对象形状 |
 | Pinboard | tests/tag-gov-entity-tests.html | 2026-11-23 | 2026-11-23 实测实体标签创建、tags/get 轮询 (~24.1s)、posts/all?tag=<literal> 精确命中与修复回读 |
-| Karakeep | tests/bookmark-services-tests.html | 2026-11-23 | 2026-11-23 对照 --target temp Karakeep 0.34.1 真实容器核实（含 firstCreatedAt、embeddingStatus、lists、Zod 400 与 Hono 401/404） |
-| linkding | tests/bookmark-services-tests.html | 2026-11-23 | 2026-11-23 对照 --target temp linkding 1.47.0（SQLite + postgres:18）真实容器核实（含 BookmarkSerializer、user/profile/ 与超长标签 500） |
+| Karakeep | tests/bookmark-services-tests.html | 2026-11-23 | 2026-11-23 对照 --target temp Karakeep 0.34.1 真实容器核实（含 firstCreatedAt、embeddingStatus、lists、Zod 400 与 Hono 401/404）。本次新增的星标、手动列表、归档和搜索按 0.34.1 上游接口编写，未实测 |
+| linkding | tests/bookmark-services-tests.html | 2026-11-23 | 2026-11-23 对照 --target temp linkding 1.47.0（SQLite + postgres:18）真实容器核实（含 BookmarkSerializer、user/profile/ 与超长标签 500）。本次新增的归档、搜索和书签集按 1.47.0 上游接口编写，未实测 |
 | Karakeep | tests/bookmark-live-preflight-tests.mjs | 2026-11-23 | 2026-11-23 对照 --target temp Karakeep 0.34.1 核实 /signin clientConfig flight、users/me、lists 与 Hono 纯文本 401/404 |
-| Karakeep | tests/bookmark-service-runtime-tests.mjs | 2026-11-23 | 2026-11-23 对照 --target temp Karakeep 0.34.1 核实 POST 201/200、PATCH 全记录、lists、tags 与 401/404 形状 |
+| Karakeep | tests/bookmark-service-runtime-tests.mjs | 2026-11-23 | 2026-11-23 对照 --target temp Karakeep 0.34.1 核实 POST 201/200、PATCH 全记录、lists、tags 与 401/404 形状。本次新增的星标、手动列表、归档和搜索按 0.34.1 上游接口编写，未实测 |
 | Karakeep | tests/popup-save-tests.html | 2026-11-23 | 2026-11-23 对照 --target temp Karakeep 0.34.1 核实 lookup_bookmark 投影（bookmarkId、version、metadata: null） |
 | Karakeep | tests/reader-bookmark-tests.html | 2026-11-23 | 2026-11-23 对照 --target temp Karakeep 0.34.1 核实 selfHostedServer（POST 201、PATCH 全记录、🔖 列表与纯文本 404） |
 | linkding | tests/bookmark-live-preflight-tests.mjs | 2026-11-23 | 2026-11-23 对照 --target temp linkding 1.47.0 核实 /health、/api/user/profile/、/api/bookmarks/check/ 与 /api/tags/ |
-| linkding | tests/bookmark-service-runtime-tests.mjs | 2026-11-23 | 2026-11-23 对照 --target temp linkding 1.47.0（SQLite + postgres:18）核实 check/、POST/PATCH、tags 分页与 404/500 |
+| linkding | tests/bookmark-service-runtime-tests.mjs | 2026-11-23 | 2026-11-23 对照 --target temp linkding 1.47.0（SQLite + postgres:18）核实 check/、POST/PATCH、tags 分页与 404/500。本次新增的归档、搜索和书签集按 1.47.0 上游接口编写，未实测 |
 | linkding | tests/popup-save-tests.html | 2026-11-23 | 2026-11-23 对照 --target temp linkding 1.47.0 核实 lookup_bookmark 投影（微秒时间戳、summary、version 与 metadata） |
 | linkding | tests/reader-bookmark-tests.html | 2026-11-23 | 2026-11-23 对照 --target temp linkding 1.47.0（SQLite + postgres:18）核实 selfHostedServer（check/、POST/PATCH、404 与 500） |
 | Google Drive | tests/vocab-gdrive-tests.html | 2026-11-23 | 2026-11-23 经 WSLg chrome-dbg 实测 Drive v3 appDataFolder 全链路（about.get、startPageToken、generateIds、multipart upload HTTP 200 drive#file、31 位不透明父目录 ID、changes.list 及 204/404 清理） |

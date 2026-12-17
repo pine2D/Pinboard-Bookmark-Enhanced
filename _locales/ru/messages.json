@@ -2165,6 +2165,19 @@
   "qlShared": {
     "message": "Общие"
   },
+  "bookmarkStar": {"message": "В избранное"},
+  "bookmarkPrivateLists": {"message": "Личные списки"},
+  "bookmarkServerSummary": {"message": "Сохранённая сводка"},
+  "bookmarkArchive": {"message": "В архив"},
+  "bookmarkUnarchive": {"message": "Вернуть из архива"},
+  "bookmarkNoPrivateLists": {"message": "Нет доступных личных списков."},
+  "bookmarkPartialLists": {"message": "Закладка сохранена. Проверьте выбранные списки и сохраните ещё раз."},
+  "bookmarkSearchHere": {"message": "Искать здесь"},
+  "bookmarkBundles": {"message": "Подборки"},
+  "bookmarkNoBundles": {"message": "Нет доступных подборок."},
+  "bookmarkSearchResults": {"message": "Ссылок на странице: $COUNT$", "placeholders": {"count": {"content": "$1"}}},
+  "bookmarkNoResults": {"message": "На этой странице нет ссылок."},
+  "bookmarkActionFailed": {"message": "Не удалось выполнить запрос. Повторите попытку."},
   "bookmarkOpenDetails": {
     "message": "Открыть сведения о закладке"
   },

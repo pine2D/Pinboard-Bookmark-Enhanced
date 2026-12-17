@@ -827,7 +827,8 @@ await test("the reader names a linkding tag the server cannot store, queues noth
     const sent = writes();
     w.document.getElementById("reader-bookmark-cancel").click();
     assert(!editor.matches(":popover-open"), "Cancel did not close the editor");
-    for (const action of ["save", "later"]) {
+    assert(!w.document.getElementById("reader-bookmark-archive").hidden, "the tagless record should offer archive");
+    for (const action of ["save", "later", "archive"]) {
       await w.pbpReaderBookmarkAction(action); await settle(pending);
       equal(writes(), sent);
       assert(editor.matches(":popover-open"), action + " skipped the tags that still need shortening");
@@ -1713,6 +1714,13 @@ await test("a reader edit or Read Later on a bookmark deleted elsewhere does not
   const en = await (await fetch("../_locales/en/messages.json")).json();
   assert(en.readerBookmarkDeletedElsewhere?.message, "en catalogue lacks readerBookmarkDeletedElsewhere");
 });
+// Await the editor and busy state instead of sleeping before and after
+// every action in this error matrix. Preserve the fresh document per case.
+async function deleteFromEditor(w) {
+  await w.pbpReaderBookmarkAction("edit");
+  w.document.getElementById("reader-bookmark-delete").click();
+  w.document.querySelector(".confirm-yes").click();
+}
 await test("reader save, delete and lookup show self-hosted causes", async () => {
   const run = async (account, handler, act) => {
     const frame = document.createElement("iframe"); document.body.append(frame);
@@ -1723,8 +1731,9 @@ await test("reader save, delete and lookup show self-hosted causes", async () =>
       w.chrome = { runtime: { id: "test-id", getURL: p => "chrome-extension://test-id/" + p, sendMessage: async msg => handler(msg), onMessage: { addListener() {} } } };
       w.t = k => k; await loadMdBookmark(w);
       w.document.dispatchEvent(new w.CustomEvent("pbp:rendered", { detail: { url: URL_ARTICLE, title: "Article", account, bookmark: { tags: [], notes: "" } } }));
-      await new Promise(r => setTimeout(r, 30));
-      await act(w); await new Promise(r => setTimeout(r, 30));
+      await readerIdle(w);
+      await act(w);
+      await readerIdle(w);
       return w.document.getElementById("reader-bookmark-status").textContent;
     } finally { frame.remove(); }
   };
@@ -1733,7 +1742,14 @@ await test("reader save, delete and lookup show self-hosted causes", async () =>
   equal(await run(ld, m => m.type === "mdReaderBookmarkState" ? known(ld) : { status: "failed", reason: "gateway_redirect", account: ld },
     w => w.pbpReaderBookmarkAction("later")), "bookmarkErrGatewayRedirect");
   equal(await run(ld, m => m.type === "mdReaderBookmarkState" ? known(ld) : { status: "failed", reason: "not_logged_in", httpStatus: 403, account: ld },
-    async w => { w.pbpReaderBookmarkAction("edit"); await new Promise(r => setTimeout(r, 20)); w.document.getElementById("reader-bookmark-delete").click(); await new Promise(r => setTimeout(r, 20)); w.document.querySelector(".confirm-yes")?.click(); }), "bookmarkErrAuth");
+    deleteFromEditor), "bookmarkErrAuth");
+  for (const stale of [{reason:"remote",httpStatus:404}, {reason:"conflict"}]) {
+    let reads = 0;
+    equal(await run(ld, m => m.type === "mdReaderBookmarkState"
+      ? (++reads === 1 ? {...known(ld), bookmark:{bookmarkId:"7",archived:false}} : {known:true,bookmarked:false,account:ld})
+      : {status:"failed",account:ld,...stale}, w => w.pbpReaderBookmarkAction("archive")), "readerBookmarkDeletedElsewhere");
+    equal(reads, 2);
+  }
   equal(await run(ld, () => ({ known: false, reason: "not_api", account: ld }), () => {}), "bookmarkErrNotApi");
   equal(await run("alice", m => m.type === "mdReaderBookmarkState" ? known("alice") : { status: "failed", reason: "not_logged_in", account: "alice" },
     w => w.pbpReaderBookmarkAction("later")), "readerBookmarkAccountChanged");
@@ -1748,14 +1764,14 @@ await test("reader save, delete and lookup name every self-hosted cause from the
       w.chrome = { runtime: { id: "test-id", getURL: p => "chrome-extension://test-id/" + p, sendMessage: async msg => handler(msg), onMessage: { addListener() {} } } };
       w.t = (k, ...args) => args.length ? k + ":" + args.join(":") : k; await loadMdBookmark(w);
       w.document.dispatchEvent(new w.CustomEvent("pbp:rendered", { detail: { url: URL_ARTICLE, title: "Article", account, bookmark: { tags: [], notes: "" } } }));
-      await new Promise(r => setTimeout(r, 30));
-      await act(w); await new Promise(r => setTimeout(r, 30));
+      await readerIdle(w);
+      await act(w);
+      await readerIdle(w);
       return w.document.getElementById("reader-bookmark-status").textContent;
     } finally { frame.remove(); }
   };
   const same = (a, b) => equal(JSON.stringify(a), JSON.stringify(b));
   const known = (account) => ({ known: true, bookmarked: true, account, bookmark: { tags: [], notes: "" } });
-  const del = async w => { w.pbpReaderBookmarkAction("edit"); await new Promise(r => setTimeout(r, 20)); w.document.getElementById("reader-bookmark-delete").click(); await new Promise(r => setTimeout(r, 20)); w.document.querySelector(".confirm-yes")?.click(); };
   const cases = [
     ["permission", undefined, "bookmarkPermissionDenied"], ["network", undefined, "bookmarkErrNetwork"], ["timeout", undefined, "bookmarkErrTimeout"],
     ["server", 503, "bookmarkErrServer"], ["remote", 400, "bookmarkErrRemote:400"], ["payload_too_large", 413, "bookmarkErrTooLarge"],
@@ -1765,7 +1781,15 @@ await test("reader save, delete and lookup name every self-hosted cause from the
     for (const [reason, httpStatus, copy] of cases) {
       const failed = { status: "failed", reason, ...(httpStatus ? { httpStatus } : {}), account };
       same([account, reason, "save", await run(account, m => m.type === "mdReaderBookmarkState" ? known(account) : failed, w => w.pbpReaderBookmarkAction("later"))], [account, reason, "save", copy]);
-      same([account, reason, "delete", await run(account, m => m.type === "mdReaderBookmarkState" ? known(account) : failed, del)], [account, reason, "delete", copy]);
+      if (reason === "network") {
+        const bookmarkId = account.startsWith("karakeep:") ? "bk1" : "7";
+        const result = await run(account, msg => {
+          if (msg.type === "mdReaderBookmarkState") return {...known(account), bookmark:{bookmarkId,archived:false,tags:[],notes:""}};
+          return msg.action === "archive" && msg.bookmarkId === bookmarkId && msg.archived === true ? failed : { status:"failed",reason:"invalid" };
+        }, w => w.pbpReaderBookmarkAction("archive"));
+        same([account, reason, "archive", result], [account, reason, "archive", copy]);
+      }
+      same([account, reason, "delete", await run(account, m => m.type === "mdReaderBookmarkState" ? known(account) : failed, deleteFromEditor)], [account, reason, "delete", copy]);
       if (reason !== "account_changed")
         same([account, reason, "lookup", await run(account, () => ({ known: false, reason, ...(httpStatus ? { httpStatus } : {}), account }), () => {})], [account, reason, "lookup", copy]);
     }

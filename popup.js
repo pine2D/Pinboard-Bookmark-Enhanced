@@ -52,6 +52,13 @@ async function pbpPopupBookmarkApi(action, url) {
     json:async () => result?.data || {}};
 }
 
+async function pbpPopupNativeRequest(account, action, params) {
+  const result = await chrome.runtime.sendMessage({type:"bookmark_api",action,account,...params});
+  if (!result?.ok) throw {reason:result?.error || "network", httpStatus:result?.status};
+  if (result.account !== account || pbpBookmarkConnection(settings).account !== account) throw {reason:"account_changed"};
+  return result.data;
+}
+
 let currentTags = [];
 let allUserTags = [];
 let allUserTagCounts = {};
@@ -91,7 +98,7 @@ let _popupReaderHistoryPopEl = null;
 // every already-bookmarked page whether or not the user touched anything,
 // and would make the confirm fire on every single edit-from-recent click.
 function pbpPopupFormIsDirty() {
-  return Object.values(fieldDirtyFlags).some(Boolean) || _tagsUserTouched || _popupDraftEdited;
+  return Object.values(fieldDirtyFlags).some(Boolean) || _tagsUserTouched || _popupDraftEdited || !!globalThis.pbpNativeBookmarks?.changes();
 }
 
 function pbpRebasePopupTags(serverTags, submittedTags, liveTags) {
@@ -314,6 +321,7 @@ function invalidateBookmarkLookup() {
     formLoaded: false,
   };
   existingBookmark = null;
+  globalThis.pbpNativeBookmarks?.reset();
   if (typeof settings === "object" && pbpBookmarkServiceId(settings) === "linkding" && settings.optShowSuggestTags) {
     pbpPopupRuleTags([]);
   }
@@ -935,6 +943,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   $id("login-service-settings")?.addEventListener("click", () => pbpOpenOptionsTab("general"));
   chrome.storage.onChanged.addListener((changes, area) => {
     if ((area === "local" || area === "sync") && pbpBookmarkConnectionChanged(changes, pbpBookmarkServiceId(settings))) {
+      $id("search-input").onkeydown = null;
+      globalThis.pbpNativeBookmarks?.disconnect();
       window.location.reload();
       return;
     }
@@ -1224,11 +1234,18 @@ async function showMain(token) {
   };
   syncStripDivider();
   const searchInput = $id("search-input");
+  if (service !== "pinboard") {
+    const wayback = $id("archive-check").nextElementSibling;
+    wayback.removeAttribute("data-i18n");
+    wayback.textContent = "Wayback";
+  }
   if (searchInput && settings.optShowSearch) {
+    globalThis.pbpNativeBookmarks?.setupSearch(sessionAccount,service,searchInput);
     searchInput.onkeydown = (e) => {
       if (e.isComposing || e.keyCode === 229 || e.repeat || e.key !== "Enter") return;
       if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
       e.preventDefault();
+      if (globalThis.pbpNativeBookmarks?.searchBundle()) return;
       if (searchInput.value.trim()) pbpOpenBookmarkView(sessionAccount, "search", searchInput.value);
     };
   }
@@ -2418,6 +2435,7 @@ async function checkExistingBookmark(token, url, prefetch, forceFresh = false, s
         }
       }
 
+      globalThis.pbpNativeBookmarks?.render(lookupUrl, existingBookmark);
       if (data.metadata?.autoTags?.length && pbpBookmarkServiceId(settings) === "linkding" && settings.optShowSuggestTags) {
         pbpPopupRuleTags(data.metadata.autoTags);
       }
@@ -2677,6 +2695,7 @@ function setupSubmit(token) {
     else if (pbpBookmarkServiceId(settings) !== "pinboard") hideSaveWaitNote();
   }
   function setSubmitState(state, label) {
+    globalThis.pbpNativeBookmarks?.saving(state === "loading");
     clearTimeout(saveWaitNoteTimer);
     saveWaitNoteTimer = null;
     saveWaitNoteDue = false;
@@ -2940,7 +2959,9 @@ function setupSubmit(token) {
       const singleFileTab = Number.isInteger(openedTab?.id) && typeof openedTab.url === "string"
         && typeof pbpPopupFormHoldsOpenedPage === "function" && pbpPopupFormHoldsOpenedPage()
         ? { id: openedTab.id, url: openedTab.url } : null;
+      const organize = globalThis.pbpNativeBookmarks?.changes();
       const result = await chrome.runtime.sendMessage({ type: "save_intent", intent, account: submitAccount, popupDraft, summaryRange: summaryOwnership,
+        ...(organize ? {organize} : {}),
         ...(singleFileTab ? { singleFileTab } : {}), ...(expectedVersion !== undefined ? { expectedVersion } : {}) });
       if (!result || typeof result !== "object" || typeof result.status !== "string") {
         throw new Error("invalid save response");
@@ -2957,6 +2978,21 @@ function setupSubmit(token) {
         return;
       }
 
+      // A review reload or a partial save may have to read memberships too.
+      // Keep both awaits and any subsequent feedback tied to this same form.
+      async function reviewReload(lookup, bookmarkId) {
+        const generation = bookmarkLookup.generation;
+        const current = () => bookmarkLookup.generation === generation && bookmarkLookup.url === url
+          && $id("url-input").value.trim() === url;
+        const loaded = await lookup;
+        if (organize && loaded.status === "found" && ownsSubmitUi() && current()) {
+          await globalThis.pbpNativeBookmarks.restore(organize,bookmarkId);
+        }
+        if (!ownsSubmitUi()) return null;
+        if (!current()) { setSubmitState("idle"); return null; }
+        return loaded;
+      }
+
       if (result.status === "failed" && result.reason === "changed_elsewhere") {
         // Nothing was written. The form takes the bookmark as the server holds
         // it now (using the worker's row, or a fresh lookup if unavailable):
@@ -2968,13 +3004,8 @@ function setupSubmit(token) {
         const latest = result.latestPost && typeof result.latestPost === "object" ? result.latestPost : null;
         const reloadPromise = checkExistingBookmark(token, url,
           latest ? { prefetchUrl: url, prefetchPromise: Promise.resolve({ posts: [latest], account: submitAccount, metadata: result.latestMetadata }) } : null, !latest, undefined, true);
-        const reloadGeneration = bookmarkLookup.generation;
-        const reloaded = await reloadPromise;
-        if (!ownsSubmitUi()) return;
-        if (bookmarkLookup.generation !== reloadGeneration || bookmarkLookup.url !== url || $id("url-input").value.trim() !== url) {
-          setSubmitState("idle");
-          return;
-        }
+        const reloaded = await reviewReload(reloadPromise,organize?.bookmarkId);
+        if (!reloaded) return;
         if (reloaded.status === "found") {
           currentTags = pbpRebaseLoadedTags(loadedTagsAtSubmit, currentTags, existingBookmark?.tagNames);
           renderTags();
@@ -3000,18 +3031,13 @@ function setupSubmit(token) {
       // the bookmark before its tags, so it may be left behind like a partial
       // save: the user shortens the tag and saves again from this form.
       if (result.status === "failed" && (result.reason === "partial" || result.reason === "tag_too_long")) {
-        // Keep the user's intended edits, but obtain the ID/time of the remote
-        // bookmark so Retry updates it instead of repeating a create or skip.
+        // Keep local edits and load the new ID/version so a retry updates the saved record.
         Object.keys(fieldDirtyFlags).forEach(id => { fieldDirtyFlags[id] = true; });
         _tagsUserTouched = true;
-        // This save wrote part of the bookmark: the reload is the form's
-        // loaded state now, not a restored draft's.
         _popupDraftBase = null;
-        await checkExistingBookmark(token, url, null, true);
-        if (ownsSubmitUi()) {
-          setSubmitState("idle"); showSaveError(result);
-          if (result.reason === "tag_too_long") markInvalidTag(result.tag);
-        }
+        if (!await reviewReload(checkExistingBookmark(token, url, null, true),result.bookmarkId)) return;
+        setSubmitState("idle"); showSaveError(result);
+        if (result.reason === "tag_too_long") markInvalidTag(result.tag);
         return;
       }
 
@@ -3105,7 +3131,10 @@ function setupSubmit(token) {
             extended,
             // The Description as this popup last knew it: the line it just
             // wrote, or the loaded one it left alone.
-            ...(pbpBookmarkServiceId(settings) === "linkding" ? { summary: intent.summary ?? existingBookmark?.summary } : {}),
+            ...(pbpBookmarkServiceId(settings) === "linkding" ? { summary: intent.summary ?? existingBookmark?.summary }
+              : pbpBookmarkServiceId(settings) === "karakeep" ? {summary:result.summary ?? existingBookmark?.summary,
+                favourited:result.favourited ?? existingBookmark?.favourited} : {}),
+            ...(typeof result.archived === "boolean" ? {archived:result.archived} : {}),
             tags: tags.join(" "),
             tagNames: tags.slice(),
             shared: isPrivate ? "no" : "yes",
@@ -3115,6 +3144,7 @@ function setupSubmit(token) {
             // a further update here loads the bookmark again first.
             ...(typeof result.version === "string" ? { version: result.version } : {}),
           };
+          globalThis.pbpNativeBookmarks?.saved(existingBookmark);
         } else {
           checkExistingBookmark(token, url, null, true, tags);
         }
@@ -3185,7 +3215,7 @@ function setupSubmit(token) {
                 && bookmarkLookup.generation === autoCloseGeneration
                 && bookmarkLookup.url === url
                 && $id("url-input").value.trim() === url
-                && formMatchesSubmitted()) {
+                && !globalThis.pbpNativeBookmarks?.changes() && formMatchesSubmitted()) {
               window.close();
             } else {
               bar.remove();
@@ -3471,6 +3501,8 @@ async function fetchRecentBookmarks(token) {
   const container = $id("recent-bookmarks");
   const account = pbpBookmarkConnection(typeof settings === "object" ? settings : {pinboardToken:token}).account;
   if (!container) return;
+  // A native archive can refresh this list while its initial GET is pending.
+  const request = container.pbpRecentRequest = Symbol();
   try {
     const resp = await (pbpBookmarkServiceId(typeof settings === "object" ? settings : null) === "pinboard" ? pinboardFetch(`https://api.pinboard.in/v1/posts/recent?auth_token=${token}&format=json&count=5`) : pbpPopupBookmarkApi("recent"));
     const recentService = pbpBookmarkServiceId(typeof settings === "object" ? settings : null);
@@ -3482,6 +3514,8 @@ async function fetchRecentBookmarks(token) {
       throw failure;
     }
     const data = await resp.json();
+    if (container.pbpRecentRequest !== request) return;
+    container.replaceChildren();
     const posts = data.posts || [];
     if (!posts.length) {
       injectEmptyState(container, "bookmark", t("emptyRecentBookmarks"));
@@ -3593,6 +3627,7 @@ async function fetchRecentBookmarks(token) {
       container.appendChild(row);
     });
   } catch (e) {
+    if (container.pbpRecentRequest !== request) return;
     console.error("recent bookmarks error:", e);
     container.classList.remove("hidden");
     container.replaceChildren();
@@ -3793,6 +3828,7 @@ function pbpSaveErrorView(result) {
     // Several Read Later lists: pressing Update again meets the same answer.
     const named = pbpBookmarkPartialKey(result);
     if (named) return {message:t(named), retry:false};
+    if (result.failedStep === "lists") return {message:t("bookmarkPartialLists"), retry:false};
     const key = {tags:"bookmarkPartialSavePopupTags", read_later:"bookmarkPartialSavePopupReadLater",
       bookmark:"bookmarkPartialSavePopupBookmark"}[result.failedStep] || "bookmarkPartialSavePopup";
     return {message:t(key), retry:true};

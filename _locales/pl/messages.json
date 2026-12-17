@@ -2165,6 +2165,19 @@
   "qlShared": {
     "message": "Udostępnione"
   },
+  "bookmarkStar": {"message": "Ulubione"},
+  "bookmarkPrivateLists": {"message": "Listy prywatne"},
+  "bookmarkServerSummary": {"message": "Zapisane podsumowanie"},
+  "bookmarkArchive": {"message": "Archiwizuj zakładkę"},
+  "bookmarkUnarchive": {"message": "Przywróć z archiwum"},
+  "bookmarkNoPrivateLists": {"message": "Brak dostępnych list prywatnych."},
+  "bookmarkPartialLists": {"message": "Zapisano zakładkę. Sprawdź wybrane listy i zapisz ponownie."},
+  "bookmarkSearchHere": {"message": "Szukaj tutaj"},
+  "bookmarkBundles": {"message": "Zestawy"},
+  "bookmarkNoBundles": {"message": "Brak dostępnych zestawów."},
+  "bookmarkSearchResults": {"message": "Liczba linków na tej stronie: $COUNT$", "placeholders": {"count": {"content": "$1"}}},
+  "bookmarkNoResults": {"message": "Brak linków na tej stronie."},
+  "bookmarkActionFailed": {"message": "Nie udało się wykonać operacji. Spróbuj ponownie."},
   "bookmarkOpenDetails": {
     "message": "Otwórz szczegóły zakładki"
   },

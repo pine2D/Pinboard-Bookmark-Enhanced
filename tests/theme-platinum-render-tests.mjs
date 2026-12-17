@@ -258,7 +258,7 @@ const RESIDUAL_AND_GEOMETRY_PROBE = () => {
 
   // Probe A2: Visible checkboxes & .pick-box > .pick-mark must be 0px sharp squares
   const roundedCheckboxes = [];
-  for (const el of document.querySelectorAll('.bottom-bar input[type="checkbox"], .reader-check > input[type="checkbox"], .pick-box > .pick-mark')) {
+  for (const el of document.querySelectorAll('.bottom-bar input[type="checkbox"], #native-bookmark input[type="checkbox"], .reader-check > input[type="checkbox"], .pick-box > .pick-mark')) {
     const cs = getComputedStyle(el);
     if (cs.display === "none" || cs.visibility === "hidden") continue;
     const r = el.getBoundingClientRect();

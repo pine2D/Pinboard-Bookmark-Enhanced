@@ -72,7 +72,7 @@
     btn.type = "button";
     btn.id = "reader-bookmark-" + name;
     btn.className = "action-btn reader-bookmark-ic";
-    iconLabel(btn, key, { save: "bookmarkPlus", later: "clock", edit: "pencil", open: "extOpen" }[action]);
+    iconLabel(btn, key, { save: "bookmarkPlus", later: "clock", edit: "pencil", archive: "archive", open: "extOpen" }[action]);
     if (action === "open") {
       btn.hidden = true;
       btn.addEventListener("click", () => pbpOpenBookmarkView(context?.bookmarkAccount, "detail", state.bookmark?.bookmarkId));
@@ -95,6 +95,13 @@
         iconLabel(btn, "readerBookmarkLater", "clock");
         btn.setAttribute("aria-pressed", String(state.known && state.bookmarked && state.bookmark?.toread === true));
         btn.setAttribute("aria-keyshortcuts", "l");
+      } else if (action === "archive") {
+        const saved = state.bookmark;
+        btn.hidden = !(context?.bookmarkAccount && state.account === context.bookmarkAccount && state.known
+          && state.bookmarked && saved?.bookmarkId && typeof saved.archived === "boolean" && !deleting);
+        btn.disabled = btn.hidden || inflight;
+        iconLabel(btn, saved?.archived ? "bookmarkUnarchive" : "bookmarkArchive", "archive");
+        btn.setAttribute("aria-pressed", String(saved?.archived === true));
       } else if (action === "open") {
         btn.hidden = !(context?.bookmarkAccount && state.account === context.bookmarkAccount
           && !deleting && state.known && state.bookmarked && state.bookmark?.bookmarkId);
@@ -202,6 +209,7 @@
     button(row, "save", "readerBookmarkSave", "save");
     button(row, "later", "readerBookmarkLater", "later");
     button(row, "edit", "readerBookmarkEdit", "edit");
+    button(row, "archive", "bookmarkArchive", "archive");
     button(row, "open", "bookmarkOpenDetails", "open");
     section.appendChild(row);
     const meta = document.createElement("button");
@@ -225,6 +233,7 @@
     button(footerRow, "footer-save", "readerBookmarkSave", "save");
     button(footerRow, "footer-later", "readerBookmarkLater", "later");
     button(footerRow, "footer-edit", "readerBookmarkEdit", "edit");
+    button(footerRow, "footer-archive", "bookmarkArchive", "archive");
     button(footerRow, "footer-open", "bookmarkOpenDetails", "open");
     const exportBtn = document.createElement("button");
     exportBtn.type = "button";
@@ -581,6 +590,7 @@
     // An edit or Read Later changes the bookmark the bar showed. If it has been
     // deleted elsewhere since, the worker stops instead of creating it again.
     const result = await request({ type: "mdReaderBookmarkSave", action, ...(draft ? { draft } : {}),
+      ...(action === "archive" ? {bookmarkId:state.bookmark.bookmarkId, archived:!state.bookmark.archived} : {}),
       ...(action === "edit" || action === "later" ? { expectBookmarked: wasBookmarked } : {}),
       ...(action === "edit" && typeof editorBase?.version === "string" ? { expectedVersion: editorBase.version } : {}) });
     if (gen !== generation) return;
@@ -598,6 +608,11 @@
       document.dispatchEvent(new CustomEvent("pbp:bookmark-changed", { detail: changedDetail() }));
     } else if (result?.status === "queued") {
       closeEditor(); statusKey = "readerBookmarkQueued";
+    } else if (action === "archive" && (result?.reason === "conflict"
+        || (result?.reason === "remote" && result.httpStatus === 404))) {
+      const known = await refresh(gen);
+      if (gen !== generation) return;
+      if (known) statusKey = state.bookmarked ? "bookmarkChangedElsewhere" : "readerBookmarkDeletedElsewhere";
     } else if (result?.reason === "deleted_elsewhere") {
       // Nothing was written. The bar now shows the page as not bookmarked, an
       // open editor keeps what the user typed, and only their next save, made
@@ -655,13 +670,16 @@
   window.pbpReaderBookmarkAction = function (action, focusTarget) {
     if (!context || isLocalDoc(context.url) || isLocalDoc(context.bookmarkUrl)) return;
     if (action === "edit") return edit(focusTarget);
-    if (action !== "save" && action !== "later") return;
+    if (action !== "save" && action !== "later" && action !== "archive") return;
     if (tagFix) {
       // An editor already open on those tags may hold the user's shortened
       // ones: a shortcut only puts the cursor back there, it does not refill it.
       if (editor?.matches(":popover-open")) { id("tags").focus(); return; }
       return edit();
     }
+    if (action === "archive" && (!state.known || !state.bookmarked || !state.bookmark?.bookmarkId
+        || typeof state.bookmark.archived !== "boolean" || state.account !== context.bookmarkAccount
+        || editor?.matches(":popover-open"))) return;
     return save(action === "save" && state.known && state.bookmarked && state.bookmark?.toread ? "read" : action);
   };
 

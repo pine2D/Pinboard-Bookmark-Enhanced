@@ -2165,6 +2165,19 @@
   "qlShared": {
     "message": "共有"
   },
+  "bookmarkStar": {"message": "お気に入り"},
+  "bookmarkPrivateLists": {"message": "非公開リスト"},
+  "bookmarkServerSummary": {"message": "保存済みの要約"},
+  "bookmarkArchive": {"message": "ブックマークをアーカイブ"},
+  "bookmarkUnarchive": {"message": "アーカイブを解除"},
+  "bookmarkNoPrivateLists": {"message": "選択できる非公開リストがありません。"},
+  "bookmarkPartialLists": {"message": "ブックマークを保存しました。リストの選択を確認して、もう一度保存してください。"},
+  "bookmarkSearchHere": {"message": "ここで検索"},
+  "bookmarkBundles": {"message": "バンドル"},
+  "bookmarkNoBundles": {"message": "バンドルはありません。"},
+  "bookmarkSearchResults": {"message": "このページのリンク数：$COUNT$ 件", "placeholders": {"count": {"content": "$1"}}},
+  "bookmarkNoResults": {"message": "このページに該当するリンクはありません。"},
+  "bookmarkActionFailed": {"message": "操作を完了できませんでした。もう一度お試しください。"},
   "bookmarkOpenDetails": {
     "message": "ブックマークの詳細を開く"
   },

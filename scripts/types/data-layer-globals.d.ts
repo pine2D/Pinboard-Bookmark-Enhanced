@@ -300,6 +300,7 @@ declare function pbpPinboardAccountFromToken(token: unknown): string;
 
 declare function pbpBookmarkFormatTags(names: readonly string[]): string;
 declare function pbpBookmarkEndpoint(raw: unknown): string;
+declare function pbpBookmarkDetailId(service: string, id: unknown): boolean;
 declare function pbpRetryAfterDelay(value: unknown, now?: number): number | undefined;
 declare function pbpBookmarkDescriptionText(value: unknown): string;
 declare function pbpBookmarkDescriptionChanged(next: unknown, stored: unknown): boolean;

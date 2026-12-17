@@ -71,7 +71,8 @@ function pbpBookmarkNormalize(service, value) {
     tags: [...new Set(tags.filter(tag=>tag.trim()))],
     toread: service === "linkding" && value.unread === true,
     private: service !== "linkding" || value.shared !== true,
-    archived: (service === "linkding" ? value.is_archived : value.archived) === true,
+    archived: service === "linkding" ? value.is_archived : value.archived,
+    ...(service === "karakeep" && typeof value.favourited === "boolean" ? {favourited:value.favourited} : {}),
     time: String((service === "linkding" ? value.date_added : value.createdAt) || ""),
     // The server's own last-modified stamp, as it wrote it (linkding
     // date_modified, Karakeep modifiedAt; null when the answer has none).
@@ -125,6 +126,8 @@ function pbpBookmarkAsPinboardPost(bookmark) {
     href: bookmark.url, description: bookmark.title, extended: bookmark.notes, summary: bookmark.summary,
     tags: pbpBookmarkFormatTags(bookmark.tags), tagNames:bookmark.tags.slice(), shared: bookmark.private ? "no" : "yes",
     toread: bookmark.toread ? "yes" : "no", time: bookmark.time,
+    ...(typeof bookmark.archived === "boolean" ? {archived:bookmark.archived} : {}),
+    ...(typeof bookmark.favourited === "boolean" ? {favourited:bookmark.favourited} : {}),
     bookmarkId: bookmark.id, version: pbpBookmarkVersion(bookmark)
   };
 }
@@ -151,10 +154,11 @@ function pbpCreateBookmarkServiceClient(config) {
     try { onResponseOk(); }
     catch (error) { console.warn("[bookmark-services] onResponseOk failed:", error?.name, error?.message); }
   };
-  const request = async (path, method = "GET", body) => {
+  const request = async (path, method = "GET", body, checkAuth) => {
     const url = new URL(path, root);
     if (!url.href.startsWith(root) || url.username || url.password || url.hash) throw pbpBookmarkServiceError("invalid_response");
     const auth = await guard();
+    if (checkAuth) checkAuth(auth);
     let response;
     try {
       // Gateway headers first, application headers last so they always win.
@@ -204,6 +208,63 @@ function pbpCreateBookmarkServiceClient(config) {
   };
   const validList = list => list && list.type === "manual" && list.public === false &&
     list.hasCollaborators === false && list.userRole === "owner";
+  // Manual choices never include the dedicated Read Later list, even if
+  // someone renamed it or removed its marker after binding it.
+  const selectable = (list, auth) => validList(list) && list.description !== listMarker
+    && list.id !== readLaterListId && list.id !== auth.readLaterListId && pbpBookmarkDetailId("karakeep",list.id);
+  const manualLists = async bookmarkId => {
+    if (service !== "karakeep" || (bookmarkId !== null && !pbpBookmarkDetailId(service,bookmarkId))) {
+      throw pbpBookmarkServiceError("invalid_request");
+    }
+    const {data} = await request("lists");
+    const memberships = bookmarkId ? (await request("bookmarks/" + bookmarkId + "/lists")).data?.lists : [];
+    if (!Array.isArray(data?.lists) || !Array.isArray(memberships)
+        || memberships.some(list => !pbpBookmarkDetailId(service,list?.id))) throw pbpBookmarkServiceError("invalid_response");
+    const selected = new Set(memberships.map(list => list.id));
+    const auth = await guard();
+    return data.lists.filter(list => selectable(list,auth) && typeof list.name === "string" && list.name.trim())
+      .map(({id,name}) => ({id,name,selected:selected.has(id)}));
+  };
+  const setMembership = async (listId, bookmarkId, add, checkAuth) => {
+    try {
+      await request("lists/" + listId + "/bookmarks/" + bookmarkId, add ? "PUT" : "DELETE", undefined, checkAuth);
+    } catch (error) {
+      // Karakeep documents DELETE 400 as already absent. A concurrent
+      // removal must not stop the other explicit membership changes.
+      if (add || error.code !== "remote" || error.status !== 400) throw error;
+    }
+  };
+  const changeList = async (bookmarkId, change) => {
+    const id = pbpBookmarkRecordId(change.id);
+    const {data} = await request("lists/" + id);
+    await setMembership(id,bookmarkId,change.add,auth => {
+      if (data?.id !== id || !selectable(data,auth)) throw pbpBookmarkServiceError("invalid_list");
+    });
+  };
+  // A separate command, never part of the save/Wayback or Read Later paths.
+  const setArchived = async (url, id, archived) => {
+    if (!pbpBookmarkWebUrl(url) || !pbpBookmarkDetailId(service,id) || typeof archived !== "boolean") {
+      throw pbpBookmarkServiceError("invalid_request");
+    }
+    const path = "bookmarks/" + id + (service === "linkding" ? "/" : "");
+    const bookmark = pbpBookmarkNormalize(service,(await request(path)).data);
+    if (bookmark.id !== id) throw pbpBookmarkServiceError("conflict");
+    // The stored URL can differ from the one the service matched (e.g.
+    // Karakeep ignores fragments). Ask the service, never strip parts here.
+    if (bookmark.url !== pbpBookmarkWebUrl(url)) {
+      if (new URL(bookmark.url).origin !== new URL(url).origin) throw pbpBookmarkServiceError("conflict");
+      const matched = service === "karakeep" ? await karakeepIdForUrl(url) : (await check(url)).bookmark?.id;
+      if (matched !== id) throw pbpBookmarkServiceError("conflict");
+    }
+    if (typeof bookmark.archived !== "boolean") throw pbpBookmarkServiceError("invalid_response");
+    if (bookmark.archived === archived) return;
+    if (service === "linkding") {
+      await request(path + (archived ? "archive/" : "unarchive/"),"POST");
+    } else {
+      const {data} = await request(path,"PATCH",{archived});
+      if (data?.id !== id || data.archived !== archived) throw pbpBookmarkServiceError("invalid_response");
+    }
+  };
   // Our private manual lists, found by the marker in their description.
   const markedLists = async () => {
     const {data} = await request("lists");
@@ -267,13 +328,16 @@ function pbpCreateBookmarkServiceClient(config) {
     }
     return {bookmark:await lookup(url), metadata:null};
   };
+  const karakeepIdForUrl = async url => {
+    const {data} = await request("bookmarks/check-url?url=" + encodeURIComponent(url));
+    if (!data || !Object.hasOwn(data,"bookmarkId")) throw pbpBookmarkServiceError("invalid_response");
+    return data.bookmarkId === null ? null : pbpBookmarkRecordId(data.bookmarkId);
+  };
   const lookup = async url => {
     if (!pbpBookmarkWebUrl(url)) throw pbpBookmarkServiceError("invalid_request");
     if (service === "linkding") return (await check(url)).bookmark;
-    const {data} = await request("bookmarks/check-url?url=" + encodeURIComponent(url));
-    if (!data || !Object.hasOwn(data,"bookmarkId")) throw pbpBookmarkServiceError("invalid_response");
-    if (data.bookmarkId === null) return null;
-    const id = pbpBookmarkRecordId(data.bookmarkId);
+    const id = await karakeepIdForUrl(url);
+    if (!id) return null;
     const bookmark = pbpBookmarkNormalize(service,(await request("bookmarks/" + id)).data);
     if (bookmark.id !== id) throw pbpBookmarkServiceError("invalid_response");
     if (readLaterListId) {
@@ -294,11 +358,7 @@ function pbpCreateBookmarkServiceClient(config) {
     }
     const listId = await ensureReadLaterList(enabled === true);
     if (!listId) return true;
-    try { await request("lists/" + listId + "/bookmarks/" + id, enabled ? "PUT" : "DELETE"); }
-    catch (error) {
-      // The documented DELETE 400 means the membership is already absent.
-      if (enabled || error.status !== 400) throw error;
-    }
+    await setMembership(listId,id,enabled);
     return true;
   };
   // options.htmlSnapshot false: a linkding create skips the server's own HTML
@@ -351,10 +411,12 @@ function pbpCreateBookmarkServiceClient(config) {
       const merged = Number.isFinite(added) && Number.isFinite(modified) && modified - added > 2000;
       return {status:"saved",bookmark,mutation:existing ? "updated" : merged ? "merged" : "created"};
     }
+    const {favourited, lists = []} = options.organize || {};
+    const star = typeof favourited === "boolean" ? {favourited} : {};
     let bookmark = existing, step = "bookmark", mutation = existing ? "updated" : "created";
     try {
       if (!bookmark) {
-        const created = await request("bookmarks", "POST", {type:"link",url:fields.url,
+        const created = await request("bookmarks", "POST", {type:"link",url:fields.url,...star,
           ...(fields.title ? {title:fields.title} : {}), ...(fields.notes ? {note:fields.notes} : {}),source:"extension"});
         bookmark = pbpBookmarkNormalize(service,created.data);
         // A concurrent create is already merged by Karakeep 0.34.1: supplied
@@ -369,9 +431,9 @@ function pbpCreateBookmarkServiceClient(config) {
         const id = pbpBookmarkRecordId(bookmark.id);
         const keepCrawledTitle = existing.titleFromContent && fields.title === existing.title;
         const {data} = await request("bookmarks/" + id,"PATCH",{
-          ...(!keepCrawledTitle ? {title:fields.title || ""} : {}),note:fields.notes || ""});
+          ...(!keepCrawledTitle ? {title:fields.title || ""} : {}),note:fields.notes || "",...star});
         if (!data || data.id !== id) throw pbpBookmarkServiceError("invalid_response");
-        bookmark = {...bookmark,title:fields.title || "",notes:fields.notes || ""};
+        bookmark = {...bookmark,title:fields.title || "",notes:fields.notes || "",...star};
       }
       step = "tags";
       const present = bookmark.nativeTags || [];
@@ -387,6 +449,8 @@ function pbpCreateBookmarkServiceClient(config) {
         await setReadLater(bookmark,fields.toread);
         bookmark = {...bookmark,toread:fields.toread};
       }
+      step = "lists";
+      for (const change of lists) await changeList(bookmark.id,change);
       return {status:"saved",bookmark,mutation};
     } catch (error) {
       if (["account_changed", "conflict"].includes(error.code) || !bookmark) throw error;
@@ -468,8 +532,39 @@ function pbpCreateBookmarkServiceClient(config) {
     }
     return links.slice(0,limit).map(row=>pbpBookmarkNormalize(service,row));
   };
+  const bundles = async () => {
+    if (service !== "linkding") throw pbpBookmarkServiceError("invalid_request");
+    const rows = await pages("bundles/?limit=100",data=>data?.results,data=>linkdingNext(data,"bundles/"));
+    return rows.filter(row => Number.isSafeInteger(row?.id) && row.id > 0 && typeof row.name === "string" && row.name.trim())
+      .map(({id,name}) => ({id,name}));
+  };
+  // A first page of links. Never pass a server-supplied next URL, page
+  // contents, private notes or arbitrary non-HTTP schemes on to the popup.
+  const search = async (query, bundle) => {
+    if (typeof query !== "string" || query.length > 2048 || (!query.trim() && !bundle)
+        || (bundle !== undefined && (service !== "linkding" || !Number.isSafeInteger(bundle) || bundle < 1))) {
+      throw pbpBookmarkServiceError("invalid_request");
+    }
+    const params = new URLSearchParams({limit:"12"});
+    if (query.trim()) params.set("q",query.trim());
+    if (bundle) {
+      // linkding silently ignores a missing bundle and returns unfiltered results.
+      if ((await request("bundles/" + bundle + "/")).data?.id !== bundle) throw pbpBookmarkServiceError("invalid_response");
+      params.set("bundle",String(bundle));
+    }
+    const ld = service === "linkding";
+    const {data} = await request((ld ? "bookmarks/?" : "bookmarks/search?") + params);
+    const rows = ld ? data?.results : data?.bookmarks;
+    if (!Array.isArray(rows)) throw pbpBookmarkServiceError("invalid_response");
+    return rows.slice(0,12).flatMap(row => {
+      if (!ld && row?.content?.type !== "link") return [];
+      const url = pbpBookmarkWebUrl(ld ? row?.url : row.content.url);
+      const title = row?.title || (ld ? row?.website_title : row.content.title);
+      return url ? [{url,title:typeof title === "string" && title.trim() ? title : url}] : [];
+    });
+  };
   return {
-    lookup, check, save, tags, recent, setReadLater, findReadLaterList,
+    lookup, check, save, tags, recent, setReadLater, findReadLaterList, manualLists, setArchived, bundles, search,
     async verify() {
       const {data} = await request(service === "linkding" ? "user/profile/" : "users/me");
       if (!data || typeof data !== "object" || Array.isArray(data) ||

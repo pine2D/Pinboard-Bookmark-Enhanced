@@ -142,7 +142,8 @@ export const RENDER_SWEEP_CONTEXTS = Object.freeze({
       : name === 'ask-voice-input' ? { target: '#ask-mic:not([hidden])' }
       : name === 'hl-card-voice-input' ? { target: '.hl-card-mic:not([hidden])' } : {})), context('video', [], { target: '.pbv-bar' }), context('history-empty', [], { target: '.empty-state.es-history .rh-match' }), context('ocr-import', [], { target: '.empty-state.es-ocr:not([data-ocr-missing-key="1"]) #ocr-main-rich-layout' })],
   popup: [context('light', [], { target: '#main-section' }), context('states', [], { target: '.offline-queue-item' }),
-    context('form', [], { target: '#url-input' }), context('title-error', ['form'], { target: '#desc-char-count.over-limit' }), context('linkding-sharing', ['form'], { target: '#share-check' }), context('linkding-description', ['form'], { target: '#linkding-description-input' }), context('reader-history', [], { target: '#jina-md-history-pop:popover-open' }), context('dpi', [], { dpr: [1.5, 2] }),
+    context('form', [], { target: '#url-input' }), context('title-error', ['form'], { target: '#desc-char-count.over-limit' }), context('linkding-sharing', ['form'], { target: '#share-check' }), context('linkding-description', ['form'], { target: '#linkding-description-input' }), context('native-karakeep', ['form'], { target: '#manual-lists input' }),
+    context('native-linkding', ['form'], { target: '#bundle-options button' }), context('reader-history', [], { target: '#jina-md-history-pop:popover-open' }), context('dpi', [], { dpr: [1.5, 2] }),
     context('dark', [], { theme: 'flexoki-dark', scheme: 'dark', target: '#main-section' }),
     context('login', [], { target: '#login-section' })],
 });
@@ -190,6 +191,7 @@ export const RENDER_SCENARIOS = Object.freeze([
     if (item.viewports) axes.viewport = [...item.viewports];
     return row(sweepScenarioId(surface, item.name), surface, themes, {
       type: 'sweep', context: item.name,
+      ...(item.name.startsWith('native-') ? { files: [...files(surface), 'popup-bookmarks.js'] } : {}),
       ...(item.name.startsWith('vocab-pack-') ? { files: [...files(surface), 'options-vocab.js', 'dict-pack.js', 'scripts/audit-vocab-pack-fixture.mjs'] } : {}),
       ...(/^dict-(entry|save)-/.test(item.name) ? { files: [...files(surface), 'md-dict.js', 'dict-entry.js', 'dict-evidence.js', 'dict-archive.js', 'ai.js', 'ai-cache.js', 'library-vocab.js', 'scripts/audit-dict-entry-fixture.mjs'] } : {}),
       features: [...new Set([item.name, item.name.replace(/^tab-/, ''), surface, ...(/^dict-(entry|save)-/.test(item.name) ? ['dictionary', 'dictionary-entry'] : [])])], kinds: ['layout'], axes: { ...axes, state: [item.name] },

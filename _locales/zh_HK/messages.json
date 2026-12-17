@@ -2165,6 +2165,19 @@
   "qlShared": {
     "message": "已分享"
   },
+  "bookmarkStar": {"message": "加上星號"},
+  "bookmarkPrivateLists": {"message": "私人清單"},
+  "bookmarkServerSummary": {"message": "已儲存的摘要"},
+  "bookmarkArchive": {"message": "封存書籤"},
+  "bookmarkUnarchive": {"message": "取消封存"},
+  "bookmarkNoPrivateLists": {"message": "沒有可選的私人清單。"},
+  "bookmarkPartialLists": {"message": "已儲存書籤。請檢查所選的清單，再儲存一次。"},
+  "bookmarkSearchHere": {"message": "在此搜尋"},
+  "bookmarkBundles": {"message": "書籤集"},
+  "bookmarkNoBundles": {"message": "暫時沒有書籤集。"},
+  "bookmarkSearchResults": {"message": "本頁有 $COUNT$ 條連結", "placeholders": {"count": {"content": "$1"}}},
+  "bookmarkNoResults": {"message": "本頁沒有相符的連結。"},
+  "bookmarkActionFailed": {"message": "未能完成操作，請再試一次。"},
   "bookmarkOpenDetails": {
     "message": "查看書籤詳情"
   },

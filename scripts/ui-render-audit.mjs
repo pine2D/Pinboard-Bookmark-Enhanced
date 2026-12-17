@@ -10738,6 +10738,45 @@ async function runSweep(page, sw, extBase) {
     await scan("popup", "linkding-description");
   }
 
+  // Exercise the actual popup controls. Only the already-projected API
+  // responses are fixtures; the loopback journey covers the wire protocol.
+  for (const service of ["karakeep", "linkding"]) {
+    const name = "native-" + service;
+    if (!wants("popup", name)) continue;
+    await page.evaluate(async service => {
+      const baseUrl = "https://bookmarks.example/";
+      const url = "https://example.test/article";
+      settings = { ...settings, bookmarkService:service, [service+"Url"]:baseUrl,
+        [service+"Token"]:pbpBookmarkCredentialSeal({baseUrl,token:"render-fixture",connectionId:"render",userId:"fixture"}) };
+      const {account} = pbpBookmarkConnection(settings);
+      pbpPopupBookmarkPrivacy();
+      pbpPopupPrefillDescription();
+      pbpNativeBookmarks.disconnect();
+      const request = window.pbpPopupNativeRequest;
+      try {
+        window.pbpPopupNativeRequest = async (_,action) => ({
+          lists:[{id:"a",name:"Research",selected:true},{id:"b",name:"Reading",selected:false}],
+          bundles:[{id:3,name:"Research"}],search:[{title:"Research notes",url}]
+        })[action];
+        pbpNativeBookmarks.render(url,{bookmarkId:"1",archived:false,favourited:true,summary:"Saved summary"});
+        const input = document.getElementById("search-input");
+        input.value = "Research";
+        pbpNativeBookmarks.setupSearch(account,service,input);
+        if (service === "karakeep") {
+          await document.getElementById("bookmark-lists").onclick();
+          document.getElementById("bookmark-summary").click();
+        } else {
+          await document.getElementById("bookmark-bundles").onclick();
+        }
+        await document.getElementById("inline-search").onclick();
+        if (!document.querySelector("#inline-results button")) throw new Error("Missing native search results");
+      } finally {
+        window.pbpPopupNativeRequest = request;
+      }
+    },service);
+    await scan("popup",name);
+  }
+
   if (wants("popup", "reader-history")) {
     const now = Date.now();
     await sw.evaluate((rows) => chrome.storage.local.set({ pbp_reader_history: rows }), [

@@ -2165,6 +2165,19 @@
   "qlShared": {
     "message": "Geteilt"
   },
+  "bookmarkStar": {"message": "Favorit"},
+  "bookmarkPrivateLists": {"message": "Private Listen"},
+  "bookmarkServerSummary": {"message": "Gespeicherte Zusammenfassung"},
+  "bookmarkArchive": {"message": "Lesezeichen archivieren"},
+  "bookmarkUnarchive": {"message": "Aus dem Archiv holen"},
+  "bookmarkNoPrivateLists": {"message": "Keine privaten Listen verfügbar."},
+  "bookmarkPartialLists": {"message": "Lesezeichen gespeichert. Prüfe die ausgewählten Listen und speichere erneut."},
+  "bookmarkSearchHere": {"message": "Hier suchen"},
+  "bookmarkBundles": {"message": "Sammlungen"},
+  "bookmarkNoBundles": {"message": "Keine Sammlungen verfügbar."},
+  "bookmarkSearchResults": {"message": "Links auf dieser Seite: $COUNT$", "placeholders": {"count": {"content": "$1"}}},
+  "bookmarkNoResults": {"message": "Keine Links auf dieser Seite."},
+  "bookmarkActionFailed": {"message": "Anfrage fehlgeschlagen. Versuche es erneut."},
   "bookmarkOpenDetails": {
     "message": "Lesezeichendetails öffnen"
   },

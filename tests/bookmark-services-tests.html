@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="195"><title>Bookmark Services Tests</title></head><body>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="205"><title>Bookmark Services Tests</title></head><body>
 <h1>Bookmark services</h1><div id="results"></div><div id="summary"></div>
 <script src="../shared.js"></script><script src="../bookmark-services.js"></script>
 <script src="../options-backup.js"></script>
@@ -943,9 +943,14 @@ test("the loaded state follows linkding's last-modified stamp and the fields an 
 test("a form loads a self-hosted bookmark from the cache only with a state of the current form", async()=>{
   const { real } = await getSharedWorkerRealm();
   const formPosts = real.pbpStatusCacheFormPosts;
-  const cached = version => ({timestamp:Date.now(), posts:[{href:pageUrl, ...(version !== undefined ? {version} : {})}]});
+  const cached = version => ({timestamp:Date.now(), posts:[{href:pageUrl, archived:false, favourited:false, ...(version !== undefined ? {version} : {})}]});
   const karakeep = {service:"karakeep"};
   ok(formPosts(cached(KK_LOADED), karakeep), "a current state was read again");
+  const legacy = cached(KK_LOADED);
+  delete legacy.posts[0].favourited;
+  equal(formPosts(legacy,karakeep), null);
+  delete legacy.posts[0].archived;
+  equal(formPosts(legacy,{service:"linkding"}), null);
   // The state before 2026-11-04 held Karakeep's modifiedAt, which a crawl moves.
   for (const [label, version] of [["a state from before the form", JSON.stringify(["2026-10-01T10:00:00.000Z",1,"0011223344556677",false])], ["no state", undefined]])
     equal(formPosts(cached(version), karakeep), null, label + " was loaded into a form");
@@ -1775,6 +1780,103 @@ test("deleted Karakeep read-later list does not block ordinary bookmark lookup",
 });
 // Lists as GET /api/v1/lists answers (Karakeep v0.34.1 shape, verified 2026-11-23).
 const kkList=(id,patch={})=>({id,name:"Read later",icon:"\u{1F516}",description:"Pinboard Bookmark Enhanced: Read Later",parentId:null,type:"manual",query:null,public:false,hasCollaborators:false,userRole:"owner",...patch});
+// Native lists and search: server shapes per Karakeep 0.34.1 and linkding
+// 1.47.0. In particular list *memberships* are not the complete list catalog.
+const manual = (id,patch={})=>kkList(id,{description:null,name:"Work",...patch});
+test("native list choices exclude shared, special, smart, ambiguous and unowned entries",async()=>{
+  const lists=[manual("a"),manual("b",{name:"Study"}),manual("later"),kkList("another"),
+    ...[{public:true},{hasCollaborators:true},{type:"smart"},{userRole:"editor"},{public:undefined},{id:"../x"}].map((patch,i)=>manual("blocked"+i,patch))];
+  const h=harness("karakeep",[[200,{lists}],[200,{lists:[manual("b"),kkList("another")]}]],{readLaterListId:"later"});
+  equal(await h.client.manualLists("bk1"),[{id:"a",name:"Work",selected:false},{id:"b",name:"Study",selected:true}]);
+  equal(h.calls.map(c=>new URL(c.url).pathname),["/base/api/v1/lists","/base/api/v1/bookmarks/bk1/lists"]);
+});
+test("native list writes recheck ownership, special marker, sharing and the live binding",async()=>{
+  for(const [row,bound] of [[manual("a",{public:true})],[manual("a",{hasCollaborators:true})],[manual("a",{userRole:"viewer"})],
+      [manual("a",{type:"smart"})],[manual("a"),"a"],[manual("b")],[kkList("a")]]){
+    const h=harness("karakeep",[[200,kk],[200,row]],{beforeRequest:async()=>({token:"fixture-token",readLaterListId:bound})});
+    const result=await h.client.save({...saveIntent,tags:["work"]},pbpBookmarkNormalize("karakeep",kk),{organize:{lists:[{id:"a",add:false}]}});
+    equal([result.status,result.failedStep,result.error,h.calls.map(c=>c.method)],["partial","lists","invalid_list",["PATCH","GET"]]);
+  }
+});
+test("native organized updates require their original record and never queue stripped retries",async()=>{
+  const update={...saveIntent,mode:"update",time:kk.createdAt};
+  const send=async(h,organize)=>h.submitPopupSaveIntent(update,(await h.auth()).account,null,undefined,KK_LOADED,organize);
+  const invalid=await workerHarness("karakeep",[]);
+  for(const lists of [[{id:"../x",add:true}],[{id:"a",add:"false"}],[{id:"a",add:true},{id:"a",add:false}]]){
+    equal((await send(invalid,{bookmarkId:"bk1",lists})).reason,"invalid");
+  }
+  equal(invalid.state.calls,[]);
+  const replaced=await workerHarness("karakeep",[[200,{bookmarkId:"bk1"}],[200,kk]]);
+  equal((await send(replaced,{bookmarkId:"other",favourited:true,lists:[]})).reason,"conflict");
+  equal(replaced.state.calls.map(c=>c.method),["GET","GET"]);
+  const offline=await workerHarness("karakeep",[[200,{bookmarkId:"bk1"}],[200,kk],[503,{}]]);
+  const failed=await send(offline,{bookmarkId:"bk1",favourited:true,lists:[]});
+  equal([failed.status,offline.state.calls.at(-1).body.favourited,offline.state.queue],["failed",true,[]]);
+});
+test("native archive and unarchive send only the current record and the specified flag",async()=>{
+  for(const enabled of [true,false]){
+    const ldClient=harness("linkding",[[200,{...ld,is_archived:!enabled}],[204]]);
+    await ldClient.client.setArchived(pageUrl,"7",enabled);
+    equal(ldClient.calls.map(c=>[new URL(c.url).pathname,c.method,c.body]),[
+      ["/base/api/bookmarks/7/","GET",undefined],["/base/api/bookmarks/7/"+(enabled?"archive":"unarchive")+"/","POST",undefined]]);
+    const kkClient=harness("karakeep",[[200,{...kk,archived:!enabled}],[200,{...kk,archived:enabled}]]);
+    await kkClient.client.setArchived(pageUrl,"bk1",enabled);
+    equal([kkClient.calls[1].method,kkClient.calls[1].body],["PATCH",{archived:enabled}]);
+  }
+});
+test("the service, not a string comparison, determines whether a URL still names the loaded ID",async()=>{
+  const h=await workerHarness("karakeep",[[200,{bookmarkId:"bk1"}],[200,kk],[200,{...kk,favourited:true}],[200,manual("a")],[204]]);
+  const result=await h.submitPopupSaveIntent({...saveIntent,url:pageUrl+"#intro",mode:"update",time:kk.createdAt},
+    (await h.auth()).account,null,undefined,KK_LOADED,{bookmarkId:"bk1",favourited:true,lists:[{id:"a",add:true}]});
+  equal([result.status,h.state.calls.map(c=>c.method)],["saved",["GET","GET","PATCH","GET","PUT"]]);
+  const k=harness("karakeep",[[200,kk],[200,{bookmarkId:"bk1"}],[200,{...kk,archived:false}]]);
+  await k.client.setArchived(pageUrl+"#intro","bk1",false);
+  equal([new URL(k.calls[1].url).searchParams.get("url"),k.calls[2].body],[pageUrl+"#intro",{archived:false}]);
+  const l=harness("linkding",[[200,ld],[200,{bookmark:ld,metadata:{},auto_tags:[]}],[204]]);
+  await l.client.setArchived(pageUrl+"/","7",true);
+  equal([new URL(l.calls[1].url).searchParams.get("url"),l.calls[2].method],[pageUrl+"/","POST"]);
+});
+test("an archive alias must resolve to the same ID under the same origin",async()=>{
+  const k=harness("karakeep",[[200,kk],[200,{bookmarkId:"other"}],[200,kk]]);
+  await rejects(()=>k.client.setArchived(pageUrl+"#intro","bk1",false),"conflict");
+  await rejects(()=>k.client.setArchived("https://elsewhere.example/article","bk1",false),"conflict");
+  equal(k.calls.map(c=>c.method),["GET","GET","GET"]);
+});
+test("a concurrent removal does not stop remaining list edits, but a failed addition does",async()=>{
+  for(const add of [false,true]){
+    const h=harness("karakeep",[[200,kk],[200,manual("a")],[400,{error:"Bookmark is not in the list."}],[200,manual("b")],[204]]);
+    const result=await h.client.save({...saveIntent,tags:["work"]},pbpBookmarkNormalize("karakeep",kk),
+      {organize:{lists:[{id:"a",add},{id:"b",add:true}]}});
+    equal([result.status,h.calls.map(c=>c.method)],add?["partial",["PATCH","GET","PUT"]]:["saved",["PATCH","GET","DELETE","GET","PUT"]]);
+  }
+});
+test("native archive refuses mismatches and does not write again when already done",async()=>{
+  const h=harness("linkding",[[200,ld],[200,ld],[200,{bookmark:null,metadata:{},auto_tags:[]}],[200,ld]]);
+  await rejects(()=>h.client.setArchived(pageUrl,"-1",true),"invalid_request");
+  await rejects(()=>h.client.setArchived(pageUrl,"8",true),"conflict");
+  await rejects(()=>h.client.setArchived(pageUrl+"#other","7",true),"conflict");
+  await h.client.setArchived(pageUrl,"7",false);
+  equal(h.calls.map(c=>c.method),["GET","GET","GET","GET"]);
+});
+const bundleFixture={id:21,name:"Study",search:"",any_tags:"",all_tags:"work",excluded_tags:"",filter_unread:"",filter_shared:"",order:0,
+  date_created:"2026-11-12T01:02:03.123000Z",date_modified:"2026-11-12T01:02:03.123000Z"};
+test("native bundle search uses the server filter, ignores unsafe URLs and preserves its query",async()=>{
+  const h=harness("linkding",[[200,{count:1,next:null,previous:null,results:[bundleFixture]}],[200,bundleFixture],
+    [200,{count:3,next:null,previous:null,results:[ld,{...ld,id:9,url:"javascript:alert(1)"},{...ld,id:10,url:"https://me:pw@example.org/"}]}]]);
+  equal(await h.client.bundles(),[{id:21,name:"Study"}]);
+  equal(await h.client.search("#work & 中",21),[{url:pageUrl,title:"Saved title"}]);
+  equal(Object.fromEntries(new URL(h.calls.at(-1).url).searchParams),{limit:"12",q:"#work & 中",bundle:"21"});
+  const stale=harness("linkding",[[404,{detail:"Not found."}]]);
+  await rejects(()=>stale.client.search("",21),"remote");
+  equal(stale.calls.length,1);
+});
+test("native Karakeep search only returns safe links and never leaks snippets or notes",async()=>{
+  const h=harness("karakeep",[[200,{bookmarks:[kkRecent("a","text"),kkRecent("b"),kk],nextCursor:null}]]);
+  await rejects(()=>h.client.search("  "),"invalid_request");
+  await rejects(()=>h.client.search("cats",21),"invalid_request");
+  equal(await h.client.search("cats"),[{url:"https://e.example/b",title:"Tb"},{url:pageUrl,title:"Saved title"}]);
+  equal(h.calls[0].url,"https://bookmarks.example/base/api/v1/bookmarks/search?limit=12&q=cats");
+});
 test("two private lists carrying our marker leave Read Later unsaved and name the cause",async()=>{
   const h=harness("karakeep",[[201,{...kk,tags:[]}],[200,{lists:[kkList("a"),kkList("b")]}]],{saveReadLaterList:async()=>{throw new Error("must not bind");}});
   const result=await h.client.save({url:pageUrl,title:"Title",notes:"",tags:[],toread:true},null);

@@ -107,7 +107,8 @@ function pbpStatusCacheGet(url, auth) {
 function pbpStatusCacheFormPosts(cached, auth) {
   if (!cached || !(Date.now() - cached.timestamp < CACHE_TTL) || !Array.isArray(cached.posts)) return null;
   const selfHosted = auth?.service === "karakeep" || auth?.service === "linkding";
-  if (selfHosted && !cached.posts.every((post) => typeof post?.version === "string" && post.version.startsWith(PBP_BOOKMARK_VERSION_FORM + "["))) return null;
+  if (selfHosted && !cached.posts.every((post) => typeof post?.version === "string" && post.version.startsWith(PBP_BOOKMARK_VERSION_FORM + "[")
+      && typeof post.archived === "boolean" && (auth.service !== "karakeep" || typeof post.favourited === "boolean"))) return null;
   return cached.posts;
 }
 
@@ -125,9 +126,20 @@ function pbpStatusCacheSet(url, auth, value) {
   pbpStatusMirrorWrite(url, auth, statusCache.get(url));
   return true;
 }
-function pbpStatusCacheDelete(url, auth) {
+// A server may match several URL spellings to one ID. Invalidate other
+// copies after a native edit, never serve one spelling's payload for another.
+function pbpStatusMatchesRecord(entry, auth, id) {
+  return entry?.account === auth.account && Array.isArray(entry.posts)
+    && entry.posts.some(post => post?.bookmarkId === id);
+}
+function pbpStatusCacheDelete(url, auth, bookmarkId) {
   statusCache.delete(url);
-  pbpStatusMirrorWrite(url, auth, null);
+  if (bookmarkId) {
+    for (const [key, entry] of statusCache) {
+      if (pbpStatusMatchesRecord(entry,auth,bookmarkId)) statusCache.delete(key);
+    }
+  }
+  pbpStatusMirrorWrite(url, auth, null, bookmarkId);
 }
 
 // linkding answers live in memory only until the worker is stopped (30s idle).
@@ -145,7 +157,7 @@ function pbpStatusMirrorQueue(work) {
   _statusMirrorTail = run;
   return run;
 }
-function pbpStatusMirrorWrite(url, auth, value) {
+function pbpStatusMirrorWrite(url, auth, value, bookmarkId) {
   if (auth?.service !== "linkding") return;
   const epoch = auth.epoch;
   pbpStatusMirrorQueue(async () => {
@@ -153,6 +165,11 @@ function pbpStatusMirrorWrite(url, auth, value) {
     const row = (await chrome.storage.session.get(PBP_STATUS_MIRROR_KEY))?.[PBP_STATUS_MIRROR_KEY];
     const entries = row?.account === auth.account && row.entries && typeof row.entries === "object" ? { ...row.entries } : {};
     if (value) entries[url] = value; else delete entries[url];
+    if (bookmarkId) {
+      for (const [key, entry] of Object.entries(entries)) {
+        if (pbpStatusMatchesRecord(entry,auth,bookmarkId)) delete entries[key];
+      }
+    }
     const kept = Object.entries(entries).sort((a, b) => (b[1]?.timestamp || 0) - (a[1]?.timestamp || 0)).slice(0, PBP_STATUS_MIRROR_MAX);
     if (epoch !== _bookmarkAuthEpoch) return;
     await chrome.storage.session.set({ [PBP_STATUS_MIRROR_KEY]: { account: auth.account, entries: Object.fromEntries(kept) } });
@@ -774,6 +791,11 @@ async function pbpDeliverSelfHosted(intent, auth, settings, tagVocab, prefetched
         ...(lookup.post ? {latestPost:lookup.post} : {}),
         ...(lookup.metadata?.autoTags ? {latestMetadata:lookup.metadata} : {})}, persisted:null, retryable:false};
     }
+    // This fresh URL lookup already applied the service's normalization.
+    // Bind the choices to its record, including a fragment alias of that record.
+    if (verify?.organize && (lookup.bookmark?.id ?? null) !== verify.organize.bookmarkId) {
+      return {result:pbpSaveFailure("conflict"), persisted:null, retryable:false};
+    }
     const plan = pbpResolveSavePlan(intent, lookup);
     if (plan.action === "failed") return {result:plan.result, persisted:null, retryable:false};
     if (plan.action === "skip") return {result:{status:"skipped"}, persisted:pbpSkippedPersisted(plan, lookup), retryable:false};
@@ -795,10 +817,12 @@ async function pbpDeliverSelfHosted(intent, auth, settings, tagVocab, prefetched
     const singleFile = !lookup.exists && pbpSingleFileTabValid(singleFileTab)
       && await pbpSingleFileAllowed(auth) && await pbpSingleFileTabCurrent(singleFileTab);
     const result = await pbpBookmarkClient(auth, alignCreatedTags).save(fields, lookup.bookmark,
-      singleFile ? { htmlSnapshot: false } : {});
+      { ...(singleFile ? { htmlSnapshot: false } : {}), organize:verify?.organize });
     if (!pbpBookmarkAuthIsCurrent(auth)) return {result:pbpSaveFailure("account_changed"), persisted:null, retryable:false};
+    if (result.status === "partial" || verify?.organize) {
+      pbpStatusCacheDelete(intent.url, auth, verify?.organize && result.bookmark.id);
+    }
     if (result.status === "partial") {
-      pbpStatusCacheDelete(intent.url, auth);
       // An existing bookmark whose very first request (the PATCH) failed wrote
       // nothing, and the PATCH is idempotent. A cause a second attempt can get
       // past is then the same plain, retryable failure linkding reports for the
@@ -811,6 +835,7 @@ async function pbpDeliverSelfHosted(intent, auth, settings, tagVocab, prefetched
       // an update patches it before tags and Read Later), so summary
       // ownership treats it as written while the save still reports failure.
       return {result:{status:"failed", reason:"partial", failedStep:result.failedStep, httpStatus:result.httpStatus,
+        ...(verify?.organize ? {bookmarkId:result.bookmark.id} : {}),
         // Only this cause has copy of its own; every other one stays unnamed.
         ...(result.failedStep === "read_later" && result.error === "read_later_list" ? {error:"read_later_list"} : {})}, persisted:null, retryable:false,
         ...(result.failedStep !== "bookmark" ? {notesDelivered:{notes:fields.notes, mutation:result.mutation}} : {})};
@@ -821,7 +846,8 @@ async function pbpDeliverSelfHosted(intent, auth, settings, tagVocab, prefetched
     const version = auth.service === "linkding" ? pbpBookmarkVersion(result.bookmark) : undefined;
     return {...(singleFile ? {singleFile:true} : {}),
       result:{status:"saved", mutation:result.mutation, ...(version !== undefined ? {version} : {}),
-        ...(verify ? {bookmarkId:result.bookmark.id} : {})},
+        ...(verify ? {bookmarkId:result.bookmark.id, archived:result.bookmark.archived,
+          ...(auth.service === "karakeep" ? {favourited:result.bookmark.favourited, summary:result.bookmark.summary} : {})} : {})},
       persisted:{...plan.fields, private:result.bookmark.private, toread:result.bookmark.toread}, retryable:false};
   } catch (error) {
     // linkding writes a new bookmark before its tags, so a tag the server
@@ -1485,7 +1511,9 @@ function submitSaveIntent(intent, { deferBadge = false, expectedAccount = "", re
     }
     // A Karakeep save that failed after its bookmark step wrote the note.
     if (envelope.notesDelivered) await pbpRecordSummaryOwnership(intent, envelope, deliveryAuth, ownershipRange);
-    if (!envelope.retryable || !deliverySettings.offlineQueueEnabled) return envelope.result;
+    // A popup's explicit list/star edits are bound to the current record
+    // and permissions. Never queue a save that would silently drop them.
+    if (verify?.organize || !envelope.retryable || !deliverySettings.offlineQueueEnabled) return envelope.result;
     // A reader flag-only update carries freshly read server metadata solely
     // to preserve it during this dispatch. Replaying that snapshot later
     // could overwrite another client's newer notes/privacy; require a retry
@@ -1768,7 +1796,7 @@ function retryOfflineItem(queueId) {
 // leaves the page's receipt alone.
 // expectedVersion: the bookmark as the popup's form loaded it, for an update
 // (pbpBookmarkVersion); a missing one is never taken as a match.
-function submitPopupSaveIntent(intent, expectedAccount, summaryRange, singleFileTab, expectedVersion) {
+function submitPopupSaveIntent(intent, expectedAccount, summaryRange, singleFileTab, expectedVersion, organize) {
   if (!expectedAccount || typeof expectedAccount !== "string") {
     return Promise.resolve(pbpSaveFailure("account_changed"));
   }
@@ -1781,8 +1809,19 @@ function submitPopupSaveIntent(intent, expectedAccount, summaryRange, singleFile
   if (intent.mode === "create" && intent.time !== undefined) {
     return Promise.resolve(pbpSaveFailure("invalid"));
   }
+  if (organize !== undefined) {
+    const {bookmarkId, favourited, lists} = organize || {};
+    if (pbpBookmarkAccountService(expectedAccount) !== "karakeep"
+        || (intent.mode === "create" ? bookmarkId !== null : intent.mode !== "update" || !pbpBookmarkDetailId("karakeep",bookmarkId))
+        || (favourited !== undefined && typeof favourited !== "boolean")
+        || !Array.isArray(lists) || (favourited === undefined && !lists.length)
+        || lists.some(item => !pbpBookmarkDetailId("karakeep",item?.id) || typeof item.add !== "boolean" || (!bookmarkId && !item.add))
+        || new Set(lists.map(item => item.id)).size !== lists.length) {
+      return Promise.resolve(pbpSaveFailure("invalid"));
+    }
+  }
   return submitSaveIntent(intent, { expectedAccount, summaryRange, interactive: true,
-    ...(intent.mode === "update" ? { verify: { expectedVersion: pbpLoadedVersion(expectedVersion) } } : {}),
+    ...(intent.mode === "update" || organize ? { verify: { expectedVersion: pbpLoadedVersion(expectedVersion), organize } } : {}),
     ...(pbpSingleFileTabValid(singleFileTab) ? { singleFileTab } : {}) });
 }
 
@@ -2057,6 +2096,26 @@ async function pbpRunNotificationUndo(notifId) {
   pbpNotifyUndoFailedResult(result, info.account);
 }
 
+// Native archive is a single, idempotent server action. Never enqueue it
+// or run the save side effects (in particular, no Wayback submission).
+function pbpArchiveBookmarkInOrder(account, url, bookmarkId, archived) {
+  return runSaveDeliveryTransaction(async () => {
+    const auth = await pbpReadFreshBookmarkAuthForAccount(account);
+    if (!auth) return pbpSaveFailure("account_changed");
+    if (!pbpSelfHostedAuth(auth)) return pbpSaveFailure("invalid");
+    try {
+      await pbpBookmarkClient(auth).setArchived(url, bookmarkId, archived);
+      if (!pbpBookmarkAuthIsCurrent(auth) || !await pbpReadFreshBookmarkAuthForAccount(account)) return pbpSaveFailure("account_changed");
+      return {status:"saved", mutation:"updated", account, archived};
+    } catch (error) {
+      return pbpBookmarkFailure(error);
+    } finally {
+      // A response lost after dispatch may still have changed date_modified.
+      if (pbpBookmarkAuthIsCurrent(auth)) pbpStatusCacheDelete(url, auth, bookmarkId);
+    }
+  });
+}
+
 // The popup's bookmark requests (bookmark_api) for the current connection.
 async function pbpBookmarkApiRequest(message) {
   const auth = await getCurrentBookmarkAuth();
@@ -2066,7 +2125,14 @@ async function pbpBookmarkApiRequest(message) {
   if (message.action === "tags") data = await pbpBookmarkTagCounts(auth);
   else if (message.action === "lookup") data = await (await pbpBookmarkPostsResponse(auth, message.url)).json();
   else if (message.action === "recent" && client) data = {posts:(await client.recent(5)).map(pbpBookmarkAsPinboardPost)};
-  else if (message.action === "delete") {
+  else if (message.action === "lists" && client) data = await client.manualLists(message.bookmarkId);
+  else if (message.action === "bundles" && client) data = await client.bundles();
+  else if (message.action === "search" && client) data = await client.search(message.query,message.bundle);
+  else if (message.action === "archive" && client) {
+    const result = await pbpArchiveBookmarkInOrder(auth.account, message.url, message.bookmarkId, message.archived);
+    if (result.status !== "saved") return {ok:false,status:result.httpStatus || 0,error:result.reason};
+    data = {archived:result.archived};
+  } else if (message.action === "delete") {
     if (!pbpBookmarkWebUrl(message.url)) return {ok:false,status:0,error:"invalid_request"};
     const result = await pbpDeleteBookmarkInOrder(auth.account, message.url);
     if (result.status !== "deleted") return {ok:false,status:result.httpStatus || 0,error:result.reason,
@@ -2087,6 +2153,7 @@ function pbpReaderStateBookmark(context, post) {
   if (!fields) return null;
   const tagNames = Array.isArray(post.tagNames) ? post.tagNames.slice() : fields.tags.split(/\s+/).filter(Boolean);
   return { ...fields, tagNames, ...(typeof post.version === "string" ? { version: post.version } : {}),
+    ...(typeof post.archived === "boolean" ? {archived:post.archived} : {}),
     ...(pbpBookmarkDetailId(pbpBookmarkAccountService(context.account), post.bookmarkId) ? {bookmarkId:post.bookmarkId} : {}) };
 }
 
@@ -2113,6 +2180,7 @@ async function pbpReaderBookmarkRequest(message, sender) {
     return await pbpReadFreshBookmarkAuthForAccount(context.account) ? {...result, quotedTags:pbpSelfHostedAuth(auth), privacySupported:!["karakeep","linkding"].includes(auth.service), sharingSupported:auth.service === "linkding" && auth.sharingEnabled === true, descriptionSupported:auth.service === "linkding"} : pbpSaveFailure("account_changed");
   }
   const action = message.action;
+  if (action === "archive") return pbpArchiveBookmarkInOrder(context.account, context.bookmarkUrl, message.bookmarkId, message.archived);
   if (!["save", "later", "read", "edit"].includes(action)) return pbpSaveFailure("invalid");
   if (message.expectBookmarked !== undefined && typeof message.expectBookmarked !== "boolean") return pbpSaveFailure("invalid");
   let draft = null;
@@ -2475,7 +2543,7 @@ function notifySaveFailure(notifyId, result, service, mode) {
   } else if (result.reason === "permission") {
     showNotification(notifyId + "-error", t("bgSaveFailed"), t("bookmarkPermissionDenied"), "error");
   } else if (result.reason === "partial") {
-    showNotification(notifyId + "-error", t("bgSaveFailed"), t(pbpBookmarkPartialKey(result) || "bookmarkPartialSave"), "error");
+    showNotification(notifyId + "-error", t("bgSaveFailed"), t(result.failedStep === "lists" ? "bookmarkPartialLists" : pbpBookmarkPartialKey(result) || "bookmarkPartialSave"), "error");
   } else {
     // Only Pinboard's own API message and an HTTP status are user-readable;
     // any other reason is an internal code and gets the generic copy.
@@ -5189,7 +5257,7 @@ function handleRuntimeMessage(message, sender, sendResponse) {
     // offline-queue row on next popup open, and the other two are not
     // failures. minimum_chrome_version is 131, so getContexts (Chrome 116+)
     // needs no feature-detection fallback.
-    submitPopupSaveIntent(message.intent, message.account, message.summaryRange, message.singleFileTab, message.expectedVersion)
+    submitPopupSaveIntent(message.intent, message.account, message.summaryRange, message.singleFileTab, message.expectedVersion, message.organize)
       .then(async (result) => {
         if (result.status === "saved" && message.popupDraft) {
           await pbpRunPopupDraft({ ...message.popupDraft, account: message.account, action: "clear" });
