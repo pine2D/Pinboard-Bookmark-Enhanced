@@ -1276,29 +1276,39 @@ async function run() {
   });
 
   await test("G26: the next worker answers the popup from a linkding check the stopped one made", async () => {
+    // A normalized linkding check carries archive state. Old session rows
+    // cannot populate the new control and must trigger a fresh check.
+    const bookmark = { ...G14_BOOKMARK, id: "1", archived: false };
     const session = {};
-    const first = buildStatusFailureHarness(source, { bookmark: G14_BOOKMARK, session });
+    const first = buildStatusFailureHarness(source, { bookmark, session });
     await first.refresh();
     await first.api.mirrorSettled();
     assert(first.lookups.length === 1, "the first worker did not check the page");
-    const next = buildStatusFailureHarness(source, { bookmark: G14_BOOKMARK, session });
+    const next = buildStatusFailureHarness(source, { bookmark, session });
     const reply = await next.lookup();
     assert(next.lookups.length === 0, "the next worker asked linkding again");
     assert(reply.ok === true && reply.posts?.[0]?.href === G14_URL, "the copied answer was not served: " + JSON.stringify(reply));
+    assert(reply.posts[0].archived === false, "the archive state was lost from the session copy");
+    const legacy = structuredClone(session);
+    delete legacy._linkdingStatus.entries[G14_URL].posts[0].archived;
+    const old = buildStatusFailureHarness(source, { bookmark, session: legacy });
+    const fromOld = await old.lookup();
+    assert(old.lookups.length === 1 && fromOld.posts?.[0]?.archived === false, "an incomplete legacy answer was reused");
+    await old.api.mirrorSettled();
     // Another connection, an expired copy and a deleted entry are misses.
-    const other = buildStatusFailureHarness(source, { bookmark: G14_BOOKMARK, session });
+    const other = buildStatusFailureHarness(source, { bookmark, session });
     other.auth.account = "linkding:https://other.example/:id-2";
     await other.lookup();
     assert(other.lookups.length === 1, "another connection was served this connection's copy");
     const row = session._linkdingStatus;
     row.entries[G14_URL].timestamp = Date.now() - first.api.CACHE_TTL - 1;
-    const expired = buildStatusFailureHarness(source, { bookmark: G14_BOOKMARK, session });
+    const expired = buildStatusFailureHarness(source, { bookmark, session });
     await expired.lookup();
     assert(expired.lookups.length === 1, "an expired copy was served");
     await expired.api.mirrorSettled();
     expired.api.pbpStatusCacheDelete(G14_URL, expired.auth);
     await expired.api.mirrorSettled();
-    const deleted = buildStatusFailureHarness(source, { bookmark: G14_BOOKMARK, session });
+    const deleted = buildStatusFailureHarness(source, { bookmark, session });
     await deleted.lookup();
     assert(deleted.lookups.length === 1, "a deleted entry was served from the copy");
   });
