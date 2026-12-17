@@ -49,3 +49,9 @@
 | 2026-12-15 | tests/ask-history-tests.mjs：跨窗口返回问答历史时的前台焦点 | 1126ef60 在本机 WSLg 桌面未套 xvfb-run 运行时，历史标签已激活，Windows 前台焦点锁拦下跨窗口焦点（且冲突 WAYLAND_DISPLAY 会穿透 Xvfb）；qa-session 自动为有头入口接入独立 Xvfb 并剥离冲突或失效 WAYLAND_DISPLAY 后，DISPLAY=:0 WAYLAND_DISPLAY=wayland-0 直跑 72/72 通过 | 已根治 023d45eb | - |
 | 2026-12-15 | notes-edit-clear：按 Escape 取消笔记编辑后恢复编辑按钮焦点 | 1126ef60 在 Xvfb 下前序 Ctrl+Enter 保存笔记触发本页 storage.onChanged 留下未清理的 250ms _notesHlRefreshTimer，跨过受控刷新与 Escape 二次重绘详情并替换按钮节点；library-notes 抑制本页自写回声并在 renderNotesPanel 清理挂起定时器后，同步/延迟回声单测与 journey 走查全部通过 | 已根治 023d45eb | - |
 | 2026-12-17 | tests/bookmark-service-runtime-tests.mjs：linkding SingleFile 确认框 | 单独跑通过，整组等待取消按钮超时。窗口高 520px 时连续 3 次复现自动滚动事件晚于点击，导致确认框收起。改为先把开关滚到视口中央，等两帧再点击，3 次对照和完整流程均通过。 | 已根治 34e3c55d | - |
+| 2026-12-17 | tests/options-listbox-tests.html：串行验收等待页面完成 | 26f17f1a 依次在 57、58、57 行超时。同轮另有五页超时，期间宿主机负载升高，根因未确定。等 CPU 空闲后按原时限单页运行，59/59 通过 | 未处理 | - |
+| 2026-12-17 | tests/popup-offline-tests.html：串行验收等待页面完成 | 26f17f1a 已显示 16/16，运行器仍报停滞。保持原时限串行复测，16/16 通过 | 未处理 | - |
+| 2026-12-17 | tests/reader-bookmark-tests.html：串行验收等待页面完成 | 26f17f1a 依次在 35、88、95 行超时。等 CPU 空闲后按原时限单页运行，114/114 通过 | 未处理 | - |
+| 2026-12-17 | tests/save-pipeline-tests.html：串行验收等待页面完成 | 26f17f1a 在首行结果出现前超时。保持原时限串行复测，126/126 通过 | 未处理 | - |
+| 2026-12-17 | tests/settings-persist-tests.html：串行验收等待页面完成 | 26f17f1a 依次在 99、359、99 行超时。等 CPU 空闲后按原时限单页运行，643/643 通过 | 未处理 | - |
+| 2026-12-17 | tests/tag-gov-entity-tests.html：串行验收等待页面完成 | 26f17f1a 在第 5 行后超时。保持原时限串行复测，25/25 通过 | 未处理 | - |
