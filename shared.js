@@ -3246,6 +3246,13 @@ function pbpBookmarkConnection(settings) {
 function pbpBookmarkDisconnect(service, expectedConnection) {
   return persistSettings({[(service || "pinboard") + "Token"]: ""}, {expectedConnection});
 }
+
+// SingleFile has its own upload target. A synced preference alone never
+// authorizes sending the current page to that extension on this device.
+async function pbpSingleFileEnabled(account, enabled) {
+  return !!account && enabled === true &&
+    (await chrome.storage.local.get("linkdingSingleFileOwner")).linkdingSingleFileOwner === account;
+}
 function pbpBookmarkReusableConnectionId(settings, service, baseUrl, token) {
   const old = pbpBookmarkConnection({...settings, bookmarkService:service});
   return old.connectionId && old.baseUrl === baseUrl && old.token === token ? old.connectionId : "";
@@ -4625,7 +4632,7 @@ async function persistSettings(data, { previewModelChanges, previewModelReset = 
     ? globalThis.__pbpTestSyncSetLarge : syncSetLarge;
   try {
     return await pbpWithSecretStorageLock(async () => {
-      // Disconnect confirmations refer to the connection
+      // Disconnect and SingleFile confirmations refer to the connection
       // displayed when the prompt opened. Check again under the writer lock.
       if (expectedConnection) {
         const {service, account, token} = expectedConnection;
@@ -4703,6 +4710,12 @@ async function persistSettings(data, { previewModelChanges, previewModelReset = 
       // This device's bookmark service never reaches Chrome Sync. It is
       // written last, after the credentials and the chosen service it follows.
       const deviceLocal = {};
+      if (Object.hasOwn(batch, "linkdingToken") || batch.linkdingSingleFile === false) {
+        // Reconnecting, even to the same instance, requires a new confirmation.
+        deviceLocal.linkdingSingleFileOwner = "";
+      } else if (batch.linkdingSingleFile === true && expectedConnection?.service === "linkding") {
+        deviceLocal.linkdingSingleFileOwner = expectedConnection.account;
+      }
       for (const key of PBP_BOOKMARK_DEVICE_KEYS) {
         if (!Object.hasOwn(batch, key)) continue;
         deviceLocal[key] = batch[key];

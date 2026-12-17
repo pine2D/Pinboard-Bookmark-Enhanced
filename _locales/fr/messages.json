@@ -830,6 +830,12 @@
   "offlineClearFailed": {
     "message": "Impossible de vider la file. Vérifiez la liste et réessayez."
   },
+  "singleFileConfirm": {
+    "message": "Activer SingleFile pour cette connexion à linkding ?"
+  },
+  "singleFileConfirmDetail": {
+    "message": "SingleFile envoie les pages selon ses propres réglages. Vérifiez que le serveur et le compte correspondent avant de confirmer."
+  },
   "recentLabel": {
     "message": "Récents :"
   },

@@ -839,6 +839,12 @@
   "offlineClearFailed": {
     "message": "Couldn’t clear the queue. Check the list and try again."
   },
+  "singleFileConfirm": {
+    "message": "Run SingleFile for this linkding connection?"
+  },
+  "singleFileConfirmDetail": {
+    "message": "SingleFile uploads pages using its own settings. Check that the server and account match before you confirm."
+  },
   "recentLabel": {
     "message": "Recent:"
   },

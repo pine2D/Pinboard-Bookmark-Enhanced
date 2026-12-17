@@ -323,7 +323,7 @@ try{
       const rows=await chrome.storage.session.get(null);
       const drafts=Object.entries(rows).filter(([,row])=>row?.pageUrl).map(([key])=>key);
       if(drafts.length)await chrome.storage.session.remove(drafts);
-      await chrome.storage.local.set({offlineQueue:[],optCheckBookmarkStatus:false,linkdingPreload:false,linkdingBrowserMetadata:true,linkdingSingleFile:false});await chrome.storage.local.remove('urlClean');
+      await chrome.storage.local.set({offlineQueue:[],optCheckBookmarkStatus:false,linkdingPreload:false,linkdingBrowserMetadata:true,linkdingSingleFile:false});await chrome.storage.local.remove(['urlClean','linkdingSingleFileOwner']);
     });
     for(const page of ctx.pages())if(page!==article)await page.close();
     // The extension origin's localStorage mirror of optSyncEnabled is only kept
@@ -378,6 +378,7 @@ try{
     await backupPage.locator(`input[name="bookmark-service"][value="${service}"]`).check();
     await backupPage.locator('#tab-archive').click();
     assert.equal(await archiveHint.isVisible(),false,service+' form changed the active archive explanation');
+    if(service==='linkding')assert(await backupPage.locator('#opt-linkding-singlefile').isDisabled(),'unconnected SingleFile can be enabled');
     assert(await backupPage.locator('#tab-tags').isVisible(),service+' form hid Pinboard tags');
   }
   console.log('archive explanation and Tags stay on the active service while viewing other forms');
@@ -2455,9 +2456,38 @@ try{
   await block('linkding SingleFile after a new bookmark',['linkding'],async()=>{
     const options=await openOptions();
     await options.locator('#tab-general').click();
-    assert.equal(await options.locator('#opt-linkding-singlefile').isChecked(),false,'the SingleFile switch does not start off');
-    await options.locator('#opt-linkding-singlefile').check();
-    await until(()=>worker.evaluate(()=>chrome.storage.local.get('linkdingSingleFile').then(row=>row.linkdingSingleFile===true)),'switching SingleFile on was stored');
+    const toggle=options.locator('#opt-linkding-singlefile');
+    assert.equal(await toggle.isChecked(),false,'the SingleFile switch does not start off');
+    await worker.evaluate(()=>chrome.storage.local.set({linkdingSingleFile:true}));
+    // Playwright can dispatch the click before its own scroll reaches the
+    // document. A scroll intentionally dismisses an open confirmation.
+    // Exercise the short viewport and complete scrolling before each click.
+    await options.setViewportSize({width:1060,height:520});
+    const requestSingleFile=async()=>{
+      await toggle.evaluate(el=>{
+        el.scrollIntoView({behavior:'instant',block:'center'});
+        return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+      });
+      await toggle.click();
+    };
+    await requestSingleFile();
+    const prompt=await options.locator('.confirm-popover').elementHandle();
+    await options.locator('#opt-linkding-singlefile ~ .switch-track').click();
+    assert(await prompt.evaluate(el=>el===document.querySelector('.confirm-popover:not(.is-closing)')),'a second click reopened confirmation');
+    await options.locator('.confirm-no').click();
+    assert.equal(await toggle.isChecked(),false,'a synced preference or cancelling enabled SingleFile');
+    await options.locator('.confirm-popover').waitFor({state:'detached'});
+    await requestSingleFile();
+    assert.equal(await options.locator('.confirm-subject').innerText(),origin+'/linkding/');
+    await options.locator('.confirm-yes').click();
+    await until(()=>worker.evaluate(async()=>{const row=await chrome.storage.local.get(['linkdingSingleFile','linkdingSingleFileOwner']);return row.linkdingSingleFile===true&&row.linkdingSingleFileOwner===(await pbpReadBookmarkConnection()).account;}),'SingleFile confirmation was not bound to this device and connection');
+    assert.equal(await worker.evaluate(async()=>Object.keys(await chrome.storage.sync.get('linkdingSingleFileOwner')).length),0);
+    await until(()=>toggle.isChecked(),'the confirmed switch did not turn on');
+    await options.locator('#connect-linkding').click();
+    await until(async()=>!await toggle.isChecked(),'reconnecting silently kept the SingleFile authorization');
+    await requestSingleFile();
+    await options.locator('.confirm-yes').click();
+    await until(()=>toggle.isChecked(),'reconfirmation failed');
     await options.close();
     // This browser has no SingleFile: the message finds no receiver.
     const warnings=[];const onConsole=message=>{if(message.type()==='warning')warnings.push(message.text());};worker.on('console',onConsole);

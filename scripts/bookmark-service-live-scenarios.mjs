@@ -1358,6 +1358,7 @@ export const SELFHOSTED_MODULES = [
       const singleKey = await t.productSetting(/singlefile/, 'singlefile');
       t.expectEq(await t.sw(key => SETTINGS_DEFAULTS[key], singleKey), false, 'singlefile_default');
       await t.settings({ [singleKey]: true });
+      await t.sw(async () => chrome.storage.local.set({linkdingSingleFileOwner:(await pbpReadBookmarkConnection()).account}));
 
       await t.part('popup', async () => {
         await t.phase('singlefile_popup');

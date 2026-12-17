@@ -3348,6 +3348,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   // saved connection -- including a first fill, which differs from nothing.
   // An unreadable gateway form counts as modified: it differs from any valid stored one.
   const connectStored = {};
+  const singleFileToggle = $id("opt-linkding-singlefile");
+  let singleFileReady = false;
   function pbpOptConnectPendingSync(service) {
     const pending = $id(service + "-connect-pending");
     if (!pending || !connectStored[service]) return;
@@ -3356,6 +3358,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     pending.hidden = (pbpBookmarkEndpoint(urlRaw) || urlRaw) === connectStored[service].url &&
       $id("opt-" + service + "-token").value.trim() === connectStored[service].token &&
       read.ok && JSON.stringify(read.gateway) === JSON.stringify(gatewayStored[service] || null);
+    if (service === "linkding") singleFileToggle.disabled = !pending.hidden || !singleFileReady;
     if (pending.hidden && pbpConnectFailed.delete(service)) void renderConnectionOverview();
   }
   function pbpOptGatewayFill(service, connection) {
@@ -3520,6 +3523,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const connectionQuery = {
       [service + "Url"]: SETTINGS_DEFAULTS[service + "Url"],
       [service + "Token"]: SETTINGS_DEFAULTS[service + "Token"],
+      ...(service === "linkding" ? {linkdingSingleFile:false} : {}),
     };
     let displayedConnection = null;
     let connectionStateSeq = 0;
@@ -3531,9 +3535,15 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (seq !== connectionStateSeq) return;
       const connection = pbpBookmarkConnection({...fresh, bookmarkService:service});
       const ready = !!connection.account && await pbpBookmarkServiceReadyHere(fresh, service);
+      const singleFile = service === "linkding" && await pbpSingleFileEnabled(connection.account, fresh.linkdingSingleFile);
       if (seq !== connectionStateSeq) return;
       displayedConnection = connection;
       disconnectButton.hidden = !connection.account;
+      if (service === "linkding") {
+        singleFileReady = ready && connection.baseUrl === connectStored.linkding.url && connection.token === connectStored.linkding.token;
+        singleFileToggle.checked = singleFile && singleFileReady;
+        pbpOptConnectPendingSync(service);
+      }
       const paintInitial = initialStatusPending;
       initialStatusPending = false;
       const sharingHint = $id("linkding-sharing-hint");
@@ -3547,9 +3557,26 @@ document.addEventListener("DOMContentLoaded", async () => {
     syncConnectionState({ initial: true }).catch(error => console.warn("[bookmark-connect] state read failed:", error?.name, error?.message));
     chrome.storage.onChanged?.addListener((changes, area) => {
       if ((area === "sync" || area === "local") && (changes[service + "Token"] || changes[service + "Url"] ||
-          changes.optSyncEnabled || changes.syncApiKeys)) {
+          changes.optSyncEnabled || changes.syncApiKeys || (service === "linkding" && (changes.linkdingSingleFileOwner || changes.linkdingSingleFile)))) {
         syncConnectionState().catch((error) => console.warn("[bookmark-connect] state refresh failed:", error?.name));
       }
+    });
+    if (service === "linkding") singleFileToggle.addEventListener("change", () => {
+      const expectedConnection = displayedConnection;
+      const enabled = singleFileToggle.checked;
+      singleFileToggle.checked = !enabled;
+      const save = async () => {
+        if (!expectedConnection?.account) return;
+        const result = await persistSettings({linkdingSingleFile:enabled}, {expectedConnection});
+        if (!result.ok) setConnectStatus("bad", () => t("optSaveFailed"));
+        await syncConnectionState();
+      };
+      if (!enabled) { void save().catch(reportAutoSaveFailure); return; }
+      if (!expectedConnection?.account || singleFileToggle.disabled) return;
+      showConfirmPopover(singleFileToggle.closest?.(".pref-row") || singleFileToggle, {
+        msg:t("singleFileConfirm"), subject:expectedConnection.baseUrl,
+        detail:t("singleFileConfirmDetail"), yesText:t("confirm"), noText:t("cancel"), onConfirm:save,
+      });
     });
     disconnectButton.addEventListener("click", () => {
       const expected = displayedConnection;
@@ -3804,6 +3831,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     // @generated:settings-schema end (check-map)
   };
   for (const [id, val] of Object.entries(checkMap)) {
+    if (id === "opt-linkding-singlefile") continue; // syncConnectionState includes local confirmation.
     const el = $id(id);
     if (el) el.checked = val;
   }
@@ -5037,6 +5065,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     const revision = autoSaveRevision;
     setAutoSaveProgress("saving");
     const data = collectSettingsFromForm();
+    // A connection-bound confirmation writes this preference separately.
+    data.linkdingSingleFile = savedState.settings.linkdingSingleFile;
     // If an external change updated deepseekApiKey or mistralApiKey while the
     // input was focused and untouched, keep the externally persisted value out
     // of the delta so an unrelated auto-save never resurrects the old key

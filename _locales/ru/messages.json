@@ -830,6 +830,12 @@
   "offlineClearFailed": {
     "message": "Не удалось очистить очередь. Проверьте список и повторите попытку."
   },
+  "singleFileConfirm": {
+    "message": "Включить SingleFile для этого подключения к linkding?"
+  },
+  "singleFileConfirmDetail": {
+    "message": "SingleFile загружает страницы по собственным настройкам. Перед подтверждением убедитесь, что сервер и учётная запись совпадают."
+  },
   "recentLabel": {
     "message": "Недавние:"
   },

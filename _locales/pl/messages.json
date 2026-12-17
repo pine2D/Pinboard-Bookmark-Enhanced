@@ -830,6 +830,12 @@
   "offlineClearFailed": {
     "message": "Nie udało się wyczyścić kolejki. Sprawdź listę i spróbuj ponownie."
   },
+  "singleFileConfirm": {
+    "message": "Włączyć SingleFile dla tego połączenia z linkding?"
+  },
+  "singleFileConfirmDetail": {
+    "message": "SingleFile przesyła strony zgodnie z własnymi ustawieniami. Przed potwierdzeniem sprawdź, czy serwer i konto się zgadzają."
+  },
   "recentLabel": {
     "message": "Ostatnie:"
   },

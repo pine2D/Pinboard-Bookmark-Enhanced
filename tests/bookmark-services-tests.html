@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="189"><title>Bookmark Services Tests</title></head><body>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="190"><title>Bookmark Services Tests</title></head><body>
 <h1>Bookmark services</h1><div id="results"></div><div id="summary"></div>
 <script src="../shared.js"></script><script src="../bookmark-services.js"></script>
 <script src="../options-backup.js"></script>
@@ -974,8 +974,23 @@ const SINGLEFILE=["mpiodijhokgodhhofbcjdecpffjipkle","save-page"];
 // The tab the save came from, as it showed the page.
 const TAB7={id:7,url:pageUrl};
 const singleFileHarness=async(service,replies,{settings={linkdingSingleFile:true},tabs=[{id:7,url:pageUrl,active:true}],...rest}={})=>{
-  const h=await workerHarness(service,replies,{tabs,...rest});Object.assign(h.state.settings,settings);return h;};
+  const h=await workerHarness(service,replies,{tabs,...rest});Object.assign(h.state.settings,settings);
+  h.state.local.linkdingSingleFileOwner=(await h.auth()).account;
+  return h;};
 const createQuery=h=>{const call=h.state.calls.find(c=>c.method==="POST"&&/\/api\/bookmarks\/(\?|$)/.test(c.url));return call?[...new URL(call.url).searchParams.keys()]:null;};
+test("SingleFile requires local consent for this connection before create and again before send",async()=>{
+  for(const proof of [undefined,"linkding:https://elsewhere.test/:other","duringLookup","revoked"]) {
+    const h=await singleFileHarness("linkding",[[200,{bookmark:null}],[201,ld]]);
+    if(proof==="duringLookup"||proof==="revoked") h.state.beforeResponse=()=>{
+      if(h.state.calls.length===(proof==="duringLookup"?1:2)) delete h.state.local.linkdingSingleFileOwner;
+    };
+    else h.state.local.linkdingSingleFileOwner=proof;
+    const result=await h.submitSaveIntent(saveIntent,{expectedAccount:(await h.auth()).account,singleFileTab:TAB7});
+    equal([result.status,h.state.messages||[]],["saved",[]]);
+    equal(createQuery(h),proof==="revoked"?["disable_html_snapshot"]:[]);
+    if(proof==="revoked") equal(result.singleFile,"skipped");
+  }
+});
 test("SingleFile runs exactly once after a linkding create, and linkding makes no snapshot of its own", async()=>{
   const h=await singleFileHarness("linkding",[[200,{bookmark:null}],[201,ld]]);
   const result=await h.submitPopupSaveIntent({...saveIntent,summary:""},(await h.auth()).account,undefined,TAB7);

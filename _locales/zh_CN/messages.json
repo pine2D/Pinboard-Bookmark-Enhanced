@@ -830,6 +830,12 @@
   "offlineClearFailed": {
     "message": "清空失败。请核对队列后重试。"
   },
+  "singleFileConfirm": {
+    "message": "为此 linkding 连接启用 SingleFile？"
+  },
+  "singleFileConfirmDetail": {
+    "message": "SingleFile 会按自己的设置上传网页。请先确认上传地址和账号与此连接一致。"
+  },
   "recentLabel": {
     "message": "最近："
   },

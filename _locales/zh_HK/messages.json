@@ -830,6 +830,12 @@
   "offlineClearFailed": {
     "message": "未能清除佇列。請核對清單後再試。"
   },
+  "singleFileConfirm": {
+    "message": "要為此 linkding 連線啟用 SingleFile 嗎？"
+  },
+  "singleFileConfirmDetail": {
+    "message": "SingleFile 會按本身的設定上載網頁。請先確認伺服器和帳戶與此連線相符。"
+  },
   "recentLabel": {
     "message": "最近："
   },

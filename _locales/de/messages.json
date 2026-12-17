@@ -830,6 +830,12 @@
   "offlineClearFailed": {
     "message": "Leeren fehlgeschlagen. Prüfe die Liste und versuche es erneut."
   },
+  "singleFileConfirm": {
+    "message": "SingleFile für diese linkding-Verbindung aktivieren?"
+  },
+  "singleFileConfirmDetail": {
+    "message": "SingleFile lädt Seiten mit eigenen Einstellungen hoch. Prüfe vor dem Bestätigen, ob Server und Konto übereinstimmen."
+  },
   "recentLabel": {
     "message": "Kürzlich:"
   },

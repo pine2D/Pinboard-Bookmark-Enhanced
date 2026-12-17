@@ -830,6 +830,12 @@
   "offlineClearFailed": {
     "message": "キューを空にできませんでした。一覧を確認してからもう一度お試しください。"
   },
+  "singleFileConfirm": {
+    "message": "この linkding 接続で SingleFile を有効にしますか？"
+  },
+  "singleFileConfirmDetail": {
+    "message": "SingleFile は独自の設定でページをアップロードします。サーバーとアカウントがこの接続と一致していることを確認してください。"
+  },
   "recentLabel": {
     "message": "最近："
   },

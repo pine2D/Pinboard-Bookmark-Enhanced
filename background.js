@@ -743,14 +743,14 @@ async function pbpReadTagVocab(account, loaded) {
 // prefetched: a duplicate check this save already made (Batch in skip mode,
 // or quick save and Batch for an over-long title), used instead of asking the
 // server again.
-// singleFile: the popup or quick save will run SingleFile on this page after
-// a create, so linkding makes no HTML snapshot of its own.
+// singleFileTab: only a popup or quick save can offer its tab for capture.
+// Decide after the duplicate check, just before asking for a create.
 // verify: {expectedVersion}, for an update from a form the user loaded (popup,
 // reader editor): the bookmark as that form loaded it (pbpBookmarkVersion).
 // The duplicate check below is the read it is compared with, so checking adds
 // no request. Quick save, Batch and offline replay have no loaded form and
 // pass none.
-async function pbpDeliverSelfHosted(intent, auth, settings, tagVocab, prefetched, singleFile = false, verify) {
+async function pbpDeliverSelfHosted(intent, auth, settings, tagVocab, prefetched, singleFileTab, verify) {
   // A create or an update always sends the intent's own title, so one the
   // service cannot store stops before any request. A merge, skip or overwrite
   // sends it only when the page is not saved yet (an existing bookmark keeps
@@ -791,8 +791,10 @@ async function pbpDeliverSelfHosted(intent, auth, settings, tagVocab, prefetched
     const fields = {...plan.fields, tags:names, sharedExplicit:intent.sharedExplicit === true && auth.sharingEnabled === true && (intent.mode === "update" || !lookup.exists)};
     const alignCreatedTags = auth.service === "karakeep" ? (tags, bookmark) =>
       pbpAlignIncomingTags(tags, bookmark.tags, index, respectCase, true) : undefined;
+    const singleFile = !lookup.exists && pbpSingleFileTabValid(singleFileTab)
+      && await pbpSingleFileAllowed(auth) && await pbpSingleFileTabCurrent(singleFileTab);
     const result = await pbpBookmarkClient(auth, alignCreatedTags).save(fields, lookup.bookmark,
-      singleFile && auth.service === "linkding" ? { htmlSnapshot: false } : {});
+      singleFile ? { htmlSnapshot: false } : {});
     if (!pbpBookmarkAuthIsCurrent(auth)) return {result:pbpSaveFailure("account_changed"), persisted:null, retryable:false};
     if (result.status === "partial") {
       pbpStatusCacheDelete(intent.url, auth);
@@ -816,7 +818,8 @@ async function pbpDeliverSelfHosted(intent, auth, settings, tagVocab, prefetched
     // stands, so a form can take this as what it has loaded. Karakeep changes
     // tags and Read Later after its answer: the form loads it again instead.
     const version = auth.service === "linkding" ? pbpBookmarkVersion(result.bookmark) : undefined;
-    return {result:{status:"saved", mutation:result.mutation, ...(version !== undefined ? {version} : {})}, persisted:{...plan.fields, private:result.bookmark.private, toread:result.bookmark.toread}, retryable:false};
+    return {...(singleFile ? {singleFile:true} : {}),
+      result:{status:"saved", mutation:result.mutation, ...(version !== undefined ? {version} : {})}, persisted:{...plan.fields, private:result.bookmark.private, toread:result.bookmark.toread}, retryable:false};
   } catch (error) {
     // linkding writes a new bookmark before its tags, so a tag the server
     // could not store may have left the bookmark behind without them.
@@ -1020,10 +1023,10 @@ async function pbpSendResolvedPlan(plan, settings) {
 // this connection (Batch in skip mode). It stands in for the first read only.
 // verify: an interactive update's loaded state (pbpDeliverSelfHosted). Pinboard
 // has no modification stamp to compare and keeps its behaviour.
-async function deliverSaveIntent(intent, settings, auth = pbpCaptureBookmarkAuth(settings), { tagVocab, lookup: prefetched, singleFile = false, verify } = {}) {
+async function deliverSaveIntent(intent, settings, auth = pbpCaptureBookmarkAuth(settings), { tagVocab, lookup: prefetched, singleFileTab, verify } = {}) {
   const invalid = validateSaveIntent(intent);
   if (invalid) return { result: invalid, persisted: null, retryable: false };
-  if (pbpSelfHostedAuth(auth)) return pbpDeliverSelfHosted(intent, auth, settings, tagVocab, prefetched, singleFile, verify);
+  if (pbpSelfHostedAuth(auth)) return pbpDeliverSelfHosted(intent, auth, settings, tagVocab, prefetched, singleFileTab, verify);
   if (!settings?.pinboardToken) {
     return { result: pbpSaveFailure("not_logged_in"), persisted: null, retryable: false };
   }
@@ -1356,11 +1359,22 @@ async function pbpSingleFileTabCurrent(singleFileTab) {
     return false;
   }
 }
-// "sent", "skipped" (the saved page is no longer the focused window's active
-// tab, so SingleFile would save another page) or "failed" (not installed, or
-// it refused). Logs name the outcome only, never the address.
-async function pbpRunSingleFile(singleFileTab) {
-  if (!await pbpSingleFileTabCurrent(singleFileTab)) {
+async function pbpSingleFileAllowed(auth) {
+  try {
+    if (!pbpBookmarkAuthIsCurrent(auth) || auth.service !== "linkding") return false;
+    const settings = await pbpReadSettingsWithSecrets({linkdingSingleFile:false});
+    if (!await pbpSingleFileEnabled(auth.account, settings.linkdingSingleFile)) return false;
+    const current = await pbpReadFreshBookmarkAuthForAccount(auth.account);
+    return current?.token === auth.token && pbpBookmarkAuthIsCurrent(auth);
+  } catch (error) {
+    console.warn("[singlefile] confirmation check failed:", error?.name, error?.message);
+    return false;
+  }
+}
+// Check the tab last. The external command saves whatever tab is current.
+async function pbpRunSingleFile(singleFileTab, auth) {
+  if (!await pbpSingleFileAllowed(auth)) return "skipped";
+  if (!await pbpSingleFileTabCurrent(singleFileTab) || !pbpBookmarkAuthIsCurrent(auth)) {
     console.warn("[singlefile] the saved page is no longer the current tab; not run");
     return "skipped";
   }
@@ -1388,7 +1402,7 @@ async function pbpRunSingleFile(singleFileTab) {
 // the saves queued behind this one.
 // verify: {expectedVersion} for an update made from a loaded form (popup, reader editor).
 function submitSaveIntent(intent, { deferBadge = false, expectedAccount = "", readerAction = "", readerDraft = null, readerExpectBookmarked = false, summaryRange, tagVocab, interactive = false, lookup, singleFileTab, verify } = {}) {
-  let singleFileRun = false;
+  let singleFileAuth = null;
   return runSaveDeliveryTransaction(async () => {
     let settings;
     try { settings = await loadSettings(); }
@@ -1438,21 +1452,13 @@ function submitSaveIntent(intent, { deferBadge = false, expectedAccount = "", re
       }
     }
 
-    // The tab is checked before the create too: a page the user already left
-    // keeps linkding's own snapshot instead of getting neither.
-    let singleFile = !readerAction && pbpSingleFileTabValid(singleFileTab) && deliveryAuth.service === "linkding"
-      && settings.linkdingSingleFile === true;
-    if (singleFile && !await pbpSingleFileTabCurrent(singleFileTab)) {
-      console.warn("[singlefile] the page is no longer the current tab; linkding keeps its own snapshot");
-      singleFile = false;
-    }
     // A reader action that found the bookmark already in its state (kept)
     // finishes on that lookup's skip: nothing is delivered or queued.
     let envelope = readerKept;
     if (!envelope) {
       const prefetched = !readerAction && lookup?.found && lookup.url === intent.url && lookup.account === deliveryAuth.account
         ? lookup.found : undefined;
-      try { envelope = await deliverSaveIntent(intent, deliverySettings, deliveryAuth, { tagVocab, lookup: prefetched, singleFile, verify }); }
+      try { envelope = await deliverSaveIntent(intent, deliverySettings, deliveryAuth, { tagVocab, lookup: prefetched, singleFileTab: readerAction ? null : singleFileTab, verify }); }
       catch (e) {
         console.warn("save intent failed:", e?.name, e?.message);
         _bgDiagError("bookmark_save", "failed", e);
@@ -1465,7 +1471,7 @@ function submitSaveIntent(intent, { deferBadge = false, expectedAccount = "", re
       await applySaveResultSideEffects(envelope, deliverySettings, { deferBadge, auth: deliveryAuth });
       if (envelope.result.status !== "saved" || envelope.result.mutation !== "created") return envelope.result;
       // Only a new bookmark: an update, merge or skip already has its page.
-      singleFileRun = singleFile;
+      if (envelope.singleFile) singleFileAuth = deliveryAuth;
       return { ...envelope.result, account: deliveryAuth.account };
     }
     // The user is looking at the form: a self-hosted duplicate check that got
@@ -1497,7 +1503,7 @@ function submitSaveIntent(intent, { deferBadge = false, expectedAccount = "", re
       _bgDiagError("bookmark_save", "storage", e);
       return pbpSaveFailure("storage");
     }
-  }).then(async (result) => (singleFileRun ? { ...result, singleFile: await pbpRunSingleFile(singleFileTab) } : result));
+  }).then(async (result) => (singleFileAuth ? { ...result, singleFile: await pbpRunSingleFile(singleFileTab, singleFileAuth) } : result));
 }
 
 function sendOfflineItem(item, { manual = false } = {}) {

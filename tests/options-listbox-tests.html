@@ -1989,7 +1989,7 @@ function pbpTestChromeStub(enMessages, storageDelayMs, localSeed) {
     }
   });
 
-  test("self-hosted connection state reads only each service's URL and token (4/6/8 storage gets across local and sync modes) and renders initial status", async () => {
+  test("self-hosted connection state reads only each URL, token and linkding's SingleFile preference (4/6/8 storage gets across local and sync modes) and renders initial status", async () => {
     const kkUrl = "https://keep.example/";
     const ldUrl = "https://links.example/";
     const seal = (obj) => "obf:" + btoa(JSON.stringify(obj));
@@ -2045,12 +2045,13 @@ function pbpTestChromeStub(enMessages, storageDelayMs, localSeed) {
         assert(d.getElementById("connect-linkding-status").textContent.includes("links.example"), "linkding connected host missing");
 
         const bootGets = mock.calls.filter((c) => c.api === "storage.local.get" || c.api === "storage.sync.get");
-        const bootNarrowGets = bootGets.filter((c) => {
-          const q = c.args[0];
+        const isConnectionQuery = q => {
           if (!q || typeof q !== "object" || Array.isArray(q)) return false;
           const ks = Object.keys(q).sort().join(",");
-          return ks === "karakeepToken,karakeepUrl" || ks === "linkdingToken,linkdingUrl";
-        });
+          return ks === "karakeepToken,karakeepUrl" || ks === "linkdingSingleFile,linkdingToken,linkdingUrl";
+        };
+        const bootNarrowGets = bootGets.filter(c => isConnectionQuery(c.args[0]));
+        assert(!bootGets.some(c => c.args[0] === "linkdingSingleFileOwner"), "SingleFile off still read its proof");
         assert(bootNarrowGets.length === 2,
           `mode(${optSyncEnabled},${syncApiKeys}): expected 2 narrow connection boot reads, got ${bootNarrowGets.length}`);
 
@@ -2059,9 +2060,7 @@ function pbpTestChromeStub(enMessages, storageDelayMs, localSeed) {
         let connectionRefreshCalls = 0;
         const origUnlocked = w.pbpReadSettingsUnlocked;
         w.pbpReadSettingsUnlocked = async function (query, ...rest) {
-          const ks = query && typeof query === "object" && !Array.isArray(query) ? Object.keys(query).sort().join(",") : "";
-          const isConn = ks === "karakeepToken,karakeepUrl" || ks === "linkdingToken,linkdingUrl";
-          if (!isConn) return origUnlocked.call(this, query, ...rest);
+          if (!isConnectionQuery(query)) return origUnlocked.call(this, query, ...rest);
           const startIdx = mock.calls.length;
           const res = await origUnlocked.call(this, query, ...rest);
           const span = mock.calls.slice(startIdx).filter((c) => c.api === "storage.local.get" || c.api === "storage.sync.get");
