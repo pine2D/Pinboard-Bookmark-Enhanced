@@ -3566,22 +3566,33 @@ async function showOfflineQueueStatus() {
   $id("offline-queue-clear")?.addEventListener("click", (e) => {
     e.preventDefault();
     const anchor = e.currentTarget;
-    showConfirmPopover(anchor, {
-      msg: t("offlineClearConfirm"),
+    const selection = window.PPOffline?.clearSnapshot();
+    if (!selection) return;
+    const {account, ids, allIds} = selection;
+    async function clearQueue(scope, queueIds) {
+      let ok = false;
+      try {
+        const reply = await chrome.runtime.sendMessage({ type: "clear_offline_queue", scope, account, queueIds });
+        ok = !!reply?.ok;
+      } catch (e) {
+        console.warn("offline clear message failed:", e && e.message);
+      }
+      await window.PPOffline.refresh();
+      if (!ok) showStatus("status-msg", t("offlineClearFailed"), "error");
+    }
+    const clearAll = () => showConfirmPopover(anchor, {
+      msg: t("offlineClearAllConfirm", String(allIds.length)),
       yesText: t("clear"),
       noText: t("cancel"),
-      onConfirm: async () => {
-        // Promise form rejects on transport failure (context invalidated / no receiver / port closed)
-        // so this try/catch absorbs it; Chrome may still print a console-only unchecked-lastError line.
-        // popup.html always loads popup-offline.js, so window.PPOffline is never falsy here -- the
-        // former "else if (ok) bar.classList.add('hidden')" branch was dead.
-        try {
-          await chrome.runtime.sendMessage({ type: "clear_offline_queue" });
-        } catch (e) {
-          console.warn("offline clear message failed:", e && e.message);
-        }
-        if (window.PPOffline) await window.PPOffline.refresh();
-      },
+      onConfirm: () => clearQueue("all", allIds),
+    });
+    if (!ids.length) { clearAll(); return; }
+    showConfirmPopover(anchor, {
+      msg: t("offlineClearConfirm", String(ids.length)),
+      yesText: t("clear"),
+      noText: t("cancel"),
+      ...(ids.length < allIds.length ? {altText:t("offlineClearAll"), onAlt:clearAll} : {}),
+      onConfirm: () => clearQueue("current", ids),
     });
   });
 }

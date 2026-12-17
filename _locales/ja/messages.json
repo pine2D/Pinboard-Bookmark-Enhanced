@@ -809,7 +809,26 @@
     }
   },
   "offlineClearConfirm": {
-    "message": "キュー内のブックマークをすべてクリアしますか？これらは保存されません。"
+    "message": "この接続のキューから $COUNT$ 件を削除しますか？削除したブックマークは保存されません。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "offlineClearAllConfirm": {
+    "message": "すべての接続のキューから計 $COUNT$ 件を削除しますか？削除したブックマークは保存されません。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "offlineClearAll": {
+    "message": "すべて削除…"
+  },
+  "offlineClearFailed": {
+    "message": "キューを空にできませんでした。一覧を確認してからもう一度お試しください。"
   },
   "recentLabel": {
     "message": "最近："

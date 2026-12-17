@@ -895,7 +895,7 @@ function buildImgFixSweepHarness(opts) {
       cw.pbpBookmarkServiceId = bookmarkServiceOf;
       cw.updateBadge = async () => { badgeUpdates.push(1); };
       cw.invalidateBookmarkAuthOnChange = () => {};
-      cw.pbpOfflinePauseOnCredentialChange = () => {};
+      cw.pbpOfflinePauseOnCredentialChange = async () => {};
       cw.syncPrewarmTagsAlarm = async () => {};
       cw.pbpSyncSiteThemeScript = () => {};
       cw.pbpReconcileBookmarkService = async () => {};

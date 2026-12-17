@@ -809,7 +809,26 @@
     }
   },
   "offlineClearConfirm": {
-    "message": "清除队列中的所有书签？这些书签将不会被保存。"
+    "message": "清空当前连接的 $COUNT$ 条待保存书签？清空后这些书签将不再保存。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "offlineClearAllConfirm": {
+    "message": "清空所有连接的 $COUNT$ 条待保存书签？清空后这些书签将不再保存。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "offlineClearAll": {
+    "message": "全部清空…"
+  },
+  "offlineClearFailed": {
+    "message": "清空失败。请核对队列后重试。"
   },
   "recentLabel": {
     "message": "最近："

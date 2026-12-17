@@ -809,7 +809,26 @@
     }
   },
   "offlineClearConfirm": {
-    "message": "Effacer tous les signets en file d'attente ? Ils ne seront pas enregistrés."
+    "message": "Vider la file de cette connexion ($COUNT$) ? Ces favoris ne seront pas enregistrés.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "offlineClearAllConfirm": {
+    "message": "Vider les files de toutes les connexions ($COUNT$) ? Ces favoris ne seront pas enregistrés.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "offlineClearAll": {
+    "message": "Tout vider…"
+  },
+  "offlineClearFailed": {
+    "message": "Impossible de vider la file. Vérifiez la liste et réessayez."
   },
   "recentLabel": {
     "message": "Récents :"

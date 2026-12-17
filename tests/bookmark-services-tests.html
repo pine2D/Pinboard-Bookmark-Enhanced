@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="187"><title>Bookmark Services Tests</title></head><body>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="189"><title>Bookmark Services Tests</title></head><body>
 <h1>Bookmark services</h1><div id="results"></div><div id="summary"></div>
 <script src="../shared.js"></script><script src="../bookmark-services.js"></script>
 <script src="../options-backup.js"></script>
@@ -480,6 +480,7 @@ async function workerHarness(service, replies, options = {}) {
     const { sw, real } = slot;
     sw.win.t = key => key;
     sw.win.loadSettings = async () => ({ ...settings });
+    sw.win.pbpReadSettingsWithSecrets = async () => ({ ...settings });
     sw.win.getCurrentBookmarkAuth = auth;
     sw.win.pbpCaptureBookmarkAuth = value => ({ ...pbpBookmarkConnection(typeof value === "object" ? value : { pinboardToken: value }), epoch: state.epoch });
     sw.win.pbpBookmarkAuthIsCurrent = a => !!a?.account && a.epoch === state.epoch;
@@ -583,7 +584,7 @@ async function workerHarness(service, replies, options = {}) {
     processOfflineQueue: (...args) => withHarnessSlot(({ real }) => real.processOfflineQueue(...args)),
     retryOfflineItem: (...args) => withHarnessSlot(({ real }) => real.retryOfflineItem(...args)),
     pbpOfflinePauseOnCredentialChange: (...args) => withHarnessSlot(({ real }) => real.pbpOfflinePauseOnCredentialChange(...args)),
-    readPause: (...args) => withHarnessSlot(({ real }) => real.pbpReadOfflineQueuePause(...args)),
+    readPause: (account = pbpBookmarkConnection(settings).account) => withHarnessSlot(({ real }) => real.pbpReadOfflineQueuePause(account)),
     client: (...args) => new Proxy({}, {
       get: (_target, prop) => (...mArgs) => withHarnessSlot(({ real }) => {
         const cli = real.pbpBookmarkClient(...args);
@@ -1428,9 +1429,54 @@ test("pause skips only the paused account", async () => {
   h.state.local.offlineQueuePause = {account, reason:"gateway_denied", ts:1};
   h.state.calls = []; h.state.sends = 0;
   await h.processOfflineQueue();
-  equal(h.state.sends, 2); equal(h.state.calls.length, 0);
+  equal(h.state.sends, 0); equal(h.state.calls.length, 0);
   equal(h.state.queue.map(item => item.queueId), [record.queueId, "pin1", "kk1"]);
   equal(h.state.local.offlineQueuePause, {account, reason:"gateway_denied", ts:1});
+});
+test("switching through an empty connection neither renews activity nor pauses another account", async () => {
+  const replies = [new TypeError("offline")];
+  const h = await workerHarness("linkding", replies);
+  const {settings, local} = h.state;
+  await h.submitSaveIntent(saveIntent);
+  const link = (await h.auth()).account;
+  const item = h.state.queue[0];
+  settings.bookmarkService = "pinboard";
+  h.state.calls = []; h.state.sends = 0;
+  await h.processOfflineQueue();
+  settings.pinboardToken = "alice:fixture";
+  await h.processOfflineQueue();
+  equal([h.state.calls.length, h.state.sends, await h.readPause(link)], [0, 0, null]);
+  Object.assign(settings, gwEnvSettings("karakeep", undefined));
+  const kara = (await h.auth()).account;
+  h.state.queue.push({...item, account:kara, queueId:"other"});
+  replies.push(gwRedirect(), gwRedirect());
+  await h.processOfflineQueue();
+  settings.bookmarkService = "linkding";
+  local.offlineQueuePause = [local.offlineQueuePause, {account:link,reason:"not_logged_in",ts:1}];
+  await h.processOfflineQueue();
+  equal([h.state.sends, (await h.readPause(kara))?.reason, (await h.readPause(link))?.reason], [2, "gateway_redirect", "gateway_redirect"]);
+  await h.retryOfflineItem("other");
+  ok(await h.readPause(kara));
+  await h.pbpOfflinePauseOnCredentialChange({bookmarkConnectMark:{newValue:{service:"linkding"}}});
+  equal(await h.readPause(link), null); ok(await h.readPause(kara));
+  replies.push([200, {bookmark:null}], [201, ld]);
+  await h.processOfflineQueue();
+  equal(h.state.queue.map(row => row.queueId), ["other"]); ok(await h.readPause(kara));
+});
+test("queue clear validates the connection and only removes the displayed IDs", async () => {
+  const h = await workerHarness("linkding", []);
+  const account = (await h.auth()).account;
+  const action = {kind:"clear_selected", account, scope:"current", queueIds:["shown","other"]};
+  h.state.queue = [{queueId:"shown",account}, {queueId:"other",account:"alice"}, {queueId:"new",account}];
+  for (const invalid of [{...action,account:"alice"}, {...action,scope:undefined}, {...action,queueIds:[]}]) {
+    let failed = false;
+    try { await h.mutateOfflineQueue(invalid); } catch (_) { failed = true; }
+    ok(failed); equal(h.state.queue.length, 3);
+  }
+  await h.mutateOfflineQueue(action);
+  equal(h.state.queue.map(row => row.queueId), ["other","new"]);
+  await h.mutateOfflineQueue({...action,scope:"all"});
+  equal(h.state.queue.map(row => row.queueId), ["new"]);
 });
 test("credential change, a successful request or a manual retry lifts the pause", async () => {
   const replies = [];
@@ -1438,11 +1484,12 @@ test("credential change, a successful request or a manual retry lifts the pause"
   const account = (await h.auth()).account;
   const pause = (who = account, reason = "gateway_denied") => { h.state.local.offlineQueuePause = {account:who, reason, ts:1}; };
   pause(); await h.pbpOfflinePauseOnCredentialChange({optTheme:{newValue:"dark"}}); ok(await h.readPause());
-  await h.pbpOfflinePauseOnCredentialChange({linkdingToken:{}}); equal(await h.readPause(), null);
-  pause(); await h.pbpOfflinePauseOnCredentialChange({karakeepToken:{}}); equal(await h.readPause(), null);
+  await h.pbpOfflinePauseOnCredentialChange({linkdingToken:{newValue:"not routed"}}); ok(await h.readPause());
+  await h.pbpOfflinePauseOnCredentialChange({linkdingToken:{newValue:h.state.settings.linkdingToken}}); equal(await h.readPause(), null);
+  pause(); await h.pbpOfflinePauseOnCredentialChange({karakeepToken:{newValue:"other"}}); ok(await h.readPause());
 
   pause("karakeep:https://k.example/:u9"); replies.push([200, {bookmark:null}]);
-  equal(await h.client(await h.auth()).lookup(pageUrl), null); ok(await h.readPause());
+  equal(await h.client(await h.auth()).lookup(pageUrl), null); ok(await h.readPause("karakeep:https://k.example/:u9"));
   pause(); replies.push([200, {bookmark:null}]);
   equal(await h.client(await h.auth()).lookup(pageUrl), null); equal(await h.readPause(), null);
   pause(); replies.push([204, null]);
@@ -1474,14 +1521,14 @@ test("a server token rejection or a missing host grant on replay pauses only tha
     h.state.calls = []; h.state.sends = 0; fail(h);
     await h.processOfflineQueue();
     // The first item of the failing connection is tried once; its second is
-    // skipped; both other connections' items still get their own attempt.
-    equal([label, h.state.calls.length, h.state.sends], [label, calls, 3]);
+    // skipped. Neither of the other connections counts as activity.
+    equal([label, h.state.calls.length, h.state.sends], [label, calls, 1]);
     const pause = h.state.local.offlineQueuePause;
     equal([label, pause?.account, pause?.reason], [label, account, reason]);
     equal([label, h.state.queue.length], [label, 4]);
     h.state.calls = []; h.state.sends = 0;
     await h.processOfflineQueue();
-    equal([label, h.state.calls.length, h.state.sends], [label, 0, 2]);
+    equal([label, h.state.calls.length, h.state.sends], [label, 0, 0]);
   }
 });
 test("a pause ends with its account's last queued item, so a later queued save replays", async () => {

@@ -1074,6 +1074,14 @@ const runOfflineQueueWrite = pbpCreateRecoveringTail();
 function mutateOfflineQueue(action) {
   return runOfflineQueueWrite(async () => {
     const { offlineQueue = [] } = await chrome.storage.local.get("offlineQueue");
+    if (action.kind === "clear_selected") {
+      const {account} = await getCurrentBookmarkAuth();
+      if (account !== action.account || !["current", "all"].includes(action.scope)
+          || (!account && action.scope === "current") || !Array.isArray(action.queueIds)
+          || !action.queueIds.length || !action.queueIds.every(id => typeof id === "string" && id)) {
+        throw new Error("Invalid or stale queue selection");
+      }
+    }
     const next = pbpOfflineQueueReduce(offlineQueue, action);
     await chrome.storage.local.set({ offlineQueue: next });
     await pbpReleaseDroppedSummaryHolds(offlineQueue, next);
@@ -1084,8 +1092,9 @@ function mutateOfflineQueue(action) {
     try {
       const stored = await chrome.storage.local.get(PBP_OFFLINE_QUEUE_PAUSE_KEY);
       if (stored?.[PBP_OFFLINE_QUEUE_PAUSE_KEY] !== undefined) {
-        const pause = pbpOfflineQueuePauseShape(stored[PBP_OFFLINE_QUEUE_PAUSE_KEY]);
-        if (!pause || !next.some((item) => item?.account === pause.account)) await chrome.storage.local.remove(PBP_OFFLINE_QUEUE_PAUSE_KEY);
+        const pauses = pbpOfflineQueuePauses(stored[PBP_OFFLINE_QUEUE_PAUSE_KEY]);
+        const kept = pauses.filter(p => next.some(item => item?.account === p.account));
+        if (!kept.length || kept.length !== pauses.length) await pbpStoreOfflinePauses(kept);
       }
     } catch (e) {
       console.warn("offline queue pause cleanup failed:", e?.name, e?.message);
@@ -1486,7 +1495,7 @@ function submitSaveIntent(intent, { deferBadge = false, expectedAccount = "", re
   }).then(async (result) => (singleFileRun ? { ...result, singleFile: await pbpRunSingleFile(singleFileTab) } : result));
 }
 
-function sendOfflineItem(item) {
+function sendOfflineItem(item, { manual = false } = {}) {
   return runSaveDeliveryTransaction(async () => {
     let settings;
     try { settings = await loadSettings(); }
@@ -1510,6 +1519,10 @@ function sendOfflineItem(item) {
       return { result: pbpSaveFailure(reason), persisted: null, retryable: false, settings };
     }
     const deliverySettings = pbpBookmarkDeliverySettings(settings, deliveryAuth);
+    // Only matched records refresh activity. A foreign record must not
+    // renew the ten-minute window on every four-minute alarm.
+    if (manual) await pbpClearOfflineQueuePause(deliveryAuth.account);
+    noteActivity();
     const intent = normalizeOfflineSaveIntent(item, settings);
     let envelope;
     try { envelope = await deliverSaveIntent(intent, deliverySettings, deliveryAuth); }
@@ -1582,10 +1595,21 @@ function pbpOfflineQueuePauseShape(value) {
   if (typeof account !== "string" || !account || typeof reason !== "string" || !reason || !Number.isFinite(ts)) return null;
   return { account, reason, ts };
 }
-function pbpReadOfflineQueuePause() {
+// Keep reading the original singleton. Only concurrent pauses need a list.
+function pbpOfflineQueuePauses(value) {
+  // Older workers could pause a foreign account on local sign-out. Server
+  // rejections use "auth" and must continue to block automatic retries.
+  return (Array.isArray(value) ? value : [value]).map(pbpOfflineQueuePauseShape)
+    .filter(p => p && p.reason !== "not_logged_in");
+}
+async function pbpStoreOfflinePauses(pauses) {
+  if (!pauses.length) return chrome.storage.local.remove(PBP_OFFLINE_QUEUE_PAUSE_KEY);
+  await chrome.storage.local.set({ [PBP_OFFLINE_QUEUE_PAUSE_KEY]: pauses.length === 1 ? pauses[0] : pauses });
+}
+function pbpReadOfflineQueuePause(account) {
   return runOfflineQueueWrite(async () => {
     const stored = await chrome.storage.local.get(PBP_OFFLINE_QUEUE_PAUSE_KEY);
-    return pbpOfflineQueuePauseShape(stored?.[PBP_OFFLINE_QUEUE_PAUSE_KEY]);
+    return pbpOfflineQueuePauses(stored[PBP_OFFLINE_QUEUE_PAUSE_KEY]).find(p => p.account === account) || null;
   }).catch((e) => {
     console.warn("offline queue pause read failed:", e?.name, e?.message);
     return null;
@@ -1593,25 +1617,35 @@ function pbpReadOfflineQueuePause() {
 }
 function pbpSetOfflineQueuePause(account, reason) {
   return runOfflineQueueWrite(async () => {
-    await chrome.storage.local.set({ [PBP_OFFLINE_QUEUE_PAUSE_KEY]: { account, reason, ts: Date.now() } });
+    const stored = await chrome.storage.local.get([PBP_OFFLINE_QUEUE_PAUSE_KEY, "offlineQueue"]);
+    if (!stored.offlineQueue?.some(item => item?.account === account)) return;
+    const pauses = pbpOfflineQueuePauses(stored[PBP_OFFLINE_QUEUE_PAUSE_KEY]).filter(p => p.account !== account);
+    await pbpStoreOfflinePauses([...pauses, { account, reason, ts: Date.now() }]);
   }).catch((e) => console.warn("offline queue pause write failed:", e?.name, e?.message));
 }
-// "" clears any pause; an account clears only its own. Reads first so the
-// per-request success signal does not write (or fire onChanged) when idle.
-function pbpClearOfflineQueuePause(account = "") {
+function pbpClearOfflineQueuePause(account) {
   return runOfflineQueueWrite(async () => {
     const stored = await chrome.storage.local.get(PBP_OFFLINE_QUEUE_PAUSE_KEY);
-    const current = stored?.[PBP_OFFLINE_QUEUE_PAUSE_KEY];
-    if (current === undefined) return;
-    const pause = pbpOfflineQueuePauseShape(current);
-    if (account && pause && pause.account !== account) return;
-    await chrome.storage.local.remove(PBP_OFFLINE_QUEUE_PAUSE_KEY);
+    const pauses = pbpOfflineQueuePauses(stored[PBP_OFFLINE_QUEUE_PAUSE_KEY]);
+    const kept = pauses.filter(p => p.account !== account);
+    if (kept.length !== pauses.length) await pbpStoreOfflinePauses(kept);
   }).catch((e) => console.warn("offline queue pause clear failed:", e?.name, e?.message));
 }
-// A new self-hosted credential envelope (this device or synced in) is a reconnect.
-function pbpOfflinePauseOnCredentialChange(changes) {
-  if (!changes || !(changes.karakeepToken || changes.linkdingToken)) return Promise.resolve();
-  return pbpClearOfflineQueuePause();
+// A successful Connect may keep the same envelope. A synced token may also
+// reconnect, but only if it is the one actually routed on this device.
+async function pbpOfflinePauseOnCredentialChange(changes) {
+  try {
+    const mark = changes?.[PBP_BOOKMARK_CONNECT_MARK_KEY]?.newValue?.service;
+    for (const service of ["karakeep", "linkding"]) {
+      const key = service + "Token";
+      const arrived = changes?.[key]?.newValue;
+      if (mark !== service && !arrived) continue;
+      const settings = await pbpReadSettingsWithSecrets({[key]:"", [service + "Url"]:""});
+      if (mark !== service && settings[key] !== arrived) continue;
+      const {account} = pbpBookmarkConnection({...settings, bookmarkService:service});
+      if (account) await pbpClearOfflineQueuePause(account);
+    }
+  } catch (e) { console.warn("[offline-queue] reconnect check failed:", e?.name, e?.message); }
 }
 
 // Failures sendOfflineItem / deliverSaveIntent return before any request.
@@ -1620,8 +1654,8 @@ const PBP_OFFLINE_QUEUE_UNSENT_REASONS = new Set(["account_mismatch", "not_logge
 // manual: a user-initiated retry ignores the pause (and lifts it first); the
 // automatic path skips paused accounts, starting from the stored pause, and
 // records it holds (pbpOfflineQueueHeld: needing attention, or rate limited).
-function drainOfflineQueueIds(queueIds, { manual = false, pausedAccount = "" } = {}) {
-  const paused = new Set(pausedAccount ? [pausedAccount] : []);
+function drainOfflineQueueIds(queueIds, { manual = false, account = "" } = {}) {
+  let stopped = false;
   return pbpDrainOfflineQueue(queueIds, {
     getItem: (queueId) => runOfflineQueueWrite(async () => {
       const { offlineQueue = [] } = await chrome.storage.local.get("offlineQueue");
@@ -1629,16 +1663,8 @@ function drainOfflineQueueIds(queueIds, { manual = false, pausedAccount = "" } =
         ? offlineQueue.find((item) => item?.queueId === queueId) || null
         : null;
     }),
-    ...(manual ? {} : { skipItem: (item) => (typeof item.account === "string" && paused.has(item.account)) || pbpOfflineQueueHeld(item, Date.now()) }),
-    // noteActivity: replay work is activity (same rationale as batch progress —
-    // a long drain driven by the keepalive alarm must not idle-terminate
-    // mid-run). typeof-guarded: source-slice test pages execute this function
-    // without the keepalive block in scope.
-    sendItem: async (item) => {
-      if (manual && typeof item.account === "string" && item.account) await pbpClearOfflineQueuePause(item.account);
-      if (typeof noteActivity === "function") noteActivity();
-      return sendOfflineItem(item);
-    },
+    ...(manual ? {} : { skipItem: item => stopped || (account && pbpOfflineQueueAccount(item) !== account) || pbpOfflineQueueHeld(item, Date.now()) }),
+    sendItem: item => sendOfflineItem(item, { manual }),
     removeItem: (queueId) => mutateOfflineQueue({ kind: "remove", queueId }),
     onSuccess: async (item, delivered) => {
       await applySaveResultSideEffects(delivered, delivered.settings, { auth: delivered.auth });
@@ -1671,7 +1697,9 @@ function drainOfflineQueueIds(queueIds, { manual = false, pausedAccount = "" } =
       const service = pbpBookmarkAccountService(item.account);
       const cause = pbpBookmarkStopCause(delivered?.result || delivered, service);
       if (!cause || (service !== "karakeep" && service !== "linkding")) return;
-      paused.add(item.account);
+      // A sign-out after the snapshot is not a server rejection.
+      if (cause === "not_logged_in") return;
+      stopped = true;
       await pbpSetOfflineQueuePause(item.account, cause);
     },
   });
@@ -1684,8 +1712,11 @@ function processOfflineQueue() {
   const operation = runOfflineQueueConsumer(async () => {
     const snapshot = await readOfflineQueueWithIds();
     if (!snapshot.length) return;
-    const pause = await pbpReadOfflineQueuePause();
-    await drainOfflineQueueIds(snapshot.map((item) => item?.queueId).filter(Boolean), { pausedAccount: pause?.account || "" });
+    const {account} = await getCurrentBookmarkAuth();
+    if (!account) return;
+    const ids = snapshot.filter(item => pbpOfflineQueueAccount(item) === account).map(item => item.queueId).filter(Boolean);
+    if (!ids.length || await pbpReadOfflineQueuePause(account)) return;
+    await drainOfflineQueueIds(ids, { account });
   });
   const drain = operation.finally(() => {
     if (_offlineQueueDrain === drain) _offlineQueueDrain = null;
@@ -2957,7 +2988,7 @@ async function _keepaliveAlarmStillNeeded() {
     console.warn("[keepalive] bookmark auth check failed:", e?.name, e?.message);
     return null;
   });
-  const pause = pbpOfflineQueuePauseShape(stored[PBP_OFFLINE_QUEUE_PAUSE_KEY]);
+  const pause = pbpOfflineQueuePauses(stored[PBP_OFFLINE_QUEUE_PAUSE_KEY]).find(p => p.account === auth?.account);
   return pbpOfflineQueueAutoRetries(offlineQueue, {
     account: auth && typeof auth.account === "string" ? auth.account : null,
     pausedAccount: pause?.account || "",
@@ -4298,7 +4329,10 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
   if (area === "sync" || area === "local") {
     invalidateBookmarkAuthOnChange(changes);
-    pbpOfflinePauseOnCredentialChange(changes);
+    if (pbpBookmarkSettingsChanged(changes) || changes.syncApiKeys || changes.optSyncEnabled) {
+      // An inactive queue may have released the alarm while we were away.
+      void pbpOfflinePauseOnCredentialChange(changes).then(() => _syncKeepaliveAlarm());
+    }
   }
   if ((area === "sync" || area === "local") && (changes.personalLibraryAccount || changes.optSyncEnabled)) {
     _personalLibraryEpoch++;
@@ -5090,19 +5124,18 @@ function handleRuntimeMessage(message, sender, sendResponse) {
   }
 
   if (message.type === "get_offline_queue") {
-    // pbpReadOfflineQueuePause never rejects; a failed read reports no pause.
-    // account: the current connection's non-secret owner ("" when there is
-    // none), so the popup can tell its items from other connections'.
+    // Only the current connection can be retried from this popup.
     Promise.all([
       readOfflineQueueWithIds(),
-      pbpReadOfflineQueuePause(),
       getCurrentBookmarkAuth().catch((e) => {
         console.warn("[offline-queue] auth read failed:", e?.name, e?.message);
         return null;
       }),
-    ])
-      .then(([queue, pause, auth]) => sendResponse({ ok: true, queue, pause: pause ? { account: pause.account, reason: pause.reason } : null,
-        ...(auth ? { account: typeof auth.account === "string" ? auth.account : "" } : {}) }))
+    ]).then(async ([queue, auth]) => {
+      const pause = auth?.account ? await pbpReadOfflineQueuePause(auth.account) : null;
+      sendResponse({ ok: true, queue, pause: pause ? { account: pause.account, reason: pause.reason } : null,
+        ...(auth ? { account: typeof auth.account === "string" ? auth.account : "" } : {}) });
+    })
       .catch((e) => {
         console.warn("[offline-queue] queue read failed:", e?.name, e?.message);
         sendResponse({ ok: false, queue: [] });
@@ -5290,7 +5323,8 @@ function handleRuntimeMessage(message, sender, sendResponse) {
   }
 
   if (message.type === "clear_offline_queue") {
-    mutateOfflineQueue({ kind: "clear" })
+    const {scope, account, queueIds} = message;
+    mutateOfflineQueue({ kind: "clear_selected", scope, account, queueIds })
       .then(() => sendResponse({ ok: true }))
       .catch((e) => {
         console.warn("offline queue clear failed:", e?.name, e?.message);

@@ -818,7 +818,26 @@
     }
   },
   "offlineClearConfirm": {
-    "message": "Clear all queued bookmarks? They won't be saved."
+    "message": "Clear this connection’s queue ($COUNT$)? These bookmarks won’t be saved.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "offlineClearAllConfirm": {
+    "message": "Clear all connections’ queues ($COUNT$)? These bookmarks won’t be saved.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "offlineClearAll": {
+    "message": "Clear all…"
+  },
+  "offlineClearFailed": {
+    "message": "Couldn’t clear the queue. Check the list and try again."
   },
   "recentLabel": {
     "message": "Recent:"

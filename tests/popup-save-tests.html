@@ -5136,6 +5136,7 @@ async function withPopupSubmitFixture(options, check) {
       const windowStub = {
         PPOffline: {
           init() {},
+          clearSnapshot: () => ({account:"alice", ids:["a"], allIds:["a","b"]}),
           refresh: async () => { refreshCalls.push(refreshCalls.length); },
         },
       };
@@ -5145,6 +5146,7 @@ async function withPopupSubmitFixture(options, check) {
         $id: (id) => (elements[id] ||= createElementStub()),
         t: (key) => key,
         window: windowStub,
+        showStatus() {},
         showConfirmPopover: (anchor, opts) => { confirmOpts = opts; },
       };
       const names = Object.keys(dependencies);
@@ -5182,6 +5184,7 @@ async function withPopupSubmitFixture(options, check) {
     await testAsync("offline clear: a resolved { ok: true } does not warn and still refreshes", async () => {
       const harness = createOfflineClearHarness(async () => ({ ok: true }));
       const refreshDelta = await harness.run();
+      assert(harness.sent[0].scope === "current" && harness.sent[0].account === "alice" && harness.sent[0].queueIds.join() === "a", "default clear crossed owners");
       assert(harness.warns.length === 0, "a successful clear logged an unexpected warning");
       assert(refreshDelta === 1, "a successful clear skipped the list refresh");
     });

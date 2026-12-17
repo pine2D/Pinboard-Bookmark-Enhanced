@@ -809,7 +809,26 @@
     }
   },
   "offlineClearConfirm": {
-    "message": "要清除佇列中的所有書籤嗎？這些書籤將不會被儲存。"
+    "message": "要清除目前連線佇列中的 $COUNT$ 筆書籤嗎？這些書籤將不會儲存。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "offlineClearAllConfirm": {
+    "message": "要清除所有連線佇列中的 $COUNT$ 筆書籤嗎？這些書籤將不會儲存。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "offlineClearAll": {
+    "message": "全部清除…"
+  },
+  "offlineClearFailed": {
+    "message": "無法清除佇列。請檢查清單後再試一次。"
   },
   "recentLabel": {
     "message": "最近："

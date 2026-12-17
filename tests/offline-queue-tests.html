@@ -654,6 +654,7 @@ await suite("offline queue", async () => {
     const longHold = rec("l", LD, { code: "rate_limited", at: now, retryAfter: now + 30 * 60000 });
     const paused = { account: LD, reason: "gateway_denied", ts: now };
     for (const [label, queue, pause] of [["attention only", [attention]], ["other connection only", [other]],
+      ["multiple paused connections", [rec("p", LD), other], [{...paused,account:KK},paused]],
       ["paused connection only", [rec("p", LD)], paused], ["rate limit past the next tick", [longHold]],
       ["all four", [attention, other, longHold, rec("p", LD)], paused], ["empty", []]]) {
       const r = await run(queue, pause);
@@ -665,6 +666,14 @@ await suite("offline queue", async () => {
       const r = await run(queue);
       assert(r.needed && r.cleared === 0, label + ": " + JSON.stringify(r));
     }
+    const switched = await run([other]);
+    assert(!switched.needed, "the inactive queue kept the worker awake");
+    keepaliveSw.win.getCurrentBookmarkAuth = async () => ({ account: KK, token: "fixture" });
+    let resumed = false;
+    keepaliveSw.win.ensurePeriodicAlarm = name => { if (name === "keepalive") resumed = true; };
+    keepaliveSw.mock.chrome.storage.onChanged.dispatch({bookmarkServiceActive:{oldValue:"linkding",newValue:"karakeep"}}, "local");
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert(resumed, "switching back to a queued connection did not restore its alarm");
     keepaliveSw.dispose();
   });
   await test("drain skips items the hook marks and reports failures to onFailure", async () => {

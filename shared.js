@@ -2637,6 +2637,11 @@ function pbpOfflineQueueReduce(queue, action) {
   switch (action.kind) {
     case "clear":
       return [];
+    case "clear_selected": {
+      const ids = new Set(action.queueIds);
+      return q.filter(item => !ids.has(item?.queueId) ||
+        (action.scope !== "all" && pbpOfflineQueueAccount(item) !== action.account));
+    }
     case "remove":
       return q.filter((it) => it && it.queueId !== action.queueId);
     case "enqueue": {

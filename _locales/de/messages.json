@@ -809,7 +809,26 @@
     }
   },
   "offlineClearConfirm": {
-    "message": "Alle Lesezeichen aus der Warteschlange löschen? Keines davon wird gespeichert."
+    "message": "Warteschlange dieser Verbindung leeren ($COUNT$)? Die Lesezeichen werden dann nicht gespeichert.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "offlineClearAllConfirm": {
+    "message": "Warteschlangen aller Verbindungen leeren ($COUNT$)? Die Lesezeichen werden dann nicht gespeichert.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "offlineClearAll": {
+    "message": "Alle leeren…"
+  },
+  "offlineClearFailed": {
+    "message": "Leeren fehlgeschlagen. Prüfe die Liste und versuche es erneut."
   },
   "recentLabel": {
     "message": "Kürzlich:"

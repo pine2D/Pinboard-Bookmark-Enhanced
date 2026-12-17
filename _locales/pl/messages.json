@@ -809,7 +809,26 @@
     }
   },
   "offlineClearConfirm": {
-    "message": "Wyczyścić wszystkie zakładki w kolejce? Nie zostaną zapisane."
+    "message": "Wyczyścić kolejkę tego połączenia ($COUNT$)? Te zakładki nie zostaną zapisane.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "offlineClearAllConfirm": {
+    "message": "Wyczyścić kolejki wszystkich połączeń ($COUNT$)? Te zakładki nie zostaną zapisane.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "offlineClearAll": {
+    "message": "Wyczyść wszystko…"
+  },
+  "offlineClearFailed": {
+    "message": "Nie udało się wyczyścić kolejki. Sprawdź listę i spróbuj ponownie."
   },
   "recentLabel": {
     "message": "Ostatnie:"

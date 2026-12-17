@@ -809,7 +809,26 @@
     }
   },
   "offlineClearConfirm": {
-    "message": "Очистить все закладки в очереди? Они не будут сохранены."
+    "message": "Очистить очередь этого подключения ($COUNT$)? Эти закладки не сохранятся.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "offlineClearAllConfirm": {
+    "message": "Очистить очереди всех подключений ($COUNT$)? Эти закладки не сохранятся.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "offlineClearAll": {
+    "message": "Очистить всё…"
+  },
+  "offlineClearFailed": {
+    "message": "Не удалось очистить очередь. Проверьте список и повторите попытку."
   },
   "recentLabel": {
     "message": "Недавние:"

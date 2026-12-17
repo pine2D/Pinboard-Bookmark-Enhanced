@@ -108,6 +108,7 @@
     if (target) target.focus({ preventScroll: true });
   }
 
+  let clearSnapshot = null;
   async function refreshBar() {
     const generation = ++refreshGeneration;
     const { rows, current, pausedAccount, pauseMessage } = await getQueueState();
@@ -116,6 +117,11 @@
     const text = $id("offline-queue-text");
     if (!bar || !text) return;
     const savedFocus = captureFocus(bar) || heldFocus;
+    clearSnapshot = typeof current === "string" && rows.length && rows.every(row => row.id)
+      ? { account:current, ids:rows.filter(row => current && row.owner === current).map(row => row.id),
+          allIds:rows.map(row => row.id) } : null;
+    const clear = $id("offline-queue-clear");
+    if (clear) clear.disabled = !clearSnapshot;
     heldFocus = null;
     if (!rows.length) {
       bar.classList.add("hidden");
@@ -427,5 +433,5 @@
   }
 
   // Expose for popup.js
-  window.PPOffline = { init, refresh: refreshBar, retry: retryItem, retryFailureMessage };
+  window.PPOffline = { init, refresh: refreshBar, clearSnapshot: () => clearSnapshot, retry: retryItem, retryFailureMessage };
 })();
