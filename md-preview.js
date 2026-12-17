@@ -2057,17 +2057,32 @@ const _pbpReaderBoot = (async function () {
   let bookmarkDescription = typeof bookmarkDraft?.summary === "string" ? bookmarkDraft.summary : "";
   // A handoff may outlive a service switch before this page opens. Retire its
   // private metadata before any reader module or export can consume it.
-  const initialConnection = await pbpReadBookmarkConnection();
-  if (bookmarkAccount !== initialConnection.account) {
-    bookmarkAccount = initialConnection.account;
-    tags = []; bookmarkNotes = ""; bookmarkDraft = null; bookmarkDescription = "";
-    await _pbpWithPreviewSlotLock(async () => {
-      const curInit = (await chrome.storage.local.get(MP_KEY))[MP_KEY];
-      if (!_isStrangerSlotRecord(curInit)) {
-        await chrome.storage.local.set({[MP_KEY]:{...(curInit || info),account:bookmarkAccount,tags,description:bookmarkNotes,bookmarkDraft}});
-      }
-    });
+  let slotPending = false;
+  async function retireBookmarkMetadata(account) {
+    if (account !== bookmarkAccount) {
+      bookmarkAccount = account;
+      tags = []; bookmarkNotes = ""; bookmarkDraft = null; bookmarkDescription = "";
+      slotPending = true;
+    }
+    try {
+      await _pbpWithPreviewSlotLock(async () => {
+        const stored = (await chrome.storage.local.get(MP_KEY))[MP_KEY];
+        if (!slotPending || account !== bookmarkAccount) return;
+        // A missing or reclaimed slot is no longer ours to update. A later
+        // restore may already have written this connection's own metadata.
+        if (stored && !_isStrangerSlotRecord(stored) && stored.account !== account) {
+          await chrome.storage.local.set({[MP_KEY]:{...stored,account,tags:[],description:"",bookmarkDraft:null}});
+        }
+        if (account === bookmarkAccount) slotPending = false;
+      });
+    } catch (error) {
+      // A failed cache update must still retire the old editor. The worker
+      // rejects a mismatched slot; the next change will retry the write.
+      console.warn("[preview] bookmark reset failed:", error?.name, error?.message);
+    }
   }
+  const initialConnection = await pbpReadBookmarkConnection();
+  if (bookmarkAccount !== initialConnection.account) await retireBookmarkMetadata(initialConnection.account);
   // X4: raw metadata transported by popup.js/background.js's widened
   // extraction payload. Gated by buildMeta()'s exportSettings.mdExportExtendedMeta
   // check (design spec 4.2) -- this file only reads them here; T4's buildMeta()
@@ -2104,9 +2119,12 @@ const _pbpReaderBoot = (async function () {
     : (eng === "mistral" ? "Mistral OCR" : "DeepSeek OCR"));
 
   // Reading data and bookmark metadata have independent live identities.
+  // Until the first render the reader has no bookmark bar to reset. The
+  // rendered event supplies both owners, including a signed-out empty string.
+  let notifiedAccount;
   if (chrome.storage.onChanged) {
     let accountGen = 0;
-    chrome.storage.onChanged.addListener(async (changes, area) => {
+    const refreshIdentities = async (changes, area) => {
       if (area !== "sync" && area !== "local") return;
       if (!(changes.personalLibraryAccount || pbpBookmarkSettingsChanged(changes) || changes.optSyncEnabled || changes.syncApiKeys)) return;
       const gen = ++accountGen;
@@ -2115,27 +2133,26 @@ const _pbpReaderBoot = (async function () {
         if (gen !== accountGen) return;
         if (currentLibraryOwner !== libraryOwner) {
           libraryOwner = currentLibraryOwner;
-          document.dispatchEvent(new CustomEvent("pbp:account-changed", {detail:Object.freeze({account:libraryOwner})}));
+          if (notifiedAccount !== undefined) document.dispatchEvent(new CustomEvent("pbp:account-changed", {detail:Object.freeze({account:libraryOwner})}));
         }
-        if (connection.account !== bookmarkAccount) {
-          bookmarkAccount = connection.account;
-          tags = []; bookmarkNotes = ""; bookmarkDraft = null; bookmarkDescription = "";
-          const key = k ? "md_preview_data_" + k : "md_preview_data";
-          await _pbpWithPreviewSlotLock(async () => {
-            const stored = (await chrome.storage.local.get(key))[key];
-            if (gen !== accountGen) return;
-            if (stored) await chrome.storage.local.set({[key]:{...stored,account:bookmarkAccount,tags:[],description:"",bookmarkDraft:null}});
-          });
-          if (gen !== accountGen) return;
+        if (connection.account !== bookmarkAccount || slotPending) await retireBookmarkMetadata(connection.account);
+        if (gen !== accountGen || notifiedAccount === undefined) return;
+        // A superseding notification still owes the reader an undelivered
+        // account change. Retrying a cache write alone must not close edits.
+        if (bookmarkAccount !== notifiedAccount) {
+          notifiedAccount = bookmarkAccount;
           document.dispatchEvent(new CustomEvent("pbp:bookmark-account-changed", {detail:{url,bookmarkUrl,title,account:bookmarkAccount}}));
-        } else if (bookmarkAccount && pbpBookmarkSettingsChanged(changes)) {
+        } else if (bookmarkAccount && pbpBookmarkConnectionChanged(changes, connection.service)) {
           // Same account, other connection settings (gateway, rotated token):
           // only the fact is passed on, never a credential. A Connect that
           // stores the same values still writes the local bookmarkConnectMark.
           document.dispatchEvent(new CustomEvent("pbp:bookmark-connection-changed", {detail:{url,bookmarkUrl,title,account:bookmarkAccount}}));
         }
       } catch (error) { console.warn("[preview] identity refresh failed:", error?.name, error?.message); }
-    });
+    };
+    chrome.storage.onChanged.addListener(refreshIdentities);
+    // Close the gap between the initial read and listener registration.
+    void refreshIdentities({personalLibraryAccount:{}}, "local");
   }
 
   // Engine-switch plumbing, hoisted above the pending-extraction branch so a failed
@@ -4590,6 +4607,7 @@ const _pbpReaderBoot = (async function () {
   await pbpDeferredScriptsReady;
   // For pbp:rendered, account is the personal library owner. The slot's
   // account is passed separately as bookmarkAccount on this event.
+  notifiedAccount = bookmarkAccount;
   document.dispatchEvent(new CustomEvent("pbp:rendered", { detail: { url, bookmarkUrl, title, forum: _isForumPage, account: libraryOwner, bookmarkAccount, bookmark: { tags, notes: bookmarkNotes, sourceTabId: srcTabId, sourceTabUrl, draft: bookmarkDraft } } }));
 
   // Raw view populated lazily on first switch

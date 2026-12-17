@@ -36,6 +36,7 @@ const BLOCKS=[
   'gateway probes',
   'settings Connect names the failure cause',
   'settings Disconnect',
+  'switch isolation across open surfaces',
   'settings switch only after connecting',
   'settings tag panel follows the service',
   'settings appearance, shortcuts and reader reset',
@@ -368,17 +369,18 @@ try{
   }
   await block('archive explanation and JSON restore',[],async()=>{
   const backupPage=await openOptions();
-  // The archive explanation follows the selected service immediately, before
-  // any Connect or Save, and switching back must hide it again.
+  // No service is connected. Looking at another form must leave settings
+  // for the device's active service (Pinboard) in place.
   const archiveHint=backupPage.locator('#wayback-selfhosted-private-hint');
   assert.equal(await archiveHint.count(),1,'self-hosted archive explanation is missing');
   for(const service of ['pinboard','karakeep','linkding','pinboard']){
     await backupPage.locator('#tab-general').click();
     await backupPage.locator(`input[name="bookmark-service"][value="${service}"]`).check();
     await backupPage.locator('#tab-archive').click();
-    assert.equal(await archiveHint.isVisible(),service!=='pinboard',service+' archive explanation visibility');
+    assert.equal(await archiveHint.isVisible(),false,service+' form changed the active archive explanation');
+    assert(await backupPage.locator('#tab-tags').isVisible(),service+' form hid Pinboard tags');
   }
-  console.log('archive explanation follows Pinboard / Karakeep / linkding selection and hides on return');
+  console.log('archive explanation and Tags stay on the active service while viewing other forms');
   const restored=await backupPage.evaluate(async()=>{
     const before=(await indexedDB.databases()).map(db=>db.name).filter(name=>['pbp-vocab','pbp-dict-archive','pbp-ask-archive'].includes(name)).sort();
     const empty=await pbpBackupPersonalLibraryEmpty();
@@ -1447,8 +1449,14 @@ try{
     await options.locator('input[name="bookmark-service"][value="pinboard"]').check();
     assert.equal(await options.locator('#disconnect-pinboard').count(),0);
     assert(await options.locator('#disconnect-linkding').isHidden()&&await options.locator('#disconnect-karakeep').isHidden(),'Pinboard shows a Disconnect button');
+    // Pinboard has no verified token. Merely showing its form must leave
+    // the private defaults hidden. Switch the device to test the layout.
+    assert(await options.locator('#opt-private-default').evaluate(el=>el.closest('.pref-row').hidden));
+    await worker.evaluate(()=>pbpSwitchBookmarkService('pinboard'));
+    await options.waitForFunction(()=>!document.getElementById('opt-private-default').closest('.pref-row').hidden);
     for(const id of ['opt-private-default','opt-private-incognito'])assert(!(await options.locator('#'+id).evaluate(el=>el.closest('.pref-row').hidden)),'Pinboard hides '+id);
     await options.locator('input[name="bookmark-service"][value="karakeep"]').check();
+    await options.waitForFunction(()=>document.getElementById('opt-private-default').closest('.pref-row').hidden);
     for(const id of ['opt-private-default','opt-private-incognito'])assert(await options.locator('#'+id).evaluate(el=>el.closest('.pref-row').hidden),'Karakeep still shows '+id);
     // The first visible row of a group carries no hairline, hidden rows above it or not.
     assert.equal(await options.locator('#opt-readlater-default').evaluate(el=>getComputedStyle(el.closest('.pref-row')).borderTopWidth),'0px','the first visible row under the heading draws a hairline');
@@ -1463,6 +1471,10 @@ try{
     const shownRows={};
     for(const service of ['pinboard','karakeep','linkding']){
       await options.locator('input[name="bookmark-service"][value="'+service+'"]').check();
+      if(service==='pinboard')await worker.evaluate(()=>pbpSwitchBookmarkService('pinboard'));
+      await options.waitForFunction(async service=>(await pbpReadBookmarkConnection()).service===service &&
+        document.getElementById('tab-tags').hidden===(service!=='pinboard') &&
+        document.getElementById('check-status-linkding-note').hidden===(service!=='linkding'),service);
       const rows=await hairlines();
       assert(rows.length>20,'the hairline scan found almost no settings rows');
       assert(rows.some(r=>r.want==='0px')&&rows.some(r=>r.want==='1px'),'the hairline scan covers only one case');
@@ -1481,6 +1493,163 @@ try{
     for(const key of ['bookmarkDisconnect','bookmarkDisconnectConfirm','bookmarkDisconnectDetail','bookmarkDisconnectDetailLinkding','bookmarkDisconnected','bookmarkDisconnectFailed','bgTabSetPinboardOnly'])assert(messages[key]?.message,lang+' lacks '+key);
   }
   console.log('settings Disconnect: credentials cleared, service and queue kept, Pinboard-only rows hidden off Pinboard');
+  });
+  await block('switch isolation across open surfaces',['karakeep','linkding'],async()=>{
+    const active=await worker.evaluate(()=>getCurrentBookmarkAuth().then(({account})=>account));
+    const saved=await worker.evaluate(()=>chrome.storage.local.get(['optShowSearch','optShowRecent','optShowQuickLinks','optShowQuickRow','pinboardToken','karakeepToken']));
+    const flags={optShowSearch:true,optShowRecent:false,optShowQuickLinks:false,optShowQuickRow:false};
+    const item=(queueId, account)=>({queueId,account,queuedAt:1,mode:'merge',url:origin+'/'+queueId,title:'Queued',notes:'',tags:'',private:true,toread:false});
+    const ids=()=>worker.evaluate(()=>chrome.storage.local.get('offlineQueue').then(r=>r.offlineQueue.map(i=>i.queueId)));
+    await worker.evaluate(values=>chrome.storage.local.set(values),{...flags,offlineQueue:[item('own',active),item('foreign','alice')]});
+    try{
+      const popup=await openOnTab();await settled(popup,'missing');
+      assert(await popup.locator('.quick-actions .divider').isHidden(),'hidden self-hosted search left a divider');
+      const clear=popup.locator('#offline-queue-clear');
+      await clear.click();
+      assert.match(await popup.locator('.confirm-msg').innerText(),/1/);
+      const add=entry=>worker.evaluate(item=>mutateOfflineQueue({kind:'enqueue',item}),entry);
+      await add(item('late',active));
+      await popup.locator('.confirm-yes').click();
+      await until(async()=>JSON.stringify(await ids())==='["foreign","late"]','confirmed clear took another connection or a later item');
+      await popup.locator('.confirm-popover').waitFor({state:'detached'});
+      await clear.click();await popup.locator('.confirm-alt').click();
+      await popup.locator('.confirm-msg').filter({hasText:'all connections'}).waitFor();
+      assert.deepEqual(await ids(),['foreign','late'],'all cleared before the second confirmation');
+      await add(item('latest',active));
+      await popup.locator('.confirm-popover:not(.is-closing) .confirm-yes').click();
+      await until(async()=>JSON.stringify(await ids())==='["latest"]','all clear was not limited to its snapshot');
+      assert.equal(await popup.evaluate(async()=> (await chrome.runtime.sendMessage({type:'clear_offline_queue'})).ok),false);
+      assert.deepEqual(await ids(),['latest'],'unscoped legacy clear emptied the queue');
+
+      // Change another credential while the server is holding the create.
+      const before=requests.length;
+      let release;holdLinkdingCreate=new Promise(resolve=>{release=resolve;});
+      await watchSaved(popup);
+      try{
+        await popup.locator('#submit-btn').click();
+        await until(()=>linkdingCreates(before).length===1,'the outgoing save');
+        const epoch=await worker.evaluate(()=>_bookmarkAuthEpoch);
+        await worker.evaluate(async()=>{
+          await chrome.storage.local.set({pinboardToken:obfuscateKey('alice:fixture'),bookmarkConnectMark:{service:'karakeep',at:Date.now()}});
+          await pbpReconcileBookmarkService();
+        });
+        assert.equal(await worker.evaluate(()=>_bookmarkAuthEpoch),epoch,'another credential cancelled this save');
+      }finally{release();holdLinkdingCreate=null;}
+      await until(()=>sawSaved(popup),'the popup reloaded or lost the save result');
+
+      // A stale popup can confirm logout before its reload event arrives.
+      // Even if the owner matches, the saved token must still match too.
+      await popup.evaluate(()=>{
+        settings.linkdingToken=pbpBookmarkCredentialSeal({...pbpBookmarkConnection(settings),token:'old-fixture'});
+        const disconnect=window.pbpBookmarkDisconnect;
+        window.pbpBookmarkDisconnect=async(...args)=>{
+          const result=await disconnect(...args);
+          window.logoutOk=result.ok;
+          return result;
+        };
+      });
+      await popup.locator('#logout-link').click();await popup.locator('.confirm-yes').click();
+      await popup.waitForFunction(()=>window.logoutOk===false);
+      assert.equal(await worker.evaluate(()=>pbpReadBookmarkConnection().then(c=>c.account)),active,'stale logout cleared the new token');
+      await popup.close();
+
+      // Two storage events for one switch arrive with the preview slot busy.
+      await worker.evaluate(data=>chrome.storage.local.set({md_preview_data_switch:{...data,markdown:'# Fixture',source:'local',ts:Date.now()}}),
+        {url:origin+'/article',title:'Switch',account:active,tags:['old'],description:'old'});
+      const reader=await ctx.newPage();await reader.goto(pageUrl+'md-preview.html?k=switch');
+      await reader.locator('#reader-bookmark-edit[aria-busy="false"]').click();
+      await reader.locator('#reader-bookmark-editor:popover-open').waitFor();
+      await reader.evaluate(()=>{
+        window.seenOwners=[];window.slotAttempts=0;
+        document.addEventListener('pbp:bookmark-account-changed',e=>window.seenOwners.push(e.detail.account));
+        const real=window.pbpWithPreviewSlotLock;
+        const wait=new Promise(resolve=>{window.releaseSlot=resolve;});
+        window.pbpWithPreviewSlotLock=async(key,work)=>{window.slotAttempts++;await wait;return real(key,work);};
+      });
+      try{
+        await worker.evaluate(()=>pbpSwitchBookmarkService('karakeep'));
+        await reader.waitForFunction(()=>window.slotAttempts>0);
+        const prior=await reader.evaluate(()=>window.slotAttempts);
+        await worker.evaluate(()=>chrome.storage.local.set({bookmarkConnectMark:{service:'karakeep',at:Date.now()}}));
+        await reader.waitForFunction(n=>window.slotAttempts>n,prior);
+      }finally{await reader.evaluate(()=>window.releaseSlot());}
+      const kara=await worker.evaluate(()=>pbpReadBookmarkConnection().then(c=>c.account));
+      await reader.waitForFunction(account=>window.seenOwners.at(-1)===account,kara);
+      await reader.locator('#reader-bookmark-editor:popover-open').waitFor({state:'hidden'});
+      const slot=()=>worker.evaluate(()=>chrome.storage.local.get('md_preview_data_switch').then(r=>r.md_preview_data_switch));
+      const row=await slot();
+      assert.deepEqual([row.account,row.tags,row.description,row.bookmarkDraft],[kara,[],'',null]);
+      await reader.evaluate(()=>{
+        const real=chrome.storage.local.set;
+        chrome.storage.local.set=async row=>{
+          if(row.md_preview_data_switch)throw new Error('fixture slot write failure');
+          return real.call(chrome.storage.local,row);
+        };
+      });
+      await worker.evaluate(()=>pbpSwitchBookmarkService('linkding'));
+      await reader.waitForFunction(account=>window.seenOwners.at(-1)===account,active);
+      assert.equal((await slot()).account,kara,'the failed slot write unexpectedly succeeded');
+      // A later restore has made the current account usable again. An unrelated
+      // credential change may retry the failed write, but must not reset edits.
+      await worker.evaluate(row=>chrome.storage.local.set({md_preview_data_switch:row}),{...row,account:active});
+      await reader.locator('#reader-bookmark-edit[aria-busy="false"]').click();
+      const title=reader.locator('#reader-bookmark-title');
+      await title.fill('Keep this edit');
+      const prior=await reader.evaluate(()=>window.slotAttempts);
+      await worker.evaluate(()=>chrome.storage.local.set({pinboardToken:obfuscateKey('alice:other')}));
+      await reader.waitForFunction(n=>window.slotAttempts>n,prior);
+      await reader.evaluate(()=>pbpWithPreviewSlotLock('md_preview_data_switch',()=>{}));
+      const keptEdit=[await title.isVisible(),await title.inputValue()];
+      await reader.close();
+
+      // Hold boot just after the restore record releases its lock. Switch in
+      // the gap before the first rendered event, while the editor is unmounted.
+      await worker.evaluate(row=>chrome.storage.local.set({md_preview_data_switch:row}),
+        {url:origin+'/article',title:'Boot',account:active,markdown:'# Boot',source:'local',ts:Date.now()});
+      const boot=await ctx.newPage();
+      await boot.addInitScript(()=>{
+        const request=navigator.locks.request.bind(navigator.locks);
+        navigator.locks.request=async(name,...args)=>{
+          const value=await request(name,...args);
+          if(name==='pbp-preview-slot:md_preview_data_switch'&&!window.resumeBoot)
+            await new Promise(resolve=>{window.resumeBoot=resolve;});
+          return value;
+        };
+        document.addEventListener('pbp:rendered',event=>{window.bootAccount=event.detail.bookmarkAccount;});
+      });
+      await boot.goto(pageUrl+'md-preview.html?k=switch');
+      await boot.waitForFunction(()=>!!window.resumeBoot);
+      await worker.evaluate(()=>pbpSwitchBookmarkService('karakeep'));
+      await until(async()=>(await slot()).account===kara,'the switch before first render');
+      await boot.evaluate(()=>window.resumeBoot());
+      await boot.waitForFunction(account=>window.bootAccount===account,kara);
+      const mounted=await boot.locator('#reader-bookmark-section, #reader-bookmark-footer').count();
+      await boot.close();
+      await worker.evaluate(()=>pbpSwitchBookmarkService('linkding'));
+      assert.deepEqual({mounted,keptEdit},{mounted:2,keptEdit:[true,'Keep this edit']},'reader identity changes during boot and slot recovery');
+
+      // A connection arrives while its form is open; the device is still on linkding.
+      await worker.evaluate(()=>chrome.storage.local.remove('karakeepToken'));
+      const options=await openOptions();
+      await options.locator('input[name="bookmark-service"][value="karakeep"]').check();
+      await options.locator('#bookmark-service-note').waitFor();
+      const draft=a=>'pbp-popup-draft:'+encodeURIComponent(a)+':normal:'+encodeURIComponent(origin+'/article');
+      await worker.evaluate(async({token,drafts})=>{
+        await chrome.storage.session.set(drafts);
+        await chrome.storage.local.set({karakeepToken:token});
+      },{token:saved.karakeepToken,drafts:{[draft(kara)]:{owner:kara},[draft(active)]:{owner:active}}});
+      await options.locator('#disconnect-karakeep').click();await options.locator('.confirm-yes').click();
+      await options.locator('#connect-karakeep-status.ok').waitFor();
+      const result=await worker.evaluate(async keys=>[ (await pbpReadBookmarkConnection()).account,Object.keys(await chrome.storage.session.get(keys)) ],[draft(kara),draft(active)]);
+      assert.deepEqual(result,[active,[draft(active)]],'disconnect failed to isolate an inactive draft owner');
+      await options.close();
+    }finally{
+      await worker.evaluate(async({saved,flags})=>{
+        await chrome.storage.local.remove(['md_preview_data_switch','pinboardToken',...Object.keys(flags)]);
+        await chrome.storage.local.set({...saved,offlineQueue:[]});
+      },{saved,flags});
+    }
+    console.log('switch isolation: snapshot clears, in-flight save, overlapping reader updates, inactive drafts and divider');
   });
   await block('settings switch only after connecting',['linkding'],async()=>{
   // The service radios open a service's connection form; this device saves to
@@ -1537,6 +1706,7 @@ try{
     await note.filter({hasText:fill('bookmarkServicePending',{ACTIVE:'linkding',SERVICE:'Karakeep'})}).waitFor({timeout:5000});
     await settled(options);
     assert.deepEqual(await stored(),{bookmarkService:'linkding',bookmarkServiceActive:'linkding'},'picking an unconnected service changed the service');
+    assert.equal(await options.locator('#check-status-linkding-note').evaluate(el=>el.hidden),false,'viewing Karakeep hid active linkding settings');
     assert.deepEqual(await readers(),['linkding','linkding','linkding','linkding','linkding'],'a reader left linkding before Karakeep connected');
     // A failed Connect leaves everything where it was.
     const markBefore=(await mark()).bookmarkConnectMark;
@@ -1553,6 +1723,7 @@ try{
     await until(async()=>JSON.stringify(await stored())===JSON.stringify({bookmarkService:'karakeep',bookmarkServiceActive:'karakeep'}),'a successful Connect did not switch to Karakeep');
     await note.waitFor({state:'hidden',timeout:5000});
     assert.deepEqual(await readers(),['karakeep','karakeep','karakeep','karakeep','karakeep'],'a reader did not follow the Connect');
+    assert.equal(await options.locator('#check-status-linkding-note').evaluate(el=>el.hidden),true);
     // The marker is non-secret, local-only, and changes on every success, even when Connect stores the same address and token.
     const first=(await mark()).bookmarkConnectMark;
     assert.deepEqual(Object.keys(first||{}).sort(),['at','service'],'the connect marker has other content');
@@ -2155,8 +2326,10 @@ try{
       await options.locator(`input[name="bookmark-service"][value="${service}"]`).check();
       assert.equal(await options.locator('#opt-linkding-preload').isVisible(),service==='linkding',service+': browsing-check switch visibility');
       await options.locator('#tab-popup').click();
-      assert.equal(await options.locator('#opt-check-bookmark-status').isVisible(),service!=='linkding',service+': general status row visibility');
-      assert.equal(await options.locator('#check-status-linkding-note').isVisible(),service==='linkding',service+': linkding note visibility');
+      const active=await worker.evaluate(async()=>(await pbpReadBookmarkConnection()).service);
+      await options.waitForFunction(active=>document.getElementById('check-status-linkding-note').hidden===(active!=='linkding'),active);
+      assert.equal(await options.locator('#opt-check-bookmark-status').isVisible(),active!=='linkding',service+': general status row visibility');
+      assert.equal(await options.locator('#check-status-linkding-note').isVisible(),active==='linkding',service+': linkding note visibility');
     }
     await options.locator('#tab-general').click();
     assert.equal(await options.locator('#opt-linkding-preload').isChecked(),false,'the browsing-check switch does not start off');

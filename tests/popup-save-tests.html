@@ -5088,7 +5088,7 @@ async function withPopupSubmitFixture(options, check) {
       assert(fetch401.includes("resetPinboardSession(") && !fetch401.includes("showLogin()"), "pinboardFetch 401 still mutates the live view");
       assert(resetSource.includes('type: "PBP_RESET_PINBOARD_AUTH", expectedToken') && resetSource.includes("if (!result?.ok) return false"), "session reset bypasses or ignores conditional worker reset");
       assert(!resetSource.includes("pbpDiscardPopupDraft"), "automatic auth reset discards a later session's drafts");
-      assert(logoutSource.includes("await pbpBookmarkDisconnect(pbpBookmarkServiceId(settings))") && logoutSource.includes("if (!result.ok) return"), "logout bypasses or ignores unified persistence");
+      assert(logoutSource.includes("await pbpBookmarkDisconnect(expected.service, expected)") && logoutSource.includes("if (!result.ok) return"), "logout bypasses or ignores unified persistence");
       const realPersist = window.persistSettings;
       const patches = [];
       window.persistSettings = (patch) => { patches.push(patch); return { ok: true }; };

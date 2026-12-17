@@ -3243,8 +3243,8 @@ function pbpBookmarkConnection(settings) {
 // credential envelope, which also carries its access-gateway credentials, is
 // emptied. The address, offline queue and every other setting stay, so Connect
 // can restore it; queued saves of the old connection are kept but not replayed.
-function pbpBookmarkDisconnect(service) {
-  return persistSettings({[(service || "pinboard") + "Token"]: ""});
+function pbpBookmarkDisconnect(service, expectedConnection) {
+  return persistSettings({[(service || "pinboard") + "Token"]: ""}, {expectedConnection});
 }
 function pbpBookmarkReusableConnectionId(settings, service, baseUrl, token) {
   const old = pbpBookmarkConnection({...settings, bookmarkService:service});
@@ -3415,6 +3415,15 @@ async function pbpReadBookmarkConnection() {
 function pbpBookmarkSettingsChanged(changes) {
   return !!changes && (PBP_BOOKMARK_DEVICE_KEYS.some(key => !!changes[key]) ||
     PBP_BOOKMARK_SETTING_KEYS.some(key => !key.startsWith("karakeepReadLaterList") && changes[key]));
+}
+// Form edits on another service are not an identity change. A cold worker
+// with no known service still invalidates conservatively.
+function pbpBookmarkConnectionChanged(changes, service) {
+  if (changes.optSyncEnabled || changes.syncApiKeys || changes[PBP_BOOKMARK_ACTIVE_KEY] || changes.bookmarkService) return true;
+  if (!service) return pbpBookmarkSettingsChanged(changes);
+  return !!(changes[service + "Token"] || changes[service + "Url"] ||
+    (service === "pinboard" && changes[PBP_PINBOARD_VERIFIED_KEY]) ||
+    changes[PBP_BOOKMARK_CONNECT_MARK_KEY]?.newValue?.service === service);
 }
 // A Pinboard token counts as connected on this device only after it passed
 // a real check here (Test connection in Settings, the popup's login): the
@@ -4606,7 +4615,7 @@ function pbpParamListClamp(list, maxBytes = PBP_PARAM_LIST_BYTE_BUDGET) {
 // syncSetLarge (chunked, local-fallback on quota) so a single >8KB key can't
 // reject the whole sync batch. The remaining keys go in one guarded set().
 // Returns {ok, fellBackToLocal, error?} — never throws on quota.
-async function persistSettings(data, { previewModelChanges, previewModelReset = false } = {}) {
+async function persistSettings(data, { previewModelChanges, previewModelReset = false, expectedConnection } = {}) {
   let batch = { ...data };
   let fellBackToLocal = false;
   // Test seam: allow stubbing storage + syncSetLarge from the harness.
@@ -4616,6 +4625,14 @@ async function persistSettings(data, { previewModelChanges, previewModelReset = 
     ? globalThis.__pbpTestSyncSetLarge : syncSetLarge;
   try {
     return await pbpWithSecretStorageLock(async () => {
+      // Disconnect confirmations refer to the connection
+      // displayed when the prompt opened. Check again under the writer lock.
+      if (expectedConnection) {
+        const {service, account, token} = expectedConnection;
+        const fresh = await pbpReadSettingsUnlocked({[service + "Url"]:"", [service + "Token"]:""});
+        const current = pbpBookmarkConnection({...fresh, bookmarkService:service});
+        if (!account || account !== current.account || token !== current.token) throw new Error("Bookmark connection changed");
+      }
       // syncApiKeys secret routing (batch (4)): split every API_KEY_FIELDS entry +
       // exportTargets tokens out of the batch BEFORE anything else touches it,
       // and write them straight to chrome.storage.local instead of `storage`

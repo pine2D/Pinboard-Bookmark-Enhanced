@@ -907,7 +907,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   } else showMain(pbpBookmarkConnection(settings).token);
   $id("login-service-settings")?.addEventListener("click", () => pbpOpenOptionsTab("general"));
   chrome.storage.onChanged.addListener((changes, area) => {
-    if ((area === "local" || area === "sync") && (pbpBookmarkSettingsChanged(changes) || changes.optSyncEnabled || changes.syncApiKeys)) {
+    if ((area === "local" || area === "sync") && pbpBookmarkConnectionChanged(changes, pbpBookmarkServiceId(settings))) {
       window.location.reload();
       return;
     }
@@ -1003,14 +1003,15 @@ document.addEventListener("DOMContentLoaded", async () => {
     e.preventDefault();
     // Anchored confirm popover, matching every other destructive action —
     // window.confirm is a browser-modal that freezes the whole popup.
+    const expected = pbpBookmarkConnection(settings);
     showConfirmPopover($id("logout-link"), {
       msg: t("confirmLogout"),
-      detail: t(pbpLogoutDetailKey(pbpBookmarkServiceId(settings))),
+      detail: t(pbpLogoutDetailKey(expected.service)),
       yesText: t("logout"),
       noText: t("cancel"),
       onConfirm: async () => {
         await pbpDiscardPopupDraft(true);
-        const result = await pbpBookmarkDisconnect(pbpBookmarkServiceId(settings));
+        const result = await pbpBookmarkDisconnect(expected.service, expected);
         if (!result.ok) return;
         settings.pinboardToken = "";
         invalidateBookmarkLookup();
@@ -1177,7 +1178,7 @@ async function showMain(token) {
   // recent list) the strip is 0px tall and the hairline would sit alone at
   // the popup's bottom edge. The dynamic blocks (offline queue, batch
   // progress, md strip) carry their own chrome and need no divider.
-  const stripEmpty = !settings.optShowSearch && settings.optShowQuickLinks === false &&
+  const stripEmpty = !document.querySelector(".search-row:not(.hidden)") && settings.optShowQuickLinks === false &&
     settings.optShowQuickRow === false && !settings.optShowRecent;
   const stripDivider = document.querySelector(".quick-actions .divider");
   // ...and it makes no sense with nothing above it either. In the

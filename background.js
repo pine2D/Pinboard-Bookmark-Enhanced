@@ -82,6 +82,7 @@ const MAX_CACHE_SIZE = 500;
 // A connection change invalidates in-flight work for any bookmark service.
 // The personal library has its own epoch.
 let _bookmarkAuthEpoch = 0;
+let _bookmarkAuthService = "";
 
 function pbpCaptureBookmarkAuth(settingsOrToken) {
   const settings = typeof settingsOrToken === "object" ? settingsOrToken : {pinboardToken:settingsOrToken};
@@ -189,7 +190,10 @@ async function getCurrentBookmarkAuth() {
   while (true) {
     const epoch = _bookmarkAuthEpoch;
     const connection = await pbpReadBookmarkConnection();
-    if (epoch === _bookmarkAuthEpoch) return {...connection, epoch};
+    if (epoch === _bookmarkAuthEpoch) {
+      _bookmarkAuthService = connection.service;
+      return {...connection, epoch};
+    }
   }
 }
 
@@ -260,7 +264,8 @@ function pbpResetBookmarkStatusView() {
 }
 
 function invalidateBookmarkAuthOnChange(changes) {
-  if (!(pbpBookmarkSettingsChanged(changes) || changes.syncApiKeys || changes.optSyncEnabled)) return;
+  if (!pbpBookmarkConnectionChanged(changes, _bookmarkAuthService)) return;
+  _bookmarkAuthService = "";
   invalidateBookmarkAuthState();
 }
 
@@ -469,7 +474,7 @@ async function pbpResetPinboardAuth(expectedToken) {
         await mainArea.set({personalLibraryAccount:owner});
       }
       await area.set({ pinboardToken: "" });
-      invalidateBookmarkAuthState();
+      invalidateBookmarkAuthOnChange({pinboardToken:{newValue:""}});
       return { ok: true };
     }));
   } catch (e) {

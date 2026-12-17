@@ -100,7 +100,7 @@ export const RUNTIME_MESSAGES = Object.freeze([
     wire: 'PBP_POPUP_DRAFT',
     responseMode: 'async',
     responder: 'background.js',
-    senders: ['options.js', 'popup.js'],
+    senders: ['popup.js'],
   }),
   freezeMessage({
     wire: 'get_offline_queue',

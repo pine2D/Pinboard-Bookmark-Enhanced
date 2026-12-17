@@ -3143,6 +3143,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     for (const name of ["pinboard", "karakeep", "linkding"]) $id("bookmark-" + name + "-fields").hidden = name !== service;
     // The service group's ? explains Karakeep's Read Later list only while Karakeep is chosen.
     $id("bookmark-karakeep-help").hidden = service !== "karakeep";
+  }
+  function refreshActiveBookmarkFields(service) {
     $id("wayback-selfhosted-private-hint").hidden = service === "pinboard";
     const tab = $id("tab-tags");
     if (tab) {
@@ -3164,6 +3166,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     $id("check-status-switch")?.classList.toggle("hidden", service === "linkding");
     $id("check-status-linkding-note").hidden = service !== "linkding";
     pbpSyncPinboardOnlyRows(service);
+    pbpSyncTagGovServiceSelection(service);
   }
   // ---- Switching the bookmark service: connect first ----
   // The radios pick which service's connection form this page shows; that is
@@ -3202,10 +3205,10 @@ document.addEventListener("DOMContentLoaded", async () => {
         radio.checked = true;
         viewed = state.active;
         refreshBookmarkServiceFields();
-        pbpSyncTagGovServiceSelection();
         scheduleConnectionOverview();
       }
     }
+    refreshActiveBookmarkFields(state.active);
     _bookmarkServiceShownActive = state.active;
     const label = service => pbpBookmarkServiceLabel({bookmarkService:service});
     const note = $id("bookmark-service-note");
@@ -3294,7 +3297,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     radio.checked = radio.value === pbpBookmarkServiceId(s);
     radio.addEventListener("change", refreshBookmarkServiceFields);
     radio.addEventListener("change", pbpOptBookmarkServicePicked);
-    radio.addEventListener("change", pbpSyncTagGovServiceSelection);
     // The overview's bookmark card and the "set up AI" nudge follow the chosen service.
     radio.addEventListener("change", () => scheduleConnectionOverview());
   }
@@ -3302,7 +3304,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   void pbpOptSyncBookmarkServiceNote();
   // A deep link (#tags) can open the Tags panel before the stored service is
   // checked above; its no-auth explanation read no service then.
-  pbpSyncTagGovServiceSelection();
+  refreshActiveBookmarkFields(pbpBookmarkServiceId(s));
   // ---- Access gateway form (Cloudflare Access or custom headers) ----
   // Like the URL and token, the gateway is only written by a successful
   // Connect, sealed inside the credential envelope; the form never autosaves.
@@ -3519,6 +3521,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       [service + "Url"]: SETTINGS_DEFAULTS[service + "Url"],
       [service + "Token"]: SETTINGS_DEFAULTS[service + "Token"],
     };
+    let displayedConnection = null;
     let connectionStateSeq = 0;
     let initialStatusPending = true;
     const syncConnectionState = async ({ initial = false } = {}) => {
@@ -3527,9 +3530,10 @@ document.addEventListener("DOMContentLoaded", async () => {
       const fresh = await pbpReadSettingsWithSecrets(connectionQuery);
       if (seq !== connectionStateSeq) return;
       const connection = pbpBookmarkConnection({...fresh, bookmarkService:service});
-      disconnectButton.hidden = !connection.account;
       const ready = !!connection.account && await pbpBookmarkServiceReadyHere(fresh, service);
       if (seq !== connectionStateSeq) return;
+      displayedConnection = connection;
+      disconnectButton.hidden = !connection.account;
       const paintInitial = initialStatusPending;
       initialStatusPending = false;
       const sharingHint = $id("linkding-sharing-hint");
@@ -3542,30 +3546,36 @@ document.addEventListener("DOMContentLoaded", async () => {
     };
     syncConnectionState({ initial: true }).catch(error => console.warn("[bookmark-connect] state read failed:", error?.name, error?.message));
     chrome.storage.onChanged?.addListener((changes, area) => {
-      if ((area === "sync" || area === "local") && (changes[service + "Token"] || changes.optSyncEnabled || changes.syncApiKeys)) {
+      if ((area === "sync" || area === "local") && (changes[service + "Token"] || changes[service + "Url"] ||
+          changes.optSyncEnabled || changes.syncApiKeys)) {
         syncConnectionState().catch((error) => console.warn("[bookmark-connect] state refresh failed:", error?.name));
       }
     });
     disconnectButton.addEventListener("click", () => {
+      const expected = displayedConnection;
+      if (!expected?.account) return;
       // Same anchored confirm as the popup's Log out, so it keeps that
       // popover's default styling.
       showConfirmPopover(disconnectButton, {
         msg: t("bookmarkDisconnectConfirm"),
+        subject: expected.baseUrl,
         detail: t(service === "linkding" ? "bookmarkDisconnectDetailLinkding" : "bookmarkDisconnectDetail"),
         yesText: t("bookmarkDisconnect"),
         noText: t("cancel"),
         onConfirm: async () => {
-          // Like the popup's Log out, drop this connection's saved popup drafts
-          // first: the worker only clears for the account it currently serves,
-          // so this must precede the credential removal. Best effort (the popup
-          // does not stop on it either); a service that is not the chosen one
-          // answers account_changed, and has no draft the popup could restore.
-          try {
-            const before = await pbpReadSettingsWithSecrets(SETTINGS_DEFAULTS);
-            const account = pbpBookmarkConnection({...before, bookmarkService:service}).account;
-            if (account) await chrome.runtime.sendMessage({type:"PBP_POPUP_DRAFT", action:"clearOwner", account});
-          } catch (error) { console.warn("[bookmark-disconnect] draft clear failed:", error?.name, error?.message); }
-          const result = await pbpBookmarkDisconnect(service);
+          // Serialize with popup draft writes, including when this form's
+          // service isn't the one the worker currently serves.
+          const result = await navigator.locks.request("pbp-popup-drafts", async () => {
+            const saved = await pbpBookmarkDisconnect(service, expected);
+            if (saved.ok) {
+              try {
+                const prefix = "pbp-popup-draft:" + encodeURIComponent(expected.account) + ":";
+                const keys = Object.keys(await chrome.storage.session.get(null)).filter(key => key.startsWith(prefix));
+                if (keys.length) await chrome.storage.session.remove(keys);
+              } catch (error) { console.warn("[bookmark-disconnect] draft clear failed:", error?.name, error?.message); }
+            }
+            return saved;
+          });
           if (!result.ok) { setConnectStatus("bad", () => t("bookmarkDisconnectFailed")); return; }
           pbpConnectFailed.delete(service);
           $id("opt-" + service + "-token").value = "";
@@ -6352,10 +6362,10 @@ function pbpSetTagGovDataState(state) {
 }
 
 // A reused options tab does not reinitialize the Tags panel on each visit.
-// Keep its no-auth explanation in step with the selected bookmark service.
-function pbpSyncTagGovServiceSelection() {
+// Keep its no-auth explanation in step with the active bookmark service.
+function pbpSyncTagGovServiceSelection(service) {
   const state = $id("panel-tags")?.dataset.tagGovState;
-  if (state === "no-token" || state === "pinboard-only") _tagGovShowLoadFailed("no-token");
+  if (state === "no-token" || state === "pinboard-only") _tagGovShowLoadFailed("no-token", service);
 }
 
 // Whether the panel has tag counts to work on -- what renderTagGov actually
@@ -6378,12 +6388,10 @@ function pbpSetTagGovHasData(hasData) {
 // Loading tag counts failed: say why in the overview line instead of leaving
 // the unfilled "$TAGS$ tags" template visible. `reason` "no-token" names the
 // missing step for Pinboard or the unsupported-service explanation; anything
-// else is the offline / API-error message. `service` is the stored bookmark
-// service when the caller reacted to storage (another tab or device may have
-// changed it); without it, this page's selected radio decides.
+// else is the offline / API-error message. A failed service read must not
+// suggest entering a token for whichever form happens to be open.
 function _tagGovShowLoadFailed(reason = "failed", service) {
-  const noToken = reason === "no-token";
-  if (service === undefined) service = document.querySelector('input[name="bookmark-service"]:checked')?.value;
+  const noToken = reason === "no-token" && !!service;
   const pinboardOnly = noToken && ["karakeep", "linkding"].includes(service);
   const stats = $id("tag-gov-stats");
   if (stats) stats.textContent = t(noToken
@@ -6393,7 +6401,7 @@ function _tagGovShowLoadFailed(reason = "failed", service) {
 }
 
 // The bookmark service as stored (sync or local, per the settings route), or
-// undefined when it cannot be read so the caller falls back to the radios.
+// undefined when it cannot be read so the caller can offer a retry.
 async function pbpTagGovStoredService() {
   try {
     return pbpBookmarkServiceId(await pbpReadSettingsWithSecrets({ bookmarkService: "pinboard" }));

@@ -1345,37 +1345,36 @@ function assert(value, message) { if (!value) throw new Error(message || "assert
     service.name = "bookmark-service";
     service.checked = true;
     document.body.appendChild(service);
-    // The fixture suppresses options.js's full page boot. Bind its real
-    // service-change state handler to this radio before dispatching changes.
-    if (typeof pbpSyncTagGovServiceSelection === "function") {
-      service.addEventListener("change", pbpSyncTagGovServiceSelection);
-    }
+    // This fixture suppresses page boot. Supply the active connection as
+    // the device-service refresh does, with a different form in view.
     try {
       for (const value of ["karakeep", "linkding"]) {
-        service.value = value;
-        _tagGovShowLoadFailed("no-token");
+        service.value = "pinboard";
+        _tagGovShowLoadFailed("no-token", value);
         assert(document.getElementById("tag-gov-stats").textContent === "tagGovPinboardOnly", value + " still asks for a Pinboard token");
         assert(needToken.hidden && getComputedStyle(needToken).display === "none", value + " still shows the Pinboard-token action");
         assert(refresh.disabled, value + " offers a refresh that cannot load tags");
       }
-      service.value = "pinboard";
-      _tagGovShowLoadFailed("no-token");
+      service.value = "karakeep";
+      _tagGovShowLoadFailed("no-token", "pinboard");
       assert(document.getElementById("tag-gov-stats").textContent === "tagGovNeedToken", "Pinboard without a token must retain setup guidance");
       assert(!needToken.hidden && getComputedStyle(needToken).display !== "none", "Pinboard setup action is hidden");
       assert(refresh.disabled, "refresh must stay disabled without a Pinboard token");
-      service.value = "linkding";
-      service.dispatchEvent(new Event("change", { bubbles: true }));
+      service.value = "pinboard";
+      pbpSyncTagGovServiceSelection("linkding");
       assert(needToken.hidden && getComputedStyle(needToken).display === "none", "switching from Pinboard left its token action visible");
       assert(document.getElementById("panel-tags").dataset.tagGovState === "pinboard-only", "service change did not replace the missing-token state");
-      service.value = "pinboard";
-      service.dispatchEvent(new Event("change", { bubbles: true }));
+      service.value = "linkding";
+      pbpSyncTagGovServiceSelection("pinboard");
       assert(!needToken.hidden && document.getElementById("tag-gov-stats").textContent === "tagGovNeedToken", "returning to Pinboard did not restore token setup");
       service.value = "karakeep";
       _tagGovShowLoadFailed();
       assert(document.getElementById("tag-gov-stats").textContent === "tagGovLoadFailed", "a real load failure must retain its error");
       assert(needToken.hidden && !refresh.disabled, "a load error must hide token setup and allow retry");
-      service.dispatchEvent(new Event("change", { bubbles: true }));
+      pbpSyncTagGovServiceSelection("karakeep");
       assert(document.getElementById("tag-gov-stats").textContent === "tagGovLoadFailed" && !refresh.disabled, "service change overwrote a load error");
+      _tagGovShowLoadFailed("no-token", undefined);
+      assert(needToken.hidden && !refresh.disabled, "an unknown service should offer Retry");
     } finally {
       service.remove();
       needToken.remove();
