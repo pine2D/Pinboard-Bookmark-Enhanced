@@ -10234,9 +10234,11 @@ async function runSweep(page, sw, extBase) {
         return { rebindId: list[0].id, keys: Object.keys(store), before };
       });
       await page.goto(`${extBase}options.html`, { waitUntil: "load", timeout: TIMEOUT_MS });
-      await page.waitForTimeout(500);
+      // A slow settings read leaves the fallback provider visible after load.
+      // Wait for the stored selection and its panel, without forcing a choice.
+      await page.waitForFunction(() => document.documentElement.dataset.optionsReady === "1", null, { timeout: TIMEOUT_MS });
       await page.click("#tab-ai");
-      await page.waitForTimeout(150);
+      await page.waitForSelector("#fields-custom:not([hidden]) #opt-custom-name", { state: "visible", timeout: TIMEOUT_MS });
       await scan("options", "ai-custom-entry");
       await scan("options", "ai-custom-limit");
       if (CUSTOM_CONTEXTS.slice(2).some((name) => wants("options", name))) {

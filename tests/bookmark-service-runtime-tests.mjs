@@ -2045,23 +2045,31 @@ try{
     // Every visible settings row, on every panel and for every service: it draws the
     // hairline exactly when, skipping hidden rows above it, the nearest sibling is a
     // visible row. A heading, a parent-note hint or nothing above it means no line.
-    const hairlines=()=>options.evaluate(()=>[...document.querySelectorAll('.pref-row:not([hidden])')].map(row=>{
-      let prev=row.previousElementSibling;
-      while(prev&&prev.matches('.pref-row[hidden]'))prev=prev.previousElementSibling;
-      return {at:row.id||row.querySelector('[id]')?.id||row.textContent.trim().replace(/\s+/g,' ').slice(0,48),want:prev&&prev.matches('.pref-row')?'1px':'0px',got:getComputedStyle(row).borderTopWidth};
-    }));
     const shownRows={};
     for(const service of ['pinboard','karakeep','linkding']){
       await options.locator('input[name="bookmark-service"][value="'+service+'"]').check();
       if(service==='pinboard')await worker.evaluate(()=>pbpSwitchBookmarkService('pinboard'));
-      await options.waitForFunction(async service=>(await pbpReadBookmarkConnection()).service===service &&
-        document.getElementById('tab-tags').hidden===(service!=='pinboard') &&
-        document.getElementById('check-status-linkding-note').hidden===(service!=='linkding'),service);
-      const rows=await hairlines();
+      // waitForFunction treats a Promise as truthy before it settles. Await
+      // the storage read on each attempt and capture the matching DOM together.
+      let rows;
+      await until(async()=>{
+        rows=await options.evaluate(async service=>{
+          if((await pbpReadBookmarkConnection()).service!==service ||
+            document.getElementById('tab-tags').hidden!==(service!=='pinboard') ||
+            document.getElementById('check-status-linkding-note').hidden!==(service!=='linkding'))return false;
+          return [...document.querySelectorAll('.pref-row:not([hidden])')].map(row=>{
+            let prev=row.previousElementSibling;
+            while(prev&&prev.matches('.pref-row[hidden]'))prev=prev.previousElementSibling;
+            return {at:row.id||row.querySelector('[id]')?.id||row.textContent.trim().replace(/\s+/g,' ').slice(0,48),want:prev&&prev.matches('.pref-row')?'1px':'0px',got:getComputedStyle(row).borderTopWidth};
+          });
+        },service);
+        return rows;
+      },service+' settings did not reflect the active connection');
       assert(rows.length>20,'the hairline scan found almost no settings rows');
       assert(rows.some(r=>r.want==='0px')&&rows.some(r=>r.want==='1px'),'the hairline scan covers only one case');
       for(const r of rows)assert.equal(r.got,r.want,service+': '+r.at+' hairline');
       shownRows[service]=new Set(rows.map(r=>r.at));
+      assert.equal(shownRows[service].has('opt-show-badge'),service==='pinboard',service+': badge setting visibility');
     }
     // Pinboard is the service every row applies to: off Pinboard rows may hide, never the other way.
     for(const service of ['karakeep','linkding'])for(const at of shownRows[service])assert(shownRows.pinboard.has(at)||/linkding|karakeep/.test(at),'Pinboard hides '+at+' that '+service+' shows');
