@@ -18318,6 +18318,12 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       window.pbpAskArchiveRead = undefined;
       await pbpAskInit({ url: "https://example.com/r3-guards", title: "R3", account: "tester" });
 
+      // Wait for the intercepted operation itself. A fixed delay can expire
+      // before the hook runs or while the previous Retry still owns the composer.
+      async function waitForPhase(ready, label) {
+        for (let i = 0; i < 200 && !ready(); i++) await new Promise(resolve => setTimeout(resolve, 5));
+        assert(ready(), "missing phase: " + label);
+      }
       // F1: storage switches A -> B DURING pbpPersonalLibraryAccount() wait inside beforeRequest -> 0 requests to A
       window._pbpVisionLoadImage = async () => ({ mimeType: "image/png", base64: "iVBORw0KGgo=" });
       let releaseAcct = null;
@@ -18332,7 +18338,7 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       const ta = document.getElementById("ask-input");
       ta.value = "Account lock race";
       const f1P = _pbpAskSend();
-      await new Promise((r) => setTimeout(r, 15));
+      await waitForPhase(() => releaseAcct, "F1 account read");
       storedSettings = hostB; // changed while account lock was pending (no onChanged!)
       releaseAcct();
       await f1P;
@@ -18351,7 +18357,7 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       pbpAskAttachImage({ el: null, src: pngA, alt: "Recoverable", label: "Recoverable" });
       ta.value = "Survive AI toggle";
       const f2P = _pbpAskSend();
-      await new Promise((r) => setTimeout(r, 15));
+      await waitForPhase(() => releaseImgF2, "F2 first decode");
       const aiOff = { ...hostA, previewAiEnabled: false };
       storedSettings = aiOff;
       pbpAskRefreshSettings(aiOff);
@@ -18374,7 +18380,7 @@ suite("Reader Vision pure helpers (P1-C)", () => {
         return "Recovered [P1].\n\nCITES:\nP1: \"Round 3 verification metrics.\"";
       };
       f2Retry.click();
-      await new Promise((r) => setTimeout(r, 35));
+      await waitForPhase(() => sentTo.length && !_pbpAskState.running && !_pbpAskState._sendPending, "F2 retry settled");
       assertEq(sentTo.length, 1, "F2 Retry succeeded once AI re-enabled");
       assert(Array.isArray(retryImages) && retryImages.length === 1, "F2 Retry kept original image attachment");
 
@@ -18388,7 +18394,7 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       pbpAskAttachImage({ el: null, src: pngA, alt: "OldChart", label: "OldChart" });
       ta.value = "First chart question";
       const f3P = _pbpAskSend();
-      await new Promise((r) => setTimeout(r, 15));
+      await waitForPhase(() => releaseImgF3, "F3 second decode");
       ta.value = "Unrelated text question"; // user edits next draft during decode
       storedSettings = hostB;
       pbpAskRefreshSettings(hostB);

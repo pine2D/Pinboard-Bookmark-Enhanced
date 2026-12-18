@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="20"><title>Options connectivity tests</title></head>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="22"><title>Options connectivity tests</title></head>
 <body><div id="results"></div>
 <div hidden>
   <select id="opt-ai-provider"><option>ollama</option><option>custom</option><option>openai</option></select>
@@ -134,6 +134,190 @@ async function test(name, run) {
     if (ownPermissions) Object.defineProperty(navigator, "permissions", ownPermissions);
     else delete navigator.permissions;
   }
+  // Each connection case boots fresh, isolated options pages. Do not
+  // share the listbox suite's long-lived document or its storage state.
+  const source = await fetch("../options.html").then(response => response.text());
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  await test("self-hosted connection state reads only each URL, token and linkding's SingleFile preference (4/6/8 storage gets across local and sync modes) and renders initial status", async () => {
+    const kkUrl = "https://keep.example/";
+    const ldUrl = "https://links.example/";
+    const seal = (obj) => "obf:" + btoa(JSON.stringify(obj));
+    const kkToken = seal({ v: 1, baseUrl: kkUrl, token: "kk-tok", connectionId: "k1", userId: "u1" });
+    const ldToken = seal({ v: 1, baseUrl: ldUrl, token: "ld-tok", connectionId: "l1" });
+    const chunkedKeys = ["customTagPrompt", "customSummaryPrompt", "translateGlossary", "tagPresets"];
+
+    const runMode = async ({ tag, optSyncEnabled, syncApiKeys, expectedRefreshGets }) => {
+      const secrets = { karakeepToken: kkToken, linkdingToken: ldToken };
+      const urls = { karakeepUrl: kkUrl, linkdingUrl: ldUrl, bookmarkService: "linkding" };
+      const local = {
+        optSyncEnabled,
+        bookmarkServiceActive: "linkding",
+        _migrationV2: true,
+        _retiredDeepseekModelsDone: true,
+        _retiredMinimaxKimiModelsDone: true,
+        _retiredOpenaiModelsDone: true,
+        ...(optSyncEnabled ? (syncApiKeys ? {} : secrets) : { ...urls, ...secrets }),
+      };
+      const sync = optSyncEnabled
+        ? { syncApiKeys, ...urls, ...(syncApiKeys ? secrets : {}) }
+        : {};
+      const mock = pbpChromeMock.create({
+        messages,
+        storage: { local, sync, session: {} },
+        permissions: { origins: [kkUrl + "*", ldUrl + "*"] },
+      });
+      mock.onSendMessage(() => ({}));
+      const mockKey = "__pbpP1MockChrome_" + tag;
+      window[mockKey] = mock.chrome;
+
+      const f = document.createElement("iframe");
+      f.title = "Options P1 connection init fixture " + tag;
+      f.style.cssText = "position:absolute;left:-10000px;top:0;width:1200px;height:900px;border:0";
+      document.body.appendChild(f);
+      try {
+        const bootedP1 = source.replace("<head>", '<head><base href="../"><script>window.chrome = parent.' + mockKey + '; history.replaceState = () => {};<\/script>');
+        const ready = new Promise((resolve) => f.addEventListener("load", resolve, { once: true }));
+        f.srcdoc = bootedP1;
+        await ready;
+        const d = f.contentDocument;
+        for (let i = 0; i < 120; i++) {
+          if (d.body?.dataset?.autosaveReady === "1"
+              && d.querySelector("#connection-health .connection-health-row")
+              && d.getElementById("connect-linkding-status")?.classList.contains("ok")
+              && d.getElementById("connect-karakeep-status")?.classList.contains("ok")) break;
+          await sleep(15);
+        }
+        assert(d.getElementById("disconnect-karakeep").hidden === false, "karakeep Disconnect hidden");
+        assert(d.getElementById("disconnect-linkding").hidden === false, "linkding Disconnect hidden");
+        assert(d.getElementById("linkding-sharing-hint").hidden === false, "linkding sharing hint hidden");
+        assert(d.getElementById("connect-karakeep-status").textContent.includes("keep.example"), "karakeep connected host missing");
+        assert(d.getElementById("connect-linkding-status").textContent.includes("links.example"), "linkding connected host missing");
+
+        const bootGets = mock.calls.filter((c) => c.api === "storage.local.get" || c.api === "storage.sync.get");
+        const isConnectionQuery = q => {
+          if (!q || typeof q !== "object" || Array.isArray(q)) return false;
+          const ks = Object.keys(q).sort().join(",");
+          return ks === "karakeepToken,karakeepUrl" || ks === "linkdingSingleFile,linkdingToken,linkdingUrl";
+        };
+        const bootNarrowGets = bootGets.filter(c => isConnectionQuery(c.args[0]));
+        assert(!bootGets.some(c => c.args[0] === "linkdingSingleFileOwner"), "SingleFile off still read its proof");
+        assert(bootNarrowGets.length === 2,
+          `mode(${optSyncEnabled},${syncApiKeys}): expected 2 narrow connection boot reads, got ${bootNarrowGets.length}`);
+
+        const w = f.contentWindow;
+        let connectionRefreshGets = 0;
+        let connectionRefreshCalls = 0;
+        const origUnlocked = w.pbpReadSettingsUnlocked;
+        w.pbpReadSettingsUnlocked = async function (query, ...rest) {
+          if (!isConnectionQuery(query)) return origUnlocked.call(this, query, ...rest);
+          const startIdx = mock.calls.length;
+          const res = await origUnlocked.call(this, query, ...rest);
+          const span = mock.calls.slice(startIdx).filter((c) => c.api === "storage.local.get" || c.api === "storage.sync.get");
+          connectionRefreshGets += span.length;
+          connectionRefreshCalls++;
+          return res;
+        };
+
+        const beforeIdx = mock.calls.length;
+        const tokenArea = !optSyncEnabled || !syncApiKeys ? "local" : "sync";
+        mock.chrome.storage.onChanged.dispatch({
+          karakeepToken: { oldValue: kkToken, newValue: kkToken },
+          linkdingToken: { oldValue: ldToken, newValue: ldToken },
+        }, tokenArea);
+        for (let i = 0; i < 40 && connectionRefreshCalls < 2; i++) await sleep(10);
+        await sleep(10);
+        const delta = mock.calls.slice(beforeIdx).filter((c) => c.api === "storage.local.get" || c.api === "storage.sync.get");
+        const touchedChunked = delta.some((c) => {
+          const q = c.args[0];
+          if (!q || typeof q !== "object") return false;
+          const ks = Array.isArray(q) ? q : Object.keys(q);
+          return chunkedKeys.some((ck) => ks.includes(ck));
+        });
+        assert(!touchedChunked,
+          `mode(${optSyncEnabled},${syncApiKeys}): token refresh touched chunked keys: ` + JSON.stringify(delta));
+        assert(connectionRefreshCalls === 2 && connectionRefreshGets === expectedRefreshGets,
+          `mode(${optSyncEnabled},${syncApiKeys}): expected 2 refreshes totaling ${expectedRefreshGets} gets, got calls=${connectionRefreshCalls}, gets=${connectionRefreshGets}`);
+      } finally {
+        f.remove();
+        delete window[mockKey];
+      }
+    };
+
+    await Promise.all([
+      runMode({ tag: "local", optSyncEnabled: false, syncApiKeys: false, expectedRefreshGets: 4 }),
+      runMode({ tag: "syncOn", optSyncEnabled: true, syncApiKeys: true, expectedRefreshGets: 6 }),
+      runMode({ tag: "syncOff", optSyncEnabled: true, syncApiKeys: false, expectedRefreshGets: 8 }),
+    ]);
+  });
+
+  await test("self-hosted connection state sequence guard drops stale permission results after Disconnect", async () => {
+    const ldUrl = "https://links.example/";
+    const seal = (obj) => "obf:" + btoa(JSON.stringify(obj));
+    const ldToken = seal({ v: 1, baseUrl: ldUrl, token: "ld-tok", connectionId: "l1" });
+    const mock = pbpChromeMock.create({
+      messages,
+      storage: {
+        local: { optSyncEnabled: false, bookmarkService: "linkding", bookmarkServiceActive: "linkding", linkdingUrl: ldUrl, linkdingToken: ldToken, _migrationV2: true },
+        sync: {},
+        session: {},
+      },
+      permissions: { origins: [ldUrl + "*"] },
+    });
+    mock.onSendMessage(() => ({}));
+    window.__pbpP1RaceChrome = mock.chrome;
+
+    const f = document.createElement("iframe");
+    f.title = "Options P1 connection race fixture";
+    f.style.cssText = "position:absolute;left:-10000px;top:0;width:1200px;height:900px;border:0";
+    document.body.appendChild(f);
+    try {
+      const bootedRace = source.replace("<head>", '<head><base href="../"><script>window.chrome = parent.__pbpP1RaceChrome; history.replaceState = () => {};<\/script>');
+      const ready = new Promise((resolve) => f.addEventListener("load", resolve, { once: true }));
+      f.srcdoc = bootedRace;
+      await ready;
+      const d = f.contentDocument;
+      for (let i = 0; i < 80; i++) {
+        if (d.body?.dataset?.autosaveReady === "1" && d.getElementById("linkding-sharing-hint")?.hidden === false) break;
+        await sleep(25);
+      }
+      assert(d.getElementById("linkding-sharing-hint").hidden === false, "initial sharing hint should be visible");
+
+      const origContains = mock.chrome.permissions.contains.bind(mock.chrome.permissions);
+      let holdPerm = false;
+      let releasePerm = null;
+      mock.chrome.permissions.contains = (q, ...rest) => {
+        if (holdPerm && q?.origins?.[0] === ldUrl + "*") {
+          holdPerm = false;
+          return new Promise((resolve) => {
+            releasePerm = () => resolve(origContains(q, ...rest));
+          });
+        }
+        return origContains(q, ...rest);
+      };
+
+      // Start slow refresh #1 while still connected:
+      holdPerm = true;
+      mock.chrome.storage.onChanged.dispatch({ linkdingToken: { oldValue: ldToken, newValue: ldToken } }, "local");
+      for (let i = 0; i < 40 && !releasePerm; i++) await sleep(15);
+      assert(typeof releasePerm === "function", "slow permission check was not intercepted");
+
+      // Now disconnect (empty linkdingToken) while refresh #1 is suspended in permissions.contains:
+      await mock.chrome.storage.local.set({ linkdingToken: "" });
+      await sleep(60);
+      assert(d.getElementById("disconnect-linkding").hidden === true, "Disconnect button not hidden after token clear");
+      assert(d.getElementById("linkding-sharing-hint").hidden === true, "sharing hint not hidden after token clear");
+
+      // Release slow refresh #1 (which saw a valid token and granted permission): must not resurrect sharing hint!
+      releasePerm();
+      await sleep(60);
+      assert(d.getElementById("disconnect-linkding").hidden === true, "stale refresh resurrected Disconnect button");
+      assert(d.getElementById("linkding-sharing-hint").hidden === true, "stale refresh resurrected linkding sharing hint");
+    } finally {
+      f.remove();
+      delete window.__pbpP1RaceChrome;
+    }
+  });
+
   document.title = results.querySelector(".fail") ? "FAIL options connectivity" : "PASS options connectivity";
 })().catch(error => test("fixture setup", () => { throw error; }));
 </script></body></html>
