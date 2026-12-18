@@ -1,0 +1,144 @@
+/* Loaded after platinum-controls.css on full pages only. The action popup
+   must not evaluate viewport-size queries, even under unmatched selectors. */
+
+/* Options */
+@media (max-width: 720px) {
+  html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) main.container {
+    grid-template-columns: 12px minmax(0, 1fr) 12px;
+    row-gap: 14px;
+  }
+  html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) nav.options-nav,
+  html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .panel.active {
+    grid-column: 2;
+    grid-row: auto;
+  }
+  html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) nav.options-nav {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) nav.options-nav::before {
+    grid-column: 1 / -1;
+  }
+  html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .mobile-tab-picker {
+    padding: 0 6px 6px;
+  }
+}
+
+/* Library */
+@media (min-width: 861px) {
+  html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
+    :is(.vocab-detail-pane, .notes-detail-pane, .ask-library-pane, .vocab-list-pane, .notes-list-pane, .ask-library-index) {
+    scroll-padding-top: 28px;
+  }
+
+  html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
+    :is(.vocab-detail-pane, .notes-detail-pane, .ask-library-pane)::before {
+    content: attr(aria-label);
+    box-sizing: border-box;
+    position: sticky;
+    top: 0;
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 22px;
+    margin: 0 -20px 18px;
+    padding: 0 10px;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 14px;
+    color: var(--pt-ink);
+    background-color: var(--pt-win);
+    background-image:
+      linear-gradient(90deg, transparent 0, transparent calc(50% - 76px), var(--pt-win) calc(50% - 76px), var(--pt-win) calc(50% + 76px), transparent calc(50% + 76px)),
+      var(--pt-pinstripe-hi-layer),
+      var(--pt-pinstripe-lo-layer);
+    background-size: 100% 100%, calc(100% - 12px) 12px, calc(100% - 12px) 12px;
+    background-position: 0 0, 6px center, 7px center;
+    background-repeat: no-repeat;
+    border-bottom: 1px solid var(--pt-frame);
+  }
+}
+
+@media (max-width: 860px) {
+  html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
+    :is(.vocab-workbench, .notes-workbench, .ask-library-workbench) {
+    padding: 10px 12px 14px;
+  }
+  html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
+    :is(.vocab-list-pane, .notes-list-pane, .ask-library-index) {
+    margin-inline-end: 0;
+  }
+  html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
+    :is(.vocab-detail-pane, .notes-detail-pane, .ask-library-pane) {
+    padding-top: 8px;
+  }
+  html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
+    body.lib-narrow-detail .vocab-detail-pane::before,
+  html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
+    body.lib-narrow-notes .notes-detail-pane::before,
+  html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
+    body.lib-narrow-ask .ask-library-pane::before {
+    background-color: var(--pt-win);
+    background-image: var(--pt-pinstripe-hi-layer), var(--pt-pinstripe-lo-layer);
+    background-size: calc(100% - 12px) 12px, calc(100% - 12px) 12px;
+    background-position: 6px center, 7px center;
+    background-repeat: no-repeat;
+    border-bottom: 1px solid var(--pt-frame);
+    margin-inline: -20px;
+  }
+  html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
+    :is(.notes-detail-back, .ask-library-back),
+  html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) #vocab-detail-back {
+    background: var(--pt-face);
+    color: var(--pt-ink);
+    font-weight: 700;
+    border: 1px solid var(--pt-edge);
+    border-radius: 3px;
+    box-shadow: var(--pt-btn-shadow);
+  }
+}
+
+/* Reader */
+@media screen and (min-width: 1001px) {
+  html[data-reader-theme="platinum"] .rail {
+    top: 12px;
+    left: 12px;
+    bottom: 12px;
+    width: 244px;
+  }
+  html[data-reader-theme="platinum"] body.zen #rail {
+    transform: translateX(calc(-100% - 20px));
+  }
+}
+
+@media screen and (min-width: 641px) and (max-width: 1000px) {
+  html[data-reader-theme="platinum"] body:not(.zen):not(.md-empty) main {
+    padding-left: calc(var(--rail-toggle-inset) + var(--rail-toggle-size) + var(--sp-3));
+  }
+}
+
+@media screen and (max-width: 640px) {
+  html[data-reader-theme="platinum"] main {
+    padding: 52px 10px 40px;
+  }
+  html[data-reader-theme="platinum"] .doc-body {
+    padding: 18px 16px 28px;
+  }
+  html[data-reader-theme="platinum"] .doc-body::before {
+    margin: -18px -16px 18px;
+  }
+}
+
+/* Mirror the floating left rail (left: 12px + width: 244px = 256px) on desktop
+   so all three Platinum Reader windows align at 12px from the viewport top
+   without shrinking .doc-body or shifting the 960px video container breakpoint. */
+@media screen and (min-width: 1281px) {
+  html[data-reader-theme="platinum"] #ask-panel {
+    top: 12px;
+    right: 12px;
+    bottom: 12px;
+    width: 468px;
+  }
+}

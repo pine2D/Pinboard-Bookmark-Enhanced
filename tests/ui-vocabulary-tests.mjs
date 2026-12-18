@@ -118,7 +118,7 @@ try {
   for (const f of [layout, composer, "scripts/ui-vocabulary-lint.mjs", "scripts/ui-consumer-lint.mjs"]) {
     copyFileSync(resolve(root, f), resolve(edit, f));
   }
-  for (const f of ["popup.css", "options.css", "library.css", "platinum-controls.css", "popup.html", "options.html", "library.html", "md-preview.html"]) writeFileSync(resolve(edit, f), "");
+  for (const f of ["popup.css", "options.css", "library.css", "platinum-controls.css", "platinum-responsive.css", "popup.html", "options.html", "library.html", "md-preview.html"]) writeFileSync(resolve(edit, f), "");
   writeFileSync(resolve(edit, "docs/theme-surface/ui-vocabulary.json"), JSON.stringify({
     version: 1, structuralPattern: "(-row)$",
     surfaces: { demo: { files: ["popup.html"], exactStructural: [], primitives: ["fg"], regions: [], components: [] } },

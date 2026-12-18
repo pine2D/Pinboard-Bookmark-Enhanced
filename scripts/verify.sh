@@ -287,6 +287,9 @@ stage "[popup-label-fit] checking every popup form label fits its column in ever
 # Launches Chromium and measures the rendered labels, so it is a render gate.
 gate render node "tests/popup-label-fit-tests.mjs"
 
+stage "[popup-autosize] checking real action popup bounds on first open and reopen at 1x, 1.5x and 2x"
+gate render node "tests/popup-autosize-tests.mjs"
+
 stage "[md-preview-contrast] checking md-preview.css's light-dark token contrast pairs"
 # md-preview is the one surface outside the theme factory (no @generated
 # regions, no per-preset blocks) -- contrast-audit.mjs never looks at it,

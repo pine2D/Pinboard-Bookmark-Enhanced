@@ -1,6 +1,6 @@
 ---
 trigger: glob
-globs: "popup.html, options.html, library.html, md-preview.html, popup.css, options.css, library.css, md-preview.css, platinum-controls.css, popup.js, popup-*.js, options.js, options-*.js, library.js, library-*.js, listbox.js, shared.js, md-*.js"
+globs: "popup.html, options.html, library.html, md-preview.html, popup.css, options.css, library.css, md-preview.css, platinum-controls.css, platinum-responsive.css, popup.js, popup-*.js, options.js, options-*.js, library.js, library-*.js, listbox.js, shared.js, md-*.js"
 ---
 
 # UI 性能铁律：字体回退与图标契约（改任何 UI 文本 / CSS / 图标前必读）

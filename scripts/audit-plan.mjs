@@ -76,6 +76,9 @@ export function inferAuditImpact(catalog, changes, { consumers = [] } = {}) {
     } else if (path === 'platinum-controls.css') {
       surfaces = ['popup', 'options', 'library', 'md-preview'];
       reason = 'shared Platinum chrome stylesheet: popup, options, library, and reader consumers';
+    } else if (path === 'platinum-responsive.css') {
+      surfaces = ['options', 'library', 'md-preview'];
+      reason = 'Platinum viewport queries for full pages only';
     } else if (/^docs\/theme-surface\/(composers|pilots)\//.test(path) || /^(popup|options|library)\.css$/.test(path) && /@generated:/.test(change.patch || '')) {
       surfaces = /ui-components|ui-themes/.test(path) ? ['popup', 'options', 'library'] : ['popup', 'options', 'library', 'pinboard'];
       reason = 'theme generation dependency';

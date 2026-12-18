@@ -1,6 +1,6 @@
 ---
 trigger: glob
-globs: "scripts/audit*.mjs, tests/audit*-tests.mjs, scripts/qa-drive.mjs, scripts/qa-session.mjs, scripts/ecdict-import-perf.mjs, scripts/perf-cold-sample.mjs, scripts/ci-fonts-env.mjs, scripts/ci-fonts.conf, scripts/verify.sh, scripts/run-html-suites.mjs, scripts/flake-record.mjs, tests/verify-groups-tests.mjs, .qa-scan/run-test.mjs, scripts/slice-anchor-lint.mjs, scripts/coverage-report.mjs, tests/fixtures/chrome-mock.js, tests/upgrade-path-tests.mjs"
+globs: "scripts/audit*.mjs, tests/audit*-tests.mjs, tests/popup-autosize-tests.mjs, scripts/qa-drive.mjs, scripts/qa-session.mjs, scripts/ecdict-import-perf.mjs, scripts/perf-cold-sample.mjs, scripts/ci-fonts-env.mjs, scripts/ci-fonts.conf, scripts/verify.sh, scripts/run-html-suites.mjs, scripts/flake-record.mjs, tests/verify-groups-tests.mjs, .qa-scan/run-test.mjs, scripts/slice-anchor-lint.mjs, scripts/coverage-report.mjs, tests/fixtures/chrome-mock.js, tests/upgrade-path-tests.mjs"
 ---
 
 # 开发审计：按场景选择与 CI 字体环境

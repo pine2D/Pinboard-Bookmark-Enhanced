@@ -179,7 +179,27 @@ test('a change to the mutation check tool recommends only its own self-test', ()
 test('platinum-controls.css routes to all four UI surfaces, render scenarios, and contrast/contract gates without unmapped warnings', () => {
   const impact = inferAuditImpact(catalog, [{ path: 'platinum-controls.css' }]);
   assert.equal(impact.warnings.length, 0);
-  for (const id of ['test.ui-contract', 'test.md-preview-contrast', 'render.popup.default', 'render.options.default', 'render.library.default', 'render.md-preview.sweep.reader']) {
+  for (const id of ['test.ui-contract', 'test.md-preview-contrast', 'test.popup-autosize', 'render.popup.default', 'render.options.default', 'render.library.default', 'render.md-preview.sweep.reader']) {
     assert.ok(impact.ids.includes(id), `platinum-controls.css must schedule ${id}`);
   }
+});
+test('popup autosize runs headed for popup changes and supports CI fonts', () => {
+  const row = catalog.find(s => s.id === 'test.popup-autosize');
+  assert.equal(row.browser, true);
+  const [job] = plan('--scenario=' + row.id, '--font=ci').jobs;
+  assert.equal(job.headed, true);
+  assert.equal(job.font, 'ci');
+  for (const path of ['popup.css', 'popup.html']) {
+    assert.ok(inferAuditImpact(catalog, [{ path }]).ids.includes(row.id));
+  }
+});
+test('Platinum viewport rules belong to full pages only', () => {
+  const path = 'platinum-responsive.css';
+  const impact = inferAuditImpact(catalog, [{ path }]);
+  assert.deepEqual(impact.warnings, []);
+  for (const id of ['test.ui-contract', 'test.md-preview-contrast', 'render.options.default', 'render.library.default', 'render.md-preview.sweep.reader']) {
+    assert.ok(impact.ids.includes(id), path + ' must schedule ' + id);
+  }
+  assert.ok(!impact.ids.includes('test.popup-autosize'));
+  assert.ok(!impact.ids.includes('render.popup.default'));
 });

@@ -45,7 +45,7 @@ import { dirname, resolve, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const GOVERNED = /^(?:(?:popup|options|library|md-preview)\.html|(?:popup|options|library)(?:-[a-z-]+)?\.js|listbox\.js|md-[a-z-]+\.js|shared\.js|md-preview\.css|platinum-controls\.css|docs\/theme-surface\/ui-vocabulary\.json|scripts\/ui-vocabulary-baseline\.json)$/;
+const GOVERNED = /^(?:(?:popup|options|library|md-preview)\.html|(?:popup|options|library)(?:-[a-z-]+)?\.js|listbox\.js|md-[a-z-]+\.js|shared\.js|md-preview\.css|platinum-(?:controls|responsive)\.css|docs\/theme-surface\/ui-vocabulary\.json|scripts\/ui-vocabulary-baseline\.json)$/;
 const THEME_CSS_GOVERNED = /^(?:popup|options|library)\.css$/;
 const THEME_JS_GOVERNED = /^pinboard-themes\.js$/;
 
@@ -78,7 +78,7 @@ if (governed) {
   addGate("layout-lint", "docs/theme-surface/tools/layout-lint.mjs");
   addGate("ui-vocabulary", "scripts/ui-vocabulary-lint.mjs");
 }
-if (/^(?:md-preview|platinum-controls)\.css$/.test(rel)) {
+if (/^(?:md-preview|platinum-controls|platinum-responsive)\.css$/.test(rel)) {
   addGate("md-preview-contrast", "tests/md-preview-contrast-tests.mjs");
 }
 if (themeCssGoverned) {

@@ -5356,23 +5356,31 @@ for (const boot of [runPopupEarly, runOptionsEarly]) {
 }
 
 // Platinum listbox open-hover contrast guard & systemic CSS first-principles invariants
-// across all five surface stylesheets (popup.css, options.css, library.css, md-preview.css, platinum-controls.css).
+// across the surface stylesheets and both Platinum layers.
 {
-  const ptControlsCss = readFileSync(resolve(root, "platinum-controls.css"), "utf8");
+  const ptSheets = ["platinum-controls.css", "platinum-responsive.css"].map(file => [file, read(file)]);
+  const ptControlsCss = ptSheets.map(([, css]) => css).join("\n");
   check(/\.listbox-btn[\s\S]{0,120}:hover:enabled:not\(\[aria-expanded="true"\]/.test(ptControlsCss) &&
     /\[aria-expanded="true"\],\s*\[aria-expanded="true"\]:hover/.test(ptControlsCss),
     "platinum-controls.css: .listbox-btn hover must exclude [aria-expanded=\"true\"] and lock expanded+hover to paired dark sunken fill + white text");
 
-  // 0) Governance wiring: platinum-controls.css must never bypass layout-lint, edit-time hook, or pre-commit UI consumer arm.
+  // Chromium may reserve a scrollbar for any viewport-size query in
+  // action popup CSS, even when its selectors belong to a different page.
+  for (const [file, css] of [["popup.css", popupCss], ptSheets[0]]) {
+    const queries = parseStyleRules(css).flatMap(rule => rule.context)
+      .filter(at => /^@media\b.*\b(?:width|height)\b/i.test(at));
+    check(!queries.length, file + ": keep viewport queries out of the action popup: " + [...new Set(queries)].join(", "));
+  }
+
+  // Both layers must reach the same layout, edit-time and commit-time checks.
   const layoutLintSrc = read("docs/theme-surface/tools/layout-lint.mjs");
-  const consumerLintSrc = read("scripts/ui-consumer-lint.mjs");
-  const preCommitSrc = read("scripts/pre-commit-hook.sh");
-  check(layoutLintSrc.includes('"platinum-controls.css"'),
-    "layout-lint.mjs TARGETS must include platinum-controls.css");
-  check(/const GOVERNED = \/.*platinum-controls\\\.css.*\//.test(consumerLintSrc),
-    "scripts/ui-consumer-lint.mjs GOVERNED must include platinum-controls.css");
-  check(/UI_HTML_RE='[^']*platinum-controls\\\.css[^']*'/.test(preCommitSrc),
-    "scripts/pre-commit-hook.sh UI_HTML_RE must include platinum-controls.css");
+  const governed = new RegExp(read("scripts/ui-consumer-lint.mjs").match(/^const GOVERNED = \/(.+)\/;$/m)[1]);
+  const uiCommit = new RegExp(read("scripts/pre-commit-hook.sh").match(/^UI_HTML_RE='([^']+)'$/m)[1]);
+  for (const [file] of ptSheets) {
+    check(layoutLintSrc.includes(JSON.stringify(file)), "layout-lint.mjs TARGETS must include " + file);
+    check(governed.test(file), "scripts/ui-consumer-lint.mjs GOVERNED must include " + file);
+    check(uiCommit.test(file), "scripts/pre-commit-hook.sh UI_HTML_RE must include " + file);
+  }
 
   // Helper: split top-level comma-separated CSS values (respecting parentheses and quotes).
   const splitTopLevelComma = (value) => {
@@ -5461,14 +5469,14 @@ for (const boot of [runPopupEarly, runOptionsEarly]) {
     scanShadowOcclusions([["ok-tbox.css", ".tbox::after { box-shadow: inset 1px 1px 0 #000, inset 0 0 0 2px #000, inset 3px 3px 0 #fff; }"]]).length === 0,
     "ui-contract: scanShadowOcclusions self-test regressed");
 
-  const fiveSheets = [
+  const surfaceSheets = [
     ["popup.css", read("popup.css")],
     ["options.css", read("options.css")],
     ["library.css", read("library.css")],
     ["md-preview.css", read("md-preview.css")],
-    ["platinum-controls.css", ptControlsCss],
+    ...ptSheets,
   ];
-  const shadowOcclusions = scanShadowOcclusions(fiveSheets);
+  const shadowOcclusions = scanShadowOcclusions(surfaceSheets);
   check(shadowOcclusions.length === 0,
     `box-shadow bevel occlusion detected (earlier inset spread ring covers later bevel): [${shadowOcclusions.join("; ")}]`);
 
@@ -5507,7 +5515,7 @@ for (const boot of [runPopupEarly, runOptionsEarly]) {
     scanPseudoBoxSizing([["ok.css", ".switch-track::before { box-sizing: border-box; width: 12px; height: 12px; border: 1px solid #000; }"]]).length === 0 &&
     scanPseudoBoxSizing([["tick.css", ".chk::after { width: 3px; height: 7px; border: solid #fff; border-width: 0 2px 2px 0; }"]]).length === 0,
     "ui-contract: scanPseudoBoxSizing self-test regressed");
-  const pseudoBoxHits = scanPseudoBoxSizing(fiveSheets);
+  const pseudoBoxHits = scanPseudoBoxSizing(surfaceSheets);
   check(pseudoBoxHits.length === 0,
     `bordered ::before/::after without explicit box-sizing (defaults to content-box and overflows by 2px): [${pseudoBoxHits.join("; ")}]`);
 
@@ -5548,7 +5556,7 @@ for (const boot of [runPopupEarly, runOptionsEarly]) {
     scanIconButtonTraps([["bad2.css", ".pb-hl-note-btn + .pb-hl-explain-btn { border-left: 1px solid var(--border); }"]]).length === 1 &&
     scanIconButtonTraps([["ok.css", ".pb-hl-dict-btn { width: 22px; height: 22px; padding: 0; }"]]).length === 0,
     "ui-contract: scanIconButtonTraps self-test regressed");
-  const iconTrapHits = scanIconButtonTraps(fiveSheets);
+  const iconTrapHits = scanIconButtonTraps(surfaceSheets);
   check(iconTrapHits.length === 0,
     `icon-only button geometry/separator violation: [${iconTrapHits.join("; ")}]`);
 
@@ -5609,7 +5617,7 @@ for (const boot of [runPopupEarly, runOptionsEarly]) {
     scanDisclosureSummaries([["bad-ua.css", "#desc > summary { cursor: pointer; color: inherit; }"]]).length === 1 &&
     scanDisclosureSummaries([["ok.css", ".disc > summary { cursor: pointer; list-style: none; } .disc > summary::-webkit-details-marker { display: none; } .disc > summary::after { width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; }"]]).length === 0,
     "ui-contract: scanDisclosureSummaries self-test regressed");
-  const summaryHits = scanDisclosureSummaries(fiveSheets);
+  const summaryHits = scanDisclosureSummaries(surfaceSheets);
   check(summaryHits.length === 0,
     `disclosure <summary> contract violation: [${summaryHits.join("; ")}]`);
 
@@ -5619,7 +5627,7 @@ for (const boot of [runPopupEarly, runOptionsEarly]) {
     check(declarationValueMap(css, ".btn > span:empty:not(.btn-ic)").get("display") === "none",
       `${file}: missing .btn > span:empty:not(.btn-ic) { display: none } (setBtnIcon empty label shifts icon-only buttons off-center via flex gap)`);
   }
-  check(declarationValueMap(fiveSheets[3][1], ".action-btn > span:empty:not(.btn-ic, .send-tri, .rail-sec-tri)").get("display") === "none",
+  check(declarationValueMap(surfaceSheets[3][1], ".action-btn > span:empty:not(.btn-ic, .send-tri, .rail-sec-tri)").get("display") === "none",
     "md-preview.css: missing .action-btn > span:empty:not(.btn-ic, .send-tri, .rail-sec-tri) { display: none } (must suppress empty labels without hiding .send-tri dropdown carets)");
 
   // 7) Theme preset row layout, Platinum first in Adaptive with Apple icon, & no unselected swatch dots:
@@ -5696,8 +5704,8 @@ for (const boot of [runPopupEarly, runOptionsEarly]) {
   const ptImgFixBtn = declarationValueMap(ptControlsCss, 'html[data-reader-theme="platinum"] .pbp-img-fix-btn');
   const ptMsgBarPlain = declarationValueMap(ptControlsCss, 'html[data-reader-theme="platinum"] .msg-bar');
   const ptMsgBarScoped = declarationValueMap(ptControlsCss, 'html[data-reader-theme="platinum"] .msg-bar:not(:where(#export-summary))');
-  const readerExportSummary = declarationValueMap(fiveSheets[3][1], "#export-summary");
-  const readerExpScope = declarationValueMap(fiveSheets[3][1], ".exp-scope");
+  const readerExportSummary = declarationValueMap(surfaceSheets[3][1], "#export-summary");
+  const readerExpScope = declarationValueMap(surfaceSheets[3][1], ".exp-scope");
   const minHorizPadPx = (map) => {
     const raw = (map.get("padding-inline") || map.get("padding") || "").trim().split(/\s+/);
     const h = raw.length >= 2 ? raw[1] : raw[0] || "";
@@ -5751,29 +5759,29 @@ for (const boot of [runPopupEarly, runOptionsEarly]) {
   const ptSelDark = declarationValueMap(ptControlsCss, 'html[data-theme="platinum-dark"] ::selection');
   const ptSelReader = declarationValueMap(ptControlsCss, 'html[data-reader-theme="platinum"] ::selection');
   const ptBookmarkBadge = declarationValueMap(ptControlsCss, 'html[data-reader-theme="platinum"] #reader-bookmark-section > .bookmark-badge');
-  const readerBookmarkBadge = declarationValueMap(fiveSheets[3][1], "#reader-bookmark-section > .bookmark-badge");
-  const readerBookmarkIc = declarationValueMap(fiveSheets[3][1], ".reader-bookmark-ic.action-btn");
-  const readerBookmarkIcBefore = declarationValueMap(fiveSheets[3][1], ".reader-bookmark-ic::before");
-  const railSecOpen = declarationValueMap(fiveSheets[3][1], ".rail-sec-open");
-  const railSecOpenBefore = declarationValueMap(fiveSheets[3][1], ".rail-sec-open::before");
-  const hlCardAiBtn = declarationValueMap(fiveSheets[3][1], ".hl-card-ai-explain");
-  const askIc = declarationValueMap(fiveSheets[3][1], ".ask-ic");
-  const skimIc = declarationValueMap(fiveSheets[3][1], ".skim-ic");
-  const popupHeaderIc = declarationValueMap(fiveSheets[0][1], ".header-bar .header-ic");
-  const popupHeaderIcBefore = declarationValueMap(fiveSheets[0][1], ".header-bar .header-ic::before");
+  const readerBookmarkBadge = declarationValueMap(surfaceSheets[3][1], "#reader-bookmark-section > .bookmark-badge");
+  const readerBookmarkIc = declarationValueMap(surfaceSheets[3][1], ".reader-bookmark-ic.action-btn");
+  const readerBookmarkIcBefore = declarationValueMap(surfaceSheets[3][1], ".reader-bookmark-ic::before");
+  const railSecOpen = declarationValueMap(surfaceSheets[3][1], ".rail-sec-open");
+  const railSecOpenBefore = declarationValueMap(surfaceSheets[3][1], ".rail-sec-open::before");
+  const hlCardAiBtn = declarationValueMap(surfaceSheets[3][1], ".hl-card-ai-explain");
+  const askIc = declarationValueMap(surfaceSheets[3][1], ".ask-ic");
+  const skimIc = declarationValueMap(surfaceSheets[3][1], ".skim-ic");
+  const popupHeaderIc = declarationValueMap(surfaceSheets[0][1], ".header-bar .header-ic");
+  const popupHeaderIcBefore = declarationValueMap(surfaceSheets[0][1], ".header-bar .header-ic::before");
   const ptPopupHeaderIc = declarationValueMap(ptControlsCss, 'html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .header-bar .header-ic');
   const ptHlBarDot = declarationValueMap(ptControlsCss, 'html[data-reader-theme="platinum"] #pb-hl-bar .pb-hl-dot');
   const ptHlCardDot = declarationValueMap(ptControlsCss, 'html[data-reader-theme="platinum"] #pb-hl-card .hl-card-dot');
   const ptHlList = declarationValueMap(ptControlsCss, 'html[data-reader-theme="platinum"] .hl-list:not(:empty)');
   const ptHlItemDelRest = declarationValueMap(ptControlsCss, 'html[data-reader-theme="platinum"] .hl-item-del');
-  const hlCardNote = declarationValueMap(fiveSheets[3][1], ".hl-card-note");
-  const kbdHelpPop = declarationValueMap(fiveSheets[3][1], "#kbd-help-pop");
+  const hlCardNote = declarationValueMap(surfaceSheets[3][1], ".hl-card-note");
+  const kbdHelpPop = declarationValueMap(surfaceSheets[3][1], "#kbd-help-pop");
   check(
     ptSelLight.get("background") === "#b8b8b8" && ptSelLight.get("color") === "#111111" &&
     ptSelDark.get("background") === "#383838" && ptSelDark.get("color") === "#ffffff" &&
     ptReaderRoot.get("--selection") === "light-dark(#b8b8b8, #383838)" &&
     ptSelReader.get("background") === "var(--selection)" &&
-    !fiveSheets[3][1].includes(".rail-ident a.bookmark-badge") &&
+    !surfaceSheets[3][1].includes(".rail-ident a.bookmark-badge") &&
     !ptControlsCss.includes(".rail-ident a.bookmark-badge") &&
     ptBookmarkBadge.get("box-shadow") === "none" &&
     readerBookmarkBadge.get("height") === "20px" &&
@@ -5846,12 +5854,12 @@ for (const boot of [runPopupEarly, runOptionsEarly]) {
   }
 
   const ptLibScrollPad = declarationValueMap(
-    ptControlsCss,
+    read("platinum-responsive.css"),
     'html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) :is(.vocab-detail-pane, .notes-detail-pane, .ask-library-pane, .vocab-list-pane, .notes-list-pane, .ask-library-index)',
     { context: ["@media (min-width: 861px)"] },
   );
   check(parseInt(ptLibScrollPad.get("scroll-padding-top") || "0", 10) >= 24,
-    "platinum-controls.css: Library panes with sticky ::before titlebars must set scroll-padding-top >= 24px at min-width: 861px");
+    "platinum-responsive.css: Library panes with sticky ::before titlebars must set scroll-padding-top >= 24px at min-width: 861px");
 
   // 8i) Self-contained platinum-ui static anti-trap & Gray zero-purple gates:
   //   (1) Zero purple/lavender across platinum-controls.css, platinum-{light,dark}.tokens.json,
@@ -5901,7 +5909,7 @@ for (const boot of [runPopupEarly, runOptionsEarly]) {
   const ptDarkPilot = JSON.parse(ptDarkPilotRaw);
   const shippedSiteThemes = runInNewContext(`${read("pinboard-themes.js")}; PINBOARD_THEMES`);
   const purpleSources = [
-    ["platinum-controls.css", stripCssCommentsSafe(ptControlsCss)],
+    ...ptSheets.map(([file, css]) => [file, stripCssCommentsSafe(css)]),
     ["platinum-light.tokens.json", ptLightPilotRaw],
     ["platinum-dark.tokens.json", ptDarkPilotRaw],
     ["patternsLayer(platinum-light)", stripCssCommentsSafe(patternsLayer(ptLightPilot))],
@@ -8326,7 +8334,7 @@ for (const f of readdirSync(root).filter((n) => n.endsWith(".js"))) {
   const isItalicDecl = (d) =>
     (d.property === "font-style" && /^(italic|oblique)/i.test(d.value)) ||
     (d.property === "font" && /\b(italic|oblique)\b/i.test(d.value));
-  const italicFiles = [["popup.css", popupCss], ["options.css", optionsCss], ["library.css", libraryCss], ["md-preview.css", mdCss], ["platinum-controls.css", read("platinum-controls.css")]];
+  const italicFiles = [["popup.css", popupCss], ["options.css", optionsCss], ["library.css", libraryCss], ["md-preview.css", mdCss], ["platinum-controls.css", read("platinum-controls.css")], ["platinum-responsive.css", read("platinum-responsive.css")]];
   for (const [fileName, css] of italicFiles) {
     const allowed = ITALIC_ALLOWLIST[fileName] || {};
     for (const rule of parseStyleRules(css)) {

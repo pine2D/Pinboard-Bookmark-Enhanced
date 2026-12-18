@@ -47,8 +47,8 @@ function features(name) {
   return [...new Set(out)];
 }
 const sourcePatterns = {
-  popup: ['popup*.js', 'popup.html', 'popup.css', 'platinum-controls.css'], options: ['options*.js', 'options.html', 'options.css', 'platinum-controls.css'],
-  library: ['library*.js', 'library.html', 'library.css', 'platinum-controls.css'], 'md-preview': ['md-*.js', 'md-preview.html', 'md-preview.css', 'platinum-controls.css'],
+  popup: ['popup*.js', 'popup.html', 'popup.css', 'platinum-controls.css'], options: ['options*.js', 'options.html', 'options.css', 'platinum-controls.css', 'platinum-responsive.css'],
+  library: ['library*.js', 'library.html', 'library.css', 'platinum-controls.css', 'platinum-responsive.css'], 'md-preview': ['md-*.js', 'md-preview.html', 'md-preview.css', 'platinum-controls.css', 'platinum-responsive.css'],
   pinboard: ['pinboard-*.js'], background: ['background.js', 'shared.js', 'manifest.json'],
   tooling: ['scripts/audit*.mjs', 'tests/audit*-tests.mjs'],
 };
@@ -57,6 +57,12 @@ export const TEST_SCENARIOS = testFiles.filter(name => name !== 'pinboard-theme-
   const base = name.replace(/-tests\.(html|mjs)$/, '');
   const surfaces = ownership(base);
   const file = 'tests/' + name;
+  if (base === 'popup-autosize') return {
+    id: 'test.popup-autosize', runner: 'node', file, surfaces, features: features(base),
+    kinds: ['layout', 'contract'], browser: true, headed: true, axes: { font: ['native', 'ci'] },
+    files: [file, ...sourcePatterns.popup, 'tests/bookmark-live-pinboard-mock.mjs', 'scripts/qa-session.mjs'],
+    dependencies: [],
+  };
   return {
     id: 'test.' + base, runner: name.endsWith('.html') ? 'html' : 'node', file,
     surfaces, features: features(base), kinds: ['popup-label-fit', 'confirm-layout'].includes(base) ? ['layout', 'i18n'] : base === 'theme-platinum-render' ? ['layout', 'contract'] : [name.endsWith('.html') || ['ask-history', 'library-ask-history', 'bookmark-service-runtime', 'upgrade-path'].includes(base) ? 'logic' : 'contract'],

@@ -23,6 +23,7 @@ const TARGETS = [
   resolve(ROOT, "options.css"),
   resolve(ROOT, "library.css"),
   resolve(ROOT, "platinum-controls.css"),
+  resolve(ROOT, "platinum-responsive.css"),
 ];
 
 let blockers = 0;

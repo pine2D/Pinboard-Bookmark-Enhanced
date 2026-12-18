@@ -1,6 +1,6 @@
 ---
 trigger: glob
-globs: "docs/theme-surface/**, popup.css, options.css, library.css, platinum-controls.css, pinboard-themes.js, tests/render-audit-checklist.mjs, tests/render-audit-known-failures.json, tests/ui-contract-tests.mjs, scripts/ui-render-audit.mjs, scripts/audit-render-scenarios.mjs, scripts/render-audit-ledger.mjs, tests/audit-render-*-tests.mjs, scripts/options-help-render-audit.mjs, tests/pinboard-theme-render-tests.mjs, tests/md-preview-contrast-tests.mjs, tests/theme-*-tests.mjs"
+globs: "docs/theme-surface/**, popup.css, options.css, library.css, platinum-controls.css, platinum-responsive.css, pinboard-themes.js, tests/render-audit-checklist.mjs, tests/render-audit-known-failures.json, tests/ui-contract-tests.mjs, scripts/ui-render-audit.mjs, scripts/audit-render-scenarios.mjs, scripts/render-audit-ledger.mjs, tests/audit-render-*-tests.mjs, scripts/options-help-render-audit.mjs, tests/pinboard-theme-render-tests.mjs, tests/md-preview-contrast-tests.mjs, tests/theme-*-tests.mjs"
 ---
 
 # Theme Factory 深水区（站点主题 + 三表面 UI 主题）

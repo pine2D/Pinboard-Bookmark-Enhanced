@@ -19895,6 +19895,7 @@ suite("Reader Vision pure helpers (P1-C)", () => {
   await atest("A3: #rendered-view table.pbp-infobox computes display:table and capped width in both default and Platinum themes", async () => {
     const cssBase = new URL("../md-preview.css", location.href).href;
     const cssPt = new URL("../platinum-controls.css", location.href).href;
+    const cssResponsive = new URL("../platinum-responsive.css", location.href).href;
     const frame = document.createElement("iframe");
     frame.setAttribute("style", "position:fixed;left:-9999px;top:0;width:700px;height:400px;border:0");
     document.body.appendChild(frame);
@@ -19904,6 +19905,7 @@ suite("Reader Vision pure helpers (P1-C)", () => {
         frame.srcdoc = '<!doctype html><html><head>'
           + '<link rel="stylesheet" href="' + cssBase + '">'
           + '<link rel="stylesheet" href="' + cssPt + '">'
+          + '<link rel="stylesheet" href="' + cssResponsive + '">'
           + '</head><body><main id="rendered-view" style="width:600px;font-size:16px">'
           + '<table class="pbp-infobox" id="ib"><caption>ACME</caption><tbody><tr><th>Key</th><td>Value</td></tr></tbody></table>'
           + '</main></body></html>';
@@ -19927,6 +19929,7 @@ suite("Reader Vision pure helpers (P1-C)", () => {
   await atest("REG-3: narrow 360px viewport infobox with 64-hex <pre> and long unbroken caption never widens reader or exported HTML", async () => {
     const cssBase = new URL("../md-preview.css", location.href).href;
     const cssPt = new URL("../platinum-controls.css", location.href).href;
+    const cssResponsive = new URL("../platinum-responsive.css", location.href).href;
     const hex64 = "abcdef0123456789".repeat(4);
     const longCap = "Nicotinamide_adenine_dinucleotide_phosphate_dehydrogenase";
     const ibHtml = '<table class="pbp-infobox" id="ib-wide"><caption>' + longCap + '</caption><tbody>'
@@ -19945,6 +19948,7 @@ suite("Reader Vision pure helpers (P1-C)", () => {
         frame.srcdoc = '<!doctype html><html><head>'
           + '<link rel="stylesheet" href="' + cssBase + '">'
           + '<link rel="stylesheet" href="' + cssPt + '">'
+          + '<link rel="stylesheet" href="' + cssResponsive + '">'
           + '</head><body style="margin:0;padding:0 46px;font-size:16px"><main id="rendered-view" style="width:268px">'
           + ibHtml + '</main></body></html>';
       });
@@ -19975,6 +19979,7 @@ suite("Reader Vision pure helpers (P1-C)", () => {
   await atest("G3: nested child table inside table.pbp-infobox keeps normal horizontal header widths in default, Platinum, and exported HTML", async () => {
     const cssBase = new URL("../md-preview.css", location.href).href;
     const cssPt = new URL("../platinum-controls.css", location.href).href;
+    const cssResponsive = new URL("../platinum-responsive.css", location.href).href;
     const nestedIbHtml = '<table class="pbp-infobox" id="ib-nested"><tbody>'
       + '<tr><th scope="row">Medals</th><td>'
       + '<table id="inner-medals"><thead><tr><th>Gold</th><th>Silver</th><th>Bronze</th></tr></thead>'
@@ -19992,6 +19997,7 @@ suite("Reader Vision pure helpers (P1-C)", () => {
         frame.srcdoc = '<!doctype html><html><head>'
           + '<link rel="stylesheet" href="' + cssBase + '">'
           + '<link rel="stylesheet" href="' + cssPt + '">'
+          + '<link rel="stylesheet" href="' + cssResponsive + '">'
           + '</head><body style="margin:0;padding:24px;font-size:16px"><main id="rendered-view" style="width:720px">'
           + nestedIbHtml + '</main></body></html>';
       });

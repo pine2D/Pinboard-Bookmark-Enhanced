@@ -148,6 +148,7 @@ const AI_PROVIDERS_LABEL = '[ai-providers] checking AI provider single-source sy
 const AI_PROVIDERS_COMMANDS = ['node scripts/sync-ai-providers.mjs --check', 'node tests/ai-providers-source-tests.mjs'];
 const SETTINGS_SCHEMA_LABEL = '[settings-schema] checking settings schema single-source sync, DOM coverage and AST gate + self-tests';
 const SETTINGS_SCHEMA_COMMANDS = ['node scripts/sync-settings-schema.mjs --check', 'node tests/settings-schema-tests.mjs'];
+const POPUP_AUTOSIZE_LABEL = '[popup-autosize] checking real action popup bounds on first open and reopen at 1x, 1.5x and 2x';
 const TYPECHECK_LABEL = '[typecheck] checking JSDoc and null-safety types on the pure data-layer modules + self-tests';
 const TYPECHECK_COMMANDS = ['node scripts/typecheck-data-layer.mjs', 'node tests/typecheck-data-layer-tests.mjs'];
 const RUNTIME_MESSAGES_LABEL = '[runtime-messages] checking runtime message single-source sync, MV3 onMessage channel rules and AST parity + self-tests';
@@ -164,6 +165,7 @@ const EXPECTED_LABELS = [OLD_LABELS[0], NEW_LABEL, ...OLD_LABELS.slice(1, afterE
   .flatMap((l) => (l === REGISTERS_LABEL ? [l, DOCTOR_LABEL, SENTINEL_LABEL] : [l]))
   .flatMap((l) => (l.startsWith('[ask-history]') ? [l, UPGRADE_LABEL] : [l]))
   .flatMap((l) => (l.startsWith('[script-graph]') ? [l, TYPECHECK_LABEL] : [l]))
+  .flatMap((l) => (l.startsWith('[popup-label-fit]') ? [l, POPUP_AUTOSIZE_LABEL] : [l]))
   .flatMap((l) => (l === '[store-descriptions] checking CWS store copy is regenerated from the READMEs' ? [l, AI_PROVIDERS_LABEL, SETTINGS_SCHEMA_LABEL, RUNTIME_MESSAGES_LABEL, HARD_RULES_LABEL, DIAG_ERRORS_LABEL] : [l]));
 const JOURNEY_STAGES = ['bookmark-services', 'ask-history', 'upgrade-path', 'selection', 'draft', 'options-save', 'translate-stop',
   'layouts', 'journey', 'discovery', 'reader-save-export'];
@@ -259,6 +261,11 @@ test('the diag-errors gate runs exactly once in the static group', () => {
 
 test('the theme-platinum-render gate runs in the render group', () => {
   assert.ok(full.commands.some((x) => x.command === 'node tests/theme-platinum-render-tests.mjs' && x.group === 'render'), 'node tests/theme-platinum-render-tests.mjs must be a render gate');
+});
+
+test('real action popup autosizing runs once in the render group', () => {
+  const runs = full.commands.filter(x => x.command === 'node tests/popup-autosize-tests.mjs');
+  assert.deepEqual(runs.map(x => x.group), ['render']);
 });
 
 test('the glob gates follow the directory', () => {

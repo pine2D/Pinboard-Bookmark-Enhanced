@@ -30,7 +30,7 @@ STAGED=$(git diff --cached --name-only --diff-filter=ACMR)
 # removing a rule file or a register breaks the index without changing a kept file.
 STAGED_WITH_DELETES=$(git diff --cached --name-only --no-renames)
 THEME_RE='^(docs/theme-surface/(pilots/[^/]+\.tokens\.json|composers/[^/]+\.mjs|tools/[^/]+\.mjs|tools/override-debt-baseline\.json|manifest\.json|tokens\.schema\.json)|pinboard-themes\.js|popup\.css|options\.css|library\.css)$'
-UI_HTML_RE='^((popup|options|library|md-preview)\.html|md-preview\.css|platinum-controls\.css|(popup|options|library)(-[a-z-]+)?\.js|listbox\.js|md-dict\.js|dict-[a-z-]+\.js)$'
+UI_HTML_RE='^((popup|options|library|md-preview)\.html|md-preview\.css|platinum-(controls|responsive)\.css|(popup|options|library)(-[a-z-]+)?\.js|listbox\.js|md-dict\.js|dict-[a-z-]+\.js)$'
 UI_VOCAB_RE='^((popup|options|library|md-preview)\.html|(popup|options|library)(-[a-z-]+)?\.js|listbox\.js|md-[a-z-]+\.js|shared\.js|docs/theme-surface/ui-vocabulary\.json|scripts/ui-vocabulary-baseline\.json|scripts/ui-vocabulary-lint\.mjs)$'
 CHANGED=$(printf '%s
 ' "$STAGED" | grep -E "$THEME_RE")
@@ -38,7 +38,7 @@ UI_HTML_CHANGED=$(printf '%s
 ' "$STAGED" | grep -E "$UI_HTML_RE")
 UI_VOCAB_CHANGED=$(printf '%s
 ' "$STAGED" | grep -E "$UI_VOCAB_RE")
-READER_CONTRAST_CHANGED=$(printf '%s\n' "$STAGED" | grep -E '^(md-preview\.css|platinum-controls\.css|tests/md-preview-contrast-tests\.mjs)$')
+READER_CONTRAST_CHANGED=$(printf '%s\n' "$STAGED" | grep -E '^(md-preview\.css|platinum-(controls|responsive)\.css|tests/md-preview-contrast-tests\.mjs)$')
 AUDIT_CHANGED=$(printf '%s\n' "$STAGED" | grep -E '^(scripts/(audit[^/]*|ui-render-audit|qa-drive|qa-session|ecdict-import-perf|perf-cold-sample|options-help-render-audit)\.mjs|tests/(audit[^/]*-tests|pinboard-theme-render-tests|render-audit-checklist)\.mjs|scripts/(verify|pre-commit-hook)\.sh)$')
 # Registers group: the five registers, the lint and its tests, plus the files
 # freshness-ledger.md is checked against (ai.js holds the provider registry,

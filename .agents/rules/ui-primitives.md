@@ -1,6 +1,6 @@
 ---
 trigger: glob
-globs: "popup.html, options.html, library.html, md-preview.html, popup.css, options.css, library.css, md-preview.css, platinum-controls.css, shared.js, listbox.js, library.js, library-vocab.js, library-notes.js, docs/theme-surface/ui-vocabulary.json, scripts/ui-vocabulary-baseline.json"
+globs: "popup.html, options.html, library.html, md-preview.html, popup.css, options.css, library.css, md-preview.css, platinum-controls.css, platinum-responsive.css, shared.js, listbox.js, library.js, library-vocab.js, library-notes.js, docs/theme-surface/ui-vocabulary.json, scripts/ui-vocabulary-baseline.json"
 ---
 
 # UI 原语与设计语言（改任何表面 HTML/CSS 前必读）

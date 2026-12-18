@@ -392,6 +392,19 @@ try {
 
   const page = await context.newPage();
 
+  // Check what actually loaded, including the forced-colors opt-out and
+  // cascade order. Even unmatched width queries can disturb popup autosizing.
+  async function openSurface(surface) {
+    await page.goto(ORIGIN + "/" + surface + ".html", { waitUntil: "load" });
+    const sheets = await page.evaluate(() => Array.from(document.styleSheets)
+      .filter(sheet => sheet.href && new URL(sheet.href).pathname.startsWith("/platinum-"))
+      .map(sheet => [new URL(sheet.href).pathname, sheet.media.mediaText, sheet.cssRules.length > 0]));
+    const expected = ["/platinum-controls.css"];
+    if (surface !== "popup") expected.push("/platinum-responsive.css");
+    record(JSON.stringify(sheets) === JSON.stringify(expected.map(path => [path, "(forced-colors: none)", true])),
+      surface + ": unexpected Platinum stylesheets " + JSON.stringify(sheets));
+  }
+
   const relLum = ([r, g, b]) => {
     const lin = (c) => {
       const s = c / 255;
@@ -534,7 +547,7 @@ try {
     // ---- 1. Popup (460x680) ----
     await page.emulateMedia({ colorScheme: mode });
     await page.setViewportSize({ width: 460, height: 680 });
-    await page.goto(`${ORIGIN}/popup.html`, { waitUntil: "load" });
+    await openSurface("popup");
     const popupExtra = await page.evaluate(({ themeAttr, icons }) => {
       document.documentElement.setAttribute("data-theme", themeAttr);
       document.querySelectorAll(".btn-ic[data-ic]").forEach((s) => { s.innerHTML = icons[s.dataset.ic] || ""; });
@@ -617,7 +630,7 @@ try {
 
     // ---- 2. Options (1120x820 — General key-toggle + Appearance preset/select/switches) ----
     await page.setViewportSize({ width: 1120, height: 820 });
-    await page.goto(`${ORIGIN}/options.html`, { waitUntil: "load" });
+    await openSurface("options");
     await page.evaluate(({ themeAttr, icons }) => {
       document.documentElement.setAttribute("data-theme", themeAttr);
       document.documentElement.setAttribute("data-options-ready", "");
@@ -871,7 +884,7 @@ try {
 
     // ---- 3. Library (1200x820 — Ask view with framed table & code well + active row) ----
     await page.setViewportSize({ width: 1200, height: 820 });
-    await page.goto(`${ORIGIN}/library.html`, { waitUntil: "load" });
+    await openSurface("library");
     const libraryExtra = await page.evaluate(({ themeAttr, icons }) => {
       document.documentElement.setAttribute("data-theme", themeAttr);
       document.documentElement.setAttribute("data-options-ready", "");
@@ -964,7 +977,7 @@ try {
 
     // ---- 4. Reader / md-preview (1280x860 — prose, framed table, sunken pre, .pbv-play) ----
     await page.setViewportSize({ width: 1280, height: 860 });
-    await page.goto(`${ORIGIN}/md-preview.html`, { waitUntil: "load" });
+    await openSurface("md-preview");
     const readerExtra = await page.evaluate(({ mode, icons }) => {
       document.documentElement.setAttribute("data-reader-theme", "platinum");
       document.documentElement.style.colorScheme = mode;

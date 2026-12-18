@@ -1,6 +1,6 @@
 ---
 trigger: glob
-globs: "md-preview.html, md-preview.css, platinum-controls.css, md-preview.js, md-ai-core.js, md-translate.js, md-ask.js, md-highlight.js, md-reader.js, md-skim.js, md-convert.js, md-epub.js, md-mermaid.js, md-export-send.js, md-video.js, bili-player-bridge.js, md-bookmark.js, md-dict.js, md-ocr.js, md-speech.js, md-vocab-echo.js, jina.js, site-rules.js, md-preview-theme-early.js, tests/md-preview-contrast-tests.mjs"
+globs: "md-preview.html, md-preview.css, platinum-controls.css, platinum-responsive.css, md-preview.js, md-ai-core.js, md-translate.js, md-ask.js, md-highlight.js, md-reader.js, md-skim.js, md-convert.js, md-epub.js, md-mermaid.js, md-export-send.js, md-video.js, bili-player-bridge.js, md-bookmark.js, md-dict.js, md-ocr.js, md-speech.js, md-vocab-echo.js, jina.js, site-rules.js, md-preview-theme-early.js, tests/md-preview-contrast-tests.mjs"
 ---
 
 # md-preview 阅读器深水区
