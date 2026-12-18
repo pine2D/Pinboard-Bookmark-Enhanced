@@ -1376,6 +1376,11 @@ async function showMain(token) {
     // quick-actions bar (a sibling of #main-section) untouched.
     $id("main-section").classList.add("unsupported-url");
     $id("url-warning").classList.remove("hidden");
+    // Recent bookmarks never load on this path. Only space the warning away
+    // from actual shortcuts; the queue and batch progress can still appear.
+    qa?.toggleAttribute("data-shortcuts", !!qa.querySelector(
+      ".search-row:not(.hidden), .quick-links:not(.hidden), .quick-row:not(.hidden)"
+    ));
     syncStripDivider();
     $id("url-input").value = "";
     $id("title-input").value = "";

@@ -2494,6 +2494,7 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .batch-progress {
   background: var(--pt-group-bg);
   color: var(--pt-ink);
+  margin-top: 0; /* The status bar already supplies a top inset. */
 }
 
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .batch-progress-bar {
@@ -2510,12 +2511,16 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .batch-prog
   transition: none;
 }
 
-/* Bottom .quick-actions styled as classic Mac OS 9 .statusbar utility strip */
-html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .quick-actions {
+/* The divider and permanently mounted progress wrapper are not content.
+   Paint the status bar only while a real block or the nested progress is up. */
+html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .quick-actions:has(
+  > :not(.hidden, [hidden], .divider, .batch-progress-wrap),
+  > .batch-progress-wrap > .batch-progress:not(.hidden)
+) {
   background: var(--pt-win);
   border-top: 1px solid var(--pt-frame);
   box-shadow: inset 1px 1px 0 var(--pt-glint), inset -1px -1px 0 var(--pt-bevel-d2);
-  padding-top: 8px;
+  padding-top: var(--pp-sp-4);
 }
 
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .quick-actions .divider {

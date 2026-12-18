@@ -904,9 +904,9 @@ html .existing-banner button.action-link { color: inherit; text-decoration: unde
 /* With the form gone, .form-body's top inset was a strip of page colour
    between two bg2 bands (header, warning), and the quick actions -- whose
    divider is hidden here -- sat flush under the warning (critique 2026-10-19).
-   The warning now attaches to the header; the space moves below it. */
+   Only leave space below the warning when it leads into shortcuts. */
 #main-section.unsupported-url .form-body { padding-top: 0; }
-#main-section.unsupported-url + .quick-actions { padding-top: var(--pp-sp-4); }
+#main-section.unsupported-url + .quick-actions[data-shortcuts] { padding-top: var(--pp-sp-4); }
 .row { --pp-row-control-h: var(--pp-control-h); display: flex; padding: var(--pp-sp-2) var(--pp-sp-5); gap: var(--pp-sp-4); }
 #presets-row, #suggest-row, #ai-tags-row, #ai-setup-row { --pp-row-control-h: var(--pp-control-h-sm); }
 .label {
@@ -1535,6 +1535,9 @@ input[type="text"].search-field:focus-visible:not(:disabled) { box-shadow: var(-
  * retires the 3px hi-DPI clip buffer this container used to carry: the last
  * block's own sp-4 now absorbs the fractional-height floor instead of a
  * rounded button edge. */
+/* Keep the last block's bottom margin inside the strip without changing the
+   progress wrapper's height (the cancel button centres on that wrapper). */
+.quick-actions { display: flow-root; }
 .quick-actions .divider {
   border: none;
   border-top: 1px solid var(--pp-divider);
@@ -1853,6 +1856,11 @@ html[data-theme] #jina-md-history-pop { color: var(--pp-fg); }
   overflow: hidden;
   animation: fadeSlideDown var(--pp-motion-duration) var(--ease-out);
 }
+/* When only a live batch follows the warning, leave room above the
+   bar for the cancel target. An idle wrapper must remain zero-height. */
+:where(.unsupported-url + .quick-actions:not([data-shortcuts])) .batch-progress {
+  margin-top: var(--pp-sp-4);
+}
 .batch-progress-fill {
   position: absolute; inset: 0 auto 0 0;
   width: 0%;
@@ -1868,7 +1876,8 @@ html[data-theme] #jina-md-history-pop { color: var(--pp-fg); }
 .batch-cancel-btn {
   position: absolute;
   top: 50%; right: 1px;
-  transform: translateY(-50%);
+  /* Position independently of the theme's button press transform. */
+  translate: 0 -50%;
   width: 24px; height: 24px;
   display: inline-flex; align-items: center; justify-content: center;
   padding: 0; border: none; background: none;
@@ -3517,6 +3526,10 @@ html[data-theme="platinum-dark"] {
  * on Chromium 140) and can restore arrow buttons. This extension is
  * Chromium-only, so no Firefox fallback is needed. */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
+/* At the 800px cap a vertical scrollbar can push even the clamped body over
+   budget. Chrome then reserves a horizontal track despite overflow-x:hidden.
+   Outrank Platinum's 15px rule on the body alone, including after shrinking. */
+html body::-webkit-scrollbar:horizontal { height: 0; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-corner { background: transparent; }
 /* Preset themes keep their audited thumb contract (fg-muted, ≥3:1 on all 14
