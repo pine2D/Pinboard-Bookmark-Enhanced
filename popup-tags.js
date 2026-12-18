@@ -219,10 +219,12 @@ function pbpRenderSuggestedTags(container, popular, recommended, ruleTags = fals
 }
 
 // ---- Fetch All User Tags (with local cache) ----
+let refreshTagCompletions = null;
 function applyTagData(counts) {
   allUserTagCounts = counts;
   allUserTags = pbpTagsByCount(counts); // shared.js: same ordering the SW AI prompts use (A14)
   tagVocabIndex = pbpTagVocabIndex(counts);
+  refreshTagCompletions?.();
 }
 
 // Completion compares NFC lowercase text and excludes by the shared dedupe
@@ -347,7 +349,8 @@ function showTagSyncError(i18nKey, args = []) {
 function setupTagsInput() {
   const input = $id("tags-input");
   const dropdown = $id("tags-autocomplete");
-  let acRaf = 0;
+  let acRaf = 0, composing = false;
+  let shownValue = "", shownAccount = "";
   // The shell and the list meet on one pixel row, so while the list is open the
   // shell squares its two bottom corners and the pair reads as one box
   // (popup.css .tags-input-wrap.ac-open). A class rather than
@@ -355,6 +358,7 @@ function setupTagsInput() {
   // in the tag field, which is the popup's hottest path.
   const wrap = input.closest(".tags-input-wrap");
   function closeAutocomplete() {
+    if (acRaf) { cancelAnimationFrame(acRaf); acRaf = 0; }
     dropdown.classList.add("hidden");
     wrap?.classList.remove("ac-open");
     input.setAttribute("aria-expanded", "false");
@@ -362,23 +366,38 @@ function setupTagsInput() {
     acIndex = -1;
     if (typeof pbpRememberPopupDraft === "function") pbpRememberPopupDraft();
   }
-  function openAutocomplete() {
+  function openAutocomplete(index = 0) {
+    if (dropdown.classList.contains("hidden")) shownAccount = pbpBookmarkConnection(settings).account;
+    shownValue = input.value;
     dropdown.classList.remove("hidden");
     wrap?.classList.add("ac-open");
     input.setAttribute("aria-expanded", "true");
+    acIndex = index;
+    updateAc(dropdown.querySelectorAll(".ac-item"), input, index > 0);
   }
+  // A cache read or network response can finish after the first keystroke.
+  // Refresh only this open query, preserving the choice by name, not rank.
+  refreshTagCompletions = () => {
+    if (dropdown.classList.contains("hidden") || composing || acRaf) return;
+    if (!pbpPopupTagAccountIsCurrent(shownAccount) || shownValue !== input.value || document.activeElement !== input) {
+      closeAutocomplete();
+      return;
+    }
+    handleTagInput(dropdown.querySelector(".selected:not(.ac-new-hint)")?.dataset.tag);
+  };
   /* rAF, not a debounce timer: the filter is an in-memory array scan, so the
      suggestions can be on screen the same frame as the keystroke. A fixed
      delay here reads as input lag on the hottest path in the popup. IME
      composition is the exception — rebuilding mid-composition flickers the
      dropdown on every dead key, so wait for compositionend. */
+  input.addEventListener("compositionstart", () => { composing = true; });
   input.addEventListener("input", (e) => {
-    if (e.isComposing) return;
-    if (acRaf) return;
+    if (e.isComposing || composing || acRaf) return;
     acRaf = requestAnimationFrame(() => { acRaf = 0; handleTagInput(); });
   });
-  input.addEventListener("compositionend", () => handleTagInput());
-  function handleTagInput() {
+  input.addEventListener("compositionend", () => { composing = false; handleTagInput(); });
+  function handleTagInput(preferred) {
+    if (composing) return;
     const val = input.value.trim().normalize("NFC").toLowerCase(); acIndex = -1;
     input.removeAttribute("aria-activedescendant");
     if (!val) { closeAutocomplete(); return; }
@@ -441,7 +460,7 @@ function setupTagsInput() {
     footer.appendChild(kSpace);
     footer.appendChild(document.createTextNode(" " + t("tagsHintNew")));
     dropdown.appendChild(footer);
-    openAutocomplete();
+    openAutocomplete(Math.max(0, matches.indexOf(preferred)));
   }
   input.addEventListener("paste", (e) => {
     e.preventDefault();
@@ -458,7 +477,7 @@ function setupTagsInput() {
     // without this the branches below submit half-typed pinyin/kana as a tag
     // (same guard as md-ask.js / library-vocab.js; keyCode 229 covers the
     // ordering where compositionend fires first).
-    if (e.isComposing || e.keyCode === 229) return;
+    if (composing || e.isComposing || e.keyCode === 229) return;
     let items = dropdown.querySelectorAll(".ac-item");
     let acVisible = !dropdown.classList.contains("hidden") && items.length > 0;
     if (e.key === "ArrowDown" && acVisible) { e.preventDefault(); acIndex = acIndex >= items.length - 1 ? 0 : acIndex + 1; updateAc(items, input); }
@@ -481,7 +500,7 @@ function setupTagsInput() {
       const hasPending = input.value.trim().length > 0;
       if (e.key === "Tab" && !acVisible && !hasPending) return;
       e.preventDefault();
-      const selected = acVisible ? items[acIndex >= 0 ? acIndex : 0] : null;
+      const selected = acVisible ? items[acIndex] : null;
       // Existing completions are literal service names. The new-tag hint is
       // pending input and must use the same parser as paste, even after rAF.
       if (selected && !selected.classList.contains("ac-new-hint")) {
@@ -621,7 +640,7 @@ function saveLastUsedTags(tags, expectedAccount = "") {
   try { chrome.storage.local.set({ [key]: entry }).catch((e) => console.warn("[popup-tags] lastUsedTags write failed:", e?.name)); } catch (e) { console.warn("[popup-tags] lastUsedTags set threw:", e?.name); }
 }
 
-function updateAc(items, input) {
+function updateAc(items, input, scroll = true) {
   items.forEach((el, i) => {
     const selected = i === acIndex;
     el.classList.toggle("selected", selected);
@@ -630,7 +649,7 @@ function updateAc(items, input) {
   const active = items[acIndex];
   if (active) {
     input.setAttribute("aria-activedescendant", active.id);
-    active.scrollIntoView({ block: "nearest" });
+    if (scroll) active.scrollIntoView({ block: "nearest" });
   }
   else input.removeAttribute("aria-activedescendant");
 }

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="29"><title>Options AI Custom Entry Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="34"><title>Options AI Custom Entry Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 .case { padding: 4px 8px; margin: 4px 0; white-space: pre-wrap; }
@@ -410,6 +410,185 @@ test("render options: a fallback label is interface text a later language load r
     } finally {
       realm.dispose();
     }
+  });
+
+  await atest("connection test refuses rejected visible edits before permissions on both kinds of custom entry", async () => {
+    const realm = await pbpSwRealm.bootOptions({ mock: { storage: { local: {
+      ...C, aiProvider: "custom", customApiKey: obfuscateKey("fixture"), aiCustomProviders: [B], customApiKey3: SLOT3,
+    } } } });
+    const { win, doc } = realm;
+    try {
+      const origins = [];
+      realm.set("requestAIHostPermissions", async settings => { origins.push(win._aiTargetOriginPattern(settings)); return false; });
+      const select = doc.getElementById("opt-ai-provider"), button = doc.getElementById("test-custom");
+      const edit = (input, value) => {
+        input.value = value;
+        input.dispatchEvent(new win.Event("input", { bubbles: true }));
+      };
+      for (const id of ["custom", B.id]) {
+        select.value = id;
+        select.dispatchEvent(new win.Event("change", { bubbles: true }));
+        assertEq(select.value, id, "panel switched");
+        for (const [name, invalid] of [["baseurl", "https://"], ["model", "bad\tmodel"]]) {
+          const field = doc.getElementById("opt-custom-" + name);
+          const previous = field.value;
+          edit(field, invalid);
+          button.click();
+          assertEq(origins.length, 0, "old configuration reached the permission step");
+          assertEq(field.getAttribute("aria-invalid"), "true", name + " was not marked");
+          assert(!doc.getElementById("ai-custom-" + name + "-invalid").hidden, "missing field warning");
+          edit(field, previous);
+        }
+        button.click();
+        await Promise.resolve();
+        assertDeep(origins.splice(0), [id === "custom" ? "https://a.example/*" : "https://old.example/*"], "valid retry");
+      }
+      const state = realm.get("pbpOptAiCustomEditorState");
+      state.drafts[B.id].model = null;
+      win.pbpOptAiCustomFillPanel(state, B.id);
+      assertEq(win.pbpOptAiCustomRejectedField(B.id)?.input.id, "opt-custom-model", "malformed stored model");
+    } finally { realm.dispose(); }
+  });
+
+  await atest("edits invalidate a custom test while permission or a reply is pending", async () => {
+    const realm = await pbpSwRealm.bootOptions({ mock: { storage: { local: {
+      ...C, aiProvider: "custom", customApiKey: obfuscateKey("fixture"),
+    } } } });
+    const { win, doc } = realm;
+    try {
+      const input = doc.getElementById("opt-custom-baseurl");
+      const test = doc.getElementById("test-custom"), status = doc.getElementById("test-custom-status");
+      const edit = (value) => {
+        input.value = value;
+        input.dispatchEvent(new win.Event("input", { bubbles: true }));
+      };
+      const autosave = doc.getElementById("auto-save-status");
+      const idle = autosave.textContent;
+      edit("https://");
+      assertEq(autosave.textContent, idle, "a rejected edit announced a save");
+      edit(C.customBaseUrl);
+      let permit, reply, calls = 0;
+      realm.set("requestAIHostPermissions", () => new Promise(resolve => { permit = resolve; }));
+      realm.set("callAI", () => { calls++; return new Promise(resolve => { reply = resolve; }); });
+      test.click();
+      edit("https://new.example/v1");
+      assert(!test.disabled, "an unanswered permission prompt still owns the button");
+      permit(true);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      assertEq(calls, 0, "sent to the previous endpoint after an edit");
+      assert(!test.disabled && !status.textContent, "pending result survived the edit");
+      test.click();
+      permit(true);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      assertEq(calls, 1, "valid retry did not start");
+      edit("https://");
+      reply("OK");
+      await new Promise(resolve => setTimeout(resolve, 0));
+      assert(!test.disabled && !status.textContent, "an older success was shown under the invalid address");
+    } finally { realm.dispose(); }
+  });
+
+  await atest("custom tests track edits per entry and cannot write stale failures to the overview", async () => {
+    const realm = await pbpSwRealm.bootOptions({ mock: { storage: { local: {
+      ...C, aiProvider: "custom", customApiKey: obfuscateKey("fixture"), aiCustomProviders: [B], customApiKey3: SLOT3,
+    } } } });
+    const { win, doc } = realm;
+    try {
+      const select = doc.getElementById("opt-ai-provider"), button = doc.getElementById("test-custom");
+      const edit = (value) => {
+        const field = doc.getElementById("opt-custom-baseurl");
+        field.value = value;
+        field.dispatchEvent(new win.Event("input", { bubbles: true }));
+      };
+      const finish = () => new Promise(resolve => setTimeout(resolve, 0));
+      const recorded = [];
+      let resolveReply, rejectReply;
+      realm.set("pbpRecordConnectionHealth", async (id, ok) => { recorded.push([id, ok]); });
+      realm.set("requestAIHostPermissions", async () => true);
+      realm.set("callAI", () => new Promise((resolve, reject) => { resolveReply = resolve; rejectReply = reject; }));
+      button.click();
+      await finish();
+      edit("https://new.example/v1");
+      rejectReply(new Error("old address"));
+      await finish();
+      assertDeep(recorded, [], "late failure reached the overview");
+      button.click();
+      await finish();
+      select.value = B.id;
+      select.dispatchEvent(new win.Event("change", { bubbles: true }));
+      edit("https://");
+      resolveReply("OK");
+      await finish();
+      assertDeep(recorded, [["ai:custom", true]], "editing B discarded A's test");
+      assert(!button.disabled && !doc.getElementById("test-custom-status").textContent, "A's reply leaked into B");
+    } finally { realm.dispose(); }
+  });
+
+  await atest("an immediate retry owns both the button and the reader override after cancellation", async () => {
+    const realm = await pbpSwRealm.bootOptions({ mock: { storage: { local: {
+      ...C, aiProvider: "custom", customApiKey: obfuscateKey("fixture"),
+    } } } });
+    const { win, doc } = realm;
+    try {
+      const field = doc.getElementById("opt-custom-baseurl"), button = doc.getElementById("test-custom");
+      const edit = (value) => {
+        field.value = value;
+        field.dispatchEvent(new win.Event("input", { bubbles: true }));
+      };
+      const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+      const calls = [], recorded = [];
+      realm.set("pbpRecordConnectionHealth", async id => { recorded.push(id); });
+      realm.set("requestAIHostPermissions", async () => true);
+      realm.set("callAI", (_cs, _prompt, opts) => new Promise((resolve, reject) => calls.push({ opts, resolve, reject })));
+      doc.getElementById("opt-preview-ai-model").value = "reader-model";
+      button.click();
+      await tick();
+      edit("https://new.example/v1");
+      assert(!button.disabled && calls[0].opts?.signal.aborted, "old request still owns the button");
+      button.click();
+      await tick();
+      calls[0].reject(new Error("old failure"));
+      await tick();
+      assert(button.disabled && calls.length === 2, "old finally unlocked the retry");
+      calls[1].resolve("OK");
+      await tick();
+      assertEq(calls[2].opts.model, "reader-model", "missing override probe");
+      edit("https://");
+      assert(!button.disabled && calls[2].opts.signal.aborted, "second request survived editing");
+      calls[2].resolve("OK");
+      await tick();
+      assertDeep(recorded, [], "stale override success reached the overview");
+      assertEq(doc.getElementById("test-custom-status").textContent, "", "stale result was shown");
+    } finally { realm.dispose(); }
+  });
+
+  await atest("deleting and reusing the first custom slot invalidates a pending permission request", async () => {
+    const realm = await pbpSwRealm.bootOptions({ mock: { storage: { local: {
+      ...C, aiProvider: "custom", customApiKey: obfuscateKey("fixture"),
+    } } } });
+    const { doc, win } = realm;
+    try {
+      const button = doc.getElementById("test-custom");
+      const recorded = [];
+      let permit, calls = 0;
+      realm.set("pbpRecordConnectionHealth", async id => { recorded.push(id); });
+      realm.set("requestAIHostPermissions", () => new Promise(resolve => { permit = resolve; }));
+      realm.set("callAI", async () => { calls++; return "OK"; });
+      button.click();
+      assert(button.disabled && permit, "test did not wait for permission");
+      doc.getElementById("delete-custom-entry").click();
+      doc.querySelector(".confirm-yes").click();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      assert(doc.getElementById("opt-ai-provider").value !== "custom", "entry was not deleted");
+      doc.getElementById("add-custom-provider").click();
+      assertEq(doc.getElementById("opt-ai-provider").value, "custom", "wrong slot");
+      assert(!button.disabled, "new entry inherited the previous test");
+      permit(true);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      assertEq(calls, 0, "deleted entry was tested");
+      assertDeep(recorded, [], "deleted entry regained a health record");
+      assertEq(doc.getElementById("test-custom-status").textContent, "", "new entry inherited the previous result");
+    } finally { realm.dispose(); }
   });
 
   await atest("reset: panel reset keeps entries and keys and reopening an entry shows the saved values", async () => {

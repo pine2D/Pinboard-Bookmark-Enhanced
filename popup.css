@@ -1180,6 +1180,7 @@ button.offline-clear:focus-visible, button.offline-toggle:focus-visible { outlin
 .ac-new-hint { color: var(--pp-fg-hint); cursor: pointer; }   /* upright: CJK has no true italic */
 .ac-new-hint:hover { background: var(--pp-drop-hover); color: var(--pp-fg); }
 .ac-new-icon { color: var(--pp-accent); font-style: normal; font-weight: bold; margin-right: var(--pp-sp-1); }
+.ac-new-hint:is(:hover, .selected) .ac-new-icon { color: inherit; }
 .ac-hint-footer {
   flex: 0 0 auto;
   padding: var(--pp-sp-1) var(--pp-sp-3); font-size: 11px; color: var(--pp-fg-hint); border-top: 1px solid var(--pp-divider);

@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="109"><title>Options Usability Tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="112"><title>Options Usability Tests</title>
 <link rel="stylesheet" href="../options.css">
 <style>body{font-family:monospace;padding:16px}.case{padding:5px}.pass{color:#176}.fail{color:#b00}</style>
 </head><body>
@@ -953,6 +953,79 @@ function assert(value, message) { if (!value) throw new Error(message || "assert
       assert(qsHintEl().hidden === true, "a fully configured provider still raised the shortcut warning");
     });
     qsTags().checked = false;
+  });
+
+  await test("custom width: focus and partial edits stay out of unrelated saves until blur or Enter", async () => {
+    const realm = await pbpSwRealm.bootOptions({ mock: { storage: { local: { popupWidth: 550 } } } });
+    const { doc, win, mock } = realm;
+    try {
+      const width = doc.getElementById("opt-popup-width-custom");
+      const selected = () => doc.querySelector('input[name="popup-width-preset"]:checked').value;
+      const type = value => {
+        width.value = value;
+        width.dispatchEvent(new win.Event("input", { bubbles: true }));
+      };
+      width.focus();
+      assert(selected() === "550" && width.value === "", "focus chose Custom");
+      type("600"); type("");
+      assert(width.value === "", "deletion brought the old width back");
+      type("6");
+      doc.getElementById("opt-auto-close").click();
+      await win.pbpOptionsFlushAutoSave();
+      assert(mock.storageData("local").popupWidth === 550 && width.value === "6", "partial width saved");
+      type("650"); width.blur();
+      await win.pbpOptionsFlushAutoSave();
+      assert(mock.storageData("local").popupWidth === 650, "blur did not commit 650");
+      assert(selected() === "650" && width.value === "" && width.placeholder === "650", "typed preset only selected on reload");
+      width.focus(); type("730");
+      width.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      await win.pbpOptionsFlushAutoSave();
+      assert(width.value === "720" && mock.storageData("local").popupWidth === 720, "Enter did not clamp");
+      width.focus(); type("");
+      assert(width.value === "" && width.placeholder === "720", "stale placeholder after custom commit");
+    } finally { realm.dispose(); }
+  });
+
+  await test("custom width: blank edits restore the last commit, including preset changes and panel reset", async () => {
+    const realm = await pbpSwRealm.bootOptions({ mock: { storage: { local: { popupWidth: 575 } } } });
+    const { doc, win, mock } = realm;
+    try {
+      const width = doc.getElementById("opt-popup-width-custom");
+      for (const expected of [575, 450, 550]) {
+        if (expected === 450) doc.querySelector('input[name="popup-width-preset"][value="450"]').click();
+        if (expected === 550) win.__PBP_applyPanelReset(win.__PBP_PANEL_DEFAULTS.popup, doc);
+        width.focus();
+        width.value = "";
+        width.dispatchEvent(new win.Event("input", { bubbles: true }));
+        width.blur();
+        await win.pbpOptionsFlushAutoSave();
+        assert(mock.storageData("local").popupWidth === expected, "blank replaced " + expected);
+        assert(Number(width.value || width.placeholder) === expected, "wrong visible width after " + expected);
+      }
+    } finally { realm.dispose(); }
+  });
+
+  await test("choosing a bookmark form and editing its pending credentials do not announce a settings save", async () => {
+    const realm = await pbpSwRealm.bootOptions();
+    const { doc, win } = realm;
+    try {
+      const status = doc.getElementById("auto-save-status");
+      const before = status.textContent;
+      for (const service of ["karakeep", "linkding", "pinboard"]) {
+        doc.querySelector('input[name="bookmark-service"][value="' + service + '"]').click();
+        assert(status.textContent === before, "choosing " + service + " started a save");
+        if (service === "pinboard") continue;
+        for (const field of ["url", "token"]) {
+          const input = doc.getElementById("opt-" + service + "-" + field);
+          input.value = field === "url" ? "https://books.example/" : "fixture";
+          input.dispatchEvent(new win.Event("input", { bubbles: true }));
+          assert(status.textContent === before, service + " " + field + " started a save");
+          assert(!doc.getElementById(service + "-connect-pending").hidden, "pending change not shown");
+        }
+      }
+      doc.getElementById("opt-auto-close").click();
+      assert(status.textContent !== before, "ordinary settings lost autosave");
+    } finally { realm.dispose(); }
   });
 
   await test("the Reader master switch re-renders the connection overview", async () => {

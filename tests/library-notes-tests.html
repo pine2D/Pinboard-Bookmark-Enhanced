@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="370"><title>library-notes Tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="371"><title>library-notes Tests</title>
 <link rel="stylesheet" href="../library.css">
 <style>
 body{font-family:monospace;padding:16px}.case{padding:5px;border-bottom:1px solid #ddd}.pass{color:#176}.fail{color:#b00}
@@ -2505,6 +2505,18 @@ const fireStorageChange = (changes, area) => { for (const fn of onChangedListene
         noteEntry()?.querySelector('.notes-excerpt-note-text')?.textContent==='old note'&&
         noteEntry().querySelectorAll('svg').length===1&&
         noteEntry().closest('.notes-excerpt-body').querySelectorAll('.notes-excerpt-note,.notes-note-edit').length===1);
+      noteEntry().click();
+      const composing = detail().querySelector("textarea");
+      composing.value = "draft";
+      composing.dispatchEvent(new Event("input"));
+      const imeKeys = [
+        {key:"Enter", ctrlKey:true, isComposing:true}, {key:"Enter", metaKey:true, keyCode:229},
+        {key:"Escape", isComposing:true}, {key:"Escape", keyCode:229},
+      ];
+      const unhandled = imeKeys.map(init => composing.dispatchEvent(new KeyboardEvent("keydown", {bubbles:true, cancelable:true, ...init})));
+      check("IME confirmation and dismissal leave note editing to the input method",
+        unhandled.every(Boolean) && composing.isConnected && composing.value==="draft" && !composing.readOnly && store[key].items[0].note==="old note");
+      composing.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       if(typeof _pbpNotesBeginNoteEdit==='function')_pbpNotesBeginNoteEdit(realHit);
       let input=$id('notes-detail').querySelector('textarea');
       check('note editor opens with existing text and accessible name',!!input&&input.value==='old note'&&!!input.getAttribute('aria-label')&&!noteEntry());

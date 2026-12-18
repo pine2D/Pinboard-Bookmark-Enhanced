@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="49"><title>Popup Tag Cache Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="53"><title>Popup Tag Cache Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 900px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -500,6 +500,83 @@ function typeInto(value) {
       presets.querySelector(".preset-btn").click();
       assert(currentTags.join("|") === "machine_learning|second", "preset split or changed the first tag");
     } finally { delete settings.tagPresets; presets.replaceChildren(); }
+  });
+
+  const activeTag = () => {
+    const row = dropdown.querySelector('.ac-item.selected[aria-selected="true"]');
+    assert(row && tagsInput.getAttribute("aria-activedescendant") === row.id, "missing visible or announced selection");
+    return row.dataset.tag;
+  };
+
+  await testAsync("tags arriving after typing replace the open new-tag hint before Enter", async () => {
+    resetInput();
+    tagsInput.focus();
+    settings.pinboardToken = "alice:token";
+    const priorFetch = window.pinboardFetch;
+    settings.tagSyncMode = "fresh";
+    try {
+      let release;
+      window.pinboardFetch = () => new Promise(resolve => { release = resolve; });
+      const load = fetchAllUserTags(settings.pinboardToken);
+      typeInto("re"); await nextFrame();
+      assert(dropdown.querySelector(".ac-new-hint"), "no pending hint");
+      release({ ok: true, status: 200, json: async () => ({ reading: 9, "to-read": 1 }) });
+      await load;
+      equal(activeTag(), "reading");
+      tagsInput.dispatchEvent(key({ key: "Enter" }));
+      equal(currentTags.join("|"), "reading");
+    } finally { window.pinboardFetch = priorFetch; delete settings.tagSyncMode; }
+  });
+
+  await testAsync("an explicit choice survives reordered counts and Tab accepts exactly the highlighted name", async () => {
+    resetInput();
+    tagsInput.focus();
+    settings.pinboardToken = "alice:token";
+    applyTagData({ reader: 8, reading: 5, read: 2 });
+    typeInto("re"); await nextFrame();
+    equal(activeTag(), "reader");
+    tagsInput.dispatchEvent(key({ key: "ArrowDown" }));
+    equal(activeTag(), "reading");
+    applyTagData({ read: 10, reader: 8, reading: 5 });
+    equal(activeTag(), "reading");
+    tagsInput.dispatchEvent(key({ key: "Tab" }));
+    equal(currentTags.join("|"), "reading");
+  });
+
+  await testAsync("vocabulary updates respect dismissal, a pending input frame and composition", async () => {
+    resetInput();
+    tagsInput.focus();
+    settings.pinboardToken = "alice:token";
+    typeInto("re"); await nextFrame();
+    tagsInput.dispatchEvent(key({ key: "Escape" }));
+    applyTagData({ reading: 4 });
+    assert(dropdown.classList.contains("hidden"), "late data reopened dismissed list");
+    typeInto("rea");
+    tagsInput.dispatchEvent(key({ key: "Escape" }));
+    await nextFrame();
+    assert(dropdown.classList.contains("hidden"), "pending frame reopened dismissed list");
+    typeInto("read"); await nextFrame();
+    tagsInput.dispatchEvent(new CompositionEvent("compositionstart"));
+    applyTagData({ readable: 6 });
+    assert(!acNames().includes("readable"), "composition rerendered early");
+    tagsInput.dispatchEvent(new CompositionEvent("compositionend"));
+    equal(activeTag(), "readable");
+  });
+
+  await testAsync("late results never enter another account's active input", async () => {
+    resetInput();
+    tagsInput.focus();
+    settings.pinboardToken = "alice:token";
+    typeInto("re"); await nextFrame();
+    try {
+      settings.pinboardToken = "bob:other";
+      storagePayload = { cached_user_tags: { account: "bob", counts: { remote: 1 }, timestamp: Date.now() } };
+      const load = fetchAllUserTags(settings.pinboardToken);
+      releaseStorage();
+      await load;
+      assert(allUserTags.includes("remote"), "fixture did not receive the other account's vocabulary");
+      assert(!acNames().includes("remote"), "another account's completion leaked into the draft");
+    } finally { settings.pinboardToken = "alice:token"; storagePayload = {}; }
   });
 
   await testAsync("Enter before the pending rebuild commits the current input, not the last frame's", async () => {

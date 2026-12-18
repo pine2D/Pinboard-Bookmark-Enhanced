@@ -1284,6 +1284,7 @@ function _pbpNotesBuildNoteEditor(session) {
   input.setAttribute("aria-label", t("labelNotes"));
   input.addEventListener("input", () => {session.text = input.value;});
   input.addEventListener("keydown", e => {
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape") {e.preventDefault();_pbpNotesCancelNoteEdit(session);}
     else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {e.preventDefault();_pbpNotesSaveNote(session);}
   });

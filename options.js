@@ -2793,6 +2793,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     for (const [name, val] of Object.entries(def.radios || {})) {
       const r = root.querySelector(`input[name="${name}"][value="${val}"]`);
       if (r) r.checked = true;
+      if (name === "popup-width-preset") showPopupWidth(Number(val));
     }
     // Nested objects (urlClean): map each member id → its default. Array
     // defaults (customParams/excludeParams) reduce to an empty textarea.
@@ -3886,47 +3887,45 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   // ---- Popup width (B9) ----
-  const popupWidth = Number(s.popupWidth) || 550;
-  const presetValues = [450, 550, 650];
-  if (presetValues.includes(popupWidth)) {
-    const radio = document.querySelector(`input[name="popup-width-preset"][value="${popupWidth}"]`);
-    if (radio) radio.checked = true;
-  } else {
-    const radio = document.querySelector(`input[name="popup-width-preset"][value="custom"]`);
-    if (radio) radio.checked = true;
-  }
+  // Keep the committed width separate from the editable number. Any other
+  // setting can flush the whole form while this input is blank or incomplete.
+  let popupWidth = Number(s.popupWidth) || 550;
   const customInput = $id("opt-popup-width-custom");
-  if (customInput) {
-    // A preset width leaves the custom box empty (its current width only as the
-    // placeholder) so the page never shows two widths at once; focusing the
-    // box adopts that width as the starting value.
-    const isCustom = !presetValues.includes(popupWidth);
-    customInput.value = isCustom ? popupWidth : "";
-    customInput.placeholder = String(popupWidth);
-    const selectCustomRadio = () => {
-      const customRadio = document.querySelector('input[name="popup-width-preset"][value="custom"]');
-      if (customRadio && !customRadio.checked) customRadio.checked = true;
-      if (!customInput.value) customInput.value = customInput.placeholder;
-    };
+  const customRadio = document.querySelector('input[name="popup-width-preset"][value="custom"]');
+  function showPopupWidth(width) {
+    popupWidth = width;
+    const preset = document.querySelector(`input[name="popup-width-preset"][value="${width}"]`);
+    const radio = preset || customRadio;
+    if (radio) radio.checked = true;
+    if (customInput) {
+      customInput.placeholder = String(width);
+      customInput.value = preset ? "" : String(width);
+    }
+  }
+  showPopupWidth(popupWidth);
+  if (customInput && customRadio) {
     document.querySelectorAll('input[name="popup-width-preset"]:not([value="custom"])').forEach((radio) => {
       radio.addEventListener("change", () => {
-        if (!radio.checked) return;
-        customInput.value = "";
-        customInput.placeholder = radio.value;
+        if (radio.checked) showPopupWidth(Number(radio.value));
       });
     });
-    customInput.addEventListener("focus", selectCustomRadio);
-    customInput.addEventListener("input", selectCustomRadio);
-    // Clamp + writeback only on blur/Enter — never during input,
-    // because auto-save would re-clamp partial values (e.g. "6" → 420).
-    const clampAndCommit = () => {
-      const raw = parseInt(customInput.value, 10);
-      if (isNaN(raw)) return;
-      customInput.value = Math.max(420, Math.min(720, raw));
-    };
-    customInput.addEventListener("blur", clampAndCommit);
+    customRadio.addEventListener("change", () => {
+      if (customRadio.checked) customInput.value = String(popupWidth);
+    });
+    customInput.addEventListener("input", () => { customRadio.checked = true; });
+    customInput.addEventListener("blur", (event) => {
+      if (!customRadio.checked) return;
+      const raw = customInput.valueAsNumber;
+      if (!Number.isFinite(raw)) { showPopupWidth(popupWidth); return; }
+      const width = Math.max(420, Math.min(720, Math.trunc(raw)));
+      const changed = width !== popupWidth;
+      showPopupWidth(width);
+      if (changed) scheduleAutoSave(event);
+    });
     customInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") { e.preventDefault(); clampAndCommit(); customInput.blur(); }
+      if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      customInput.blur();
     });
   }
 
@@ -4502,14 +4501,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     rerenderCustomOptions(value);
     select.dispatchEvent(new Event("change", { bubbles: true }));
   };
-  const CUSTOM_FIELD_INPUTS = [
-    ["opt-custom-name", "name", "ai-custom-name-invalid"],
-    ["opt-custom-protocol", "protocol", ""],
-    ["opt-custom-baseurl", "baseUrl", "ai-custom-baseurl-invalid"],
-    ["opt-custom-key", "key", ""],
-    ["opt-custom-model", "model", "ai-custom-model-invalid"],
-  ];
-  for (const [elId, field, warnId] of CUSTOM_FIELD_INPUTS) {
+  for (const [elId, field, warnId] of PBP_OPT_AI_CUSTOM_INPUTS) {
     const el = $id(elId);
     if (!el) continue;
     const write = () => {
@@ -4531,7 +4523,12 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
       return ok;
     };
-    el.addEventListener(el.tagName === "SELECT" ? "change" : "input", write);
+    // Own this binding so rejected input never schedules a save of the previous value.
+    el.dataset.autosaveReady = "1";
+    el.addEventListener(el.tagName === "SELECT" ? "change" : "input", (event) => {
+      if (write()) scheduleAutoSave(event);
+      else if ($id("auto-save-status")?.classList.contains("saved")) setAutoSaveProgress("optAutoSave");
+    });
     if (warnId) {
       el.addEventListener("change", () => {
         if (write()) return;
@@ -5030,17 +5027,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         customParams: pbpParamListClamp($id("opt-urlclean-custom").value.split("\n").map(s => s.trim()).filter(Boolean)),
         excludeParams: pbpParamListClamp($id("opt-urlclean-exclude").value.split("\n").map(s => s.trim()).filter(Boolean)),
       },
-      ...(() => {
-        const selectedPreset = document.querySelector('input[name="popup-width-preset"]:checked')?.value;
-        let popupWidthToSave = 550;
-        if (selectedPreset === "custom") {
-          const raw = parseInt($id("opt-popup-width-custom").value, 10);
-          popupWidthToSave = Math.max(420, Math.min(720, isNaN(raw) ? 550 : raw));
-        } else if (selectedPreset) {
-          popupWidthToSave = parseInt(selectedPreset, 10);
-        }
-        return { popupWidth: popupWidthToSave };
-      })()
+      popupWidth,
     };
   }
   if (typeof window !== "undefined" && location.protocol !== "chrome-extension:") {
@@ -5344,7 +5331,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       { event: "change", selectors: ['input[type="checkbox"]:not([data-no-autosave])'] },
       { event: "input", selectors: ['input[type="text"]:not([data-no-autosave])', 'input[type="password"]:not([data-no-autosave])', 'input[type="number"]:not([data-no-autosave])', 'textarea:not([data-no-autosave])'] },
       { event: "change", selectors: ['select:not([data-no-autosave])'] },
-      { event: "change", selectors: ['input[type="radio"]'] },
+      { event: "change", selectors: ['input[type="radio"]:not([data-no-autosave])'] },
     ];
     // Page scope stays panel-qualified (the tab strip and the mobile panel
     // picker must never autosave); a subtree already sits inside a .panel, so
@@ -5400,6 +5387,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (ok) clearAutoSaveFailureAlert();
     const el = $id("auto-save-status");
     if (!el || (ok && el.dataset.awaiting)) return;
+    // A previously accepted edit may finish saving after the next keystroke was rejected.
+    if (ok && key === "optAutoSaved" && pbpOptAiCustomRejectedField(pbpOptAiCustomActiveId())) {
+      setAutoSaveProgress("optAutoSave");
+      return;
+    }
     setStatusIcon(el, ok, t(key) || fallback);
     el.classList.toggle("saved", ok);
     el.classList.toggle("hidden", !ok);

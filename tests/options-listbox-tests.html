@@ -1107,9 +1107,8 @@ function pbpTestChromeStub(enMessages, storageDelayMs, localSeed) {
   });
 
   // NOT a test of "focusing must not select the custom preset" -- options.js
-  // (~line 2491, selectCustomRadio) INTENTIONALLY selects the custom radio
-  // on the number input's own focus/input events, a pre-existing UX pattern
-  // this task doesn't touch. What .pick's `position:relative;z-index:1` on
+  // must let the number input receive focus without selecting a radio.
+  // What .pick's `position:relative;z-index:1` on
   // the inline control actually has to fix is hit-testing: the hidden radio
   // is `inset:0` over the WHOLE row (same technique as .switch's input), so
   // without the z-index lift a real click landing where the user visually

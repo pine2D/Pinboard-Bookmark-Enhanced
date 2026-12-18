@@ -91,9 +91,9 @@
             <p class="hint context-help-body" id="bookmark-karakeep-help" data-i18n="bookmarkKarakeepHint" hidden>Read Later is a private list in Karakeep. Marking a bookmark read removes it from the list and leaves its archive status alone.</p>
           </details>
           <div class="pref-group pref-group-radio" role="radiogroup" aria-labelledby="bookmark-service-label">
-            <div class="pref-row"><label class="pick"><input type="radio" name="bookmark-service" value="pinboard" /> <span class="pick-text">Pinboard</span><span class="pick-mark" aria-hidden="true"></span></label></div>
-            <div class="pref-row"><label class="pick"><input type="radio" name="bookmark-service" value="karakeep" /> <span class="pick-text">Karakeep</span><span class="pick-mark" aria-hidden="true"></span></label></div>
-            <div class="pref-row"><label class="pick"><input type="radio" name="bookmark-service" value="linkding" /> <span class="pick-text">linkding</span><span class="pick-mark" aria-hidden="true"></span></label></div>
+            <div class="pref-row"><label class="pick"><input type="radio" name="bookmark-service" value="pinboard" data-no-autosave /> <span class="pick-text">Pinboard</span><span class="pick-mark" aria-hidden="true"></span></label></div>
+            <div class="pref-row"><label class="pick"><input type="radio" name="bookmark-service" value="karakeep" data-no-autosave /> <span class="pick-text">Karakeep</span><span class="pick-mark" aria-hidden="true"></span></label></div>
+            <div class="pref-row"><label class="pick"><input type="radio" name="bookmark-service" value="linkding" data-no-autosave /> <span class="pick-text">linkding</span><span class="pick-mark" aria-hidden="true"></span></label></div>
           </div>
           <p class="hint" id="bookmark-service-note" role="status" aria-live="polite" hidden></p>
           <div class="fg-actions" id="bookmark-service-chosen-actions" hidden>
@@ -116,7 +116,7 @@
           <div class="fg entry-block">
             <div class="bl subhead" id="bookmark-karakeep-heading" data-i18n="bookmarkKarakeepConnection">Karakeep connection</div>
             <label class="bl" for="opt-karakeep-url" data-i18n="bookmarkServerUrl">Server URL</label>
-            <input type="text" inputmode="url" id="opt-karakeep-url" placeholder="https://bookmarks.example.com/" autocomplete="off" spellcheck="false" />
+            <input type="text" inputmode="url" id="opt-karakeep-url" data-no-autosave placeholder="https://bookmarks.example.com/" autocomplete="off" spellcheck="false" />
             <p class="hint" data-i18n="bookmarkServerHint">Use the site URL, including any subpath. HTTPS is required except on localhost.</p>
           </div>
           <div class="fg entry-block context-help-host" data-help-role="field">
@@ -125,7 +125,7 @@
               <summary class="btn btn-sm ghost context-help-toggle" title="More information" aria-label="More information" data-i18n-title="contextHelpTitle" data-i18n-aria="contextHelpTitle"><span class="btn-ic" data-ic="help"></span></summary>
               <p class="hint context-help-body" data-i18n="bookmarkKarakeepTokenHelp">In Karakeep, open User Settings → API Keys and create a new API key with full access. Copy it right away: it is shown only once.</p>
             </details>
-            <span class="key-wrap"><input type="password" id="opt-karakeep-token" autocomplete="off" spellcheck="false" />
+            <span class="key-wrap"><input type="password" id="opt-karakeep-token" data-no-autosave autocomplete="off" spellcheck="false" />
             <button type="button" class="key-toggle" data-target="opt-karakeep-token" title="Show/hide key" data-i18n-title="showHideKey" data-i18n-aria="showHideKey" aria-label="Show/hide key"></button></span>
             <p class="hint" data-i18n="bookmarkTokenLocalHint">Your token and gateway credentials stay in this browser and go only to this server. Other devices get them only if you sync API keys and tokens.</p>
           </div>
@@ -193,7 +193,7 @@
           <div class="fg entry-block">
             <div class="bl subhead" id="bookmark-linkding-heading" data-i18n="bookmarkLinkdingConnection">linkding connection</div>
             <label class="bl" for="opt-linkding-url" data-i18n="bookmarkServerUrl">Server URL</label>
-            <input type="text" inputmode="url" id="opt-linkding-url" placeholder="https://bookmarks.example.com/" autocomplete="off" spellcheck="false" />
+            <input type="text" inputmode="url" id="opt-linkding-url" data-no-autosave placeholder="https://bookmarks.example.com/" autocomplete="off" spellcheck="false" />
             <p class="hint" data-i18n="bookmarkServerHint">Use the site URL, including any subpath. HTTPS is required except on localhost.</p>
           </div>
           <div class="fg entry-block context-help-host" data-help-role="field">
@@ -202,7 +202,7 @@
               <summary class="btn btn-sm ghost context-help-toggle" title="More information" aria-label="More information" data-i18n-title="contextHelpTitle" data-i18n-aria="contextHelpTitle"><span class="btn-ic" data-ic="help"></span></summary>
               <p class="hint context-help-body" data-i18n="bookmarkLinkdingTokenHelp">In linkding, open Settings → Integrations. The REST API section shows your token or lets you create one; newer versions show a new token only once.</p>
             </details>
-            <span class="key-wrap"><input type="password" id="opt-linkding-token" autocomplete="off" spellcheck="false" />
+            <span class="key-wrap"><input type="password" id="opt-linkding-token" data-no-autosave autocomplete="off" spellcheck="false" />
             <button type="button" class="key-toggle" data-target="opt-linkding-token" title="Show/hide key" data-i18n-title="showHideKey" data-i18n-aria="showHideKey" aria-label="Show/hide key"></button></span>
             <p class="hint" data-i18n="bookmarkTokenLocalHint">Your token and gateway credentials stay in this browser and go only to this server. Other devices get them only if you sync API keys and tokens.</p>
           </div>
@@ -334,8 +334,8 @@
             <div class="pref-row"><label class="pick"><input type="radio" name="popup-width-preset" value="450" /> <span class="pick-text" data-i18n="optPopupWidth450">Compact (450px)</span><span class="pick-mark" aria-hidden="true"></span></label></div>
             <div class="pref-row"><label class="pick"><input type="radio" name="popup-width-preset" value="550" /> <span class="pick-text" data-i18n="optPopupWidth550">Standard (550px)</span><span class="pick-mark" aria-hidden="true"></span></label></div>
             <div class="pref-row"><label class="pick"><input type="radio" name="popup-width-preset" value="650" /> <span class="pick-text" data-i18n="optPopupWidth650">Wide (650px)</span><span class="pick-mark" aria-hidden="true"></span></label></div>
-            <div class="pref-row"><label class="pick"><input type="radio" name="popup-width-preset" value="custom" aria-labelledby="popup-width-custom-text" /> <span class="pick-text" id="popup-width-custom-text" data-i18n="optPopupWidthCustom">Custom:</span>
-              <input type="number" id="opt-popup-width-custom" min="420" max="720" step="10" aria-labelledby="popup-width-label popup-width-custom-text" /> px
+            <div class="pref-row"><label class="pick"><input type="radio" name="popup-width-preset" value="custom" data-no-autosave aria-labelledby="popup-width-custom-text" /> <span class="pick-text" id="popup-width-custom-text" data-i18n="optPopupWidthCustom">Custom:</span>
+              <input type="number" id="opt-popup-width-custom" data-no-autosave min="420" max="720" step="10" aria-labelledby="popup-width-label popup-width-custom-text" /> px
               <span class="pick-mark" aria-hidden="true"></span></label></div>
           </div>
         </div>

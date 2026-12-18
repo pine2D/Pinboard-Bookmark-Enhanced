@@ -49,11 +49,31 @@ let pbpOptAiCustomEditorState = null;
 // setupApiTests' field-mark helpers, published for options.js.
 let pbpOptMarkFieldInvalid = null;
 let pbpOptClearFieldInvalid = null;
-// Entry ids whose Test is in flight; the shared Test button follows the
-// entry on screen.
-const pbpAiTestInflight = new Set();
+// One controller per running test. Its identity also protects a newer retry
+// when the earlier permission prompt or network request eventually settles.
+const pbpAiTestInflight = new Map();
 
-const PBP_OPT_AI_CUSTOM_FIELDS = ["name", "protocol", "baseUrl", "model", "key"];
+const PBP_OPT_AI_CUSTOM_INPUTS = [
+  ["opt-custom-name", "name", "ai-custom-name-invalid"],
+  ["opt-custom-protocol", "protocol", ""],
+  ["opt-custom-baseurl", "baseUrl", "ai-custom-baseurl-invalid"],
+  ["opt-custom-key", "key", ""],
+  ["opt-custom-model", "model", "ai-custom-model-invalid"],
+];
+const PBP_OPT_AI_CUSTOM_FIELDS = PBP_OPT_AI_CUSTOM_INPUTS.map(([, field]) => field);
+
+// A rejected edit leaves the previous value in the draft. Compare the actual
+// controls before testing, even if the field hasn't fired change on blur yet.
+function pbpOptAiCustomRejectedField(id) {
+  const draft = pbpOptAiCustomEditorState?.drafts[id];
+  if (!draft) return null;
+  for (const [elId, field, warnId] of PBP_OPT_AI_CUSTOM_INPUTS) {
+    if (!warnId) continue;
+    const input = $id(elId);
+    if (input && (typeof draft[field] !== "string" || input.value.trim() !== draft[field].trim())) return { input, warnId };
+  }
+  return null;
+}
 
 function _pbpOptAiCustomBlank() {
   return { id: "custom", name: "", protocol: "openai", baseUrl: "", model: "", slot: 1, key: "", keyRebind: false, keyTouched: false };
@@ -268,6 +288,7 @@ function _pbpOptAiCustomLabelInto(el, state, id) {
 // the deleted id -- then drop that stash and the entry's health record.
 function pbpOptAiCustomDeleteEntry({ state, id, current, snapshot, order, ollamaGranted, previewModelMap, applyProvider, forgetHealth }) {
   if (!pbpOptAiCustomRemove(state, id)) return null;
+  if (state === pbpOptAiCustomEditorState) pbpOptAiCustomCancelTest(id);
   const next = current === id
     ? (pbpAiFirstConfiguredProvider(snapshot(), new Set([id]), { ollamaGranted, order }) || "gemini")
     : current;
@@ -406,18 +427,39 @@ function pbpOptAiCustomFillPanel(state, id) {
     const el = $id(warn);
     if (el) el.hidden = true;
   }
-  const status = $id("test-custom-status");
-  if (status) {
-    status.textContent = "";
-    status.classList.remove("ok", "bad", "pending", "warn");
-  }
+  pbpOptAiCustomClearTest();
   const test = $id("test-custom");
   if (test) test.disabled = pbpAiTestInflight.has(id);
   if (typeof window !== "undefined") window.pbpListboxSync?.($id("opt-custom-protocol"));
   return true;
 }
 
+function pbpOptAiCustomClearTest() {
+  const status = $id("test-custom-status");
+  if (status) {
+    status.textContent = "";
+    status.classList.remove("ok", "bad", "pending", "warn");
+  }
+}
+
+function pbpOptAiCustomCancelTest(id) {
+  if (!id) return;
+  pbpAiTestInflight.get(id)?.abort();
+  pbpAiTestInflight.delete(id);
+  if (pbpOptAiCustomActiveId() !== id) return;
+  pbpOptAiCustomClearTest();
+  const button = $id("test-custom");
+  if (button) button.disabled = false;
+}
+
 function setupApiTests() {
+  const cancelCurrentTest = () => pbpOptAiCustomCancelTest(pbpOptAiCustomActiveId());
+  for (const [elId] of PBP_OPT_AI_CUSTOM_INPUTS) {
+    const field = $id(elId);
+    field?.addEventListener(field.tagName === "SELECT" ? "change" : "input", cancelCurrentTest);
+  }
+  $id("opt-preview-ai-model")?.addEventListener("input", cancelCurrentTest);
+  $id("opt-preview-ai-enabled")?.addEventListener("change", cancelCurrentTest);
 
   function recordHealth(id, ok, code) {
     if (typeof pbpRecordConnectionHealth !== "function") return;
@@ -536,7 +578,10 @@ function setupApiTests() {
     // The shared line belongs to whichever entry the picker shows: a result
     // that arrives after the user switched entries is dropped (its health
     // record is still written). Without a picker (test pages) it is live.
-    const live = () => dom !== "custom" || !$id("opt-ai-provider") || pbpOptAiCustomActiveId() === provider;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const ownsButton = () => dom !== "custom" || !$id("opt-ai-provider") || pbpOptAiCustomActiveId() === provider;
+    const live = () => ownsButton() && !signal.aborted;
     const pending = (text) => { if (live()) setStatusPending(statusEl, text); };
     const result = (ok, text) => { if (live()) setStatusResult(statusEl, ok, text); };
     const warn = (text) => { if (live()) setStatusWarn(statusEl, text); };
@@ -546,10 +591,17 @@ function setupApiTests() {
     // against the same status element. Mirrors the Pinboard token test below.
     const btn = $id(`test-${dom}`);
     if (btn?.disabled || pbpAiTestInflight.has(provider)) return;
-    pbpAiTestInflight.add(provider);
+    pbpAiTestInflight.set(provider, controller);
     if (btn) btn.disabled = true;
     cancelStatusClear(statusKey);
     try {
+      const rejected = dom === "custom" && pbpOptAiCustomRejectedField(provider);
+      if (rejected) {
+        pbpOptAiCustomClearTest();
+        $id(rejected.warnId).hidden = false;
+        markFieldInvalid(rejected.input, rejected.warnId);
+        return;
+      }
       pending(t("testTesting"));
 
       const cs = pbpLiveAiSettingsSnapshot(provider);
@@ -631,7 +683,9 @@ function setupApiTests() {
       }
       try {
         granted = await requestAIHostPermissions(cs);
+        if (signal.aborted) return;
       } catch (err) {
+        if (signal.aborted) return;
         console.warn("[connectivity] AI permission request failed:", err?.name, err?.message);
         result(false, err?.message || t("networkError"));
         recordHealth(`ai:${provider}`, false, "permission_error");
@@ -666,8 +720,9 @@ function setupApiTests() {
       try {
         const callOpts = dom === "deepseek-tools" && typeof SETTINGS_DEFAULTS === "object" && SETTINGS_DEFAULTS?.deepseekModel
           ? { model: SETTINGS_DEFAULTS.deepseekModel }
-          : undefined;
+          : dom === "custom" ? { signal } : undefined;
         const reply = await callAI(cs, "Reply with just the word: OK", callOpts);
+        if (signal.aborted) return;
 
         // Second leg (K96): the Reader's per-provider model override. The call
         // above used the provider's CONFIGURED model -- the one popup tags and
@@ -698,14 +753,18 @@ function setupApiTests() {
           : "";
         if (ov) {
           try {
-            await callAI(cs, "Reply with just the word: OK", { model: ov });
+            await callAI(cs, "Reply with just the word: OK", { model: ov, signal });
+            if (signal.aborted) return;
           } catch (ovErr) {
+            if (signal.aborted) return;
             console.warn("[connectivity] reader model override failed:", pbpSafeErrorName(ovErr));
             // ok:true on purpose. The provider answered a moment ago, so filing
             // this as a provider failure would render "this API key is broken"
             // over a mistyped or retired reader model; the overview reads
             // override_bad as its own warning row instead.
-            warn(t("testOverrideFailed", ov, await failureText(ovErr)));
+            const reason = await failureText(ovErr);
+            if (signal.aborted) return;
+            warn(t("testOverrideFailed", ov, reason));
             if (live() && typeof pbpAiModelNotFoundUrl === "function") {
               appendModelListLink(statusEl, pbpAiModelNotFoundUrl(cs, ovErr, provider));
             }
@@ -726,6 +785,7 @@ function setupApiTests() {
         setStatusResult(statusEl, true, t("testConnected", (reply || "OK").substring(0, 20)));
         scheduleStatusClear(statusKey, statusEl, 4000, live);
       } catch (err) {
+        if (signal.aborted) return;
         // Two names, one meaning: the request deadline is an AbortSignal.timeout
         // (TimeoutError) while a caller-driven cancel is AbortError — same pairing
         // as pbpClassifyPinboardError and wayback.js.
@@ -744,6 +804,7 @@ function setupApiTests() {
           const mnf = pbpAiModelNotFoundText(provOpt?.textContent.trim() || cs.aiProvider);
           msg = mnf.msg;
         } else msg = await failureText(err);
+        if (signal.aborted) return;
         result(false, msg);
         if (officialModelErr && live()) {
           appendModelListLink(statusEl, listUrl);
@@ -763,9 +824,10 @@ function setupApiTests() {
           isTimeout(err) ? "timeout" : (officialModelErr ? "model_not_found" : "failed"));
       }
     } finally {
-      pbpAiTestInflight.delete(provider);
-      // The shared custom button belongs to the entry on screen now.
-      if (btn && live()) btn.disabled = false;
+      if (pbpAiTestInflight.get(provider) === controller) {
+        pbpAiTestInflight.delete(provider);
+        if (btn && ownsButton()) btn.disabled = false;
+      }
     }
   }
 

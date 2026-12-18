@@ -59,3 +59,7 @@
 | 2026-12-17 | tests/mutate-check-tests.mjs：并行副本中 a test command that exits while a background child keeps running returns at once | 静态验收第二轮内层用例耗时 1.55 秒后失败。低负载时用原时限重跑完整文件，30/30 通过 | 未处理 | - |
 | 2026-12-17 | tests/reader-bookmark-tests.html：串行验收等待页面完成 | 本轮再次在第 88 行超时。错误提示矩阵改等编辑框和操作完成信号，负载波动时拆出该矩阵单验，再低负载单独跑完整页。原时限、全量断言及 CI 保持不变 | 已隔离 | 2026-12-31 |
 | 2026-12-17 | tests/offline-queue-tests.html：串行验收等待页面完成 | 8f950bd0 上的功能工作树首次在首行出现前超时。按原时限单页串行复测，40/40 通过 | 未处理 | - |
+| 2026-12-18 | tests/bookmark-service-runtime-tests.mjs：settings Disconnect 切换服务后的设置行 | 首次错取徽标行，合并采样后再次提前结束。实测异步谓词首次返回 false 时 waitForFunction 未重试，改用 until 等待读取再同步采集，逐服务核对徽标。单跑和完整 38 场景均通过。 | 已根治 7ae9dae6 | - |
+| 2026-12-18 | tests/options-ai-custom-tests.html：串行验收等待页面完成 | 11 页串行验收已显示 34/34，运行器等待稳定时超时。按原时限单跑 34/34 通过，最终整组 89 页全部通过。 | 未处理 | - |
+| 2026-12-18 | render.options.sweep.ai-custom-entry：自定义 AI 表单初始化 | 全主题渲染等待 500ms 后找不到表单，单跑 AI 九场景通过。隔离浏览器延后设置读取可复现默认服务商仍在显示，改等设置初始化完成和目标输入框可见。修改后 175 个渲染场景全部通过。 | 已根治 7ae9dae6 | - |
+| 2026-12-18 | tests/bookmark-live-preflight-tests.mjs：Pinboard 模拟写入缺少回归模块 | 整组两次在第 4376 行读取缺失模块的 parts 中断，原因未证实。按原时限单跑写入、17 加 3 节分组复测及低负载时整组 20 节均通过。 | 未处理 | - |
