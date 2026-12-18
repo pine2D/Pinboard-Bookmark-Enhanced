@@ -245,6 +245,7 @@ async function createBatchClickHarness({ ai = true, contains = false, request = 
   const elements = {
     "save-tabset-btn": fakeButton(),
     "batch-bookmark-btn": fakeButton(),
+    "batch-progress-wrap": fakeElement(),
     "batch-progress": fakeElement(),
     "batch-permission": fakeElement(),
     "batch-permission-title": fakeElement(),
@@ -322,12 +323,15 @@ async function createUiHarness(storedProgress, now, opts = {}) {
   let activeEl = null;
   const elements = {
     "batch-bookmark-btn": fakeElement(),
+    "batch-progress-wrap": fakeElement(),
     "batch-progress": fakeElement(),
     "batch-progress-fill": fakeElement(),
     "batch-progress-text": fakeElement(),
+    "batch-progress-detail": fakeElement(),
     "batch-cancel-btn": fakeButton(),
   };
   elements["batch-cancel-btn"].querySelector = () => ({ innerHTML: "" });
+  elements["batch-bookmark-btn"].offsetHeight = 24;
   elements["batch-bookmark-btn"].focus = function () { this.focused = true; activeEl = this; };
   elements["batch-progress"].focus = function () { this.focused = true; activeEl = this; };
   const statuses = [];
@@ -784,7 +788,7 @@ async function createUiHarness(storedProgress, now, opts = {}) {
   await test("running progress renders queued count", async () => {
     const h = await createUiHarness(null, 5000);
     h.renderBatchProgress({ running: true, done: false, total: 4, i: 2, saved: 1, queued: 1, failed: 0 });
-    assert(h.elements["batch-progress-text"].innerHTML.includes("offlineQueued:1"), "queued count missing from running view");
+    assert(h.elements["batch-progress-detail"].textContent.includes("offlineQueued:1"), "queued count missing from running view");
     equal(h.elements["batch-progress"].attributes["aria-valuenow"], "50");
     equal(h.elements["batch-progress"].attributes["aria-valuetext"], "batchProgressValue:2:4:1:0", "screen readers need the labelled sentence, not the compact button text");
     equal(h.elements["batch-bookmark-btn"].disabled, true);
@@ -793,7 +797,10 @@ async function createUiHarness(storedProgress, now, opts = {}) {
   await test("resumed progress tells the user which recovery attempt is active", async () => {
     const h = await createUiHarness(null, 5000);
     h.renderBatchProgress({ runId: "run-a", resumeCount: 1, running: true, done: false, total: 4, i: 2, saved: 1, queued: 0, failed: 0 });
-    assert(h.elements["batch-progress-text"].innerHTML.includes("batchResumed:1:2"), "recovery attempt is invisible");
+    equal(h.elements["batch-progress-detail"].textContent, "batchResumed:1:2");
+    assert(!h.elements["batch-progress-text"].innerHTML.includes("batchResumed"), "long recovery notice inside the track");
+    h.renderBatchProgress({ runId: "run-b", total: 4, i: 0, running: true });
+    equal(h.elements["batch-progress-detail"].textContent, "", "new run inherited recovery notice");
   });
 
   await test("cancel is bound to the latest rendered run identity", async () => {
@@ -854,6 +861,7 @@ async function createUiHarness(storedProgress, now, opts = {}) {
     equal(early.elements["batch-progress"].attributes["aria-valuenow"], "0", "terminal state falsely rendered 100%");
     assert(early.elements["batch-progress-text"].innerHTML.startsWith("0/3"), "terminal state lost the processed count");
     early.runTimer();
+    assert(early.elements["batch-progress-wrap"].classList.contains("hidden"), "completed group left a gap");
     equal(early.elements["batch-bookmark-btn"].focused, true, "hidden progress kept keyboard focus");
   });
 
@@ -985,7 +993,7 @@ async function createUiHarness(storedProgress, now, opts = {}) {
     const freshRunning = await createUiHarness({ running: true, done: false, total: 3, i: 1, queued: 1, ts: 4500 }, 5000);
     freshRunning.wireBatchProgress();
     await Promise.resolve(); await Promise.resolve();
-    assert(freshRunning.elements["batch-progress-text"].innerHTML.includes("offlineQueued:1"), "fresh running progress not restored");
+    assert(freshRunning.elements["batch-progress-detail"].textContent.includes("offlineQueued:1"), "fresh running progress not restored");
 
     const freshDone = await createUiHarness({ running: false, done: true, total: 2, saved: 0, queued: 2, failed: 0, ts: 4500 }, 5000);
     freshDone.wireBatchProgress();

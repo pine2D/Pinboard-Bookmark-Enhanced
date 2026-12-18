@@ -693,10 +693,12 @@ html[data-section="login"] .quick-actions { display: none !important; }
 .recent-bm-area > .feedback-card { margin: var(--pp-sp-3) 0 0; }
 /* Shared exit for cards that enter via fadeSlideDown. JS adds .dismissing,
    then flips .hidden 120ms later (keep in sync with the fadeOut duration). */
-.feedback-card.dismissing, .batch-permission.dismissing, .batch-progress.dismissing { animation: fadeOut 0.12s var(--ease-out) forwards; }
+.feedback-card.dismissing, .batch-permission.dismissing, .batch-progress-wrap.dismissing { animation: fadeOut 0.12s var(--ease-out) forwards; }
 /* fc-icon is a flex item under .feedback-card{align-items:flex-start}, so vertical-align
    is inert; margin-top drops the SVG onto the first text line's optical center. */
 .fc-icon { font-size: 12px; line-height: 1.2; flex-shrink: 0; margin-top: var(--pp-sp-1); }
+/* The card gap already separates the icon from the message. */
+.feedback-card > .fc-icon { margin-right: 0; }
 .fc-body { flex: 1; min-width: 0; }
 .fc-title { font-weight: 600; }
 .fc-message { margin-top: var(--pp-sp-1); word-break: break-word; }
@@ -1535,8 +1537,7 @@ input[type="text"].search-field:focus-visible:not(:disabled) { box-shadow: var(-
  * retires the 3px hi-DPI clip buffer this container used to carry: the last
  * block's own sp-4 now absorbs the fractional-height floor instead of a
  * rounded button edge. */
-/* Keep the last block's bottom margin inside the strip without changing the
-   progress wrapper's height (the cancel button centres on that wrapper). */
+/* Keep the last visible block's bottom margin inside the strip. */
 .quick-actions { display: flow-root; }
 .quick-actions .divider {
   border: none;
@@ -1824,43 +1825,32 @@ html[data-theme] #jina-md-history-pop { color: var(--pp-fg); }
 }
 .pp-rh-remove svg { width: 13px; height: 13px; }
 
-/* Batch progress bar — visible while batch save iterates over tabs */
-/* Positioning context for the cancel button, which must live OUTSIDE the
-   progressbar element (AT treats progressbar descendants as presentational). */
+/* Move the track, cancel button and optional notice as one unit. The
+   .actions row gives the track all available space once cancel disappears. */
 .batch-progress-wrap {
-  position: relative;
-  /* Horizontal inset only, and sp-4 like every other block of the strip: at
-     sp-5 this bar started 12px in while the permission card above it started
-     at 8 and the md strip at 0, i.e. three consecutive blocks with three
-     different left edges (2026-09-18 audit S3). The vertical rhythm lives on
-     the bar itself (below) so it disappears with the bar: the wrap is always
-     display:block and an empty block's margins collapse into a strip of dead
-     space at the popup's bottom edge (user report 2026-09-17). */
-  margin: 0 var(--pp-sp-4);
+  row-gap: var(--pp-sp-2);
+  margin: 0 var(--pp-sp-4) var(--pp-sp-4);
+  animation: fadeSlideDown var(--pp-motion-duration) var(--ease-out);
+}
+:where(.unsupported-url + .quick-actions:not([data-shortcuts])) .batch-progress-wrap {
+  margin-top: var(--pp-sp-4);
 }
 .batch-progress {
   position: relative;
-  /* sp-4 below, nothing above: the previous block already ends with sp-4 and
-     spacing is owned by the relationship, not by both sides of it
-     (COMPONENTS.md §10.3; 2026-09-18 audit S4 measured 6px here against 8px
-     everywhere else). The margin collapses through the border-less wrap, so
-     the cancel button stays centred -- and the extra 2px below is also what
-     lifts .batch-cancel-btn's 24px hit box off .offline-bar's top hairline
-     (audit N8: 1px of clearance before, 3px now, symmetric with the 3px it
-     keeps above). */
-  margin: 0 0 var(--pp-sp-4);
-  height: 14px;
+  flex: 1;
+  height: 16px;
   background: var(--pp-input-bg);
   border: 1px solid var(--pp-input-bg);
   border-radius: var(--pp-radius-full);
   overflow: hidden;
-  animation: fadeSlideDown var(--pp-motion-duration) var(--ease-out);
 }
-/* When only a live batch follows the warning, leave room above the
-   bar for the cancel target. An idle wrapper must remain zero-height. */
-:where(.unsupported-url + .quick-actions:not([data-shortcuts])) .batch-progress {
-  margin-top: var(--pp-sp-4);
+#batch-progress-detail {
+  flex-basis: 100%;
+  font-size: 11px;
+  color: var(--pp-fg-muted);
+  overflow-wrap: anywhere;
 }
+#batch-progress-detail:empty { display: none; }
 .batch-progress-fill {
   position: absolute; inset: 0 auto 0 0;
   width: 0%;
@@ -1870,34 +1860,42 @@ html[data-theme] #jina-md-history-pop { color: var(--pp-fg); }
      stuttering — the curve lies about the rate. */
   transition: width 0.2s linear;
 }
-/* Cancel (roadmap #32): overlaid on the bar's right end; 24px hit area per the
-   icon-button rule, 16px visual disc so it reads at the 14px bar height.
-   Token pairs only — the disc keeps the button legible over the moving fill. */
+/* The 16px face matches the track. Keep the full 24px button clickable
+   and reset the spacing reserved for text beside a normal .btn-ic. */
 .batch-cancel-btn {
-  position: absolute;
-  top: 50%; right: 1px;
-  /* Position independently of the theme's button press transform. */
-  translate: 0 -50%;
+  display: grid;
+  place-items: center;
   width: 24px; height: 24px;
-  display: inline-flex; align-items: center; justify-content: center;
+  flex: none;
   padding: 0; border: none; background: none;
   cursor: pointer;
   color: var(--pp-fg);
 }
 .batch-cancel-btn .btn-ic {
-  display: inline-flex; align-items: center; justify-content: center;
+  justify-content: center;
   width: 16px; height: 16px;
+  margin: 0;
   border-radius: var(--pp-radius-full);
   background: var(--pp-input-bg);
   border: 1px solid var(--pp-border);
 }
-.batch-cancel-btn .btn-ic svg { width: 10px; height: 10px; }
-.batch-cancel-btn:hover .btn-ic { background: var(--pp-btn-hover); }
-.batch-cancel-btn:disabled { cursor: default; opacity: 0.55; }
+/* Draw the ring in the 4px hit padding, 1px clear of the visible face. */
+.batch-cancel-btn:focus-visible {
+  outline: 2px solid var(--pp-focus-bd);
+  outline-offset: -3px;
+  border-radius: var(--pp-radius-full);
+  box-shadow: none;
+}
+.batch-cancel-btn:hover:enabled > .btn-ic { background: var(--pp-btn-hover); }
+.batch-cancel-btn:disabled { cursor: default; }
+.batch-cancel-btn:disabled > .btn-ic { opacity: 0.55; }
 .batch-progress-text {
-  position: relative;
-  display: block;
-  text-align: center;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--pp-sp-1);
   font-size: 11px;
   line-height: 14px;
   color: var(--pp-progress-text-fg);

@@ -5184,14 +5184,23 @@ async function libPickListboxOptionIn(page, results, theme, selectId, index, nes
   await libHideFilterSet(page);
 }
 
-// The 11 DOM ids for popup's hidden-by-default state legs (feedback
+// DOM ids for popup's hidden-by-default state legs (feedback
 // card + its fallback action, URL warning + clean hint, presets/suggest
-// rows, batch permission card + progress bar, markdown strip, offline queue
+// rows, batch permission card + progress with cancel, markdown strip, offline queue
 // list). Used verbatim by both runSweep's own hidden-states pass and family
 // 13's (weakTextOnFill) popup leg opener below -- hoisted to a single
 // source so the two lists can't silently drift apart again (confirmed
 // byte-identical before this hoist).
-const POPUP_HIDDEN_LEG_IDS = ["existing-banner", "url-warning", "url-clean-hint", "presets-row", "suggest-row", "ai-error-card", "ai-error-fallback", "batch-permission", "batch-progress", "md-actions-strip", "offline-queue-list"];
+const POPUP_HIDDEN_LEG_IDS = ["existing-banner", "url-warning", "url-clean-hint", "presets-row", "suggest-row", "ai-error-card", "ai-error-fallback", "batch-permission", "batch-progress-wrap", "batch-cancel-btn", "md-actions-strip", "offline-queue-list"];
+
+// Both passes need actual text for elements normally populated at runtime.
+function revealPopupHiddenLegs(ids) {
+  for (const id of ids) document.getElementById(id)?.classList.remove("hidden");
+  const fb = document.getElementById("ai-error-fallback");
+  if (fb && !fb.textContent.trim()) fb.textContent = "Use fallback";
+  const detail = document.getElementById("batch-progress-detail");
+  if (!detail.textContent.trim()) detail.textContent = "1 bookmark queued to retry";
+}
 
 // ============================================================================
 // weakTextOnFill (family 13, weak-text-on-fill batch, T5). COMPONENTS.md
@@ -7748,7 +7757,7 @@ async function runSimpleTheme(page, url, theme, checks, results, surface, sw) {
     // default popup states runSweep already knows how to reveal
     // (POPUP_HIDDEN_LEG_IDS, shared with runSweep so the two lists can't
     // drift), reused here rather than re-invented -- modelled on that same
-    // class-toggle list since none of these 11 legs are mutually exclusive and
+    // class-toggle list since none of these legs are mutually exclusive and
     // the sweep already established that a simultaneous unhide is a faithful
     // rendering of each one's own recipe (they carry their own button recipes
     // -- .fc-btn, .md-strip-btn, .offline-queue-item > .actions button -- that
@@ -7757,16 +7766,10 @@ async function runSimpleTheme(page, url, theme, checks, results, surface, sw) {
     // offline-queue ROWS themselves (no class toggle can conjure them --
     // popup-offline.js only builds them inside renderList(), same reasoning
     // as runSweep's own comment on this exact click).
-    await page.evaluate((ids) => {
-      for (const id of ids) {
-        document.getElementById(id)?.classList.remove("hidden");
-      }
-      const fb = document.getElementById("ai-error-fallback");
-      if (fb && !fb.textContent.trim()) fb.textContent = "Use fallback";
-    }, POPUP_HIDDEN_LEG_IDS);
+    await page.evaluate(revealPopupHiddenLegs, POPUP_HIDDEN_LEG_IDS);
     await page.evaluate(() => document.getElementById("offline-queue-toggle")?.click());
     await page.waitForSelector(".offline-queue-item, .offline-queue-empty", { timeout: TIMEOUT_MS }).catch(() => {});
-    // Behavioural fix, not a throw -- the other 10 legs are static popup.html
+    // Behavioural fix, not a throw -- the other legs are static popup.html
     // markup that's always present just CSS-hidden, but the queue ROWS are
     // genuinely absent whenever the fixture's offline-queue seed data is
     // missing, the same condition runSweep already warns about (below in this
@@ -10620,13 +10623,7 @@ async function runSweep(page, sw, extBase) {
     // .md-strip-btn, .offline-queue-item > .actions button) that the default
     // popup never renders.
     if (wants("popup", "states")) {
-      await page.evaluate((ids) => {
-        for (const id of ids) {
-          document.getElementById(id)?.classList.remove("hidden");
-        }
-        const fb = document.getElementById("ai-error-fallback");
-        if (fb && !fb.textContent.trim()) fb.textContent = "Use fallback";
-      }, POPUP_HIDDEN_LEG_IDS);
+      await page.evaluate(revealPopupHiddenLegs, POPUP_HIDDEN_LEG_IDS);
       // ...except the queue ROWS, which no class toggle can conjure: popup-offline.js
       // builds .offline-queue-item (and its two icon-only action buttons) only inside
       // renderList(), which runs on the toggle's click -- `expanded` starts false. The

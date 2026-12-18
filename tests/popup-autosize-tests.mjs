@@ -34,7 +34,7 @@ async function measure(observer, state) {
   let previous;
   let since;
   for (let i = 0; i < 100; i++) {
-    const rect = await observer.evaluate(({ url, unsupported, footer, stage, draft }) => {
+    const rect = await observer.evaluate(({ url, unsupported, footer, stage, draft, empty, counts }) => {
       const [win] = chrome.extension.getViews({ type: 'popup' });
       const doc = win?.document;
       if (doc?.readyState !== 'complete' || doc.fonts.status !== 'loaded') return null;
@@ -46,18 +46,18 @@ async function measure(observer, state) {
       if (draft && !visible('#status-msg button.action-link')) return null;
 
       const strip = el('.quick-actions');
-      if (footer === 'buttons') {
-        if (!visible('#ocr-import-btn') || !el('#save-tabset-btn').offsetWidth) return null;
-      } else if (visible('.quick-row') || visible('.quick-links') ||
-                 visible('#offline-queue-bar') !== (footer === 'queue') ||
-                 visible('#batch-progress') !== (footer === 'batch')) return null;
+      if (empty ? visible('.quick-row') || visible('.quick-links') :
+          !visible('#ocr-import-btn') || !visible('#save-tabset-btn')) return null;
+      if (visible('#offline-queue-bar') !== (footer === 'queue') ||
+          visible('#batch-progress') !== (footer === 'batch')) return null;
+      if (counts && !el('#batch-progress-text').textContent.trim().startsWith(counts)) return null;
       const anchor = el(footer === 'buttons' ? '#ocr-import-btn' : footer === 'queue' ? '#offline-queue-bar' :
-        footer === 'batch' ? '#batch-progress' : unsupported ? '#url-warning' : '#submit-btn');
+        footer === 'batch' ? '.batch-progress-wrap' : stage === 'dismissed' ? '#status-msg' :
+        unsupported ? '#url-warning' : '#submit-btn');
       if (!anchor.offsetHeight) return null;
 
       const root = doc.documentElement;
       const last = anchor.getBoundingClientRect();
-      const cancel = el('#batch-cancel-btn').getBoundingClientRect();
       const maxScroll = root.scrollHeight - root.clientHeight;
       if (stage === 'scrolled') {
         if (maxScroll < 2) return null;
@@ -69,14 +69,13 @@ async function measure(observer, state) {
       const body = doc.body.getBoundingClientRect();
       return {
         dpr: win.devicePixelRatio, zoom: Number(win.getComputedStyle(doc.body).zoom),
-        theme: root.dataset.theme, width: win.innerWidth, height: win.innerHeight,
+        focus: doc.activeElement?.id,
+        theme: root.dataset.theme, locale: root.lang, width: win.innerWidth, height: win.innerHeight,
         clientWidth: root.clientWidth, clientHeight: root.clientHeight, scrollWidth: root.scrollWidth,
         scrollY: win.scrollY, maxScroll, stripHeight: strip.getBoundingClientRect().height,
-        topGap: unsupported && footer === 'buttons'
-          ? el('.quick-links').getBoundingClientRect().top - el('#url-warning').getBoundingClientRect().bottom : null,
-        cancelOffset: footer === 'batch' ? (cancel.top + cancel.bottom - last.top - last.bottom) / 2 : null,
-        cancelClearance: footer === 'batch' ? Math.min(cancel.top - el('#url-warning').getBoundingClientRect().bottom,
-          win.innerHeight - cancel.bottom) : null,
+        topGap: unsupported && (footer === 'buttons' || (footer === 'batch' && stage !== 'finished'))
+          ? (footer === 'buttons' ? el('.quick-links').getBoundingClientRect() : last).top -
+            el('#url-warning').getBoundingClientRect().bottom : null,
         bodyWidth: body.width, bodyBottom: body.bottom, gap: win.innerHeight - last.bottom,
         extraBottom: win.innerHeight - body.bottom, extraRight: win.innerWidth - body.right,
       };
@@ -88,6 +87,68 @@ async function measure(observer, state) {
     await delay(50);
   }
   throw new Error('Unstable or missing action popup: ' + JSON.stringify(state) + ' ' + previous);
+}
+
+// Only the inner face should be painted. A centred button alone doesn't
+// catch the label margin on a lone SVG, or a bevel covering the hit target.
+async function measureBatch(observer, expected) {
+  return observer.evaluate(p => {
+    const [win] = chrome.extension.getViews({ type: 'popup' });
+    const doc = win.document;
+    const el = s => doc.querySelector(s);
+    const bar = el('#batch-progress');
+    const button = el('#batch-cancel-btn');
+    const label = el('#batch-progress-text');
+    const detail = el('#batch-progress-detail');
+    const css = e => win.getComputedStyle(e);
+    const box = e => e.getBoundingClientRect();
+    const track = box(bar);
+    const hit = box(button);
+    const face = box(button.querySelector('.btn-ic'));
+    const svg = box(button.querySelector('svg'));
+    const zoom = Number(css(doc.body).zoom);
+    const cx = b => b.left + b.width / 2;
+    const cy = b => b.top + b.height / 2;
+    const expectedDetail = [
+      p.queued && win.t('offlineQueued', String(p.queued)),
+      p.resumeCount && win.t('batchResumed', String(p.resumeCount), '2'),
+    ].filter(Boolean);
+    const hasDetail = !!detail?.offsetHeight;
+    const notice = detail && box(detail);
+    const group = box(el('.batch-progress-wrap'));
+    const fits = e => e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1;
+    const buttonStyle = css(button);
+    return {
+      track: track.height / zoom, face: face.width / zoom, hit: Math.min(hit.width, hit.height) / zoom,
+      separation: (hit.left - track.right) / zoom,
+      centerError: Math.max(Math.abs(cy(track) - cy(hit)), Math.abs(cy(hit) - cy(face)),
+        Math.abs(cx(hit) - cx(face)), Math.abs(cx(face) - cx(svg)), Math.abs(cy(face) - cy(svg))) / zoom,
+      faceError: Math.max(Math.abs(face.height - track.height), Math.abs(face.width - face.height)) / zoom,
+      clearTarget: buttonStyle.backgroundColor === 'rgba(0, 0, 0, 0)' && buttonStyle.backgroundImage === 'none' &&
+        buttonStyle.boxShadow === 'none' && !parseFloat(buttonStyle.borderWidth),
+      visibleIcon: svg.width > 0 && svg.height > 0 && css(button).visibility === 'visible',
+      separateControl: !bar.contains(button) && !!button.title && !!button.getAttribute('aria-label'),
+      fullTrack: Math.abs(group.right - track.right) < 1,
+      fill: box(el('#batch-progress-fill')).width / (bar.clientWidth * zoom),
+      independentMotion: [bar, button].some(e => css(e).animationName !== 'none'),
+      value: Number(bar.getAttribute('aria-valuenow')),
+      countsFit: fits(label) && label.textContent.trim().startsWith(p.i + '/' + p.total),
+      detailFits: hasDetail === !!expectedDetail.length && (!hasDetail || (
+        expectedDetail.every(s => detail.textContent.includes(s)) && fits(detail) &&
+        notice.top >= Math.max(track.bottom, hit.bottom) && notice.bottom <= group.bottom + 1 &&
+        notice.left >= group.left - 1 && notice.right <= group.right + 1)),
+      disabled: button.disabled, done: !!p.done, pct: Math.round(100 * p.i / p.total),
+    };
+  }, expected);
+}
+
+function batchFits(b, stage) {
+  if (!b.countsFit || !b.detailFits || b.independentMotion || b.value !== b.pct ||
+      Math.abs(b.fill - b.pct / 100) > 0.01) return false;
+  if (b.done) return b.fullTrack && b.hit === 0 && !b.visibleIcon;
+  return b.hit >= 23.95 && b.track >= 14 && b.face <= 18 && b.faceError <= 0.1 &&
+    Math.abs(b.separation - 8) <= 0.1 && b.centerError <= 0.5 && b.clearTarget && b.visibleIcon &&
+    b.separateControl && b.disabled === (stage === 'stopping');
 }
 
 async function editNotes(observer, value) {
@@ -136,28 +197,82 @@ async function run(dpr, zoom) {
     await page.goto(article);
     const blank = await context.newPage();
     const popup = async ({ width = 720, preset = 'platinum', unsupported = false, empty = false,
-      recent = false, open = 1, draft = false }, exercise) => {
+      recent = false, open = 1, draft = false, lang = 'en', scheme = 'dark' }, exercise) => {
       await worker.evaluate(settings => chrome.storage.local.set(settings), {
-        popupWidth: width, themePresetKey: preset, optShowQuickLinks: !empty, optShowQuickRow: !empty, optShowRecent: recent,
+        popupWidth: width, themePresetKey: preset, optLang: lang, optTheme: scheme,
+        optShowQuickLinks: !empty, optShowQuickRow: !empty, optShowRecent: recent,
       });
       await (unsupported ? blank : page).bringToFront();
       await worker.evaluate(async () => {
         const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
         await chrome.action.openPopup({ windowId: tab.windowId });
       });
-      const record = async (stage, footer = empty ? 'empty' : 'buttons') => {
-        const state = { setting: width, open, unsupported, recent, draft, stage, footer };
-        const rect = await measure(observer, state);
-        samples.push({ ...state, ...rect });
+      const record = async (stage, footer = empty ? 'empty' : 'buttons', batch) => {
+        const state = { setting: width, open, unsupported, recent, draft, stage, footer, empty, lang };
+        const rect = await measure(observer, { ...state, counts: batch && batch.i + '/' + batch.total });
+        if (batch) rect.batch = await measureBatch(observer, batch);
+        const sample = { ...state, ...rect };
+        samples.push(sample);
         assert.equal(rect.dpr, dpr);
+        assert.equal(rect.locale, lang === 'zh_CN' ? 'zh-Hans' : lang);
         assert.equal(rect.zoom, zoom);
-        assert.equal(rect.theme, preset === 'platinum' ? 'platinum-dark' : preset);
+        assert.equal(rect.theme, preset === 'platinum' ? 'platinum-' + scheme : preset);
+        return sample;
       };
-      await record('open');
-      if (exercise) await exercise(record);
+      const opening = await record('open');
+      if (exercise) await exercise(record, opening);
       await observer.evaluate(() => chrome.extension.getViews({ type: 'popup' })[0].close());
       await observer.waitForFunction(() => !chrome.extension.getViews({ type: 'popup' }).length,
         null, { polling: 50, timeout: 4000 });
+    };
+
+    // Exercise the extension's storage listener, not a popup.html tab or a
+    // CSS fixture. Verify both the clickable target and the cancellation write.
+    const runBatch = async (record, { cancel = false, finish = false } = {}) => {
+      const update = async (stage, p) => {
+        await worker.evaluate(async progress => {
+          const { account } = await getCurrentBookmarkAuth();
+          await chrome.storage.local.set({ batch_progress: {
+            account, ts: Date.now(), runId: 'layout-run', running: !progress.done, ...progress,
+          } });
+        }, p);
+        return record(stage, 'batch', p);
+      };
+      await update('running', { total: 2, i: 1, saved: 1 });
+      if (finish || cancel) {
+        await update('resumed', { total: 50, i: 25, saved: 24, queued: 1, aiFailed: 1, resumeCount: 1 });
+        const nearEnd = { total: 50, i: 49, saved: 49 };
+        const near = await update('near-end', nearEnd);
+        // Keep focus on cancel through either activation or natural completion.
+        // The ring should follow the face, clear of the outer hit area.
+        near.focusFits = await observer.evaluate(() => {
+          const [win] = chrome.extension.getViews({ type: 'popup' });
+          const btn = win.document.querySelector('#batch-cancel-btn');
+          btn.focus();
+          const css = win.getComputedStyle(btn);
+          const gap = (btn.offsetWidth - btn.querySelector('.btn-ic').offsetWidth) / 2 + parseFloat(css.outlineOffset);
+          return btn.matches(':focus-visible') && css.outlineStyle !== 'none' && gap >= 0 && gap <= 2;
+        });
+        if (cancel) {
+          await observer.evaluate(() => {
+            const [win] = chrome.extension.getViews({ type: 'popup' });
+            const doc = win.document;
+            const btn = doc.querySelector('#batch-cancel-btn');
+            const r = btn.getBoundingClientRect();
+            // The transparent pad outside the 16px face must be usable too.
+            const target = doc.elementFromPoint(r.left + 1, r.top + r.height / 2);
+            if (!btn.contains(target)) throw Error('Batch cancel hit target is obstructed');
+            target.click();
+          });
+          await record('stopping', 'batch', nearEnd);
+          assert.equal(await worker.evaluate(async () =>
+            (await chrome.storage.local.get('batch_cancel_requested')).batch_cancel_requested?.runId), 'layout-run');
+        }
+        await update('finished', cancel ? { ...nearEnd, done: true, error: 'cancelled' }
+          : { total: 50, i: 50, saved: 50, done: true });
+        await record('dismissed');
+      }
+      await worker.evaluate(() => chrome.storage.local.remove(['batch_progress', 'batch_cancel_requested']));
     };
 
     // Keep both opens of the original short-form matrix, before creating any draft.
@@ -167,7 +282,19 @@ async function run(dpr, zoom) {
       for (const open of [1, 2]) await popup({ width, preset, open });
     }
     if (dpr === 1.5) {
-      await popup({ empty: true });
+      await popup({ empty: true }, async (_, opening) => {
+        // Use both production feedback builders. No AI request is needed.
+        opening.feedbackGaps = await observer.evaluate(() => {
+          const [win] = chrome.extension.getViews({ type: 'popup' });
+          win.showAIError('tags', { code: 'invalid_response', message: 'Example' });
+          win.showFeedback({ variant: 'error', title: 'Example', message: 'Example' });
+          const zoom = Number(win.getComputedStyle(win.document.body).zoom);
+          return [...win.document.querySelectorAll('.feedback-card')].filter(c => c.offsetHeight).map(card => {
+            const icon = card.querySelector('.fc-icon svg').getBoundingClientRect();
+            return (card.querySelector('.fc-body').getBoundingClientRect().left - icon.right) / zoom;
+          });
+        });
+      });
       const special = { unsupported: true, empty: true };
       await popup({ ...special, preset: 'gruvbox-dark', recent: true });
       for (const preset of ['platinum', 'gruvbox-dark']) {
@@ -185,13 +312,17 @@ async function run(dpr, zoom) {
           await record('queued', 'queue');
           await worker.evaluate(() => chrome.storage.local.set({ offlineQueue: [] }));
           await record('cleared');
-          await worker.evaluate(async () => {
-            const { account } = await getCurrentBookmarkAuth();
-            await chrome.storage.local.set({ batch_progress: { account, ts: Date.now(), running: true, total: 2, i: 1 } });
-          });
-          await record('running', 'batch');
+          await runBatch(record);
         });
-        await worker.evaluate(() => chrome.storage.local.remove('batch_progress'));
+      }
+      await popup({ preset: 'platinum' }, record => runBatch(record, { cancel: true }));
+      await popup({ ...special, width: 420, lang: 'de' }, record => runBatch(record, { cancel: true }));
+      await popup({ ...special, width: 420, lang: 'zh_CN', preset: 'gruvbox-dark' },
+        record => runBatch(record, { finish: true }));
+    } else {
+      for (const preset of ['platinum', 'gruvbox-dark']) {
+        await popup({ width: 420, empty: true, unsupported: true, preset, scheme: dpr === 1 ? 'light' : 'dark' },
+          record => runBatch(record));
       }
     }
     if (dpr > 1) {
@@ -232,10 +363,14 @@ function fits(s) {
     if (s.scrollY <= 0 || !near(s.scrollY, s.maxScroll) || s.height !== 600 ||
         !near(s.extraRight, s.width - s.clientWidth) || !near(s.bodyWidth, s.clientWidth)) return false;
   } else if (s.maxScroll > 1 || !near(s.extraRight) || !near(s.bodyWidth, width)) return false;
+  if (s.feedbackGaps && (s.feedbackGaps.length !== 2 || !s.feedbackGaps.every(gap => near(gap, 8)))) return false;
+  if (s.stage === 'near-end' && !s.focusFits) return false;
+  if ((s.stage === 'stopping' || s.stage === 'finished') && s.focus !== 'batch-progress') return false;
+  if (s.stage === 'dismissed' && !s.empty && s.focus !== 'batch-bookmark-btn') return false;
   if (s.footer === 'empty' && s.stripHeight !== 0) return false;
   if (s.topGap !== null && !near(s.topGap, inset)) return false;
   if (s.footer === 'queue') return s.stripHeight > 0 && near(s.gap);
-  if (s.footer === 'batch' && (!near(s.cancelOffset) || s.cancelClearance < 0)) return false;
+  if (s.footer === 'batch' && !batchFits(s.batch, s.stage)) return false;
   return near(s.gap, s.unsupported && s.footer === 'empty' ? 0 : inset);
 }
 

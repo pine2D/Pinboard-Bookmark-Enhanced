@@ -162,13 +162,7 @@ async function dispatchBatchSave(snapshot, batchBtn, account) {
     restoreBatchButton(batchBtn);
     return;
   }
-  const progress = $id("batch-progress");
-  if (progress) {
-    clearTimeout(progress._pbpDoneLinger);
-    clearTimeout(progress._pbpDoneFade);
-    progress.classList.remove("dismissing");
-    progress.classList.remove("hidden");
-  }
+  showBatchProgress({ total: snapshot.length });
   setBtnIcon(batchBtn, "pin", t("batchProgress", "0", String(snapshot.length), "0", "0"));
 }
 
@@ -259,15 +253,14 @@ function setupTabSet() {
       hideBatchAiPermission();
       await dispatchBatchSave(pending.tabs, batchBtn, pending.account);
       const progress = $id("batch-progress");
-      if (progress && !progress.classList.contains("hidden")) progress.focus();
+      if (progress && !$id("batch-progress-wrap").classList.contains("hidden")) progress.focus();
       else batchBtn.focus();
     } catch (e) {
       showStatus("status-msg", t("batchFailed", e.message), "error");
       grantBtn.disabled = false;
       if (cancelBtn) cancelBtn.disabled = false;
       if (!batchAiPermissionPending) {
-        const progress = $id("batch-progress");
-        if (progress) progress.classList.add("hidden");
+        $id("batch-progress-wrap").classList.add("hidden");
         restoreBatchButton(batchBtn);
         batchBtn.focus();
       }
@@ -338,8 +331,7 @@ function setupTabSet() {
       // The account guards above throw the bare reason code; name the cause
       // instead of printing "account_changed" into the failure template.
       showStatus("status-msg", e?.message === "account_changed" ? t("batchAccountChanged") : t("batchFailed", e?.message), "error");
-      const progress = $id("batch-progress");
-      if (progress) progress.classList.add("hidden");
+      $id("batch-progress-wrap").classList.add("hidden");
       setBtnIcon(batchBtn, "pin", t("batchSaveBtn")); batchBtn.disabled = false;
     }
   });
@@ -348,30 +340,40 @@ function setupTabSet() {
 }
 
 // ---- Background batch progress (driven by storage.local.batch_progress) ----
-function renderBatchProgress(p, currentAccount) {
-  if (!p) return;
-  if (!currentAccount || p.account !== currentAccount) return;
-  const batchBtn = $id("batch-bookmark-btn");
+// Show and dismiss the entire group together. The progressbar itself stays
+// the focus target, with the cancel button outside its accessibility subtree.
+function showBatchProgress(p) {
+  const wrap = $id("batch-progress-wrap");
+  clearTimeout(wrap._pbpDoneLinger);
+  clearTimeout(wrap._pbpDoneFade);
+  wrap.classList.remove("dismissing");
+  wrap.classList.remove("hidden");
   const progress = $id("batch-progress");
   const fill = $id("batch-progress-fill");
   const ptext = $id("batch-progress-text");
+  const detail = $id("batch-progress-detail");
   const total = p.total || 0;
   const cur = Math.min(total, Math.max(0, Number(p.i) || 0));
   const pct = total ? Math.round((cur / total) * 100) : 0;
   if (progress) {
-    clearTimeout(progress._pbpDoneLinger);
-    clearTimeout(progress._pbpDoneFade);
-    progress.classList.remove("dismissing");
-    progress.classList.remove("hidden");
     progress.setAttribute("aria-valuenow", String(pct));
     // Full sentence for screen readers; the compact "3/10 (2/1)" stays on the button.
     progress.setAttribute("aria-valuetext", t("batchProgressValue", String(cur), String(total), String(p.saved || 0), String(p.failed || 0)));
   }
   if (fill) fill.style.width = pct + "%";
   // Counts are integers -> safe to interpolate; SVG icons avoid emoji font fallback.
-  const queuedMsg = p.queued > 0 ? `  ${t("offlineQueued", String(p.queued))}` : "";
-  const resumedMsg = p.resumeCount > 0 ? `  <span class="batch-resumed">${t("batchResumed", String(p.resumeCount), "2")}</span>` : "";
-  if (ptext) ptext.innerHTML = `${cur}/${total}  <span class="status-ic ok">${PBP_ICONS.check}</span>${p.saved || 0}  <span class="status-ic bad">${PBP_ICONS.cross}</span>${p.failed || 0}${queuedMsg}${p.aiFailed ? `  AI<span class="status-ic bad">${PBP_ICONS.cross}</span>${p.aiFailed}` : ""}${resumedMsg}`;
+  if (ptext) ptext.innerHTML = `${cur}/${total}  <span class="status-ic ok">${PBP_ICONS.check}</span>${p.saved || 0}  <span class="status-ic bad">${PBP_ICONS.cross}</span>${p.failed || 0}${p.aiFailed ? `  AI<span class="status-ic bad">${PBP_ICONS.cross}</span>${p.aiFailed}` : ""}`;
+  if (detail) detail.textContent = [
+    p.queued > 0 && t("offlineQueued", String(p.queued)),
+    p.resumeCount > 0 && t("batchResumed", String(p.resumeCount), "2"),
+  ].filter(Boolean).join(" · ");
+  return { wrap, progress, cur, total };
+}
+
+function renderBatchProgress(p, currentAccount) {
+  if (!p || !currentAccount || p.account !== currentAccount) return;
+  const batchBtn = $id("batch-bookmark-btn");
+  const { wrap, progress, cur, total } = showBatchProgress(p);
   // Cancel affordance (roadmap #32): visible only while the batch is live.
   // One-time listener wiring; the click just sets the cooperative flag the
   // SW's loop polls before each item — pressed state sticks until the run
@@ -390,6 +392,8 @@ function renderBatchProgress(p, currentAccount) {
         const runId = cancelBtn.dataset.runId;
         const account = cancelBtn.dataset.account;
         if (!runId || !account) return;
+        // Keep focus in the group before disabling or hiding its only button.
+        if (document.activeElement === cancelBtn) progress.focus({ preventScroll: true });
         cancelBtn.disabled = true;
         try {
           await chrome.storage.local.set({
@@ -403,6 +407,7 @@ function renderBatchProgress(p, currentAccount) {
         }
       });
     }
+    if (p.done && document.activeElement === cancelBtn) progress.focus({ preventScroll: true });
     cancelBtn.classList.toggle("hidden", !!p.done);
     // disabled is owned by the click (pressed = stays disabled until the run
     // acknowledges); the terminal record resets it for the next run.
@@ -439,26 +444,22 @@ function renderBatchProgress(p, currentAccount) {
       showStatus("status-msg", t("batchDone", String(p.saved || 0), String(p.failed || 0)) + skipMsg + tooLongMsg + partialMsg + queuedDoneMsg + aiWarnMsg + tagTooLongMsg, kind, hasFailure ? { remedy: true } : undefined);
     }
     setBtnIcon(batchBtn, "pin", t("batchSavedCount", String(p.saved || 0)));
-    // Timer handles live on the element (not module lets: the test pages
-    // slice this file into two Function bodies that couldn't share one
-    // declaration). Every show site cancels them -- an uncancelled leftover
-    // from the previous run would hide and re-label the new run's progress.
-    if (progress) { clearTimeout(progress._pbpDoneLinger); clearTimeout(progress._pbpDoneFade); }
-    const linger = setTimeout(() => {
-      const restoreFocus = !!progress && document.activeElement === progress;
-      if (progress) {
-        if (document.documentElement.classList.contains("motion-ready")) {
-          progress.classList.add("dismissing");
-          progress._pbpDoneFade = setTimeout(() => { progress.classList.remove("dismissing"); progress.classList.add("hidden"); }, 120);
-        } else {
-          progress.classList.add("hidden");
-        }
+    // A new run cancels both timers before showing its own counts.
+    wrap._pbpDoneLinger = setTimeout(() => {
+      const restoreFocus = document.activeElement === progress;
+      if (document.documentElement.classList.contains("motion-ready")) {
+        wrap.classList.add("dismissing");
+        wrap._pbpDoneFade = setTimeout(() => {
+          wrap.classList.remove("dismissing");
+          wrap.classList.add("hidden");
+        }, 120);
+      } else {
+        wrap.classList.add("hidden");
       }
       setBtnIcon(batchBtn, "pin", t("batchSaveBtn"));
       batchBtn.disabled = false;
-      if (restoreFocus) batchBtn.focus();
+      if (restoreFocus && batchBtn.offsetHeight) batchBtn.focus({ preventScroll: true });
     }, 1500);
-    if (progress) progress._pbpDoneLinger = linger;
   } else {
     batchBtn.disabled = true;
     setBtnIcon(batchBtn, "pin", t("batchProgress", String(cur), String(total), String(p.saved || 0), String(p.failed || 0)));

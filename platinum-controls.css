@@ -378,7 +378,7 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reade
       .wayback-log-more > summary::after,
       .xp-dict-ai-details.dict-motion > summary::after,
       .feedback-card,
-      .batch-progress,
+      .batch-progress-wrap,
       .batch-permission,
       .autocomplete-dropdown,
       .offline-bar,
@@ -811,7 +811,6 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reade
       .recent-bm-edit,
       .edit-cancel,
       .pp-rh-clear,
-      .batch-cancel-btn,
       .wayback-perm-help,
       .wayback-log-retry,
       .vocab-drive-notice-dismiss,
@@ -831,6 +830,7 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reade
       .pb-copy-code,
       .pbp-img-fix-btn,
       .rh-clear-btn),
+html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .batch-cancel-btn > .btn-ic,
 html[data-reader-theme="platinum"] #rail-ocr-btn,
 html[data-reader-theme="platinum"] #rail-history-btn,
 html[data-reader-theme="platinum"] #rail-settings-btn {
@@ -885,20 +885,6 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
   color: var(--pt-ink-muted);
 }
 
-html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
-  .batch-cancel-btn > .btn-ic {
-  width: auto;
-  height: auto;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-
-html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
-  .batch-cancel-btn:hover > .btn-ic {
-  background: transparent;
-}
-
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reader-theme="platinum"])
   :is(.offline-queue-item > .actions button:not(.offline-queue-remove),
       button.add-all-link,
@@ -908,7 +894,6 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reade
       .recent-bm-edit,
       .edit-cancel,
       .pp-rh-clear,
-      .batch-cancel-btn,
       .wayback-perm-help,
       .wayback-log-retry,
       .vocab-drive-notice-dismiss,
@@ -928,6 +913,7 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reade
       .pb-copy-code,
       .pbp-img-fix-btn,
       .rh-clear-btn):hover:not(:disabled, [aria-disabled="true"], :active, [aria-pressed="true"], [aria-expanded="true"], [data-saved="true"], .active),
+html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .batch-cancel-btn:hover:enabled:not(:active) > .btn-ic,
 html[data-reader-theme="platinum"] #rail-ocr-btn:hover:not(:disabled, [aria-disabled="true"], :active, [aria-pressed="true"], [aria-expanded="true"], [data-saved="true"], .active),
 html[data-reader-theme="platinum"] #rail-history-btn:hover:not(:disabled, [aria-disabled="true"], :active, [aria-pressed="true"], [aria-expanded="true"], [data-saved="true"], .active),
 html[data-reader-theme="platinum"] #rail-settings-btn:hover:not(:disabled, [aria-disabled="true"], :active, [aria-pressed="true"], [aria-expanded="true"], [data-saved="true"], .active) {
@@ -945,7 +931,6 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reade
       .recent-bm-edit,
       .edit-cancel,
       .pp-rh-clear,
-      .batch-cancel-btn,
       .wayback-perm-help,
       .wayback-log-retry,
       .vocab-drive-notice-dismiss,
@@ -965,6 +950,7 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reade
       .pb-copy-code,
       .pbp-img-fix-btn,
       .rh-clear-btn):is(:active, [aria-pressed="true"], [aria-expanded="true"], [data-saved="true"], .active):not(:disabled, [aria-disabled="true"]),
+html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .batch-cancel-btn:active:enabled > .btn-ic,
 html[data-reader-theme="platinum"] #rail-ocr-btn:is(:active, [aria-pressed="true"], [aria-expanded="true"], [data-saved="true"], .active):not(:disabled, [aria-disabled="true"]),
 html[data-reader-theme="platinum"] #rail-history-btn:is(:active, [aria-pressed="true"], [aria-expanded="true"], [data-saved="true"], .active):not(:disabled, [aria-disabled="true"]),
 html[data-reader-theme="platinum"] #rail-settings-btn:is(:active, [aria-pressed="true"], [aria-expanded="true"], [data-saved="true"], .active):not(:disabled, [aria-disabled="true"]) {
@@ -986,7 +972,6 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reade
       .edit-cancel,
       .pp-rh-clear,
       .pp-rh-remove,
-      .batch-cancel-btn,
       .wayback-perm-help,
       .wayback-log-retry,
       .vocab-drive-notice-dismiss,
@@ -1007,6 +992,7 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reade
       .pbp-img-fix-btn,
       .rh-clear-btn,
       .rh-remove):is(:disabled, [aria-disabled="true"]),
+html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .batch-cancel-btn:disabled > .btn-ic,
 html[data-reader-theme="platinum"] #rail-ocr-btn:is(:disabled, [aria-disabled="true"]),
 html[data-reader-theme="platinum"] #rail-history-btn:is(:disabled, [aria-disabled="true"]),
 html[data-reader-theme="platinum"] #rail-settings-btn:is(:disabled, [aria-disabled="true"]) {
@@ -1817,6 +1803,12 @@ html[data-reader-theme="platinum"] #reader-bookmark-apply:focus-visible {
   outline-offset: 3px;
 }
 
+/* Keep the Platinum outline inside the transparent hit padding. */
+html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .batch-cancel-btn:focus-visible {
+  outline-offset: -3px;
+  border-radius: 4px;
+}
+
 /* Passenger inputs inside single-field fused shells let their outer shell draw the single focus ring;
    in .vocab-group-unit ([ text ][ + ][ - ]), the text input draws its own inset focus ring so the ring
    never wraps the adjacent raised +/- push buttons. */
@@ -2494,15 +2486,10 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .batch-progress {
   background: var(--pt-group-bg);
   color: var(--pt-ink);
-  margin-top: 0; /* The status bar already supplies a top inset. */
 }
 
-html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .batch-progress-bar {
-  height: 8px;
-  background: var(--pt-paper);
-  border: 1px solid var(--pt-edge);
-  border-radius: 0;
-  box-shadow: inset 1px 1px 0 var(--pt-bevel-mid);
+html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .batch-progress-wrap {
+  margin-top: 0; /* The status bar already supplies a top inset. */
 }
 
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .batch-progress-fill {
@@ -2511,12 +2498,8 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .batch-prog
   transition: none;
 }
 
-/* The divider and permanently mounted progress wrapper are not content.
-   Paint the status bar only while a real block or the nested progress is up. */
-html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .quick-actions:has(
-  > :not(.hidden, [hidden], .divider, .batch-progress-wrap),
-  > .batch-progress-wrap > .batch-progress:not(.hidden)
-) {
+/* The progress wrapper now hides with its contents. */
+html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .quick-actions:has(> :not(.hidden, [hidden], .divider)) {
   background: var(--pt-win);
   border-top: 1px solid var(--pt-frame);
   box-shadow: inset 1px 1px 0 var(--pt-glint), inset -1px -1px 0 var(--pt-bevel-d2);

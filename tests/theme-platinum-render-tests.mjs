@@ -239,7 +239,7 @@ const RESIDUAL_AND_GEOMETRY_PROBE = () => {
   // Probe A: Residual circular / pill controls (border-radius >= 8px on non-radio controls)
   const pillLeaks = [];
   for (const el of document.querySelectorAll(
-    'button, [role="button"], [role="switch"], input:not([type="radio"], [type="checkbox"]), select, .switch-ui, .pbv-play, .tag-item, .vocab-group-chip, .token-badge'
+    'button, button > .btn-ic, [role="button"], [role="switch"], input:not([type="radio"], [type="checkbox"]), select, .switch-ui, .pbv-play, .tag-item, .vocab-group-chip, .token-badge'
   )) {
     const cs = getComputedStyle(el);
     if (cs.display === "none" || cs.visibility === "hidden") continue;
@@ -558,7 +558,7 @@ try {
       document.getElementById("description-input").value = "Zero-purple R=G=B metallic chassis with slate-blue links and 4-ridge scrollbars.";
       const tagsDisplay = document.getElementById("tags-display");
       tagsDisplay.innerHTML = `<span class="tag-item">design-system<button type="button" class="tag-remove" aria-label="Remove">${icons.cross}</button></span><span class="tag-item">macos9<button type="button" class="tag-remove" aria-label="Remove">${icons.cross}</button></span>`;
-      for (const id of ["tags-copy-all", "tags-clear-all", "delete-btn", "md-actions-strip"]) {
+      for (const id of ["tags-copy-all", "tags-clear-all", "delete-btn", "md-actions-strip", "batch-progress-wrap", "batch-cancel-btn"]) {
         document.getElementById(id)?.classList.remove("hidden");
       }
       document.getElementById("ocr-import-btn")?.removeAttribute("hidden");
@@ -570,6 +570,7 @@ try {
       arch.disabled = false;
       const zoom = parseFloat(getComputedStyle(document.body).zoom) || 1;
       return {
+        cancelBevel: getComputedStyle(document.querySelector("#batch-cancel-btn > .btn-ic")).boxShadow,
         privBg: getComputedStyle(priv).backgroundColor,
         rlBg: getComputedStyle(rl).backgroundColor,
         rlDash: Math.round((parseFloat(getComputedStyle(rl, "::after").borderTopWidth) || 0) * zoom),
@@ -578,6 +579,8 @@ try {
     await page.evaluate(() => document.fonts.ready);
     const popupProbe = await page.evaluate(RESIDUAL_AND_GEOMETRY_PROBE);
     validateCommonProbe(`popup/${mode}`, popupProbe);
+    record(popupExtra.cancelBevel.includes("inset"), `popup/${mode}: missing cancel face bevel`);
+    record(popupProbe.iconButtons.some(b => b.id === "batch-cancel-btn"), `popup/${mode}: missing batch cancel icon probe`);
     record(
       popupExtra.privBg === wantPressedBg && popupExtra.rlBg === wantPressedBg && popupExtra.rlDash === 2,
       `popup/${mode}: checkbox checked/indeterminate state mismatch: ${JSON.stringify(popupExtra)}`,
