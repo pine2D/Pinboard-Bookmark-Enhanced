@@ -815,6 +815,9 @@ function setupOptionsSearch() {
     event.preventDefault();
     items[n]?.focus();
   });
+  shell?.addEventListener("focusout", (event) => {
+    if (!shell.contains(event.relatedTarget)) setVisible(false);
+  });
   document.addEventListener("pointerdown", (event) => {
     if (shell && !shell.contains(event.target)) setVisible(false);
   });

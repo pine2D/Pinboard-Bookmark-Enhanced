@@ -756,7 +756,11 @@ function _pbpSearchVisibleCandidates(view) {
   // text span is a candidate; stepping scrolls to the row, whose own click
   // seeks the player. The open description joins in either view.
   const list = document.querySelector(".pbv-col-study .pbv-list");
-  if (view.hidden && list && !list.hidden) {
+  if (view.hidden) {
+    if (!list || list.hidden) {
+      _pbpSearchPushDescription(out);
+      return out;
+    }
     // The VISIBLE side of each row (retro #4): translated-only hides the
     // original on projected rows, bilingual shows both, companion-track
     // lines always show.
@@ -841,19 +845,8 @@ function _pbpSearchElFromRangeStart(range) {
 // getBoundingClientRect() forces layout, so the geometry read here is final
 // within the same frame and only one scroll ever happens per jump.
 //
-// Three gates, and every failure is a NO-OP that keeps today's block-level
-// landing rather than guessing an offset:
-//   1. the target must be a direct child of `#rendered-view`, i.e. the window
-//      really is the scroller. The video timeline's candidates (.pbv-text /
-//      .pbv-tr) sit inside `.pbv-list`, which is its own overflow-y scroller
-//      outside video-mode -- window.scrollBy there would move the page instead.
-//   2. only when the block is taller than the viewport. A short block is fully
-//      visible after the block-level scroll already and must stay
-//      pixel-identical to what it did before this existed.
-//   3. a 0x0 rect (no laid-out geometry) or a missing Range (an H6 note hit
-//      whose highlight was never painted) drops the correction.
-// Vertical only: a hit hidden inside `.pb-table-wrap`'s horizontal overflow
-// needs that wrapper's own scroller, which is explicitly out of scope.
+// Only laid-out hits in the visible article can use window scrolling.
+// The video timeline owns its own scroller.
 function _pbpSearchHorizontalScroller(range, rootEl) {
   let cur = range && range.startContainer;
   if (cur && cur.nodeType !== 1) cur = cur.parentElement;
@@ -873,7 +866,9 @@ function _pbpSearchHorizontalScroller(range, rootEl) {
 
 function _pbpSearchCalibrateToHit(el, range) {
   const view = document.getElementById("rendered-view");
-  if (!el || !range || !view || el.parentElement !== view) return; // gate 1
+  if (!el || !range || !view || view.hidden || !view.contains(el)) return;
+  // A note's range can start inside an inline child of the article block.
+  while (el !== view && el.parentElement !== view) el = el.parentElement;
   const vh = window.innerHeight;
   if (!vh) return;
   const prevCv = el.style.contentVisibility;
@@ -885,11 +880,13 @@ function _pbpSearchCalibrateToHit(el, range) {
     rect = range.getBoundingClientRect();
   }
   try {
-    const elRect = el.getBoundingClientRect();
-    if (!rect.width && !rect.height) return; // gate 3: no geometry -- do not guess an offset
-    const EDGE = 8; // px of breathing room; a hit flush against either edge reads as clipped
-    if (elRect.height > vh && (rect.top < EDGE || rect.bottom > vh - EDGE)) {
-      window.scrollBy({ top: rect.top - vh / 2 + rect.height / 2, behavior: "instant" });
+    if (!rect.width && !rect.height) return;
+    const EDGE = 8;
+    const top = _pbpSearchPopEl?.getBoundingClientRect().bottom || 0;
+    const bottom = (typeof _pbpAskSheetTop === "function" && _pbpAskSheetTop()) || vh;
+    if (bottom > top && (rect.top < top + EDGE || rect.bottom > bottom - EDGE)) {
+      const offset = rect.top + rect.height / 2 - (top + bottom) / 2;
+      if (offset > 0 || window.scrollY > 0) window.scrollBy({ top: offset, behavior: "instant" });
     }
     const hScroller = _pbpSearchHorizontalScroller(range, el);
     if (hScroller) {
@@ -930,9 +927,7 @@ function _pbpSearchPaintCurrent(jump) {
     // overlapping distance-scaled smooth scrolls, leaving the page gliding while
     // the reader is trying to read the hit.
     pbpScrollIntoView(el, { block: "center", behavior: "instant" });
-    // K83: the block is centered; now pull the hit itself into view when the
-    // block is taller than the viewport. A no-op for every short block, and
-    // for every candidate that is not a direct #rendered-view child.
+    // Correct only if the match itself is outside the visible reading area.
     _pbpSearchCalibrateToHit(el, st.ranges[st.idx]);
   }
 }
@@ -1055,7 +1050,7 @@ function _pbpSearchRun(query, opts) {
     // loaded/inited (AI-less users) or the user simply has zero
     // highlights, which is exactly the "search behaves byte-identically
     // to today" guarantee this hook must uphold.
-    if (st.matches.length < CAP && typeof pbpHlCurrentItems === "function") {
+    if (!view.hidden && st.matches.length < CAP && typeof pbpHlCurrentItems === "function") {
       const noteIds = pbpSearchFilterNotes(pbpHlCurrentItems(), query, _pbpSearchRegexOn);
       // null = invalid regex -- the DOM scan above already short-circuited
       // itself (the `bad` guard) and flagged srch-bad; this pass
@@ -1326,6 +1321,7 @@ function _pbpSearchEnsurePop() {
   });
   if (typeof pbpBindPopoverFocusReturn === "function") {
     pbpBindPopoverFocusReturn(pop, () => [
+      document.getElementById("rail-toggle"),
       document.getElementById("rail-search-btn"),
       document.getElementById("rendered-view"),
       document.getElementById("skip-link"),
@@ -1343,6 +1339,11 @@ function _pbpSearchEnsurePop() {
 function _pbpSearchOpen() {
   const pop = _pbpSearchEnsurePop();
   _pbpReaderHideOtherPopovers(pop);
+  if (document.body.classList.contains("rail-open") && typeof pbpRailDrawerClose === "function") {
+    pbpRailDrawerClose();
+    // The visible toggle is the opener once the drawer has slid away.
+    document.getElementById("rail-toggle")?.focus({ preventScroll: true });
+  }
   // Reads the memory BEFORE the teardown/run below overwrite it (the run sets
   // st.idx to 0 and remembers that).
   const restoreQuery = _pbpSearchLastQuery;
@@ -1379,7 +1380,7 @@ function _pbpSearchOpen() {
 // gate: raw view is a plain <pre>, not a rendered document -- "/" is a
 // no-op there so native Ctrl+F keeps working on raw text untouched.
 function _pbpSearchOnKeyDown(e) {
-  if (e.key !== "/") return;
+  if (e.key !== "/" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
   // Don't gate on shiftKey: on some layouts (German QWERTZ, French AZERTY)
   // "/" requires Shift, and on US layouts Shift+/ yields "?" so e.key
   // already disambiguates -- same reasoning as the "?" help hotkey.
@@ -1559,7 +1560,7 @@ function _pbpKbdHelpOpen() {
 // for this key and must not be treated as a modifier that cancels the
 // shortcut.
 function _pbpKbdHelpOnKeyDown(e) {
-  if (e.key !== "?") return;
+  if (e.key !== "?" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const ae = document.activeElement;
   if (typeof pbpTrIsTypingContext === "function"
@@ -1644,6 +1645,7 @@ const PBP_ZEN_DEFAULT_WIDTH = 720;
 let _pbpZenWidth = PBP_ZEN_DEFAULT_WIDTH; // in-memory current width (px); loaded async below. Zen ON/OFF itself is never persisted (spec sec.1.1) -- only this width step is.
 let _pbpZenWidthTouched = false; // user cycled before the async load landed -> late read is stale, ignore it
 let _pbpZenBarEl = null;
+let _pbpZenOpener = null;
 let _pbpZenFadeTimer = null;
 let _pbpZenInited = false;
 // Study view (video pages) captured on zen entry so zen exit can put it back:
@@ -1893,7 +1895,8 @@ function _pbpZenEnter() {
   try { document.dispatchEvent(new CustomEvent("pbp:ensure-article-visible")); } catch (_) { /* swallow-ok: cross-module CustomEvent listener isolation */ }
   const anchor = _pbpZenCaptureAnchor();
   const ae = document.activeElement;
-  const focusWasInRail = !!(ae && typeof ae.closest === "function" && ae.closest("#rail"));
+  const focusWasInRail = !!ae?.closest?.("#rail, #rail-toggle");
+  _pbpZenOpener = document.body.classList.contains("rail-open") ? document.getElementById("rail-toggle") : ae;
   // No width write here: --pbp-width is mode-independent (set on load/cycle),
   // so entering zen only hides chrome -- the column never resizes.
   document.body.classList.add("zen");
@@ -1911,6 +1914,9 @@ function _pbpZenEnter() {
 function _pbpZenExit() {
   if (!document.body.classList.contains("zen")) return;
   const anchor = _pbpZenCaptureAnchor();
+  const returnFocus = _pbpZenBarEl?.contains(document.activeElement);
+  const opener = _pbpZenOpener;
+  _pbpZenOpener = null;
   document.body.classList.remove("zen");
   // --pbp-width deliberately survives exit (mode-independent width).
   _pbpZenSettleAnchor(anchor);
@@ -1935,6 +1941,10 @@ function _pbpZenExit() {
       try { window.pbpVideoStudyView("timeline"); } catch (_) { /* swallow-ok: advisory local UI state/preference persistence degrades without interrupting reader */ }
     }
   }
+  if (returnFocus && typeof pbpRestoreSurfaceFocus === "function") {
+    pbpRestoreSurfaceFocus([opener, document.getElementById("rail-toggle"),
+      document.getElementById("rail-zen-btn"), document.getElementById("rendered-view")], null);
+  }
 }
 
 function _pbpZenToggle() {
@@ -1949,7 +1959,7 @@ function _pbpZenToggle() {
 // characters on most keyboard layouts and so are exempted from the shift
 // check; z has no such exemption).
 function _pbpZenOnKeyDown(e) {
-  if (e.key !== "z" && e.key !== "Z") return;
+  if ((e.key !== "z" && e.key !== "Z") || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
   if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
   const ae = document.activeElement;
   if (typeof pbpTrIsTypingContext === "function"

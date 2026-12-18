@@ -4713,6 +4713,48 @@ html.motion-ready #fn-pop:popover-open {
   font-size: 12px;
   white-space: nowrap;
 }
+/* Center over the reading area between the rail and the side panel. */
+@media screen and (min-width: 1281px) {
+  body.ask-open #search-pop {
+    left: 264px;
+    right: 480px;
+    margin-inline: auto;
+    transform: none;
+  }
+  body.ask-open.zen #search-pop { left: 0; }
+}
+/* Leave the drawer toggle operable. In zen the fixed controls sit on the
+   opposite side (two 26px buttons, one gap, padding and a 1px frame). */
+@media screen and (max-width: 680px) {
+  #search-pop {
+    --search-start: calc(var(--rail-toggle-inset) + var(--rail-toggle-size) + var(--sp-2));
+    --search-end: var(--sp-3);
+    left: var(--search-start);
+    right: var(--search-end);
+    max-width: calc(100% - var(--search-start) - var(--search-end));
+    box-sizing: border-box;
+    margin-inline: auto;
+    transform: none;
+    gap: var(--sp-1);
+    padding-inline: var(--sp-2);
+  }
+  body.zen #search-pop {
+    --search-start: var(--sp-2);
+    --search-end: calc(12px + 2 * 26px + 2 * var(--sp-2) + 2 * var(--sp-1) + 2px);
+  }
+  #search-input { min-width: 0; }
+  #search-pop > button { flex-shrink: 0; }
+  #search-count { min-width: auto; }
+}
+/* At phone widths a long count would leave only a few letters visible.
+   Put the query and regex toggle above the count and navigation. */
+@media screen and (max-width: 380px) {
+  /* Keep display:flex across the breakpoint. The popover transitions
+     display on close, so switching to grid would mix layouts mid-resize. */
+  #search-pop:popover-open { flex-wrap: wrap; width: 100%; }
+  #search-input { width: calc(100% - 26px - var(--sp-1)); }
+  #search-count { flex: 1; }
+}
 .srch-nav {
   display: inline-flex;
   align-items: center;

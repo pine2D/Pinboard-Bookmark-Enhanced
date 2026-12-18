@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="371"><title>library-notes Tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="373"><title>library-notes Tests</title>
 <link rel="stylesheet" href="../library.css">
 <style>
 body{font-family:monospace;padding:16px}.case{padding:5px;border-bottom:1px solid #ddd}.pass{color:#176}.fail{color:#b00}
@@ -1236,6 +1236,16 @@ const fireStorageChange = (changes, area) => { for (const fn of onChangedListene
       document.body.classList.contains("lib-narrow-notes") &&
       document.activeElement === detail().querySelector(".notes-detail-back"),
       document.activeElement && (document.activeElement.className || document.activeElement.tagName));
+    document.body.classList.add("test-narrow-hide");
+    try {
+      const back = detail().querySelector(".notes-detail-back");
+      back.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, isComposing: true }));
+      check("IME owns slash on a narrow detail", document.activeElement === back && document.body.classList.contains("lib-narrow-notes"));
+      back.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true }));
+      check("slash from a narrow Notes detail opens the list at its search field",
+        document.activeElement === $id("notes-filter") && !document.body.classList.contains("lib-narrow-notes"));
+    } finally { document.body.classList.remove("test-narrow-hide"); }
+    rowEl("pbp_hl_alpha#a1").querySelector(".notes-hit-btn").click();
     const backButton = detail().querySelector(".notes-detail-back");
     check("the narrow back button is a ghost Lucide arrow-left, not the close cross",
       !!backButton && backButton.classList.contains("ghost") &&

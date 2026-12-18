@@ -493,6 +493,46 @@ try{
  await send('Temporary question');const temp=await page.evaluate(async()=>({sessions:(await pbpAskArchiveRead({owner:pbpDictOwnerScope('ask-fixture')})).length,exported:(await pbpAskExportSnapshot({url:_pbpAskState.url,account:_pbpAskState.account})).count,pending:_pbpAskUnpersisted.length,status:document.getElementById('ask-storage').textContent}));check('temporary conversation stays memory-only and exportable without a saved-status label',temp.sessions===sessionsBeforeTemp&&temp.exported===1&&temp.pending===0&&temp.status==='',{...temp,sessionsBeforeTemp});
  await open('&askSession='+first.id);check('explicit session restored',await page.evaluate(()=>_pbpAskState.sessionId)===first.id);await page.waitForFunction(()=>document.querySelectorAll('#ask-thread .ask-a').length===1);
  await page.setViewportSize({width:360,height:900});await page.screenshot({path:out+'/reader-zh-TW-360.png',animations:'disabled'});const geometry=await page.evaluate(()=>({width:innerWidth,overflow:document.documentElement.scrollWidth,buttons:[...document.querySelectorAll('#ask-panel .panel-head button')].map(el=>({id:el.id,x:el.getBoundingClientRect().x,right:el.getBoundingClientRect().right}))}));check('narrow toolbar stays in viewport',geometry.buttons.every(b=>b.x>=0&&b.right<=geometry.width),geometry);
+ // Search shares the screen with a bottom sheet on phones and a side panel
+ // on desktop. The reader controls and the query must stay operable together.
+ await page.locator('#rail-toggle').focus();
+ await page.keyboard.press('/');
+ await page.locator('#search-input').fill('surface');
+ await page.keyboard.press('Enter');
+ for (const width of [320, 360, 1300]) {
+   await page.setViewportSize({width, height:900});
+   await page.screenshot({path:out+'/reader-search-'+width+'.png', animations:'disabled'});
+   const fit = await page.evaluate(() => {
+     const rect = id => document.getElementById(id).getBoundingClientRect();
+     const bar = rect('search-pop'), toggle = rect('rail-toggle'), panel = rect('ask-panel');
+     const controls = [...document.querySelectorAll('#search-pop > *')].map(el => el.getBoundingClientRect());
+     return {
+       left: bar.left, right: bar.right, toggle: toggle.right,
+       edge: panel.left > innerWidth / 2 ? panel.left : document.documentElement.clientWidth,
+       input: rect('search-input').width,
+       gap: rect('search-regex').left - rect('search-input').right,
+       inside: controls.every(r => r.width > 0 && r.left >= bar.left && r.right <= bar.right && r.top >= bar.top && r.bottom <= bar.bottom),
+     };
+   });
+   check('search clears the menu and Ask at '+width, fit.inside && fit.left >= fit.toggle && fit.right <= fit.edge && fit.input >= 64 && fit.gap >= 0 && fit.gap <= 8, fit);
+ }
+ await page.keyboard.press('Escape');
+ check('Escape dismisses search before Ask', await page.evaluate(() =>
+   !document.getElementById('search-pop').matches(':popover-open') && !document.getElementById('ask-panel').hidden));
+ await page.locator('#rail-zen-btn').click();
+ await page.locator('#zen-exit-btn').focus();
+ await page.keyboard.press('/');
+ await page.locator('#search-input').waitFor();
+ for (const width of [1300, 681, 640, 620, 601, 320]) {
+   await page.setViewportSize({width, height:900});
+   await page.screenshot({path:out+'/reader-zen-search-'+width+'.png', animations:'disabled'});
+   const gap = await page.evaluate(() => document.getElementById('zen-bar').getBoundingClientRect().left -
+     document.getElementById('search-pop').getBoundingClientRect().right);
+   check('search leaves the zen controls exposed at '+width, gap >= 4, gap);
+ }
+ await page.keyboard.press('Escape');
+ await page.locator('#zen-exit-btn').press('Enter');
+ await page.setViewportSize({width:360,height:900});
  await sw.evaluate(()=>chrome.storage.local.set({previewAiEnabled:false}));await page.waitForFunction(()=>document.getElementById('ask-input').disabled);check('disabling AI updates open history immediately',await page.evaluate(()=>!pbpAiAvailable(_pbpAskState.s)&&document.querySelector('.ask-regenerate').disabled&&document.getElementById('ask-input').placeholder===t('askConfigureToContinue')));await open('&askSession='+first.id);await page.waitForFunction(()=>_pbpAskState.records.length>0);check('history readable with AI off',await page.evaluate(()=>_pbpAskState.records.length===1&&document.getElementById('ask-input').disabled));
  await page.evaluate(()=>_pbpAskRegenerate(document.querySelector('#ask-thread .ask-a')));check('regenerate cannot bypass AI off',await page.evaluate(()=>fixtureCalls===0&&document.querySelector('.ask-regenerate').disabled));
  await sw.evaluate(()=>chrome.storage.local.set({previewAiEnabled:true}));await page.waitForFunction(()=>!document.getElementById('ask-input').disabled);check('enabling AI restores controls and input hint without reload',await page.evaluate(()=>pbpAiAvailable(_pbpAskState.s)&&!document.querySelector('.ask-regenerate').disabled&&document.getElementById('ask-input').placeholder===t('askPlaceholder')));await open('&askSession=missing-session-id');check('missing session blocks paid request',await page.evaluate(()=>_pbpAskState.archiveMissing&&document.getElementById('ask-send').disabled&&fixtureCalls===0));

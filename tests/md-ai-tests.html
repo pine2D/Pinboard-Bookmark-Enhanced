@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1311"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1315"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -7712,6 +7712,20 @@ suiteIf("_pbpSearchOpen (query memory)", "_pbpSearchOpen", () => {
     _pbpSearchLastQuery = "";
     _pbpSearchLastIdx = 0;
   }
+  test("a hidden article and its note anchors stay out of timeline search", () => {
+    const v = prependView("<p>hiddenarticle <em>quoted</em></p>");
+    const range = document.createRange();
+    range.selectNodeContents(v.querySelector("em"));
+    const saved = _pbpHlState;
+    try {
+      _pbpHlState = { items: [{ id: "h", note: "hiddenarticle" }], ranges: { h: { range } } };
+      _pbpSearchRun("hiddenarticle", { jump: false });
+      assertEq(_pbpSearchState.matches.length, 2, "article text and distinct note anchors both match");
+      v.hidden = true;
+      _pbpSearchRun("hiddenarticle", { jump: false });
+      assertEq(_pbpSearchState.matches.length, 0, "hidden matches are unreachable");
+    } finally { _pbpHlState = saved; cleanup(v); }
+  });
   test("reopening the bar restores the last query instead of an empty box", () => {
     const v = prependView("<p>gamma delta</p>");
     try {
@@ -7865,6 +7879,10 @@ suiteIf("_pbpSearchPaintCurrent (K83 over-tall block calibration)", "_pbpSearchP
     const realBy = window.scrollBy;
     const bys = [];
     const lands = [];
+    // The fixture has no reader stylesheet. Dock the native popover at the
+    // top as in the reader, otherwise Chromium centers it over the hit.
+    const bar = _pbpSearchEnsurePop(), style = bar.style.cssText;
+    bar.style.cssText = "position:fixed;inset:12px auto auto 12px;margin:0";
     window.pbpScrollIntoView = function (el) {
       const r = el.getBoundingClientRect();
       window.scrollTo({ top: window.scrollY + r.top + r.height / 2 - window.innerHeight / 2, behavior: "instant" });
@@ -7881,6 +7899,7 @@ suiteIf("_pbpSearchPaintCurrent (K83 over-tall block calibration)", "_pbpSearchP
       for (let i = 0; i < steps; i++) _pbpSearchStep(1);
       return { bys: bys, lands: lands };
     } finally {
+      bar.style.cssText = style;
       window.pbpScrollIntoView = realSiv;
       window.scrollBy = realBy;
     }
@@ -7889,6 +7908,18 @@ suiteIf("_pbpSearchPaintCurrent (K83 over-tall block calibration)", "_pbpSearchP
   function hitRect(idx) {
     return _pbpSearchState.ranges[idx].getBoundingClientRect();
   }
+
+  test("a bottom sheet leaves even short-block hits above its top edge", () => {
+    const f = mountShort();
+    const original = window._pbpAskSheetTop, top = Math.floor(innerHeight * 0.3);
+    f.view.style.marginTop = innerHeight + "px";
+    window._pbpAskSheetTop = () => top;
+    try {
+      drive(f, 0, 3);
+      const hit = hitRect(0);
+      assert(hit.top > 0 && hit.bottom < top, "the match is in the visible part of the article");
+    } finally { window._pbpAskSheetTop = original; teardown(f); }
+  });
 
   test("a hit at the HEAD of an over-tall block is pulled into the viewport", () => {
     const f = mountTall();
@@ -11178,6 +11209,38 @@ suiteIf("tr stale retranslate (ZH-1b)", "_pbpTrRetranslate", () => {
       window.pbpAiBlockEl = real.blockEl; window.pbpFocusArticleTarget = real.focus; window.pbpScrollIntoView = real.scroll;
       window._pbpAskFlash = real.flash; window._pbpHlEffN = real.effN;
     }
+  });
+  test("search from a drawer releases the article and leaves a reachable return target", () => {
+    const fx = document.createElement("div");
+    fx.innerHTML = '<div id="rail-scrim"></div><aside id="rail" aria-modal="true"><button id="rail-toggle">Menu</button><button id="rail-search-btn">Search</button></aside><main inert>Article</main>';
+    document.body.prepend(fx);
+    document.body.classList.add("rail-open");
+    try {
+      fx.querySelector("#rail-search-btn").focus();
+      _pbpSearchOpen();
+      assert(!document.body.classList.contains("rail-open") && !fx.querySelector("main").inert && fx.querySelector("#rail-scrim").hidden,
+        "a search match must be readable and interactive");
+      assertEq(document.activeElement.id, "search-input");
+      document.getElementById("search-pop").hidePopover();
+      assertEq(document.activeElement, fx.querySelector("#rail-toggle"), "focus goes to the visible menu toggle");
+    } finally {
+      document.getElementById("search-pop")?.hidePopover();
+      _pbpSearchTeardown(); document.body.classList.remove("rail-open"); fx.remove();
+    }
+  });
+  test("leaving zen returns rail focus only while the zen toolbar owns it", () => {
+    const fx = document.createElement("div");
+    fx.innerHTML = '<aside id="rail"><button>Read</button></aside><button>Article action</button>';
+    document.body.prepend(fx);
+    const opener = fx.querySelector("button");
+    try {
+      opener.focus(); _pbpZenEnter();
+      assertEq(document.activeElement.id, "zen-exit-btn");
+      _pbpZenExit();
+      assertEq(document.activeElement, opener);
+      _pbpZenEnter(); fx.lastElementChild.focus(); _pbpZenExit();
+      assertEq(document.activeElement, fx.lastElementChild, "keep focus moved by the reader");
+    } finally { _pbpZenExit(); fx.remove(); }
   });
   // 2026-10-19 reader critique: search was reachable only through "/".
   test("rail-bottom row carries a search button that opens the same search as /", () => {
@@ -15948,6 +16011,13 @@ suiteIf("reader drawer: one close control and focus ownership", "setupDrawer", (
       assertEq(toggle.nextElementSibling, url, "close control sits before the URL in keyboard order");
       assertEq(doc.querySelectorAll("#rail-toggle").length, 1, "opening never duplicates the toggle");
       assert(doc.querySelector("main").inert && rail.getAttribute("aria-modal") === "true", "open drawer owns focus");
+      const child = doc.createElement("div");
+      child.popover = "auto"; doc.body.append(child); child.showPopover();
+      const esc = new win.KeyboardEvent("keydown", {key:"Escape", bubbles:true, cancelable:true});
+      doc.dispatchEvent(esc);
+      assert(!esc.defaultPrevented && doc.querySelector("main").inert && doc.body.classList.contains("rail-open"),
+        "the drawer leaves Escape to the open native popover");
+      child.hidePopover(); child.remove();
       url.focus();
       doc.dispatchEvent(new win.KeyboardEvent("keydown", {key:"Tab", bubbles:true, cancelable:true}));
       assertEq(doc.activeElement, gear, "Tab wraps inside the drawer");

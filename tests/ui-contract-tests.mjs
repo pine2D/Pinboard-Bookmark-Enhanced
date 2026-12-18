@@ -1511,6 +1511,18 @@ check(libraryVocabJs.includes('card.setAttribute("aria-selected", isSelected ? "
   })() &&
   /\nfunction _pbpVocabToggleGroupEditor\(/.test(libraryVocabJs),
   "library-vocab.js/library.html: vocabulary rows lost the grid/aria-selected selection path or master-detail activation state");
+// Inspect the shipped view mapping. Each real view must have a matching
+// field and its own single-pane switch, including Ask.
+const { views: libraryViews, panes: libraryPanes } = runInNewContext(
+  read("library.js") + "\n;({ views: PBP_LIB_VIEWS, panes: PBP_LIB_PANES })",
+  { document: { addEventListener() {} } },
+);
+check(libraryViews.length === Object.keys(libraryPanes).length &&
+  libraryViews.every(view => libraryPanes[view] && libraryHtml.includes('id="' + libraryPanes[view].searchId + '"')) &&
+  libraryPanes.notes.searchId === "notes-filter" && libraryPanes.vocab.searchId === "vocab-search" &&
+  libraryPanes.ask.searchId === "ask-library-search" && libraryPanes.ask.detailClass === "lib-narrow-ask",
+  "library: every view needs a search field and a narrow detail mode");
+
 // Multi-select is a pointer gesture only (user ruling 2026-10-22: the
 // Ctrl+Space / Shift+Space chords collided with the macOS input-source
 // switch and Spotlight). Both lists still swallow a modified Space -- the
@@ -1536,9 +1548,11 @@ check(libraryVocabJs.includes('card.setAttribute("aria-selected", isSelected ? "
   check(/document\.addEventListener\("keydown", pbpLibOnPageKey\);/.test(libJsSrc) &&
     /e\.ctrlKey \|\| e\.metaKey \|\| e\.altKey/.test(pageKey) && !/shiftKey/.test(pageKey) &&
     /pbpLibIsTypingTarget\(document\.activeElement\)/.test(pageKey) &&
-    /\$id\("vocab-search"\)/.test(pageKey) && /\$id\("notes-filter"\)/.test(pageKey) && /\$id\("lib-keys-open"\)/.test(pageKey) &&
+    pageKey.includes("const { searchId, detailClass } = PBP_LIB_PANES[pbpLibActiveView()]") &&
+    pageKey.includes("$id(searchId)") && pageKey.includes("classList.remove(detailClass)") &&
+    pageKey.includes('$id("lib-keys-open")') &&
     !/e\.key === "\/"/.test(libraryVocabJs + libraryNotesSrc) &&
-    /^function pbpLibOnPageKey\(e\) \{\n  pbpLibRouteListKey\(e\);/m.test(libJsSrc) &&
+    /^function pbpLibOnPageKey\(e\) \{\n  if \(e\.isComposing \|\| e\.keyCode === 229\) return;\n  pbpLibRouteListKey\(e\);/m.test(libJsSrc) &&
     /function pbpLibRouteListKey\(e\)[\s\S]{0,400}pbpLibIsTypingTarget\(ae\)/.test(libJsSrc) &&
     /id="lib-keys-open"[^>]*aria-keyshortcuts="\?"/.test(libraryHtml) &&
     /<kbd>\?<\/kbd><\/dt><dd data-i18n="kbdHelpShowHelp">/.test(libraryHtml),
@@ -1637,11 +1651,12 @@ check(!read("anki-connect.js").includes("PBP_ANKI_ENDPOINT"),
 {
   const libraryJs = read("library.js");
   const libraryNotesJs = read("library-notes.js");
-  // Narrow mode: only a genuine view switch hands the list back. The
+  // A genuine view switch and an explicit search shortcut reveal the list. The
   // visibilitychange re-fire dispatches pbp-lib-view WITHOUT going through
   // _pbpLibApplyView, which is exactly what keeps an open detail alive.
   const applyViewBody = sliceBetween(libraryJs, "function _pbpLibApplyView(", "function _pbpLibInitialView(", "library.js _pbpLibApplyView");
-  check(/classList\.remove\("lib-narrow-detail"\)/.test(applyViewBody) &&
+  check(libraryPanes.vocab.detailClass === "lib-narrow-detail" &&
+    applyViewBody.includes("classList.remove(PBP_LIB_PANES[v].detailClass)") &&
     // The re-fire dispatches pbp-lib-view straight, never through
     // _pbpLibApplyView -- that split is the whole mechanism. The window is
     // sized to the listener body, so routing it through the view applier
@@ -1697,7 +1712,8 @@ check(!read("anki-connect.js").includes("PBP_ANKI_ENDPOINT"),
     // (row refocus, post-delete neighbour, narrow back, detail restore).
     /function _pbpNotesFocus\(el\)[\s\S]{0,300}focus\(\{ preventScroll: true \}\)/.test(libraryNotesJs) &&
     /function _pbpNotesFocusNarrowBack[\s\S]{0,300}_pbpNotesFocus\(host\.querySelector\("\.notes-detail-back"\)\)/.test(libraryNotesJs) &&
-    /function _pbpLibApplyView[\s\S]{0,1100}classList\.remove\("lib-narrow-notes"\)/.test(libraryJs),
+    libraryPanes.notes.detailClass === "lib-narrow-notes" &&
+    applyViewBody.includes("classList.remove(PBP_LIB_PANES[v].detailClass)"),
     "library-notes.js: a re-render loses the selected highlight/scroll/focus, narrow mode strands focus, or reader writes are not picked up while visible");
   // One tab per extension page, not one per click.
   check(sharedJs.includes("async function pbpOpenExtensionTab(page, hash)") &&

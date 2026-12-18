@@ -332,6 +332,7 @@ function _pbpLibAskRenderList(resetLimit) {
   if (selectedAt >= _libAskRenderLimit) _libAskRenderLimit = selectedAt + 1;
   const shown = rows.slice(0, _libAskRenderLimit);
   const focusedId = list.contains(document.activeElement) ? document.activeElement.dataset.session : "";
+  const tabStop = shown.find(row => row.id === focusedId) || (hasSelected ? rows[selectedAt] : shown[0]);
   list.replaceChildren();
   const articles = new Map();
   for (const session of shown) { if (!articles.has(session.url)) articles.set(session.url, []); articles.get(session.url).push(session); }
@@ -339,7 +340,7 @@ function _pbpLibAskRenderList(resetLimit) {
     const heading = _pbpLibAskElement("h3", "ask-library-page", sessions[0].title || pbpLibAskExternalUrl(sessions[0].url) || t("mdOcrLocalDocBadge")); heading.dir = "auto"; list.append(heading);
     for (const session of sessions) {
       const button = _pbpLibAskElement("button", "ask-library-hit"); button.type = "button"; button.dataset.session = session.id;
-      button.tabIndex = session.id === _libAskSelected || (!hasSelected && session === rows[0]) ? 0 : -1;
+      button.tabIndex = session === tabStop ? 0 : -1;
       if (session.id === _libAskSelected) button.setAttribute("aria-current", "true");
       const question = _pbpLibAskElement("span", "ask-library-question", session.records[0]?.q || session.title); question.dir = "auto";
       button.append(question);
@@ -450,7 +451,7 @@ function pbpLibAskRouteListKey(event) {
   if (pbpLibIsTypingTarget(document.activeElement) || document.querySelector(".confirm-popover, :popover-open")) return;
   const target = event.target instanceof Element ? event.target : null;
   if (target?.closest("#ask-library-list") || target?.closest(PBP_LIB_OWN_KEYS_SELECTOR)) return;
-  const row = $id("ask-library-list")?.querySelector('[aria-current="true"], [tabindex="0"]');
+  const row = $id("ask-library-list")?.querySelector('[tabindex="0"]');
   if (!row?.getClientRects().length) return;
   event.preventDefault(); row.focus({ preventScroll: true });
   row.dispatchEvent(new KeyboardEvent("keydown", { key: event.key, bubbles: true, cancelable: true }));
@@ -466,7 +467,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   $id("ask-library-retry")?.addEventListener("click", () => { pbpLibAskRefresh(); _pbpLibAskRestore(true); });
   $id("ask-library-list")?.addEventListener("keydown", event => {
-    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.defaultPrevented || event.isComposing) return;
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
     const rows = [...$id("ask-library-list").querySelectorAll("button")], index = rows.indexOf(event.target);
     if (index >= 0 && ["Delete", "Backspace"].includes(event.key)) {
       const session = _libAskSessions.find(row => row.id === event.target.dataset.session);
@@ -474,7 +475,15 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     if (index < 0 || !["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
     event.preventDefault(); const next = event.key === "Home" ? 0 : event.key === "End" ? rows.length - 1 : Math.max(0, Math.min(rows.length - 1, index + (event.key === "ArrowUp" ? -1 : 1)));
-    rows[next].focus(); rows[next].click();
+    // Opening a detail hides the whole narrow list. Keep browsing in place
+    // until the user activates the button with Enter, Space or a click.
+    if (matchMedia("(max-width: 860px)").matches) {
+      for (const row of rows) row.tabIndex = row === rows[next] ? 0 : -1;
+      rows[next].focus();
+    } else {
+      rows[next].focus();
+      rows[next].click();
+    }
   });
 });
 if (typeof chrome !== "undefined") {

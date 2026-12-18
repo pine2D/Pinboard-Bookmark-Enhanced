@@ -5,6 +5,11 @@
 // never synced.
 const PBP_LIB_VIEW_KEY = "pbp-lib-last-view";
 const PBP_LIB_VIEWS = ["notes", "vocab", "ask"];
+const PBP_LIB_PANES = {
+  notes: { searchId: "notes-filter", detailClass: "lib-narrow-notes" },
+  vocab: { searchId: "vocab-search", detailClass: "lib-narrow-detail" },
+  ask: { searchId: "ask-library-search", detailClass: "lib-narrow-ask" },
+};
 // The multi-select hint is said until the first selection in either view,
 // then retired for good on this device -- page-local UI state like the view
 // memory above. The module flag keeps it retired for the page's life when
@@ -218,6 +223,7 @@ function pbpLibRouteListKey(e) {
 }
 
 function pbpLibOnPageKey(e) {
+  if (e.isComposing || e.keyCode === 229) return;
   pbpLibRouteListKey(e);
   if (e.key !== "/" && e.key !== "?") return;
   if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
@@ -239,34 +245,21 @@ function pbpLibOnPageKey(e) {
     }
     return;
   }
-  if (pbpLibActiveView() === "ask") {
-    const search = $id("ask-library-search");
-    if (search && search.getClientRects().length) {
-      search.focus();
-      if (document.activeElement === search) {
-        e.preventDefault(); search.select();
-        if (keys && keys.matches(":popover-open")) keys.hidePopover();
-      }
-    }
+  const { searchId, detailClass } = PBP_LIB_PANES[pbpLibActiveView()];
+  const search = $id(searchId);
+  if (!search || search.disabled || search.closest("[hidden], [inert]")) return;
+  // Reveal the list only when the detail actually covers it. Keep the
+  // selection and detail intact, including across a return to wide mode.
+  const revealed = !search.getClientRects().length && document.body.classList.contains(detailClass);
+  if (revealed) document.body.classList.remove(detailClass);
+  search.focus({ preventScroll: true });
+  if (document.activeElement !== search) {
+    if (revealed) document.body.classList.add(detailClass);
     return;
   }
-  const target = e.target instanceof Element ? e.target : null;
-  const inView = (id) => !!(target && target.closest(`#${id}`));
-  const notesView = $id("view-notes");
-  const notes = inView("view-notes") || (!inView("view-vocab") && !!notesView && !notesView.hidden);
-  let landed = false;
-  if (notes) {
-    const filter = $id("notes-filter");
-    landed = typeof _pbpNotesFocus === "function" && _pbpNotesFocus(filter);
-    if (landed) filter.select();
-  } else {
-    const search = $id("vocab-search");
-    landed = typeof _pbpVocabFocusStable === "function" && _pbpVocabFocusStable();
-    if (landed) search.select();
-  }
-  if (!landed) return;
   e.preventDefault();
-  if (keys && keys.matches(":popover-open")) keys.hidePopover();
+  search.select();
+  if (keys?.matches(":popover-open")) keys.hidePopover();
 }
 document.addEventListener("keydown", pbpLibOnPageKey);
 
@@ -293,9 +286,7 @@ function _pbpLibApplyView(view, pushHash) {
   // detail out from under a narrow reader.
   // (The notes view runs the same contract on its own body class -- the two
   // views never share one flag, so neither can strand the other's pane.)
-  if (v === "vocab") document.body.classList.remove("lib-narrow-detail");
-  if (v === "notes") document.body.classList.remove("lib-narrow-notes");
-  if (v === "ask") document.body.classList.remove("lib-narrow-ask");
+  document.body.classList.remove(PBP_LIB_PANES[v].detailClass);
   // The keyboard-shortcut panel lists the open view's keys.
   const keys = $id("lib-keys");
   if (keys) keys.dataset.view = v;
@@ -596,6 +587,11 @@ function pbpLibWireFilterPopover(set, button, indexEl) {
     if (e.newState === "open") {
       button.setAttribute("aria-expanded", "true");
       if (typeof window.pbpListboxPlace === "function") window.pbpListboxPlace(set, button);
+      if (set.id === "lib-keys" && set.scrollHeight > set.clientHeight) {
+        set.scrollTop = 0;
+        set.tabIndex = -1;
+        set.focus({ preventScroll: true });
+      }
       return;
     }
     button.setAttribute("aria-expanded", "false");

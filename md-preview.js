@@ -5367,7 +5367,8 @@ const _pbpReaderBoot = (async function () {
     // (audit D5-3). relatedTarget is reliable for focus()/Tab moves within the same
     // document; it can be null when focus leaves the document entirely, so fall back to
     // an immediate re-check of document.activeElement once the change has settled.
-    menu.addEventListener("focusout", (e) => {
+    split.addEventListener("focusout", (e) => {
+      if (menu.hidden) return;
       const next = e.relatedTarget;
       if (next !== null && next !== undefined) {
         if (!split.contains(next)) closeMenu();
@@ -5375,11 +5376,19 @@ const _pbpReaderBoot = (async function () {
       }
       setTimeout(() => { if (!split.contains(document.activeElement)) closeMenu(); }, 0);
     }, { signal: _sig });
-    menu.addEventListener("keydown", (e) => {
+    split.addEventListener("keydown", (e) => {
+      if (menu.hidden || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        closeMenu();
+        caret.focus({ preventScroll: true });
+        return;
+      }
+      if (!menu.contains(e.target)) return;
       const items = [...menu.querySelectorAll(".send-mi")];
       const i = items.indexOf(document.activeElement);
-      if (e.key === "Escape") { closeMenu(); caret.focus(); }
-      else if (e.key === "ArrowDown") { e.preventDefault(); (items[i + 1] || items[0]).focus(); }
+      if (e.key === "ArrowDown") { e.preventDefault(); (items[i + 1] || items[0]).focus(); }
       else if (e.key === "ArrowUp") { e.preventDefault(); (items[i - 1] || items[items.length - 1]).focus(); }
     }, { signal: _sig });
 
@@ -5621,7 +5630,13 @@ function setupDrawer() {
   scrim.addEventListener("click", () => setOpen(false));
   document.addEventListener("keydown", (e) => {
     if (!isOpen() || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
-    if (e.key === "Escape") { setOpen(false); return; }
+    if (e.key === "Escape") {
+      // Native dismissal runs after keydown. Leave it a single layer to close.
+      if (document.querySelector(":popover-open, dialog[open]")) return;
+      e.preventDefault();
+      setOpen(false);
+      return;
+    }
     if (e.key === "Tab") {
       const f = focusables();
       if (!f.length) return;

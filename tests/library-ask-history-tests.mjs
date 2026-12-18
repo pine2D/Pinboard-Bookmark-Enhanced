@@ -233,8 +233,38 @@ try {
   check('Ask keyboard help exposes conversation keys without vocabulary selection actions', await page.evaluate(() => document.querySelector('#lib-keys [data-keys-for="ask"] dd').getClientRects().length > 0 && [...document.querySelectorAll('#lib-keys [data-keys-for="vocab"] dd, #lib-keys [data-keys-for="notes"] dd, #lib-keys [data-keys-for="selection"] dd')].every(el => !el.getClientRects().length)));
   await page.keyboard.press('/');
   check('search shortcut closes the help popover and focuses Ask search', await page.evaluate(() => document.activeElement.id === 'ask-library-search' && !document.getElementById('lib-keys').matches(':popover-open')));
+  await page.setViewportSize({ width: 360, height: 200 });
+  await page.locator('#lib-keys-open').click();
+  await page.waitForFunction(() => document.getElementById('lib-keys').style.getPropertyValue('--listbox-room'));
+  check('the shortcut panel stays on screen and takes keyboard focus when it needs to scroll', await page.locator('#lib-keys').evaluate(panel => {
+    const rect = panel.getBoundingClientRect();
+    return rect.top >= 0 && rect.bottom <= innerHeight && panel.scrollHeight > panel.clientHeight &&
+      getComputedStyle(panel).overflowY === 'auto' && document.activeElement === panel;
+  }));
+  await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 360, height: 900 });
-  await page.locator('.ask-library-back').click(); await page.locator('.ask-library-hit').first().click();
+  await page.locator('.ask-library-back').focus();
+  await page.keyboard.press('/');
+  check('the shortcut from a narrow Ask detail exposes its search field', await page.evaluate(() =>
+    document.activeElement.id === 'ask-library-search' && !document.body.classList.contains('lib-narrow-ask')));
+  const hits = page.locator('.ask-library-hit');
+  await hits.first().focus();
+  for (const [key, index] of [['ArrowDown', 1], ['Home', 0], ['End', 1], ['ArrowUp', 0], ['ArrowDown', 1]]) {
+    await page.keyboard.press(key);
+    check(key + ' browses narrow Ask without choosing a conversation', await hits.evaluateAll((buttons, at) =>
+      !document.body.classList.contains('lib-narrow-ask') && buttons[at] === document.activeElement &&
+      buttons[at].tabIndex === 0 && buttons.filter(b => b.tabIndex === 0).length === 1 &&
+      buttons[0].getAttribute('aria-current') === 'true', index));
+  }
+  await page.evaluate(() => pbpLibAskRefresh());
+  check('an archive refresh keeps the browsed row as the single tab stop', await hits.nth(1).evaluate(b =>
+    b === document.activeElement && b.tabIndex === 0 && b.parentNode.querySelectorAll('[tabindex="0"]').length === 1));
+  await page.keyboard.press('Enter');
+  check('Enter opens the browsed conversation', await page.evaluate(() =>
+    document.activeElement.classList.contains('ask-library-back') && _libAskSelected === 'render-session-second'));
+  await page.locator('.ask-library-back').click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Space');
   check('narrow detail focuses its back action', await page.evaluate(() => document.activeElement.classList.contains('ask-library-back') && document.body.classList.contains('lib-narrow-ask')));
   await page.screenshot({ path: out + '/ask-zh-TW-360.png' });
   await page.setViewportSize({ width: 320, height: 900 });

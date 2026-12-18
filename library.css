@@ -2723,10 +2723,13 @@ html.motion-ready .vocab-note-save {
    fall back to the profile's Fixed-width face on a cold open. */
 .lib-keys:popover-open {
   display: block;
+  box-sizing: border-box;
   inset: auto;
   margin: 0;
   width: max-content;
   max-width: min(360px, calc(100vw - 2 * var(--lib-sp-2)));
+  max-height: var(--listbox-room, calc(100dvh - 2 * var(--lib-sp-2)));
+  overflow-y: auto;
   padding: var(--lib-sp-3);
   border: 1px solid var(--lib-border);
   border-radius: var(--lib-radius-lg);

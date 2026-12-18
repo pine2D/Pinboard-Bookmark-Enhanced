@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="112"><title>Options Usability Tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="113"><title>Options Usability Tests</title>
 <link rel="stylesheet" href="../options.css">
 <style>body{font-family:monospace;padding:16px}.case{padding:5px}.pass{color:#176}.fail{color:#b00}</style>
 </head><body>
@@ -611,6 +611,30 @@ function assert(value, message) { if (!value) throw new Error(message || "assert
     items[0].dispatchEvent(new KeyboardEvent("keydown", { key:"Escape", bubbles:true }));
     assert(host.hidden && input.value === "", "Escape inside the list did not close the results");
     assert(document.activeElement === input, "Escape did not hand focus back to the search box");
+  });
+
+  await test("settings search follows focus across its results, but never covers the next control", async () => {
+    setupOptionsSearch();
+    const input = document.getElementById("options-search-input");
+    const host = document.getElementById("options-search-results");
+    const outside = document.querySelector(".tab-btn");
+    input.focus();
+    input.value = "sync";
+    input.dispatchEvent(new Event("input"));
+    const item = host.querySelector(".options-search-result");
+    item.focus();
+    assert(!host.hidden && document.activeElement === item, "moving into the results dismissed them");
+    outside.focus();
+    assert(host.hidden && input.value === "sync" && document.activeElement === outside, "leaving the last result");
+    input.focus();
+    assert(!host.hidden && host.querySelector(".options-search-result"), "returning to the query");
+    outside.focus();
+    assert(host.hidden && input.value === "sync", "leaving the input directly");
+    input.focus();
+    host.querySelector(".options-search-result").focus();
+    input.focus();
+    assert(!host.hidden, "going back from the results dismissed the query");
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   });
 
   await test("an over-long search result label is trimmed with one ellipsis character", async () => {

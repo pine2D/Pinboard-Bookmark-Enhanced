@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="40"><title>Reader Send-to lifecycle tests</title></head><body>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="41"><title>Reader Send-to lifecycle tests</title></head><body>
 <h1>Reader Send-to lifecycle tests</h1><div id="results"></div>
 <script src="../shared.js"></script>
 <script src="../vendor/marked.min.js"></script>
@@ -249,6 +249,20 @@ async function test(name, fn, options) {
     assert(!f.d.getElementById("send-split").classList.contains("send-empty"), "send-empty survived");
     f.click(); await settle();
     assert(f.state.optionsTabs.length === 0 && f.state.sends.length === 1, "old settings click handler survived");
+  });
+  await test("Escape belongs to the open Send menu, including after Shift+Tab to the caret", async f => {
+    const caret = f.d.getElementById("send-caret");
+    const menu = f.d.getElementById("send-menu");
+    for (const fromCaret of [false, true]) {
+      caret.click();
+      assert(!menu.hidden, "menu did not open");
+      const target = fromCaret ? caret : menu.querySelector(".send-mi");
+      target.focus();
+      const esc = new f.w.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+      target.dispatchEvent(esc);
+      assert(esc.defaultPrevented && menu.hidden && caret.getAttribute("aria-expanded") === "false", "Escape reached the reader beneath the menu");
+      assert(f.d.activeElement === caret, "focus did not return to the caret");
+    }
   });
   await test("normal send captures configured target and article", async f => {
     f.click(); await settle();

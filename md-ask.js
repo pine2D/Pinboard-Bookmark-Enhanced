@@ -93,11 +93,11 @@ async function pbpAskInit(detail) {
   // handler owns the event while the rail drawer is open, and an open
   // [popover] (explain, top layer) closes itself first - we yield to both.
   document.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape") {
-      if (e.defaultPrevented) return;
       if (!_pbpAskIsOpen()) return;
       if (document.body.classList.contains("rail-open")) return;
-      try { if (document.querySelector(":popover-open")) return; } catch (_) { /* swallow-ok: popover state transition or selector guard on detached/closed element */ }
+      try { if (document.querySelector(":popover-open, dialog[open]")) return; } catch (_) { /* swallow-ok: popover state transition or selector guard on detached/closed element */ }
       e.preventDefault();
       _pbpAskSetOpen(false);
       return;
@@ -505,8 +505,8 @@ function _pbpReaderEnsurePanel() {
     document.body.style.setProperty("--pbp-ask-sheet-h", Math.ceil(panel.getBoundingClientRect().height) + "px");
   }).observe(panel);
   document.addEventListener("keydown", e => {
-    if (e.key !== "Escape" || e.defaultPrevented || !_pbpAskIsOpen() || document.body.classList.contains("rail-open")) return;
-    if (document.querySelector(":popover-open")) return;
+    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    if (!_pbpAskIsOpen() || document.body.classList.contains("rail-open") || document.querySelector(":popover-open, dialog[open]")) return;
     e.preventDefault(); _pbpAskSetOpen(false);
   });
   for (const tab of tabs.children) {
@@ -6137,7 +6137,7 @@ function _pbpExplainEnsurePop() {
     _pbpExplainClose(pop);
   }, true);
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || !pop.matches(":popover-open")) return;
+    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || !pop.matches(":popover-open")) return;
     // A later auto popover (search/help/highlight) is visually above the
     // pinned Explain card. Let the browser dismiss that transient layer
     // first; a following Escape closes Explain once it is topmost again.

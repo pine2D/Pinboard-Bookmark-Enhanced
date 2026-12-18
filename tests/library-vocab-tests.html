@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="596"><title>library-vocab Tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="597"><title>library-vocab Tests</title>
 <link rel="stylesheet" href="../library.css">
 <style>
 body{font-family:monospace;padding:16px}.case{padding:5px;border-bottom:1px solid #ddd}.pass{color:#176}.fail{color:#b00}
@@ -7,6 +7,7 @@ body{font-family:monospace;padding:16px}.case{padding:5px;border-bottom:1px soli
    test that needs it (see its comment) so nothing else sees a narrow-mode
    stylesheet at this harness's 1280px viewport. */
 body.test-narrow-back .vocab-detail-back{display:inline-flex}
+body.test-narrow-hide.lib-narrow-detail .vocab-list-pane{display:none}
 /* Shrinks the wide layout's scroll cap on the reading pane so the fixture's
    short words actually overflow it. library.css caps the pane at roughly the
    viewport height and lets it scroll; the fixture never fills that, so without
@@ -828,6 +829,12 @@ check("lookup bar wiring populates the language select with no Auto leg",
       check("T7 a narrow-mode row click moves focus to the pane's back button",
         _pbpVocabDetailWordId === "lk-hello" && document.activeElement === $id("vocab-detail-back"),
         document.activeElement && (document.activeElement.className || document.activeElement.tagName));
+      document.body.classList.add("test-narrow-hide");
+      try {
+        $id("vocab-detail-back").dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true }));
+        check("slash from a narrow word exposes and focuses its search field",
+          document.activeElement === $id("vocab-search") && !document.body.classList.contains("lib-narrow-detail"));
+      } finally { document.body.classList.remove("test-narrow-hide"); }
       document.body.classList.remove("lib-narrow-detail");
       _pbpVocabRenderDetail(null);
       $id("vocab-lookup-narrow").click();
