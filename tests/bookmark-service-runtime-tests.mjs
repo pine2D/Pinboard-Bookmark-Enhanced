@@ -938,6 +938,10 @@ try{
           if(failures.length)clipped.push({theme,failures});
         }
         await checkRings('native');
+        if(!kk){
+          const choice=popup.locator('#bundle-options button[aria-pressed="true"]');
+          assert.equal(await choice.evaluate(el=>getComputedStyle(el).textDecorationLine),'underline','flat selected bundle');
+        }
         // Real custom controls in both modes, including a keyboard-focused
         // bundle, flat result rows and every dynamically mounted checkbox.
         for(const theme of ['platinum-light','platinum-dark']){
@@ -955,6 +959,15 @@ try{
               fits:document.documentElement.scrollWidth<=innerWidth};
           });
           assert.deepEqual(view,{flat:true,focused:true,boxes:kk?Array(4).fill(['none','0px']):[],fits:true},service+' '+theme);
+          if(!kk){
+            const choice=popup.locator('#bundle-options button[aria-pressed="true"]');
+            const face=await choice.evaluate(el=>{
+              const s=getComputedStyle(el);
+              return [s.backgroundColor,s.color,s.textDecorationLine];
+            });
+            const pressed=theme==='platinum-dark'?'rgb(22, 22, 22)':'rgb(102, 102, 102)';
+            assert.deepEqual(face,[pressed,'rgb(255, 255, 255)','none'],theme+' selected bundle');
+          }
           await popup.screenshot({path:join(evidenceDir,'pbp-'+service+'-'+theme+'.png'),fullPage:true});
         }
         assert.deepEqual(clipped,[],service+' keyboard focus must fit its scrollport');

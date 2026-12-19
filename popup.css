@@ -1412,7 +1412,8 @@ html:not([data-theme^="platinum-"]) :where(#native-bookmark, #search-tools) butt
 #search-tools #inline-results { max-height: calc(5 * var(--pp-control-h)); }
 #search-actions button { max-width: 100%; }
 #bookmark-bundles:not([data-i18n]) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-#bundle-options [aria-pressed="true"] { font-weight: 700; text-decoration: underline; }
+/* Keep the link cue unless a theme supplies a pressed button face. */
+:where(#bundle-options) [aria-pressed="true"] { font-weight: 700; text-decoration: underline; }
 button.recent-bm-item {
   width: 100%;
   height: var(--pp-control-h);
