@@ -110,6 +110,9 @@ try {
   await installAskHistoryFixture(page);
   check('sessions grouped by article', await page.locator('.ask-library-page').count() === 1 && await page.locator('.ask-library-hit').count() === 2);
   await page.locator('.ask-library-hit[data-session="render-session-main"]').click();
+  check('the two-pane Ask view hides its return button while the list is visible',
+    await page.locator('#ask-library-list').isVisible() && await page.locator('.ask-library-back').count() === 1 &&
+    await page.locator('.ask-library-back').isHidden());
   check('latest answers and previous versions remain separate', await page.locator('#ask-library-detail > .ask-library-round').count() === 2 && await page.locator('#ask-library-detail > details .ask-library-round').count() === 1);
   check('raw provider CITES blocks stay archived but do not render as answer prose', await page.evaluate(() => _libAskSessions.some(session => session.records.some(record => /\nCITES[:：]\n/.test(record.a))) && [...document.querySelectorAll('.ask-library-answer')].every(answer => !answer.textContent.includes('CITES'))));
   const summary = page.locator('.ask-library-round .ask-library-evidence > summary').first();

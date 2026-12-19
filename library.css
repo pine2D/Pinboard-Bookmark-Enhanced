@@ -52,8 +52,6 @@
 .ask-library-evidence > summary:focus-visible { outline: 1px solid var(--lib-accent); outline-offset: 2px; box-shadow: var(--lib-focus-ring); }
 .ask-library-evidence blockquote { margin: var(--lib-sp-3) 0 var(--lib-sp-1); white-space: pre-wrap; overflow-wrap: anywhere; }
 .ask-library-delete { margin-top: var(--lib-sp-6); }
-.ask-library-back { display: none; }
-.btn.ghost.ask-library-back { background: var(--lib-bg); }
 .lib-keys[data-view="ask"] [data-keys-for="selection"], .lib-keys[data-view="ask"] [data-keys-for="notes"], .lib-keys[data-view="ask"] [data-keys-for="vocab"] { display: none; }
 .lib-keys:not([data-view="ask"]) [data-keys-for="ask"] { display: none; }
 @media (max-width: 860px) {
@@ -61,15 +59,6 @@
   .ask-library-index { margin-inline-end: var(--lib-page-pad); }
   body.lib-narrow-ask .ask-library-index { display: none; }
   body:not(.lib-narrow-ask) .ask-library-pane { display: none; }
-  .ask-library-pane { scroll-padding-top: calc(var(--lib-control-h) - 4px + 2 * var(--lib-sp-2)); }
-  .ask-library-back { display: inline-flex; position: sticky; top: 0; z-index: var(--lib-z-sticky); justify-self: start; margin-bottom: var(--lib-sp-4); }
-  body.lib-narrow-ask .ask-library-pane::before {
-    content: ""; box-sizing: border-box; grid-area: 1 / 1; align-self: start;
-    position: sticky; top: calc(-1 * var(--lib-sp-2)); z-index: calc(var(--lib-z-sticky) - 1);
-    block-size: calc(var(--lib-control-h) - 4px + 2 * var(--lib-sp-2));
-    margin-inline: calc(-1 * var(--lib-sp-4)) calc(-1 * var(--lib-page-pad));
-    background: var(--lib-bg);
-  }
   body.lib-narrow-ask .ask-library-pane > #ask-library-detail { grid-area: 1 / 1; }
 }
 @media (forced-colors: active) {
@@ -1181,7 +1170,7 @@ html.motion-ready .notes-hit-btn { transition: background-color var(--motion-sta
   justify-content: start;
   align-items: start;
 }
-.notes-sheet > .notes-detail-back { grid-column: 1 / -1; justify-self: start; }
+.notes-sheet > .notes-detail-back { grid-column: 1 / -1; }
 .notes-sheet > .notes-detail-head,
 .notes-sheet > .notes-detail-footer { grid-column: 1; min-width: 0; }
 .notes-sheet > .notes-excerpt { grid-column: 1 / -1; min-width: 0; margin-top: var(--lib-sp-6); }
@@ -1512,16 +1501,6 @@ html.motion-ready .notes-excerpt-jump { transition: background-color var(--motio
 @media (forced-colors: active) {
   .lib-mark { background: none; text-decoration: underline 2px; text-underline-offset: 2px; }
 }
-/* Back button default state: hidden by default, shown only at narrow widths.
-   Order is load-bearing: this rule must come BEFORE the media query so that
-   the media query's inline-flex can override it via cascade (same 0,1,0
-   specificity, later rule wins). */
-.notes-detail-back { display: none; margin-bottom: var(--lib-sp-4); }
-/* Pinned to the top of the detail scroller in narrow mode (§2.6), so the
-   prose scrolls UNDER it: a ghost button's transparent rest fill would let
-   it show through, hence the page fill here. (0,3,0) beats the recipe's
-   .btn.ghost rest; its :hover:not(:disabled) (0,4,0) still wins. */
-.btn.ghost.notes-detail-back { background: var(--lib-bg); }
 /* Below the two-pane threshold (spec §2.6): one column, list OR detail
    (this view's own body class), each still its own scroller -- display:none
    and back keeps the list region's scrollTop, which is how returning to the
@@ -1533,24 +1512,6 @@ html.motion-ready .notes-excerpt-jump { transition: background-color var(--motio
   .notes-list-pane { margin-inline-end: var(--lib-page-pad); }
   body.lib-narrow-notes .notes-list-pane { display: none; }
   body:not(.lib-narrow-notes) .notes-detail-pane { display: none; }
-  /* Keeps a focused control clear of the back bar's band (below). */
-  .notes-detail-pane { scroll-padding-top: calc(var(--lib-control-h) - 4px + 2 * var(--lib-sp-2)); }
-  .notes-detail-back { display: inline-flex; position: sticky; top: 0; z-index: var(--lib-z-sticky); }
-  /* The vocabulary twin's band (.vocab-detail-pane::before, e023a00b): the
-     stuck button masked only its own box, and a sticky box stops at the
-     pane's sp-2 top padding, so the scrolled title and excerpts showed above
-     and beside it (batch-3b review). A page-fill band sticks on the
-     scroller's visible top, one layer under the button, across the pane's
-     full width and sp-2 under the button. It shares the sheet's grid cell, so
-     the sheet keeps its place. Only while a page is open (the cover is never
-     shown in this mode: no open page drops lib-narrow-notes). */
-  body.lib-narrow-notes .notes-detail-pane::before {
-    content: ""; grid-area: 1 / 1; align-self: start;
-    position: sticky; top: calc(-1 * var(--lib-sp-2)); z-index: calc(var(--lib-z-sticky) - 1);
-    block-size: calc(var(--lib-control-h) - 4px + 2 * var(--lib-sp-2));
-    margin-inline: calc(-1 * var(--lib-sp-4)) calc(-1 * var(--lib-page-pad));
-    background: var(--lib-bg);
-  }
   body.lib-narrow-notes .notes-detail-pane > .notes-sheet { grid-area: 1 / 1; }
 }
 
@@ -1652,18 +1613,15 @@ html.motion-ready .notes-excerpt-jump { transition: background-color var(--motio
    specificity alone, not source order) restores that one property without
    touching the font-size reset the rule above still legitimately provides. */
 .vocab-detail-pane .notes-meta-chip.vocab-group-chip { line-height: 14px; }
-/* Back button default state: hidden by default, shown only at narrow widths.
-   Order is load-bearing: this rule must come BEFORE the media query so that
-   the media query's inline-flex can override it via cascade (same 0,1,0
-   specificity, later rule wins). */
-/* `justify-self: start` is load-bearing, not tidiness: this button is a
-   direct child of the pane's grid, whose default justify-items is stretch --
-   without it the back button spans the entire 66ch reading column. It never
-   showed that in its previous home because there it lived inside a plain
-   block (#vocab-detail). Measured in the mockup before it shipped. */
-.vocab-detail-back { display: none; justify-self: start; margin-bottom: var(--lib-sp-4); }
-/* Same reason as .btn.ghost.notes-detail-back. */
-.btn.ghost.vocab-detail-back { background: var(--lib-bg); }
+/* All three back buttons must follow the generated .btn display rule and
+   precede the narrow override. In a grid, keep the button at label width.
+   Its opaque rest fill masks scrolled text without overriding hover. */
+.notes-detail-back, .ask-library-back, .vocab-detail-back {
+  display: none;
+  justify-self: start;
+  margin-bottom: var(--lib-sp-4);
+}
+.btn.ghost:is(.notes-detail-back, .ask-library-back, .vocab-detail-back) { background: var(--lib-bg); }
 /* Hidden above the single-pane threshold: up there the real lookup row is on
    screen in the detail pane and a second door would be noise. Order is
    load-bearing for the same reason the rule above says it is -- this and the
@@ -1674,26 +1632,36 @@ html.motion-ready .notes-excerpt-jump { transition: background-color var(--motio
 @media (max-width: 860px) {
   .vocab-workbench { grid-template-columns: minmax(0, 1fr); column-gap: 0; }
   .vocab-list-pane { margin-inline-end: var(--lib-page-pad); }
-  /* Keeps a focused control clear of the back bar's band (below). */
-  .vocab-detail-pane { scroll-padding-top: calc(var(--lib-control-h) - 4px + 2 * var(--lib-sp-2)); }
   /* Narrow mode is list OR detail, driven by a body class */
   body.lib-narrow-detail .vocab-list-pane { display: none; }
   body:not(.lib-narrow-detail) .vocab-detail-pane { display: none; }
-  .vocab-detail-back { display: inline-flex; position: sticky; top: 0; z-index: var(--lib-z-sticky); grid-area: 1 / 1; }
-  /* The stuck back button only masks its own box, so the word, chips and
-     look-up text scrolled under it showed beside and around it and read as
-     overlapping it. A page-fill band in the same cell sticks with it, one
-     layer below, across the pane's full width (its inline padding included)
-     and sp-2 under the button -- the clearance scroll-padding-top already
-     keeps for focus. Behind the button, so its hover fill still shows. */
-  /* The band sticks sp-2 higher than the button, on the scroller's visible
-     top: a sticky box stops at the pane's sp-2 top padding, which left a
-     strip of the scrolled word above the bar (batch-3 review, task 3b.2). So
-     it is sp-2 taller and still ends sp-2 under the button. */
-  body.lib-narrow-detail .vocab-detail-pane::before {
-    content: ""; grid-area: 1 / 1; align-self: start;
-    position: sticky; top: calc(-1 * var(--lib-sp-2)); z-index: calc(var(--lib-z-sticky) - 1);
-    block-size: calc(var(--lib-control-h) - 4px + 2 * var(--lib-sp-2));
+
+  /* Start the band at the scrollport edge even before the first scroll.
+     A negative sticky inset only limits travel, so padding on the pane
+     would put the band below the button until that padding scrolls away.
+     Give the button the same inset in normal flow and when stuck. */
+  .vocab-detail-pane, .notes-detail-pane, .ask-library-pane {
+    --lib-back-bar-h: calc(var(--lib-control-h) - 4px + 2 * var(--lib-sp-2));
+    padding-top: 0;
+    scroll-padding-top: var(--lib-back-bar-h);
+  }
+  .vocab-detail-back, .notes-detail-back, .ask-library-back {
+    display: inline-flex;
+    position: sticky;
+    margin-top: var(--lib-sp-2);
+    top: var(--lib-sp-2);
+    z-index: var(--lib-z-sticky);
+  }
+  .vocab-detail-back { grid-area: 1 / 1; }
+  /* Share the first grid cell with the button (vocabulary) or its sheet
+     (notes and Ask). The full-width mask includes any theme keyline and
+     occupies exactly the clearance reserved for keyboard focus. */
+  body.lib-narrow-detail .vocab-detail-pane::before,
+  body.lib-narrow-notes .notes-detail-pane::before,
+  body.lib-narrow-ask .ask-library-pane::before {
+    content: ""; box-sizing: border-box; grid-area: 1 / 1; align-self: start;
+    position: sticky; top: 0; z-index: calc(var(--lib-z-sticky) - 1);
+    block-size: var(--lib-back-bar-h);
     margin-inline: calc(-1 * var(--lib-sp-4)) calc(-1 * var(--lib-page-pad));
     background: var(--lib-bg);
   }

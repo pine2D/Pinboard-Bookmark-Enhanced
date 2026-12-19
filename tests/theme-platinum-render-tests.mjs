@@ -1044,6 +1044,7 @@ try {
       document.body.classList.remove("lib-narrow-detail");
       Object.assign(window, {
         $id: id => document.getElementById(id), t: key => key, PBP_ICONS: icons,
+        setBtnIcon: (btn, name, label) => { btn.innerHTML = icons[name]; btn.append(label); },
         PBP_DICT_LANGS: ["en"], _pbpDictRefreshPackLangs: () => {},
         pbpVocabGroups: word => word.groups, pbpDictLanguageLabel: () => "English",
         pbpLibSameDay: () => false, pbpLibFormatDay: () => "Yesterday",
@@ -1052,7 +1053,7 @@ try {
     const rowErrors = [];
     const onRowError = error => rowErrors.push(error.message);
     page.on("pageerror", onRowError);
-    for (const file of ["library-notes.js", "library-vocab.js"]) {
+    for (const file of ["library-notes.js", "library-vocab.js", "library-ask.js"]) {
       await page.addScriptTag({ path: resolve(ROOT, file) });
     }
     await page.evaluate(() => {
@@ -1110,6 +1111,74 @@ try {
             p.ink.every(fg => rgbContrast(fg, p.bg) >= 4.5))) &&
           (hovered || states[1].normal.bg === wantSelBg),
           `library/${mode}: ${view} failure paint, hover=${hovered}: ${JSON.stringify(states)}`);
+      }
+    }
+
+    // The button's rectangle alone can't locate the painted band. Sample a
+    // vertical strip beside it before, partway through and past the old inset.
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => {
+      document.documentElement.dataset.density = "compact";
+      $id("notes-detail-empty").hidden = true;
+      $id("notes-detail").hidden = false;
+      $id("notes-detail").append(_pbpNotesBuildBackBtn());
+      _libAskSelected = "reading";
+      _libAskSessions = [{ id: _libAskSelected, title: "Reading", url: "https://example.test", records: [] }];
+      _pbpLibAskRenderDetail();
+      for (const sheet of document.querySelectorAll(".vocab-sheet, #notes-detail, #ask-library-detail")) {
+        const prose = document.createElement("p");
+        prose.style.height = "1200px";
+        sheet.append(prose);
+      }
+    });
+    for (const [view, state, selector] of [
+      ["vocab", "lib-narrow-detail", ".vocab-detail-back"],
+      ["notes", "lib-narrow-notes", ".notes-detail-back"],
+      ["ask", "lib-narrow-ask", ".ask-library-back"],
+    ]) {
+      await page.evaluate(([view, state]) => {
+        for (const panel of document.querySelectorAll(".lib-view")) panel.hidden = panel.id !== "view-" + view;
+        document.body.classList.remove("lib-narrow-detail", "lib-narrow-notes", "lib-narrow-ask");
+        document.body.classList.add(state);
+      }, [view, state]);
+      const pane = page.locator("#" + view + (view === "ask" ? "-library" : "") + "-detail-pane");
+      const button = pane.locator(selector);
+      await page.setViewportSize({ width: 861, height: 610 });
+      record(await pane.isVisible() && await button.count() === 1 && await button.isHidden(),
+        `library/${mode}: ${view} back hidden in two panes`);
+      await page.setViewportSize({ width: 860, height: 610 });
+      const bleed = await countRightPinstripeBleed(selector, 2);
+      record(bleed === 0, `library/${mode}: ${view} stripes touch the back button (${bleed} pixels)`);
+      for (const offset of [0, 4, 72]) {
+        const { clip, center, scroll } = await pane.evaluate(async (el, [selector, offset]) => {
+          el.scrollTop = offset;
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          const r = el.getBoundingClientRect(), b = el.querySelector(selector).getBoundingClientRect();
+          const y = r.top + el.clientTop;
+          const height = parseFloat(getComputedStyle(el).scrollPaddingTop);
+          return { clip: { x: r.left + el.clientLeft + el.clientWidth - 36, y, width: 1, height },
+            center: b.top - y + b.height / 2, scroll: el.scrollTop };
+        }, [selector, offset]);
+        const png = await page.screenshot({ clip, scale: "css" });
+        const rows = await page.evaluate(async b64 => {
+          const img = new Image();
+          img.src = "data:image/png;base64," + b64;
+          await img.decode();
+          const ctx = document.createElement("canvas").getContext("2d");
+          ctx.drawImage(img, 0, 0);
+          const pixels = ctx.getImageData(0, 0, 1, img.height).data;
+          return Array.from({ length: img.height }, (_, y) => [...pixels.slice(4 * y, 4 * y + 3)]);
+        }, png.toString("base64"));
+        // Expect the complete frame, six alternating pairs and no paper gap.
+        const [edge, high, low] = mode === "dark" ? [8, 82, 29] : [38, 255, 119];
+        const aligned = rows.every((rgb, y) => {
+          const i = y - (center - 6);
+          const gray = y === 0 || y === rows.length - 1 ? edge
+            : i >= 0 && i < 12 ? (i % 2 ? low : high) : wantWinRgb[0];
+          return rgb.every(channel => Math.abs(channel - gray) <= 2);
+        });
+        record(scroll === offset && center === clip.height / 2 && rows.length === clip.height && aligned,
+          `library/${mode}: ${view} back at ${offset}: ${JSON.stringify({ scroll, center, clip, rows })}`);
       }
     }
 
