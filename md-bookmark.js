@@ -594,7 +594,11 @@
     apply.id = "reader-bookmark-apply"; apply.type = "button"; apply.className = "action-btn";
     label(apply, "readerBookmarkApply");
     apply.setAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
-    apply.title = /Mac/.test(navigator.platform) ? "Cmd+Enter" : text("hintCtrlEnter");
+    if (/mac/i.test(navigator.userAgentData?.platform || navigator.platform || "")) apply.title = "Cmd+Enter";
+    else {
+      apply.dataset.i18nTitle = "hintCtrlEnter";
+      apply.title = text("hintCtrlEnter");
+    }
     editor.addEventListener("keydown", event => {
       if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey ||
           event.repeat || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
@@ -860,37 +864,40 @@
       document.dispatchEvent(new CustomEvent("pbp:bookmark-changed", { detail: changedDetail() }));
     } else if (result?.status === "queued") {
       closeEditor(); statusKey = "readerBookmarkQueued";
-    } else if (action === "archive" && (result?.reason === "conflict"
-        || (result?.reason === "remote" && result.httpStatus === 404))) {
-      const known = await refresh(gen);
-      if (gen !== generation) return;
-      if (known) statusKey = state.bookmarked ? "bookmarkChangedElsewhere" : "readerBookmarkDeletedElsewhere";
-    } else if (result?.reason === "deleted_elsewhere") {
-      // Nothing was written. The bar now shows the page as not bookmarked, an
-      // open editor keeps what the user typed, and only their next save, made
-      // after reading this, bookmarks the page again.
-      await refresh(gen);
-      if (gen !== generation) return;
-      if (action === "edit" && state.known && !state.bookmarked) {
-        editorBase.bookmarked = false;
-        editorBase.version = undefined;
-        setupOrganization();
-      }
-      statusKey = "readerBookmarkDeletedElsewhere";
-      if (action === "edit") editorStatusKey = statusKey;
-    } else if (result?.reason === "changed_elsewhere") {
-      // Nothing was written. The worker's check found the bookmark as it is
-      // now; the bar and the open editor take it, keeping the user's edits.
-      if (result.bookmark && typeof result.bookmark === "object") {
+    } else if (result?.reason === "changed_elsewhere" || result?.reason === "deleted_elsewhere"
+        || (result?.reason === "conflict" && (action === "edit" || action === "archive"))
+        || (action === "archive" && result?.reason === "remote" && result.httpStatus === 404)) {
+      // A replacement can have identical fields but a different ID. A conflict
+      // carries no current record, so look it up and stop for review, never retry.
+      let known;
+      if (result.reason === "changed_elsewhere" && result.bookmark && typeof result.bookmark === "object") {
         state = { ...state, known: true, bookmarked: true, bookmark: result.bookmark };
         publishState();
+        known = true;
       } else {
-        await refresh(gen);
+        known = await refresh(gen);
         if (gen !== generation) return;
       }
-      if (action === "edit") rebaseEditor();
-      statusKey = "bookmarkChangedElsewhere";
-      if (action === "edit") editorStatusKey = statusKey;
+      if (!known) {
+        if (statusKey === "readerBookmarkSaving") statusKey = "readerBookmarkLookupFailed";
+      } else if (state.bookmarked) {
+        statusKey = "bookmarkChangedElsewhere";
+        if (action === "edit") {
+          rebaseEditor();
+          setupOrganization(organize);
+          if (result.reason === "conflict" && organize && organize.bookmarkId !== state.bookmark?.bookmarkId) {
+            changedThere = [changedThere, text("bookmarkCheckChoices")].filter(Boolean).join(" ");
+          }
+        }
+      } else {
+        statusKey = "readerBookmarkDeletedElsewhere";
+        if (action === "edit") {
+          // Only the user's next save may recreate the deleted bookmark.
+          editorBase.bookmarked = false;
+          editorBase.version = undefined;
+          setupOrganization();
+        }
+      }
     } else if (result?.reason === "partial") {
       await refresh(gen);
       if (gen !== generation) return;
@@ -905,6 +912,7 @@
           editorBase.bookmarked = true;
         }
         rebaseEditor();
+        if (state.known && state.bookmarked) setupOrganization(organize, result.bookmarkId);
       }
       const named = typeof pbpBookmarkPartialKey === "function" ? pbpBookmarkPartialKey(result) : "";
       if (named) { failureKeys.add(named); partialKeys.add(named); }
@@ -926,12 +934,7 @@
       editorStatusKey = "readerBookmarkTagsQuoteError";
       statusKey = "readerBookmarkFailed";
     } else statusKey = failureKey(result) || (result?.reason === "account_changed" || result?.reason === "not_logged_in" ? "readerBookmarkAccountChanged" : "readerBookmarkFailed");
-    if (action === "edit" && editorBase) {
-      if (state.known && state.bookmarked && ["changed_elsewhere", "partial"].includes(result?.reason)) {
-        setupOrganization(organize, result.bookmarkId);
-      }
-      if (!editorStatusKey) editorStatusKey = statusKey;
-    }
+    if (action === "edit" && editorBase && !editorStatusKey) editorStatusKey = statusKey;
     inflight = false; paint();
     if (reopen) return edit();
   }

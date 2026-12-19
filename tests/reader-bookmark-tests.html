@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="118"><title>Reader Bookmark Tests</title></head><body>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="121"><title>Reader Bookmark Tests</title></head><body>
 <div id="results"></div><script src="../shared.js"></script><script src="../wayback.js"></script><script src="../bookmark-services.js"></script><script src="fixtures/case-filter.js"></script><script src="fixtures/chrome-mock.js"></script><script src="fixtures/sw-realm.js"></script><script>
 function assert(x, msg) { if (!x) throw new Error(msg || "assertion failed"); }
 function equal(a, b) { assert(a === b, JSON.stringify(a) + " !== " + JSON.stringify(b)); }
@@ -2297,6 +2297,84 @@ await test("hidden local validation failures supersede old success, while a remo
     equal(r.node("editor-status").textContent, "bookmarkErrNetwork");
     await dismiss("bookmarkErrNetwork");
   } finally { r.frame.remove(); }
+});
+await test("a Karakeep edit stops on a replacement ID even when the loaded fields match", async () => {
+  const account = "karakeep:https://keep.example/:user-1";
+  const server = selfHostedServer("karakeep", {
+    id:"old", title:"Article", note:"Before", archived:false, favourited:false, tags:[],
+    createdAt:"2026-10-30T03:05:10.000Z", content:{type:"link", url:URL_ARTICLE}
+  }, {readLater:{members:new Set()}});
+  const h = await pipelineHarness({account, service:"karakeep", slot:{account}, client:server.client,
+    settings:{bookmarkService:"karakeep"}});
+  const r = await tagFixReader(h, account, null);
+  const writes = () => server.requests.filter(q => q.method !== "GET");
+  try {
+    await r.w.pbpReaderBookmarkAction("edit");
+    r.el("notes").value = "My draft";
+    r.el("tags").value = "study";
+    r.el("star").click();
+    // Same URL, title, notes, tags and Read Later. Only the identity changed.
+    server.row.id = "replacement";
+    r.el("apply").click(); await settle(r.pending);
+    equal(writes().length, 0);
+    equal(h.env.queue.length, 0);
+    equal(r.el("status").textContent, "bookmarkChangedElsewhere");
+    assert(r.el("editor-status").textContent.includes("bookmarkCheckChoices"), "no notice to review the choices");
+    assert(r.el("editor").matches(":popover-open") && !r.el("star").checked, "old star followed the replacement");
+    equal(r.el("notes").value, "My draft");
+    equal(r.el("tags").value, "study");
+    // Explicitly choose the star again: a stale ID would block this save too.
+    r.el("star").click();
+    r.el("apply").click(); await settle(r.pending);
+    equal(r.el("status").textContent, "readerBookmarkUpdated");
+    equal(writes()[0].path, "/api/v1/bookmarks/replacement");
+    assert(server.row.favourited && server.row.note === "My draft" && server.row.tags[0]?.name === "study");
+  } finally { r.frame.remove(); }
+});
+await test("reader edit conflict keeps the draft on a failed recheck and waits for consent after deletion", async () => {
+  const account = "karakeep:fixture", writes = [];
+  const r = await barFrame(account, m => {
+    if (m.type === "mdReaderBookmarkState") {
+      if (!writes.length) return {account, known:true, bookmarked:true, bookmark:{title:"A", bookmarkId:"old", favourited:false, version:"v1"}};
+      return writes.length === 1 ? {account, known:false, reason:"network"} : {account, known:true, bookmarked:false};
+    }
+    writes.push(m);
+    return {account, status:"failed", reason:"conflict"};
+  });
+  try {
+    await r.w.pbpReaderBookmarkAction("edit");
+    r.node("notes").value = "Keep this";
+    r.node("star").click();
+    const submit = async () => { r.node("apply").click(); await readerIdle(r.w); };
+    await submit();
+    equal(r.node("editor-status").textContent, "bookmarkErrNetwork");
+    equal(r.node("notes").value, "Keep this");
+    await submit();
+    equal(writes[1].organize.bookmarkId, "old");
+    equal(r.node("editor-status").textContent, "readerBookmarkDeletedElsewhere");
+    equal(writes.length, 2);
+    assert(!r.node("star").checked);
+    await submit();
+    equal(writes[2].expectBookmarked, false);
+    equal(writes[2].draft.notes, "Keep this");
+    assert(!writes[2].organize && !writes[2].expectedVersion);
+  } finally { r.frame.remove(); }
+});
+await test("reader Apply shortcut follows the platform and refreshed locale", async () => {
+  for (const mac of [false, true]) {
+    const r = await barFrame("alice", () => ({account:"alice", known:true, bookmarked:false}));
+    try {
+      Object.defineProperty(r.w.navigator, "userAgentData", {value:{platform:mac ? "macOS" : "Linux"}});
+      Object.defineProperty(r.w.navigator, "platform", {value:mac ? "Linux" : "MacIntel"});
+      await pbpSwRealm.loadScript(r.w.document, ROOT_BASE + "i18n.js");
+      r.w.t = key => key === "hintCtrlEnter" ? "Ctrl+Enter" : key;
+      await r.w.pbpReaderBookmarkAction("edit");
+      equal(r.node("apply").title, mac ? "Cmd+Enter" : "Ctrl+Enter");
+      r.w.t = key => key === "hintCtrlEnter" ? "Strg+Eingabe" : key;
+      r.w.applyI18n();
+      equal(r.node("apply").title, mac ? "Cmd+Enter" : "Strg+Eingabe");
+    } finally { r.frame.remove(); }
+  }
 });
 await test("a partial Karakeep create followed by a failed lookup retains choices only for the created ID", async () => {
   const account = "karakeep:fixture";
