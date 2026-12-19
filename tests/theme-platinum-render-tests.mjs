@@ -1038,45 +1038,83 @@ try {
       `library/${mode}: narrow back idle/hover/press: ${[idle, hover, pressed]}`);
 
     // A failed row may stay current, be in a batch, or lose either state.
-    // Compare the painted child, including its text, across all combinations.
-    await page.evaluate(() => {
+    // Use the real row builders in their own wells. The static page has no
+    // extension bootstrap, so provide only the labels and data they consume.
+    await page.evaluate(icons => {
       document.body.classList.remove("lib-narrow-detail");
-      document.querySelector(".vocab-list-pane").innerHTML = `
-        <div class="vocab-card"><div class="notes-card-top"><button class="notes-card-head">Word
-          <span class="vocab-row-gloss">Meaning</span></button></div></div>
-        <div class="notes-hit"><button class="notes-hit-btn"><span class="notes-hit-quote">Note</span>
-          <span class="notes-hit-note">Text</span></button></div>`;
+      Object.assign(window, {
+        $id: id => document.getElementById(id), t: key => key, PBP_ICONS: icons,
+        PBP_DICT_LANGS: ["en"], _pbpDictRefreshPackLangs: () => {},
+        pbpVocabGroups: word => word.groups, pbpDictLanguageLabel: () => "English",
+        pbpLibSameDay: () => false, pbpLibFormatDay: () => "Yesterday",
+      });
+    }, PBP_ICONS);
+    const rowErrors = [];
+    const onRowError = error => rowErrors.push(error.message);
+    page.on("pageerror", onRowError);
+    for (const file of ["library-notes.js", "library-vocab.js"]) {
+      await page.addScriptTag({ path: resolve(ROOT, file) });
+    }
+    await page.evaluate(() => {
+      $id("vocab-list").append(_pbpVocabBuildRow({
+        id: "term", term: "Word", language: "en", gloss: "Meaning", groups: ["Reading"], status: "known",
+      }));
+      $id("notes-list").append(_pbpNotesBuildRow({
+        key: "note", row: { title: "Reading" }, item: { quote: "Quote", note: "Note", color: "green" },
+      }));
     });
-    for (const selector of [".vocab-card", ".notes-hit"]) {
-      const row = page.locator(".vocab-list-pane " + selector);
+    for (const view of ["vocab", "notes"]) {
+      await page.evaluate(view => {
+        $id("view-vocab").hidden = view !== "vocab";
+        $id("view-notes").hidden = view !== "notes";
+      }, view);
+      const row = page.locator(`#${view}-list > [role=row]`);
+      const label = view === "vocab" ? ".vocab-status-chip" : ".notes-hit-meta";
+      record(await row.locator(label).isVisible(), `library/${mode}: missing visible ${label}`);
       for (const hovered of [false, true]) {
         if (hovered) await row.locator("button").hover();
         else await page.mouse.move(0, 0);
         const states = await row.evaluate(el => {
+          const surface = el.querySelector(".notes-card-top, .notes-hit-btn");
+          const paper = getComputedStyle(el.closest(".vocab-list-region, .notes-list-region")).backgroundColor;
+          const text = [...el.querySelectorAll("span")].filter(n => !n.closest(".sr-only") &&
+            [...n.childNodes].some(c => c.nodeType === Node.TEXT_NODE && c.textContent.trim()));
           const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-          // color-mix computes to color(srgb ...), unlike the RGB selection fills.
-          function rgb(color) {
+          // Resolve color-mix and transparent layers over the actual list paper.
+          function rgb(base, color) {
             ctx.clearRect(0, 0, 1, 1);
-            ctx.fillStyle = color;
-            ctx.fillRect(0, 0, 1, 1);
-            return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).join(",");
+            for (const layer of [base, color]) {
+              ctx.fillStyle = layer;
+              ctx.fillRect(0, 0, 1, 1);
+            }
+            const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+            if (a !== 255) throw new Error("Missing opaque list background");
+            return `rgb(${r}, ${g}, ${b})`;
+          }
+          function paint() {
+            const bg = rgb(paper, getComputedStyle(surface).backgroundColor);
+            return { bg, ink: text.map(n => rgb(bg, getComputedStyle(n).color)) };
           }
           return [0, 1, 2, 3].map(bits => {
             el.toggleAttribute("aria-current", !!(bits & 1));
             el.classList.toggle("selected", !!(bits & 2));
-            el.classList.toggle("is-error", false);
-            const bg = () => rgb(getComputedStyle(el.firstElementChild).backgroundColor);
-            const normal = bg();
+            el.setAttribute("aria-selected", String(!!(bits & 2)));
+            el.classList.remove("is-error");
+            const normal = paint();
             el.classList.add("is-error");
-            return { normal, error: bg(), ink: [...el.querySelectorAll("button, span")].map(n => rgb(getComputedStyle(n).color)) };
+            return { normal, error: paint() };
           });
         });
-        record(states.every(s => s.error !== s.normal && s.error === states[0].error &&
-          s.ink.every(fg => rgbContrast(fg, s.error) >= 4.5)) &&
-          (hovered || states[1].normal === wantSelBg.replace(/[^0-9,]/g, "")),
-          `library/${mode}: ${selector} failure paint, hover=${hovered}: ${JSON.stringify(states)}`);
+        record(states.every(s => s.error.bg !== s.normal.bg && s.error.bg === states[0].error.bg &&
+          [s.normal, s.error].every(p => p.ink.length > 0 &&
+            p.ink.every(fg => rgbContrast(fg, p.bg) >= 4.5))) &&
+          (hovered || states[1].normal.bg === wantSelBg),
+          `library/${mode}: ${view} failure paint, hover=${hovered}: ${JSON.stringify(states)}`);
       }
     }
+
+    page.off("pageerror", onRowError);
+    record(!rowErrors.length, `library/${mode}: row scripts: ${rowErrors.join(", ")}`);
 
     // ---- 4. Reader / md-preview (1280x860 — prose, framed table, sunken pre, .pbv-play) ----
     await page.setViewportSize({ width: 1280, height: 860 });
