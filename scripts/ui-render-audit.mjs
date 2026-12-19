@@ -9274,10 +9274,14 @@ async function closeReaderSurface(name) {
     case "reader-source-details": { document.getElementById(name).open = false; return; }
     case "export-more": { document.getElementById(name).open = false; return; }
     case "reader-bookmark-footer": { window.scrollTo({ top: 0, behavior: "instant" }); return; }
-    case "reader-bookmark-title-error": { document.getElementById("reader-bookmark-cancel")?.click(); return; }
-    case "reader-bookmark-quote-error": { document.getElementById("reader-bookmark-cancel")?.click(); return; }
+    case "reader-bookmark-editor":
+    case "reader-bookmark-title-error":
+    case "reader-bookmark-quote-error":
+    case "reader-bookmark-sharing":
+    case "reader-bookmark-lists":
+    case "reader-bookmark-completion":
     case "reader-bookmark-delete-confirm": {
-      document.querySelector(".confirm-popover .confirm-no")?.click();
+      if (name === "reader-bookmark-delete-confirm") document.querySelector(".confirm-popover .confirm-no")?.click();
       document.getElementById("reader-bookmark-cancel")?.click(); return;
     }
     case "explain-pop": return; // stays open for explain-dict
@@ -10545,8 +10549,11 @@ async function runSweep(page, sw, extBase) {
               if (ok === true) await page.waitForTimeout(150);
               return ok;
             });
-            if (name === "ask-voice-input" || name === "hl-card-voice-input") {
+            if (name.startsWith("reader-bookmark-") || name === "ask-voice-input" || name === "hl-card-voice-input") {
               await page.evaluate(closeReaderSurface, name);
+              if (name.startsWith("reader-bookmark-") && await page.locator("#reader-bookmark-editor:popover-open").count()) {
+                throw new Error("SETUP: bookmark editor still open after " + name);
+              }
             } else {
               await page.evaluate(closeReaderSurface, name).catch(() => {});
             }
