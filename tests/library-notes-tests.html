@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="375"><title>library-notes Tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="378"><title>library-notes Tests</title>
 <link rel="stylesheet" href="../library.css">
 <style>
 body{font-family:monospace;padding:16px}.case{padding:5px;border-bottom:1px solid #ddd}.pass{color:#176}.fail{color:#b00}
@@ -1458,6 +1458,32 @@ const fireStorageChange = (changes, area) => { for (const fn of onChangedListene
       check("Delete with a selection asks to delete the selection",
         confirms.length === 2 && confirms[1].anchor === $id("notes-batch-delete") && confirms[1].msg.startsWith("notesBatchDeleteConfirm"),
         confirms.map((c) => c.msg).join("|"));
+
+      _pbpNotesSelectRow("pbp_hl_alpha#a1");
+      const filter = $id("notes-filter");
+      filter.value = "beta only";
+      filter.dispatchEvent(new Event("input"));
+      document.activeElement.blur();
+      const other = btnOf("pbp_hl_beta#b1");
+      const before = confirms.length;
+      const passed = ["Delete", "Backspace", "k"].map(k => key(document.body, k));
+      check("filtering out the open note never hands a change key to the remaining row",
+        _pbpNotesSelectedKey === "pbp_hl_alpha#a1" && !detail().hidden && other.tabIndex === 0 &&
+        !rowEl("pbp_hl_alpha#a1") && passed.every(Boolean) && confirms.length === before && document.activeElement === document.body);
+      const beforeRow = confirms.length;
+      key(document.body, "Home");
+      const navigated = document.activeElement === other;
+      key(other, "Delete");
+      check("navigation still reaches the remaining row and its own Delete targets it",
+        navigated && confirms.length === beforeRow + 1 && confirms.at(-1).anchor === other);
+      const beforeBatch = confirms.length;
+      $id("notes-select-all").click();
+      document.activeElement.blur();
+      key(document.body, "Backspace");
+      check("outside Backspace still asks to delete the explicit notes selection",
+        confirms.length === beforeBatch + 1 && confirms.at(-1).anchor === $id("notes-batch-delete"));
+      filter.value = "";
+      filter.dispatchEvent(new Event("input"));
     } finally {
       _pbpNotesNarrowMode = realNarrow;
       showConfirmPopover = realConfirm;

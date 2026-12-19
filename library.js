@@ -191,11 +191,12 @@ function pbpLibIsTypingTarget(el) {
 // replayed there, so the list's own handlers -- and their confirmations --
 // decide what it does. Escape is only handed over while there is a
 // selection to drop; with none it means nothing to the list.
-const PBP_LIB_LIST_KEYS = new Set(["ArrowUp", "ArrowDown", "Home", "End", "Delete", "Backspace", "Escape", "k", "K"]);
+const PBP_LIB_LIST_KEYS = new Set(["ArrowUp", "ArrowDown", "Home", "End", "Delete", "Backspace", "Escape"]);
 const PBP_LIB_OWN_KEYS_SELECTOR = '[role="listbox"], [role="option"], [role="menu"], [role="menuitem"], [role="menuitemradio"], [role="tablist"], [role="tab"], [role="slider"], .listbox-btn, [aria-haspopup]';
 function pbpLibRouteListKey(e) {
   if (pbpLibActiveView() === "ask") { if (typeof pbpLibAskRouteListKey === "function") pbpLibAskRouteListKey(e); return; }
-  if (!PBP_LIB_LIST_KEYS.has(e.key) && e.code !== "KeyK") return;
+  const keyK = e.key === "k" || e.key === "K" || e.code === "KeyK";
+  if (!keyK && !PBP_LIB_LIST_KEYS.has(e.key)) return;
   if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.isComposing || e.defaultPrevented) return;
   const ae = document.activeElement;
   if (pbpLibIsTypingTarget(ae)) return;
@@ -205,14 +206,17 @@ function pbpLibRouteListKey(e) {
   if (document.querySelector(".confirm-popover, :popover-open")) return;
   const notesView = $id("view-notes");
   const notes = !!notesView && !notesView.hidden;
-  if (e.key === "Escape") {
-    const selected = notes ? (typeof _notesSelected !== "undefined" && _notesSelected.size) : (typeof _vocabSelected !== "undefined" && _vocabSelected.size);
-    if (!selected) return;
-  }
+  const selected = notes ? (typeof _notesSelected !== "undefined" && _notesSelected.size) : (typeof _vocabSelected !== "undefined" && _vocabSelected.size);
+  if (e.key === "Escape" && !selected) return;
   const list = $id(notes ? "notes-list" : "vocab-list");
   if (!list) return;
-  const row = list.querySelector(notes ? ".notes-hit[aria-current] .notes-hit-btn" : ".vocab-card[aria-current] .notes-card-head") ||
-    list.querySelector(notes ? '.notes-hit-btn[tabindex="0"]' : '.notes-card-head[tabindex="0"]');
+  const current = list.querySelector(notes ? ".notes-hit[aria-current] .notes-hit-btn" : ".vocab-card[aria-current] .notes-card-head");
+  // A filter can leave the detail open without its row. The tab stop is
+  // still useful for navigation and batch actions, never as a substitute
+  // for the missing entry. K always acts on one word, even in a selection.
+  const deleteOne = !selected && (e.key === "Delete" || e.key === "Backspace");
+  if (!current && (keyK || deleteOne) && $id(notes ? "notes-detail" : "vocab-detail")?.hidden === false) return;
+  const row = current || list.querySelector(notes ? '.notes-hit-btn[tabindex="0"]' : '.notes-card-head[tabindex="0"]');
   // Not on screen (the single-pane layout showing a word, an empty list):
   // there is no row for the key to act on.
   if (!row || row.getClientRects().length === 0) return;

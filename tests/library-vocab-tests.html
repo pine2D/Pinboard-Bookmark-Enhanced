@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="598"><title>library-vocab Tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="601"><title>library-vocab Tests</title>
 <link rel="stylesheet" href="../library.css">
 <style>
 body{font-family:monospace;padding:16px}.case{padding:5px;border-bottom:1px solid #ddd}.pass{color:#176}.fail{color:#b00}
@@ -3294,6 +3294,37 @@ check("selection still covers all filtered results beyond rendered chunks", _voc
         confirms.map((c) => c.msg).join("|"));
       key($id("vocab-group-input"), "Delete");
       check("Delete in the batch row's group field is the field's own", confirms.length === 2);
+
+      head("kb2").click();
+      search.value = "gamma";
+      search.dispatchEvent(new Event("input"));
+      document.activeElement.blur();
+      const previousWrites = writes.length, previousConfirms = confirms.length;
+      const passed = ["Delete", "Backspace", "k", "K"].map(k => key(document.body, k));
+      passed.push(key(document.body, "\u043b", { code: "KeyK" }));
+      await tick();
+      check("outside change keys leave the other word alone when the open word is filtered out",
+        _pbpVocabDetailWordId === "kb2" && !head("kb2") && head("kb3").tabIndex === 0 &&
+        passed.every(Boolean) && document.activeElement === document.body &&
+        writes.length === previousWrites && confirms.length === previousConfirms);
+      const beforeRow = writes.length;
+      key(document.body, "End");
+      const navigated = document.activeElement === head("kb3");
+      key(head("kb3"), "k");
+      await tick();
+      check("navigation and a focused row's own K still work with the open word filtered out",
+        navigated && writes.length === beforeRow + 1 && writes.at(-1) === "kb3:known");
+      const beforeBatch = confirms.length, beforeBatchK = writes.length;
+      $id("vocab-select-all").click();
+      document.activeElement.blur();
+      const untouched = key(document.body, "k");
+      await tick();
+      key(document.body, "Delete");
+      check("only batch deletion can use the selection from outside the filtered vocabulary list",
+        untouched && writes.length === beforeBatchK && confirms.length === beforeBatch + 1 &&
+        confirms.at(-1).anchor === $id("vocab-batch-delete"));
+      search.value = "";
+      search.dispatchEvent(new Event("input"));
     } finally {
       _pbpVocabNarrowMode = real.narrow;
       pbpVocabCurrentOwner = real.owner;
