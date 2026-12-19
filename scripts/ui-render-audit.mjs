@@ -102,8 +102,8 @@ import {
   DICT_LOOKUP_GEOMETRY,
   dictLookupRoots,
   evaluateDictLookupGeometry,
-  NOTES_BACK_BAR,
-  evaluateNotesBackBar,
+  LIBRARY_BACK_BARS,
+  evaluateLibraryBackBar,
 } from "../tests/render-audit-checklist.mjs";
 // Reused, not re-implemented, so this audit and contrast-audit.mjs's static
 // CSS-source audit can never quietly disagree on what a passing ratio is.
@@ -9721,20 +9721,20 @@ async function probeDictStickyBars(cfg) {
     }
     const back = document.querySelector(cfg.back);
     if (visible(back)) {
-      // Scroll the content under the top strip at a few offsets, so a strip
-      // as thin as the pane's top padding cannot fall between two lines.
-      const hits = new Set();
-      let measured = false, top = Infinity, scrollerTop = 0;
-      for (const offset of [40, 90, 140, 190, 240]) {
+      // Include the first frame and the first half-inset. A negative sticky
+      // top can look correct after 8px while moving relative to the button
+      // before that. Still require a real scroll beyond the inset.
+      const hits = new Set(), insets = [];
+      for (const offset of [0, 4, 40, 90, 140, 190, 240]) {
         if (sc.scrollHeight - sc.clientHeight < offset) break;
         sc.scrollTop = offset;
         await frame();
-        measured = true;
+        if (Math.abs(sc.scrollTop - offset) > 1) break;
         const e = edges(), r = back.getBoundingClientRect();
-        top = Math.min(top, r.top); scrollerTop = e.top;
+        insets.push(r.top - e.top);
         for (const hit of strip(e.top, r.bottom, back)) hits.add(hit);
       }
-      out.back = measured ? { measured, top, scrollerTop, strip: [...hits] } : { measured: false };
+      out.back = { insets, strip: [...hits] };
     }
   } finally {
     sc.style.maxHeight = savedMax;
@@ -9824,35 +9824,34 @@ async function measureDictLookupGeometry(page, surface, context, theme) {
   }
 }
 
-// notesBackBarTop (library notes-detail): the notes detail at the narrow
-// widths, single pane, probed with the same strip test as the vocabulary
-// back bar (probeDictStickyBars with no save bar to find).
-async function measureNotesBackBar(page) {
+async function measureLibraryBackBar(page, state) {
+  const spec = LIBRARY_BACK_BARS[state];
   const restore = page.viewportSize();
-  const was = await page.evaluate((cls) => { const had = document.body.classList.contains(cls); document.body.classList.add(cls); return had; }, NOTES_BACK_BAR.narrowClass);
+  const was = await page.evaluate((cls) => { const had = document.body.classList.contains(cls); document.body.classList.add(cls); return had; }, spec.narrowClass);
   const probe = [];
   try {
-    for (const width of NOTES_BACK_BAR.viewports) {
+    for (const width of DICT_LOOKUP_GEOMETRY.sticky.viewports) {
       await page.setViewportSize({ width, height: restore ? restore.height : 900 });
       await page.waitForTimeout(250);
       await settleAnimations(page);
       // The fixture's page fits a 900px window; a phone-height pane (240px)
       // makes it scroll under the bar.
-      await page.evaluate((sel) => { const sc = document.querySelector(sel); if (sc) sc.style.maxHeight = "240px"; }, NOTES_BACK_BAR.scroller);
+      await page.evaluate((sel) => { const sc = document.querySelector(sel); if (sc) sc.style.maxHeight = "240px"; }, spec.scroller);
       try {
-        probe.push({ width, ...(await page.evaluate(probeDictStickyBars, { scroller: NOTES_BACK_BAR.scroller, foot: ":not(*)", back: NOTES_BACK_BAR.back, tol: NOTES_BACK_BAR.edgeTolerancePx })) });
+        probe.push({ width, ...(await page.evaluate(probeDictStickyBars, { scroller: spec.scroller, foot: ":not(*)", back: spec.back, tol: DICT_LOOKUP_GEOMETRY.edgeTolerancePx })) });
       } finally {
-        await page.evaluate((sel) => { const sc = document.querySelector(sel); if (sc) sc.style.removeProperty("max-height"); }, NOTES_BACK_BAR.scroller);
+        await page.evaluate((sel) => { const sc = document.querySelector(sel); if (sc) sc.style.removeProperty("max-height"); }, spec.scroller);
       }
     }
   } finally {
     if (restore) await page.setViewportSize(restore);
-    if (!was) await page.evaluate((cls) => document.body.classList.remove(cls), NOTES_BACK_BAR.narrowClass);
+    if (!was) await page.evaluate((cls) => document.body.classList.remove(cls), spec.narrowClass);
     await page.waitForTimeout(250);
     await settleAnimations(page);
   }
-  for (const row of evaluateNotesBackBar(probe)) {
-    dictLookupRows.push({ surface: "library", theme: "", selector: NOTES_BACK_BAR.back, state: "notes-detail", ...row });
+  for (const { width, back } of probe) {
+    const row = evaluateLibraryBackBar(back, spec.key, width);
+    dictLookupRows.push({ surface: "library", theme: "", selector: spec.back, state, ...row });
   }
 }
 
@@ -9882,7 +9881,7 @@ async function runSweep(page, sw, extBase) {
       }
       add(await runFamilySweep(page), surface, name);
       if (!SWEEP && !WRITE_SPACING) await measureDictLookupGeometry(page, surface, name, surface === "md-preview" && readerScheme === "dark" ? "dark" : "");
-      if (!SWEEP && !WRITE_SPACING && surface === "library" && name === "notes-detail") await measureNotesBackBar(page);
+      if (!SWEEP && !WRITE_SPACING && surface === "library" && LIBRARY_BACK_BARS[name]) await measureLibraryBackBar(page, name);
     });
   };
   // The free examples states run without an AI key (plan 1C.2, 1C.4); their

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { ledgerKey, reconcileKnownFailures } from '../scripts/render-audit-ledger.mjs';
-import { DICT_LOOKUP_GEOMETRY, dictLookupRoots, evaluateDictLookupGeometry, NOTES_BACK_BAR, evaluateNotesBackBar } from './render-audit-checklist.mjs';
+import { DICT_LOOKUP_GEOMETRY, dictLookupRoots, evaluateDictLookupGeometry, LIBRARY_BACK_BARS, evaluateLibraryBackBar } from './render-audit-checklist.mjs';
 import { RENDER_SWEEP_CONTEXTS } from '../scripts/audit-render-scenarios.mjs';
 
 const row = (status, check, extra = {}) => ({ surface: 'md-preview', theme: '', selector: '#explain-pop .xp-dict', state: 'dict-entry-result', check, status, ...extra });
@@ -239,7 +239,7 @@ test('paid model note: one line in one flow; a wrapped note or a column beside t
 test('sticky bars: the save bar on the scroller bottom and the back bar from its top; a strip of content fails', () => {
   const blocks = [{ role: 'sense', left: 24 }];
   const foot = (bottom, strip = []) => ({ stuck: true, bottom, scrollerBottom: 900, strip });
-  const back = (strip = []) => ({ measured: true, top: 124, scrollerTop: 124, strip });
+  const back = (strip = []) => ({ insets: [8, 8, 8], strip });
   const withSticky = (sticky) => ({ ...probe(blocks), sticky });
   const good = [{ width: 360, foot: foot(900), back: back() }, { width: 1280, foot: foot(900.4), back: null }];
   for (const context of ['dict-entry-result', 'dict-entry-usage-result', 'dict-save-bar', 'dict-entry-paid-negative']) {
@@ -263,7 +263,7 @@ test('sticky bars: the save bar on the scroller bottom and the back bar from its
   const unstuck = verdicts(withSticky([{ width: 360, foot: { stuck: false }, back: back() }]), 'dict-save-bar', 'library');
   assert.equal(unstuck.dictSaveBarFlush360, 'SETUP');
   assert.equal(unstuck.dictSaveBarFlush1280, 'SETUP');
-  assert.equal(verdicts(withSticky([{ width: 360, foot: foot(900), back: { measured: false } }]), 'dict-save-bar', 'library').dictBackBarTop360, 'SETUP');
+  assert.equal(verdicts(withSticky([{ width: 360, foot: foot(900), back: { insets: [8, 8] } }]), 'dict-save-bar', 'library').dictBackBarTop360, 'SETUP');
   // The viewport axis narrows the widths that must be measured.
   const only360 = Object.fromEntries(evaluateDictLookupGeometry(withSticky([good[0]]), { surface: 'library', context: 'dict-save-bar', stickyViewports: [360] }).map((r) => [r.check, r.status]));
   assert.equal(only360.dictSaveBarFlush360, 'OK');
@@ -370,16 +370,17 @@ test('save choice list: inside the reader card, definitions only in the library'
   assert.equal(verdicts(withMenu(null), 'dict-save-bar').dictSaveMenuBox, undefined);
 });
 
-test('notes back bar: the band covers the scroller from its visible top; a strip of the scrolled page fails', () => {
-  const at = (back) => Object.fromEntries(evaluateNotesBackBar([{ width: 360, foot: null, back }]).map((r) => [r.check, r.status]));
-  assert.deepEqual(NOTES_BACK_BAR.viewports, [360]);
-  assert.equal(at({ measured: true, top: 132, scrollerTop: 124, strip: [] }).notesBackBarTop360, 'OK');
-  // The batch-3b review: the bare sticky button stopped at the pane's top
-  // padding, the scrolled title showing above and beside it.
-  assert.equal(at({ measured: true, top: 132, scrollerTop: 124, strip: ['h2.notes-detail-source'] }).notesBackBarTop360, 'FAIL');
-  assert.equal(at({ measured: true, top: 110, scrollerTop: 124, strip: [] }).notesBackBarTop360, 'FAIL');
-  // Nothing scrolled under the bar, or no bar, is SETUP, not a pass.
-  assert.equal(at({ measured: false }).notesBackBarTop360, 'SETUP');
-  assert.equal(at(null).notesBackBarTop360, 'SETUP');
-  assert.equal(Object.fromEntries(evaluateNotesBackBar([]).map((r) => [r.check, r.status])).notesBackBarTop360, 'SETUP');
+test('library back bars keep their inset throughout the scroll and disappear in two panes', () => {
+  for (const { key } of Object.values(LIBRARY_BACK_BARS)) {
+    const at = (insets, strip = []) => evaluateLibraryBackBar({ insets, strip }, key, 360).status;
+    assert.equal(at([8, 8, 8]), 'OK');
+    assert.equal(at([0, 8, 8]), 'FAIL');
+    assert.equal(at([8, 12, 8]), 'FAIL');
+    assert.equal(at([8, 8, 32]), 'FAIL');
+    assert.equal(at([8, 8, 8], ['h2']), 'FAIL');
+    assert.equal(at([8, 8]), 'SETUP');
+    assert.equal(evaluateLibraryBackBar(null, key, 360).status, 'SETUP');
+    assert.equal(evaluateLibraryBackBar(null, key, 1280).status, 'OK');
+    assert.equal(evaluateLibraryBackBar({ insets: [] }, key, 1280).status, 'FAIL');
+  }
 });

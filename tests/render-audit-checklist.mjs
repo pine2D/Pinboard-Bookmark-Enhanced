@@ -927,7 +927,7 @@ export function dictLookupRoots(surface, context) {
 //           viewports: [{ width, rootVisible, offenders: [{ path, left, right }] }],
 //           paid: [{ width, buttons: [{ path, lines, flow, detail }] }],
 //           sticky: [{ width, foot: { stuck, bottom, scrollerBottom, strip: [path] } | null,
-//                      back: { measured, top, scrollerTop, strip: [path] } | null }],
+//                      back: { insets: [px], strip: [path] } | null }],
 //           menu: { open, box: { left, right }, frame: { left, right } | null,
 //                   rows: [{ value, text }] } | null }
 // (opts.stickyViewports: the widths the scenario's viewport axis selected.)
@@ -1108,48 +1108,39 @@ export function evaluateDictLookupGeometry(probe, opts) {
           `label ${save.labelVisible ? `"${save.label}"` : "not rendered"}, save ${round(save.width)}x${round(save.height)}px (${lines} line(s), rung ${Number.isFinite(rung) ? round(rung) : "unmeasured"}px, icon ${Number.isFinite(save.iconOffset) ? round(save.iconOffset) + "px off the first line" : "unmeasured"}) vs re-lookup ${round(save.relookupWidth)}px; icon-only: ${iconOnly.length ? iconOnly.join(", ") : "none"}`,
           `the save button shows its label, is wider than the re-lookup, is no taller than control-h + one body line per wrap (+${tol}px), centres its icon on the label's first line (+${tol}px), and the bar has at most one icon-only button`);
       }
-      const back = view?.back;
-      if (!back) continue; // two panes: there is no back bar at this width
-      const top = `dictBackBarTop${width}`;
-      if (!back.measured) { setup(top, `scrolling content under the back bar of ${spec.sticky.scroller} at ${width}px`); continue; }
-      const strip = back.strip || [];
-      row(top, back.top >= back.scrollerTop - tol && !strip.length,
-        `button top ${round(back.top)}, scroller visible top ${round(back.scrollerTop)}${strip.length ? `; showing above or beside it: ${strip.slice(0, 3).join(", ")}` : ""}`,
-        "the back bar covers the scroller from its visible top, nothing of the scrolling content above or beside the button");
+      if (width <= 860 || view?.back) {
+        rows.push(evaluateLibraryBackBar(view?.back, "dict", width));
+      }
     }
   }
   return rows;
 }
 
-// notesBackBarTop<W> (library notes-detail, at each width of
-// NOTES_BACK_BAR.viewports): below the two-pane threshold the notes detail's
-// sticky "back to list" button and its page-fill band cover the detail
-// scroller from its visible top, so no box of the scrolled page shows above
-// or beside the button -- the same hit-tested strip as dictBackBarTop, for
-// the notes twin. The batch-3b review: the vocabulary bar got its band in
-// e023a00b, the notes bar kept a bare sticky button that stopped at the
-// pane's sp-2 top padding, with the scrolled title and excerpts showing above
-// and beside it.
-export const NOTES_BACK_BAR = { viewports: [360], scroller: "#notes-detail-pane", back: "#notes-detail .notes-detail-back", narrowClass: "lib-narrow-notes", edgeTolerancePx: 1 };
+// The lookup sweep already opens the vocabulary pane. Notes and Ask use
+// their own detail openers and the same strip and inset measurements.
+export const LIBRARY_BACK_BARS = {
+  "notes-detail": { key: "notes", scroller: "#notes-detail-pane", back: ".notes-detail-back", narrowClass: "lib-narrow-notes" },
+  "ask-history-detail": { key: "ask", scroller: "#ask-library-detail-pane", back: ".ask-library-back", narrowClass: "lib-narrow-ask" },
+};
 
-export function evaluateNotesBackBar(probe) {
-  const tol = NOTES_BACK_BAR.edgeTolerancePx;
-  return NOTES_BACK_BAR.viewports.map((width) => {
-    const check = `notesBackBarTop${width}`;
-    const back = (probe || []).find((v) => v.width === width)?.back;
-    if (!back || !back.measured) {
-      return { check, status: "SETUP", actual: "nothing measured", expected: `scrolling content under the back bar of ${NOTES_BACK_BAR.scroller} at ${width}px`, note: null };
-    }
-    const strip = back.strip || [];
-    const round = (v) => Math.round(v * 10) / 10;
-    return {
-      check,
-      status: back.top >= back.scrollerTop - tol && !strip.length ? "OK" : "FAIL",
-      actual: `button top ${round(back.top)}, scroller visible top ${round(back.scrollerTop)}${strip.length ? `; showing above or beside it: ${strip.slice(0, 3).join(", ")}` : ""}`,
-      expected: "the back bar covers the scroller from its visible top, nothing of the scrolled page above or beside the button",
-      note: null,
-    };
-  });
+export function evaluateLibraryBackBar(back, key, width) {
+  const check = `${key}BackBarTop${width}`;
+  if (width > 860) {
+    return { check, status: back ? "FAIL" : "OK", actual: back ? "visible" : "hidden", expected: "hidden in two panes", note: null };
+  }
+  const insets = back?.insets || [];
+  if (insets.length < 3) {
+    return { check, status: "SETUP", actual: `${insets.length} samples`, expected: "initial, partial and fully scrolled back bar", note: null };
+  }
+  const strip = back.strip || [];
+  const tol = DICT_LOOKUP_GEOMETRY.edgeTolerancePx;
+  return {
+    check,
+    status: insets.every(px => Math.abs(px - 8) <= tol) && !strip.length ? "OK" : "FAIL",
+    actual: `button offsets ${insets.join(", ")}px${strip.length ? `; showing above or beside it: ${strip.slice(0, 3).join(", ")}` : ""}`,
+    expected: `button stays 8px (±${tol}px) below the top with no content above or beside it`,
+    note: null,
+  };
 }
 
 // Selectors below are written against the CURRENT shipped markup (pre-Task

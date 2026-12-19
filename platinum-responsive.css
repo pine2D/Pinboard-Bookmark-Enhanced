@@ -81,8 +81,9 @@
     background-size: calc(100% - 12px) 12px, calc(100% - 12px) 12px;
     background-position: 6px center, 7px center;
     background-repeat: no-repeat;
-    /* Continue the detail well's inset frame beneath the sticky band. */
-    box-shadow: inset 0 0 0 1px var(--pt-frame);
+    /* Only the lower seam belongs to the bar. The adjacent scrollbar
+       track already supplies its own border. */
+    box-shadow: inset 0 -1px 0 var(--pt-frame);
     margin-inline: -20px;
   }
   html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])

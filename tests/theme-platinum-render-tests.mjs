@@ -520,11 +520,12 @@ try {
     const wantDisFieldBg = mode === "dark" ? "rgb(59, 59, 59)" : "rgb(221, 221, 221)";
     const wantFocusHex = mode === "dark" ? [142, 192, 255] : [29, 68, 150];
     const wantWinRgb = mode === "dark" ? [44, 44, 44] : [204, 204, 204];
-    const countRightPinstripeBleed = async (selector, stripWidth = 4) => {
+    const countPinstripeBleed = async (selector, stripWidth = 4, left = false) => {
       const box = await page.locator(selector).boundingBox();
       if (!box) return -1;
       const clipPng = await page.screenshot({
-        clip: { x: box.x + box.width + 0.5, y: box.y + 1, width: stripWidth, height: Math.max(1, box.height - 2) },
+        clip: { x: left ? box.x - stripWidth - 0.5 : box.x + box.width + 0.5,
+          y: box.y + 1, width: stripWidth, height: Math.max(1, box.height - 2) },
       });
       return page.evaluate(async ([b64, winRgb]) => {
         const img = new Image();
@@ -585,7 +586,7 @@ try {
       popupExtra.privBg === wantPressedBg && popupExtra.rlBg === wantPressedBg && popupExtra.rlDash === 2,
       `popup/${mode}: checkbox checked/indeterminate state mismatch: ${JSON.stringify(popupExtra)}`,
     );
-    const popupHeaderBleed = await countRightPinstripeBleed("#main-section .header-bar > .header-icons", 3);
+    const popupHeaderBleed = await countPinstripeBleed("#main-section .header-bar > .header-icons", 3);
     record(
       popupHeaderBleed === 0,
       `popup/${mode}: .header-bar right pinstripe bleed detected (${popupHeaderBleed} non-win px right of .header-icons)`,
@@ -1147,8 +1148,25 @@ try {
       record(await pane.isVisible() && await button.count() === 1 && await button.isHidden(),
         `library/${mode}: ${view} back hidden in two panes`);
       await page.setViewportSize({ width: 860, height: 610 });
-      const bleed = await countRightPinstripeBleed(selector, 2);
-      record(bleed === 0, `library/${mode}: ${view} stripes touch the back button (${bleed} pixels)`);
+      for (const left of [true, false]) {
+        const bleed = await countPinstripeBleed(selector, 2, left);
+        record(bleed === 0, `library/${mode}: ${view} stripes touch the ${left ? "left" : "right"} bevel (${bleed} pixels)`);
+      }
+      await button.hover();
+      await page.mouse.down();
+      const down = await button.evaluate(b => getComputedStyle(b).backgroundColor);
+      await page.mouse.move(0, 0);
+      await page.mouse.up();
+      await page.keyboard.press("Tab");
+      await button.focus();
+      const ring = await button.evaluate(b => {
+        const pane = b.closest("aside");
+        const y = b.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientTop;
+        const s = getComputedStyle(b), reach = parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset);
+        return b.matches(":focus-visible") && s.outlineStyle === "solid" && reach >= 2 &&
+          y >= reach && y + b.offsetHeight + reach <= parseFloat(getComputedStyle(pane).scrollPaddingTop);
+      });
+      record(down === wantPressedBg && ring, `library/${mode}: ${view} back press ${down}, focus ring clear: ${ring}`);
       for (const offset of [0, 4, 72]) {
         const { clip, center, scroll } = await pane.evaluate(async (el, [selector, offset]) => {
           el.scrollTop = offset;
@@ -1156,29 +1174,34 @@ try {
           const r = el.getBoundingClientRect(), b = el.querySelector(selector).getBoundingClientRect();
           const y = r.top + el.clientTop;
           const height = parseFloat(getComputedStyle(el).scrollPaddingTop);
-          return { clip: { x: r.left + el.clientLeft + el.clientWidth - 36, y, width: 1, height },
+          return { clip: { x: r.left + el.clientLeft + el.clientWidth - 36, y, width: 36, height },
             center: b.top - y + b.height / 2, scroll: el.scrollTop };
         }, [selector, offset]);
         const png = await page.screenshot({ clip, scale: "css" });
-        const rows = await page.evaluate(async b64 => {
+        const { rows, edge } = await page.evaluate(async b64 => {
           const img = new Image();
           img.src = "data:image/png;base64," + b64;
           await img.decode();
           const ctx = document.createElement("canvas").getContext("2d");
           ctx.drawImage(img, 0, 0);
-          const pixels = ctx.getImageData(0, 0, 1, img.height).data;
-          return Array.from({ length: img.height }, (_, y) => [...pixels.slice(4 * y, 4 * y + 3)]);
+          const column = x => {
+            const pixels = ctx.getImageData(x, 0, 1, img.height).data;
+            return Array.from({ length: img.height }, (_, y) => [...pixels.slice(4 * y, 4 * y + 3)]);
+          };
+          return { rows: column(0), edge: column(img.width - 1) };
         }, png.toString("base64"));
-        // Expect the complete frame, six alternating pairs and no paper gap.
-        const [edge, high, low] = mode === "dark" ? [8, 82, 29] : [38, 255, 119];
+        // The scrollbar track draws its own edge. The title bar should
+        // have only a bottom rule, even at its last pixel beside the track.
+        const [rule, high, low] = mode === "dark" ? [8, 82, 29] : [38, 255, 119];
         const aligned = rows.every((rgb, y) => {
           const i = y - (center - 6);
-          const gray = y === 0 || y === rows.length - 1 ? edge
-            : i >= 0 && i < 12 ? (i % 2 ? low : high) : wantWinRgb[0];
-          return rgb.every(channel => Math.abs(channel - gray) <= 2);
+          const plain = y === rows.length - 1 ? rule : wantWinRgb[0];
+          const gray = i >= 0 && i < 12 ? (i % 2 ? low : high) : plain;
+          return rgb.every(channel => Math.abs(channel - gray) <= 2) &&
+            edge[y].every(channel => Math.abs(channel - plain) <= 2);
         });
         record(scroll === offset && center === clip.height / 2 && rows.length === clip.height && aligned,
-          `library/${mode}: ${view} back at ${offset}: ${JSON.stringify({ scroll, center, clip, rows })}`);
+          `library/${mode}: ${view} back at ${offset}: ${JSON.stringify({ scroll, center, clip, rows, edge })}`);
       }
     }
 
@@ -1472,8 +1495,8 @@ try {
         expZeroApp,
       };
     });
-    const xpCloseBleed = await countRightPinstripeBleed("#pt-xp-close", 4);
-    const askCloseBleed = await countRightPinstripeBleed("#ask-close", 5);
+    const xpCloseBleed = await countPinstripeBleed("#pt-xp-close", 4);
+    const askCloseBleed = await countPinstripeBleed("#ask-close", 5);
     const readerInteractiveProbe = await page.evaluate(RESIDUAL_AND_GEOMETRY_PROBE);
     validateCommonProbe(`md-preview-interactive/${mode}`, readerInteractiveProbe);
     const xpR = xpAudit.xpRightInsets;
