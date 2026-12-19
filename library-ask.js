@@ -185,7 +185,9 @@ function _pbpLibAskRenderDetail() {
   if (!session) return;
   const back = _pbpLibAskButton("arrowLeft", "libraryBack", () => {
     document.body.classList.remove("lib-narrow-ask");
-    $id("ask-library-list").querySelector('[aria-current="true"]')?.focus({ preventScroll: true });
+    // A wide-screen search can filter out the open session before the pane narrows.
+    const current = $id("ask-library-list").querySelector('[aria-current="true"]');
+    (current || $id("ask-library-search"))?.focus({ preventScroll: true });
   }, true);
   back.classList.add("ask-library-back"); host.append(back);
   const extUrl = pbpLibAskExternalUrl(session.url);

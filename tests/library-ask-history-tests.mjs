@@ -290,6 +290,18 @@ try {
   await page.keyboard.press('Delete');
   check('filtering out the open session never substitutes another row for deletion',
     await hits.count() === 1 && !await page.locator('.confirm-popover').count());
+  for (const [query, remaining] of [[await filter.inputValue(), 1], ['no matching answer', 0]]) {
+    await filter.fill('');
+    await hits.first().click();
+    await filter.fill(query);
+    await page.setViewportSize({ width: 360, height: 900 });
+    await page.locator('.ask-library-back').click();
+    check('returning to a filtered list focuses search and preserves the query: ' + query,
+      await filter.evaluate((el, value) => el === document.activeElement && el.value === value, query) &&
+      await hits.count() === remaining &&
+      !await page.locator('.ask-library-hit[aria-current="true"]').count());
+    await page.setViewportSize({ width: 1280, height: 900 });
+  }
   await filter.fill('');
   await page.setViewportSize({ width: 360, height: 900 });
   await hits.nth(1).focus();
@@ -297,6 +309,8 @@ try {
   check('Enter opens the browsed conversation', await page.evaluate(() =>
     document.activeElement.classList.contains('ask-library-back') && _libAskSelected === 'render-session-second'));
   await page.locator('.ask-library-back').click();
+  check('returning to a visible conversation restores focus to its row',
+    await hits.nth(1).evaluate(el => el === document.activeElement && el.getAttribute('aria-current') === 'true'));
   await page.keyboard.press('Home');
   await page.keyboard.press('Space');
   check('narrow detail focuses its back action', await page.evaluate(() => document.activeElement.classList.contains('ask-library-back') && document.body.classList.contains('lib-narrow-ask')));
