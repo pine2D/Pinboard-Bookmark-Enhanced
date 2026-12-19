@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="92"><title>Popup Draft Tests</title></head><body>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="99"><title>Popup Draft Tests</title></head><body>
 <h1>Popup Draft Tests</h1><div id="results"></div>
 <script src="../shared.js"></script>
 <script src="fixtures/chrome-mock.js"></script>
@@ -91,6 +91,87 @@ async function test(name,fn){const d=document.createElement('div');d.className='
        else if(change==='remove tag')assert(saved.draft.changed.includes('tags')&&!saved.draft.tags.length);
        else if(change==='type')assert(saved.draft.title==='Typed');
        else assert(saved.draft.organize?.bookmarkId==='a'&&saved.draft.organize.favourited);
+     } finally {p.dispose({removeIframe:true});}
+   });
+ }
+ // An interrupted lookup leaves restored choices staged. A slow lookup can
+ // finish restoring those same choices while a switch is clearing the draft.
+ for(const action of ['switch','type','stale search','confirm','failed clear','lists settle','star after lists']) {
+   await test('switching with staged Karakeep choices: '+action,async()=>{
+     const p=await pbpSwRealm.bootPopup();
+     try {
+       const w=p.win, account='karakeep:fixture', url='https://example.com/a', target='https://example.com/b';
+       const organize={bookmarkId:'a',favourited:true,lists:[{id:'research',add:true}]};
+       const slow=action==='lists settle'||action==='star after lists';
+       const changed=action==='switch'||slow ? ['title','organize'] : ['organize'];
+       const stored={...draft,url,organize,changed}, writes=[];
+       let release, started, finishLists, fetching;
+       const loading=new Promise(r=>{fetching=r;});
+       const lists=new Promise(r=>{finishLists=r;});
+       const clearing=new Promise(r=>{started=r;});
+       const held=new Promise(r=>{release=r;});
+       w.pbpBookmarkConnection=()=>({service:'karakeep',account});
+       p.set('settings',{bookmarkService:'karakeep'});
+       p.set('_pageInfoReady',true);
+       p.mock.onSendMessage(async m=>{
+         if(m.action==='read')return {ok:true,account,draft:stored};
+         if(m.action==='clear'){started(true);await held;return {ok:action!=='failed clear',account};}
+         if(m.action==='lists'){fetching(true);await lists;return {ok:true,account,data:[{id:'research',name:'Research',selected:true}]};}
+         if(m.action==='write')writes.push(m);
+         return {ok:true,account};
+       });
+       w.setupPopupDraftTracking();
+       w.$id('url-input').value=url;
+       await w.initPopupDraft(account,{url});
+       w.pbpPopupLookupPosts=async(token,address)=>{
+         if(address===url&&slow)return {posts:[{href:url,bookmarkId:'a',description:'Page',extended:'',tags:'',favourited:true}]};
+         if(address===url)throw Object.assign(new Error('lookup unavailable'),{status:503});
+         return {posts:[{href:target,bookmarkId:'b',description:'Target',extended:'',tags:'',favourited:false}]};
+       };
+       const lookup=w.checkExistingBookmark('',url);
+       if(slow)assert(await Promise.race([loading,lookup])===true,'lookup did not wait for lists');
+       else assert((await lookup).status==='failed');
+       assert(w.pbpNativeBookmarks.hasDraft(),'choices not staged');
+       assert(!writes.length,'restored choices were written back before the switch');
+       if(action==='confirm'){
+         let ran=false;
+         const edit=w.pbpBookmarkEditButton(()=>{ran=true;});
+         p.doc.body.append(edit); edit.click();
+         const cancel=p.doc.querySelector('.confirm-popover .confirm-no');
+         assert(!ran&&cancel,'staged choices were discarded without confirmation');
+         cancel.click();
+         assert(!ran&&w.pbpNativeBookmarks.hasDraft());
+         return;
+       }
+       let fresh=true;
+       const switching=w.loadBookmarkForEdit(target,'',null,()=>fresh);
+       assert(await Promise.race([clearing,switching])===true,'switch did not reach clear');
+       if(slow){
+         finishLists();
+         assert((await lookup).status==='found'&&!w.pbpNativeBookmarks.hasDraft(),'choices did not settle');
+         if(action==='star after lists')w.$id('bookmark-star').click();
+       }
+       if(action==='type'){
+         w.$id('title-input').value='New title';
+         w.$id('title-input').dispatchEvent(new w.Event('input',{bubbles:true}));
+       }
+       if(action==='stale search')fresh=false;
+       release();await switching;
+       if(action==='switch'||action==='lists settle'){
+         assert(w.$id('url-input').value===target&&w.$id('title-input').value==='Target','confirmed switch stopped');
+         assert(!w.pbpNativeBookmarks.hasDraft()&&!writes.length,'discarded draft came back');
+       } else if(action==='star after lists'){
+         assert(w.$id('url-input').value===url&&writes.at(-1)?.draft.organize?.favourited===false,'real edit after restore was lost');
+       } else {
+         assert(w.$id('url-input').value===url&&w.pbpNativeBookmarks.hasDraft(),'lost pending choices on the original page');
+         if(action==='failed clear')assert(!writes.length);
+         else {
+           const saved=writes.at(-1);
+           assert(saved?.account===account&&saved.pageUrl===url&&saved.draft.changed.includes('organize'));
+           assert(JSON.stringify(saved.draft.organize)===JSON.stringify(organize),'lost staged star or list in saved draft');
+           if(action==='type')assert(saved.draft.title==='New title');
+         }
+       }
      } finally {p.dispose({removeIframe:true});}
    });
  }

@@ -98,7 +98,8 @@ let _popupReaderHistoryPopEl = null;
 // every already-bookmarked page whether or not the user touched anything,
 // and would make the confirm fire on every single edit-from-recent click.
 function pbpPopupFormIsDirty() {
-  return Object.values(fieldDirtyFlags).some(Boolean) || _tagsUserTouched || _popupDraftEdited || !!globalThis.pbpNativeBookmarks?.changes();
+  return Object.values(fieldDirtyFlags).some(Boolean) || _tagsUserTouched || _popupDraftEdited
+    || !!globalThis.pbpNativeBookmarks?.hasDraft() || !!globalThis.pbpNativeBookmarks?.changes();
 }
 
 function pbpRebasePopupTags(serverTags, submittedTags, liveTags) {
@@ -478,10 +479,10 @@ function pbpPopupDraftOfDeletedRecent(url) {
 function pbpPopupDraftRestoredField(key) {
   return _popupDraftRestored && (_popupDraftRestoredFields === null || _popupDraftRestoredFields.has(key));
 }
-function pbpPopupDraftSnapshot() {
+function pbpPopupDraftSnapshot({includeChoices = true} = {}) {
   const baseVersion = typeof pbpPopupExpectedVersion === "function" ? pbpPopupExpectedVersion($id("url-input").value.trim()) : undefined;
   const baseTags = baseVersion !== undefined && typeof pbpPopupLoadedTagNames === "function" ? pbpPopupLoadedTagNames($id("url-input").value.trim()) : null;
-  const organize = globalThis.pbpNativeBookmarks?.draftChanges($id("url-input").value.trim());
+  const organize = includeChoices && globalThis.pbpNativeBookmarks?.draftChanges($id("url-input").value.trim());
   const changed = _popupDraftRestoredFields === null ? null
     : [...new Set([..._popupDraftRestoredFields, ..._popupDraftChangedFields, ...(_tagsUserTouched ? ["tags"] : [])])].sort();
   if (changed && organize) { changed.push("organize"); changed.sort(); }
@@ -542,7 +543,7 @@ function pbpRememberPopupDraft({reconcileChoices = false} = {}) {
     }
   });
 }
-async function pbpDiscardPopupDraft(allOwner = false) {
+async function pbpDiscardPopupDraft(allOwner = false, {keepStaged = false} = {}) {
   if (!_popupDraftContext) return true;
   const context = _popupDraftContext;
   // Cancel owns the old context immediately. A late AI/prefill completion
@@ -560,7 +561,7 @@ async function pbpDiscardPopupDraft(allOwner = false) {
   }
   if (typeof pbpDismissRemedyStatus === "function") pbpDismissRemedyStatus("popupDraftDiscardFailed");
   _popupDraftLastSnapshot = "";
-  globalThis.pbpNativeBookmarks?.stageDraft();
+  if (!keepStaged) globalThis.pbpNativeBookmarks?.stageDraft();
   return true;
 }
 function pbpShowDraftStatus(message) {
@@ -620,6 +621,9 @@ function setupPopupDraftTracking() {
     $id(id).addEventListener("input", mark);
     $id(id).addEventListener("change", mark);
   }
+  // A late list lookup can reconcile choices without a user edit. A real
+  // toggle must count even while clearing a draft has detached the writer.
+  $id("native-bookmark").addEventListener("change", () => { _popupDraftRevision++; });
   $id("tags-input").addEventListener("keydown", pbpPopupHoldEarlyTagKey);
 }
 // The form stays readonly until initPopupDraft knows the account, but
@@ -3492,12 +3496,14 @@ function setupSubmit(token) {
 async function loadBookmarkForEdit(url, token, prefetch, ready) {
   const prior = _popupDraftContext;
   const revision = _popupDraftRevision;
-  // Clearing detaches the writer. Chip and list changes can reach the form
-  // without advancing its revision until the old context is restored.
-  const edits = prior && pbpPopupDraftEdits(pbpPopupDraftSnapshot());
-  const cleared = await pbpDiscardPopupDraft();
+  // A tag chip can change without an input event. Compare the user's fields
+  // separately from native choices, whose change events count above.
+  const edits = () => prior && pbpPopupDraftEdits(pbpPopupDraftSnapshot({includeChoices:false}));
+  const before = edits();
+  // Keep staged choices for the original page if the switch is interrupted.
+  const cleared = await pbpDiscardPopupDraft(false, {keepStaged:true});
   if (_popupDraftContext && _popupDraftContext !== prior) return;
-  const changed = revision !== _popupDraftRevision || (prior && edits !== pbpPopupDraftEdits(pbpPopupDraftSnapshot()));
+  const changed = revision !== _popupDraftRevision || before !== edits();
   if (!cleared || changed || (ready && !ready())) {
     if (prior && (cleared || changed)) {
       _popupDraftContext = prior;
@@ -3505,6 +3511,7 @@ async function loadBookmarkForEdit(url, token, prefetch, ready) {
     }
     return;
   }
+  globalThis.pbpNativeBookmarks?.stageDraft();
   const sourceUrl = prior?.pageUrl || _activeTabAtOpen?.url;
   _popupDraftContext = /^https?:\/\//.test(sourceUrl || "")
     ? { account: pbpBookmarkConnection(typeof settings === "object" ? settings : {pinboardToken:token}).account, pageUrl: sourceUrl, incognito: _activeTabAtOpen?.incognito === true, ready: true } : null;
