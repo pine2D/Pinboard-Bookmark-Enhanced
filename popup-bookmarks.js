@@ -243,6 +243,10 @@ globalThis.pbpNativeBookmarks = (() => {
     };
     input.oninput = invalidate;
     invalidate();
+    function showResultCount() {
+      const count = results.childElementCount;
+      status.textContent = count ? t("bookmarkSearchResults",String(count)) : t("bookmarkNoResults");
+    }
     async function editHit(control, url, fresh) {
       if (editing || !_pageInfoReady) return;
       // Fetch before discarding the old draft. A deleted hit, an
@@ -258,8 +262,14 @@ globalThis.pbpNativeBookmarks = (() => {
         const data = await pbpPopupNativeRequest(account,"lookup",{url});
         if (!ready()) return;
         if (!data?.posts?.length) {
-          session.localize = null;
-          status.textContent = t("bookmarkNoResults");
+          const row = control.closest(".recent-bm-row");
+          if (row.contains(document.activeElement)) {
+            const next = row.nextElementSibling || row.previousElementSibling;
+            (next?.querySelector(".recent-bm-item") || input).focus();
+          }
+          row.remove();
+          session.localize = showResultCount;
+          showResultCount();
           return;
         }
         await loadBookmarkForEdit(url, pbpBookmarkConnection(settings).token, {
@@ -288,10 +298,6 @@ globalThis.pbpNativeBookmarks = (() => {
       try {
         const rows = await pbpPopupNativeRequest(account,"search",{query,bundle});
         if (!fresh()) return;
-        session.localize = () => {
-          status.textContent = rows.length ? t("bookmarkSearchResults",String(rows.length)) : t("bookmarkNoResults");
-        };
-        session.localize();
         for (const {title,url} of rows) {
           const button = document.createElement("button");
           button.type = "button";
@@ -325,6 +331,8 @@ globalThis.pbpNativeBookmarks = (() => {
           }
           results.appendChild(row);
         }
+        session.localize = showResultCount;
+        showResultCount();
         // Reveal the answer without stealing focus or following a stale query.
         if (root.contains(document.activeElement) || document.activeElement === input) {
           (results.firstElementChild || status).scrollIntoView({block:"nearest"});

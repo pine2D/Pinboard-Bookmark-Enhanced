@@ -71,7 +71,9 @@ if(process.argv.includes('--list')){console.log(BLOCKS.join('\n'));process.exit(
 if(only.length&&!BLOCKS.some(selected)){console.error('PBP_RUNTIME_ONLY='+process.env.PBP_RUNTIME_ONLY+' matched no block; run with --list for the names');process.exit(2);}
 const filterNote=only.length?'Only ran '+BLOCKS.filter(selected).length+'/'+BLOCKS.length+' blocks (PBP_RUNTIME_ONLY='+process.env.PBP_RUNTIME_ONLY+'): '+BLOCKS.filter(selected).join('; '):'';
 if(filterNote)console.log(filterNote.replace('Only ran','Running only'));
-const {chromium}=createRequire(resolve(root,'.qa-scan/package.json'))('playwright');
+const requireFromQa=createRequire(resolve(root,'.qa-scan/package.json'));
+const {chromium}=requireFromQa('playwright');
+const {PNG}=requireFromQa('pngjs');
 startQa('bookmark-runtime', { blocks: BLOCKS.filter(selected) });
 // Screenshots are evidence: keep them under $PBP_QA_REPORT_DIR, not the system temp dir.
 const reportBase=process.env.PBP_QA_REPORT_DIR;
@@ -609,6 +611,10 @@ try{
         await editor.screenshot({path:join(evidenceDir,'reader-'+service+'-edit.png')});
         await reader.mouse.click(800,90);
         assert(!await editor.isVisible(),'outside click should dismiss the editor');
+        await reader.waitForFunction(message=>['status','footer-status'].every(name=>{
+          const bar=document.getElementById('reader-bookmark-'+name);
+          return bar&&!bar.hidden&&bar.textContent===message;
+        }),en.readerBookmarkDraft.message);
         await reader.locator('#reader-bookmark-edit').click();
         await editor.waitFor();
         assert.equal(await reader.locator('#reader-bookmark-title').inputValue(),'Pending reader title','lost draft after dismissal');
@@ -939,6 +945,10 @@ try{
               const panel=el.closest('#inline-results, #manual-lists, #bundle-options');
               const style=getComputedStyle(el), box=el.getBoundingClientRect(), port=panel.getBoundingClientRect();
               const width=parseFloat(style.outlineWidth), outside=width+parseFloat(style.outlineOffset);
+              if(el.matches('#inline-results .recent-bm-edit') && document.documentElement.dataset.theme?.startsWith('platinum-')
+                  && ((style.boxShadow.match(/inset/g)||[]).length<2 || outside>-parseFloat(style.borderTopWidth)-1)){
+                errors.push({panel:panel.id,focusedEdit:style.boxShadow,outside});
+              }
               if(el.matches('#inline-results .recent-bm-item') &&
                   Math.min(parseFloat(style.paddingInlineStart),parseFloat(style.paddingInlineEnd))<=-parseFloat(style.outlineOffset)){
                 errors.push({panel:panel.id,padding:style.paddingInline,offset:style.outlineOffset});
@@ -962,6 +972,8 @@ try{
         for(const theme of ['platinum-light','platinum-dark']){
           await popup.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
           await checkRings(theme);
+          await pencil.focus();
+          await popup.locator('#inline-results').screenshot({path:join(evidenceDir,'search-'+service+'-'+theme+'.png')});
           await popup.locator(kk?'#bookmark-star':'#bundle-options button').first().focus();
           await popup.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations===1).map(a=>a.finished.catch(()=>{}))));
           const view=await popup.evaluate(()=>{
@@ -985,7 +997,7 @@ try{
           }
           await popup.screenshot({path:join(evidenceDir,'pbp-'+service+'-'+theme+'.png'),fullPage:true});
         }
-        assert.deepEqual(clipped,[],service+' keyboard focus must fit its scrollport');
+        assert.deepEqual(clipped,[],service+' keyboard focus and bevel must fit the scrollport');
         if(!kk){
           const bundle=popup.locator('#bookmark-bundles');
           const selected=await popup.locator('#bundle-options button').textContent();
@@ -1005,8 +1017,9 @@ try{
         await popup.locator('#url-input').fill(draftAddress);
         await popup.locator('#title-input').fill('Draft before search edit');
         await popup.locator('#tags-input').fill('unsent');
+        const confirm=popup.locator('.confirm-popover:not(.is-closing)');
         await pencil.click();
-        await popup.locator('.confirm-no').click();
+        await confirm.locator('.confirm-no').click();
         assert.equal(await popup.locator('#title-input').inputValue(),'Draft before search edit');
         assert.equal(await popup.locator('#tags-input').inputValue(),'unsent');
         assert.equal(await popup.locator('#url-input').inputValue(),draftAddress);
@@ -1016,7 +1029,7 @@ try{
           holdLinkdingCheck={url:address,promise:new Promise(resolve=>{finish=resolve;})};
           try{
             await pencil.click();
-            await popup.locator('.confirm-yes').click();
+            await confirm.locator('.confirm-yes').click();
             await until(()=>requests.slice(editAt).some(r=>new URLSearchParams(r.query).get('url')===address),'held edit');
             await popup.locator('#title-input').fill('Typed during lookup');
           }finally{holdLinkdingCheck=null;finish();}
@@ -1025,7 +1038,7 @@ try{
           assert.equal(await popup.locator('#url-input').inputValue(),draftAddress);
         }
         await pencil.click();
-        await popup.locator('.confirm-yes').click();
+        await confirm.locator('.confirm-yes').click();
         await popup.locator('body[data-edit-mode] .edit-cancel').waitFor({timeout:6000});
         assert.equal(await popup.locator('#title-input').inputValue(),stored.title);
         assert.equal(await popup.locator('#tags-input').inputValue(),'');
@@ -1109,6 +1122,7 @@ try{
           await reader.locator('#reader-bookmark-edit[aria-busy="false"]').click();
           await el('editor').waitFor();
           assert.equal(await el('lists').isVisible(),kk);
+          for(const name of ['open','footer-open'])assert(await el(name).evaluate(btn=>!btn.popoverTargetElement));
           assert.equal(await el('star').isVisible(),kk);
           const tags=el('tags');
           await tags.fill('qa mach');
@@ -1120,6 +1134,45 @@ try{
           await tags.press('ArrowDown');
           assert.equal(await el('suggestions').locator('[aria-selected="true"]').textContent(),'machine learning');
           await el('editor').screenshot({path:join(evidenceDir,'reader-'+service+'-tags.png')});
+          if(kk){
+            await reader.evaluate(()=>document.documentElement.dataset.readerTheme='platinum');
+            const selected=el('suggestions').locator('[aria-selected="true"]');
+            await el('editor').screenshot({path:join(evidenceDir,'reader-karakeep-tags-platinum.png')});
+            const menu=await selected.evaluate(option=>{
+              const list=option.parentElement, panel=getComputedStyle(list), row=getComputedStyle(option);
+              const sample=document.createElement('span');
+              sample.style.cssText='background:var(--pt-sel-bg);color:var(--pt-sel-fg)';
+              list.appendChild(sample);
+              const expected=getComputedStyle(sample);
+              const reverse=row.backgroundColor===expected.backgroundColor && row.color===expected.color && row.color!==row.backgroundColor;
+              sample.remove();
+              return {radius:[panel.borderRadius,row.borderRadius],inset:panel.padding,shadow:panel.boxShadow!=='none',reverse,
+                scroll:getComputedStyle(list,'::-webkit-scrollbar').width};
+            });
+            await reader.emulateMedia({forcedColors:'active'});
+            const contrast=await selected.evaluate(option=>{
+              const row=getComputedStyle(option);
+              return matchMedia('(forced-colors: active)').matches && row.outlineStyle==='solid' && parseFloat(row.outlineWidth)>=2
+                && row.outlineColor!==getComputedStyle(option.parentElement).backgroundColor;
+            });
+            await el('editor').screenshot({path:join(evidenceDir,'reader-karakeep-tags-contrast.png')});
+            // A forced Canvas backplate can hide all the glyphs even if CSS
+            // reports contrasting colors. Look for strokes across a scanline,
+            // not just the two edges of an opaque rectangle.
+            const {width,height,data}=PNG.sync.read(await selected.screenshot());
+            let strokes=0;
+            for(let y=4;y<height-4;y++){
+              let edges=0;
+              for(let x=5;x<width-4;x++){
+                const i=(y*width+x)*4;
+                if([0,1,2].some(c=>Math.abs(data[i+c]-data[i+c-4])>64))edges++;
+              }
+              strokes=Math.max(strokes,edges);
+            }
+            assert(strokes>6,'selected suggestion has no legible text in forced colors');
+            await reader.emulateMedia({forcedColors:'none'});
+            assert.deepEqual({menu,contrast},{menu:{radius:['0px','0px'],inset:'2px',shadow:true,reverse:true,scroll:'12px'},contrast:true});
+          }
           await tags.press('Enter');
           assert.equal(await tags.inputValue(),'qa "machine learning" ');
           await tags.fill('qa "machine learning" mach');
@@ -1130,9 +1183,17 @@ try{
           assert(await el('editor').isVisible());
           if(kk){
             await el('star').check();
+            await reader.evaluate(()=>delete document.documentElement.dataset.readerTheme);
+            const listFace=()=>el('lists').evaluate(async btn=>{
+              await Promise.allSettled(btn.getAnimations().map(a=>a.finished));
+              return getComputedStyle(btn).backgroundColor;
+            });
+            const closed=await listFace();
             await el('lists').click();
+            await reader.mouse.move(0,0);
             const lists=el('manual-lists').locator('input');
             await lists.first().waitFor();
+            assert.notEqual(await listFace(),closed,'expanded lists need a visible state');
             assert.deepEqual(await lists.evaluateAll(items=>items.map(el=>el.checked)),[false,false,false]);
             await lists.nth(0).check();
             await lists.nth(1).check();
@@ -1170,8 +1231,22 @@ try{
         // deletes the record. A clean form refreshes to Save without a write.
         await forgetLookups();
         popup=await openOnTab();await settled(popup,'found');
+        if(kk)records[service].set('other',{...stored,id:'other',content:{...stored.content,url:origin+'/article-other'}});
+        const removed=popup.locator('#inline-results .recent-bm-edit').first();
+        await popup.locator('#search-input').fill('Bookmarks');
+        await popup.locator('#inline-search').click();
+        await removed.waitFor();
+        const matches=await popup.locator('#inline-results .recent-bm-item').count();
+        assert.equal(matches,kk?2:1);
         records[service].delete(String(stored.id));
         const deletedAt=requests.length;
+        await removed.click();
+        await popup.waitForFunction(()=>!document.querySelector('#inline-results [aria-busy="true"]'));
+        assert.equal(await popup.locator('#inline-results .recent-bm-item').count(),matches-1);
+        assert.equal(await popup.locator('#search-status').textContent(),await popup.evaluate(n=>
+          n?t('bookmarkSearchResults',String(n)):t('bookmarkNoResults'),matches-1));
+        assert.equal(await popup.locator('#url-input').inputValue(),address);
+        if(kk)records[service].delete('other');
         await popup.locator('#bookmark-archive').click();
         await settled(popup,'missing');
         assert(await popup.locator('#bookmark-archive').isHidden());

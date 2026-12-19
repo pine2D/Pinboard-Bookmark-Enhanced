@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="116"><title>Reader Bookmark Tests</title></head><body>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="118"><title>Reader Bookmark Tests</title></head><body>
 <div id="results"></div><script src="../shared.js"></script><script src="../wayback.js"></script><script src="../bookmark-services.js"></script><script src="fixtures/case-filter.js"></script><script src="fixtures/chrome-mock.js"></script><script src="fixtures/sw-realm.js"></script><script>
 function assert(x, msg) { if (!x) throw new Error(msg || "assertion failed"); }
 function equal(a, b) { assert(a === b, JSON.stringify(a) + " !== " + JSON.stringify(b)); }
@@ -2263,6 +2263,74 @@ await test("no bookmark connection asks the user to connect instead of reporting
     await wait(20); equal(lost.requests.length, before);
   } finally { lost.frame.remove(); }
 });
+await test("hidden local validation failures supersede old success, while a remote failure stays visible", async () => {
+  const account = "linkding:fixture";
+  const known = {account, known:true, bookmarked:true, quotedTags:true, bookmark:{title:"Saved",tags:"",notes:""}};
+  let reject = false;
+  const r = await barFrame(account, m => m.type === "mdReaderBookmarkState" ? known
+    : reject ? {account,status:"failed",reason:"network"} : {account,status:"saved",mutation:"updated"});
+  try {
+    const dismiss = async expected => {
+      const editor = r.node("editor");
+      const closed = new Promise(resolve => editor.addEventListener("toggle", resolve, {once:true}));
+      editor.hidePopover();
+      await closed;
+      for (const name of ["status","footer-status"]) {
+        equal(r.node(name).textContent, expected);
+        assert(!r.node(name).hidden);
+      }
+    };
+    await r.w.pbpReaderBookmarkAction("save");
+    equal(r.status(), "readerBookmarkUpdated");
+    await r.w.pbpReaderBookmarkAction("edit");
+    r.node("tags").value = 'qa "machine learning';
+    r.node("apply").click();
+    equal(r.node("editor-status").textContent, "readerBookmarkTagsQuoteError");
+    await dismiss("readerBookmarkDraft");
+    await r.w.pbpReaderBookmarkAction("edit");
+    equal(r.node("tags").value, 'qa "machine learning');
+    equal(r.requests.filter(m => m.type === "mdReaderBookmarkSave").length, 1);
+    r.node("tags").value += '"';
+    reject = true;
+    r.node("apply").click();
+    await readerIdle(r.w);
+    equal(r.node("editor-status").textContent, "bookmarkErrNetwork");
+    await dismiss("bookmarkErrNetwork");
+  } finally { r.frame.remove(); }
+});
+await test("a partial Karakeep create followed by a failed lookup retains choices only for the created ID", async () => {
+  const account = "karakeep:fixture";
+  for (const id of ["created", "replacement"]) {
+    const writes = [];
+    const r = await barFrame(account, m => {
+      if (m.type === "mdReaderBookmarkState") return {account, known:!writes.length, bookmarked:false, quotedTags:true, privacySupported:false};
+      if (m.action === "lists") return {ok:true, account, data:[{id:"a",name:"Study",selected:false}]};
+      writes.push(m);
+      if (writes.length === 1) return {account,status:"failed",reason:"partial",failedStep:"lists",bookmarkId:"created"};
+      return {account,status:"failed",reason:"changed_elsewhere",bookmark:{bookmarkId:id,title:"Article",version:"v2",favourited:false}};
+    });
+    try {
+      await r.w.pbpReaderBookmarkAction("edit");
+      r.node("lists").click();
+      const choice = () => r.node("manual-lists").querySelector("input");
+      await until(choice, "first list");
+      choice().click();
+      r.node("apply").click();
+      await readerIdle(r.w);
+      equal(r.node("editor-status").textContent, "bookmarkPartialLists");
+      equal(writes[0].organize.bookmarkId, null);
+      r.node("apply").click();
+      await readerIdle(r.w);
+      equal(writes[1].organize.bookmarkId, "created");
+      equal(writes[1].expectBookmarked, true);
+      assert(!writes[1].expectedVersion, "cannot invent the version after a failed read");
+      equal(r.node("editor-status").textContent, "bookmarkChangedElsewhere");
+      if (r.node("manual-lists").hidden) r.node("lists").click();
+      await until(choice, "lists after retry");
+      equal(choice().checked, id === "created");
+    } finally { r.frame.remove(); }
+  }
+});
 await test("reader editor and background both refuse a blank title", async () => {
   const known = { known: true, bookmarked: true, account: "alice", bookmark: { title: "T", notes: "", tags: "", private: false, toread: false } };
   for (const blank of ["", "   ", "　\t"]) {
@@ -2274,6 +2342,10 @@ await test("reader editor and background both refuse a blank title", async () =>
       equal(r.node("editor-status").textContent, "readerBookmarkTitleRequired"); equal(r.node("editor-status").dataset.state, "error");
       assert(!r.requests.some(m => m.type === "mdReaderBookmarkSave"), "a blank title was sent: " + JSON.stringify(blank));
       assert(r.node("editor").matches(":popover-open"), "the editor must stay open");
+      r.node("editor").hidePopover();
+      await until(() => r.status() === "readerBookmarkDraft", "unsaved blank title");
+      await r.w.pbpReaderBookmarkAction("edit");
+      equal(title.value, blank);
       title.value = "Fixed"; r.node("apply").click(); await wait(30);
       assert(r.requests.some(m => m.type === "mdReaderBookmarkSave" && m.draft.title === "Fixed"), "the corrected title was not sent");
     } finally { r.frame.remove(); }

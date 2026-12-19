@@ -458,6 +458,7 @@ html[data-reader-theme="platinum"] :is(.rail, .toc-list, .hl-list) ::-webkit-scr
 html[data-reader-theme="platinum"] #explain-pop ::-webkit-scrollbar,
 html[data-reader-theme="platinum"] #ask-panel ::-webkit-scrollbar,
 html[data-reader-theme="platinum"] #rail-history-pop ::-webkit-scrollbar,
+html[data-reader-theme="platinum"] :where(#reader-bookmark-editor, #reader-bookmark-suggestions, #reader-bookmark-manual-lists)::-webkit-scrollbar,
 html[data-reader-theme="platinum"] #kbd-help-pop ::-webkit-scrollbar {
   width: 12px;
   height: 12px;
@@ -470,6 +471,7 @@ html[data-reader-theme="platinum"] :is(.rail, .toc-list, .hl-list) ::-webkit-scr
 html[data-reader-theme="platinum"] #explain-pop ::-webkit-scrollbar-thumb,
 html[data-reader-theme="platinum"] #ask-panel ::-webkit-scrollbar-thumb,
 html[data-reader-theme="platinum"] #rail-history-pop ::-webkit-scrollbar-thumb,
+html[data-reader-theme="platinum"] :where(#reader-bookmark-editor, #reader-bookmark-suggestions, #reader-bookmark-manual-lists)::-webkit-scrollbar-thumb,
 html[data-reader-theme="platinum"] #kbd-help-pop ::-webkit-scrollbar-thumb {
   background: var(--pt-scroll-grip-sm-v), var(--pt-scroll-thumb);
 }
@@ -481,6 +483,7 @@ html[data-reader-theme="platinum"] :is(.rail, .toc-list, .hl-list) ::-webkit-scr
 html[data-reader-theme="platinum"] #explain-pop ::-webkit-scrollbar-thumb:horizontal,
 html[data-reader-theme="platinum"] #ask-panel ::-webkit-scrollbar-thumb:horizontal,
 html[data-reader-theme="platinum"] #rail-history-pop ::-webkit-scrollbar-thumb:horizontal,
+html[data-reader-theme="platinum"] :where(#reader-bookmark-editor, #reader-bookmark-suggestions, #reader-bookmark-manual-lists)::-webkit-scrollbar-thumb:horizontal,
 html[data-reader-theme="platinum"] #kbd-help-pop ::-webkit-scrollbar-thumb:horizontal {
   background: var(--pt-scroll-grip-sm-h), var(--pt-scroll-thumb);
 }
@@ -492,6 +495,7 @@ html[data-reader-theme="platinum"] :is(.rail, .toc-list, .hl-list) ::-webkit-scr
 html[data-reader-theme="platinum"] #explain-pop ::-webkit-scrollbar-thumb:hover,
 html[data-reader-theme="platinum"] #ask-panel ::-webkit-scrollbar-thumb:hover,
 html[data-reader-theme="platinum"] #rail-history-pop ::-webkit-scrollbar-thumb:hover,
+html[data-reader-theme="platinum"] :where(#reader-bookmark-editor, #reader-bookmark-suggestions, #reader-bookmark-manual-lists)::-webkit-scrollbar-thumb:hover,
 html[data-reader-theme="platinum"] #kbd-help-pop ::-webkit-scrollbar-thumb:hover {
   background: var(--pt-scroll-grip-sm-v), var(--pt-face-hover);
 }
@@ -503,6 +507,7 @@ html[data-reader-theme="platinum"] :is(.rail, .toc-list, .hl-list) ::-webkit-scr
 html[data-reader-theme="platinum"] #explain-pop ::-webkit-scrollbar-thumb:active,
 html[data-reader-theme="platinum"] #ask-panel ::-webkit-scrollbar-thumb:active,
 html[data-reader-theme="platinum"] #rail-history-pop ::-webkit-scrollbar-thumb:active,
+html[data-reader-theme="platinum"] :where(#reader-bookmark-editor, #reader-bookmark-suggestions, #reader-bookmark-manual-lists)::-webkit-scrollbar-thumb:active,
 html[data-reader-theme="platinum"] #kbd-help-pop ::-webkit-scrollbar-thumb:active {
   background-color: var(--pt-pressed-bg);
 }
@@ -1821,6 +1826,12 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
       .key-wrap > input,
       .login-body .secret-field > input):focus-visible {
   outline: none;
+}
+
+html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
+  :where(#inline-results) .recent-bm-edit:focus-visible {
+  /* Keep the ring inside the scrollport and clear of the frame and bevel. */
+  outline-offset: -4px;
 }
 
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
@@ -3557,6 +3568,7 @@ html[data-reader-theme="platinum"] #pb-hl-bar,
 html[data-reader-theme="platinum"] #pb-hl-card,
 html[data-reader-theme="platinum"] #ocr-drop-pop,
 html[data-reader-theme="platinum"] #reader-bookmark-editor,
+html[data-reader-theme="platinum"] #reader-bookmark-suggestions,
 html[data-reader-theme="platinum"] #pb-lightbox .lb-head,
 html[data-reader-theme="platinum"] #pb-lightbox .lb-foot {
   background: var(--pt-dialog);
@@ -3581,11 +3593,13 @@ html[data-reader-theme="platinum"] #pb-lightbox .lb-img {
   box-shadow: var(--pt-window-shadow);
 }
 
+html[data-reader-theme="platinum"] #reader-bookmark-suggestions,
 html[data-reader-theme="platinum"] .send-menu {
   padding: 2px;
   top: calc(100% + 2px);
 }
 
+html[data-reader-theme="platinum"] #reader-bookmark-suggestions [role="option"],
 html[data-reader-theme="platinum"] .send-mi {
   padding: 4px 10px;
   border-radius: 0;
@@ -3596,6 +3610,7 @@ html[data-reader-theme="platinum"] .send-mi {
   transition: none;
 }
 
+html[data-reader-theme="platinum"] #reader-bookmark-suggestions [role="option"]:is(:hover, [aria-selected="true"]),
 html[data-reader-theme="platinum"] .send-mi:is(:hover, :focus-visible) {
   background: var(--pt-sel-bg);
   color: var(--pt-sel-fg);

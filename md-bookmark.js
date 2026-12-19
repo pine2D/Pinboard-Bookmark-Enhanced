@@ -157,12 +157,15 @@
         meta.setAttribute("aria-label", text("readerBookmarkEdit") + " — " + fullSummary);
       }
     }
+    // A failed write reports the same error inside and outside the editor.
+    // Local validation only updates the editor. Never show an earlier success
+    // in place of a draft when the user dismisses that error.
+    const message = !inflight && !editor?.matches(":popover-open")
+      && (!statusKey || statusKey !== editorStatusKey) && editorDirty()
+      ? "readerBookmarkDraft" : statusKey;
     for (const name of ["status", "footer-status"]) {
       const el = id(name);
       if (el) {
-        const message = !inflight && !editor?.matches(":popover-open") && editorDirty()
-          && (!editorStatusKey || editorStatusKey === "readerBookmarkFinishEdit")
-          ? "readerBookmarkDraft" : statusKey;
         label(el, message); el.hidden = !message;
         if (message !== statusKey) continue;
         if (statusKey === "saveMergedExisting") {
@@ -615,7 +618,7 @@
       // Native invokers are inside the light-dismiss boundary. An outside
       // pointer would otherwise close the editor before our click handler.
       const target = event.newState === "open" ? editor : null;
-      for (const {btn} of buttons) btn.popoverTargetElement = target;
+      for (const {btn, action} of buttons) if (action !== "open") btn.popoverTargetElement = target;
       const meta = id("meta");
       if (meta) meta.popoverTargetElement = target;
     });
@@ -894,7 +897,15 @@
       // Part of the edit is on the server now: the open editor takes the
       // bookmark this save wrote as its base, so the retry is not stopped as
       // changed elsewhere by this save's own write.
-      if (action === "edit") rebaseEditor();
+      if (action === "edit") {
+        if (!state.known && organize?.bookmarkId === null && result.bookmarkId) {
+          // Creation succeeded but the follow-up read failed. Keep its ID
+          // without a version, so retry checks the record before any write.
+          organization.bookmarkId = result.bookmarkId;
+          editorBase.bookmarked = true;
+        }
+        rebaseEditor();
+      }
       const named = typeof pbpBookmarkPartialKey === "function" ? pbpBookmarkPartialKey(result) : "";
       if (named) { failureKeys.add(named); partialKeys.add(named); }
       statusKey = named || (result.failedStep === "lists" ? "bookmarkPartialLists" : "bookmarkPartialSave");

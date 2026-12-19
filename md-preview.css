@@ -5974,18 +5974,29 @@ body.raw-active #reader-bookmark-footer { display: none; }
 #reader-bookmark-delete { color: var(--danger); }
 #reader-bookmark-delete:hover { border-color: var(--danger); }
 #reader-bookmark-editor-status { margin: 0; font-size: 12px; }
+:where(#reader-bookmark-lists).action-btn[aria-expanded="true"],
 #reader-bookmark-apply { background: var(--btn-hover); border-color: var(--link); color: var(--link-on-raised); }
 @media print { #reader-bookmark-footer, #reader-bookmark-editor { display: none; } }
 @media (forced-colors: active) {
   #ask-form:focus-within { outline-color: Highlight; }
-  /* Pressed Ask toggles need a non-color state cue in Windows High Contrast
+  #reader-bookmark-suggestions [role="option"][aria-selected="true"] {
+    /* Use the user's system pair without a Canvas backplate behind the text. */
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  /* Active toggles need a non-color state cue in Windows High Contrast
      while preserving an independent outer :focus-visible ring. */
+  #reader-bookmark-lists[aria-expanded="true"],
   #ask-scope-near[aria-pressed="true"],
   #ask-thinking[aria-pressed="true"] {
     border: 2px solid Highlight;
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
+  #reader-bookmark-lists:focus-visible,
   #ask-scope-near:focus-visible,
   #ask-thinking:focus-visible {
     outline: 2px solid Highlight;

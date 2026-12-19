@@ -2326,8 +2326,7 @@ button.offline-toggle { padding-block: var(--pp-sp-1); }
 /* Keyboard parity: activation and focus order are the platform's now, but the
    ring stays token-drawn -- the UA default one matches nothing else in this
    file (.tag-remove / .edit-cancel convention). */
-#inline-results .recent-bm-edit:focus-visible { outline-offset: -2px; box-shadow: none; }
-.recent-bm-edit:focus-visible, .recent-bm-del:focus-visible { outline: 1px solid var(--pp-accent); outline-offset: 2px; box-shadow: var(--pp-focus-ring); }
+:where(#recent-bookmarks) .recent-bm-edit:focus-visible, .recent-bm-del:focus-visible { outline: 1px solid var(--pp-accent); outline-offset: 2px; box-shadow: var(--pp-focus-ring); }
 /* Also a native <button> (was a role=button span). The rule already declares
    its own fill, so only the UA's 2px outset border needs clearing to keep the
    pre-conversion box. */
