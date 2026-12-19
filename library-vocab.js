@@ -1189,6 +1189,12 @@ function _pbpVocabSelectLookupDefault(state) {
 
 function _pbpVocabSyncLookupSave(state) {
   const choice = state.choices.get(state.select.value);
+  // A late dictionary result or opening the AI entry can switch the
+  // default without a change event. The same meaning can also move slots.
+  if (state.feedback.textContent && state.feedbackChoice !== _pbpVocabLookupChoiceIdentity(choice)) {
+    clearTimeout(state.feedbackTimer);
+    state.feedback.textContent = "";
+  }
   const id = choice && pbpDictVocabKey(state.owner, choice.language, choice.term);
   state.expectedExisting = !!id && _vocabRows.some(w => w.id === id);
   // A saved word waiting for an explicit choice (dictMeaningSavedHelp says a
@@ -1284,6 +1290,7 @@ async function _pbpVocabSaveLookup(state) {
   const packRevision = state.packRevision || 0;
   const gen = ++_vocabRenderGen;
   state.busy = true;
+  state.feedbackChoice = _pbpVocabLookupChoiceIdentity(choice);
   clearTimeout(state.feedbackTimer);
   state.feedback.textContent = "";
   _pbpVocabDropDoneMessage();
@@ -2047,6 +2054,12 @@ let _vocabStatusOrigin = null;
 function _pbpVocabNoteStatusOrigin(e) {
   const el = e.target instanceof Element ? e.target : null;
   if (!el || !el.closest("button, input, textarea, select, a[href], [role='menuitem']")) return;
+  // The lookup bar has its own live region. Retire only its confirmation
+  // when another control takes over, even within the same status host.
+  if (el.closest("#view-vocab") && !el.closest(".vocab-save-controls")) {
+    const done = $id("vocab-ref-result")?.querySelector(".vocab-save-controls > .save-status.ok");
+    if (done?.textContent) done.textContent = "";
+  }
   const origin = el.closest("#vocab-list-pane, .vocab-export-menu") ? "list"
     : el.closest("#vocab-detail .vocab-manage-row, #vocab-detail .vocab-group-editor") ? "manage"
     : el.closest("#vocab-detail-pane") ? "tail" : _vocabStatusOrigin;

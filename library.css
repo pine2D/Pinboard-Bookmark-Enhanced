@@ -2152,7 +2152,7 @@ html.motion-ready .vocab-note-save {
 .vocab-ref-foot { position: sticky; bottom: calc(-1 * var(--lib-sp-9)); z-index: 1; display: flex; align-items: flex-start; gap: var(--lib-sp-2); margin-top: var(--lib-sp-1); padding-block: var(--lib-sp-2); background: var(--lib-bg); container-type: inline-size; container-name: dict-save; }
 .vocab-save-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; flex: 1 1 0; min-width: 0; align-items: center; gap: var(--lib-sp-2); }
 .vocab-save-controls > .listbox { min-width: 0; max-width: 100%; }
-.vocab-save-controls > .save-status { grid-column: 1 / -1; }
+.vocab-save-controls > .save-status { grid-column: 1 / -1; margin: 0; }
 .vocab-ref-relookup { flex: none; width: var(--lib-control-h); padding: 0; }
 /* A narrow bar keeps Save's text: only the secondary re-lookup is an icon
    (with two icon squares side by side the two read alike). The meaning

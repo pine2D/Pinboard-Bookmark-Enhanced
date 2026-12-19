@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="606"><title>library-vocab Tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="610"><title>library-vocab Tests</title>
 <link rel="stylesheet" href="../library.css">
 <style>
 body{font-family:monospace;padding:16px}.case{padding:5px;border-bottom:1px solid #ddd}.pass{color:#176}.fail{color:#b00}
@@ -4265,6 +4265,8 @@ await (async () => {
       const updated=panel().querySelector(".vocab-save-controls > .save-status");
       check("B updating in place confirms beside the definition without scrolling to the note footer",
         updated?.textContent.includes("dictSavedVocab")&&!$id("vocab-status").textContent);
+      check("B the full-row confirmation aligns with the save bar",
+        updated && Math.abs(updated.getBoundingClientRect().left-updated.parentElement.getBoundingClientRect().left)<1);
       choose("Operate");
       check("B changing the definition drops the previous confirmation", updated?.textContent==="");
       await run();choose("Operate");store=[];
@@ -4289,6 +4291,9 @@ await (async () => {
       await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));lineWatch.disconnect();
       check("B a Save whose word was created elsewhere requires an explicit Update",writes.length===beforeCreated&&store[0].gloss==="saved elsewhere"&&save()?.textContent.includes("dictUpdateVocab"));
       check("B the save bar's status line was laid out before its text arrived",lateLines.length===0&&saveLine.textContent.includes("dictSavedVocab"),lateLines.join(" | "));
+
+      $id("vocab-search").dispatchEvent(new KeyboardEvent("keydown", { key: "g", bubbles: true }));
+      check("B starting another action dismisses the lookup confirmation", saveLine.textContent==="");
 
       store=[row("gehen","de")];await reload();
       $id("vocab-language-filter").value="de";$id("vocab-language-filter").dispatchEvent(new Event("change"));
@@ -4963,10 +4968,23 @@ await (async () => {
       check("meaning help: revoked selection asks for an explicit replacement", select().dataset.listboxHelp === "dictMeaningChooseHelp");
       entryOptions.onView(false);
       check("default meaning: an AI block state change cannot revive a revoked manual choice", select()?.value === "" && save()?.disabled === true);
-      await run(); entryOptions.onEntry(ai);
+      await run();
+      const previousOwner = pbpVocabCurrentOwner, previousGet = pbpVocabGet;
+      try {
+        pbpVocabCurrentOwner = async () => owner;
+        pbpVocabGet = async () => { throw new Error("fixture read failure"); };
+        save().click(); await settle();
+      } finally {
+        pbpVocabCurrentOwner = previousOwner; pbpVocabGet = previousGet;
+      }
+      const failure = host.querySelector(".vocab-save-controls > .save-status");
+      entryOptions.onEntry(ai);
+      check("default meaning: arriving results keep a failure for the same definition",
+        failure?.textContent.includes("dictVocabSaveFailed"));
       check("default meaning: a folded AI entry does not change the ordinary dictionary default (Q14=A)", selected().includes("outer layer"));
       entryOptions.onView(true);
       check("default meaning: an expanded AI block defaults to its first definition (Q14=A)", selected().includes("the outermost part") && save()?.disabled === false);
+      check("default meaning: a new automatic choice clears the old failure", failure?.textContent === "");
       entryOptions.onView(false);
       check("default meaning: an unedited choice follows the AI block state", selected().includes("outer layer"));
       await run("The surface can become visible.");
