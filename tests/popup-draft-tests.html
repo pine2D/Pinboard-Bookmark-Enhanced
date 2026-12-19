@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="86"><title>Popup Draft Tests</title></head><body>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="92"><title>Popup Draft Tests</title></head><body>
 <h1>Popup Draft Tests</h1><div id="results"></div>
 <script src="../shared.js"></script>
 <script src="fixtures/chrome-mock.js"></script>
@@ -47,6 +47,85 @@ async function test(name,fn){const d=document.createElement('div');d.className='
  await test('explicit sharing survives worker draft storage and rejects invalid types',async()=>{
    for(const sharedExplicit of [false,true]) {await run(msg('write',{draft:{...draft,sharedExplicit}}));assert((await read()).draft.sharedExplicit===sharedExplicit,'sharing provenance dropped');}
    for(const sharedExplicit of [null,1,'true'])assert(!(await run(msg('write',{draft:{...draft,sharedExplicit}}))).ok,'invalid sharing marker accepted');
+ });
+ // Use the real popup controls. Text fields notify the draft tracker directly,
+ // while native choices and tag chips normally go through the snapshot writer.
+ for(const change of ['star','list','remove tag','type','failed clear']) {
+   await test('switching bookmarks preserves edits during draft clear: '+change,async()=>{
+     const p=await pbpSwRealm.bootPopup();
+     try {
+       const w=p.win, account='karakeep:fixture', url='https://example.com/a', writes=[];
+       let release, started;
+       const clearing=new Promise(r=>{started=r;});
+       const held=new Promise(r=>{release=r;});
+       w.pbpBookmarkConnection=()=>({service:'karakeep',account});
+       p.set('settings',{bookmarkService:'karakeep'});
+       p.set('_pageInfoReady',true);
+       p.mock.onSendMessage(async m=>{
+         if(m.action==='lists')return {ok:true,account,data:[{id:'l1',name:'Research',selected:false}]};
+         if(m.action==='clear'){started();await held;return {ok:change!=='failed clear',account};}
+         if(m.action==='write')writes.push(m);
+         return {ok:true,account};
+       });
+       w.setupPopupDraftTracking();
+       w.$id('url-input').value=url;
+       await w.initPopupDraft(account,{url});
+       w.pbpNativeBookmarks.render(url,{bookmarkId:'a',favourited:false});
+       if(change==='list')await w.$id('bookmark-lists').onclick();
+       p.set('currentTags',['before']); w.renderTags();
+       const target='https://example.com/b';
+       const switching=w.loadBookmarkForEdit(target,'',{prefetchUrl:target,prefetchPromise:Promise.resolve({account,posts:[]})});
+       await Promise.race([clearing,switching]);
+       assert(!p.get('_popupDraftContext')&&!writes.length,'did not reach clear with a clean form');
+       if(change==='list')p.doc.querySelector('#manual-lists input').click();
+       else if(change==='remove tag')p.doc.querySelector('.tag-remove').click();
+       else if(change==='type'){
+         w.$id('title-input').value='Typed';
+         w.$id('title-input').dispatchEvent(new w.Event('input',{bubbles:true}));
+       } else w.$id('bookmark-star').click();
+       release();await switching;
+       assert(w.$id('url-input').value===url,'overwrote the current form');
+       const saved=writes.at(-1);
+       assert(saved?.pageUrl===url&&saved.account===account,'missing write for the original page');
+       if(change==='list')assert(saved.draft.organize?.lists[0]?.id==='l1'&&saved.draft.organize.lists[0].add);
+       else if(change==='remove tag')assert(saved.draft.changed.includes('tags')&&!saved.draft.tags.length);
+       else if(change==='type')assert(saved.draft.title==='Typed');
+       else assert(saved.draft.organize?.bookmarkId==='a'&&saved.draft.organize.favourited);
+     } finally {p.dispose({removeIframe:true});}
+   });
+ }
+ await test('a cleaned address can only be restored on the form it belongs to',async()=>{
+   const p=await pbpSwRealm.bootPopup();
+   try {
+     const w=p.win, input=w.$id('url-input'), hint=w.$id('url-clean-hint');
+     const original='https://example.com/a?utm_source=qa', other='https://example.com/b';
+     const clean=w.pbpPopupCleanAddress(original,w._loadUrlCleanSettings());
+     w.setupUrlInput();
+     const show=()=>{input.value=clean.cleaned;w._renderCleanHint(clean);return hint.querySelector('button');};
+     show().click();
+     assert(input.value===original&&hint.classList.contains('hidden'),'valid undo stopped working');
+     const stale=show();
+     input.value=other;
+     input.dispatchEvent(new w.Event('input',{bubbles:true}));
+     stale.click();
+     assert(input.value===other&&hint.classList.contains('hidden'),'undo overwrote a typed address');
+     const previous=show();
+     w.checkExistingBookmark=async()=>({status:'found'});
+     await w.loadBookmarkForEdit(other,'');
+     assert(hint.classList.contains('hidden'),'old address hint stayed on the new bookmark');
+     previous.click();
+     assert(input.value===other,'a stale button overwrote the other bookmark');
+     // The short-lived Undo on a cleaned paste must also respect later edits.
+     const data=new w.DataTransfer();
+     data.setData('text/plain',original);
+     input.dispatchEvent(new w.ClipboardEvent('paste',{clipboardData:data,cancelable:true}));
+     await Promise.resolve();
+     assert(input.value===clean.cleaned,'paste did not clean the address');
+     input.value=other;
+     input.dispatchEvent(new w.Event('input',{bubbles:true}));
+     p.doc.querySelector('.feedback-card .fc-btn').click();
+     assert(input.value===other,'paste undo overwrote a later edit');
+   } finally {p.dispose({removeIframe:true});}
  });
  const popupPool=await Promise.all(Array.from({length:4},()=>pbpSwRealm.bootPopup()));
  const pendingWorkerOps=[];

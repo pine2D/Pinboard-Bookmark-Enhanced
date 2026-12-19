@@ -779,6 +779,7 @@ async function resetPinboardSession(expectedToken) {
 // opened page and owns that check), the Description the page put in the box
 // (anchored to the opened page the same way), and the character count.
 function pbpPopupUrlEdited() {
+  $id("url-clean-hint").classList.add("hidden");
   invalidateBookmarkLookup();
   const val = $id("url-input").value.trim();
   const bad = !val || (!val.startsWith("http://") && !val.startsWith("https://"));
@@ -810,8 +811,10 @@ function setupUrlInput() {
         actions: [{
           label: t("undo"),
           onClick: (card) => {
-            $id("url-input").value = original;
-            $id("url-input").dispatchEvent(new Event("input", { bubbles: true }));
+            if ($id("url-input").value === cleaned) {
+              $id("url-input").value = original;
+              $id("url-input").dispatchEvent(new Event("input", { bubbles: true }));
+            }
             card.classList.add("dismissing");
             setTimeout(() => card.remove(), 120);
           }
@@ -843,7 +846,7 @@ function _loadUrlCleanSettings() {
   return settings.urlClean || { enabled: true, onPopupOpen: true, onPaste: true, aggressiveMode: false, customParams: [], excludeParams: [] };
 }
 
-function _renderCleanHint({ removedCount, original }) {
+function _renderCleanHint({ removedCount, original, cleaned }) {
   const hint = $id("url-clean-hint");
   if (!hint) return;
   while (hint.firstChild) hint.removeChild(hint.firstChild);
@@ -859,6 +862,7 @@ function _renderCleanHint({ removedCount, original }) {
   undo.textContent = t("urlShowOriginal");
   undo.addEventListener("click", () => {
     const urlInput = $id("url-input");
+    if (hint.classList.contains("hidden") || urlInput.value !== cleaned) return;
     urlInput.value = original;
     urlInput.dispatchEvent(new Event("input", { bubbles: true }));
     hint.classList.add("hidden");
@@ -1345,7 +1349,7 @@ async function showMain(token) {
     targetUrl = _popupDraftUserUrl ? $id("url-input").value.trim() : cleaned;
     if (!_popupDraftUserUrl) {
       $id("url-input").value = cleaned;
-      _renderCleanHint({ removedCount, original });
+      _renderCleanHint({ removedCount, original, cleaned });
     }
   } else {
     if (!_popupDraftUserUrl) $id("url-input").value = pageInfo.url;
@@ -3488,13 +3492,16 @@ function setupSubmit(token) {
 async function loadBookmarkForEdit(url, token, prefetch, ready) {
   const prior = _popupDraftContext;
   const revision = _popupDraftRevision;
-  if (!await pbpDiscardPopupDraft()) return;
-  // Clearing session storage is asynchronous too. If typing, navigation or
-  // a new search won the race, put the live draft back under its own page.
-  if (revision !== _popupDraftRevision || (ready && !ready())) {
-    if (prior && !_popupDraftContext) {
+  // Clearing detaches the writer. Chip and list changes can reach the form
+  // without advancing its revision until the old context is restored.
+  const edits = prior && pbpPopupDraftEdits(pbpPopupDraftSnapshot());
+  const cleared = await pbpDiscardPopupDraft();
+  if (_popupDraftContext && _popupDraftContext !== prior) return;
+  const changed = revision !== _popupDraftRevision || (prior && edits !== pbpPopupDraftEdits(pbpPopupDraftSnapshot()));
+  if (!cleared || changed || (ready && !ready())) {
+    if (prior && (cleared || changed)) {
       _popupDraftContext = prior;
-      pbpRememberPopupDraft();
+      pbpRememberPopupDraft({reconcileChoices:changed});
     }
     return;
   }
@@ -3522,6 +3529,7 @@ async function loadBookmarkForEdit(url, token, prefetch, ready) {
   currentTags = [];
   renderTags();
   $id("url-input").value = url;
+  $id("url-clean-hint").classList.add("hidden");
   $id("url-warning").classList.add("hidden");
   if (typeof pbpAiSyncUrlEditState === "function") pbpAiSyncUrlEditState();
   $id("title-input").value = "";
