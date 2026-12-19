@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="597"><title>library-vocab Tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="598"><title>library-vocab Tests</title>
 <link rel="stylesheet" href="../library.css">
 <style>
 body{font-family:monospace;padding:16px}.case{padding:5px;border-bottom:1px solid #ddd}.pass{color:#176}.fail{color:#b00}
@@ -4450,6 +4450,9 @@ await (async () => {
       anchor.click(); await settle();
       check("C export menu puts complete TSV first and legacy TSV second",
         menuItems().slice(0, 2).map(item => item.textContent).join("|") === "dictExportCompleteTsv|dictExportLegacyTsv");
+      const menu = menuItems()[0].parentElement;
+      check("C export choices stay inset on both sides of the menu frame",
+        menuItems().every(item => item.offsetLeft === 4 && menu.clientWidth - item.offsetWidth === 8));
       check("C complete TSV is the initially focused export choice",
         document.activeElement === menuItems()[0] && document.activeElement.textContent === "dictExportCompleteTsv");
       _pbpVocabCloseExportMenu(false);

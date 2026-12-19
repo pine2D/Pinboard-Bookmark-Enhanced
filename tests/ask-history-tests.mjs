@@ -349,8 +349,8 @@ try{
  await sw.evaluate(()=>chrome.storage.local.set({pinboardToken:'obf:'+btoa('ask-fixture:only-test'),optSyncEnabled:false,optLang:'zh_TW',previewAiEnabled:true,aiProvider:'openai',openaiApiKey:'fixture',md_preview_data_asktest:{markdown:'# A reading example\n\nThe surface of the table is scratched.\n\nA second paragraph supports discussion.',contentHtml:'',title:'Reading',url:'https://example.com/ask-history',baseUrl:'https://example.com/',account:'ask-fixture',tags:[],tokens:0,hasApiKey:true,source:'local',math:false,forum:false,ts:Date.now()}}));
  const previewFixture=await sw.evaluate(async()=> (await chrome.storage.local.get('md_preview_data_asktest')).md_preview_data_asktest);
  const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));page.on('console',message=>{if(message.type()==='warning'||message.type()==='error')console.log(message.type(),message.text());});await page.setViewportSize({width:1280,height:900});
- async function open(query='', reader=page, key='asktest') {
-   await sw.evaluate(({key, payload}) => chrome.storage.local.set({['md_preview_data_' + key]: payload}), {key, payload: previewFixture});
+ async function open(query='', reader=page, key='asktest', payload=previewFixture) {
+   await sw.evaluate(({key, payload}) => chrome.storage.local.set({['md_preview_data_' + key]: payload}), {key, payload});
    await reader.goto(base + '/md-preview.html?k=' + key + query);
    await reader.waitForFunction(() => typeof _pbpAskState !== 'undefined' && !!_pbpAskState);
    await reader.evaluate(()=>{window.fixtureCalls=0;getOrCreateInflight=(_key,fn)=>fn();callAIStream=async(_s,_prompt,opts,stream)=>{await opts.beforeRequest?.();fixtureCalls++;const text='The table has visible scratches [P1].\n\nCITES:\nP1: "The surface of the table is scratched."';stream(text,text);return text;};pbpAskOpenPanel();});
@@ -491,22 +491,55 @@ try{
  await page.locator('#ask-new').click();await page.locator('#ask-temporary').focus();await page.keyboard.press('Space');
  check('temporary checkbox keeps native keyboard behavior without redundant help',await page.evaluate(()=>document.getElementById('ask-temporary').checked&&document.querySelector('#ask-temporary + svg')&&document.getElementById('ask-storage').textContent===''&&!document.getElementById('ask-temporary-label').hasAttribute('title')));
  await send('Temporary question');const temp=await page.evaluate(async()=>({sessions:(await pbpAskArchiveRead({owner:pbpDictOwnerScope('ask-fixture')})).length,exported:(await pbpAskExportSnapshot({url:_pbpAskState.url,account:_pbpAskState.account})).count,pending:_pbpAskUnpersisted.length,status:document.getElementById('ask-storage').textContent}));check('temporary conversation stays memory-only and exportable without a saved-status label',temp.sessions===sessionsBeforeTemp&&temp.exported===1&&temp.pending===0&&temp.status==='',{...temp,sessionsBeforeTemp});
- await open('&askSession='+first.id);check('explicit session restored',await page.evaluate(()=>_pbpAskState.sessionId)===first.id);await page.waitForFunction(()=>document.querySelectorAll('#ask-thread .ask-a').length===1);
+ // Use the real duplicate-title path: the first H1 starts at the very top.
+ await open('&askSession='+first.id, page, 'asktest', {...previewFixture, title: 'A reading example'});
+ check('explicit session restored',await page.evaluate(()=>_pbpAskState.sessionId)===first.id);await page.waitForFunction(()=>document.querySelectorAll('#ask-thread .ask-a').length===1);
  await page.setViewportSize({width:360,height:900});await page.screenshot({path:out+'/reader-zh-TW-360.png',animations:'disabled'});const geometry=await page.evaluate(()=>({width:innerWidth,overflow:document.documentElement.scrollWidth,buttons:[...document.querySelectorAll('#ask-panel .panel-head button')].map(el=>({id:el.id,x:el.getBoundingClientRect().x,right:el.getBoundingClientRect().right}))}));check('narrow toolbar stays in viewport',geometry.buttons.every(b=>b.x>=0&&b.right<=geometry.width),geometry);
+ check('IME Escape leaves the image action and highlighter alone while composing in Ask', await page.evaluate(() => {
+   const input = document.getElementById('ask-input');
+   input.focus();
+   return [_pbpExplainEnsureImgBtn(), _pbpHlEnsureBar()].every(pop => {
+     pop.showPopover();
+     try {
+       const intact = [{ isComposing:true }, { keyCode:229 }].every(ime => {
+         const event = new KeyboardEvent('keydown', {key:'Escape', bubbles:true, cancelable:true, ...ime});
+         input.dispatchEvent(event);
+         return !event.defaultPrevented && pop.matches(':popover-open') && !document.getElementById('ask-panel').hidden;
+       });
+       input.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true, cancelable:true}));
+       return intact && !pop.matches(':popover-open') && !document.getElementById('ask-panel').hidden;
+     } finally { if (pop.matches(':popover-open')) pop.hidePopover(); }
+   });
+ }));
+ await page.locator('#ask-clear').click();
+ await page.keyboard.press('Escape');
+ check('Escape cancels deletion before closing Ask and returns to Clear', await page.evaluate(() =>
+   !document.getElementById('ask-clear-confirm') && document.activeElement.id === 'ask-clear' &&
+   !document.getElementById('ask-panel').hidden && _pbpAskState.records.length === 1));
+ await page.locator('#ask-clear').click();
+ await page.evaluate(() => { _pbpAskSetOpen(false); pbpAskOpenPanel(); });
+ check('closing Ask drops the pending confirmation', await page.evaluate(() =>
+   !document.getElementById('ask-clear-confirm') && _pbpAskState.records.length === 1));
  // Search shares the screen with a bottom sheet on phones and a side panel
  // on desktop. The reader controls and the query must stay operable together.
  await page.locator('#rail-toggle').focus();
  await page.keyboard.press('/');
  await page.locator('#search-input').fill('surface');
  await page.keyboard.press('Enter');
- for (const width of [320, 360, 1300]) {
+ check('the article has no separate heading to push its first hit down',
+   await page.locator('#article-title').evaluate(el => el.hidden));
+ for (const width of [320, 360, 380, 381, 1300]) {
    await page.setViewportSize({width, height:900});
+   await page.locator('#search-input').fill('A reading example');
+   await page.keyboard.press('Enter');
    await page.screenshot({path:out+'/reader-search-'+width+'.png', animations:'disabled'});
    const fit = await page.evaluate(() => {
      const rect = id => document.getElementById(id).getBoundingClientRect();
      const bar = rect('search-pop'), toggle = rect('rail-toggle'), panel = rect('ask-panel');
+     const hit = _pbpSearchState.ranges[_pbpSearchState.idx]?.getBoundingClientRect();
      const controls = [...document.querySelectorAll('#search-pop > *')].map(el => el.getBoundingClientRect());
      return {
+       first: hit?.top, barBottom: bar.bottom,
        left: bar.left, right: bar.right, toggle: toggle.right,
        edge: panel.left > innerWidth / 2 ? panel.left : document.documentElement.clientWidth,
        input: rect('search-input').width,
@@ -514,6 +547,7 @@ try{
        inside: controls.every(r => r.width > 0 && r.left >= bar.left && r.right <= bar.right && r.top >= bar.top && r.bottom <= bar.bottom),
      };
    });
+   check('the first heading clears search at '+width, fit.first >= fit.barBottom, fit);
    check('search clears the menu and Ask at '+width, fit.inside && fit.left >= fit.toggle && fit.right <= fit.edge && fit.input >= 64 && fit.gap >= 0 && fit.gap <= 8, fit);
  }
  await page.keyboard.press('Escape');

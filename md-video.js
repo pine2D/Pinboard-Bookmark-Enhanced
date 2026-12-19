@@ -5954,10 +5954,17 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
         copyCaret.setAttribute("aria-expanded", "true");
         const first = copyMenu.querySelector(".send-mi");
         if (first) { try { first.focus({ preventScroll: true }); } catch (_) { /* swallow-ok: focus call on detached or non-focusable element is best-effort */ } }
-        setTimeout(() => document.addEventListener("click", onDocClickForMenu, true), 0);
+        document.addEventListener("click", onDocClickForMenu, true);
       });
-      copyMenu.addEventListener("keydown", (ev) => {
-        if (ev.key === "Escape") { ev.preventDefault(); closeCopyMenu(true); return; }
+      copyGroup.addEventListener("keydown", (ev) => {
+        if (copyMenu.hidden || ev.defaultPrevented || ev.isComposing || ev.keyCode === 229) return;
+        if (ev.key === "Escape") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          closeCopyMenu(true);
+          return;
+        }
+        if (!copyMenu.contains(ev.target)) return;
         if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
           ev.preventDefault();
           const items = Array.from(copyMenu.querySelectorAll(".send-mi"));
@@ -5972,7 +5979,8 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
       // this idiom was copied from carries (md-preview.js, audit D5-3); the
       // container is copyGroup, not copyMenu, because the caret lives outside
       // the menu and must keep it open when focus lands back on it.
-      copyMenu.addEventListener("focusout", (e) => {
+      copyGroup.addEventListener("focusout", (e) => {
+        if (copyMenu.hidden) return;
         const next = e.relatedTarget;
         if (next != null) { if (!copyGroup.contains(next)) closeCopyMenu(false); return; }
         setTimeout(() => { if (!copyGroup.contains(document.activeElement)) closeCopyMenu(false); }, 0);

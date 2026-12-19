@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1315"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1317"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -7726,6 +7726,35 @@ suiteIf("_pbpSearchOpen (query memory)", "_pbpSearchOpen", () => {
       assertEq(_pbpSearchState.matches.length, 0, "hidden matches are unreachable");
     } finally { _pbpHlState = saved; cleanup(v); }
   });
+  test("notes follow their visible anchors, including translations, summaries and nested hidden content", () => {
+    const v = prependView('<blockquote data-pb-tr-done><em>original</em><pre hidden>diagramtoken</pre></blockquote>'
+      + '<p class="pb-tr">translation</p><details><summary>heading</summary><p>folded</p></details>');
+    const saved = _pbpHlState, classes = document.body.className;
+    try {
+      const ranges = {};
+      const items = ["em", ".pb-tr", "summary", "details p", "pre"].map((selector, n) => {
+        const range = document.createRange();
+        range.selectNodeContents(v.querySelector(selector));
+        const id = String(n + 1);
+        ranges[id] = { range };
+        return { id, note: "notetoken" };
+      });
+      _pbpHlState = { items, ranges };
+      const anchors = () => {
+        _pbpSearchRun("notetoken", { jump: false });
+        return _pbpSearchState.matches.map(m => m.noteId).join(",");
+      };
+      document.body.classList.remove("tr-only", "tr-bilingual");
+      assertEq(anchors(), "1,3", "original and first summary only");
+      _pbpSearchRun("diagramtoken", { jump: false });
+      assertEq(_pbpSearchState.matches.length, 0, "nested hidden diagram source");
+      document.body.classList.add("tr-only");
+      assertEq(anchors(), "2,3", "translated side only");
+      v.firstChild.classList.add("pb-show-orig");
+      v.querySelector("details").open = true;
+      assertEq(anchors(), "1,2,3,4", "peek and disclosure reveal both anchors");
+    } finally { document.body.className = classes; _pbpHlState = saved; cleanup(v); }
+  });
   test("reopening the bar restores the last query instead of an empty box", () => {
     const v = prependView("<p>gamma delta</p>");
     try {
@@ -7919,6 +7948,33 @@ suiteIf("_pbpSearchPaintCurrent (K83 over-tall block calibration)", "_pbpSearchP
       const hit = hitRect(0);
       assert(hit.top > 0 && hit.bottom < top, "the match is in the visible part of the article");
     } finally { window._pbpAskSheetTop = original; teardown(f); }
+  });
+
+  test("timeline and expanded description hits clear the bottom sheet even with the article hidden", () => {
+    const f = mountShort();
+    const original = window._pbpAskSheetTop, top = Math.floor(innerHeight * 0.3);
+    const study = document.createElement("div"), wasVideo = document.body.classList.contains("video-mode");
+    study.className = "pbv-col-study";
+    study.style.marginTop = innerHeight + "px";
+    study.innerHTML = '<div class="pbv-list"><div class="pbv-row"><span class="pbv-text">zetahit cue</span></div></div>'
+      + '<details id="video-description" open><summary>More</summary><div class="desc-body"><p>zetahit description</p></div></details>';
+    f.view.hidden = true;
+    f.view.after(study);
+    document.body.classList.add("video-mode");
+    window._pbpAskSheetTop = () => top;
+    try {
+      drive(f, 0, 2);
+      assert(hitRect(0).top > 0 && hitRect(0).bottom < top, "timeline");
+      // drive keeps the search bar docked for all steps and restores
+      // the UA's centered popover styles when it returns.
+      drive(f, 1, 2);
+      assert(hitRect(1).top > 0 && hitRect(1).bottom < top, "description");
+    } finally {
+      window._pbpAskSheetTop = original;
+      document.body.classList.toggle("video-mode", wasVideo);
+      study.remove();
+      teardown(f);
+    }
   });
 
   test("a hit at the HEAD of an over-tall block is pulled into the viewport", () => {
@@ -16217,6 +16273,9 @@ suite("t key confirms before spending tokens the reader cannot see", () => {
       try {
         _pbpTrHotkey(r.st);
         assert(!!r.bar(), k + ": bar shown");
+        key(k, { isComposing: true });
+        key(k, { keyCode: 229 });
+        assert(!!r.bar(), k + ": IME keystrokes leave the confirmation open");
         key(k);
         assertEq(r.bar(), null, k + ": bar cancelled");
         assertEq(r.starts(), 0, k + ": nothing started");
@@ -17143,6 +17202,8 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       goodImg.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
       const lb = document.getElementById("pb-lightbox");
       assert(!!lb && lb.matches(":popover-open"), "Enter opened #pb-lightbox");
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, keyCode: 229 }));
+      assert(lb.matches(":popover-open"), "IME Escape dismissed the lightbox");
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
       assert(!lb.matches(":popover-open"), "Escape closed #pb-lightbox");
       assertEq(document.activeElement, goodImg, "Escape from lightbox restored focus to image");

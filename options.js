@@ -714,6 +714,9 @@ function setupOptionsSearch() {
   const host = $id("options-search-results");
   if (!input || !host || input.dataset.searchWired === "1") return;
   input.dataset.searchWired = "1";
+  // A click on the results' padding stays inside the search, without
+  // adding an extra Tab stop before the first result.
+  host.tabIndex = -1;
   const shell = input.closest(".options-search");
   const setVisible = (visible) => { host.hidden = !visible; };
   const clear = () => {
@@ -796,14 +799,15 @@ function setupOptionsSearch() {
   // <input type="search">, where that attribute is not valid ARIA, and turning
   // the list into a real listbox would cost the two-line result buttons.
   host.addEventListener("keydown", (event) => {
-    const current = event.target.closest?.(".options-search-result");
-    if (!current) return;
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
     if (event.key === "Escape") {
       event.preventDefault();
       clear();
       input.focus();
       return;
     }
+    const current = event.target.closest?.(".options-search-result");
+    if (!current) return;
     const items = [...host.querySelectorAll(".options-search-result")];
     const at = items.indexOf(current);
     let n = -1;
@@ -816,7 +820,13 @@ function setupOptionsSearch() {
     items[n]?.focus();
   });
   shell?.addEventListener("focusout", (event) => {
-    if (!shell.contains(event.relatedTarget)) setVisible(false);
+    if (event.relatedTarget) {
+      if (!shell.contains(event.relatedTarget)) setVisible(false);
+      return;
+    }
+    // Switching windows also sends focusout with no destination. Let
+    // focus settle before deciding whether the user left the search.
+    setTimeout(() => { if (!shell.contains(document.activeElement)) setVisible(false); }, 0);
   });
   document.addEventListener("pointerdown", (event) => {
     if (shell && !shell.contains(event.target)) setVisible(false);

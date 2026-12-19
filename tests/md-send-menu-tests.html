@@ -253,7 +253,12 @@ async function test(name, fn, options) {
   await test("Escape belongs to the open Send menu, including after Shift+Tab to the caret", async f => {
     const caret = f.d.getElementById("send-caret");
     const menu = f.d.getElementById("send-menu");
-    for (const fromCaret of [false, true]) {
+    const card = f.w._pbpExplainEnsurePop();
+    for (const [pinned, fromCaret] of [[false, false], [false, true], [true, false], [true, true]]) {
+      if (pinned && !card.matches(":popover-open")) {
+        card.showPopover();
+        f.w._pbpExplainSetPinned(card, true);
+      }
       caret.click();
       assert(!menu.hidden, "menu did not open");
       const target = fromCaret ? caret : menu.querySelector(".send-mi");
@@ -262,7 +267,10 @@ async function test(name, fn, options) {
       target.dispatchEvent(esc);
       assert(esc.defaultPrevented && menu.hidden && caret.getAttribute("aria-expanded") === "false", "Escape reached the reader beneath the menu");
       assert(f.d.activeElement === caret, "focus did not return to the caret");
+      assert(card.matches(":popover-open") === pinned, "the pinned card took Escape from the menu");
     }
+    caret.dispatchEvent(new f.w.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    assert(!card.matches(":popover-open"), "the second Escape should dismiss the pinned card");
   });
   await test("normal send captures configured target and article", async f => {
     f.click(); await settle();

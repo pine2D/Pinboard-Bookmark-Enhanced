@@ -332,7 +332,10 @@ function _pbpLibAskRenderList(resetLimit) {
   if (selectedAt >= _libAskRenderLimit) _libAskRenderLimit = selectedAt + 1;
   const shown = rows.slice(0, _libAskRenderLimit);
   const focusedId = list.contains(document.activeElement) ? document.activeElement.dataset.session : "";
-  const tabStop = shown.find(row => row.id === focusedId) || (hasSelected ? rows[selectedAt] : shown[0]);
+  // Refreshing an unchanged list after Tab must preserve the browsing
+  // position without moving focus back from the next control.
+  const browsedId = focusedId || (!resetLimit && list.querySelector('[tabindex="0"]')?.dataset.session);
+  const tabStop = shown.find(row => row.id === browsedId) || (hasSelected ? rows[selectedAt] : shown[0]);
   list.replaceChildren();
   const articles = new Map();
   for (const session of shown) { if (!articles.has(session.url)) articles.set(session.url, []); articles.get(session.url).push(session); }
@@ -451,9 +454,14 @@ function pbpLibAskRouteListKey(event) {
   if (pbpLibIsTypingTarget(document.activeElement) || document.querySelector(".confirm-popover, :popover-open")) return;
   const target = event.target instanceof Element ? event.target : null;
   if (target?.closest("#ask-library-list") || target?.closest(PBP_LIB_OWN_KEYS_SELECTOR)) return;
-  const row = $id("ask-library-list")?.querySelector('[tabindex="0"]');
+  // After widening, the last narrow tab stop and the conversation on
+  // screen can differ. Outside the list only the open conversation may
+  // be deleted, and only if its row is still in the filtered list.
+  const deleting = event.key === "Delete" || event.key === "Backspace";
+  const row = $id("ask-library-list")?.querySelector(deleting ? '[aria-current="true"]' : '[tabindex="0"]');
   if (!row?.getClientRects().length) return;
   event.preventDefault(); row.focus({ preventScroll: true });
+  if (document.activeElement !== row) return;
   row.dispatchEvent(new KeyboardEvent("keydown", { key: event.key, bubbles: true, cancelable: true }));
 }
 

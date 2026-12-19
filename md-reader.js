@@ -702,11 +702,11 @@ let _pbpSearchLastQuery = "";
 let _pbpSearchLastIdx = 0;
 
 // Searchable text of a candidate: textContent, except that text inside an
-// injected UI row (.pbp-img-fix-ui / .pb-tr-err) nested anywhere under the
+// hidden subtree or injected UI row nested anywhere under the
 // candidate (an image-fix row lands inside .pb-table-wrap, a wrapper div, a
 // forum comment body) is replaced by NUL of equal length, so offsets still
 // line up with _pbpAskRangeFromOffsets and no hit can land in the chrome.
-const _PBP_SEARCH_UI_SEL = ".pbp-img-fix-ui, .pb-tr-err";
+const _PBP_SEARCH_UI_SEL = ".pbp-img-fix-ui, .pb-tr-err, [hidden]";
 function _pbpSearchInClosedDetails(p, boundaryEl) {
   let cur = p;
   let child = null;
@@ -784,11 +784,10 @@ function _pbpSearchVisibleCandidates(view) {
     // "1 / N" and stepped onto -- the counter moved while nothing on screen
     // changed. Attribute-driven, so any future hidden top-level child is
     // covered without a per-feature special case.
-    if (el.hidden) continue;
     // Injected UI rows (image-fix row with its hidden refresh button, the
     // translation error card) are chrome, not article text. Same set
     // md-dict.js's PBP_DICT_SAMPLE_EXCLUDE leaves out of sampling.
-    if (el.matches(".pbp-img-fix-ui, .pb-tr-err")) continue;
+    if (el.matches(_PBP_SEARCH_UI_SEL)) continue;
     if (el.classList.contains("pb-tr")) {
       if (!bilingual && !trOnly && !el.hasAttribute("data-pb-show-tr")) continue;
     } else if (trOnly && el.hasAttribute("data-pb-tr-done") && !el.classList.contains("pb-show-orig")) {
@@ -805,7 +804,7 @@ function _pbpSearchVisibleCandidates(view) {
 function _pbpSearchPushDescription(out) {
   const desc = document.querySelector("details#video-description[open] > .desc-body");
   if (!desc) return;
-  for (const el of desc.children) out.push(el);
+  for (const el of desc.children) if (!el.matches(_PBP_SEARCH_UI_SEL)) out.push(el);
 }
 
 // Gate matches md-ask.js's _pbpAskFlash precedent verbatim (typeof Highlight
@@ -845,8 +844,6 @@ function _pbpSearchElFromRangeStart(range) {
 // getBoundingClientRect() forces layout, so the geometry read here is final
 // within the same frame and only one scroll ever happens per jump.
 //
-// Only laid-out hits in the visible article can use window scrolling.
-// The video timeline owns its own scroller.
 function _pbpSearchHorizontalScroller(range, rootEl) {
   let cur = range && range.startContainer;
   if (cur && cur.nodeType !== 1) cur = cur.parentElement;
@@ -866,9 +863,15 @@ function _pbpSearchHorizontalScroller(range, rootEl) {
 
 function _pbpSearchCalibrateToHit(el, range) {
   const view = document.getElementById("rendered-view");
-  if (!el || !range || !view || view.hidden || !view.contains(el)) return;
-  // A note's range can start inside an inline child of the article block.
-  while (el !== view && el.parentElement !== view) el = el.parentElement;
+  if (!el || !range || !view) return;
+  if (!view.hidden && view.contains(el)) {
+    // A note's range can start inside an inline child of the article block.
+    while (el !== view && el.parentElement !== view) el = el.parentElement;
+  } else if (!el.closest("body.video-mode .pbv-col-study .pbv-list, details#video-description[open] > .desc-body")) {
+    // Only the study timeline and expanded description share page scroll
+    // with the article. The fallback player list scrolls independently.
+    return;
+  }
   const vh = window.innerHeight;
   if (!vh) return;
   const prevCv = el.style.contentVisibility;
@@ -1055,11 +1058,18 @@ function _pbpSearchRun(query, opts) {
       // null = invalid regex -- the DOM scan above already short-circuited
       // itself (the `bad` guard) and flagged srch-bad; this pass
       // contributes nothing extra on top, same as the DOM side.
-      if (noteIds) {
+      if (noteIds?.length) {
+        const visible = new Set(cands);
         for (const id of noteIds) {
           if (st.matches.length >= CAP) break;
           const range = typeof pbpHlRangeOf === "function" ? pbpHlRangeOf(id) : null;
           if (!range) continue; // not painted (tr-lang mismatch / block drift, spec sec.2) -- skip this hit
+          // A stored range can survive a view switch or a collapsed detail.
+          // Its anchor must still be on the same visible surface as text hits.
+          const start = _pbpSearchElFromRangeStart(range);
+          let block = start;
+          while (block && block.parentElement !== view) block = block.parentElement;
+          if (!visible.has(block) || start.closest(_PBP_SEARCH_UI_SEL) || _pbpSearchInClosedDetails(start, block)) continue;
           if (_pbpSearchRangeOverlapsAny(range, st.ranges)) continue; // dedup: this same highlight's quote text already produced a DOM-scan hit (spec sec.2 coincidental cross-hit overlap)
           st.matches.push({ noteId: id, range: range });
           st.ranges.push(range);
@@ -2923,6 +2933,7 @@ function _pbpLightboxFocusables(lb) {
 }
 
 function _pbpLightboxOnKeydown(e) {
+  if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
   const lb = _pbpLbEl;
   const open = !!(lb && lb.isConnected && lb.matches && lb.matches(":popover-open"));
   if (open) {

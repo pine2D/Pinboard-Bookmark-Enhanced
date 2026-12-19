@@ -2417,7 +2417,12 @@ function _pbpHlBindInteractions(view) {
     _pbpHlPressOnControl = !!(e.target && e.target.closest && e.target.closest(
       'button, a[href], input, textarea, select, summary, label, [role="button"], [role="menuitem"], [role="tab"], [contenteditable="true"], [contenteditable=""]'));
   });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") _pbpHlHideBar(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    // Once hidden, the panel's later handler can no longer see this layer.
+    if (_pbpHlBarEl?.matches(":popover-open")) e.preventDefault();
+    _pbpHlHideBar();
+  });
   document.addEventListener("keydown", _pbpHlOnKeyDown);
   window.addEventListener("scroll", () => _pbpHlHideBar(), true);
   document.addEventListener("selectionchange", () => {

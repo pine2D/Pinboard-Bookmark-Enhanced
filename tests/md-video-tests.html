@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="638"><title>md-video Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="642"><title>md-video Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -2309,6 +2309,20 @@ window.pbpVideoFixture = {
     (target || d.body).dispatchEvent(ev);
     return ev;
   };
+
+  const copyCaret = d.querySelector(".pbv-copy-caret"), copyMenu = d.querySelector(".pbv-copy-menu");
+  copyCaret.click();
+  check("copy opens at its first menu item", !copyMenu.hidden && d.activeElement === copyMenu.querySelector(".send-mi"));
+  copyCaret.focus(); // Shift+Tab from the first item
+  const composing = key("Escape", copyCaret, { isComposing: true });
+  check("IME Escape at the copy caret leaves its menu open", !composing.defaultPrevented && !copyMenu.hidden);
+  const esc = key("Escape", copyCaret);
+  check("Escape at the caret closes the copy menu and stays in the group",
+    esc.defaultPrevented && copyMenu.hidden && copyCaret.getAttribute("aria-expanded") === "false" && d.activeElement === copyCaret);
+  copyCaret.click();
+  copyCaret.focus();
+  ap.focus();
+  check("leaving the copy group via the caret closes the menu without stealing focus", copyMenu.hidden && d.activeElement === ap);
 
   // Icon: a mode toggle must not wear the transport's two-bar "pause now"
   // glyph. Lucide's pause is two <rect>s and nothing else; octagon-pause

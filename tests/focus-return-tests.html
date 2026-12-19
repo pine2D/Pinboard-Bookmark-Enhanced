@@ -232,6 +232,11 @@
         win.showConfirmPopover(logoutBtn, { msg: "Log out?", yesText: "Log out", noText: "Cancel" });
         const pop1 = await waitFor(() => doc.querySelector(".confirm-popover:not(.is-closing)"), "popup confirm open");
         pop1.querySelector(".confirm-no").focus();
+        for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
+          const key = new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...ime });
+          doc.activeElement.dispatchEvent(key);
+          assert(!key.defaultPrevented && pop1.contains(doc.activeElement), "IME Escape dismissed the confirmation");
+        }
         dispatchEscapeKey(win, doc);
         await waitFor(() => doc.activeElement === logoutBtn, "popup confirm Escape focus return");
         assertValidActiveFocus(doc, "popup confirm Escape", logoutBtn);

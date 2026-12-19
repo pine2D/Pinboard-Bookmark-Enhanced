@@ -4691,6 +4691,16 @@ html.motion-ready #fn-pop:popover-open {
   padding: var(--sp-2) var(--sp-3); /* one-line bar: block inset one rung under .pop-panel's */
 }
 #search-pop:popover-open { display: flex; }
+/* At scrollY=0 the first heading cannot scroll down to clear the bar.
+   A spacer before the reading column leaves its normal padding intact
+   and allows scroll anchoring to hold a reader farther down the page. */
+@media screen {
+  body:has(> #search-pop:popover-open) main::before {
+    content: "";
+    display: block;
+    height: var(--sp-4);
+  }
+}
 /* Styled after #ask-input (border/radius/background/font-size/focus all
    copied verbatim, spec sec.6.4). */
 #search-input {
@@ -4752,6 +4762,7 @@ html.motion-ready #fn-pop:popover-open {
   /* Keep display:flex across the breakpoint. The popover transitions
      display on close, so switching to grid would mix layouts mid-resize. */
   #search-pop:popover-open { flex-wrap: wrap; width: 100%; }
+  body:has(> #search-pop:popover-open) main::before { height: calc(2 * var(--sp-4)); }
   #search-input { width: calc(100% - 26px - var(--sp-1)); }
   #search-count { flex: 1; }
 }

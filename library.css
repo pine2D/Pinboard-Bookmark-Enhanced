@@ -3475,8 +3475,11 @@ select[data-listbox] { height: var(--lib-control-h); box-sizing: border-box; }
 /* UA reset for the float mode's popover (Chrome's [popover] defaults: inset 0
    + margin auto would centre it, padding / border / CanvasText would restyle
    it); pbpListboxPlace writes left / top / min-width / max-width inline. */
-.listbox-pop[popover] { position: fixed; inset: auto; margin: 0; padding: 0; width: max-content; height: auto; color: var(--lib-fg); }
+.listbox-pop[popover] { position: fixed; inset: auto; margin: 0; width: max-content; height: auto; color: var(--lib-fg); }
 .listbox-pop {
+  /* A nested .listbox-list owns the inset. Direct-action menus instead
+     supply their own padding and scrolling on the popover itself. */
+  padding: 0;
   overflow: hidden;
   background: var(--lib-panel);
   border: 1px solid var(--lib-border);

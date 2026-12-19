@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="373"><title>library-notes Tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="375"><title>library-notes Tests</title>
 <link rel="stylesheet" href="../library.css">
 <style>
 body{font-family:monospace;padding:16px}.case{padding:5px;border-bottom:1px solid #ddd}.pass{color:#176}.fail{color:#b00}
@@ -123,6 +123,7 @@ window.chrome = {
 </script>
 <script src="../shared.js"></script>
 <script src="../vocab-store.js"></script>
+<script src="../listbox.js"></script>
 <script src="../library-notes.js"></script>
 <script src="../library.js"></script>
 <script>
@@ -1241,7 +1242,16 @@ const fireStorageChange = (changes, area) => { for (const fn of onChangedListene
       const back = detail().querySelector(".notes-detail-back");
       back.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, isComposing: true }));
       check("IME owns slash on a narrow detail", document.activeElement === back && document.body.classList.contains("lib-narrow-notes"));
-      back.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true }));
+      const anchor = detail().querySelector(".notes-excerpt-color");
+      anchor.click();
+      const menu = document.querySelector(".notes-color-menu:popover-open");
+      const choice = menu.querySelector('[aria-checked="true"]');
+      const inset = choice.getBoundingClientRect().left - menu.getBoundingClientRect().left - menu.clientLeft;
+      check("the selected color has a full inset inside the menu frame",
+        inset === 4 && menu.clientWidth - choice.offsetWidth === 8 && getComputedStyle(menu).paddingTop === "4px");
+      choice.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true }));
+      check("search dismisses the detached color menu and resets the anchor",
+        !menu.isConnected && anchor.getAttribute("aria-expanded") === "false");
       check("slash from a narrow Notes detail opens the list at its search field",
         document.activeElement === $id("notes-filter") && !document.body.classList.contains("lib-narrow-notes"));
     } finally { document.body.classList.remove("test-narrow-hide"); }

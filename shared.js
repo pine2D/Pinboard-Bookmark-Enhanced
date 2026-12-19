@@ -6262,6 +6262,7 @@ function showConfirmPopover(anchor, opts) {
     setTimeout(remove, outMs + 50);
   }
   function onKey(ev) {
+    if (ev.defaultPrevented || ev.isComposing || ev.keyCode === 229) return;
     if (ev.key === "Escape") {
       ev.preventDefault();
       ev.stopImmediatePropagation();

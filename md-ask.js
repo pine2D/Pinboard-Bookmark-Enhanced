@@ -87,21 +87,9 @@ async function pbpAskInit(detail) {
 
   _pbpAskBuildRailEntry();
 
-  // Hotkey "a" toggles the panel; Esc closes it. Guards: never while
-  // typing (input/textarea/select/contenteditable) and never with any
-  // modifier held. Esc coexistence: setupDrawer's own document-level Esc
-  // handler owns the event while the rail drawer is open, and an open
-  // [popover] (explain, top layer) closes itself first - we yield to both.
+  // The panel owns Escape once mounted, including when opened by Dict.
   document.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
-    if (e.key === "Escape") {
-      if (!_pbpAskIsOpen()) return;
-      if (document.body.classList.contains("rail-open")) return;
-      try { if (document.querySelector(":popover-open, dialog[open]")) return; } catch (_) { /* swallow-ok: popover state transition or selector guard on detached/closed element */ }
-      e.preventDefault();
-      _pbpAskSetOpen(false);
-      return;
-    }
     if (e.key !== "a" && e.key !== "A") return;
     if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
     if (pbpAskIsTypingTarget(e.target)) return;
@@ -507,7 +495,10 @@ function _pbpReaderEnsurePanel() {
   document.addEventListener("keydown", e => {
     if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     if (!_pbpAskIsOpen() || document.body.classList.contains("rail-open") || document.querySelector(":popover-open, dialog[open]")) return;
-    e.preventDefault(); _pbpAskSetOpen(false);
+    e.preventDefault();
+    const cancel = panel.querySelector("#ask-clear-confirm .ask-clear-no");
+    if (cancel) cancel.click();
+    else _pbpAskSetOpen(false);
   });
   for (const tab of tabs.children) {
     const active = tab.dataset.view === _pbpReaderPanelView;
@@ -527,6 +518,7 @@ function _pbpReaderSelectView(view) {
     _pbpAskBuildPanel();
   } else {
     if (typeof window.pbpSpeechCancelTarget === "function") window.pbpSpeechCancelTarget("ask");
+    panel.querySelector("#ask-clear-confirm")?.remove();
     _pbpReaderDictDocked = true;
     if (_pbpReaderDictSession?.host === "bubble") _pbpReaderMoveDict(_pbpReaderDictSession, "panel");
   }
@@ -983,6 +975,7 @@ function _pbpAskSetOpen(open, view = "ask") {
       : document.getElementById("ask-title");
     (ta && !ta.disabled ? ta : fallbackFocus)?.focus({ preventScroll: true });
   } else {
+    panel.querySelector("#ask-clear-confirm")?.remove();
     const op = _pbpReaderPanelOpener;
     const isVisible = (el) => {
       if (!_pbpExplainVisibleFocusTarget(el)) return false;
@@ -3770,6 +3763,12 @@ function _pbpAskShowClearConfirm() {
     else if (input) input.focus();
     strip.remove();
   });
+  strip.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    e.preventDefault();
+    e.stopPropagation();
+    no.click();
+  });
   no.focus(); // safe default: initial focus away from the destructive action
 }
 
@@ -4943,6 +4942,7 @@ function _pbpExplainOnImageFocusOut(e) {
 }
 
 function _pbpExplainOnImageKeydown(e) {
+  if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
   if (e.key === "Escape") {
     if (_pbpExplainImgBtnEl && _pbpExplainImgBtnEl.matches && _pbpExplainImgBtnEl.matches(":popover-open")) {
       const restoreTarget = _pbpExplainImgBtnTarget
@@ -4958,7 +4958,7 @@ function _pbpExplainOnImageKeydown(e) {
     return;
   }
   if (!_pbpExplainVisionReady(_pbpExplainSettings)) return;
-  if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   if (document.body && document.body.classList.contains("raw-active")) return;
   if (e.key === "Enter" || e.key === " ") {
     const img = e.target && e.target.tagName === "IMG" && !e.target.closest("a[href]") ? e.target : null;
@@ -6136,8 +6136,11 @@ function _pbpExplainEnsurePop() {
     if (_pbpReaderDictSession?.host === "bubble" && e.target.closest?.("#reader-tab-dict")) return;
     _pbpExplainClose(pop);
   }, true);
+  // Bubble so focused inline menus and confirmations get first refusal,
+  // even while a pinned card stays open outside their DOM subtree.
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || !pop.matches(":popover-open")) return;
+    if (document.querySelector("dialog[open]")) return;
     // A later auto popover (search/help/highlight) is visually above the
     // pinned Explain card. Let the browser dismiss that transient layer
     // first; a following Escape closes Explain once it is topmost again.
@@ -6145,7 +6148,7 @@ function _pbpExplainEnsurePop() {
     e.preventDefault();
     e.stopImmediatePropagation();
     _pbpExplainClose(pop, true);
-  }, true);
+  });
   const fitViewport = () => {
     if (!pop.matches(":popover-open")) return;
     _pbpExplainResizeEnd();

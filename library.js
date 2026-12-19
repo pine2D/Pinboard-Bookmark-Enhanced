@@ -259,7 +259,11 @@ function pbpLibOnPageKey(e) {
   }
   e.preventDefault();
   search.select();
-  if (keys?.matches(":popover-open")) keys.hidePopover();
+  // Menu anchors can now be hidden. Dismiss after moving focus so their
+  // return handlers don't take focus back from the filter.
+  for (const pop of document.querySelectorAll('[popover="auto"]:popover-open')) {
+    if (!pop.contains(search) && pop.matches(":popover-open")) pop.hidePopover();
+  }
 }
 document.addEventListener("keydown", pbpLibOnPageKey);
 
@@ -606,6 +610,11 @@ function pbpLibWireFilterPopover(set, button, indexEl) {
       open.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     }
   });
+  if (set.id === "lib-keys") {
+    window.addEventListener("resize", () => {
+      if (set.matches(":popover-open")) set.hidePopover();
+    });
+  }
   if (indexEl && typeof ResizeObserver === "function") {
     new ResizeObserver(() => {
       if (!set.matches(":popover-open")) return;

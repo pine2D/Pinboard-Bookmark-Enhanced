@@ -1919,6 +1919,7 @@ function _pbpTrAskOpen(st, tokens) {
   // typing gate would swallow it). Tab/modifiers/Space/Enter are how the
   // checkbox is reached and toggled, so they leave the bar up.
   const onKey = (e) => {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     const k = String(e.key || "");
     if (k === "Tab" || k === "Shift" || k === "Control" || k === "Alt" || k === "Meta" || k === "CapsLock") return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;

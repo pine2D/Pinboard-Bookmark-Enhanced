@@ -233,7 +233,12 @@ try {
   check('Ask keyboard help exposes conversation keys without vocabulary selection actions', await page.evaluate(() => document.querySelector('#lib-keys [data-keys-for="ask"] dd').getClientRects().length > 0 && [...document.querySelectorAll('#lib-keys [data-keys-for="vocab"] dd, #lib-keys [data-keys-for="notes"] dd, #lib-keys [data-keys-for="selection"] dd')].every(el => !el.getClientRects().length)));
   await page.keyboard.press('/');
   check('search shortcut closes the help popover and focuses Ask search', await page.evaluate(() => document.activeElement.id === 'ask-library-search' && !document.getElementById('lib-keys').matches(':popover-open')));
+  await page.waitForFunction(() => !document.getElementById('lib-keys').style.getPropertyValue('--listbox-room'));
+  await page.locator('#lib-keys-open').click();
+  await page.waitForFunction(() => document.getElementById('lib-keys').style.getPropertyValue('--listbox-room'));
   await page.setViewportSize({ width: 360, height: 200 });
+  await page.waitForFunction(() => !document.getElementById('lib-keys').matches(':popover-open'));
+  check('resizing dismisses the help panel at its old coordinates', await page.locator('#lib-keys').isHidden());
   await page.locator('#lib-keys-open').click();
   await page.waitForFunction(() => document.getElementById('lib-keys').style.getPropertyValue('--listbox-room'));
   check('the shortcut panel stays on screen and takes keyboard focus when it needs to scroll', await page.locator('#lib-keys').evaluate(panel => {
@@ -259,6 +264,32 @@ try {
   await page.evaluate(() => pbpLibAskRefresh());
   check('an archive refresh keeps the browsed row as the single tab stop', await hits.nth(1).evaluate(b =>
     b === document.activeElement && b.tabIndex === 0 && b.parentNode.querySelectorAll('[tabindex="0"]').length === 1));
+  await page.keyboard.press('Shift+Tab');
+  const previousControl = await page.evaluate(() => document.activeElement.id);
+  await page.evaluate(() => pbpLibAskRefresh());
+  check('a refresh after leaving the narrow list preserves the browsed tab stop without stealing focus',
+    previousControl && await hits.nth(1).evaluate((b, id) => b.tabIndex === 0 && document.activeElement.id === id, previousControl));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  for (const key of ['Delete', 'Backspace']) {
+    await page.locator('.ask-library-round h3').first().click();
+    await page.keyboard.press(key);
+    const confirm = page.locator('.confirm-popover:not(.is-closing)');
+    const text = await confirm.textContent();
+    check(key + ' from the detail targets the open conversation, not the last browsed row',
+      text.includes(await hits.first().locator('.ask-library-question').textContent()) &&
+      !text.includes(await hits.nth(1).locator('.ask-library-question').textContent()), text);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.confirm-popover', { state: 'detached' });
+  }
+  const filter = page.locator('#ask-library-search');
+  await filter.fill(await hits.nth(1).locator('.ask-library-question').textContent());
+  await page.locator('.ask-library-round h3').first().click();
+  await page.keyboard.press('Delete');
+  check('filtering out the open session never substitutes another row for deletion',
+    await hits.count() === 1 && !await page.locator('.confirm-popover').count());
+  await filter.fill('');
+  await page.setViewportSize({ width: 360, height: 900 });
+  await hits.nth(1).focus();
   await page.keyboard.press('Enter');
   check('Enter opens the browsed conversation', await page.evaluate(() =>
     document.activeElement.classList.contains('ask-library-back') && _libAskSelected === 'render-session-second'));

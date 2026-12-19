@@ -624,6 +624,18 @@ function assert(value, message) { if (!value) throw new Error(message || "assert
     const item = host.querySelector(".options-search-result");
     item.focus();
     assert(!host.hidden && document.activeElement === item, "moving into the results dismissed them");
+    item.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: null }));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert(!host.hidden && document.activeElement === item, "switching windows lost the focused result");
+    host.focus();
+    assert(!host.hidden && host.tabIndex === -1 && document.activeElement === host, "results padding is outside search");
+    host.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, isComposing: true }));
+    assert(!host.hidden && input.value === "sync", "IME Escape closed the results");
+    host.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    assert(host.hidden && !input.value && document.activeElement === input, "Escape from padding did not return to search");
+    input.value = "sync";
+    input.dispatchEvent(new Event("input"));
+    host.querySelector(".options-search-result").focus();
     outside.focus();
     assert(host.hidden && input.value === "sync" && document.activeElement === outside, "leaving the last result");
     input.focus();
