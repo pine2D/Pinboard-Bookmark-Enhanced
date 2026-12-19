@@ -1532,6 +1532,28 @@ try {
         offBg, offFg, onBg, onFg, onShadow, togglesHidden,
       };
     }, { icons: PBP_ICONS });
+    const near = page.locator("#ask-scope-near");
+    await near.evaluate(btn => {
+      btn.parentElement.hidden = false;
+      btn.hidden = false;
+      btn.setAttribute("aria-pressed", "true");
+    });
+    await near.hover();
+    const nearOn = await near.evaluate(btn => {
+      const s = getComputedStyle(btn);
+      return { bg: s.backgroundColor, fg: s.color, shadow: s.boxShadow };
+    });
+    record(nearOn.bg === wantPressedBg && nearOn.fg === desktopAskAudit.onFg &&
+      nearOn.shadow === desktopAskAudit.onShadow,
+      `md-preview/${mode}: video scope pressed: ${JSON.stringify(nearOn)}`);
+    await page.locator("#ask-input").focus();
+    await page.keyboard.press("Tab");
+    const ringClear = await near.evaluate(btn => {
+      const s = getComputedStyle(btn);
+      const bottom = btn.getBoundingClientRect().bottom + parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset);
+      return btn.matches(":focus-visible") && bottom <= document.querySelector("#ask-form .ask-actions").getBoundingClientRect().top;
+    });
+    record(ringClear, `md-preview/${mode}: video scope focus ring meets the action bar`);
     await page.locator("#ask-mic").focus();
     await page.keyboard.press("Tab");
     const sendFocusOffset = await page.evaluate(() => {

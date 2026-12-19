@@ -3959,6 +3959,12 @@ html[data-reader-theme="platinum"] #ask-input {
   color: var(--pt-ink);
 }
 
+/* The video scope toggle needs clearance for its outer focus ring above
+   the opaque action bar. The whole row is hidden for ordinary articles. */
+html[data-reader-theme="platinum"] #ask-toggles {
+  padding-bottom: var(--sp-2);
+}
+
 html[data-reader-theme="platinum"] #ask-form .ask-actions {
   background: var(--pt-paper-alt);
   border-top: 1px solid var(--pt-divider);
