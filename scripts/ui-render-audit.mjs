@@ -9024,6 +9024,8 @@ async function openReaderSurface(name) {
     case "reader-bookmark-title-error":
     case "reader-bookmark-quote-error":
     case "reader-bookmark-sharing":
+    case "reader-bookmark-lists":
+    case "reader-bookmark-completion":
     case "reader-bookmark-delete-confirm": {
       if (typeof window.pbpReaderBookmarkAction !== "function") return "reader bookmark module not loaded";
       // Only this audit request is replaced: real editor construction and
@@ -9031,14 +9033,19 @@ async function openReaderSurface(name) {
       const key = new URL(location.href).searchParams.get("k");
       const row = (await chrome.storage.local.get("md_preview_data_" + key))["md_preview_data_" + key];
       if (!row?.account) return "reader bookmark fixture has no owner";
-      const account = ["reader-bookmark-title-error", "reader-bookmark-quote-error", "reader-bookmark-sharing"].includes(name) ? "linkding:render-fixture" : row.account;
+      const karakeep = name === "reader-bookmark-lists" || name === "reader-bookmark-completion";
+      const account = karakeep ? "karakeep:render-fixture" : ["reader-bookmark-title-error", "reader-bookmark-quote-error", "reader-bookmark-sharing"].includes(name) ? "linkding:render-fixture" : row.account;
       const send = chrome.runtime.sendMessage;
       chrome.runtime.sendMessage = function (message, ...args) {
+        if (karakeep && message?.type === "bookmark_api" && message.action === "lists") {
+          return Promise.resolve({ account, ok:true, data:[{id:"a",name:"Research",selected:true},{id:"b",name:"Reading",selected:false}] });
+        }
         if (message?.type === "mdReaderBookmarkSave") throw new Error("render fixture must not send a save");
         if (message?.type === "mdReaderBookmarkState") return Promise.resolve({ account, known: true, bookmarked: true,
           ...(name === "reader-bookmark-sharing" ? {privacySupported:false,sharingSupported:true,descriptionSupported:true} : {}),
           ...(name === "reader-bookmark-quote-error" ? {quotedTags:true} : {}),
-          bookmark: { title: "Render audit bookmark", tags: name === "reader-bookmark-quote-error" ? '"machine learning"' : "qa reader", notes: "A reader bookmark note.", summary: "A linkding Description.", private: true, toread: true } });
+          ...(karakeep ? {privacySupported:false,quotedTags:true} : {}),
+          bookmark: { ...(karakeep ? {bookmarkId:"b1",favourited:true} : {}), title: "Render audit bookmark", tags: name === "reader-bookmark-quote-error" ? '"machine learning"' : "qa reader", notes: "A reader bookmark note.", summary: "A linkding Description.", private: true, toread: true } });
         return send.call(chrome.runtime, message, ...args);
       };
       try {
@@ -9047,6 +9054,21 @@ async function openReaderSurface(name) {
         document.dispatchEvent(new CustomEvent("pbp:bookmark-account-changed", { detail: { account, url: row.url, title: row.title } }));
         await wait(50);
         await window.pbpReaderBookmarkAction("edit");
+        if (name === "reader-bookmark-lists") document.getElementById("reader-bookmark-lists").click();
+        if (name === "reader-bookmark-completion") {
+          const prior = await chrome.storage.local.get("cached_user_tags");
+          try {
+            await chrome.storage.local.set({cached_user_tags:{account, timestamp:Date.now(), counts:{"machine learning":5,"mac":2}}});
+            const tags = document.getElementById("reader-bookmark-tags");
+            tags.focus();
+            tags.value = "qa ma";
+            tags.dispatchEvent(new Event("input", {bubbles:true}));
+            await wait(100);
+          } finally {
+            if (prior.cached_user_tags) await chrome.storage.local.set(prior);
+            else await chrome.storage.local.remove("cached_user_tags");
+          }
+        }
         if (name === "reader-bookmark-title-error") {
           document.getElementById("reader-bookmark-title").value = "a".repeat(513);
           document.getElementById("reader-bookmark-apply").click();
@@ -9063,6 +9085,8 @@ async function openReaderSurface(name) {
         await wait(300);
         return shown(document.querySelector(".confirm-popover"));
       }
+      if (name === "reader-bookmark-lists") return shown(document.querySelector("#reader-bookmark-manual-lists input"));
+      if (name === "reader-bookmark-completion") return shown(document.querySelector("#reader-bookmark-suggestions [role=option]"));
       if (name === "reader-bookmark-title-error") return shown(document.getElementById("reader-bookmark-editor-status"))
         && document.getElementById("reader-bookmark-editor-status").dataset.state === "error";
       if (name === "reader-bookmark-quote-error") return shown(document.getElementById("reader-bookmark-editor-status"))

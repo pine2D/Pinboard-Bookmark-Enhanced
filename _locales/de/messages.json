@@ -4989,6 +4989,8 @@
   "readerBookmarkSaved": {"message": "Gespeichert"},
   "readerBookmarkLater": {"message": "Später lesen"},
   "readerBookmarkMarkRead": {"message": "Als gelesen markieren"},
+  "readerBookmarkDraft": {"message": "Ungespeicherte Änderungen. Öffne den Lesezeicheneditor erneut, um fortzufahren."},
+  "readerBookmarkFinishEdit": {"message": "Speichere oder verwirf zuerst deine Änderungen."},
   "readerBookmarkEdit": {"message": "Lesezeichen bearbeiten"},
   "readerBookmarkChecking": {"message": "Lesezeichen wird geprüft…"},
   "readerBookmarkSaving": {"message": "Wird gespeichert…"},

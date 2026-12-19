@@ -44,6 +44,7 @@
   // made elsewhere since (user decision 2026-11-02); shown is what each field
   // held then, so a field the user left alone can take the newer value.
   let editorBase = null;
+  let organization = null;
   // After a stop: what the server holds now in the fields the user also
   // edited (pbpBookmarkServerFieldNote sentences), shown after the stop's copy.
   let changedThere = "";
@@ -70,10 +71,6 @@
   function bindEditorAction(btn, action, focusTarget) {
     btn.addEventListener("click", event => {
       event.preventDefault();
-      if (editor?.matches(":popover-open")) {
-        id(focusTarget || "title").focus({preventScroll:true});
-        return;
-      }
       window.pbpReaderBookmarkAction(action, focusTarget);
     });
   }
@@ -163,7 +160,11 @@
     for (const name of ["status", "footer-status"]) {
       const el = id(name);
       if (el) {
-        label(el, statusKey); el.hidden = !statusKey;
+        const message = !inflight && !editor?.matches(":popover-open") && editorDirty()
+          && (!editorStatusKey || editorStatusKey === "readerBookmarkFinishEdit")
+          ? "readerBookmarkDraft" : statusKey;
+        label(el, message); el.hidden = !message;
+        if (message !== statusKey) continue;
         if (statusKey === "saveMergedExisting") {
           el.removeAttribute("data-i18n");
           el.textContent = pbpBookmarkMergedText(pbpBookmarkAccountService(context?.bookmarkAccount), text);
@@ -199,7 +200,11 @@
       }
       id("editor-status").dataset.state = ["readerBookmarkDeleteFailed", "readerBookmarkTagsQuoteError", "readerBookmarkTitleRequired", "titleTooLong", "submitUriTooLong"].includes(editorStatusKey) || failureCopy(editorStatusKey) ? "error" : "";
     }
-    if (editor) for (const input of editor.querySelectorAll("input, textarea")) input.disabled = deleting;
+    if (editor) {
+      for (const input of editor.querySelectorAll("input, textarea")) input.disabled = inflight;
+      id("lists").disabled = inflight;
+      id("cancel").disabled = inflight;
+    }
   }
 
   function showStatus(key) { statusKey = key; paint(); }
@@ -316,14 +321,209 @@
       if (expectedGeneration === generation && result?.reason === "account_changed") showStatus("readerBookmarkAccountChanged");
       return false;
     }
-    state = result?.known ? result : { known: false };
+    // A failed recheck must not change the tag syntax, sharing or description
+    // support of an edit still on screen.
+    state = result?.known ? result : { ...(editorBase ? state : {}), known: false };
     if (!state.known) showStatus(failureKey({reason:result?.reason, httpStatus:result?.httpStatus}) || "readerBookmarkLookupFailed");
     else paint();
     publishState();
     return state.known;
   }
 
+  // The auto popover can be light-dismissed before the click handler runs.
+  // Keep the fields and their original version together until an explicit
+  // cancel, a successful write, or a change of article/connection.
+  function editorDirty() {
+    if (!editorBase) return false;
+    const {shown} = editorBase;
+    return sharedExplicit || !!organizeChanges()
+      || ["title", "tags", "summary", "notes"].some(name => id(name).value !== shown[name])
+      || ["private", "toread"].some(name => id(name).checked !== shown[name]);
+  }
+
+  function checkField(input, caption) {
+    const field = document.createElement("label");
+    field.className = "row";
+    const mark = document.createElement("span"); mark.className = "reader-check";
+    mark.innerHTML = typeof PBP_ICONS !== "undefined" ? PBP_ICONS.check : "";
+    mark.prepend(input); field.append(mark, caption);
+    return field;
+  }
+
+  function organizeChanges() {
+    if (!organization) return;
+    const {bookmarkId, favourited, items, pending} = organization;
+    const star = id("star");
+    const changed = !star.closest("label").hidden && star.checked !== favourited;
+    const lists = pending || items.filter(item => item.input.checked !== item.selected)
+      .map(item => ({id:item.id, add:item.input.checked}));
+    if (changed || lists.length) return {bookmarkId, ...(changed ? {favourited:star.checked} : {}), lists};
+  }
+
+  function showLists(open) {
+    id("lists").setAttribute("aria-expanded", String(open));
+    id("manual-lists").hidden = !open;
+  }
+
+  async function loadLists() {
+    const current = organization;
+    if (!current || current.loaded || current.loading) return;
+    const box = id("manual-lists");
+    current.loading = true;
+    label(box, "bookmarkLoading");
+    const result = await request({ type:"bookmark_api", action:"lists", bookmarkId:current.bookmarkId });
+    if (current !== organization) return;
+    current.loading = false;
+    if (!result?.ok || result.account !== context.bookmarkAccount || !Array.isArray(result.data)) {
+      const key = failureKey({reason:result?.error || "network", httpStatus:result?.status});
+      box.removeAttribute("data-i18n");
+      box.textContent = text(key || "bookmarkCheckChoices", ...argsFor(key));
+      return;
+    }
+    const changes = new Map(current.pending?.map(item => [item.id, item.add]));
+    box.removeAttribute("data-i18n");
+    box.replaceChildren();
+    if (!result.data.length) label(box, "bookmarkNoPrivateLists");
+    for (const {id:listId, name, selected} of result.data) {
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.checked = changes.get(listId) ?? selected;
+      changes.delete(listId);
+      const caption = document.createElement("span");
+      caption.dir = "auto"; caption.textContent = name;
+      box.appendChild(checkField(input, caption));
+      current.items.push({id:listId, selected, input});
+    }
+    current.loaded = true;
+    current.pending = null;
+    if (changes.size) editorStatusKey = "bookmarkCheckChoices";
+    paint();
+  }
+
+  // Retain only the edits the user made, even after a partial write. Never
+  // carry list membership to a replacement bookmark with the same URL.
+  function setupOrganization(pending, writtenId) {
+    const supported = pbpBookmarkAccountService(context.bookmarkAccount) === "karakeep";
+    const bookmarkId = state.bookmarked ? state.bookmark?.bookmarkId : null;
+    const favourited = state.bookmarked ? state.bookmark?.favourited : false;
+    const available = supported && (!state.bookmarked || !!bookmarkId);
+    const star = id("star");
+    star.closest("label").hidden = !available || typeof favourited !== "boolean";
+    id("lists").hidden = !available;
+    showLists(false);
+    id("manual-lists").replaceChildren();
+    organization = available ? {bookmarkId, favourited, items:[]} : null;
+    star.checked = favourited === true;
+    if (!pending || !available || (pending.bookmarkId ?? writtenId ?? null) !== bookmarkId) return;
+    if (pending.favourited !== undefined) star.checked = pending.favourited;
+    if (pending.lists.length) {
+      organization.pending = pending.lists;
+      showLists(true);
+      void loadLists();
+    }
+  }
+
+  // Use the popup's owner-bound vocabulary. No network request while typing.
+  function bindTagCompletion(field, input, caption) {
+    const wrap = document.createElement("div");
+    wrap.className = "reader-bookmark-tags";
+    const menu = document.createElement("div");
+    menu.id = "reader-bookmark-suggestions";
+    menu.setAttribute("role", "listbox");
+    caption.id = "reader-bookmark-tags-label";
+    menu.setAttribute("aria-labelledby", caption.id);
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("aria-controls", menu.id);
+    input.autocomplete = "off";
+    wrap.append(field, menu); editor.appendChild(wrap);
+    let sequence = 0, selected = -1;
+    function hide() {
+      sequence++;
+      menu.replaceChildren();
+      menu.hidden = true;
+      selected = -1;
+      input.setAttribute("aria-expanded", "false");
+      input.removeAttribute("aria-activedescendant");
+    }
+    hide();
+    function atEnd() {
+      return document.activeElement === input && input.selectionStart === input.value.length;
+    }
+    async function suggest() {
+      hide();
+      if (!atEnd() || !chrome.storage?.local || !editorBase) return;
+      const line = input.value;
+      const token = state.quotedTags ? /(?:^|\s)("(?:[^"\\]|\\.)*|[^\s"]+)$/.exec(line)?.[1] : /\S+$/.exec(line)?.[0];
+      if (!token) return;
+      const start = line.length - token.length;
+      const normalize = value => value.normalize("NFC").toLowerCase();
+      const query = normalize(state.quotedTags ? token.replace(/^"/, "") : token);
+      if (!query) return;
+      let used;
+      try { used = new Set(tagNames(line.slice(0, start)).map(pbpTagDedupeKey)); }
+      catch (_) { /* swallow-ok: do not guess the boundary of a malformed quoted tag */ return; }
+      const seq = sequence;
+      const account = context.bookmarkAccount;
+      const vocab = await (editorBase.vocab ??= chrome.storage.local.get("cached_user_tags").then(({cached_user_tags}) => {
+        if (pbpTagVocabIsFresh(cached_user_tags, account)) return {account, timestamp:cached_user_tags.timestamp, names:pbpTagsByCount(cached_user_tags.counts)};
+      }).catch(error => { console.warn("reader tag cache unavailable:", error?.name, error?.message); }));
+      if (sequence !== seq || !atEnd() || input.value !== line || !pbpTagVocabIsFresh(vocab, context?.bookmarkAccount)) return;
+      const matches = [], others = [];
+      for (const name of vocab.names) {
+        const normalized = normalize(name);
+        if (!normalized.includes(query) || used.has(pbpTagDedupeKey(name))) continue;
+        if (normalized.startsWith(query)) matches.push(name);
+        else if (others.length < 5) others.push(name);
+        if (matches.length === 5) break;
+      }
+      for (const name of matches.concat(others).slice(0, 5)) {
+        const option = document.createElement("div");
+        option.id = menu.id + "-" + menu.childElementCount;
+        option.dir = "auto"; option.textContent = name;
+        option.setAttribute("role", "option");
+        option.setAttribute("aria-selected", "false");
+        option.addEventListener("mousedown", event => event.preventDefault());
+        option.addEventListener("click", () => {
+          if (sequence !== seq || !atEnd() || input.value !== line) return;
+          input.setRangeText(tagLine([name]) + " ", start, line.length, "end");
+          hide();
+        });
+        menu.appendChild(option);
+      }
+      menu.hidden = !menu.childElementCount;
+      input.setAttribute("aria-expanded", String(!menu.hidden));
+      menu.scrollTop = 0;
+    }
+    input.addEventListener("input", event => event.isComposing ? hide() : suggest());
+    input.addEventListener("compositionstart", hide);
+    input.addEventListener("compositionend", suggest);
+    input.addEventListener("blur", hide);
+    input.addEventListener("selectionchange", () => { if (!atEnd()) hide(); });
+    editor.addEventListener("beforetoggle", hide);
+    input.addEventListener("keydown", event => {
+      if (event.isComposing || event.keyCode === 229 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      if (menu.hidden || !atEnd()) return;
+      const options = menu.children;
+      if (event.key === "Escape") hide();
+      else if (event.key === "Enter" && selected !== -1) options[selected].click();
+      else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        if (selected !== -1) options[selected].setAttribute("aria-selected", "false");
+        const count = options.length;
+        selected = event.key === "ArrowDown" ? (selected + 1) % count : (selected <= 0 ? count : selected) - 1;
+        const option = options[selected];
+        option.setAttribute("aria-selected", "true");
+        input.setAttribute("aria-activedescendant", option.id);
+        option.scrollIntoView({block:"nearest"});
+      } else return;
+      event.preventDefault();
+      event.stopPropagation();
+    });
+  }
+
   function closeEditor() {
+    editorBase = organization = null;
+    if (editor) id("manual-lists").replaceChildren();
     if (typeof pbpDismissActiveConfirm === "function" && id("delete")) pbpDismissActiveConfirm(id("delete"));
     if (editor?.matches(":popover-open")) {
       const restore = editor.contains(document.activeElement) || document.activeElement === document.body;
@@ -346,8 +546,7 @@
     label(title, "readerBookmarkEdit"); head.appendChild(title); editor.appendChild(head);
     const options = document.createElement("div");
     options.id = "reader-bookmark-options"; options.className = "row";
-    for (const [name, key, type] of [["title", "readerBookmarkTitle", "text"], ["tags", "readerBookmarkTags", "text"], ["summary", "readerBookmarkDescription", "textarea"], ["notes", "readerBookmarkNotes", "textarea"], ["private", "readerBookmarkPrivate", "checkbox"], ["toread", "readerBookmarkLater", "checkbox"]]) {
-      const field = document.createElement("label");
+    for (const [name, key, type] of [["title", "readerBookmarkTitle", "text"], ["tags", "readerBookmarkTags", "text"], ["summary", "readerBookmarkDescription", "textarea"], ["notes", "readerBookmarkNotes", "textarea"], ["private", "readerBookmarkPrivate", "checkbox"], ["toread", "readerBookmarkLater", "checkbox"], ["star", "bookmarkStar", "checkbox"]]) {
       const caption = document.createElement("span"); label(caption, key);
       const input = type === "textarea" ? document.createElement("textarea") : document.createElement("input");
       input.id = "reader-bookmark-" + name;
@@ -357,16 +556,26 @@
         if (input.checked !== sharingChoice) sharedExplicit = true;
         sharingChoice = input.checked;
       });
-      if (type === "checkbox") {
-        field.className = "row";
-        const mark = document.createElement("span"); mark.className = "reader-check";
-        mark.innerHTML = typeof PBP_ICONS !== "undefined" ? PBP_ICONS.check : "";
-        mark.prepend(input); field.append(mark, caption); options.appendChild(field);
-      } else {
-        field.append(caption, input); editor.appendChild(field);
+      if (type === "checkbox") options.appendChild(checkField(input, caption));
+      else {
+        const field = document.createElement("label");
+        field.append(caption, input);
+        if (name === "tags") bindTagCompletion(field, input, caption);
+        else editor.appendChild(field);
       }
     }
-    editor.appendChild(options);
+    const lists = document.createElement("button");
+    lists.type = "button"; lists.id = "reader-bookmark-lists"; lists.className = "action-btn";
+    label(lists, "bookmarkPrivateLists");
+    const box = document.createElement("div");
+    box.id = "reader-bookmark-manual-lists";
+    lists.setAttribute("aria-controls", box.id);
+    lists.addEventListener("click", () => {
+      showLists(box.hidden);
+      if (!box.hidden) void loadLists();
+    });
+    options.appendChild(lists);
+    editor.append(options, box);
     const status = document.createElement("div");
     status.id = "reader-bookmark-editor-status"; status.className = "msg-bar";
     status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite"); status.hidden = true;
@@ -381,6 +590,16 @@
     const apply = document.createElement("button");
     apply.id = "reader-bookmark-apply"; apply.type = "button"; apply.className = "action-btn";
     label(apply, "readerBookmarkApply");
+    apply.setAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
+    apply.title = /Mac/.test(navigator.platform) ? "Cmd+Enter" : text("hintCtrlEnter");
+    editor.addEventListener("keydown", event => {
+      if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey ||
+          event.repeat || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+          !event.target.matches("input, textarea") || editor.querySelector(".confirm-popover")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      apply.click();
+    });
     apply.addEventListener("click", () => save("edit", {
       title: id("title").value, tags: id("tags").value, notes: id("notes").value,
       ...(state.descriptionSupported === true && pbpBookmarkDescriptionText(id("summary").value) !== shownSummary
@@ -401,6 +620,7 @@
       if (meta) meta.popoverTargetElement = target;
     });
     editor.addEventListener("toggle", event => {
+      paint();
       if (event.newState === "closed" && typeof pbpDismissActiveConfirm === "function") pbpDismissActiveConfirm(remove);
       if (event.newState === "closed" && editor.contains(document.activeElement) && editorSource?.isConnected) editorSource.focus({ preventScroll: true });
     });
@@ -464,7 +684,7 @@
       const key = names => names.map(pbpTagTwinKey).sort().join("\n");
       if (key(merged) !== key(mine)) id("tags").value = tagLine(merged);
     }
-    editorBase = { version: state.bookmark?.version, shown: latest };
+    editorBase = { bookmarked:true, version: state.bookmark?.version, shown: latest };
   }
 
   // The tags the server holds for this page's bookmark, "" for none or no bookmark.
@@ -480,7 +700,7 @@
   // merged, queued, partial, deleted) is the outcome of that request and stays
   // on screen; the delete result is final, so no second look.
   const WRITE_OUTCOME_KEYS = new Set(["readerBookmarkSaved", "readerBookmarkUpdated", "saveMergedExisting", "readerBookmarkQueued",
-    "readerBookmarkDeleted", "readerBookmarkDeletedElsewhere", "bookmarkPartialSave", "bookmarkErrTagTooLong"]);
+    "readerBookmarkDeleted", "readerBookmarkDeletedElsewhere", "bookmarkPartialSave", "bookmarkPartialLists", "bookmarkErrTagTooLong"]);
   function statusFromOldConnection() { return !WRITE_OUTCOME_KEYS.has(statusKey) && !partialKeys.has(statusKey); }
   function recheckIfPending(idleChange = false) {
     if (!recheckConnection || inflight || !context?.bookmarkAccount) return;
@@ -522,7 +742,10 @@
     for (const name of ["title", "tags", "summary", "notes"]) id(name).value = fields[name];
     for (const name of ["private", "toread"]) id(name).checked = fields[name];
     shownSummary = fields.summary;
-    editorBase = { version: state.known && state.bookmarked ? state.bookmark?.version : undefined, shown: fields };
+    // Read the DOM back once: text fields strip newlines, textareas normalize CRLF.
+    for (const name of ["title", "tags", "summary", "notes"]) fields[name] = id(name).value;
+    editorBase = { bookmarked:state.bookmarked, version: state.bookmarked ? state.bookmark?.version : undefined, shown: fields };
+    setupOrganization();
     // Only a click on this Share box records a sharing choice; the popup's
     // draft never shares a bookmark the reader creates.
     sharedExplicit = false;
@@ -582,6 +805,11 @@
   async function saveImpl(action, draft) {
     if (inflight || !context?.bookmarkAccount) return;
     if (action === "edit" && draft) {
+      if (!editorBase || !editor?.matches(":popover-open")) return;
+      if (organization?.pending) {
+        editorStatusKey = "bookmarkCheckChoices"; paint();
+        showLists(true); return loadLists();
+      }
       if (state.quotedTags === true) {
         try { pbpBookmarkParseTags(draft.tags); }
         catch (_) { /* swallow-ok: unclosed quote in live tag draft keeps user input unmerged until fixed */  editorStatusKey = "readerBookmarkTagsQuoteError"; paint(); return; }
@@ -604,11 +832,13 @@
     let reopen = false;
     // A result without a mutation (a Pinboard one) is told by the bar's state
     // before this save: a bookmark that was not there yet has been saved.
-    const wasBookmarked = Boolean(state.known && state.bookmarked);
+    const wasBookmarked = action === "edit" ? !!editorBase.bookmarked : Boolean(state.known && state.bookmarked);
+    const organize = action === "edit" ? organizeChanges() : undefined;
     inflight = true; showStatus("readerBookmarkSaving");
     // An edit or Read Later changes the bookmark the bar showed. If it has been
     // deleted elsewhere since, the worker stops instead of creating it again.
     const result = await request({ type: "mdReaderBookmarkSave", action, ...(draft ? { draft } : {}),
+      ...(organize ? {organize} : {}),
       ...(action === "archive" ? {bookmarkId:state.bookmark.bookmarkId, archived:!state.bookmark.archived} : {}),
       ...(action === "edit" || action === "later" ? { expectBookmarked: wasBookmarked } : {}),
       ...(action === "edit" && typeof editorBase?.version === "string" ? { expectedVersion: editorBase.version } : {}) });
@@ -638,6 +868,11 @@
       // after reading this, bookmarks the page again.
       await refresh(gen);
       if (gen !== generation) return;
+      if (action === "edit" && state.known && !state.bookmarked) {
+        editorBase.bookmarked = false;
+        editorBase.version = undefined;
+        setupOrganization();
+      }
       statusKey = "readerBookmarkDeletedElsewhere";
       if (action === "edit") editorStatusKey = statusKey;
     } else if (result?.reason === "changed_elsewhere") {
@@ -662,7 +897,7 @@
       if (action === "edit") rebaseEditor();
       const named = typeof pbpBookmarkPartialKey === "function" ? pbpBookmarkPartialKey(result) : "";
       if (named) { failureKeys.add(named); partialKeys.add(named); }
-      statusKey = named || "bookmarkPartialSave";
+      statusKey = named || (result.failedStep === "lists" ? "bookmarkPartialLists" : "bookmarkPartialSave");
     } else if (result?.reason === "tag_too_long") {
       // linkding writes a new bookmark before its tags, so read it again. An
       // open editor stays open to shorten the tag the copy names; a plain
@@ -680,6 +915,12 @@
       editorStatusKey = "readerBookmarkTagsQuoteError";
       statusKey = "readerBookmarkFailed";
     } else statusKey = failureKey(result) || (result?.reason === "account_changed" || result?.reason === "not_logged_in" ? "readerBookmarkAccountChanged" : "readerBookmarkFailed");
+    if (action === "edit" && editorBase) {
+      if (state.known && state.bookmarked && ["changed_elsewhere", "partial"].includes(result?.reason)) {
+        setupOrganization(organize, result.bookmarkId);
+      }
+      if (!editorStatusKey) editorStatusKey = statusKey;
+    }
     inflight = false; paint();
     if (reopen) return edit();
   }
@@ -688,14 +929,20 @@
 
   window.pbpReaderBookmarkAction = function (action, focusTarget) {
     if (!context || isLocalDoc(context.url) || isLocalDoc(context.bookmarkUrl)) return;
-    if (action === "edit") return edit(focusTarget);
-    if (action !== "save" && action !== "later" && action !== "archive") return;
-    if (tagFix) {
-      // An editor already open on those tags may hold the user's shortened
-      // ones: a shortcut only puts the cursor back there, it does not refill it.
-      if (editor?.matches(":popover-open")) { id("tags").focus(); return; }
-      return edit();
+    if (inflight || !["edit", "save", "later", "archive"].includes(action)) return;
+    if (editorDirty() || (editor?.matches(":popover-open") && (action === "edit" || tagFix))) {
+      if (!editor.matches(":popover-open")) {
+        editorSource = document.activeElement;
+        editor.showPopover();
+      }
+      if (action !== "edit" && !editorStatusKey) editorStatusKey = "readerBookmarkFinishEdit";
+      paint();
+      id(tagFix || focusTarget === "tags" ? "tags" : "title").focus();
+      return;
     }
+    if (action === "edit") return edit(focusTarget);
+    if (editorBase) closeEditor();
+    if (tagFix) return edit();
     if (action === "archive" && (!state.known || !state.bookmarked || !state.bookmark?.bookmarkId
         || typeof state.bookmark.archived !== "boolean" || state.account !== context.bookmarkAccount
         || editor?.matches(":popover-open"))) return;
@@ -739,7 +986,8 @@
       return;
     }
     // A second render of the same article must not unlock an in-flight write.
-    if (context?.url === next?.url && context?.bookmarkAccount === next?.bookmarkAccount) return;
+    if (context?.url === next?.url && (context?.bookmarkUrl || context?.url) === (next?.bookmarkUrl || next?.url)
+        && context?.bookmarkAccount === next?.bookmarkAccount) return;
     closeEditor();
     generation++; recheckConnection = false; context = next; state = { known: false }; inflight = true; deleting = false; editorStatusKey = ""; tagFix = null;
     mount();

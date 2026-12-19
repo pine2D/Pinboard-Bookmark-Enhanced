@@ -76,7 +76,7 @@ export const RUNTIME_MESSAGES = Object.freeze([
     wire: 'bookmark_api',
     responseMode: 'async',
     responder: 'background.js',
-    senders: ['popup.js'],
+    senders: ['popup.js', 'md-bookmark.js'],
   }),
   freezeMessage({
     wire: 'PBP_RESET_PINBOARD_AUTH',

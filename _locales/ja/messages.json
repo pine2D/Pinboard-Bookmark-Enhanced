@@ -4989,6 +4989,8 @@
   "readerBookmarkSaved": {"message": "保存済み"},
   "readerBookmarkLater": {"message": "あとで読む"},
   "readerBookmarkMarkRead": {"message": "既読にする"},
+  "readerBookmarkDraft": {"message": "未保存の変更があります。ブックマークの編集を開き直すと続けられます。"},
+  "readerBookmarkFinishEdit": {"message": "先に変更を保存するか、キャンセルしてください。"},
   "readerBookmarkEdit": {"message": "ブックマークを編集"},
   "readerBookmarkChecking": {"message": "ブックマークを確認中…"},
   "readerBookmarkSaving": {"message": "保存中…"},

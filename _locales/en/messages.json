@@ -5001,6 +5001,8 @@
   "readerBookmarkSaved": {"message": "Saved"},
   "readerBookmarkLater": {"message": "Read later"},
   "readerBookmarkMarkRead": {"message": "Mark as read"},
+  "readerBookmarkDraft": {"message": "Unsaved changes. Reopen the bookmark editor to continue."},
+  "readerBookmarkFinishEdit": {"message": "Save or cancel your changes first."},
   "readerBookmarkEdit": {"message": "Edit bookmark"},
   "readerBookmarkChecking": {"message": "Checking bookmark…"},
   "readerBookmarkSaving": {"message": "Saving…"},

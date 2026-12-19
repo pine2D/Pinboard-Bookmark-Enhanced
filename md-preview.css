@@ -5922,10 +5922,28 @@ body.raw-active #reader-bookmark-footer { display: none; }
   width: min(420px, calc(100vw - 2 * var(--sp-4)));
   max-height: calc(100dvh - 2 * var(--sp-4)); overflow: auto;
 }
-#reader-bookmark-editor:popover-open { display: grid; gap: var(--sp-3); }
-#reader-bookmark-editor > label { display: grid; gap: var(--sp-1); font-size: 13px; line-height: 18px; }
-#reader-bookmark-options { column-gap: var(--sp-4); }
-#reader-bookmark-options > label { flex-wrap: nowrap; min-height: 26px; font-size: 13px; line-height: 18px; cursor: pointer; }
+#reader-bookmark-editor:popover-open { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+#reader-bookmark-editor > label, .reader-bookmark-tags > label { display: grid; gap: var(--sp-1); font-size: 13px; line-height: 18px; }
+#reader-bookmark-options:has(#reader-bookmark-lists[hidden]) { column-gap: var(--sp-4); }
+.reader-bookmark-tags { position: relative; min-width: 0; }
+#reader-bookmark-suggestions {
+  position: absolute; inset: calc(100% + var(--sp-1)) 0 auto; z-index: 1;
+  max-height: 130px; overflow: auto; overscroll-behavior: contain;
+  background: var(--surface); color: var(--fg); border: 1px solid var(--btn-border);
+  border-radius: var(--radius-md); padding: var(--sp-1);
+}
+#reader-bookmark-suggestions [role="option"] {
+  padding: var(--sp-1) var(--sp-2); line-height: 18px; overflow-wrap: anywhere;
+  border-radius: var(--radius-sm); cursor: pointer;
+}
+#reader-bookmark-suggestions [role="option"]:is(:hover, [aria-selected="true"]) {
+  color: var(--link-on-raised); background: var(--btn-hover);
+}
+#reader-bookmark-manual-lists {
+  max-height: 130px; overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere;
+  padding: var(--sp-1); scroll-padding: var(--sp-1);
+}
+#reader-bookmark-options > label, #reader-bookmark-manual-lists > label { flex-wrap: nowrap; min-height: 26px; font-size: 13px; line-height: 18px; cursor: pointer; }
 #reader-bookmark-editor input[type="text"],
 #reader-bookmark-editor textarea {
   box-sizing: border-box; width: 100%; min-width: 0;

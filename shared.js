@@ -1133,6 +1133,12 @@ function pbpRelevantTagsFirst(tags, title, url) {
 
 // ---- Shared tag spelling helpers ----
 const PBP_TAG_VOCAB_STALE_CEILING = 2 * 60 * 60 * 1000;
+// A vocabulary cache is advisory. Never use another owner's or an old device
+// snapshot for completion or dispatch.
+function pbpTagVocabIsFresh(entry, account) {
+  return entry?.account === account && Number.isFinite(entry.timestamp)
+    && Date.now() - entry.timestamp <= PBP_TAG_VOCAB_STALE_CEILING;
+}
 // Zero-width characters are dropped and canonical forms composed (NFC) so a
 // pasted or macOS-typed twin groups with the stored name. NFKC is avoided on
 // purpose: it would merge full-width, superscript and ligature spellings the

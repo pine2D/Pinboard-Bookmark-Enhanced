@@ -716,12 +716,6 @@ async function pbpBookmarkTagCounts(auth) {
 function pbpBookmarkFailure(error) {
   return pbpSaveFailure(error?.code === "auth" ? "not_logged_in" : error?.code || "network", {httpStatus:error?.status, tag:error?.tag, retryAfter:error?.retryAfter});
 }
-// A vocabulary cache is advisory. Never use another owner's or an old device
-// snapshot to choose a spelling at dispatch time.
-function pbpTagVocabIsFresh(entry, account) {
-  return entry?.account === account && Number.isFinite(entry.timestamp)
-    && Date.now() - entry.timestamp <= PBP_TAG_VOCAB_STALE_CEILING;
-}
 // cached_user_tags holds the whole tag library (tens of KB for a heavy
 // Pinboard user). A quick save or a batch reads it once here: its counts
 // anchor the AI tag prompts and its index is handed to every delivery of that
@@ -2124,7 +2118,7 @@ function pbpArchiveBookmarkInOrder(account, url, bookmarkId, archived) {
   });
 }
 
-// The popup's bookmark requests (bookmark_api) for the current connection.
+// Popup and reader bookmark requests (bookmark_api) for the current connection.
 async function pbpBookmarkApiRequest(message) {
   const auth = await getCurrentBookmarkAuth();
   if (!message.account || message.account !== auth.account || !auth.token) return {ok:false,status:0,error:"account_changed"};
@@ -2162,6 +2156,7 @@ function pbpReaderStateBookmark(context, post) {
   const tagNames = Array.isArray(post.tagNames) ? post.tagNames.slice() : fields.tags.split(/\s+/).filter(Boolean);
   return { ...fields, tagNames, ...(typeof post.version === "string" ? { version: post.version } : {}),
     ...(typeof post.archived === "boolean" ? {archived:post.archived} : {}),
+    ...(typeof post.favourited === "boolean" ? {favourited:post.favourited} : {}),
     ...(pbpBookmarkDetailId(pbpBookmarkAccountService(context.account), post.bookmarkId) ? {bookmarkId:post.bookmarkId} : {}) };
 }
 
@@ -2188,6 +2183,9 @@ async function pbpReaderBookmarkRequest(message, sender) {
     return await pbpReadFreshBookmarkAuthForAccount(context.account) ? {...result, quotedTags:pbpSelfHostedAuth(auth), privacySupported:!["karakeep","linkding"].includes(auth.service), sharingSupported:auth.service === "linkding" && auth.sharingEnabled === true, descriptionSupported:auth.service === "linkding"} : pbpSaveFailure("account_changed");
   }
   const action = message.action;
+  const organize = pbpKarakeepChoices(message.organize, context.account);
+  if (message.organize !== undefined && (action !== "edit" || !organize
+      || message.expectBookmarked !== (organize.bookmarkId !== null))) return pbpSaveFailure("invalid");
   if (action === "archive") return pbpArchiveBookmarkInOrder(context.account, context.bookmarkUrl, message.bookmarkId, message.archived);
   if (!["save", "later", "read", "edit"].includes(action)) return pbpSaveFailure("invalid");
   if (message.expectBookmarked !== undefined && typeof message.expectBookmarked !== "boolean") return pbpSaveFailure("invalid");
@@ -2216,7 +2214,7 @@ async function pbpReaderBookmarkRequest(message, sender) {
   // Only an edit sends the editor's own text. Save keeps an existing bookmark
   // as it is, and Read Later changes the flag on the bookmark it reads now.
   const result = await submitSaveIntent(intent, { expectedAccount: context.account, readerAction: action, readerDraft: draft, readerExpectBookmarked: message.expectBookmarked === true, summaryRange,
-    ...(action === "edit" ? { verify: { expectedVersion: pbpLoadedVersion(message.expectedVersion) } } : {}) });
+    ...(action === "edit" ? { verify: { expectedVersion: pbpLoadedVersion(message.expectedVersion), organize } } : {}) });
   const current = await pbpReadFreshBookmarkAuthForAccount(context.account);
   if (!current) return pbpSaveFailure("account_changed");
   // Changed elsewhere: the reader takes the bookmark as the check found it.

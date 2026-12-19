@@ -4989,6 +4989,8 @@
   "readerBookmarkSaved": {"message": "Zapisano"},
   "readerBookmarkLater": {"message": "Przeczytaj później"},
   "readerBookmarkMarkRead": {"message": "Oznacz jako przeczytane"},
+  "readerBookmarkDraft": {"message": "Masz niezapisane zmiany. Otwórz ponownie edytor zakładki, aby kontynuować."},
+  "readerBookmarkFinishEdit": {"message": "Najpierw zapisz lub anuluj zmiany."},
   "readerBookmarkEdit": {"message": "Edytuj zakładkę"},
   "readerBookmarkChecking": {"message": "Sprawdzanie zakładki…"},
   "readerBookmarkSaving": {"message": "Zapisywanie…"},

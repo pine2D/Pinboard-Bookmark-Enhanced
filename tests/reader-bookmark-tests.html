@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="114"><title>Reader Bookmark Tests</title></head><body>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="116"><title>Reader Bookmark Tests</title></head><body>
 <div id="results"></div><script src="../shared.js"></script><script src="../wayback.js"></script><script src="../bookmark-services.js"></script><script src="fixtures/case-filter.js"></script><script src="fixtures/chrome-mock.js"></script><script src="fixtures/sw-realm.js"></script><script>
 function assert(x, msg) { if (!x) throw new Error(msg || "assertion failed"); }
 function equal(a, b) { assert(a === b, JSON.stringify(a) + " !== " + JSON.stringify(b)); }
@@ -361,6 +361,22 @@ await test("self-hosted state enables quoted tags and reader edit keeps existing
   const draft = {...state.bookmark, tags:'"machine learning" "NEW TAG"'};
   const prepared = await h.pbpPrepareReaderSaveIntent(base(), "edit", draft, {optRespectTagCase:false, aiTagSeparator:"_"}, {account, service:"karakeep", epoch:1});
   equal(prepared.intent.tags, '"machine learning" NEW_TAG');
+});
+await test("reader only hands validated Karakeep edits to the verified save path", async () => {
+  const account = "karakeep:fixture";
+  const h = await harness({account, service:"karakeep", slot:{account}, post:{...POST, bookmarkId:"r1", favourited:true}});
+  const state = await h.pbpReaderBookmarkRequest({type:"mdReaderBookmarkState", account}, SENDER);
+  equal(state.bookmark.favourited, true);
+  const msg = {type:"mdReaderBookmarkSave", account, action:"edit", draft:state.bookmark, expectBookmarked:true};
+  const organize = {bookmarkId:"r1", favourited:false, lists:[{id:"a",add:true}]};
+  for (const invalid of [{action:"save"}, {expectBookmarked:false}, {organize:{...organize, lists:[...organize.lists,...organize.lists]}},
+      {organize:{...organize, favourited:1}}, {organize:{bookmarkId:null,lists:[{id:"a",add:false}]},expectBookmarked:false}]) {
+    equal((await h.pbpReaderBookmarkRequest({...msg, organize, ...invalid}, SENDER)).reason, "invalid");
+    assert(!h.env.submitted);
+  }
+  await h.pbpReaderBookmarkRequest({...msg, organize:{...organize, extra:"ignored"}}, SENDER);
+  equal(JSON.stringify(h.env.submitted.opts.verify.organize), JSON.stringify(organize));
+  assert(!("organize" in h.env.submitted.opts.readerDraft));
 });
 await test("self-hosted reader edit honors exact library spelling before minting with respect case off", async () => {
   const account = "karakeep:fixture";
@@ -2082,6 +2098,44 @@ async function deleteUiHarness(options = {}) {
   await settle(); await w.pbpReaderBookmarkAction("edit");
   return { ...h, w, frame, requests, settle, node: name => w.document.getElementById("reader-bookmark-" + name) };
 }
+await test("reader completions reject foreign, stale, dismissed and superseded vocabulary", async () => {
+  const h = await deleteUiHarness();
+  try {
+    const tags = h.node("tags"), menu = h.node("suggestions");
+    const type = async (line, data) => {
+      h.w.chrome.storage = {local:{get:async () => ({cached_user_tags:await data})}};
+      tags.focus();
+      tags.value = line;
+      tags.dispatchEvent(new h.w.Event("input", {bubbles:true}));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    };
+    const vocab = {account:"alice", timestamp:Date.now(), counts:{Javascript:4,Java:2}};
+    const reopen = async () => { h.node("cancel").click(); await h.w.pbpReaderBookmarkAction("edit"); };
+    for (const invalid of [{...vocab,account:"bob"},{...vocab,timestamp:Date.now()-3*3600000}]) {
+      await type("ja", invalid);
+      assert(menu.hidden && !menu.childElementCount);
+      await reopen();
+    }
+    let release;
+    await type("ja", new Promise(resolve => {release=resolve;}));
+    h.node("editor").hidePopover();
+    release(vocab);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert(menu.hidden && !menu.childElementCount);
+    await h.w.pbpReaderBookmarkAction("later");
+    equal(tags.value,"ja");
+    equal(h.node("editor-status").textContent,"readerBookmarkFinishEdit");
+    assert(!h.requests.some(msg=>msg.type==="mdReaderBookmarkSave"));
+    await type("javascript ja", vocab);
+    equal(menu.textContent, "Java");
+    menu.firstElementChild.click();
+    equal(tags.value, "javascript Java ");
+    await type("ja", vocab);
+    h.w.document.dispatchEvent(new h.w.CustomEvent("pbp:bookmark-account-changed", {detail:{account:"bob"}}));
+    await h.settle();
+    assert(menu.hidden && !menu.childElementCount && !tags.value && !h.node("editor").matches(":popover-open"));
+  } finally { h.frame.remove(); }
+});
 await test("editor offers delete only for a known saved bookmark; cancel and Escape preserve edits", async () => {
   for (const saved of [false, true]) {
     const h = await deleteUiHarness({ post: saved ? { ...POST } : null });

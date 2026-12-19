@@ -4989,6 +4989,8 @@
   "readerBookmarkSaved": {"message": "Сохранено"},
   "readerBookmarkLater": {"message": "Прочитать позже"},
   "readerBookmarkMarkRead": {"message": "Отметить как прочитанное"},
+  "readerBookmarkDraft": {"message": "Есть несохранённые изменения. Снова откройте редактор закладки, чтобы продолжить."},
+  "readerBookmarkFinishEdit": {"message": "Сначала сохраните или отмените изменения."},
   "readerBookmarkEdit": {"message": "Изменить закладку"},
   "readerBookmarkChecking": {"message": "Проверка закладки…"},
   "readerBookmarkSaving": {"message": "Сохранение…"},

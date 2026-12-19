@@ -605,6 +605,19 @@ try{
       await editor.waitFor();
       await reader.locator('#reader-bookmark-title').fill('Pending reader title');
       await reader.locator('#reader-bookmark-tags').fill('pending-tag');
+      if(desired){
+        await editor.screenshot({path:join(evidenceDir,'reader-'+service+'-edit.png')});
+        await reader.mouse.click(800,90);
+        assert(!await editor.isVisible(),'outside click should dismiss the editor');
+        await reader.locator('#reader-bookmark-edit').click();
+        await editor.waitFor();
+        assert.equal(await reader.locator('#reader-bookmark-title').inputValue(),'Pending reader title','lost draft after dismissal');
+        await reader.keyboard.press('Escape');
+        await editor.waitFor({state:'hidden'});
+        await reader.locator('#reader-bookmark-save').click();
+        await editor.waitFor();
+        assert.equal(await reader.locator('#reader-bookmark-tags').inputValue(),'pending-tag');
+      }
       const before=requests.length;
       const archive=reader.locator('#reader-bookmark-'+button+'[aria-busy="false"]');
       await archive.click();
@@ -1082,6 +1095,77 @@ try{
           await popup.locator('body').screenshot({path:join(evidenceDir,'non-web-'+service+'.png')});
         }finally{await popup.close();}
 
+        const reader=await ctx.newPage();
+        const previous=await worker.evaluate(()=>chrome.storage.local.get('cached_user_tags'));
+        try{
+          await worker.evaluate(async url=>{
+            const {account}=await getCurrentBookmarkAuth();
+            await chrome.storage.local.set({md_preview_data_ux:{markdown:'# Runtime article\n\nSynthetic text.',title:'Article',url,baseUrl:url,
+              account,tags:[],description:'',source:'local',ts:Date.now()},
+              cached_user_tags:{account,counts:{'machine learning':9,'data science':2},timestamp:Date.now()}});
+          },address);
+          await reader.goto(pageUrl+'md-preview.html?k=ux');
+          const el=name=>reader.locator('#reader-bookmark-'+name);
+          await reader.locator('#reader-bookmark-edit[aria-busy="false"]').click();
+          await el('editor').waitFor();
+          assert.equal(await el('lists').isVisible(),kk);
+          assert.equal(await el('star').isVisible(),kk);
+          const tags=el('tags');
+          await tags.fill('qa mach');
+          await el('suggestions').waitFor();
+          await tags.press('Escape');
+          assert(await el('editor').isVisible() && !await el('suggestions').isVisible());
+          await tags.fill('qa "machine l');
+          await el('suggestions').waitFor();
+          await tags.press('ArrowDown');
+          assert.equal(await el('suggestions').locator('[aria-selected="true"]').textContent(),'machine learning');
+          await el('editor').screenshot({path:join(evidenceDir,'reader-'+service+'-tags.png')});
+          await tags.press('Enter');
+          assert.equal(await tags.inputValue(),'qa "machine learning" ');
+          await tags.fill('qa "machine learning" mach');
+          assert(!await el('suggestions').isVisible());
+          await tags.fill('qa "machine learning"');
+          const start=requests.length;
+          await tags.dispatchEvent('keydown',{key:'Enter',ctrlKey:true,isComposing:true});
+          assert(await el('editor').isVisible());
+          if(kk){
+            await el('star').check();
+            await el('lists').click();
+            const lists=el('manual-lists').locator('input');
+            await lists.first().waitFor();
+            assert.deepEqual(await lists.evaluateAll(items=>items.map(el=>el.checked)),[false,false,false]);
+            await lists.nth(0).check();
+            await lists.nth(1).check();
+            await reader.setViewportSize({width:360,height:620});
+            await reader.evaluate(()=>document.documentElement.dataset.readerTheme='platinum');
+            await el('editor').screenshot({path:join(evidenceDir,'reader-karakeep-lists.png')});
+            assert(await el('editor').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+            unavailableList='b';
+            try{
+              await el('title').press('Control+Enter');
+              await el('editor-status').filter({hasText:en.bookmarkPartialLists.message}).waitFor({timeout:8000});
+            }finally{unavailableList=null;}
+            await lists.first().waitFor();
+            assert.deepEqual(await lists.evaluateAll(items=>items.map(el=>el.checked)),[true,true,false]);
+            assert(stored.favourited);
+            assert(listMembers.has('a/'+stored.id) && !listMembers.has('b/'+stored.id));
+          }else assert(!requests.slice(start).some(r=>r.method!=='GET'));
+          const retry=requests.length;
+          await el('title').press('Meta+Enter');
+          await el('editor').waitFor({state:'hidden',timeout:8000});
+          if(kk){
+            assert(listMembers.has('b/'+stored.id));
+            assert.deepEqual(requests.slice(retry).filter(r=>r.method!=='GET' && r.path.startsWith('lists/')).map(r=>r.path),
+              ['lists/b/bookmarks/'+stored.id]);
+          }
+          assert.deepEqual(kk?stored.tags.map(t=>t.name):stored.tag_names,['qa','machine learning']);
+        }finally{
+          await reader.close();
+          await worker.evaluate(async old=>{
+            await chrome.storage.local.remove(['md_preview_data_ux','cached_user_tags']);
+            await chrome.storage.local.set(old);
+          },previous);
+        }
         // The older popup cannot keep offering archive after another client
         // deletes the record. A clean form refreshes to Save without a write.
         await forgetLookups();

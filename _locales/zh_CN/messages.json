@@ -4983,6 +4983,8 @@
   "readerBookmarkSaved": {"message": "已保存"},
   "readerBookmarkLater": {"message": "稍后阅读"},
   "readerBookmarkMarkRead": {"message": "标为已读"},
+  "readerBookmarkDraft": {"message": "修改还没保存。重新打开书签编辑器可继续。"},
+  "readerBookmarkFinishEdit": {"message": "请先保存或取消当前修改。"},
   "readerBookmarkEdit": {"message": "编辑书签"},
   "readerBookmarkChecking": {"message": "正在检查书签…"},
   "readerBookmarkSaving": {"message": "正在保存…"},

@@ -4989,6 +4989,8 @@
   "readerBookmarkSaved": {"message": "已儲存"},
   "readerBookmarkLater": {"message": "稍後閱讀"},
   "readerBookmarkMarkRead": {"message": "標為已讀"},
+  "readerBookmarkDraft": {"message": "修改尚未儲存。重新開啟書籤編輯器即可繼續。"},
+  "readerBookmarkFinishEdit": {"message": "請先儲存或取消目前的修改。"},
   "readerBookmarkEdit": {"message": "編輯書籤"},
   "readerBookmarkChecking": {"message": "正在檢查書籤…"},
   "readerBookmarkSaving": {"message": "正在儲存…"},

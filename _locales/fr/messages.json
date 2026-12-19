@@ -4989,6 +4989,8 @@
   "readerBookmarkSaved": {"message": "Enregistré"},
   "readerBookmarkLater": {"message": "Lire plus tard"},
   "readerBookmarkMarkRead": {"message": "Marquer comme lu"},
+  "readerBookmarkDraft": {"message": "Modifications non enregistrées. Rouvrez l’éditeur de signets pour continuer."},
+  "readerBookmarkFinishEdit": {"message": "Enregistrez ou annulez d’abord vos modifications."},
   "readerBookmarkEdit": {"message": "Modifier le signet"},
   "readerBookmarkChecking": {"message": "Vérification du signet…"},
   "readerBookmarkSaving": {"message": "Enregistrement…"},
