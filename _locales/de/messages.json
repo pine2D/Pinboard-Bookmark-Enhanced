@@ -4573,7 +4573,7 @@
     "message": "Authorization-Header (optional)"
   },
   "mdTargetWebhookOnboarding": {
-    "message": "Sendet ein JSON-Payload {title, url, date, tags, markdown} per POST an deinen Endpunkt, bei aktivierter Option „Erweiterte Metadaten einschließen“ zusätzlich Autor, Website und weitere Metadatenfelder. Ein von dir gesetzter Authorization-Wert wird unverändert gesendet (z. B. Bearer <token> oder Token <key>), sodass jedes Auth-Schema funktioniert. Für n8n, Make, Zapier, Readwise oder jeden selbst gehosteten Empfänger; hier ist kein Konto nötig."
+    "message": "Sendet Titel, URL, Datum, Tags und Markdown als JSON. Erweiterte Metadaten ergänzen unter anderem Autor und Website. Gib den vollständigen Wert für Authorization ein, etwa Bearer <token>. Er wird unverändert gesendet."
   },
   "mdTargetWebhookHttpWarn": {
     "message": "Blockiert: Verwende HTTPS oder HTTP nur für localhost, 127.0.0.1 oder [::1]. LAN-/öffentliches HTTP, ungültige URLs und URLs mit Zugangsdaten werden nicht gesendet."
@@ -4868,7 +4868,7 @@
   "settingsSearchPlaceholder": { "message": "Suchen" },
   "settingsSearchNoResults": { "message": "Keine passenden Einstellungen. Suche nach einer Funktion oder einem Bedienelement." },
   "diagnosticsTitle": { "message": "Support-Diagnose" },
-  "diagnosticsHint": { "message": "Kopiert Erweiterungsversion, Browser und Sprache, KI-Anbieter, welche Dienste eingerichtet sind, Funktionsschalter, Berechtigungen, Speicher- und Cache-Nutzung, Warteschlangen- und Stapelzähler, Ergebnisse der Verbindungstests und Fehlercodes. Zugangsdaten, Kontonamen, Seitenadressen, Inhalte und eigene Endpunkte bleiben ausgeschlossen." },
+  "diagnosticsHint": { "message": "Kopiert Angaben zu Version, Einstellungen und Nutzung sowie Verbindungstests und Fehlercodes. Zugangsdaten, Kontonamen, Seitenadressen, Inhalte und eigene Dienstadressen werden ausgelassen." },
   "diagnosticsCopy": { "message": "Diagnose kopieren" },
   "diagnosticsCopied": { "message": "Diagnose kopiert" },
   "diagnosticsCopyFailed": { "message": "Die Diagnose konnte nicht kopiert werden. Prüfe den Zugriff auf die Zwischenablage und versuche es erneut." },

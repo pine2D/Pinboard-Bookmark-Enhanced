@@ -4573,7 +4573,7 @@
     "message": "Authorization ヘッダー（任意）"
   },
   "mdTargetWebhookOnboarding": {
-    "message": "JSON ペイロード {title, url, date, tags, markdown} をエンドポイントに POST します。「拡張メタデータを含める」がオンの場合は、著者やサイトなどのメタデータ フィールドも追加されます。設定した Authorization 値はそのまま送信されるため（例：Bearer <token> や Token <key>）、あらゆる認証方式に対応します。n8n、Make、Zapier、Readwise、または任意の自己ホスト型レシーバーで利用できます。ここでのアカウント登録は不要です。"
+    "message": "タイトル、URL、日付、タグ、Markdown 本文を JSON で送信します。拡張メタデータを含めると、著者やサイト名なども送信します。Authorization は入力したとおりに送信されます。Bearer <token> のように値を省略せずに入力してください。"
   },
   "mdTargetWebhookHttpWarn": {
     "message": "ブロックしました。HTTPS、または localhost、127.0.0.1、[::1] に限り HTTP を使用してください。LAN／公開 HTTP、不正な URL、認証情報を含む URL は送信されません。"
@@ -4868,7 +4868,7 @@
   "settingsSearchPlaceholder": { "message": "設定を検索" },
   "settingsSearchNoResults": { "message": "一致する設定がありません。機能名や操作項目名で検索してください。" },
   "diagnosticsTitle": { "message": "サポート用診断情報" },
-  "diagnosticsHint": { "message": "拡張機能のバージョン、ブラウザーと言語、AI プロバイダー、各サービスの設定状況、機能のオン/オフ、権限、ストレージとキャッシュの使用量、キューと一括保存の件数、接続テストの結果、エラー コードをコピーします。認証情報、アカウント名、ページ URL、本文、カスタム接続先は含みません。" },
+  "diagnosticsHint": { "message": "バージョン、設定の概要、使用量、接続テストの結果、エラーコードをコピーします。認証情報、アカウント名、ページ URL、本文、カスタム接続先は含みません。" },
   "diagnosticsCopy": { "message": "診断情報をコピー" },
   "diagnosticsCopied": { "message": "診断情報をコピーしました" },
   "diagnosticsCopyFailed": { "message": "診断情報をコピーできませんでした。クリップボードへのアクセスを確認して、もう一度お試しください。" },

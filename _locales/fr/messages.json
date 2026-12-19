@@ -4573,7 +4573,7 @@
     "message": "En-tête Authorization (facultatif)"
   },
   "mdTargetWebhookOnboarding": {
-    "message": "Envoie une requête POST avec une charge utile JSON {title, url, date, tags, markdown} vers votre point de terminaison, ainsi que l'auteur, le site et d'autres champs de métadonnées lorsque « Inclure les métadonnées étendues » est activé. Toute valeur Authorization que vous définissez est envoyée telle quelle (p. ex. Bearer <token> ou Token <key>), donc n'importe quel schéma d'authentification fonctionne. Pour n8n, Make, Zapier, Readwise ou tout récepteur auto-hébergé ; aucun compte requis ici."
+    "message": "Envoie le titre, l’URL, la date, les étiquettes et le texte Markdown au format JSON. Les métadonnées étendues ajoutent notamment l’auteur et le site. Saisissez la valeur complète du champ Authorization, par exemple Bearer <token>. Elle sera transmise telle quelle."
   },
   "mdTargetWebhookHttpWarn": {
     "message": "Bloqué : utilisez HTTPS, ou HTTP uniquement pour localhost, 127.0.0.1 ou [::1]. Les URL HTTP sur réseau local/public, non valides ou contenant des identifiants ne sont pas envoyées."
@@ -4868,7 +4868,7 @@
   "settingsSearchPlaceholder": { "message": "Rechercher" },
   "settingsSearchNoResults": { "message": "Aucun paramètre correspondant. Essayez le nom d’une fonction ou d’une commande." },
   "diagnosticsTitle": { "message": "Diagnostic d’assistance" },
-  "diagnosticsHint": { "message": "Copie la version de l’extension, le navigateur et sa langue, le fournisseur d’IA, les services configurés, l’état des fonctionnalités, les autorisations, l’utilisation du stockage et du cache, le nombre d’éléments en file d’attente et en lot, les résultats des tests de connexion et les codes d’erreur. Les identifiants, noms de compte, URL de pages, contenus et points d’accès personnalisés sont exclus." },
+  "diagnosticsHint": { "message": "Copie la version, un aperçu des paramètres, les statistiques d’utilisation, les résultats des tests de connexion et les codes d’erreur. Les identifiants, noms de compte, URL des pages, contenus et adresses de service personnalisées sont exclus." },
   "diagnosticsCopy": { "message": "Copier le diagnostic" },
   "diagnosticsCopied": { "message": "Diagnostic copié" },
   "diagnosticsCopyFailed": { "message": "Impossible de copier le diagnostic. Vérifiez l’accès au presse-papiers et réessayez." },

@@ -4573,7 +4573,7 @@
     "message": "Authorization 標頭（選填）"
   },
   "mdTargetWebhookOnboarding": {
-    "message": "以 JSON 格式 POST {title, url, date, tags, markdown} 到你的接收端；開啟「包含擴充中繼資料」時還會附帶作者、來源網站等欄位。你填寫的 Authorization 值會原樣傳送（例如 Bearer <token> 或 Token <key>），因此支援任何驗證方式。可搭配 n8n、Make、Zapier、Readwise 或任何自架接收端使用，無需在此註冊帳號。"
+    "message": "以 JSON 傳送標題、網址、日期、標籤和 Markdown 內文。開啟「包含擴充中繼資料」後，還會傳送作者、來源網站等資訊。Authorization 會原樣傳送，請填入完整的值，例如 Bearer <token>。"
   },
   "mdTargetWebhookHttpWarn": {
     "message": "已封鎖：請使用 HTTPS；HTTP 僅允許 localhost、127.0.0.1 或 [::1]。區域網路／公網 HTTP、無效網址及含帳號密碼的網址不會傳送。"
@@ -4868,7 +4868,7 @@
   "settingsSearchPlaceholder": { "message": "搜尋設定" },
   "settingsSearchNoResults": { "message": "找不到符合的設定，請嘗試搜尋功能或控制項名稱。" },
   "diagnosticsTitle": { "message": "診斷資訊" },
-  "diagnosticsHint": { "message": "複製擴充功能版本、瀏覽器與語言、AI 服務商、各服務是否已設定、功能開關、權限、儲存空間與快取用量、佇列與批次任務計數、連線測試結果和錯誤代碼；不包含憑證、帳號名稱、頁面網址、正文或自訂端點。" },
+  "diagnosticsHint": { "message": "複製版本、設定概況、資源用量、連線測試結果和錯誤代碼。不含憑證、帳號名稱、頁面網址、內文或自訂服務網址。" },
   "diagnosticsCopy": { "message": "複製診斷資訊" },
   "diagnosticsCopied": { "message": "已複製診斷資訊" },
   "diagnosticsCopyFailed": { "message": "無法複製診斷資訊，請檢查剪貼簿權限後再試一次。" },

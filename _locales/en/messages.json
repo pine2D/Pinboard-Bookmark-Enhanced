@@ -4583,7 +4583,7 @@
     "message": "Authorization header (optional)"
   },
   "mdTargetWebhookOnboarding": {
-    "message": "POSTs a JSON payload {title, url, date, tags, markdown} to your endpoint, plus author, site and other metadata fields when \"Include extended metadata\" is on. Any Authorization value you set is sent verbatim (e.g. Bearer <token> or Token <key>), so any auth scheme works. For n8n, Make, Zapier, Readwise, or any self-hosted receiver; no account is needed here."
+    "message": "Sends the title, URL, date, tags and Markdown as JSON. Extended metadata adds the author, site and more. Enter the full Authorization value, such as Bearer <token>. It’s sent as entered."
   },
   "mdTargetWebhookHttpWarn": {
     "message": "Blocked: use HTTPS, or HTTP only for localhost, 127.0.0.1, or [::1]. LAN/public HTTP, malformed URLs, and URLs containing credentials are not sent."
@@ -4879,7 +4879,7 @@
   "settingsSearchPlaceholder": { "message": "Search settings" },
   "settingsSearchNoResults": { "message": "No matching settings. Try a feature or control name." },
   "diagnosticsTitle": { "message": "Support Diagnostics" },
-  "diagnosticsHint": { "message": "Copies the extension version, browser and language, AI provider, which services are set up, feature switches, permissions, storage and cache usage, queue and batch counts, connection test results, and error codes. Credentials, account names, page URLs, content, and custom endpoints are excluded." },
+  "diagnosticsHint": { "message": "Copies version and settings details, usage counts, connection test results and error codes. Excludes credentials, account names, page URLs, content and custom service URLs." },
   "diagnosticsCopy": { "message": "Copy diagnostics" },
   "diagnosticsCopied": { "message": "Diagnostics copied" },
   "diagnosticsCopyFailed": { "message": "Could not copy diagnostics. Check clipboard access and try again." },

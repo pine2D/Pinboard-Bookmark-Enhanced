@@ -4573,7 +4573,7 @@
     "message": "Nagłówek Authorization (opcjonalnie)"
   },
   "mdTargetWebhookOnboarding": {
-    "message": "Wysyła metodą POST ładunek JSON {title, url, date, tags, markdown} do Twojego endpointu, a gdy włączona jest opcja „Dołącz rozszerzone metadane”, także autora, witrynę i inne pola metadanych. Ustawiona wartość Authorization jest wysyłana dosłownie (np. Bearer <token> lub Token <key>), więc działa dowolny schemat uwierzytelniania. Do n8n, Make, Zapier, Readwise lub dowolnego samodzielnie hostowanego odbiorcy — bez potrzeby zakładania konta."
+    "message": "Wysyła tytuł, adres URL, datę, tagi i tekst Markdown w formacie JSON. Rozszerzone metadane zawierają m.in. autora i nazwę witryny. Wpisz pełną wartość pola Authorization, np. Bearer <token>. Zostanie wysłana bez zmian."
   },
   "mdTargetWebhookHttpWarn": {
     "message": "Zablokowano: użyj HTTPS albo HTTP tylko dla localhost, 127.0.0.1 lub [::1]. Adresy HTTP w sieci LAN/publicznej, nieprawidłowe adresy URL i adresy z danymi logowania nie są wysyłane."
@@ -4868,7 +4868,7 @@
   "settingsSearchPlaceholder": { "message": "Szukaj" },
   "settingsSearchNoResults": { "message": "Brak pasujących ustawień. Wpisz nazwę funkcji lub elementu sterującego." },
   "diagnosticsTitle": { "message": "Dane diagnostyczne" },
-  "diagnosticsHint": { "message": "Kopiuje wersję rozszerzenia, przeglądarkę i język, dostawcę AI, informację, które usługi są skonfigurowane, przełączniki funkcji, uprawnienia, zajętość pamięci i pamięci podręcznej, liczniki kolejki i zapisu zbiorczego, wyniki testów połączenia oraz kody błędów. Pomija dane logowania, nazwy kont, adresy stron, treść i własne punkty końcowe." },
+  "diagnosticsHint": { "message": "Kopiuje wersję, podsumowanie ustawień, statystyki użycia, wyniki testów połączenia i kody błędów. Pomija dane logowania, nazwy kont, adresy stron, treść i własne adresy usług." },
   "diagnosticsCopy": { "message": "Kopiuj dane diagnostyczne" },
   "diagnosticsCopied": { "message": "Skopiowano dane diagnostyczne" },
   "diagnosticsCopyFailed": { "message": "Nie udało się skopiować danych diagnostycznych. Sprawdź dostęp do schowka i spróbuj ponownie." },
