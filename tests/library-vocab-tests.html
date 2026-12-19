@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="604"><title>library-vocab Tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="606"><title>library-vocab Tests</title>
 <link rel="stylesheet" href="../library.css">
 <style>
 body{font-family:monospace;padding:16px}.case{padding:5px;border-bottom:1px solid #ddd}.pass{color:#176}.fail{color:#b00}
@@ -4262,6 +4262,11 @@ await (async () => {
       save()?.click();await settle();
       check("B updating a definition leaves notes, groups and learning state alone", store[0]?.note==="keep this note"&&store[0]?.status==="known"&&store[0]?.groups[0]==="Keep"&&store[0]?.gloss==="Move swiftly on foot.");
 
+      const updated=panel().querySelector(".vocab-save-controls > .save-status");
+      check("B updating in place confirms beside the definition without scrolling to the note footer",
+        updated?.textContent.includes("dictSavedVocab")&&!$id("vocab-status").textContent);
+      choose("Operate");
+      check("B changing the definition drops the previous confirmation", updated?.textContent==="");
       await run();choose("Operate");store=[];
       const beforeDeleted=writes.length;save()?.click();await settle();
       check("B an Update whose word was deleted requires an explicit new Save",writes.length===beforeDeleted&&save()?.textContent.includes("dictSaveVocab"));
@@ -4459,7 +4464,8 @@ await (async () => {
       _pbpVocabLookupOther("run", "en"); await settle(); removeOldAtCommit = true; await collect(); removeOldAtCommit = false;
       check("B saving still opens and confirms the new word when the previously open word vanished before refresh",
         rows.some(row => row.term === "run") && _pbpVocabDetailWordId === pbpDictVocabKey(scope, "en", "run") &&
-        $id("vocab-status").textContent.includes("dictSavedVocab"));
+        $id("vocab-status").textContent.includes("dictSavedVocab") &&
+        $id("vocab-status").closest("#vocab-detail .vocab-pron-row"));
 
       rows = [word("existing")]; prepare(); _pbpVocabRenderDetail(rows[0]);
       _pbpVocabLookupOther("run", "en"); await settle(); readFails = true; await collect(); readFails = false;

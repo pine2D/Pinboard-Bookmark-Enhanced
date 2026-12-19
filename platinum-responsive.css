@@ -89,8 +89,7 @@
     margin-inline: -20px;
   }
   html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
-    :is(.notes-detail-back, .ask-library-back),
-  html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) #vocab-detail-back {
+    :is(.notes-detail-back, .ask-library-back, .vocab-detail-back) {
     background: var(--pt-face);
     color: var(--pt-ink);
     font-weight: 700;

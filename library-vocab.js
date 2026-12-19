@@ -1248,6 +1248,7 @@ function _pbpVocabAcceptLookupResult(state, source, norm) {
     const foot = state.host.querySelector(".vocab-ref-foot");
     if (foot) foot.prepend(panel); else state.host.appendChild(panel);
     definition.addEventListener("change", () => {
+      feedback.textContent = "";
       state.manualChoice = _pbpVocabLookupChoiceIdentity(state.choices.get(definition.value));
       state.choiceRevoked = !state.manualChoice;
       _pbpVocabSyncLookupSave(state);
@@ -1283,6 +1284,9 @@ async function _pbpVocabSaveLookup(state) {
   const packRevision = state.packRevision || 0;
   const gen = ++_vocabRenderGen;
   state.busy = true;
+  clearTimeout(state.feedbackTimer);
+  state.feedback.textContent = "";
+  _pbpVocabDropDoneMessage();
   _pbpVocabSyncLookupSave(state);
   const live = () => gen === _vocabRenderGen && state.live() && (!choice.packId || (state.packRevision || 0) === packRevision);
   try {
@@ -1316,7 +1320,17 @@ async function _pbpVocabSaveLookup(state) {
     if (gen !== _vocabRenderGen || state.intent !== _vocabLookupIntent) return;
     if (!refreshed) { _pbpVocabFlashStatus(false, t("vocabRefreshFailed")); return; }
     _pbpVocabOpenSavedWord(saved.id);
-    _pbpVocabFlashStatus(true, t("dictSavedVocab"));
+    // Updating the open word preserves the lookup and its scroll position.
+    // Opening a different word replaces the bar and returns to the heading.
+    if (state.live() && state.feedback.isConnected) {
+      const feedback = state.feedback;
+      setStatusIcon(feedback, true, t("dictSavedVocab"));
+      state.feedbackTimer = setTimeout(() => { feedback.textContent = ""; }, 3000);
+    } else {
+      _vocabStatusOrigin = "lookup";
+      _pbpVocabStatusHost();
+      _pbpVocabFlashStatus(true, t("dictSavedVocab"));
+    }
   } catch (err) {
     console.warn("library lookup save failed:", err.name, err.message);
     if (live()) setStatusIcon(state.feedback, false, t("dictVocabSaveFailed"));
@@ -2019,8 +2033,8 @@ function _pbpVocabFocusNarrowBack() {
 // options page has no detail pane to move anything into.
 let _vocabStatusDetailReady = false;
 // Where the last user action started: "list" (the list pane or the export
-// menu it opens), "manage" (the word's status / groups row), "tail" (any
-// other control in the detail), or null before the first one. Read by
+// menu it opens), "manage" (the word's status / groups row), "lookup"
+// (a newly opened result), "tail" (other detail controls), or null. Read by
 // _pbpVocabStatusHost so a message lands beside the control that caused it,
 // not at the end of a detail the reader may never scroll to. Only controls
 // count: scrolling or selecting text in the detail is not an action.
@@ -2059,8 +2073,8 @@ function _pbpVocabStatusHost(detailReady) {
   // row is on screen -> its slot (T4); an action from the list pane, or no
   // detail in its final shape -> a line of its own under the count row (a
   // failure is often two sentences, so it never shares that single-line row);
-  // otherwise the detail: beside the status / groups row when that is where
-  // the action started, else the tail's footer between the delete and Save.
+  // otherwise the detail: the newly opened word, the status / groups row
+  // when that is where the action started, else the footer beside Save.
   // The list pane is taken off the page by narrow detail (display: none at
   // <=860): "on screen" is read from what is rendered, not from
   // _pbpVocabNarrowMode, so a message never parks in an invisible host and a
@@ -2074,8 +2088,9 @@ function _pbpVocabStatusHost(detailReady) {
   const slot = !listGone && batch && batch.classList.contains("selecting") ? batch.querySelector(".lib-batch-status") : null;
   const detailHost = _vocabStatusDetailReady && (listGone || (_vocabStatusOrigin !== "list" && _vocabStatusOrigin !== null));
   const manage = detailHost && _vocabStatusOrigin === "manage" ? document.querySelector("#vocab-detail .vocab-manage-row") : null;
-  const footer = detailHost && !manage ? document.querySelector("#vocab-detail-tail .vocab-detail-footer") : null;
-  const host = slot || manage || footer || pane;
+  const lookup = detailHost && _vocabStatusOrigin === "lookup" ? document.querySelector("#vocab-detail .vocab-pron-row") : null;
+  const footer = detailHost && !manage && !lookup ? document.querySelector("#vocab-detail-tail .vocab-detail-footer") : null;
+  const host = slot || lookup || manage || footer || pane;
   if (host === footer) {
     const save = footer.querySelector(".vocab-note-save");
     if (el.parentNode !== footer || el.nextElementSibling !== save) footer.insertBefore(el, save);

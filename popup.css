@@ -907,7 +907,11 @@ html .existing-banner button.action-link { color: inherit; text-decoration: unde
    between two bg2 bands (header, warning), and the quick actions -- whose
    divider is hidden here -- sat flush under the warning (critique 2026-10-19).
    Only leave space below the warning when it leads into shortcuts. */
-#main-section.unsupported-url .form-body { padding-top: 0; }
+#main-section.unsupported-url .form-body {
+  padding-top: 0;
+  /* No label column here. Align quick-action results with the warning. */
+  --pp-label-indent: var(--pp-sp-5);
+}
 #main-section.unsupported-url + .quick-actions[data-shortcuts] { padding-top: var(--pp-sp-4); }
 .row { --pp-row-control-h: var(--pp-control-h); display: flex; padding: var(--pp-sp-2) var(--pp-sp-5); gap: var(--pp-sp-4); }
 #presets-row, #suggest-row, #ai-tags-row, #ai-setup-row { --pp-row-control-h: var(--pp-control-h-sm); }
@@ -1177,9 +1181,9 @@ button.offline-clear:focus-visible, button.offline-toggle:focus-visible { outlin
 .ac-item { padding: var(--pp-sp-2) var(--pp-sp-3); cursor: pointer; font-size: 12px; display: flex; align-items: center; justify-content: space-between; }
 .ac-item:hover, .ac-item.selected { background: var(--pp-drop-hover); }
 .ac-count { color: var(--pp-fg-hint); font-size: 11px; margin-left: var(--pp-sp-2); flex-shrink: 0; }
-.ac-new-hint { color: var(--pp-fg-hint); cursor: pointer; }   /* upright: CJK has no true italic */
+.ac-new-hint { justify-content: flex-start; color: var(--pp-fg-hint); cursor: pointer; }   /* upright: CJK has no true italic */
 .ac-new-hint:hover { background: var(--pp-drop-hover); color: var(--pp-fg); }
-.ac-new-icon { color: var(--pp-accent); font-style: normal; font-weight: bold; margin-right: var(--pp-sp-1); }
+.ac-new-icon { flex: none; color: var(--pp-accent); font-style: normal; font-weight: bold; margin-inline-end: var(--pp-sp-2); }
 .ac-new-hint:is(:hover, .selected) .ac-new-icon { color: inherit; }
 .ac-hint-footer {
   flex: 0 0 auto;
@@ -1414,7 +1418,7 @@ button.recent-bm-item {
   height: var(--pp-control-h);
   border: none;
   background: none;
-  padding: 0;
+  padding: 0 var(--pp-sp-3); /* Keep the inset focus ring off the title. */
   font-size: var(--pp-text-body-sm);
   cursor: pointer;
 }

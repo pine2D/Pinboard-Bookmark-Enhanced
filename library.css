@@ -1349,7 +1349,6 @@ html.motion-ready .notes-hit-btn { transition: background-color var(--motion-sta
     overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap;
   }
 }
-#vocab-export-open[aria-expanded="true"] { background: var(--lib-btn-hover); color: var(--lib-btn-fg); }
 .vocab-export-menu[popover] {
   padding: var(--lib-sp-1);
   max-height: var(--listbox-room, 330px);
@@ -1753,13 +1752,13 @@ html.motion-ready .notes-excerpt-jump { transition: background-color var(--motio
   white-space: normal;
   font-size: var(--lib-text-secondary);
   line-height: var(--lib-lh-secondary);
-  color: var(--lib-fg-muted);
 }
-/* The two hosts beside where an action started (spec §4.7 amended
+/* The hosts beside where an action started (spec §4.7 amended
    2026-10-16, _pbpVocabStatusHost): a line of its own under the list pane's
    count row -- that row is single-line by contract, and a failure is often
    two sentences -- and a wrapped line closing the word's status / groups
-   row. `.save-status:empty` collapses either when there is nothing to say. */
+   row. A newly opened lookup confirms at the word, above the fold. */
+.vocab-pron-row > .vocab-main-status,
 .vocab-list-pane > .vocab-main-status,
 .vocab-manage-row > .vocab-main-status {
   min-width: 0;
@@ -1771,6 +1770,7 @@ html.motion-ready .notes-excerpt-jump { transition: background-color var(--motio
 }
 .vocab-list-pane > .vocab-main-status { flex: none; margin-bottom: var(--lib-sp-2); }
 .vocab-manage-row > .vocab-main-status { flex: 1 1 100%; }
+.vocab-pron-row > .vocab-main-status:not(:empty) { margin-inline-start: var(--lib-sp-2); overflow-wrap: anywhere; }
 
 /* Note editor, ported from options.css's .vocab-note-edit/-input/-save family
    (--opt-* tokens translated to their --lib-* equivalents; same closed-field
@@ -2680,8 +2680,12 @@ html.motion-ready .vocab-note-save {
 /* The label is the group in force (a user-named group can be long): it
    gives way before the status toggles or the sort button do. */
 #vocab-filter-narrow > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-#vocab-filter-narrow[data-filtered="true"] { font-weight: bold; color: var(--lib-btn-fg); }
-#vocab-filter-narrow[aria-expanded="true"] { background: var(--lib-btn-hover); color: var(--lib-btn-fg); }
+.btn.ghost:where(#vocab-filter-narrow)[data-filtered="true"] { font-weight: bold; color: var(--lib-btn-fg); }
+/* Keep the flat hover fill below the Platinum pressed face and its ink. */
+.btn.ghost:where(#vocab-filter-narrow, #vocab-export-open, #lib-keys-open)[aria-expanded="true"]:enabled {
+  background: var(--lib-btn-hover);
+  color: var(--lib-btn-fg);
+}
 /* The popover form. Every author `display` here would beat the UA's
    [popover]:not(:popover-open) { display: none }, so the closed narrow form
    gets none -- only :popover-open and the wide-form reset below set one. */
@@ -2764,7 +2768,6 @@ html.motion-ready .vocab-note-save {
   line-height: var(--lib-lh-meta);
 }
 .lib-keys kbd svg { width: 12px; height: 12px; }
-#lib-keys-open[aria-expanded="true"] { background: var(--lib-btn-hover); color: var(--lib-btn-fg); }
 /* Wide form (the row fits): the same nodes inline. All UA [popover] styles
    reset (spec §3.4): without width/height/overflow/color the group select's
    flex:1 would collapse to fit-content, its focus glow would be clipped and

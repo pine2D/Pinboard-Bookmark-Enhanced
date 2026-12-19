@@ -298,7 +298,52 @@ async function run(dpr, zoom) {
       const special = { unsupported: true, empty: true };
       await popup({ ...special, preset: 'gruvbox-dark', recent: true });
       for (const preset of ['platinum', 'gruvbox-dark']) {
-        await popup({ unsupported: true, preset });
+        await popup({ width: 420, empty: true, preset }, async (_, opening) => {
+          opening.tagsFit = await observer.evaluate(async () => {
+            const [win] = chrome.extension.getViews({ type: 'popup' });
+            const doc = win.document, input = doc.getElementById('tags-input');
+            const existing = 'bookmark-' + 'english'.repeat(13);
+            win.applyTagData({ [existing]: 171 });
+            input.focus();
+            async function type(value) {
+              input.value = value;
+              input.dispatchEvent(new win.Event('input', { bubbles: true }));
+              await new Promise(resolve => win.requestAnimationFrame(resolve));
+            }
+            async function fits(query, expected) {
+              await type(query);
+              const item = doc.querySelector('.ac-item');
+              const name = item.querySelector('.tag-text');
+              const icon = item.querySelector('.ac-new-icon');
+              const count = item.querySelector('.ac-count');
+              const zoom = Number(win.getComputedStyle(doc.body).zoom);
+              if (!name || name.textContent !== expected || name.title !== expected ||
+                  item.scrollWidth > item.clientWidth + 1 || doc.documentElement.scrollWidth > win.innerWidth + 1) return false;
+              if (count) return expected === existing && count.textContent === '(171)' &&
+                count.getBoundingClientRect().right <= item.getBoundingClientRect().right;
+              const gap = (name.getBoundingClientRect().left - icon.getBoundingClientRect().right) / zoom;
+              return expected !== existing && gap >= 1 && gap <= 6;
+            }
+            const long = 'new' + 'a'.repeat(200);
+            const result = [await fits('read', 'read'), await fits(long, long), await fits('book', existing)];
+            input.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+            result.push(doc.querySelector('#tags-display .tag-text')?.textContent === existing);
+            // Tag input is real draft input. Keep the next opening a clean form.
+            if (!await win.pbpDiscardPopupDraft()) throw Error('Tag fixture left a draft behind');
+            return result;
+          });
+        });
+        await popup({ unsupported: true, preset }, async (_, opening) => {
+          opening.feedbackInsets = await observer.evaluate(() => {
+            const [win] = chrome.extension.getViews({ type: 'popup' });
+            const doc = win.document;
+            win.showStatus('status-msg', 'Example', 'success');
+            const { element: card } = win.showFeedback({ variant: 'warning', message: 'Example' });
+            const form = doc.querySelector('.form-body'), zoom = Number(win.getComputedStyle(doc.body).zoom);
+            return [parseFloat(win.getComputedStyle(doc.getElementById('status-msg')).paddingInlineStart),
+              (card.getBoundingClientRect().left - form.getBoundingClientRect().left) / zoom];
+          });
+        });
         await popup({ ...special, preset }, async record => {
           // Both updates arrive after the static controls have been switched off.
           // Exercise the real queue and batch listeners, including the nested progress bar.
@@ -364,6 +409,8 @@ function fits(s) {
         !near(s.extraRight, s.width - s.clientWidth) || !near(s.bodyWidth, s.clientWidth)) return false;
   } else if (s.maxScroll > 1 || !near(s.extraRight) || !near(s.bodyWidth, width)) return false;
   if (s.feedbackGaps && (s.feedbackGaps.length !== 2 || !s.feedbackGaps.every(gap => near(gap, 8)))) return false;
+  if (s.tagsFit && !s.tagsFit.every(Boolean)) return false;
+  if (s.feedbackInsets && !s.feedbackInsets.every(inset => near(inset, 12))) return false;
   if (s.stage === 'near-end' && !s.focusFits) return false;
   if ((s.stage === 'stopping' || s.stage === 'finished') && s.focus !== 'batch-progress') return false;
   if (s.stage === 'dismissed' && !s.empty && s.focus !== 'batch-bookmark-btn') return false;

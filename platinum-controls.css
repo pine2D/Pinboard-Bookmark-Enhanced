@@ -1418,9 +1418,13 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .listbox-li
 
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .listbox-opt {
   position: relative;
-  padding-inline-start: 1.7em;
   border-radius: 0;
   color: var(--pt-ink);
+}
+
+/* Action menus share the row, but only listbox options have a leading check. */
+html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .listbox-opt[role="option"] {
+  padding-inline-start: 1.7em;
 }
 
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .listbox-opt[aria-selected="true"] {
@@ -2651,6 +2655,10 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) main.contai
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) main.container > header .auto-save-hint {
   font-size: 11px;
   font-weight: 400;
+  transition: none;
+}
+
+html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) main.container > header .auto-save-hint:not(.saved) {
   color: var(--pt-ink-muted);
 }
 
@@ -2737,6 +2745,7 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .reset-tab-
   color: var(--pt-ink);
   font-size: 11px;
   font-weight: 600;
+  border-left: 0;
   border-top: 1px solid var(--pt-frame);
   box-shadow: inset 1px 1px 0 var(--pt-glint), inset -1px -1px 0 var(--pt-bevel-d2);
 }
@@ -2978,9 +2987,9 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .notes-card
 }
 
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
-  .vocab-card:not([aria-current], .selected) .notes-card-top:hover,
+  .vocab-card:not([aria-current], .selected, .is-error) .notes-card-top:hover,
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
-  .notes-hit:not([aria-current], .selected) .notes-hit-btn:hover,
+  .notes-hit:not([aria-current], .selected, .is-error) .notes-hit-btn:hover,
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
   .ask-library-hit:not([aria-current]):hover {
   --row-bg: var(--pt-row-hover);
@@ -2988,7 +2997,7 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
 }
 
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
-  :is(.notes-hit, .vocab-card, .ask-library-hit)[aria-current] {
+  :is(.notes-hit, .vocab-card, .ask-library-hit)[aria-current]:not(.is-error) {
   --lib-row-current-bg: var(--pt-sel-bg);
   --lib-row-current-bg-hover: var(--pt-sel-hover);
   --lib-row-band-current-bg: var(--pt-sel-bg);
@@ -2998,40 +3007,16 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
   border-radius: 0;
 }
 
+/* library.css paints --row-bg in priority order, including failed rows.
+   Inverting ink on their pale warning fill would hide the text. */
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
-  .vocab-card[aria-current] .notes-card-top {
-  --row-bg: var(--pt-sel-bg);
-  background: var(--pt-sel-bg);
+  :is(.vocab-card, .notes-hit).is-error {
+  --lib-fg-muted: var(--lib-row-current-fg-muted);
 }
 
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
-  .vocab-card[aria-current] .notes-card-top:hover {
-  --row-bg: var(--pt-sel-hover);
-  background: var(--pt-sel-hover);
-}
-
-html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
-  .vocab-card[aria-current] :is(.notes-card-head, .vocab-status-chip) {
-  color: var(--pt-sel-fg);
-}
-
-html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
-  .vocab-card[aria-current]:not(.selected) :is(.vocab-row-gloss, .vocab-row-groups, .notes-row-meta) {
-  color: var(--pt-sel-muted);
-}
-
-html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
-  .notes-hit[aria-current] .notes-hit-btn {
-  --row-bg: var(--pt-sel-bg);
-  background: var(--pt-sel-bg);
-  color: var(--pt-sel-fg);
-}
-
-html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
-  .notes-hit[aria-current] .notes-hit-btn:hover {
-  --row-bg: var(--pt-sel-hover);
-  background: var(--pt-sel-hover);
-  color: var(--pt-sel-fg);
+  .vocab-card[aria-current] .vocab-status-chip {
+  color: var(--lib-row-selected-fg);
 }
 
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
@@ -3070,8 +3055,8 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
 }
 
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
-  :is(.vocab-card.selected[aria-current] .notes-card-top,
-      .notes-hit.selected[aria-current] .notes-hit-btn) {
+  :is(.vocab-card.selected[aria-current]:not(.is-error) .notes-card-top,
+      .notes-hit.selected[aria-current]:not(.is-error) .notes-hit-btn) {
   box-shadow: none;
 }
 
@@ -3884,6 +3869,7 @@ html[data-reader-theme="platinum"] #explain-pop .xp-foot {
 
 /* #ask-panel Right Docked / Sheet Mac Utility Window */
 html[data-reader-theme="platinum"] #ask-panel {
+  border-radius: 0;
   background: var(--pt-dialog);
   color: var(--pt-ink);
   border: 1px solid var(--pt-frame);

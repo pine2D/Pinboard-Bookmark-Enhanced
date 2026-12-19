@@ -345,6 +345,15 @@ function showTagSyncError(i18nKey, args = []) {
   container.classList.add("muted");
 }
 
+// Only the name may shrink. Counts, the add hint and chip controls stay visible.
+function pbpTagText(tag) {
+  const text = document.createElement("span");
+  text.className = "tag-text";
+  text.textContent = tag;
+  text.title = tag;
+  return text;
+}
+
 // ---- Tags Input Setup ----
 function setupTagsInput() {
   const input = $id("tags-input");
@@ -419,7 +428,7 @@ function setupTagsInput() {
       hint.setAttribute("aria-selected", "false");
       hint.dataset.tag = input.value.trim();
       const icon = document.createElement("span"); icon.className = "ac-new-icon"; icon.textContent = "+ ";
-      hint.appendChild(icon); hint.appendChild(document.createTextNode(input.value.trim()));
+      hint.append(icon, pbpTagText(hint.dataset.tag));
       hint.addEventListener("click", () => { pbpSplitTagInput(input.value).forEach(tag => addTag(tag)); input.value = ""; closeAutocomplete(); input.focus(); });
       dropdown.appendChild(hint);
       openAutocomplete();
@@ -435,7 +444,7 @@ function setupTagsInput() {
       item.setAttribute("role", "option");
       item.setAttribute("aria-selected", "false");
       item.dataset.tag = tag;
-      item.textContent = tag;
+      item.appendChild(pbpTagText(tag));
       const count = allUserTagCounts[tag];
       if (count) {
         const countSpan = document.createElement("span");
@@ -729,12 +738,6 @@ function renderTags() {
     // which can fall back to a slow emoji font on Windows hi-DPI Chrome.
     handle.setAttribute("aria-hidden", "true");
     el.appendChild(handle);
-    // Its own element so a long name can ellipsize inside the chip while the
-    // remove button stays whole (a bare text node cannot take overflow rules).
-    const text = document.createElement("span");
-    text.className = "tag-text";
-    text.textContent = tag;
-    text.title = tag;
     const rm = document.createElement("button");
     rm.type = "button";
     rm.className = "tag-remove";
@@ -742,8 +745,7 @@ function renderTags() {
     rm.title = t("tagRemoveAria", tag);
     rm.setAttribute("aria-label", t("tagRemoveAria", tag));
     rm.addEventListener("click", () => removeTag(tag));
-    el.appendChild(text);
-    el.appendChild(rm);
+    el.append(pbpTagText(tag), rm);
     el.addEventListener("dragstart", (e) => {
       _dragReorderFromIdx = idx;
       e.dataTransfer.effectAllowed = "move";

@@ -924,6 +924,10 @@ try{
               const panel=el.closest('#inline-results, #manual-lists, #bundle-options');
               const style=getComputedStyle(el), box=el.getBoundingClientRect(), port=panel.getBoundingClientRect();
               const width=parseFloat(style.outlineWidth), outside=width+parseFloat(style.outlineOffset);
+              if(panel.id==='inline-results' &&
+                  Math.min(parseFloat(style.paddingInlineStart),parseFloat(style.paddingInlineEnd))<=-parseFloat(style.outlineOffset)){
+                errors.push({panel:panel.id,padding:style.paddingInline,offset:style.outlineOffset});
+              }
               const gaps=[box.left-port.left, port.right-box.right, box.top-port.top, port.bottom-box.bottom];
               if(!el.matches(':focus-visible') || !width || Math.min(...gaps)<outside-0.5){
                 errors.push({panel:panel.id,width,outside,gaps});

@@ -846,6 +846,19 @@ try {
       disOpt.textContent = "Unavailable";
       sel.appendChild(disOpt);
     });
+    const mobileHeader = await page.evaluate(() => {
+      const hint = document.querySelector(".auto-save-hint");
+      hint.classList.add("saved");
+      const success = document.createElement("span");
+      success.style.color = "var(--opt-save)";
+      hint.appendChild(success);
+      const saved = getComputedStyle(hint).color === getComputedStyle(success).color;
+      success.remove();
+      hint.classList.remove("saved");
+      return { saved, border: getComputedStyle(document.querySelector(".reset-tab-btn")).borderLeftWidth };
+    });
+    record(mobileHeader.saved && mobileHeader.border === "0px",
+      `options/${mode}: saved ink or narrow reset seam: ${JSON.stringify(mobileHeader)}`);
     const mobSelLoc = page.locator("#mobile-tab-select");
     await mobSelLoc.scrollIntoViewIfNeeded();
     const mobBox = await mobSelLoc.boundingBox();
@@ -935,8 +948,8 @@ try {
       colorMenu.className = "notes-color-menu";
       colorMenu.setAttribute("popover", "manual");
       colorMenu.innerHTML = `
-        <button type="button" id="pt-nc-chk" class="notes-color-choice" role="menuitemradio" aria-checked="true" aria-disabled="true"><span class="notes-hit-dot"></span><span>Yellow</span></button>
-        <button type="button" id="pt-nc-unc" class="notes-color-choice" role="menuitemradio" aria-checked="false" aria-disabled="true"><span class="notes-hit-dot"></span><span>Green</span></button>`;
+        <button type="button" id="pt-nc-chk" class="listbox-opt notes-color-choice" role="menuitemradio" aria-checked="true" aria-disabled="true"><span class="notes-hit-dot"></span><span>Yellow</span></button>
+        <button type="button" id="pt-nc-unc" class="listbox-opt notes-color-choice" role="menuitemradio" aria-checked="false" aria-disabled="true"><span class="notes-hit-dot"></span><span>Green</span></button>`;
       document.body.appendChild(colorMenu);
       colorMenu.showPopover();
       const menuBg = getComputedStyle(colorMenu).backgroundColor;
@@ -960,7 +973,22 @@ try {
     await page.keyboard.press("Tab");
     await page.evaluate(() => document.getElementById("pt-nc-chk")?.focus());
     const ncChkFocusedPng = await page.locator("#pt-nc-chk").screenshot();
-    await page.evaluate(() => document.getElementById("pt-nc-menu")?.remove());
+    const gutters = await page.evaluate(() => {
+      const menu = document.createElement("div");
+      menu.className = "vocab-export-menu";
+      menu.innerHTML = `<button class="listbox-opt vocab-export-choice" role="menuitem">Export</button>
+        <li class="listbox-opt" role="option" aria-selected="true">Option</li>`;
+      document.body.appendChild(menu);
+      const widths = ["#pt-nc-unc", ".vocab-export-choice", '.listbox-opt[role="option"]'].map(sel => {
+        const style = getComputedStyle(document.querySelector(sel));
+        return [parseFloat(style.paddingInlineStart), parseFloat(style.paddingInlineEnd)];
+      });
+      menu.remove();
+      document.getElementById("pt-nc-menu").remove();
+      return widths;
+    });
+    record(gutters.slice(0, 2).every(([l, r]) => l === r && r > 0) && gutters[2][0] > gutters[2][1],
+      `library/${mode}: only checkmarked listbox options need a start gutter: ${JSON.stringify(gutters)}`);
     const libraryProbe = await page.evaluate(RESIDUAL_AND_GEOMETRY_PROBE);
     validateCommonProbe(`library/${mode}`, libraryProbe);
     const wantSelMuted = mode === "dark" ? "rgb(56, 56, 56)" : "rgb(221, 221, 221)";
@@ -977,6 +1005,78 @@ try {
       `library/${mode}: Gray active hit/stamp, sunken pre, or disabled notes-color-choice focus/contrast failed: ${JSON.stringify(libraryExtra)}`,
     );
     if (SHOTS_DIR) await page.screenshot({ path: resolve(SHOTS_DIR, `library-${mode}.png`) });
+
+    await page.setViewportSize({ width: 420, height: 610 });
+    await openSurface("library");
+    const triggers = await page.evaluate(theme => {
+      document.documentElement.dataset.theme = theme;
+      document.documentElement.dataset.optionsReady = "";
+      const buttons = [...document.querySelectorAll(".btn.ghost[aria-expanded]")];
+      const filter = document.getElementById("vocab-filter-narrow");
+      return [...buttons, filter].map((b, i) => {
+        if (i === buttons.length) b.dataset.filtered = "true";
+        b.disabled = false;
+        b.setAttribute("aria-expanded", "true");
+        const s = getComputedStyle(b);
+        return { id: b.id, bg: s.backgroundColor, fg: s.color, shadow: s.boxShadow };
+      });
+    }, themeAttr);
+    record(triggers.length >= 4 && triggers.every(s => s.bg === wantPressedBg &&
+      s.fg === "rgb(255, 255, 255)" && s.shadow.includes("inset")),
+      `library/${mode}: expanded ghost buttons: ${JSON.stringify(triggers)}`);
+    await page.evaluate(() => document.body.classList.add("lib-narrow-detail"));
+    const back = page.locator("#vocab-detail-back");
+    const face = () => back.evaluate(b => getComputedStyle(b).backgroundColor);
+    await page.mouse.move(0, 0);
+    const idle = await face();
+    await back.hover();
+    const hover = await face();
+    await page.mouse.down();
+    const pressed = await face();
+    await page.mouse.up();
+    record(idle !== hover && pressed === wantPressedBg,
+      `library/${mode}: narrow back idle/hover/press: ${[idle, hover, pressed]}`);
+
+    // A failed row may stay current, be in a batch, or lose either state.
+    // Compare the painted child, including its text, across all combinations.
+    await page.evaluate(() => {
+      document.body.classList.remove("lib-narrow-detail");
+      document.querySelector(".vocab-list-pane").innerHTML = `
+        <div class="vocab-card"><div class="notes-card-top"><button class="notes-card-head">Word
+          <span class="vocab-row-gloss">Meaning</span></button></div></div>
+        <div class="notes-hit"><button class="notes-hit-btn"><span class="notes-hit-quote">Note</span>
+          <span class="notes-hit-note">Text</span></button></div>`;
+    });
+    for (const selector of [".vocab-card", ".notes-hit"]) {
+      const row = page.locator(".vocab-list-pane " + selector);
+      for (const hovered of [false, true]) {
+        if (hovered) await row.locator("button").hover();
+        else await page.mouse.move(0, 0);
+        const states = await row.evaluate(el => {
+          const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+          // color-mix computes to color(srgb ...), unlike the RGB selection fills.
+          function rgb(color) {
+            ctx.clearRect(0, 0, 1, 1);
+            ctx.fillStyle = color;
+            ctx.fillRect(0, 0, 1, 1);
+            return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).join(",");
+          }
+          return [0, 1, 2, 3].map(bits => {
+            el.toggleAttribute("aria-current", !!(bits & 1));
+            el.classList.toggle("selected", !!(bits & 2));
+            el.classList.toggle("is-error", false);
+            const bg = () => rgb(getComputedStyle(el.firstElementChild).backgroundColor);
+            const normal = bg();
+            el.classList.add("is-error");
+            return { normal, error: bg(), ink: [...el.querySelectorAll("button, span")].map(n => rgb(getComputedStyle(n).color)) };
+          });
+        });
+        record(states.every(s => s.error !== s.normal && s.error === states[0].error &&
+          s.ink.every(fg => rgbContrast(fg, s.error) >= 4.5)) &&
+          (hovered || states[1].normal === wantSelBg.replace(/[^0-9,]/g, "")),
+          `library/${mode}: ${selector} failure paint, hover=${hovered}: ${JSON.stringify(states)}`);
+      }
+    }
 
     // ---- 4. Reader / md-preview (1280x860 — prose, framed table, sunken pre, .pbv-play) ----
     await page.setViewportSize({ width: 1280, height: 860 });
@@ -1143,6 +1243,8 @@ try {
         <div class="pbp-img-fix-ui"><span>Blocked</span><button type="button" id="pt-img-fix" class="pbp-img-fix-btn">Fix image</button></div>`;
     }, { icons: PBP_ICONS });
 
+    const sheetRadius = await page.locator("#ask-panel").evaluate(el => getComputedStyle(el).borderRadius);
+    record(sheetRadius === "0px", `reader/${mode}: bottom Ask sheet radius ${sheetRadius}`);
     // Trigger keyboard :focus-visible via Tab -> focus and count focus-color pixels around segmented buttons
     await page.keyboard.press("Tab");
     const countFocusPixels = async (selector) => {
