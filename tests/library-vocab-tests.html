@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="601"><title>library-vocab Tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="604"><title>library-vocab Tests</title>
 <link rel="stylesheet" href="../library.css">
 <style>
 body{font-family:monospace;padding:16px}.case{padding:5px;border-bottom:1px solid #ddd}.pass{color:#176}.fail{color:#b00}
@@ -3325,6 +3325,37 @@ check("selection still covers all filtered results beyond rendered chunks", _voc
         confirms.at(-1).anchor === $id("vocab-batch-delete"));
       search.value = "";
       search.dispatchEvent(new Event("input"));
+
+      // A free lookup on the cover leaves a tab stop, but no current word.
+      _pbpVocabRenderDetail(null);
+      const lookup = $id("vocab-lookup-input");
+      lookup.value = "cello";
+      lookup.focus();
+      key(lookup, "Enter");
+      lookup.blur();
+      const ref = $id("vocab-ref-result");
+      const coverWrites = writes.length, coverConfirms = confirms.length;
+      const outside = ["Delete", "Backspace", "k"].map(k => key(document.body, k));
+      await tick();
+      check("clicking away from the lookup field never targets a saved word on the cover",
+        $id("vocab-detail").hidden && ref.dataset.refTerm === "cello" &&
+        !$id("vocab-list").querySelector("[aria-current]") && !!$id("vocab-list").querySelector('.notes-card-head[tabindex="0"]') &&
+        outside.every(Boolean) && document.activeElement === document.body &&
+        writes.length === coverWrites && confirms.length === coverConfirms);
+      const speak = ref.querySelector(".vocab-ref-speak");
+      speak.focus();
+      const physicalK = key(speak, "\u043b", { code: "KeyK" });
+      await tick();
+      check("physical K in a free lookup keeps focus on the result and changes no word",
+        physicalK && document.activeElement === speak && writes.length === coverWrites);
+      key(speak, "Home");
+      const first = $id("vocab-list").querySelector(".notes-card-head");
+      const reached = document.activeElement === first;
+      const rowConfirms = confirms.length;
+      key(first, "Delete");
+      check("a free lookup still permits navigation and explicit deletion on the focused row",
+        reached && confirms.length === rowConfirms + 1 && confirms.at(-1).anchor === first);
+      _pbpVocabResetRef(null);
     } finally {
       _pbpVocabNarrowMode = real.narrow;
       pbpVocabCurrentOwner = real.owner;

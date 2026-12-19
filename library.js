@@ -211,11 +211,14 @@ function pbpLibRouteListKey(e) {
   const list = $id(notes ? "notes-list" : "vocab-list");
   if (!list) return;
   const current = list.querySelector(notes ? ".notes-hit[aria-current] .notes-hit-btn" : ".vocab-card[aria-current] .notes-card-head");
-  // A filter can leave the detail open without its row. The tab stop is
-  // still useful for navigation and batch actions, never as a substitute
-  // for the missing entry. K always acts on one word, even in a selection.
+  // A filtered-out detail or a free lookup on the cover has no row to
+  // act on. Keep the tab stop for navigation and explicit batch deletion.
+  // K always acts on one word, even in a selection.
   const deleteOne = !selected && (e.key === "Delete" || e.key === "Backspace");
-  if (!current && (keyK || deleteOne) && $id(notes ? "notes-detail" : "vocab-detail")?.hidden === false) return;
+  if (!current && (keyK || deleteOne)) {
+    if ($id(notes ? "notes-detail" : "vocab-detail")?.hidden === false) return;
+    if (!notes && $id("vocab-ref-result")?.dataset.refState === "other") return;
+  }
   const row = current || list.querySelector(notes ? '.notes-hit-btn[tabindex="0"]' : '.notes-card-head[tabindex="0"]');
   // Not on screen (the single-pane layout showing a word, an empty list):
   // there is no row for the key to act on.
