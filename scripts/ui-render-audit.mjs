@@ -10751,7 +10751,9 @@ async function runSweep(page, sw, extBase) {
       pbpPopupPrefillDescription();
       pbpNativeBookmarks.disconnect();
       const request = window.pbpPopupNativeRequest;
+      const ready = _pageInfoReady;
       try {
+        _pageInfoReady = true;
         window.pbpPopupNativeRequest = async (_,action) => ({
           lists:[{id:"a",name:"Research",selected:true},{id:"b",name:"Reading",selected:false}],
           bundles:[{id:3,name:"Research"}],search:[{title:"Research notes",url}]
@@ -10767,8 +10769,10 @@ async function runSweep(page, sw, extBase) {
           await document.getElementById("bookmark-bundles").onclick();
         }
         await document.getElementById("inline-search").onclick();
-        if (!document.querySelector("#inline-results button")) throw new Error("Missing native search results");
+        if (!document.querySelector("#inline-results .recent-bm-item") ||
+            !document.querySelector("#inline-results .recent-bm-edit")?.offsetWidth) throw new Error("Missing native search controls");
       } finally {
+        _pageInfoReady = ready;
         window.pbpPopupNativeRequest = request;
       }
     },service);

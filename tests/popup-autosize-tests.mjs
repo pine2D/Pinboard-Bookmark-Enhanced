@@ -34,7 +34,7 @@ async function measure(observer, state) {
   let previous;
   let since;
   for (let i = 0; i < 100; i++) {
-    const rect = await observer.evaluate(({ url, unsupported, footer, stage, draft, empty, counts }) => {
+    const rect = await observer.evaluate(({ url, unsupported, footer, stage, draft, empty, counts, recent }) => {
       const [win] = chrome.extension.getViews({ type: 'popup' });
       const doc = win?.document;
       if (doc?.readyState !== 'complete' || doc.fonts.status !== 'loaded') return null;
@@ -51,7 +51,10 @@ async function measure(observer, state) {
       if (visible('#offline-queue-bar') !== (footer === 'queue') ||
           visible('#batch-progress') !== (footer === 'batch')) return null;
       if (counts && !el('#batch-progress-text').textContent.trim().startsWith(counts)) return null;
-      const anchor = el(footer === 'buttons' ? '#ocr-import-btn' : footer === 'queue' ? '#offline-queue-bar' :
+      if (recent && (!visible('#recent-bookmarks a') || el('#recent-bookmarks button') ||
+          el('#recent-bookmarks a').href !== 'https://example.test/recent')) return null;
+      if (!recent && visible('#recent-bookmarks')) return null;
+      const anchor = el(footer === 'recent' ? '#recent-bookmarks a' : footer === 'buttons' ? '#ocr-import-btn' : footer === 'queue' ? '#offline-queue-bar' :
         footer === 'batch' ? '.batch-progress-wrap' : stage === 'dismissed' ? '#status-msg' :
         unsupported ? '#url-warning' : '#submit-btn');
       if (!anchor.offsetHeight) return null;
@@ -73,8 +76,9 @@ async function measure(observer, state) {
         theme: root.dataset.theme, locale: root.lang, width: win.innerWidth, height: win.innerHeight,
         clientWidth: root.clientWidth, clientHeight: root.clientHeight, scrollWidth: root.scrollWidth,
         scrollY: win.scrollY, maxScroll, stripHeight: strip.getBoundingClientRect().height,
-        topGap: unsupported && (footer === 'buttons' || (footer === 'batch' && stage !== 'finished'))
-          ? (footer === 'buttons' ? el('.quick-links').getBoundingClientRect() : last).top -
+        topGap: unsupported && (footer === 'buttons' || footer === 'recent' || (footer === 'batch' && stage !== 'finished'))
+          ? (footer === 'buttons' ? el('.quick-links').getBoundingClientRect() :
+            footer === 'recent' ? el('#recent-bookmarks').getBoundingClientRect() : last).top -
             el('#url-warning').getBoundingClientRect().bottom : null,
         bodyWidth: body.width, bodyBottom: body.bottom, gap: win.innerHeight - last.bottom,
         extraBottom: win.innerHeight - body.bottom, extraRight: win.innerWidth - body.right,
@@ -161,7 +165,7 @@ async function editNotes(observer, value) {
   }, value);
 }
 
-async function run(dpr, zoom) {
+async function run(dpr, zoom, recentOnly = false) {
   const profile = mkdtempSync(join(tmpdir(), 'pbp-popup-autosize-'));
   const cleanup = guardProfile(profile);
   let context;
@@ -177,6 +181,11 @@ async function run(dpr, zoom) {
       const url = route.request().url();
       if (url === article) return route.fulfill({ contentType: 'text/html; charset=utf-8',
         body: '<title>' + '弹窗尺寸测试'.repeat(20) + '</title><p>Example article</p>' });
+      if (url.startsWith(PINBOARD_MOCK_ROOT + 'posts/recent?')) {
+        return route.fulfill({ json: { user: 'qa', date: '2026-01-01T00:00:00Z',
+          posts: [{ href: 'https://example.test/recent', description: 'Read this again', extended: '',
+            tags: 'reading', time: '2026-01-01T00:00:00Z', shared: 'no', toread: 'no' }] } });
+      }
       if (url.startsWith(PINBOARD_MOCK_ROOT)) return route.fulfill(await mock.transport(url));
       return route.abort('blockedbyclient');
     });
@@ -207,7 +216,7 @@ async function run(dpr, zoom) {
         const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
         await chrome.action.openPopup({ windowId: tab.windowId });
       });
-      const record = async (stage, footer = empty ? 'empty' : 'buttons', batch) => {
+      const record = async (stage, footer = recent ? 'recent' : empty ? 'empty' : 'buttons', batch) => {
         const state = { setting: width, open, unsupported, recent, draft, stage, footer, empty, lang };
         const rect = await measure(observer, { ...state, counts: batch && batch.i + '/' + batch.total });
         if (batch) rect.batch = await measureBatch(observer, batch);
@@ -225,6 +234,11 @@ async function run(dpr, zoom) {
       await observer.waitForFunction(() => !chrome.extension.getViews({ type: 'popup' }).length,
         null, { polling: 50, timeout: 4000 });
     };
+
+    // A closed popup can leave reads in the shared worker queue (3.1 s per
+    // reservation). Exercise recent bookmarks in a fresh profile so this also
+    // preserves the first web open in the regular matrix.
+    if (recentOnly) return await popup({ unsupported: true, empty: true, preset: 'gruvbox-dark', recent: true });
 
     // Exercise the extension's storage listener, not a popup.html tab or a
     // CSS fixture. Verify both the clickable target and the cancellation write.
@@ -296,7 +310,7 @@ async function run(dpr, zoom) {
         });
       });
       const special = { unsupported: true, empty: true };
-      await popup({ ...special, preset: 'gruvbox-dark', recent: true });
+      await popup({ ...special, preset: 'gruvbox-dark' });
       for (const preset of ['platinum', 'gruvbox-dark']) {
         await popup({ width: 420, empty: true, preset }, async (_, opening) => {
           opening.tagsFit = await observer.evaluate(async () => {
@@ -394,6 +408,7 @@ async function run(dpr, zoom) {
   }
 }
 
+await run(1.5, 1.12, true);
 for (const [dpr, zoom] of [[1.5, 1.12], [2, 1.22], [1, 1]]) await run(dpr, zoom);
 writeFileSync(join(report, env ? 'popup-autosize-ci.json' : 'popup-autosize.json'), JSON.stringify(samples, null, 2) + '\n');
 // Only vertical scrolling may consume width. Never accept a phantom horizontal

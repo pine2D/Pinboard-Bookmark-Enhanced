@@ -761,7 +761,7 @@ async function resetPinboardSession(expectedToken) {
   settings.pinboardToken = "";
   invalidateBookmarkLookup();
   const recent = $id("recent-bookmarks");
-  if (recent) { recent.replaceChildren(); recent.classList.add("hidden"); }
+  if (recent) { recent.pbpRecentRequest = null; recent.replaceChildren(); recent.classList.add("hidden"); }
   // The reload destroys every status surface, so leave a one-shot marker for the
   // login screen to read: a popup that forgets the token with no explanation
   // reads as a bug, and a server-side revocation is exactly what the user needs
@@ -1090,7 +1090,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         settings.pinboardToken = "";
         invalidateBookmarkLookup();
         const recent = $id("recent-bookmarks");
-        if (recent) { recent.replaceChildren(); recent.classList.add("hidden"); }
+        if (recent) { recent.pbpRecentRequest = null; recent.replaceChildren(); recent.classList.add("hidden"); }
         window.location.reload();
       },
     });
@@ -1146,7 +1146,7 @@ $id("login-form").addEventListener("submit", async (event) => {
       }
       settings.pinboardToken = token;
       const recent = $id("recent-bookmarks");
-      if (recent) { recent.replaceChildren(); recent.classList.add("hidden"); }
+      if (recent) { recent.pbpRecentRequest = null; recent.replaceChildren(); recent.classList.add("hidden"); }
       showMain(token);
     } else showElement("login-error", t(pbpPinboardTestErrorKey(res)));
   } catch (e) {
@@ -1376,9 +1376,9 @@ async function showMain(token) {
     // quick-actions bar (a sibling of #main-section) untouched.
     $id("main-section").classList.add("unsupported-url");
     $id("url-warning").classList.remove("hidden");
-    // Recent bookmarks never load on this path. Only space the warning away
-    // from actual shortcuts; the queue and batch progress can still appear.
-    qa?.toggleAttribute("data-shortcuts", !!qa.querySelector(
+    // Keep the user's recent list available, but never offer actions that
+    // depend on the missing form. Only reserve space for visible blocks.
+    qa?.toggleAttribute("data-shortcuts", settings.optShowRecent || !!qa.querySelector(
       ".search-row:not(.hidden), .quick-links:not(.hidden), .quick-row:not(.hidden)"
     ));
     syncStripDivider();
@@ -1400,6 +1400,7 @@ async function showMain(token) {
       extractMarkdownButton.disabled = true;
       extractMarkdownButton.title = t("jinaMdNonWebHint");
     }
+    if (settings.optShowRecent) void fetchRecentBookmarks(token, true);
     return;
   }
 
@@ -1448,6 +1449,7 @@ async function showMain(token) {
   // Handlers are bound and the fields hold the stripped URL and the selection
   // quote, so a click now does what it looks like it does.
   _pageInfoReady = true;
+  for (const edit of document.querySelectorAll("#inline-results .recent-bm-edit")) edit.hidden = false;
   updateCharCount();
   setupAIFeatures();
   setupDescriptionCounter();
@@ -3483,9 +3485,20 @@ function setupSubmit(token) {
 }
 
 // ===================== Edit From Recent =====================
-async function loadBookmarkForEdit(url, token) {
+async function loadBookmarkForEdit(url, token, prefetch, ready) {
+  const prior = _popupDraftContext;
+  const revision = _popupDraftRevision;
   if (!await pbpDiscardPopupDraft()) return;
-  const sourceUrl = _popupDraftContext?.pageUrl || _activeTabAtOpen?.url;
+  // Clearing session storage is asynchronous too. If typing, navigation or
+  // a new search won the race, put the live draft back under its own page.
+  if (revision !== _popupDraftRevision || (ready && !ready())) {
+    if (prior && !_popupDraftContext) {
+      _popupDraftContext = prior;
+      pbpRememberPopupDraft();
+    }
+    return;
+  }
+  const sourceUrl = prior?.pageUrl || _activeTabAtOpen?.url;
   _popupDraftContext = /^https?:\/\//.test(sourceUrl || "")
     ? { account: pbpBookmarkConnection(typeof settings === "object" ? settings : {pinboardToken:token}).account, pageUrl: sourceUrl, incognito: _activeTabAtOpen?.incognito === true, ready: true } : null;
   _popupDraftLastSnapshot = "";
@@ -3500,6 +3513,8 @@ async function loadBookmarkForEdit(url, token) {
   _popupDraftSummaryAi = "";
   _popupDraftBase = null;
   _popupDraftEdited = false;
+  _archiveUserTouched = false;
+  $id("tags-input").value = "";
   // Reset current form state
   invalidateBookmarkLookup();
   Object.keys(fieldDirtyFlags).forEach((id) => { fieldDirtyFlags[id] = false; });
@@ -3507,6 +3522,8 @@ async function loadBookmarkForEdit(url, token) {
   currentTags = [];
   renderTags();
   $id("url-input").value = url;
+  $id("url-warning").classList.add("hidden");
+  if (typeof pbpAiSyncUrlEditState === "function") pbpAiSyncUrlEditState();
   $id("title-input").value = "";
   $id("description-input").value = "";
   $id("linkding-description-input").value = "";
@@ -3526,7 +3543,8 @@ async function loadBookmarkForEdit(url, token) {
   // Mark edit mode so banner shows cancel affordance
   document.body.dataset.editMode = "1";
   // Reuse existing-bookmark path which will populate the form from posts/get
-  const lookup = await checkExistingBookmark(token, url);
+  const lookup = await checkExistingBookmark(token, url, prefetch);
+  if (lookup.status === "stale") return;
   if (lookup.status !== "found") {
     delete document.body.dataset.editMode;
     if (lookup.status === "failed") showStatus("status-msg", t("networkError"), "error");
@@ -3574,7 +3592,29 @@ function pbpRemoveRecentRow(row) {
   if (target) target.focus({ preventScroll: true });
 }
 
-async function fetchRecentBookmarks(token) {
+// Both lists replace the same form. Include a tag still being typed, before
+// it becomes a chip or the draft has had a chance to reach session storage.
+function pbpBookmarkEditButton(onEdit) {
+  const edit = document.createElement("button");
+  edit.type = "button";
+  edit.className = "recent-bm-edit";
+  edit.innerHTML = PBP_ICONS.pencil;
+  edit.title = t("recentEditTitle");
+  edit.setAttribute("aria-label", edit.title);
+  edit.dataset.i18nTitle = edit.dataset.i18nAria = "recentEditTitle";
+  edit.addEventListener("click", () => {
+    const run = () => onEdit(edit);
+    if (pbpPopupFormIsDirty() || $id("tags-input")?.value) {
+      showConfirmPopover(edit, {
+        msg: t("editDiscardDraftConfirm"), yesText: t("confirm"), noText: t("cancel"),
+        onConfirm: run,
+      });
+    } else void run();
+  });
+  return edit;
+}
+
+async function fetchRecentBookmarks(token, readOnly = false) {
   const container = $id("recent-bookmarks");
   const account = pbpBookmarkConnection(typeof settings === "object" ? settings : {pinboardToken:token}).account;
   if (!container) return;
@@ -3617,31 +3657,11 @@ async function fetchRecentBookmarks(token) {
       try { const host = new URL(p.href).hostname.replace(/^www\./, ""); a.innerHTML = esc(titleText) + ` <span class="recent-bm-domain">${esc(host)}</span>`; }
       catch (_) { /* swallow-ok: malformed recent bookmark href omits domain span */ a.textContent = titleText; }
       row.appendChild(a);
-      const edit = document.createElement("button");
-      edit.type = "button";
-      edit.className = "recent-bm-edit";
-      edit.innerHTML = PBP_ICONS.pencil;
-      edit.title = t("recentEditTitle");
-      edit.setAttribute("aria-label", t("recentEditTitle"));
-      const doEdit = async (e) => {
-        if (e) e.preventDefault();
-        // K75: loadBookmarkForEdit wipes the current draft with no undo. A
-        // clean form (the common, high-frequency case) skips straight in;
-        // only a form the user actually touched gets an anchored confirm,
-        // matching the other destructive actions — never window.confirm.
-        if (pbpPopupFormIsDirty()) {
-          showConfirmPopover(edit, {
-            msg: t("editDiscardDraftConfirm"),
-            yesText: t("confirm"),
-            noText: t("cancel"),
-            onConfirm: async () => { await loadBookmarkForEdit(p.href, token); },
-          });
-          return;
-        }
-        await loadBookmarkForEdit(p.href, token);
-      };
-      edit.addEventListener("click", doEdit);
-      row.appendChild(edit);
+      if (readOnly) {
+        container.appendChild(row);
+        return;
+      }
+      row.appendChild(pbpBookmarkEditButton(() => loadBookmarkForEdit(p.href, token)));
       const del = document.createElement("button");
       del.type = "button";
       del.className = "recent-bm-del";

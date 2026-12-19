@@ -220,7 +220,12 @@ globalThis.pbpNativeBookmarks = (() => {
     const options = $id("bundle-options");
     const results = $id("inline-results");
     const status = $id("search-status");
-    let sequence = 0, bundle, loading = false;
+    const searchButton = $id("inline-search");
+    let sequence = 0, bundle, loading = false, editing = null;
+    function setSearching(pending) {
+      searchButton.setAttribute("aria-busy", String(pending));
+      searchButton.disabled = pending || (!input.value.trim() && !bundle);
+    }
     root.classList.toggle("hidden", service === "pinboard");
     input.closest(".search-row").toggleAttribute("data-inline",service !== "pinboard");
     bundleButton.textContent = t("bookmarkBundles");
@@ -233,17 +238,51 @@ globalThis.pbpNativeBookmarks = (() => {
       session.localize = null;
       status.textContent = "";
       clear.hidden = !bundle;
-      $id("inline-search").disabled = !input.value.trim() && !bundle;
+      editing = null;
+      setSearching(false);
     };
     input.oninput = invalidate;
     invalidate();
+    async function editHit(control, url, fresh) {
+      if (editing || !_pageInfoReady) return;
+      // Fetch before discarding the old draft. A deleted hit, an
+      // account change or typing during the lookup leaves it intact.
+      const revision = _popupDraftRevision;
+      const lookup = bookmarkLookup.generation;
+      const ready = () => fresh() && lookup === bookmarkLookup.generation && revision === _popupDraftRevision
+        && !archiving && !form?.restoring && !$id("submit-btn").classList.contains("loading");
+      if (!ready()) return;
+      editing = control;
+      control.setAttribute("aria-busy", "true");
+      try {
+        const data = await pbpPopupNativeRequest(account,"lookup",{url});
+        if (!ready()) return;
+        if (!data?.posts?.length) {
+          session.localize = null;
+          status.textContent = t("bookmarkNoResults");
+          return;
+        }
+        await loadBookmarkForEdit(url, pbpBookmarkConnection(settings).token, {
+          prefetchUrl:url, prefetchPromise:Promise.resolve({...data,account})
+        }, ready);
+      } catch (error) {
+        if (fresh()) {
+          session.localize = null;
+          status.textContent = failure(error,service);
+        }
+      } finally {
+        control.removeAttribute("aria-busy");
+        if (editing === control) editing = null;
+      }
+    }
     async function search() {
-      if (session !== searchSession) return;
+      if (session !== searchSession || searchButton.disabled) return;
       const query = input.value.trim();
       invalidate();
       if (!query && !bundle) return;
       const generation = sequence;
       const fresh = () => session === searchSession && generation === sequence && query === input.value.trim();
+      setSearching(true);
       status.textContent = t("bookmarkLoading");
       clear.hidden = false;
       try {
@@ -276,7 +315,15 @@ globalThis.pbpNativeBookmarks = (() => {
             }
           };
           pbpBindBookmarkOpen(button, open);
-          results.appendChild(button);
+          const row = document.createElement("div");
+          row.className = "recent-bm-row";
+          row.appendChild(button);
+          if (!$id("main-section").classList.contains("unsupported-url")) {
+            const edit = pbpBookmarkEditButton(control => editHit(control, url, fresh));
+            edit.hidden = !_pageInfoReady;
+            row.appendChild(edit);
+          }
+          results.appendChild(row);
         }
         // Reveal the answer without stealing focus or following a stale query.
         if (root.contains(document.activeElement) || document.activeElement === input) {
@@ -284,9 +331,11 @@ globalThis.pbpNativeBookmarks = (() => {
         }
       } catch (error) {
         if (fresh()) status.textContent = failure(error,service);
+      } finally {
+        if (session === searchSession && generation === sequence) setSearching(false);
       }
     }
-    $id("inline-search").onclick = search;
+    searchButton.onclick = search;
     session.searchBundle = () => {
       if (!bundle) return false;
       search();
@@ -365,6 +414,7 @@ globalThis.pbpNativeBookmarks = (() => {
       bundles.onclick = null;
       $id("clear-search").onclick = null;
       $id("inline-search").onclick = null;
+      $id("inline-search").setAttribute("aria-busy", "false");
       $id("inline-results").replaceChildren();
       $id("bundle-options").replaceChildren();
     }};

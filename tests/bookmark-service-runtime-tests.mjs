@@ -851,9 +851,11 @@ try{
           await popup.locator('#bookmark-bundles').click();
           await popup.locator('#bundle-options button').click();
         }
-        const result=popup.locator('#inline-results button');
+        const result=popup.locator('#inline-results .recent-bm-item');
         await result.first().waitFor();
         assert.equal(await result.first().getAttribute('title'),'Bookmarks & more\n'+address);
+        const pencil=popup.locator('#inline-results .recent-bm-edit').first();
+        assert(await pencil.isVisible() && await pencil.getAttribute('aria-label')===en.recentEditTitle.message,'no accessible search result edit');
         const beforeOpen=requests.length;
         for(const [gesture,active] of [['middle',false],['Control+Enter',false],['Shift+Enter',true]]){
           const [opened]=await Promise.all([ctx.waitForEvent('page',{timeout:5000}),
@@ -876,7 +878,7 @@ try{
           for(const optLang of ['de','fr','ja','pl','ru','zh_CN','zh_HK','zh_TW','en']){
             await chrome.storage.local.set({optLang});await _refreshI18nAsync();
             if(_i18nMessagesLang!==optLang || document.documentElement.scrollWidth>innerWidth)failures.push(optLang);
-            if(document.getElementById('search-status').textContent!==t('bookmarkSearchResults',String(document.querySelectorAll('#inline-results button').length)))failures.push(optLang+'/results');
+            if(document.getElementById('search-status').textContent!==t('bookmarkSearchResults',String(document.querySelectorAll('#inline-results .recent-bm-item').length)))failures.push(optLang+'/results');
             for(const row of document.querySelectorAll('#native-actions, #search-actions')){
               const outer=row.getBoundingClientRect();
               for(const button of row.querySelectorAll('button:not([hidden]), label:not([hidden])')){
@@ -924,7 +926,7 @@ try{
               const panel=el.closest('#inline-results, #manual-lists, #bundle-options');
               const style=getComputedStyle(el), box=el.getBoundingClientRect(), port=panel.getBoundingClientRect();
               const width=parseFloat(style.outlineWidth), outside=width+parseFloat(style.outlineOffset);
-              if(panel.id==='inline-results' &&
+              if(el.matches('#inline-results .recent-bm-item') &&
                   Math.min(parseFloat(style.paddingInlineStart),parseFloat(style.paddingInlineEnd))<=-parseFloat(style.outlineOffset)){
                 errors.push({panel:panel.id,padding:style.paddingInline,offset:style.outlineOffset});
               }
@@ -984,6 +986,39 @@ try{
           assert.equal(new URLSearchParams(lastSearch().query).get('bundle'),'3');
           assert(!new URLSearchParams(lastSearch().query).has('q'));
         }
+        // Same discard choice as the recent list. Opening a result must not
+        // submit the current form or carry an unfinished tag to the other row.
+        const draftAddress=origin+'/article-unrelated';
+        await popup.locator('#url-input').fill(draftAddress);
+        await popup.locator('#title-input').fill('Draft before search edit');
+        await popup.locator('#tags-input').fill('unsent');
+        await pencil.click();
+        await popup.locator('.confirm-no').click();
+        assert.equal(await popup.locator('#title-input').inputValue(),'Draft before search edit');
+        assert.equal(await popup.locator('#tags-input').inputValue(),'unsent');
+        assert.equal(await popup.locator('#url-input').inputValue(),draftAddress);
+        const editAt=requests.length;
+        if(!kk){
+          let finish;
+          holdLinkdingCheck={url:address,promise:new Promise(resolve=>{finish=resolve;})};
+          try{
+            await pencil.click();
+            await popup.locator('.confirm-yes').click();
+            await until(()=>requests.slice(editAt).some(r=>new URLSearchParams(r.query).get('url')===address),'held edit');
+            await popup.locator('#title-input').fill('Typed during lookup');
+          }finally{holdLinkdingCheck=null;finish();}
+          await popup.waitForFunction(()=>!document.querySelector('#inline-results [aria-busy="true"]'));
+          assert.equal(await popup.locator('#title-input').inputValue(),'Typed during lookup');
+          assert.equal(await popup.locator('#url-input').inputValue(),draftAddress);
+        }
+        await pencil.click();
+        await popup.locator('.confirm-yes').click();
+        await popup.locator('body[data-edit-mode] .edit-cancel').waitFor({timeout:6000});
+        assert.equal(await popup.locator('#title-input').inputValue(),stored.title);
+        assert.equal(await popup.locator('#tags-input').inputValue(),'');
+        assert.equal(await popup.locator('#url-input').inputValue(),address);
+        assert(await popup.evaluate(()=>document.activeElement===document.getElementById('title-input')));
+        assert(!requests.slice(editAt).some(r=>r.method!=='GET'));
         await popup.locator('#clear-search').click();
         assert.equal(await result.count(),0);
         await query.fill('slow');
@@ -992,7 +1027,14 @@ try{
         try{
           await popup.locator('#inline-search').click();
           await until(()=>new URLSearchParams(lastSearch()?.query).get('q')==='slow','held search');
+          assert(await popup.locator('#inline-search').isDisabled());
+          assert.equal(await popup.locator('#inline-search').getAttribute('aria-busy'),'true');
+          await popup.evaluate(()=>document.getElementById('inline-search').onclick());
+          if(!kk)await query.press('Enter');
           await query.fill('new term');
+          assert(await popup.locator('#inline-search').isEnabled());
+          assert.equal(await popup.locator('#inline-search').getAttribute('aria-busy'),'false');
+          assert.equal(requests.slice(from).filter(r=>new URLSearchParams(r.query).get('q')==='slow').length,1);
         }finally{release();searchWait=null;}
         await popup.locator('#url-input').fill(origin+'/article-other');
         assert(await popup.locator('#native-bookmark').isHidden());
@@ -1025,6 +1067,21 @@ try{
           assert(await popup.evaluate(()=>pbpDiscardPopupDraft()));
           await popup.close();
         }
+        // Real non-web popup: recent links and search open pages, never edit
+        // through a form the user cannot see.
+        popup=await ctx.newPage();
+        try{
+          await popup.goto(pageUrl+'popup.html');
+          await popup.locator('#main-section.unsupported-url').waitFor();
+          await popup.locator('#recent-bookmarks a').first().waitFor();
+          assert.equal(await popup.locator('#recent-bookmarks button').count(),0);
+          await popup.locator('#search-input').fill('Bookmarks');
+          await popup.locator('#inline-search').click();
+          await popup.locator('#inline-results .recent-bm-item').first().waitFor();
+          assert.equal(await popup.locator('#inline-results .recent-bm-edit:visible').count(),0);
+          await popup.locator('body').screenshot({path:join(evidenceDir,'non-web-'+service+'.png')});
+        }finally{await popup.close();}
+
         // The older popup cannot keep offering archive after another client
         // deletes the record. A clean form refreshes to Save without a write.
         await forgetLookups();
