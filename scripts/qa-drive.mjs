@@ -2684,18 +2684,26 @@ async function driveReaderControls(context, worker, extId, rep) {
               scroll: [editor.scrollWidth, editor.scrollHeight], client: [editor.clientWidth, editor.clientHeight],
               cssViewport: document.getElementById("qa-reader-viewport").getBoundingClientRect().toJSON() });
           }
-          const labels = [...document.querySelectorAll("#reader-bookmark-options > label")];
-          fail(labels.length === 2, "checkbox options missing");
           const options = document.getElementById("reader-bookmark-options"), row = options.getBoundingClientRect();
+          const labels = [...options.querySelectorAll(":scope > label")].filter(el => el.getClientRects().length);
+          const expected = new Map([["reader-bookmark-private", "readerBookmarkPrivate"], ["reader-bookmark-toread", "readerBookmarkLater"]]);
+          fail(labels.length === expected.size && [...expected.keys()].every(key =>
+            labels.some(el => el.querySelector("input")?.id === key)), "Pinboard checkbox options missing or unexpected");
+          // Count only painted groups above, and independently reject even
+          // an empty Karakeep control taking up space on Pinboard.
+          for (const el of [document.getElementById("reader-bookmark-star")?.closest("label"),
+            document.getElementById("reader-bookmark-lists"), document.getElementById("reader-bookmark-manual-lists")]) {
+            fail(el?.hidden && !el.getClientRects().length, "Karakeep control visible on Pinboard");
+          }
           const gap = parseFloat(getComputedStyle(options).columnGap);
           const widths = labels.map(el => el.getBoundingClientRect().width);
-          if (widths.reduce((a, b) => a + b, 0) + gap <= row.width + 1 || (locale === "zh_CN" && innerWidth >= 360)) {
+          if (labels.length === 2 && (widths.reduce((a, b) => a + b, 0) + gap <= row.width + 1 || (locale === "zh_CN" && innerWidth >= 360))) {
             fail(Math.abs(labels[0].getBoundingClientRect().top - labels[1].getBoundingClientRect().top) < 1, "fitting checkbox groups unexpectedly wrap");
           }
           for (const label of labels) {
             const input = label.querySelector("input"), caption = label.lastElementChild, lb = label.getBoundingClientRect(), cb = caption.getBoundingClientRect();
             fail(input.labels.length === 1 && input.labels[0] === label, "checkbox lost associated label");
-            fail(label.textContent.trim() === t(input.id.endsWith("private") ? "readerBookmarkPrivate" : "readerBookmarkLater"), "checkbox label truncated in DOM");
+            fail(expected.has(input.id) && label.textContent.trim() === t(expected.get(input.id)), "checkbox label truncated in DOM");
             fail(lb.left >= row.left - 1 && lb.right <= row.right + 1 && cb.right <= lb.right + 1 && caption.scrollWidth <= caption.clientWidth + 1, "checkbox group or full label clips");
           }
           const icons = [...document.querySelectorAll("#reader-bookmark-section .reader-bookmark-ic,#reader-bookmark-footer .reader-bookmark-ic")];
