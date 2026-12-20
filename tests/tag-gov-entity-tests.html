@@ -325,9 +325,13 @@ window.showConfirmPopover = (anchor, opts) => { confirmOpts = opts; return true;
       },
     });
     async function waitForPanelAccount(account) {
+      const wantLink = "pinboard.in/u:" + account + "/bundles/";
       const deadline = performance.now() + 5000;
-      while (optRealm.get("_tagGovVisibleAccount") !== account) {
-        if (performance.now() >= deadline) throw new Error("tags panel did not switch to " + account);
+      while (optRealm.get("_tagGovVisibleAccount") !== account
+          || optRealm.doc.getElementById("panel-tags")?.dataset.tagGovState !== "ready"
+          || optRealm.doc.getElementById("tag-gov-lowcount-count")?.textContent === ""
+          || optRealm.doc.querySelector("#tag-gov-bundles-warn a")?.textContent !== wantLink) {
+        if (performance.now() >= deadline) throw new Error("tags panel did not settle on " + account);
         await new Promise(resolve => setTimeout(resolve, 10));
       }
     }
@@ -346,7 +350,7 @@ window.showConfirmPopover = (anchor, opts) => { confirmOpts = opts; return true;
         && optRealm.doc.getElementById("tag-gov-entity-repair").disabled,
         "account listener does not reset the entity section");
     } finally {
-      optRealm.dispose();
+      optRealm.dispose({ removeIframe: true });
     }
   });
 

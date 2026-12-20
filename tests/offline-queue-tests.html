@@ -29,8 +29,9 @@ async function suite(name, fn) {
   const div = document.createElement("div"); div.className = "suite";
   const h = document.createElement("h2"); h.textContent = name; div.appendChild(h);
   const results = document.getElementById("results"); const savedAppend = results.appendChild;
+  savedAppend.call(results, div);
   results.appendChild = function(el) { if (el.className?.includes("case")) div.appendChild(el); else savedAppend.call(results, el); };
-  await fn(); results.appendChild = savedAppend; results.appendChild(div);
+  try { await fn(); } finally { results.appendChild = savedAppend; }
 }
 
 let _sharedSwPromise = null;

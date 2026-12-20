@@ -967,17 +967,33 @@ async function run() {
   // over that orphans the themes still in the cloud AND deletes the local copy,
   // leaving nothing. Reachable right after a backup import re-runs this load.
   await (async () => {
-    const optLoadProbe = await pbpSwRealm.bootOptions();
-    check("E2c loadSavedThemes: slice found", typeof optLoadProbe.win.__PBP_loadSavedThemes === "function");
-    optLoadProbe.dispose();
+    const realm = await pbpSwRealm.bootOptions();
+    const origSyncGetLarge = realm.win.syncGetLarge;
+    const origSyncSetLarge = realm.win.syncSetLarge;
+    const emptyArea = { get: async () => ({}), set: async () => {}, remove: async () => {} };
+    const resetLoadRealm = async (storage, cacheArea) => {
+      realm.win.chrome.storage = { local: emptyArea, sync: emptyArea, onChanged: { addListener() {} } };
+      realm.set("_settingsStorageCache", emptyArea);
+      realm.win.syncGetLarge = async () => [];
+      realm.win.syncSetLarge = origSyncSetLarge;
+      await realm.win.__PBP_loadSavedThemes();
+      if (realm.win.__PBP_getSavedThemes().length !== 0) {
+        throw new Error("E2c resetLoadRealm did not clear savedThemes");
+      }
+      realm.win.syncGetLarge = origSyncGetLarge;
+      realm.win.syncSetLarge = origSyncSetLarge;
+      realm.win.__PBP_loadSavedThemes._seq = 0;
+      realm.win.chrome.storage = storage;
+      realm.set("_settingsStorageCache", cacheArea);
+    };
+    try {
+      check("E2c loadSavedThemes: slice found", typeof realm.win.__PBP_loadSavedThemes === "function");
 
-    const runLoad = async (syncBacking) => {
-      const realm = await pbpSwRealm.bootOptions();
-      const legacyThemes = [{ name: "Legacy", css: "a{}" }];
-      const localBacking = { savedThemes: legacyThemes };
-      const writes = [];
-      const localRemoves = [];
-      try {
+      const runLoad = async (syncBacking) => {
+        const legacyThemes = [{ name: "Legacy", css: "a{}" }];
+        const localBacking = { savedThemes: legacyThemes };
+        const writes = [];
+        const localRemoves = [];
         const syncStub = {
           get: async (keys) => {
             const list = Array.isArray(keys) ? keys : [keys];
@@ -990,7 +1006,7 @@ async function run() {
             (Array.isArray(keys) ? keys : [keys]).forEach((key) => delete syncBacking[key]);
           },
         };
-        realm.win.chrome.storage = {
+        await resetLoadRealm({
           local: {
             get: async (keys) => {
               if (typeof keys === "string") {
@@ -1012,44 +1028,43 @@ async function run() {
           },
           sync: syncStub,
           onChanged: { addListener() {} },
-        };
-        realm.set("_settingsStorageCache", syncStub);
+        }, syncStub);
         realm.win.syncGetLarge = async () => [];
         realm.win.syncSetLarge = async (key, value) => { writes.push({ key, value }); };
-        await realm.win.__PBP_loadSavedThemes();
-      } finally {
-        realm.dispose();
-      }
-      return { writes, localRemoves, localBacking, legacyThemes };
-    };
-
-    const incomplete = await runLoad({
-      savedThemes: { _chunks: 3, _generation: "g1" },
-      savedThemes_g1_0: '[{"name":"Cloud",',
-      savedThemes_g1_1: '"css":"b{}"}',
-    });
-    check("E2c a chunk still in flight skips the legacy theme migration entirely",
-      incomplete.writes.length === 0 &&
-      !incomplete.localRemoves.includes("savedThemes") &&
-      Array.isArray(incomplete.localBacking.savedThemes) &&
-      incomplete.localBacking.savedThemes.length === 1);
-
-    const clean = await runLoad({});
-    let r6LoadMidReadCloud = null, r6LoadMidReadLocalKept = false, r6LoadPostStageCloud = null, r6LoadPostStageLocalKept = false;
-    {
-      const makeAreaR6 = (obj) => ({
-        get: async (q) => {
-          if (q == null) return structuredClone(obj);
-          if (typeof q === "string") return q in obj ? { [q]: structuredClone(obj[q]) } : {};
-          if (Array.isArray(q)) return Object.fromEntries(q.filter((k) => k in obj).map((k) => [k, structuredClone(obj[k])]));
-          return { ...structuredClone(q), ...Object.fromEntries(Object.keys(q).filter((k) => k in obj).map((k) => [k, structuredClone(obj[k])])) };
-        },
-        set: async (d) => { Object.assign(obj, structuredClone(d)); },
-        remove: async (keys) => { for (const k of [].concat(keys)) delete obj[k]; },
-      });
-      for (const mode of ["during-local-get", "after-chunk-stage"]) {
-        const realm = await pbpSwRealm.bootOptions();
         try {
+          await realm.win.__PBP_loadSavedThemes();
+        } finally {
+          realm.win.syncGetLarge = origSyncGetLarge;
+          realm.win.syncSetLarge = origSyncSetLarge;
+        }
+        return { writes, localRemoves, localBacking, legacyThemes };
+      };
+
+      const incomplete = await runLoad({
+        savedThemes: { _chunks: 3, _generation: "g1" },
+        savedThemes_g1_0: '[{"name":"Cloud",',
+        savedThemes_g1_1: '"css":"b{}"}',
+      });
+      check("E2c a chunk still in flight skips the legacy theme migration entirely",
+        incomplete.writes.length === 0 &&
+        !incomplete.localRemoves.includes("savedThemes") &&
+        Array.isArray(incomplete.localBacking.savedThemes) &&
+        incomplete.localBacking.savedThemes.length === 1);
+
+      const clean = await runLoad({});
+      let r6LoadMidReadCloud = null, r6LoadMidReadLocalKept = false, r6LoadPostStageCloud = null, r6LoadPostStageLocalKept = false;
+      {
+        const makeAreaR6 = (obj) => ({
+          get: async (q) => {
+            if (q == null) return structuredClone(obj);
+            if (typeof q === "string") return q in obj ? { [q]: structuredClone(obj[q]) } : {};
+            if (Array.isArray(q)) return Object.fromEntries(q.filter((k) => k in obj).map((k) => [k, structuredClone(obj[k])]));
+            return { ...structuredClone(q), ...Object.fromEntries(Object.keys(q).filter((k) => k in obj).map((k) => [k, structuredClone(obj[k])])) };
+          },
+          set: async (d) => { Object.assign(obj, structuredClone(d)); },
+          remove: async (keys) => { for (const k of [].concat(keys)) delete obj[k]; },
+        });
+        for (const mode of ["during-local-get", "after-chunk-stage"]) {
           const lMap = { optSyncEnabled: true, savedThemes: [{ name: "Legacy", css: "a{}" }] };
           const sMap = { savedThemes: "" };
           const lArea = makeAreaR6(lMap);
@@ -1077,8 +1092,7 @@ async function run() {
               return res;
             };
           }
-          realm.win.chrome.storage = { local: lArea, sync: sArea, onChanged: { addListener() {} } };
-          realm.set("_settingsStorageCache", sArea);
+          await resetLoadRealm({ local: lArea, sync: sArea, onChanged: { addListener() {} } }, sArea);
           await realm.win.__PBP_loadSavedThemes();
           const renderedThemes = realm.win.__PBP_getSavedThemes();
           const cloudReadback = await realm.win.syncGetLarge("savedThemes", []);
@@ -1091,14 +1105,9 @@ async function run() {
             r6LoadPostStageLocalKept = Array.isArray(lMap.savedThemes) && lMap.savedThemes.length === 1
               && Array.isArray(renderedThemes) && renderedThemes.map((t) => t.name).join(",") === "CloudNew";
           }
-        } finally {
-          realm.dispose();
         }
-      }
-      // 1) Overlapping same-page loadSavedThemes (boot + backup import):
-      {
-        const realm = await pbpSwRealm.bootOptions();
-        try {
+        // 1) Overlapping same-page loadSavedThemes (boot + backup import):
+        {
           const lMap = { optSyncEnabled: true, savedThemes: [{ name: "Legacy", css: "a{}" }] };
           const sMap = { savedThemes: "" };
           const lArea = makeAreaR6(lMap);
@@ -1112,8 +1121,7 @@ async function run() {
             }
             return origLGet(q);
           };
-          realm.win.chrome.storage = { local: lArea, sync: sArea, onChanged: { addListener() {} } };
-          realm.set("_settingsStorageCache", sArea);
+          await resetLoadRealm({ local: lArea, sync: sArea, onChanged: { addListener() {} } }, sArea);
           const firstLoad = realm.win.__PBP_loadSavedThemes();
           while (!releaseFirstLocalGet) await new Promise((r) => setTimeout(r, 0));
           sMap.savedThemes = { _chunks: 1, _generation: "g2" };
@@ -1129,48 +1137,34 @@ async function run() {
               || pageThemes.map((t) => t.name).join(",") !== "CloudNew") {
             r6LoadMidReadLocalKept = false;
           }
-        } finally {
-          realm.dispose();
         }
-      }
-      // 2) Quota rejection on migration + concurrent g2 + page reopen preserves local.savedThemes:
-      {
-        const lMap = { optSyncEnabled: true, savedThemes: [{ name: "Legacy", css: "a{}" }] };
-        const sMap = { savedThemes: "" };
-        const lArea = makeAreaR6(lMap);
-        const sArea = makeAreaR6(sMap);
-        let setTries = 0;
-        sArea.set = async () => {
-          if (++setTries === 1) {
-            sMap.savedThemes = { _chunks: 1, _generation: "g2" };
-            sMap.savedThemes_g2_0 = '[{"name":"CloudNew","css":"div{}"}]';
-            throw new Error("Resource::kQuotaBytes quota exceeded");
-          }
-        };
-        const realm1 = await pbpSwRealm.bootOptions();
-        const realm2 = await pbpSwRealm.bootOptions();
-        try {
-          realm1.win.chrome.storage = { local: lArea, sync: sArea, onChanged: { addListener() {} } };
-          realm1.set("_settingsStorageCache", sArea);
-          await realm1.win.__PBP_loadSavedThemes();
+        // 2) Quota rejection on migration + concurrent g2 + page reopen preserves local.savedThemes:
+        {
+          const lMap = { optSyncEnabled: true, savedThemes: [{ name: "Legacy", css: "a{}" }] };
+          const sMap = { savedThemes: "" };
+          const lArea = makeAreaR6(lMap);
+          const sArea = makeAreaR6(sMap);
+          let setTries = 0;
+          sArea.set = async () => {
+            if (++setTries === 1) {
+              sMap.savedThemes = { _chunks: 1, _generation: "g2" };
+              sMap.savedThemes_g2_0 = '[{"name":"CloudNew","css":"div{}"}]';
+              throw new Error("Resource::kQuotaBytes quota exceeded");
+            }
+          };
+          await resetLoadRealm({ local: lArea, sync: sArea, onChanged: { addListener() {} } }, sArea);
+          await realm.win.__PBP_loadSavedThemes();
 
-          realm2.win.chrome.storage = { local: lArea, sync: sArea, onChanged: { addListener() {} } };
-          realm2.set("_settingsStorageCache", sArea);
-          await realm2.win.__PBP_loadSavedThemes();
-          const secondRender = realm2.win.__PBP_getSavedThemes();
+          await resetLoadRealm({ local: lArea, sync: sArea, onChanged: { addListener() {} } }, sArea);
+          await realm.win.__PBP_loadSavedThemes();
+          const secondRender = realm.win.__PBP_getSavedThemes();
           if (!Array.isArray(lMap.savedThemes) || lMap.savedThemes.map((t) => t.name).join(",") !== "Legacy"
               || secondRender.map((t) => t.name).join(",") !== "CloudNew") {
             r6LoadPostStageLocalKept = false;
           }
-        } finally {
-          realm1.dispose();
-          realm2.dispose();
         }
-      }
-      // 3) Complete g2 arriving right before first pbpAssertChunkedSyncReadComplete renders CloudNew (not []):
-      {
-        const realm = await pbpSwRealm.bootOptions();
-        try {
+        // 3) Complete g2 arriving right before first pbpAssertChunkedSyncReadComplete renders CloudNew (not []):
+        {
           const lMap = { optSyncEnabled: true };
           const sMap = { savedThemes: "" };
           const lArea = makeAreaR6(lMap);
@@ -1184,24 +1178,23 @@ async function run() {
             }
             return origSGet(q);
           };
-          realm.win.chrome.storage = { local: lArea, sync: sArea, onChanged: { addListener() {} } };
-          realm.set("_settingsStorageCache", sArea);
+          await resetLoadRealm({ local: lArea, sync: sArea, onChanged: { addListener() {} } }, sArea);
           await realm.win.__PBP_loadSavedThemes();
           const rendered = realm.win.__PBP_getSavedThemes();
           if (rendered.map((t) => t.name).join(",") !== "CloudNew") {
             r6LoadPostStageLocalKept = false;
           }
-        } finally {
-          realm.dispose();
         }
       }
+      check("E2c an empty cloud with no manifest still migrates the legacy local list, while concurrent cloud arrival preserves CloudNew and local.savedThemes",
+        clean.writes.length === 1 && clean.writes[0].key === "savedThemes" &&
+        JSON.stringify(clean.writes[0].value) === JSON.stringify(clean.legacyThemes) &&
+        clean.localRemoves.includes("savedThemes") &&
+        r6LoadMidReadLocalKept && Array.isArray(r6LoadMidReadCloud) && r6LoadMidReadCloud.map((t) => t.name).join(",") === "CloudNew" &&
+        r6LoadPostStageLocalKept && Array.isArray(r6LoadPostStageCloud) && r6LoadPostStageCloud.map((t) => t.name).join(",") === "CloudNew");
+    } finally {
+      realm.dispose();
     }
-    check("E2c an empty cloud with no manifest still migrates the legacy local list, while concurrent cloud arrival preserves CloudNew and local.savedThemes",
-      clean.writes.length === 1 && clean.writes[0].key === "savedThemes" &&
-      JSON.stringify(clean.writes[0].value) === JSON.stringify(clean.legacyThemes) &&
-      clean.localRemoves.includes("savedThemes") &&
-      r6LoadMidReadLocalKept && Array.isArray(r6LoadMidReadCloud) && r6LoadMidReadCloud.map((t) => t.name).join(",") === "CloudNew" &&
-      r6LoadPostStageLocalKept && Array.isArray(r6LoadPostStageCloud) && r6LoadPostStageCloud.map((t) => t.name).join(",") === "CloudNew");
   })();
 
   // ---------- E3: v1 themePresetKey routes through getSettingsStorage ----------
