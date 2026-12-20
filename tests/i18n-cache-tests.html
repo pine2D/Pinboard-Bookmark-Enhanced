@@ -1,36 +1,63 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="17"><title>I18n Cache Tests</title>
 <style>.case{font-family:monospace}.pass{color:green}.fail{color:red}</style></head>
-<body><div id="results"></div><script>
+<body><div id="results"></div>
+<script src="fixtures/chrome-mock.js"></script>
+<script src="fixtures/sw-realm.js"></script>
+<script>
 (async () => {
-  const source = await (await fetch("../i18n.js")).text();
-  const english = await (await fetch("../_locales/en/messages.json")).json();
+  const rootUrl = (path) => new URL("../" + path, document.baseURI).href;
+  const english = await (await fetch(rootUrl("_locales/en/messages.json"))).json();
   let pass = 0, fail = 0;
   function check(name, ok) {
     ok ? pass++ : fail++;
     const row = document.createElement("div"); row.className = "case " + (ok ? "pass" : "fail");
     row.textContent = name; document.getElementById("results").append(row);
   }
+  // Load the real shipped i18n.js inside an isolated iframe realm via
+  // <script src> so V8 coverage credits i18n.js directly. Explicit stubs:
+  //   - win.localStorage: per-realm Map mirror so cases do not share file://
+  //     origin localStorage across cold/upgrade/error scenarios.
+  //   - win.chrome / win.fetch / win.console.warn: inject controlled locale
+  //     fetches, storage failures, and warning capture without network calls.
+  async function bootI18nRealm({ bodyHtml = "", storage, makeChrome, fetchFn, warns }) {
+    const realm = await pbpSwRealm.loadRealmScripts(["i18n.js"], {
+      bodyHtml,
+      fetch: fetchFn,
+      beforeScripts(win) {
+        Object.defineProperty(win, "localStorage", { configurable: true, value: storage });
+        win.chrome = makeChrome();
+        if (warns) {
+          const origConsole = win.console;
+          win.console = Object.create(origConsole);
+          win.console.warn = (...a) => warns.push(a.join(" "));
+        }
+      },
+    });
+    return realm;
+  }
   // A prior installation's partial dictionary and stamp are handwritten:
   // new keys are absent and an existing key has its old wording.
-  function page(version = "2.118") {
+  async function page(version = "2.118") {
     const mirror = new Map([
       ["pp-i18n-lang", "zh_CN"], ["pp-i18n-stamp", "zh_CN@2.118"],
       ["pp-i18n-msgs", JSON.stringify({ vocabDriveSyncNow: { message: "旧同步按钮" } })]
     ]);
-    const doc = document.implementation.createHTMLDocument();
-    doc.body.innerHTML = '<span data-i18n="vocabDriveDisconnect"></span><span data-i18n="vocabDriveSyncNow"></span>';
     let lang = "zh_CN", reads = 0;
     const storage = { getItem: key => mirror.get(key) ?? null,
       setItem: (key, value) => mirror.set(key, String(value)), removeItem: key => mirror.delete(key) };
-    const chrome = { runtime: { getURL: path => "../" + path, getManifest: () => ({version}) },
+    const makeChrome = () => ({ runtime: { getURL: path => rootUrl(path), getManifest: () => ({version}) },
       storage: { local: { get: async () => ({optLang:lang}) } },
-      i18n: { getMessage: key => english[key]?.message || "", getUILanguage: () => "en" } };
+      i18n: { getMessage: key => english[key]?.message || "", getUILanguage: () => "en" } });
     const fetchLocale = (...args) => { reads++; return fetch(...args); };
-    const api = new Function("chrome", "localStorage", "fetch", "document", "getSettingsStorage",
-      source + "\nreturn {initI18n,pbpI18nReady,applyI18n,t};")(chrome, storage, fetchLocale, doc, undefined);
-    return {api, doc, mirror, reads:() => reads, language:value => {lang=value;}};
+    const realm = await bootI18nRealm({
+      bodyHtml: '<span data-i18n="vocabDriveDisconnect"></span><span data-i18n="vocabDriveSyncNow"></span>',
+      storage,
+      makeChrome,
+      fetchFn: fetchLocale,
+    });
+    return {api: realm.win, doc: realm.doc, mirror, reads:() => reads, language:value => {lang=value;}};
   }
-  const cold = page(); cold.api.initI18n(); cold.api.applyI18n();
+  const cold = await page(); cold.api.initI18n(); cold.api.applyI18n();
   check("cold page may synchronously paint the previous mirror", cold.api.t("vocabDriveSyncNow") === "旧同步按钮");
   await cold.api.pbpI18nReady();
   check("same-version reload translates newly added keys without changing language",
@@ -42,7 +69,7 @@
     JSON.parse(cold.mirror.get("pp-i18n-msgs")).vocabDriveDisconnect?.message === "断开此设备");
   cold.api.initI18n(); await cold.api.pbpI18nReady();
   check("a dictionary already verified in this page is reused", cold.reads() === 1);
-  const upgrade = page("2.119"); upgrade.api.initI18n(); upgrade.api.applyI18n(); await upgrade.api.pbpI18nReady();
+  const upgrade = await page("2.119"); upgrade.api.initI18n(); upgrade.api.applyI18n(); await upgrade.api.pbpI18nReady();
   check("a version upgrade refreshes the previous locale cache",
     upgrade.api.t("vocabDriveDisconnect") === "断开此设备" && upgrade.reads() === 1);
   cold.language("auto"); cold.api.initI18n(); await cold.api.pbpI18nReady();
@@ -55,20 +82,23 @@
   // pbpI18nReady() still resolves (callers await it before notifying).
   async function failing(label, makeChrome, makeFetch) {
     const warns = [];
-    const doc = document.implementation.createHTMLDocument();
     const storage = { getItem: () => null, setItem() {}, removeItem() {} };
-    const api = new Function("chrome", "localStorage", "fetch", "document", "getSettingsStorage", "console",
-      source + "\nreturn {initI18n,pbpI18nReady};")(makeChrome(), storage, makeFetch, doc, undefined, { warn: (...a) => warns.push(a.join(" ")) });
-    api.initI18n();
+    const realm = await bootI18nRealm({
+      storage,
+      makeChrome,
+      fetchFn: makeFetch || (async () => { throw new Error("unexpected fetch in " + label); }),
+      warns,
+    });
+    realm.win.initI18n();
     let resolved = true;
-    try { await api.pbpI18nReady(); } catch (_) { resolved = false; }
+    try { await realm.win.pbpI18nReady(); } catch (_) { resolved = false; }
     check(label + ": pbpI18nReady still resolves", resolved);
     check(label + ": the failure is logged with name and message (" + warns.join(" | ") + ")",
       warns.some(w => w.includes("[i18n]") && w.includes("boom-" + label) && /Error/.test(w)));
   }
-  const baseRuntime = { getURL: path => "../" + path, getManifest: () => ({version:"2.118"}) };
+  const baseRuntime = { getURL: path => rootUrl(path), getManifest: () => ({version:"2.118"}) };
   await failing("storage", () => ({ runtime: baseRuntime, i18n: { getMessage: () => "", getUILanguage: () => "en" },
-    storage: { local: { get: async () => { throw new RangeError("boom-storage"); } } } }), fetch);
+    storage: { local: { get: async () => { throw new RangeError("boom-storage"); } } } }));
   await failing("fetch", () => ({ runtime: baseRuntime, i18n: { getMessage: () => "", getUILanguage: () => "en" },
     storage: { local: { get: async () => ({ optLang: "zh_CN" }) } } }), async () => { throw new TypeError("boom-fetch"); });
   // A non-2xx locale response is logged with the language and status only (never
@@ -80,22 +110,24 @@
     const before = JSON.stringify([...mirror]);
     const storage = { getItem: key => mirror.get(key) ?? null,
       setItem: (key, value) => mirror.set(key, String(value)), removeItem: key => mirror.delete(key) };
-    const chrome = { runtime: { getURL: path => "../" + path, getManifest: () => ({version:"2.118"}) },
+    const makeChrome = () => ({ runtime: { getURL: path => rootUrl(path), getManifest: () => ({version:"2.118"}) },
       storage: { local: { get: async () => ({ optLang: "zh_CN" }) } },
-      i18n: { getMessage: () => "", getUILanguage: () => "en" } };
-    const api = new Function("chrome", "localStorage", "fetch", "document", "getSettingsStorage", "console",
-      source + "\nreturn {initI18n,pbpI18nReady,t};")(chrome, storage,
-      async () => new Response("private-body-secret", { status: 503 }),
-      document.implementation.createHTMLDocument(), undefined, { warn: (...a) => warns.push(a.join(" ")) });
-    api.initI18n();
+      i18n: { getMessage: () => "", getUILanguage: () => "en" } });
+    const realm = await bootI18nRealm({
+      storage,
+      makeChrome,
+      fetchFn: async () => new Response("private-body-secret", { status: 503 }),
+      warns,
+    });
+    realm.win.initI18n();
     let resolved = true;
-    try { await api.pbpI18nReady(); } catch (_) { resolved = false; }
+    try { await realm.win.pbpI18nReady(); } catch (_) { resolved = false; }
     check("non-2xx locale: pbpI18nReady still resolves", resolved);
     check("non-2xx locale: the trace names the language and the status (" + warns.join(" | ") + ")",
       warns.some(w => w.includes("[i18n]") && w.includes("zh_CN") && w.includes("503")));
     check("non-2xx locale: the response body is not logged", !warns.some(w => w.includes("private-body-secret")));
     check("non-2xx locale: the cached dictionary and stamp are not overwritten",
-      JSON.stringify([...mirror]) === before && api.t("vocabDriveSyncNow") === "旧同步按钮");
+      JSON.stringify([...mirror]) === before && realm.win.t("vocabDriveSyncNow") === "旧同步按钮");
   }
   console.log(`pass=${pass} fail=${fail}`);
 })();

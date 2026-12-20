@@ -41,6 +41,7 @@ import {
 import { composeOptionsThemeMap, LINK_HOST_ROLES } from "../docs/theme-surface/composers/options-chrome.mjs";
 import { composePopupThemeMap, POPUP_THEME_MAP } from "../docs/theme-surface/composers/popup-chrome.mjs";
 import { composeLibraryThemeMap } from "../docs/theme-surface/composers/library-chrome.mjs";
+import { SURFACES } from "../docs/theme-surface/tools/apply-ui-themes.mjs";
 import { parseDeclarations, parseStyleRules } from "../docs/theme-surface/tools/css-syntax.mjs";
 // COMPONENT_PAIR_SPEC / DEFAULT_SURFACE_OPTIONAL_ROLE_REASONS /
 // isOutputRoleForDefault (final fix wave, Ruling 29 F3): safe to import for
@@ -876,20 +877,28 @@ check(popupNoOnAccent["on-accent"] != null && ratio(popupNoOnAccent["on-accent"]
 {
   const popupCssPath = new URL("../popup.css", import.meta.url);
   const popupCssText = readFileSync(popupCssPath, "utf8");
-  const genEndIdx = popupCssText.indexOf("@generated:ui-themes end");
-  check(genEndIdx !== -1, "popup.css must still carry the @generated:ui-themes end sentinel");
-  const beforeEnd = popupCssText.slice(0, genEndIdx);
-  const lastRootStart = beforeEnd.lastIndexOf(":root {");
-  check(lastRootStart !== -1, "popup.css must have a :root block before @generated:ui-themes end");
-  const defaultBlock = beforeEnd.slice(lastRootStart, genEndIdx);
-  const grabHex = (source, name) => {
-    const m = source.match(new RegExp(`--pp-${name}:\\s*(#[0-9a-fA-F]{6})`));
-    return m ? m[1] : null;
-  };
-  const accent2Hex = grabHex(popupCssText, "accent2");
-  const chipBgHex = grabHex(defaultBlock, "chip-bg");
-  const btnHoverHex = grabHex(defaultBlock, "btn-hover");
-  const aiChipFgHex = grabHex(defaultBlock, "ai-chip-fg");
+  const popupSurface = SURFACES.find((s) => s.name === "popup");
+  const genStartIdx = popupSurface ? popupCssText.indexOf(popupSurface.start) : -1;
+  const genEndIdx = popupSurface && genStartIdx !== -1
+    ? popupCssText.indexOf(popupSurface.end, genStartIdx + popupSurface.start.length)
+    : -1;
+  check(genStartIdx !== -1 && genEndIdx > genStartIdx, "popup.css must still carry the @generated:ui-themes sentinels");
+  const genRegion = genStartIdx !== -1 && genEndIdx > genStartIdx
+    ? popupCssText.slice(genStartIdx + popupSurface.start.length, genEndIdx)
+    : "";
+  const genRoots = parseStyleRules(genRegion).filter((r) => r.context.length === 0 && r.selectors.includes(":root"));
+  check(genRoots.length >= 1, "popup.css must have a :root block inside @generated:ui-themes");
+  const defaultDecls = new Map(genRoots.length ? parseDeclarations(genRoots.at(-1).body).map((d) => [d.property, d.value]) : []);
+  const allRootDecls = new Map();
+  for (const r of parseStyleRules(popupCssText)) {
+    if (r.context.length !== 0 || !r.selectors.includes(":root")) continue;
+    for (const d of parseDeclarations(r.body)) allRootDecls.set(d.property, d.value);
+  }
+  const hex6 = (v) => (typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v) ? v : null);
+  const accent2Hex = hex6(allRootDecls.get("--pp-accent2"));
+  const chipBgHex = hex6(defaultDecls.get("--pp-chip-bg"));
+  const btnHoverHex = hex6(defaultDecls.get("--pp-btn-hover"));
+  const aiChipFgHex = hex6(defaultDecls.get("--pp-ai-chip-fg"));
   check(accent2Hex && chipBgHex && btnHoverHex && aiChipFgHex,
     `popup.css must declare --pp-accent2 (${accent2Hex}), and the default block must declare --pp-chip-bg (${chipBgHex}), --pp-btn-hover (${btnHoverHex}), and --pp-ai-chip-fg (${aiChipFgHex})`);
   if (accent2Hex && chipBgHex && btnHoverHex && aiChipFgHex) {
@@ -1448,10 +1457,13 @@ function f8Failures(id, out, hosts) {
     `field-family pipeline walk visited ${walked} themes, expected every interface theme including Platinum light/dark`);
   // The 15th block: the default :root (never framed), folded from the shipped
   // CSS the same way the re-derivation block below reads it.
-  const rootCss = readFileSync(new URL("../options.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const rootCss = readFileSync(new URL("../options.css", import.meta.url), "utf8");
   const rootDict = {};
-  for (const m of rootCss.matchAll(/(?:^|\n):root\s*\{([^}]*)\}/g)) {
-    for (const d of m[1].matchAll(/--opt-([a-z0-9-]+)\s*:\s*([^;]+);/g)) rootDict[d[1]] = d[2].trim();
+  for (const rule of parseStyleRules(rootCss)) {
+    if (rule.context.length !== 0 || !rule.selectors.includes(":root")) continue;
+    for (const d of parseDeclarations(rule.body)) {
+      if (d.property.startsWith("--opt-")) rootDict[d.property.slice(6)] = d.value;
+    }
   }
   check(FIELD_ROLES.every((r) => r in rootDict) && "field-chevron" in rootDict,
     "field-family pipeline walk: the folded default :root lacks a field-* role or field-chevron");
@@ -1524,8 +1536,11 @@ function f8Failures(id, out, hosts) {
       for (const k of Object.keys(COMPOSE[ns](tk, entry))) if (k.startsWith("field-")) emitted.add(k);
     }
     const css = readFileSync(new URL(CSS_OF[ns], import.meta.url), "utf8");
-    const start = css.indexOf("@generated:ui-themes start");
-    const region = css.slice(css.indexOf("*/", start) + 2, css.indexOf("/* @generated:ui-themes end */"));
+    const surfaceEntry = SURFACES.find((s) => s.name === surface);
+    const start = surfaceEntry ? css.indexOf(surfaceEntry.start) : -1;
+    const end = surfaceEntry && start !== -1 ? css.indexOf(surfaceEntry.end, start + surfaceEntry.start.length) : -1;
+    check(start !== -1 && end > start, `${surface}.css: missing @generated:ui-themes markers`);
+    const region = start !== -1 && end > start ? css.slice(start + surfaceEntry.start.length, end) : "";
     for (const rule of parseStyleRules(region)) {
       for (const d of parseDeclarations(rule.body)) if (d.property.startsWith(`--${ns}-field-`)) emitted.add(d.property.slice(ns.length + 3));
     }
@@ -1709,10 +1724,13 @@ function f8Failures(id, out, hosts) {
     pp: [...FIELD_ROLES, "tag-chip-fg", "tag-chip-icon", "tag-chip-icon-hover"],
     lib: [...FIELD_ROLES],
   };
-  for (const [ns, file] of [["pp", "../popup.css"], ["lib", "../library.css"]]) {
+  for (const [ns, file, surfaceName] of [["pp", "../popup.css", "popup"], ["lib", "../library.css", "library"]]) {
     const css = readFileSync(new URL(file, import.meta.url), "utf8");
-    const start = css.indexOf("@generated:ui-themes start");
-    const region = css.slice(css.indexOf("*/", start) + 2, css.indexOf("/* @generated:ui-themes end */"));
+    const surfaceEntry = SURFACES.find((s) => s.name === surfaceName);
+    const start = surfaceEntry ? css.indexOf(surfaceEntry.start) : -1;
+    const end = surfaceEntry && start !== -1 ? css.indexOf(surfaceEntry.end, start + surfaceEntry.start.length) : -1;
+    check(start !== -1 && end > start, `${file}: missing @generated:ui-themes markers`);
+    const region = start !== -1 && end > start ? css.slice(start + surfaceEntry.start.length, end) : "";
     const blocks = parseStyleRules(region).filter((r) => r.context.length === 0 &&
       r.selectors.length === 1 && /^(?:html\[data-theme="[a-z-]+"\]|:root)$/.test(r.selectors[0]));
     check(blocks.length === POPUP_THEME_MAP.length + 1, `${file}: expected one generated block per registered theme and :root, found ${blocks.length}`);
@@ -1786,10 +1804,13 @@ function f8Failures(id, out, hosts) {
     },
   };
   let compared = 0;
-  for (const [ns, file] of [["pp", "../popup.css"], ["lib", "../library.css"]]) {
+  for (const [ns, file, surfaceName] of [["pp", "../popup.css", "popup"], ["lib", "../library.css", "library"]]) {
     const css = readFileSync(new URL(file, import.meta.url), "utf8");
-    const start = css.indexOf("@generated:ui-themes start");
-    const region = css.slice(css.indexOf("*/", start) + 2, css.indexOf("/* @generated:ui-themes end */"));
+    const surfaceEntry = SURFACES.find((s) => s.name === surfaceName);
+    const start = surfaceEntry ? css.indexOf(surfaceEntry.start) : -1;
+    const end = surfaceEntry && start !== -1 ? css.indexOf(surfaceEntry.end, start + surfaceEntry.start.length) : -1;
+    check(start !== -1 && end > start, `${file}: missing @generated:ui-themes markers`);
+    const region = start !== -1 && end > start ? css.slice(start + surfaceEntry.start.length, end) : "";
     const rules = parseStyleRules(region).filter((r) => r.context.length === 0);
     for (const [selector, values] of Object.entries(ANCHORS[ns])) {
       const rule = rules.find((r) => r.selectors.length === 1 && r.selectors[0] === selector);
@@ -1915,10 +1936,13 @@ function f8Failures(id, out, hosts) {
 // --- The default :root literals (options-chrome.mjs DEFAULT_LIGHT) are the
 // deriver's output over the folded shipped :root blocks, not hand picks. ---
 {
-  const css = readFileSync(new URL("../options.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const css = readFileSync(new URL("../options.css", import.meta.url), "utf8");
   const dict = {};
-  for (const m of css.matchAll(/(?:^|\n):root\s*\{([^}]*)\}/g)) {
-    for (const d of m[1].matchAll(/--opt-([a-z0-9-]+)\s*:\s*([^;]+);/g)) dict[d[1]] = d[2].trim();
+  for (const rule of parseStyleRules(css)) {
+    if (rule.context.length !== 0 || !rule.selectors.includes(":root")) continue;
+    for (const d of parseDeclarations(rule.body)) {
+      if (d.property.startsWith("--opt-")) dict[d.property.slice(6)] = d.value;
+    }
   }
   const want = deriveFieldRoles(dict);
   for (const role of FIELD_ROLES) {
@@ -1943,11 +1967,19 @@ function f8Failures(id, out, hosts) {
 // checked below against its own field-placeholder. ---
 {
   const css = readFileSync(new URL("../options.css", import.meta.url), "utf8");
-  const region = css.slice(css.indexOf("/* @generated:ui-themes start"), css.indexOf("/* @generated:ui-themes end */"));
-  const blockOf = (selector) => {
-    const at = region.indexOf(`${selector} {`);
-    return at < 0 ? null : region.slice(at, region.indexOf("}", at));
-  };
+  const optSurface = SURFACES.find((s) => s.name === "options");
+  const start = optSurface ? css.indexOf(optSurface.start) : -1;
+  const end = optSurface && start !== -1 ? css.indexOf(optSurface.end, start + optSurface.start.length) : -1;
+  check(start !== -1 && end > start, "options.css: missing @generated:ui-themes markers");
+  const region = start !== -1 && end > start ? css.slice(start + optSurface.start.length, end) : "";
+  const topRules = parseStyleRules(region).filter((r) => r.context.length === 0 && r.selectors.length === 1);
+  const themedAndRootRules = topRules.filter((r) => /^(?:html\[data-theme="[^"]+"\]|:root)$/.test(r.selectors[0]));
+  check(themedAndRootRules.length === POPUP_THEME_MAP.length + 1,
+    `options.css: expected ${POPUP_THEME_MAP.length + 1} non-duplicate theme/:root blocks, found ${themedAndRootRules.length}`);
+  const declsBySelector = new Map(topRules.map((r) => [
+    r.selectors[0],
+    new Map(parseDeclarations(r.body).map((d) => [d.property, d.value])),
+  ]));
   const near = (a, b) => isHex(a) && hexToRgb(a).every((c, i) => Math.abs(c - hexToRgb(b)[i]) <= 1);
   const ANCHORS = {
     ":root": ["#eaeaea", "#eaeaea", "#dfdfdf", "#dfdfdf", "#eaeaea", "#5d88c2", "#616161", "#333333"],
@@ -1959,10 +1991,10 @@ function f8Failures(id, out, hosts) {
   };
   let compared = 0;
   for (const [selector, values] of Object.entries(ANCHORS)) {
-    const body = blockOf(selector);
-    check(!!body, `anchor block ${selector} not found in options.css @generated:ui-themes`);
+    const decls = declsBySelector.get(selector);
+    check(!!decls, `anchor block ${selector} not found in options.css @generated:ui-themes`);
     FIELD_ROLES.forEach((role, i) => {
-      const got = (body?.match(new RegExp(`--opt-${role}:\\s*([^;]+);`)) || [])[1]?.trim();
+      const got = decls?.get(`--opt-${role}`);
       compared++;
       check(near(got, values[i]), `${selector} --opt-${role}=${got} drifted from the anchor ${values[i]} (+-1/channel) -- a wiring/emit/hand-edit drift, or FRAMED_HOVER_FG_MIX / the deriver changed -- re-run sync-all and update DEFAULT_LIGHT and ANCHORS`);
     });
@@ -1971,12 +2003,13 @@ function f8Failures(id, out, hosts) {
   // field-chevron, every shipped block: its stroke is that block's own
   // field-placeholder (spec §2.2), in the ";"-free data-URI form.
   let chevrons = 0;
-  for (const m of region.matchAll(/(?:^|\n)(html\[data-theme="[^"]+"\]|:root) \{([^}]*)\}/g)) {
-    const decl = (role) => (m[2].match(new RegExp(`--opt-${role}:\\s*([^;]+);`)) || [])[1]?.trim();
-    const placeholder = decl("field-placeholder");
+  for (const [sel, decls] of declsBySelector) {
+    if (!/^(?:html\[data-theme="[^"]+"\]|:root)$/.test(sel)) continue;
+    const placeholder = decls.get("--opt-field-placeholder");
+    const chevron = decls.get("--opt-field-chevron");
     chevrons++;
-    check(isHex(placeholder) && decl("field-chevron") === fieldChevronUri(placeholder),
-      `${m[1]} --opt-field-chevron ${decl("field-chevron")} is not fieldChevronUri(its --opt-field-placeholder ${placeholder})`);
+    check(isHex(placeholder) && chevron === fieldChevronUri(placeholder),
+      `${sel} --opt-field-chevron ${chevron} is not fieldChevronUri(its --opt-field-placeholder ${placeholder})`);
   }
   check(chevrons === POPUP_THEME_MAP.length + 1, `field-chevron check visited ${chevrons} options blocks, expected one per interface theme and :root`);
 }

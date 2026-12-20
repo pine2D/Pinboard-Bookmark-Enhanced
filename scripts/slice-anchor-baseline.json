@@ -1,20 +1,9 @@
 {
   "note": "Slice anchors per test file (scripts/slice-anchor-lint.mjs). Only shrinks: refresh with --update after removing anchors. New tests load the real file with tests/fixtures/chrome-mock.js instead of cutting source.",
-  "total": 931,
+  "total": 808,
   "files": {
     "tests/drive-migration-tests.html": {
       "count": 9
-    },
-    "tests/md-preview-contrast-tests.mjs": {
-      "count": 2,
-      "growth": [
-        {
-          "date": "2026-11-10",
-          "from": 0,
-          "to": 2,
-          "reason": "counting correction from review round 1: the lint now follows eval scopes, || [] fallbacks, const-held regexes, more fetch/read forms, split pieces, wrapper/object/options helpers and loop markers; every newly counted anchor already existed on main (old and new lint run on the same tree); no test changed"
-        }
-      ]
     },
     "tests/popup-save-tests.html": {
       "count": 353,
@@ -27,19 +16,8 @@
         }
       ]
     },
-    "tests/theme-ui-derive-tests.mjs": {
-      "count": 15,
-      "growth": [
-        {
-          "date": "2026-11-10",
-          "from": 6,
-          "to": 15,
-          "reason": "counting correction from review round 1: the lint now follows eval scopes, || [] fallbacks, const-held regexes, more fetch/read forms, split pieces, wrapper/object/options helpers and loop markers; every newly counted anchor already existed on main (old and new lint run on the same tree); no test changed"
-        }
-      ]
-    },
     "tests/ui-contract-tests.mjs": {
-      "count": 552,
+      "count": 446,
       "growth": [
         {
           "date": "2026-11-10",

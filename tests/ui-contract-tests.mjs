@@ -1,7 +1,9 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { runInNewContext } from "node:vm";
+import { SURFACES } from "../docs/theme-surface/tools/apply-ui-themes.mjs";
 import { parseStyleRules as scanStyleRules, parseDeclarations as scanDeclarations, splitSelectorList, closeOfBracket, cmpSpecificity, selectorSpecificity } from "../docs/theme-surface/tools/css-syntax.mjs";
 import { readOptionsDensity } from "../docs/theme-surface/tools/options-density.mjs";
 import { contrast, hexToRgb, FILL_SEPARATE_MIN, FIELD_ROLES, UI_DERIVED_OUTPUT_ROLES } from "../docs/theme-surface/composers/_ui-derive.mjs";
@@ -56,9 +58,95 @@ function declarationValueMap(css, selector, { context = [] } = {}) {
 }
 
 const root = resolve(import.meta.dirname, "..");
+const espree = createRequire(resolve(root, ".qa-scan/package.json"))("espree");
 const read = (file) => readFileSync(resolve(root, file), "utf8");
 const fail = [];
 const check = (ok, msg) => { if (!ok) fail.push(msg); };
+const jsAstCache = new Map();
+function parseJsAst(src) {
+  let ast = jsAstCache.get(src);
+  if (!ast) {
+    try {
+      ast = espree.parse(src, { ecmaVersion: "latest", sourceType: "script", range: true });
+    } catch {
+      ast = espree.parse(src, { ecmaVersion: "latest", sourceType: "module", range: true });
+    }
+    jsAstCache.set(src, ast);
+  }
+  return ast;
+}
+function parseJsSnippet(code) {
+  try {
+    return parseJsAst(code);
+  } catch {
+    return espree.parse(`async function __pbpSnippet() {\n${code}\n}`, {
+      ecmaVersion: "latest", sourceType: "script", range: true,
+    }).body[0].body;
+  }
+}
+function walkJsAst(node, visit, parent = null) {
+  if (!node || typeof node.type !== "string") return;
+  visit(node, parent);
+  for (const key of Object.keys(node)) {
+    if (key === "parent" || key === "loc" || key === "range") continue;
+    const v = node[key];
+    if (Array.isArray(v)) {
+      for (const c of v) if (c && typeof c.type === "string") walkJsAst(c, visit, node);
+    } else if (v && typeof v.type === "string") {
+      walkJsAst(v, visit, node);
+    }
+  }
+}
+function jsDeclNode(src, name) {
+  const ast = parseJsAst(src);
+  const topHits = [];
+  for (const stmt of ast.body) {
+    if (stmt.type === "FunctionDeclaration" && stmt.id?.name === name) topHits.push(stmt);
+    else if (stmt.type === "VariableDeclaration") {
+      for (const d of stmt.declarations) {
+        if (d.id?.type === "Identifier" && d.id.name === name) topHits.push(d);
+      }
+    }
+  }
+  if (topHits.length === 1) return topHits[0];
+  if (topHits.length > 1) return null;
+  const innerHits = [];
+  walkJsAst(ast, (n) => {
+    if (n.type === "FunctionDeclaration" && n.id?.name === name) innerHits.push(n);
+    else if (n.type === "VariableDeclarator" && n.id?.type === "Identifier" && n.id.name === name) innerHits.push(n);
+  });
+  return innerHits.length === 1 ? innerHits[0] : null;
+}
+function jsDeclCode(src, name, label) {
+  const node = jsDeclNode(src, name);
+  check(!!node, `ui-contract: JS declaration missing or ambiguous (${label || name})`);
+  return node ? src.slice(node.range[0], node.range[1]) : "";
+}
+function jsListenerNode(src, targetText, eventType) {
+  const hits = [];
+  walkJsAst(parseJsAst(src), (n) => {
+    if (n.type !== "CallExpression") return;
+    const cal = n.callee?.type === "ChainExpression" ? n.callee.expression : n.callee;
+    if (cal?.type !== "MemberExpression" || cal.property?.name !== "addEventListener") return;
+    if (n.arguments[0]?.type !== "Literal" || n.arguments[0].value !== eventType) return;
+    if (src.slice(cal.object.range[0], cal.object.range[1]) === targetText && n.arguments[1]) {
+      hits.push(n.arguments[1]);
+    }
+  });
+  if (hits.length !== 1) return null;
+  let handler = hits[0];
+  if (handler.type === "Identifier") {
+    const decl = jsDeclNode(src, handler.name);
+    handler = decl?.type === "VariableDeclarator" ? decl.init : decl;
+  }
+  return handler && /^(?:FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/.test(handler.type)
+    ? handler : null;
+}
+function jsListenerCode(src, targetText, eventType, label) {
+  const fn = jsListenerNode(src, targetText, eventType);
+  check(!!fn, `ui-contract: JS listener missing, ambiguous, or non-function (${label || `${targetText}:${eventType}`})`);
+  return fn ? src.slice(fn.range[0], fn.range[1]) : "";
+}
 function sliceBetween(src, startNeedle, endNeedle, label) {
   const start = src.indexOf(startNeedle);
   const end = src.indexOf(endNeedle, start === -1 ? 0 : start + startNeedle.length);
@@ -67,11 +155,12 @@ function sliceBetween(src, startNeedle, endNeedle, label) {
   return start !== -1 && end !== -1 && end > start ? src.slice(start, end) : "";
 }
 function fnBodyChecked(src, sig) {
-  const start = src.indexOf(sig);
-  const end = src.indexOf("\n}\n", start === -1 ? 0 : start + sig.length);
-  check(start !== -1 && end !== -1 && end > start,
+  const name = /(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/.exec(sig)?.[1] || sig.trim();
+  const node = jsDeclNode(src, name);
+  const body = node?.type === "FunctionDeclaration" ? node.body : node?.init?.body;
+  check(!!body && body.type === "BlockStatement",
     `ui-contract: function body anchor missing (${sig.trim()})`);
-  return start !== -1 && end !== -1 && end > start ? src.slice(start + sig.length, end) : "";
+  return body && body.type === "BlockStatement" ? src.slice(body.range[0] + 1, body.range[1] - 1) : "";
 }
 
 // Cached syntax data is shared only within this audit invocation. These
@@ -122,18 +211,34 @@ const extensionIdFromKey = (key) => {
 // theme-factory lints already gate it), so only the surrounding hand-written
 // CSS this returns should ever reach a hardcoded-color count.
 function stripGeneratedRegions(css) {
-  const lines = css.split("\n");
-  const kept = [];
-  let skipping = null;
-  for (const line of lines) {
-    const marker = line.match(/@generated:([\w-]+)\s+(start|end)/);
-    if (marker) {
-      if (marker[2] === "start") { skipping = marker[1]; continue; }
-      if (marker[2] === "end" && skipping === marker[1]) { skipping = null; continue; }
-    }
-    if (!skipping) kept.push(line);
+  let out = css;
+  for (const s of SURFACES) {
+    const start = out.indexOf(s.start);
+    if (start === -1) continue;
+    const end = out.indexOf(s.end, start + s.start.length);
+    check(end > start, `${s.name}: @generated end marker missing after start marker`);
+    if (end !== -1) out = out.slice(0, start) + out.slice(end + s.end.length);
   }
-  return kept.join("\n");
+  return out;
+}
+function generatedRegionsOf(css) {
+  const out = [];
+  for (const s of SURFACES) {
+    const start = css.indexOf(s.start);
+    if (start === -1) continue;
+    const end = css.indexOf(s.end, start + s.start.length);
+    check(end > start, `${s.name}: @generated end marker missing after start marker`);
+    if (end !== -1) out.push(css.slice(start + s.start.length, end));
+  }
+  return out;
+}
+function surfaceRegion(css, name) {
+  const s = SURFACES.find((entry) => entry.name === name);
+  if (!s) throw new Error(`unknown surface "${name}"`);
+  const start = css.indexOf(s.start);
+  const end = start === -1 ? -1 : css.indexOf(s.end, start + s.start.length);
+  check(start !== -1 && end > start, `${name}: @generated region markers not found`);
+  return start !== -1 && end > start ? css.slice(start + s.start.length, end) : "";
 }
 
 // Removes every var(...) call, including a fallback that itself contains a
@@ -436,10 +541,7 @@ const libHandRoot = declarationValueMap(libHandCss, ":root");
 // content-box under the UA and would render 2px taller without it. The
 // group unit's text entry is the sm rung minus the shell's 1px border.
 {
-  const genStart = libraryCss.indexOf("/* @generated:ui-components start (library) */");
-  const genEnd = libraryCss.indexOf("/* @generated:ui-components end (library) */");
-  check(genStart >= 0 && genEnd > genStart, "library.css: cannot find the @generated:ui-components (library) region");
-  const libGen = libraryCss.slice(genStart, genEnd);
+  const libGen = surfaceRegion(libraryCss, "library-components");
   const LIB_RUNG = {
     ".btn": { "box-sizing": "border-box", height: "var(--lib-control-h)", padding: "0 var(--lib-control-pad-x)",
       "font-size": "var(--lib-text-body)", "line-height": "calc(var(--lib-control-h) - 2px)" },
@@ -1383,10 +1485,7 @@ check(vocabGdriveJs.includes("function pbpCreateDriveSyncRunner("),
     "md-preview.js: pbp:rendered can fire before later defer scripts register their listeners");
 }
 {
-  const targetLink = mdTranslateJs.slice(
-    mdTranslateJs.indexOf('tgtLink.className = "tr-link"'),
-    mdTranslateJs.indexOf("// Cost transparency")
-  );
+  const targetLink = jsListenerCode(mdTranslateJs, "tgtLink", "click", "md-translate.js tgtLink click");
   check(targetLink.includes('pbpOpenOptionsTab("reader")') && !targetLink.includes("openOptionsPage("),
     "md-translate.js: target-language link does not open the Reader settings tab");
 }
@@ -1530,9 +1629,8 @@ check(libraryViews.length === Object.keys(libraryPanes).length &&
 // handler and select after all -- and neither keydown path selects.
 {
   const libraryNotesSrc = read("library-notes.js");
-  const spaceHandler = (src, anchor) => sliceBetween(src, anchor, "});", `library spaceHandler ${anchor}`);
-  const vocabSpace = spaceHandler(libraryVocabJs, 'head.addEventListener("keydown"');
-  const notesSpace = spaceHandler(libraryNotesSrc, 'btn.addEventListener("keydown"');
+  const vocabSpace = jsListenerCode(libraryVocabJs, "head", "keydown", "library-vocab.js head keydown");
+  const notesSpace = jsListenerCode(libraryNotesSrc, "btn", "keydown", "library-notes.js btn keydown");
   check([vocabSpace, notesSpace].every((h) => /e\.key !== " "/.test(h) && /e\.preventDefault\(\)/.test(h) && !/RowSelect/.test(h)) &&
     libraryVocabJs.includes('head.setAttribute("aria-keyshortcuts", "/ K Delete Escape")') &&
     libraryNotesSrc.includes('btn.setAttribute("aria-keyshortcuts", "/ Delete Escape")') &&
@@ -1544,7 +1642,7 @@ check(libraryViews.length === Object.keys(libraryPanes).length &&
   // shift, which German / French layouts need for "/" and every layout for
   // "?". The list handlers must not grow their own "/" branch back.
   const libJsSrc = read("library.js");
-  const pageKey = sliceBetween(libJsSrc, "function pbpLibOnPageKey(", 'document.addEventListener("keydown", pbpLibOnPageKey);', "library.js pbpLibOnPageKey");
+  const pageKey = jsDeclCode(libJsSrc, "pbpLibOnPageKey", "library.js pbpLibOnPageKey");
   check(/document\.addEventListener\("keydown", pbpLibOnPageKey\);/.test(libJsSrc) &&
     /e\.ctrlKey \|\| e\.metaKey \|\| e\.altKey/.test(pageKey) && !/shiftKey/.test(pageKey) &&
     /pbpLibIsTypingTarget\(document\.activeElement\)/.test(pageKey) &&
@@ -1654,7 +1752,7 @@ check(!read("anki-connect.js").includes("PBP_ANKI_ENDPOINT"),
   // A genuine view switch and an explicit search shortcut reveal the list. The
   // visibilitychange re-fire dispatches pbp-lib-view WITHOUT going through
   // _pbpLibApplyView, which is exactly what keeps an open detail alive.
-  const applyViewBody = sliceBetween(libraryJs, "function _pbpLibApplyView(", "function _pbpLibInitialView(", "library.js _pbpLibApplyView");
+  const applyViewBody = jsDeclCode(libraryJs, "_pbpLibApplyView", "library.js _pbpLibApplyView");
   check(libraryPanes.vocab.detailClass === "lib-narrow-detail" &&
     applyViewBody.includes("classList.remove(PBP_LIB_PANES[v].detailClass)") &&
     // The re-fire dispatches pbp-lib-view straight, never through
@@ -2155,10 +2253,8 @@ check(mdTranslateJs.includes("pbpTrSingleKeyAllowed(") && mdAskJs.includes("pbpT
   mdHighlightJs.includes("pbpTrSingleKeyAllowed("),
   "md-preview single-key shortcuts do not share the modifier/typing/raw-view gate");
 {
-  const explainShortcut = sliceBetween(mdAskJs, "function _pbpExplainOnShortcut",
-    "function pbpExplainInit", "md-ask.js _pbpExplainOnShortcut");
-  const explainInit = sliceBetween(mdAskJs, "function pbpExplainInit",
-    'document.addEventListener("pbp:rendered"', "md-ask.js pbpExplainInit");
+  const explainShortcut = jsDeclCode(mdAskJs, "_pbpExplainOnShortcut", "md-ask.js _pbpExplainOnShortcut");
+  const explainInit = jsDeclCode(mdAskJs, "pbpExplainInit", "md-ask.js pbpExplainInit");
   check(mdTranslateJs.includes("_pbpTrTrigger(st)") &&
     // ZH-1b: a completed CURRENT translation stays inert (no re-entry, no
     // tokens), while a stale/mixed one may re-arm as an explicit retranslate
@@ -2213,19 +2309,17 @@ check(mdTranslateJs.includes('scrollIntoView({ block: "start", behavior: "instan
   mdCss.includes("140ms"),
   "translation view switching lacks instant anchor restore or reduced-motion-safe article transition");
 {
-  const settle = sliceBetween(mdTranslateJs, "function _pbpTrSettleViewAnchor",
-    "function _pbpTrApplyMode", "md-translate.js _pbpTrSettleViewAnchor");
+  const settle = jsDeclCode(mdTranslateJs, "_pbpTrSettleViewAnchor", "md-translate.js _pbpTrSettleViewAnchor");
   check(settle.includes('behavior: "instant"') && !settle.includes(".focus("),
     "translation view anchor restore animates scroll or steals keyboard focus");
 }
 {
-  const focus = sliceBetween(mdTranslateJs, "function _pbpTrCaptureFocusHandoff",
-    "function _pbpTrCaptureViewAnchor", "md-translate.js _pbpTrCaptureFocusHandoff");
-  const applyMode = sliceBetween(mdTranslateJs, "function _pbpTrApplyMode",
-    "function _pbpTrSetMode", "md-translate.js _pbpTrApplyMode");
-  check(focus.includes('mode !== "original" && mode !== "translated"') &&
-    focus.includes("document.activeElement !== handoff.active") &&
-    focus.includes("target.focus({ preventScroll: true })") &&
+  const captureFocus = jsDeclCode(mdTranslateJs, "_pbpTrCaptureFocusHandoff", "md-translate.js _pbpTrCaptureFocusHandoff");
+  const applyFocus = jsDeclCode(mdTranslateJs, "_pbpTrApplyFocusHandoff", "md-translate.js _pbpTrApplyFocusHandoff");
+  const applyMode = jsDeclCode(mdTranslateJs, "_pbpTrApplyMode", "md-translate.js _pbpTrApplyMode");
+  check(captureFocus.includes('mode !== "original" && mode !== "translated"') &&
+    applyFocus.includes("document.activeElement !== handoff.active") &&
+    applyFocus.includes("target.focus({ preventScroll: true })") &&
     applyMode.indexOf("_pbpTrApplyFocusHandoff(focusHandoff)") < applyMode.indexOf("_pbpTrSettleViewAnchor(anchor, mode)"),
   "translation view switching can hide focus or let focus scroll override anchor restoration");
 }
@@ -2241,8 +2335,7 @@ check(/orig\.dataset\.pbTrDone = "1";[\s\S]{0,380}_pbpTrSyncToc\(st, "translated
   //   md-translate.js:2316  lang = st.target.code                   (default keeps 3-arg callers honest)
   //   md-translate.js:2358  pbpTrLengthRatioOk(sendText, got, lang) (the gate itself)
   // Anything that drops the code from the retry path breaks one of these.
-  const retryBlock = sliceBetween(mdTranslateJs, "async function _pbpTrRetryBlock",
-    "function _pbpTrSyncRetryAll", "md-translate.js _pbpTrRetryBlock");
+  const retryBlock = jsDeclCode(mdTranslateJs, "_pbpTrRetryBlock", "md-translate.js _pbpTrRetryBlock");
   check(mdTranslateJs.includes('const targetCode = plan.targetCode || ""') &&
     mdTranslateJs.includes("pbpTrLengthRatioOk(seg.text, item.text, targetCode)") &&
     mdTranslateJs.includes("pbpTrLengthRatioOk(seg.text, text, targetCode)") &&
@@ -2254,8 +2347,7 @@ check(/orig\.dataset\.pbTrDone = "1";[\s\S]{0,380}_pbpTrSyncToc\(st, "translated
     "md-translate.js: target language code does not reach batch, downgrade and manual retry quality gates");
 }
 {
-  const waybackLog = sliceBetween(optionsJs, "async function renderWaybackLog()",
-    "function _waybackRelTime(ts)", "options.js renderWaybackLog");
+  const waybackLog = jsDeclCode(optionsJs, "renderWaybackLog", "options.js renderWaybackLog");
   const permissionBranch = sliceBetween(waybackLog, 'outcome === "permDenied"',
     'outcome === "rate-limited"', "options.js renderWaybackLog permDenied");
   check(waybackLog.includes("wayback-perm-help") &&
@@ -2642,10 +2734,11 @@ function focusShapeOffenders(css, ns) {
   // rule paints the core -- and a glow-only rule's :focus partner is looked up
   // in both regions (bySelector above already reads the whole file).
   const generatedBySelector = new Map();
-  for (const region of css.matchAll(/\/\*\s*@generated:([\w-]+) start[\s\S]*?\*\/([\s\S]*?)\/\*\s*@generated:\1 end[\s\S]*?\*\//g)) {
-    for (const m of region[2].replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-      const sel = m[1].trim().replace(/\s+/g, " ");
-      generatedBySelector.set(sel, `${generatedBySelector.get(sel) ?? ""};${m[2]}`);
+  for (const region of generatedRegionsOf(css)) {
+    for (const r of parseStyleRules(region)) {
+      if (r.context.length !== 0) continue;
+      const sel = r.selectorText.trim().replace(/\s+/g, " ");
+      generatedBySelector.set(sel, `${generatedBySelector.get(sel) ?? ""};${r.body}`);
     }
   }
   const RING = `var(--${ns}-focus-ring)`, BD = `var(--${ns}-focus-bd)`, ACCENT = `var(--${ns}-accent)`;
@@ -2848,7 +2941,11 @@ check(focusShapeOffenders("@media (forced-colors: active) { .r.selected .b:not(:
   // The reading measure belongs to the detail column, not to each child: a
   // child that carries its own cap re-creates the left-hugging prose the pane
   // column replaced.
-  const paneChildCaps = (libraryCss.match(/\.(notes-excerpt-quote|notes-excerpt-note|vocab-detail-gloss|vocab-detail-context|vocab-context-quote|vocab-note-edit|vocab-note-input)\b[^{}]*\{[^}]*max-width:\s*6[68]ch/g) || []);
+  const PANE_CHILD_CAP_RE = /\.(?:notes-excerpt-quote|notes-excerpt-note|vocab-detail-gloss|vocab-detail-context|vocab-context-quote|vocab-note-edit|vocab-note-input)\b/;
+  const paneChildCaps = parseStyleRules(libraryCss)
+    .filter((r) => r.selectors.some((s) => PANE_CHILD_CAP_RE.test(s)) &&
+      parseDeclarations(r.body).some((d) => d.property === "max-width" && /^6[68]ch$/.test(d.value)))
+    .map((r) => r.selectorText);
   check(paneChildCaps.length === 0,
     `library.css: per-child reading-measure caps are back inside the detail panes — the detail column already sets the measure: ${paneChildCaps.join(" | ")}`);
   // Prose that keeps its own newlines (`white-space: pre-wrap`) sits in a
@@ -3695,15 +3792,23 @@ function forcedOutlineReport(text, { targetsOf, required, outlineSelector = () =
 //     per-channel linear sRGB mix quantised to 8 bits at paint, so each
 //     channel is Math.round(A*p + B*(1-p)). Returns { failures, measured,
 //     lowest, ratios, blocks }; the caller pins the expected measured count.
+const THEME_SURFACE_BY_NS = { pp: "popup", opt: "options", lib: "library" };
 function fieldThemeBlocks(css, ns) {
-  const noComments = css.replace(/\/\*[\s\S]*?\*\//g, "");
-  const region = css.slice(css.indexOf("/* @generated:ui-themes start"), css.indexOf("/* @generated:ui-themes end */")).replace(/\/\*[\s\S]*?\*\//g, "");
-  const varRe = new RegExp(`(--${ns}-[a-z0-9-]+)\\s*:\\s*([^;]+);`, "g");
-  const readVars = (body, into) => { for (const d of body.matchAll(varRe)) into[d[1]] = d[2].trim(); return into; };
+  const region = surfaceRegion(css, THEME_SURFACE_BY_NS[ns]);
   const rootVars = {};
-  for (const m of noComments.matchAll(/(?:^|\n):root\s*\{([^}]*)\}/g)) readVars(m[1], rootVars);
+  for (const r of parseStyleRules(css)) {
+    if (r.context.length !== 0 || !r.selectors.includes(":root")) continue;
+    for (const d of parseDeclarations(r.body)) if (d.property.startsWith(`--${ns}-`)) rootVars[d.property] = d.value;
+  }
   const blocks = [[":root", rootVars]];
-  for (const m of region.matchAll(/html\[data-theme="([a-z0-9-]+)"\]\s*\{([^}]*)\}/g)) blocks.push([m[1], readVars(m[2], { ...rootVars })]);
+  for (const r of parseStyleRules(region)) {
+    if (r.context.length !== 0 || r.selectors.length !== 1) continue;
+    const m = /^html\[data-theme="([a-z0-9-]+)"\]$/.exec(r.selectors[0]);
+    if (!m) continue;
+    const vars = { ...rootVars };
+    for (const d of parseDeclarations(r.body)) if (d.property.startsWith(`--${ns}-`)) vars[d.property] = d.value;
+    blocks.push([m[1], vars]);
+  }
   return blocks;
 }
 function chipOverFillAcrossBlocks(css, ns, states, { file, what }) {
@@ -3934,10 +4039,7 @@ for (const [ns, targets] of Object.entries(FIELD_TARGETS)) {
 
   // 3. The generated half: sync-all wrote every registry field with exactly
   //    the declarations the binding contract names (spec §4).
-  const genStart = popupCss.indexOf("/* @generated:ui-components start (popup) */");
-  const genEnd = popupCss.indexOf("/* @generated:ui-components end (popup) */");
-  check(genStart >= 0 && genEnd > genStart, "popup.css: @generated:ui-components (popup) markers not found");
-  const ppGen = popupCss.slice(genStart, genEnd);
+  const ppGen = surfaceRegion(popupCss, "popup-components");
   const ppEmission = fieldTargetEmissionProblems("pp", PP, ppGen, "popup.css");
   for (const problem of ppEmission.problems) check(false, problem);
   gateDump(`[gate] emission popup selectors=${ppEmission.checked} problems=${JSON.stringify(ppEmission.problems.map((m) => /`([^`]+)`/.exec(m)?.[1]))}`);
@@ -4258,8 +4360,7 @@ check(popupCss.includes("html[data-theme] .confirm-popover .confirm-no:hover { b
   // reason is printed in the pill (.pb-tr-err-reason); the old hover/focus
   // ::after bubble is gone for good -- the reading view opens no overlay on
   // hover (user ruling), and touch never reached it.
-  const setTip = sliceBetween(mdTranslateJs, "function _pbpTrSetErrTip",
-    "function _pbpTrBuildErrCard", "md-translate.js _pbpTrSetErrTip");
+  const setTip = jsDeclCode(mdTranslateJs, "_pbpTrSetErrTip", "md-translate.js _pbpTrSetErrTip");
   check(setTip.includes("card.dataset.tip") && setTip.includes('"aria-describedby"') && !setTip.includes('"aria-label"') &&
     failed.includes("_pbpTrSetErrTip(card,") && partial.includes("_pbpTrSetErrTip(card,") &&
     !failed.includes("btn.title") && !partial.includes("btn.title") &&
@@ -4268,14 +4369,11 @@ check(popupCss.includes("html[data-theme] .confirm-popover .confirm-no:hover { b
     "translation failure reasons are not printed in the pill, depend on native title tooltips, or came back as a hover bubble");
 }
 {
-  const upsert = sliceBetween(popupAiJs, "function upsertSummary",
-    "// ---- Remove AI summary", "popup-ai.js upsertSummary");
-  const setupAi = sliceBetween(popupAiJs, "function setupAIFeatures",
-    "function _aiSummaryBlockMatches", "popup-ai.js setupAIFeatures");
+  const upsert = jsDeclCode(popupAiJs, "upsertSummary", "popup-ai.js upsertSummary");
+  const setupAi = jsDeclCode(popupAiJs, "setupAIFeatures", "popup-ai.js setupAIFeatures");
   // The box's input listener hands every edit to _aiTrackSummaryEdit (G24
   // named it so the linkding Description and Notes share one tracker).
-  const trackEdit = sliceBetween(popupAiJs, "function _aiTrackSummaryEdit",
-    "// ---- Remove AI summary", "popup-ai.js _aiTrackSummaryEdit");
+  const trackEdit = jsDeclCode(popupAiJs, "_aiTrackSummaryEdit", "popup-ai.js _aiTrackSummaryEdit");
   check(!popupAiJs.includes('const AI_SUMMARY_TAG = "[AI Summary]"') &&
     !upsert.includes("AI_SUMMARY_TAG") &&
     popupAiJs.includes("function pbpAiTrackSummaryRange") &&
@@ -4396,10 +4494,9 @@ check(/const PBP_ALT_CHECKBOX_CODES = \{ KeyP: "private-check", KeyR: "readlater
     "popup.js: the Alt+P/R/A handler lost a visibility gate -- it would toggle checkboxes the user cannot see");
 }
 {
-  const rovStart = popupTagsJs.indexOf("function syncSuggestTagStates() {");
-  const rovEnd = popupTagsJs.indexOf("// Alt+1..9 slot assignment", rovStart);
-  const rov = rovStart >= 0 && rovEnd > rovStart ? popupTagsJs.slice(rovStart, rovEnd) : "";
-  check(rov.includes("pbpSyncRovingToolbars();"),
+  const syncSug = jsDeclCode(popupTagsJs, "syncSuggestTagStates", "popup-tags.js syncSuggestTagStates");
+  const rov = jsDeclCode(popupTagsJs, "pbpSyncRovingToolbars", "popup-tags.js pbpSyncRovingToolbars");
+  check(syncSug.includes("pbpSyncRovingToolbars();"),
     "popup-tags.js: syncSuggestTagStates no longer drives the roving-toolbar maintenance -- a chip rebuild would leave chips in the tab sequence");
   check(/c\.addEventListener\("(?:focusin|focusout|keydown)"/.test(rov) &&
     !/document\.addEventListener\(\s*"(?:focusin|focusout|keydown)"/.test(rov),
@@ -4736,9 +4833,8 @@ check(doSendStart >= 0 && doSendEnd > doSendStart &&
 // (so a screen-reader user cannot reach the explanation either). Same choice
 // md-preview.js's img-fix button and md-reader.js's typo steps already state.
 {
-  const applyStart = mdPreviewJs.indexOf("function applyAvailability(curEngine)");
-  const applyFn = mdPreviewJs.slice(applyStart, mdPreviewJs.indexOf("// Why a transcript commit happened", applyStart));
-  check(applyStart > 0 && !/seg\.disabled = unavail/.test(applyFn) && applyFn.includes('seg.setAttribute("aria-disabled", "true")'),
+  const applyFn = jsDeclCode(mdPreviewJs, "applyAvailability", "md-preview.js applyAvailability");
+  check(applyFn.length > 0 && !/seg\.disabled = unavail/.test(applyFn) && applyFn.includes('seg.setAttribute("aria-disabled", "true")'),
     "md-preview.js: applyAvailability marks an unavailable engine segment with the disabled property -- the mdEngineTabGone title it sets in the same breath can then never be shown or focused");
   check(!/\|\|\s*seg\.disabled\)/.test(mdPreviewJs),
     "md-preview.js: an engine-segment click guard still reads seg.disabled -- availability now lives in aria-disabled, so the guard would let a click through");
@@ -4773,9 +4869,8 @@ for (const id of ["btn-dl-md", "btn-dl-html", "btn-dl-epub"]) {
 // colour: aria-current is this project's established "you are here" carrier
 // (library-notes.js, library-vocab.js, md-video.js's caption cursor).
 {
-  const saStart = mdPreviewJs.indexOf("const setActive = (slug) => {");
-  const setActiveFn = mdPreviewJs.slice(saStart, mdPreviewJs.indexOf("// Track which headings", saStart));
-  check(saStart > 0 && setActiveFn.includes('removeAttribute("aria-current")')
+  const setActiveFn = jsDeclCode(mdPreviewJs, "setActive", "md-preview.js setActive");
+  check(setActiveFn.length > 0 && setActiveFn.includes('removeAttribute("aria-current")')
     && /setAttribute\("aria-current", "location"\)/.test(setActiveFn),
     "md-preview.js: the scroll-spy marks the current TOC entry with .active alone -- the current section is invisible to a screen reader, and a stale aria-current on the previous entry is worse than none");
 }
@@ -4816,17 +4911,14 @@ check(renderErrorState.indexOf('btn.textContent = t(permissionRequired ? "aiGran
   mdPreviewJs.includes('pr && pr.error === "host_permission"'),
   "md-preview.js: Jina permission retry lacks grant copy or synchronous button guard");
 
-const aiRecoveryStart = mdAiCoreJs.indexOf("async function pbpAiRetryWithPermission");
-const aiRecoveryEnd = mdAiCoreJs.indexOf("// ---- IDB persistence", aiRecoveryStart);
-const aiRecovery = mdAiCoreJs.slice(aiRecoveryStart, aiRecoveryEnd);
-check(aiRecoveryStart >= 0 && aiRecovery.indexOf("await requestAIHostPermissions(settings)") >= 0 &&
+const aiRecovery = jsDeclCode(mdAiCoreJs, "pbpAiRetryWithPermission", "md-ai-core.js pbpAiRetryWithPermission");
+check(aiRecovery.length > 0 && aiRecovery.indexOf("await requestAIHostPermissions(settings)") >= 0 &&
   aiRecovery.indexOf("await requestAIHostPermissions(settings)") < aiRecovery.indexOf("await retry()"),
   "md-ai-core.js: retry callback can run before the provider permission request");
 check((mdAskJs.match(/pbpAiRetryWithPermission\(/g) || []).length >= 2,
   "md-ask.js: Ask and Explain do not both use permission-aware retry");
-const skimRegenStart = mdSkimJs.indexOf("async function _pbpSkimRegen()");
-const skimRegen = mdSkimJs.slice(skimRegenStart, mdSkimJs.indexOf("// Init hookup", skimRegenStart));
-check(skimRegenStart >= 0 && skimRegen.indexOf("await pbpAiRetryWithPermission") >= 0 &&
+const skimRegen = jsDeclCode(mdSkimJs, "_pbpSkimRegen", "md-skim.js _pbpSkimRegen");
+check(skimRegen.length > 0 && skimRegen.indexOf("await pbpAiRetryWithPermission") >= 0 &&
   skimRegen.indexOf("st.running = true") >= 0 &&
   skimRegen.indexOf("st.running = true") < skimRegen.indexOf("await pbpAiRetryWithPermission") &&
   skimRegen.indexOf("retry.disabled = true") < skimRegen.indexOf("await pbpAiRetryWithPermission") &&
@@ -4841,21 +4933,23 @@ check(explainRetryStart >= 0 && explainRetryEnd > explainRetryStart &&
   explainRetry.indexOf("retry.disabled = true") < explainRetry.indexOf("await pbpAiRetryWithPermission") &&
   (explainRetry.match(/retry\.disabled = false/g) || []).length === 2,
   "md-ask.js: Explain permission retry lacks a synchronous button guard");
-const trStart = mdTranslateJs.slice(mdTranslateJs.indexOf("async function _pbpTrStart(st)"), mdTranslateJs.indexOf("// Fill one block", mdTranslateJs.indexOf("async function _pbpTrStart(st)")));
+const trStart = jsDeclCode(mdTranslateJs, "_pbpTrStart", "md-translate.js _pbpTrStart");
 check(trStart.indexOf("await pbpAiRetryWithPermission") >= 0 &&
   trStart.indexOf("await pbpAiRetryWithPermission") < trStart.indexOf("if (st.workReady) await st.workReady"),
   "md-translate.js: Continue does work before permission recovery");
 
 
-const waybackLoadStart = optionsJs.indexOf("// ---- Wayback: check permission on load");
-const waybackToggleStart = optionsJs.indexOf("// ---- Wayback: toggle permission", waybackLoadStart);
-const waybackClearStart = optionsJs.indexOf("// ---- Wayback: clear", waybackToggleStart);
-const waybackLoad = optionsJs.slice(waybackLoadStart, waybackToggleStart);
-const waybackToggle = optionsJs.slice(waybackToggleStart, waybackClearStart);
-check(waybackLoadStart >= 0 && waybackToggleStart > waybackLoadStart &&
+let waybackLoad = "";
+walkJsAst(parseJsAst(optionsJs), (n) => {
+  if (n.type !== "CallExpression" || !/FunctionExpression$/.test(n.callee?.type || "")) return;
+  const code = optionsJs.slice(n.range[0], n.range[1]);
+  if (code.includes("s.waybackArchiveEnabled") && code.includes("wayback-perm-status")) waybackLoad = code;
+});
+const waybackToggle = jsListenerCode(optionsJs, '$id("opt-wayback-enabled")', "change", "options.js opt-wayback-enabled change");
+check(waybackLoad.length > 0 &&
   !/checked\s*=\s*false|waybackArchiveEnabled\s*=\s*false|getSettingsStorage\(\)/.test(waybackLoad),
   "options.js: Wayback load-time permission failure disables the saved setting");
-check(waybackClearStart > waybackToggleStart &&
+check(waybackToggle.length > 0 &&
   !/checked\s*=\s*false|dispatchEvent\(/.test(waybackToggle),
   "options.js: Wayback permission denial disables the user's choice");
 check(/result\.missing\.join\(", "\)/.test(optionsJs) && !/result\.ok[\s\S]{0,300}batchPermNone/.test(optionsJs),
@@ -4878,18 +4972,14 @@ check(/err\.permissionStage = "extracting";[\s\S]{0,100}err\.permissionOrigins =
   (popupAiJs.match(/e\.permissionOrigins = _aiRequiredOriginPatterns\(s\);/g) || []).length === 2,
   "popup-ai.js: extraction and provider permission failures do not record their actual stage/origins");
 
-const popupWaybackStart = popupJs.indexOf('$id("archive-check").addEventListener("change", async (e) =>');
-const popupWaybackEnd = popupJs.indexOf("// Setup UI features immediately", popupWaybackStart);
-const popupWayback = popupJs.slice(popupWaybackStart, popupWaybackEnd);
-check(popupWaybackStart >= 0 && popupWaybackEnd > popupWaybackStart &&
+const popupWayback = jsListenerCode(popupJs, '$id("archive-check")', "change", "popup.js archive-check change");
+check(popupWayback.length > 0 &&
   popupWayback.indexOf('await chrome.permissions.request({ origins: ["https://web.archive.org/*"] })') === popupWayback.indexOf("await ") &&
   !popupWayback.includes("permissions.contains"),
   "popup.js: Wayback grant is not the first await in the checkbox gesture");
 
-const markdownClickStart = popupJs.indexOf('extractMarkdownButton.addEventListener("click", async () =>');
-const markdownClickEnd = popupJs.indexOf("// Fetch all user tags first", markdownClickStart);
-const markdownClick = popupJs.slice(markdownClickStart, markdownClickEnd);
-check(markdownClickStart >= 0 && markdownClickEnd > markdownClickStart &&
+const markdownClick = jsListenerCode(popupJs, "extractMarkdownButton", "click", "popup.js extractMarkdownButton click");
+check(markdownClick.length > 0 &&
   markdownClick.indexOf("extractMarkdownButton.disabled = true") >= 0 &&
   markdownClick.indexOf("extractMarkdownButton.disabled = true") < markdownClick.indexOf("await chrome.permissions.request") &&
   markdownClick.indexOf("extractMarkdownButton.disabled = false") > markdownClick.indexOf("await chrome.permissions.request") &&
@@ -6352,9 +6442,7 @@ function inOrder(source, ...parts) {
   let cursor = -1;
   return parts.every(part => (cursor = source.indexOf(part, cursor + 1)) >= 0);
 }
-const optionsThemeApplyStart = optionsJs.indexOf("function applyOptionsPageTheme");
-const optionsThemeApplyEnd = optionsJs.indexOf("// Track active preset key", optionsThemeApplyStart);
-const optionsThemeApply = optionsJs.slice(optionsThemeApplyStart, optionsThemeApplyEnd);
+const optionsThemeApply = jsDeclCode(optionsJs, "applyOptionsPageTheme", "options.js applyOptionsPageTheme");
 check(optionsThemeApply.includes('pbpApplyOptionsEarlyTheme(themeMode, presetKey, $id("opt-popup-follow-theme").checked)') &&
   !optionsThemeApply.includes("pbpStoreOptionsThemeMirror"),
   "options.js: visual theme apply also mutates the persisted mirror");
@@ -6437,36 +6525,43 @@ check(drawerClose.includes('document.body.classList.remove("rail-open")') &&
   drawerClose.includes("scrim.hidden = true") && drawerClose.includes('rail.removeAttribute("aria-modal")') &&
   drawerClose.includes("main.inert = false"),
 "md-preview.js: shared drawer close does not clear every modal state");
-const focusTargetEnd = mdPreviewJs.indexOf("// In tr-only mode", drawerCloseEnd);
-const focusTarget = mdPreviewJs.slice(drawerCloseEnd, focusTargetEnd);
+const focusTarget = jsDeclCode(mdPreviewJs, "pbpFocusArticleTarget", "md-preview.js pbpFocusArticleTarget");
 check(focusTarget.includes("pbpRailDrawerClose()") && focusTarget.includes("target.focus({ preventScroll: true })") &&
   mdPreviewJs.includes("pbpFocusArticleTarget(target);") &&
   mdAskJs.includes("pbpFocusArticleTarget(target);") &&
   (mdHighlightJs.match(/pbpFocusArticleTarget\(/g) || []).length >= 2,
 "md-preview: TOC, Ask citations, and Notebook do not share visible-target focus recovery");
 
-const askOpen = sliceBetween(mdAskJs, "function _pbpAskSetOpen", "function _pbpAskResetThreadView", "md-ask.js _pbpAskSetOpen");
+const askOpen = jsDeclCode(mdAskJs, "_pbpAskSetOpen", "md-ask.js _pbpAskSetOpen");
 check(askOpen.includes("drawerWasOpen") && askOpen.includes("pbpRailDrawerClose()") &&
   askOpen.includes('document.getElementById("rail-toggle")') && askOpen.includes("getBoundingClientRect()") &&
   askOpen.includes('document.getElementById("ask-open")') && askOpen.includes(".find(isVisible)"),
 "md-ask.js: opening Ask from the drawer leaves a hidden opener/focus target");
-const askError = sliceBetween(mdAskJs, "function _pbpAskErrorUi", "// Core runner", "md-ask.js _pbpAskErrorUi");
+const askError = jsDeclCode(mdAskJs, "_pbpAskErrorUi", "md-ask.js _pbpAskErrorUi");
 check(askError.indexOf("aEl.focus()") >= 0 && askError.indexOf("aEl.focus()") < askError.indexOf("aEl.replaceChildren()"),
   "md-ask.js: Ask retry removes its focused button before focus handoff");
-const askClear = sliceBetween(mdAskJs, "function _pbpAskShowClearConfirm", "// ---- Restore persisted", "md-ask.js _pbpAskShowClearConfirm");
+const askClear = jsDeclCode(mdAskJs, "_pbpAskShowClearConfirm", "md-ask.js _pbpAskShowClearConfirm");
 check(askClear.indexOf("input.focus()") >= 0 && askClear.indexOf("input.focus()") < askClear.indexOf("strip.remove()") &&
   askClear.indexOf("clearBtn.focus()") >= 0 && askClear.indexOf("clearBtn.focus()") < askClear.lastIndexOf("strip.remove()"),
 "md-ask.js: clear confirmation removes the focused action before focus handoff");
-const askRegenerate = sliceBetween(mdAskJs, "function _pbpAskRegenerate", "// ---- Clear:", "md-ask.js _pbpAskRegenerate");
+const askRegenerate = jsDeclCode(mdAskJs, "_pbpAskRegenerate", "md-ask.js _pbpAskRegenerate");
 check(askRegenerate.indexOf("el.focus()") >= 0 && askRegenerate.indexOf("el.focus()") < askRegenerate.indexOf("el.replaceChildren()"),
   "md-ask.js: regenerate removes its focused button before focus handoff");
-const skimRegenFocus = sliceBetween(mdSkimJs, "async function _pbpSkimRegen", "// Init hookup", "md-skim.js _pbpSkimRegen");
+const skimRegenFocus = jsDeclCode(mdSkimJs, "_pbpSkimRegen", "md-skim.js _pbpSkimRegen");
 check(skimRegenFocus.indexOf("body.focus()") >= 0 && skimRegenFocus.indexOf("body.focus()") < skimRegenFocus.indexOf("body.replaceChildren()"),
   "md-skim.js: retry removes its focused button before focus handoff");
-const explainRun = sliceBetween(mdAskJs, "async function _pbpExplainRun", "// ---- Explain: open", "md-ask.js _pbpExplainRun");
+const explainRun = jsDeclCode(mdAskJs, "_pbpExplainRun", "md-ask.js _pbpExplainRun");
 check(explainRun.indexOf("body.focus()") >= 0 && explainRun.indexOf("body.focus()") < explainRun.indexOf("body.replaceChildren()"),
   "md-ask.js: Explain retry removes its focused button before focus handoff");
-const explainShell = sliceBetween(mdAskJs, "// ---- Explain: popover shell", "// ---- Explain: context pack", "md-ask.js explain popover shell");
+const explainShell = [
+  "PBP_EXPLAIN_DIALOG_LABELS",
+  "pbpExplainClampPosition",
+  "_pbpExplainPlace",
+  "_pbpExplainInitResize",
+  "_pbpExplainSetPinned",
+  "_pbpExplainSyncActButtons",
+  "_pbpExplainEnsurePop",
+].map((name) => jsDeclCode(mdAskJs, name, `md-ask.js ${name}`)).join("\n");
 check(explainShell.includes('pop.setAttribute("popover", "manual")') &&
   explainShell.includes("PBP_EXPLAIN_PIN_SVG") && explainShell.includes("PBP_EXPLAIN_CLOSE_SVG") &&
   explainShell.includes('pin.className = "xp-pin"') && explainShell.includes('close.className = "xp-close"') &&
@@ -6491,7 +6586,7 @@ check(explainShell.includes("explainTranslateSelection") && explainShell.include
   explainRun.includes("explainTranslateLoading") && explainRun.includes("dictLoading") &&
   explainRun.includes("explainAiNotConfigured") && explainRun.includes("explainTranslateAiNotConfigured"),
 "md-ask.js: dialog names, loading states, or no-AI messages are not action-specific");
-const explainOpen = mdAskJs.slice(mdAskJs.indexOf("function _pbpExplainOpenPop"), mdAskJs.indexOf("// ---- Card AI row entry point"));
+const explainOpen = jsDeclCode(mdAskJs, "_pbpExplainOpenPop", "md-ask.js _pbpExplainOpenPop");
 check(explainOpen.includes("_pbpExplainPinned") && explainOpen.includes('if (!pop.matches(":popover-open")) pop.showPopover()') &&
   explainOpen.includes("if (!_pbpExplainPinned)"),
 "md-ask.js: pinned explain re-entry can hide/show or re-anchor the popover");
@@ -6521,12 +6616,62 @@ check(mdDictJs.includes("dictMatchedHeadword") && mdDictJs.includes("dictPermiss
   mdDictJs.includes("Intl.DisplayNames") && libraryVocabJs.includes("pbpDictLanguageLabel"),
 "dictionary UI does not disclose fallback headwords, permission denial, saved-word updates, or localized language names");
 
-const articleInject = mdPreviewJs.indexOf("renderedView.innerHTML = renderedHtml");
-const firstProgressQueue = mdPreviewJs.indexOf("queueReadingStats();", articleInject);
-check(articleInject >= 0 && firstProgressQueue > articleInject &&
-  !mdPreviewJs.slice(mdPreviewJs.indexOf("// Reading stats"), articleInject).includes("renderStats();") &&
-  mdPreviewJs.includes("new ResizeObserver(queueReadingStats).observe(renderedView)"),
-"md-preview.js: reading progress is measured before article layout or not refreshed after layout changes");
+{
+  const renderArticleFn = jsDeclNode(mdPreviewJs, "renderArticleContent");
+  const renderStatsDecl = jsDeclNode(mdPreviewJs, "renderStats");
+  let articleInjectPos = -1;
+  let firstProgressQueuePos = -1;
+  let renderStatsEnclosingFn = null;
+  let hasEarlyStatsSchedule = false;
+  const walkWithFnScope = (node, curFn = null) => {
+    if (!node || typeof node.type !== "string") return;
+    const nextFn = /^(?:FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/.test(node.type) ? node : curFn;
+    if (node === renderStatsDecl) renderStatsEnclosingFn = curFn;
+    if (renderArticleFn && node.range[0] >= renderArticleFn.range[0] && node.range[1] <= renderArticleFn.range[1]) {
+      if (node.type === "AssignmentExpression" && node.left?.type === "MemberExpression" &&
+          node.left.object?.name === "renderedView" && node.left.property?.name === "innerHTML" &&
+          node.right?.name === "renderedHtml" && articleInjectPos < 0) {
+        articleInjectPos = node.range[0];
+      } else if (node.type === "CallExpression" && node.callee?.type === "Identifier" &&
+          node.callee.name === "queueReadingStats" && articleInjectPos >= 0 &&
+          node.range[0] > articleInjectPos && firstProgressQueuePos < 0) {
+        firstProgressQueuePos = node.range[0];
+      }
+    }
+    for (const key of Object.keys(node)) {
+      if (key === "parent" || key === "loc" || key === "range") continue;
+      const v = node[key];
+      if (Array.isArray(v)) { for (const c of v) if (c && typeof c.type === "string") walkWithFnScope(c, nextFn); }
+      else if (v && typeof v.type === "string") walkWithFnScope(v, nextFn);
+    }
+  };
+  walkWithFnScope(parseJsAst(mdPreviewJs));
+  const EARLY_STATS_CALLEES = new Set(["renderStats", "queueStats", "queueReadingStats", "refreshReadingStats"]);
+  const checkEarlyBootCalls = (node, curFn = null) => {
+    if (!node || typeof node.type !== "string") return;
+    const nextFn = /^(?:FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/.test(node.type) ? node : curFn;
+    if (node.type === "CallExpression" && curFn === renderStatsEnclosingFn &&
+        (articleInjectPos < 0 || node.range[0] < articleInjectPos)) {
+      if (node.callee?.type === "Identifier" && EARLY_STATS_CALLEES.has(node.callee.name)) {
+        hasEarlyStatsSchedule = true;
+      } else if (node.callee?.type === "Identifier" && node.callee.name === "requestAnimationFrame" &&
+          node.arguments[0]?.type === "Identifier" && EARLY_STATS_CALLEES.has(node.arguments[0].name)) {
+        hasEarlyStatsSchedule = true;
+      }
+    }
+    for (const key of Object.keys(node)) {
+      if (key === "parent" || key === "loc" || key === "range") continue;
+      const v = node[key];
+      if (Array.isArray(v)) { for (const c of v) if (c && typeof c.type === "string") checkEarlyBootCalls(c, nextFn); }
+      else if (v && typeof v.type === "string") checkEarlyBootCalls(v, nextFn);
+    }
+  };
+  checkEarlyBootCalls(parseJsAst(mdPreviewJs));
+  check(!!renderArticleFn && !!renderStatsEnclosingFn && articleInjectPos >= 0 &&
+    firstProgressQueuePos > articleInjectPos && !hasEarlyStatsSchedule &&
+    mdPreviewJs.includes("new ResizeObserver(queueReadingStats).observe(renderedView)"),
+    "md-preview.js: reading progress is measured before article layout or not refreshed after layout changes");
+}
 
 // i18n substitutions ride t()/getMessage() ARGS, never a manual replace on
 // the result: for any messages.json key carrying a "placeholders" block,
@@ -6654,7 +6799,7 @@ check(mdCss.includes("text-autospace: normal") && /#rendered-view :is\(pre, code
 // ---- A4: export reuse of the preview fix cache (Codex-adjudicated). Scoped
 // to the resolveEmbed function body, not the whole file. ----
 {
-  const embedFn = mdPreviewJs.slice(mdPreviewJs.indexOf("async function resolveEmbed"), mdPreviewJs.indexOf("// Fill header"));
+  const embedFn = jsDeclCode(mdPreviewJs, "resolveEmbed", "md-preview.js resolveEmbed");
   // The partition is synchronous and sits BEFORE the permission prompt --
   // chrome.permissions.request must stay the click chain's FIRST await, and a
   // full cache hit must reach zero-prompt/zero-network without ever asking.
@@ -6905,8 +7050,7 @@ check(mdCss.includes("text-autospace: normal") && /#rendered-view :is\(pre, code
 // ---- Connectivity tests: one run per target, and no cross-run status wipe ----
 {
   {
-    const fn = sliceBetween(optionsConnectivityJs, "async function testAIProvider",
-      "PBP_AI_PROVIDER_IDS.forEach(", "options-connectivity.js testAIProvider");
+    const fn = jsDeclCode(optionsConnectivityJs, "testAIProvider", "options-connectivity.js testAIProvider");
     const disableAt = fn.indexOf("btn.disabled = true");
     const tryAt = fn.indexOf("try {");
     const finallyAt = fn.lastIndexOf("} finally {");
@@ -8485,10 +8629,7 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
 // repaint text fields -- stage 0's panel fill + --opt-border frame and stage
 // 3c's color-mix(border 55%, fg) hover -- stay deleted (rulings superseded).
 {
-  const genStart = optionsCss.indexOf("/* @generated:ui-components start (options) */");
-  const genEnd = optionsCss.indexOf("/* @generated:ui-components end (options) */");
-  check(genStart >= 0 && genEnd > genStart, "options.css: @generated:ui-components (options) markers not found");
-  const gen = optionsCss.slice(genStart, genEnd);
+  const gen = surfaceRegion(optionsCss, "options-components");
   const base = declarationValueMap(gen, '.fg input[type="text"]');
   // Stage 4 (spec 2026-09-30-ui-fields-stage4-design §2.1): every generated
   // state rule names each value-box kind -- a bare `.fg input:hover` /
@@ -8843,9 +8984,7 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
   // declares the same md itself. The class form -- no hand rule may split a
   // value box's radius or give it a bottom side -- is the shape scan below.
   {
-    const genStart = optionsCss.indexOf("/* @generated:ui-components start (options) */");
-    const genEnd = optionsCss.indexOf("/* @generated:ui-components end (options) */");
-    const gen = genStart >= 0 && genEnd > genStart ? optionsCss.slice(genStart, genEnd) : "";
+    const gen = surfaceRegion(optionsCss, "options-components");
     check(declarationValueMap(gen, '.fg input[type="text"]').get("border-radius") === "var(--opt-radius-md)",
       "options.css: the generated .fg recipe no longer gives value boxes var(--opt-radius-md) on all four corners (composers/ui-components.mjs formRules)");
   }
@@ -9012,7 +9151,7 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
 {
   const KEY_CHIP_MIN = FILL_SEPARATE_MIN;
   const cssNoComments = optionsCss.replace(/\/\*[\s\S]*?\*\//g, "");
-  const hand = stripGeneratedRegions(cssNoComments);
+  const hand = stripGeneratedRegions(optionsCss).replace(/\/\*[\s\S]*?\*\//g, "");
   const handRules = parseStyleRules(hand).filter((r) => !inForcedColors(r));
   const isChipSelector = (sel) => /:hover/.test(sel) && subjectAlternatives(subjectOf(sel)).some((compound) => {
     const c = classifyCompound(compound);
@@ -9601,7 +9740,7 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
 // why the ink is --pp-field-fg (lowest 1.119:1, spec §2.2).
 {
   const hand = stripGeneratedRegions(popupCss).replace(/\/\*[\s\S]*?\*\//g, "");
-  const gen = popupCss.slice(popupCss.indexOf("/* @generated:ui-components start (popup) */"), popupCss.indexOf("/* @generated:ui-components end (popup) */"));
+  const gen = surfaceRegion(popupCss, "popup-components");
   const secret = FIELD_TARGETS.pp.filter((t) => selectorListOf(t.rest).some((sel) => /\.secret-field\b/.test(sel)));
   check(secret.length === 1, `ui-components.mjs: expected exactly one FIELD_TARGETS.pp entry painting the .secret-field input, found ${secret.length}`);
   const fillVarOf = (list) => (declarationValueMap(gen, selectorListOf(list)[0] ?? "").get("background-color") ?? "").trim();
@@ -9641,10 +9780,7 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
   const libNoComments = noComments(libraryCss);
   // The region markers ARE comments: cut the generated regions first.
   const libHand = noComments(stripGeneratedRegions(libraryCss));
-  const genStart = libraryCss.indexOf("/* @generated:ui-components start (library) */");
-  const genEnd = libraryCss.indexOf("/* @generated:ui-components end (library) */");
-  check(genStart >= 0 && genEnd > genStart, "library.css: cannot find the @generated:ui-components (library) region");
-  const libGen = noComments(libraryCss.slice(genStart, genEnd));
+  const libGen = noComments(surfaceRegion(libraryCss, "library-components"));
   const subjects = (sel) => subjectAlternatives(subjectOf(sel)).map(classifyCompound);
 
   // (a) Registry: every entry names rest / hover / focus, every selector it
@@ -10593,19 +10729,65 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
   // The function writes its result only as the registered classes and
   // custom properties: no inline layout property (a min-height left inline
   // outlives the tier it was measured in exactly like a class does).
-  const inlineOffenders = (body, entry) => {
+  const staticStr = (n) => {
+    if (!n) return null;
+    if (n.type === "Literal" && typeof n.value === "string") return n.value;
+    if (n.type === "TemplateLiteral" && n.expressions.length === 0) return n.quasis[0]?.value?.cooked ?? null;
+    return null;
+  };
+  const inlineOffenders = (codeOrNode, entry) => {
     const out = [];
-    for (const m of body.matchAll(/\.style\.(?!setProperty\b|removeProperty\b|getPropertyValue\b)(\w+)\s*=(?!=)/g)) out.push(`style.${m[1]} =`);
-    for (const m of body.matchAll(/\.style\.(?:setProperty|removeProperty)\(\s*["']([^"']+)["']/g)) {
-      if (!entry.vars.includes(m[1])) out.push(`style property ${m[1]}`);
-    }
-    for (const m of body.matchAll(/classList\.(?:add|toggle)\(\s*["']([\w-]+)["']/g)) {
-      if (!entry.classes.includes(m[1])) out.push(`class ${m[1]}`);
-    }
-    // Whole-attribute writes bypass both lists: a class string or a style
-    // string set in one go cannot be told apart from a layout value.
-    for (const m of body.matchAll(/\.setAttribute\(\s*["'](class|style)["']/g)) out.push(`setAttribute("${m[1]}")`);
-    for (const m of body.matchAll(/\.className\s*(?:\+?=)(?!=)/g)) out.push("className =");
+    const ast = typeof codeOrNode === "string" ? parseJsSnippet(codeOrNode) : codeOrNode;
+    const unchain = (n) => (n?.type === "ChainExpression" ? n.expression : n);
+    walkJsAst(ast, (node) => {
+      if (node.type === "AssignmentExpression") {
+        const lhs = unchain(node.left);
+        if (lhs?.type !== "MemberExpression") return;
+        const obj = unchain(lhs.object);
+        const prop = lhs.computed ? staticStr(lhs.property) : lhs.property?.name;
+        if (prop === "className") out.push("className =");
+        if (obj?.type === "MemberExpression" && !obj.computed && obj.property?.name === "classList" &&
+            (lhs.computed || prop === "value")) {
+          out.push("classList.value =");
+        }
+        if (obj?.type === "MemberExpression" && !obj.computed && obj.property?.name === "style") {
+          if (lhs.computed && prop === null) out.push("style[<dynamic>] =");
+          else if (prop && !["setProperty", "removeProperty", "getPropertyValue"].includes(prop)) {
+            out.push(`style.${prop} =`);
+          }
+        }
+      } else if (node.type === "CallExpression") {
+        const cal = unchain(node.callee);
+        if (cal?.type !== "MemberExpression") return;
+        const method = cal.computed ? staticStr(cal.property) : cal.property?.name;
+        const obj = unchain(cal.object);
+        if ((method === "setProperty" || method === "removeProperty" || (cal.computed && method === null)) &&
+            obj?.type === "MemberExpression" && !obj.computed && obj.property?.name === "style") {
+          const s0 = staticStr(node.arguments[0]);
+          if (method === null || s0 === null || !entry.vars.includes(s0)) {
+            out.push(`style property ${s0 ?? "<dynamic>"}`);
+          }
+        } else if (obj?.type === "MemberExpression" && !obj.computed && obj.property?.name === "classList") {
+          if (method === "add" || method === "replace") {
+            const args = method === "replace" ? node.arguments.slice(1) : node.arguments;
+            if (!args.length) out.push("class <empty>");
+            for (const arg of args) {
+              const s = staticStr(arg);
+              if (s === null || !entry.classes.includes(s)) out.push(`class ${s ?? "<dynamic>"}`);
+            }
+          } else if (method === "toggle") {
+            const s0 = staticStr(node.arguments[0]);
+            if (s0 === null || !entry.classes.includes(s0)) out.push(`class ${s0 ?? "<dynamic>"}`);
+          } else if (cal.computed && method === null) {
+            out.push("class <dynamic>");
+          }
+        } else if (method === "setAttribute") {
+          const s0 = staticStr(node.arguments[0]);
+          if (s0 === null) out.push("setAttribute(<dynamic>)");
+          else if (/^(?:class|style)$/i.test(s0)) out.push(`setAttribute("${s0.toLowerCase()}")`);
+        }
+      }
+    });
     return out;
   };
   // Synthetic proof that the gate catches the 10-05 shape and passes the fix.
@@ -10622,40 +10804,109 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
     // say so -- not pass, and not blame the rule for the wrong reason.
     noPremise.length === 1 && noPremise[0].startsWith("no rule makes .notes-sheet > .notes-excerpt display: grid") &&
     inlineOffenders('ex.style.minHeight = h + "px";', entry0).length === 1 &&
+    inlineOffenders('ex.style["minHeight"] = h + "px";', entry0).join() === "style.minHeight =" &&
     inlineOffenders('ex.style.cssText = "min-height: 40px";', entry0).join() === "style.cssText =" &&
     inlineOffenders('ex.setAttribute("style", "min-height: 40px");', entry0).join() === 'setAttribute("style")' &&
+    inlineOffenders('ex.setAttribute("STYLE", "min-height: 40px");', entry0).join() === 'setAttribute("style")' &&
     inlineOffenders('label.setAttribute("class", "notes-excerpt-label is-stacked");', entry0).join() === 'setAttribute("class")' &&
     inlineOffenders('label.className += " is-stacked";', entry0).join() === "className =" &&
+    inlineOffenders('label.classList.value = "is-stacked";', entry0).join() === "classList.value =" &&
     inlineOffenders('ex.style.setProperty("min-height", h + "px");', entry0).length === 1 &&
+    inlineOffenders("ex.style.setProperty(prop, v);", entry0).length === 1 &&
+    inlineOffenders('label.classList.add("is-stacked", "other");', entry0).length === 1 &&
+    inlineOffenders('label.classList.replace("a", "other");', entry0).length === 1 &&
     inlineOffenders('ex.style.setProperty("--notes-hang-min", h + "px"); label.classList.add("is-stacked");', entry0).length === 0,
     "ui-contract self-test: the measured-layout gate no longer flags an .is-stacked rule or a --notes-hang-min consumer outside the tier where the measurement holds (for the right reason), or an inline min-height / cssText / whole class or style attribute write (T8f)");
   const hand = stripGeneratedRegions(libraryCss);
   for (const entry of MEASURED_LAYOUT) {
+    const fnNode = jsDeclNode(sources[entry.file], entry.fn);
     const body = fnOf(sources[entry.file], entry.fn);
     check(body.length > 0 && entry.premise.js.test(body),
       `${entry.file}: ${entry.fn} lost its premise line (${entry.premise.js}) -- re-derive where its result may be styled before changing the gate`);
     const css = measuredOffenders(hand, entry);
     check(css.length === 0,
       `library.css: styled outside the container tier where ${entry.fn} measures (${entry.premise.css.selector} ${entry.premise.css.property}: ${entry.premise.css.value}): ${css.join("; ")} -- a class or value left over from another width must do nothing there (T8f)`);
-    const inline = inlineOffenders(body, entry);
+    const inline = inlineOffenders(fnNode || body, entry);
     check(inline.length === 0,
       `${entry.file}: ${entry.fn} writes ${inline.join(", ")} -- only its registered classes (${entry.classes.join(", ")}) and custom properties (${entry.vars.join(", ")}), which library.css consumes inside the tier (T8f)`);
   }
   // Completeness: every top-level function in a library script that reads
   // layout AND writes a class literal is a registry entry -- a new measured
   // class cannot slip past the gate by living in another function.
-  const LAYOUT_READ = /getBoundingClientRect|getClientRects|getComputedStyle|offsetWidth|offsetHeight|clientWidth|clientHeight|scrollWidth|scrollHeight/;
-  const CLASS_WRITE = /classList\.(?:add|toggle)\(\s*["'][\w-]+["']|\.setAttribute\(\s*["']class["']|\.className\s*\+?=(?!=)/;
-  check(CLASS_WRITE.test('el.setAttribute("class", "x")') && CLASS_WRITE.test("el.className = 'x'") && CLASS_WRITE.test('el.classList.toggle("x", on)') &&
-    !CLASS_WRITE.test("if (el.className === 'x') {}") && LAYOUT_READ.test("getComputedStyle(el).display"),
-    "ui-contract self-test: the measured-layout completeness scan no longer recognizes a getComputedStyle read or a setAttribute / className class write (T8f)");
+  const LAYOUT_READ_NAMES = new Set([
+    "getBoundingClientRect", "getClientRects", "getComputedStyle",
+    "offsetWidth", "offsetHeight", "clientWidth", "clientHeight", "scrollWidth", "scrollHeight",
+  ]);
+  const hasLayoutRead = (codeOrNode) => {
+    let hit = false;
+    const ast = typeof codeOrNode === "string" ? parseJsSnippet(codeOrNode) : codeOrNode;
+    walkJsAst(ast, (node) => {
+      if (hit) return;
+      if (node.type === "CallExpression" && node.callee?.type === "Identifier" && LAYOUT_READ_NAMES.has(node.callee.name)) hit = true;
+      else if (node.type === "MemberExpression") {
+        const prop = node.computed ? staticStr(node.property) : node.property?.name;
+        if (prop && LAYOUT_READ_NAMES.has(prop)) hit = true;
+      }
+    });
+    return hit;
+  };
+  const hasClassWrite = (codeOrNode) => {
+    let hit = false;
+    const ast = typeof codeOrNode === "string" ? parseJsSnippet(codeOrNode) : codeOrNode;
+    const unchain = (n) => (n?.type === "ChainExpression" ? n.expression : n);
+    walkJsAst(ast, (node) => {
+      if (hit) return;
+      if (node.type === "AssignmentExpression") {
+        const lhs = unchain(node.left);
+        if (lhs?.type !== "MemberExpression") return;
+        const prop = lhs.computed ? staticStr(lhs.property) : lhs.property?.name;
+        const obj = unchain(lhs.object);
+        if (prop === "className") hit = true;
+        else if (obj?.type === "MemberExpression" && !obj.computed && obj.property?.name === "classList" && prop === "value") hit = true;
+      } else if (node.type === "CallExpression") {
+        const cal = unchain(node.callee);
+        if (cal?.type !== "MemberExpression") return;
+        const method = cal.computed ? staticStr(cal.property) : cal.property?.name;
+        const obj = unchain(cal.object);
+        if ((method === "add" || method === "toggle" || method === "replace") &&
+            obj?.type === "MemberExpression" && !obj.computed && obj.property?.name === "classList") {
+          const args = method === "replace" ? node.arguments.slice(1) : method === "toggle" ? node.arguments.slice(0, 1) : node.arguments;
+          if (args.some((a) => { const s = staticStr(a); return s !== null && /^[\w-]+$/.test(s); })) hit = true;
+        } else if (method === "setAttribute") {
+          const s0 = staticStr(node.arguments[0]);
+          if (s0 !== null && /^class$/i.test(s0)) hit = true;
+        }
+      }
+    });
+    return hit;
+  };
+  const topFunctionsOf = (codeOrSrc) => {
+    const fns = [];
+    for (const stmt of parseJsAst(codeOrSrc).body) {
+      if (stmt.type === "FunctionDeclaration" && stmt.id?.name) fns.push([stmt.id.name, stmt]);
+      else if (stmt.type === "VariableDeclaration") {
+        for (const d of stmt.declarations) {
+          if (d.id?.type === "Identifier" && d.init && /FunctionExpression$/.test(d.init.type)) {
+            fns.push([d.id.name, d.init]);
+          }
+        }
+      }
+    }
+    return fns;
+  };
+  check(hasClassWrite('el.setAttribute("class", "x")') && hasClassWrite('el.setAttribute("CLASS", "x")') &&
+    hasClassWrite("el.className = 'x'") && hasClassWrite("el.classList.value = 'x'") &&
+    hasClassWrite('el.classList.toggle("x", on)') && hasClassWrite("el.classList.add(dyn, `x`)") &&
+    hasClassWrite('el.classList.replace("a", "x")') &&
+    !hasClassWrite("if (el.className === 'x') {}") && hasLayoutRead("getComputedStyle(el).display") &&
+    topFunctionsOf('const measure = () => { el.getBoundingClientRect(); el.classList.add("x"); };').some(([n, fn]) => n === "measure" && hasLayoutRead(fn) && hasClassWrite(fn)),
+    "ui-contract self-test: the measured-layout completeness scan no longer recognizes a getComputedStyle read, a setAttribute / className / classList class write, or a top-level arrow function (T8f)");
   const registered = new Set(MEASURED_LAYOUT.map((e) => `${e.file}:${e.fn}`));
   const unregistered = [];
   for (const [file, src] of Object.entries(sources)) {
-    for (const chunk of stripLineComments(src).split(/\n(?=(?:async )?function )/)) {
-      const name = (/^(?:async )?function (\w+)/.exec(chunk) || [])[1];
-      if (!name || !LAYOUT_READ.test(chunk) || !CLASS_WRITE.test(chunk)) continue;
-      if (!registered.has(`${file}:${name}`)) unregistered.push(`${file}:${name}`);
+    for (const [fnName, fnNode] of topFunctionsOf(src)) {
+      if (!hasLayoutRead(fnNode) || !hasClassWrite(fnNode)) continue;
+      if (!registered.has(`${file}:${fnName}`)) unregistered.push(`${file}:${fnName}`);
     }
   }
   check(unregistered.length === 0,
@@ -10824,27 +11075,42 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
 // setConnectStatus helper defined once per service before them: Connect and
 // Disconnect.
 {
-  const helperStart = optionsJs.indexOf('const status = $id("connect-" + service + "-status");');
-  const start = optionsJs.indexOf('$id("connect-" + service).addEventListener("click"');
-  const disStart = optionsJs.indexOf('disconnectButton.addEventListener("click"');
-  const end = optionsJs.indexOf("// ---- Custom AI provider entries ----", start);
-  const handler = start >= 0 && disStart > start && end > disStart ? optionsJs.slice(start, disStart) : "";
-  const disconnect = start >= 0 && disStart > start && end > disStart ? optionsJs.slice(disStart, end) : "";
+  const helperNode = jsDeclNode(optionsJs, "setConnectStatus");
+  const connectFn = jsListenerNode(optionsJs, '$id("connect-" + service)', "click");
+  const disconnectFn = jsListenerNode(optionsJs, "disconnectButton", "click");
+  let loopBlock = null;
+  walkJsAst(parseJsAst(optionsJs), (n, parent) => {
+    if (!helperNode || !disconnectFn || n.type !== "BlockStatement" || parent?.type !== "ForOfStatement") return;
+    if (n.range[0] <= helperNode.range[0] && n.range[1] >= disconnectFn.range[1]) {
+      loopBlock = n;
+    }
+  });
+  check(!!loopBlock, "options.js: setConnectStatus and Disconnect must share a single for-of service loop block");
+  const handler = connectFn ? optionsJs.slice(connectFn.range[0], connectFn.range[1]) : "";
+  const disconnect = disconnectFn ? optionsJs.slice(disconnectFn.range[0], disconnectFn.range[1]) : "";
   check(handler.length > 0 && disconnect.length > 0, "options.js: the bookmark Connect or Disconnect handler moved; the status-state gate cannot find it");
-  check(helperStart >= 0 && helperStart < start, "options.js: setConnectStatus must be defined before the Connect and Disconnect handlers that share it");
-  const helper = optionsJs.slice(helperStart, start).match(/const setConnectStatus = \(state, makeText\) => \{[\s\S]*?\n    \};/)?.[0] || "";
+  check(!!helperNode && !!connectFn && helperNode.range[0] < connectFn.range[0],
+    "options.js: setConnectStatus must be defined before the Connect and Disconnect handlers that share it");
+  const helper = helperNode ? optionsJs.slice(helperNode.range[0], helperNode.range[1]) : "";
   check(/classList\.add\("pending"\)/.test(helper) && /setStatusIcon\(status, state === "ok"/.test(helper) && /classList\.remove\([^)]*"bad"/.test(helper),
     "options.js: setConnectStatus must set .pending, .ok or .bad (via setStatusIcon) and clear the stale ones");
-  const outside = handler + "\n" + disconnect;
+  // Check the ENTIRE per-service loop block outside setConnectStatus itself
+  // (including syncConnectionState, singleFileToggle, Connect, Disconnect, and
+  // any future sibling handlers that share `status` in lexical scope).
+  const outside = loopBlock && helperNode
+    ? optionsJs.slice(loopBlock.range[0], helperNode.range[0]) + "\n" + optionsJs.slice(helperNode.range[1], loopBlock.range[1])
+    : "";
   // Every DOM write form, on the cached element or re-fetched by id; comments are stripped so a commented-out line cannot satisfy or trip a gate.
   const stripComments = (src) => src.replace(/^\s*\/\/.*$/gm, "");
   check(!/(\bstatus|\bstatusEl|\$id\(statusId\)|\$id\("connect-[^"]*status"\))\??\.(textContent|innerHTML|innerText|outerHTML)\s*=|(\bstatus|\bstatusEl|\$id\(statusId\))\??\.(replaceChildren|append|prepend|before|after|insertAdjacent\w+|classList)\b|setStatusIcon\(/.test(stripComments(outside)),
     "options.js: the Connect and Disconnect handlers write their status line without a state class; use setConnectStatus(state, text)");
   // The status ids are only reachable through the helper's own definition: nothing else in the options scripts may address them.
   const addressing = /connect-(?:karakeep|linkding)-status|"connect-" \+ service \+ "-status"/g;
-  const rest = optionsJs.slice(0, helperStart) + optionsJs.slice(end);
+  const regionStart = loopBlock ? loopBlock.range[0] : 0;
+  const regionEnd = loopBlock ? loopBlock.range[1] : 0;
+  const rest = optionsJs.slice(0, regionStart) + optionsJs.slice(regionEnd);
   const outsideHandler = stripComments(rest).match(addressing)?.length || 0;
-  const inHelperRegion = (stripComments(optionsJs.slice(helperStart, end)).match(addressing) || []).length;
+  const inHelperRegion = (stripComments(optionsJs.slice(regionStart, regionEnd)).match(addressing) || []).length;
   const elsewhere = [optionsConnectivityJs, optionsVocabJs, read("options-backup.js")].reduce((n, src) => n + (stripComments(src).match(addressing) || []).length, 0);
   check(outsideHandler + elsewhere === 0 && inHelperRegion === 2, `options scripts: the Connect status line must be addressed only by the helper's own lookup and the Connect handler's statusId (found ${outsideHandler + elsewhere} other references, ${inHelperRegion} in the handler region)`);
   const states = [...outside.matchAll(/setConnectStatus\("(\w+)"/g)].map((m) => m[1]);

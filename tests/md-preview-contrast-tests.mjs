@@ -52,22 +52,18 @@ const check = (ok, msg) => { if (!ok) fail.push(msg); };
 
 // ---- CSS custom-property extraction (the :root block only) ----------------
 
-const rootMatch = css.match(/:root\s*\{([\s\S]*?)\n\}/);
-if (!rootMatch) throw new Error("md-preview.css: no :root { ... } block found");
-const rootBody = rootMatch[1];
+const rootRules = parseStyleRules(css).filter((r) => r.context.length === 0 && r.selectors.includes(":root"));
+if (!rootRules.length) throw new Error("md-preview.css: no :root { ... } block found");
 
-// name -> raw declaration value (unparsed), e.g. "light-dark(#0f172a, #CECDC3)".
-// A plain `--x: value;` regex is sufficient here: nothing in this file's
-// :root declares a value containing a literal ";" inside a string or url()
-// (verified by inspection -- the font-stack tokens are comma lists of
-// quoted names, not semicolon-bearing values).
+// name -> raw declaration value (from css-syntax.mjs parseDeclarations),
+// e.g. "light-dark(#0f172a, #CECDC3)".
 const TOKENS = new Map();
-{
-  const re = /--([\w-]+):\s*([^;]+);/g;
-  let m;
-  while ((m = re.exec(rootBody))) TOKENS.set(m[1], m[2].trim());
+for (const rule of rootRules) {
+  for (const d of parseDeclarations(rule.body)) {
+    if (d.property.startsWith("--")) TOKENS.set(d.property.slice(2), d.value);
+  }
 }
-check(TOKENS.size > 20, `md-preview.css :root parsed suspiciously few custom properties (${TOKENS.size}) -- extraction regex likely broken`);
+check(TOKENS.size > 20, `md-preview.css :root parsed suspiciously few custom properties (${TOKENS.size}) -- extraction likely broken`);
 
 // D3 / batch3 T1 step B deletes --active-bg/--active-fg once every consumer
 // is migrated to the btn-hover+link pressed vocabulary. Asserted HERE (not
