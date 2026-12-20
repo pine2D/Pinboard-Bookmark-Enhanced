@@ -244,3 +244,75 @@ test('normal mode rejects missing, non-integer, or duplicate pbp-expected-count 
   assert.equal(decoy.status, 2);
   assert.match(decoy.stderr, /no expected result count/);
 });
+
+test('normal mode does not falsely report STALLED when N/N rows settled before a slow load or inside the tail quiet window, while still catching an N+1 extra row', async () => {
+  // TEST_TIMEOUT_MS = 11000ms => clamp threshold is elapsedBeforeWait >= 11000 - 1500 - 1000 - 1000 = 7500ms.
+  // Run sequentially and anchor each parser-blocking script to an absolute Date.now()
+  // wall-clock deadline computed right before spawn so Chromium launch latency L
+  // never shifts elapsedBeforeWait or starves budgetForQuietMs (~1550ms left for ~650ms).
+  const fastRunner = join(tree, '.qa-scan/run-test-fast.mjs');
+  writeFileSync(fastRunner, patchOnce(source, ': 30000;', ': 11000;', 'the TEST_TIMEOUT_MS default for normal-mode boundary cases'));
+  const runNormalSerial = (file, holdScript, holdOffsetMs) => new Promise(resolve => {
+    const start = () => {
+      active++;
+      const spawnAt = Date.now();
+      writeFileSync(join(tree, 'tests', holdScript),
+        `const until = ${spawnAt + holdOffsetMs}; while (Date.now() < until) {}\n`);
+      const child = spawn(process.execPath, [fastRunner, 'tests/' + file], { cwd: tree });
+      let stdout = '', stderr = '';
+      child.stdout.on('data', chunk => { stdout += chunk; });
+      child.stderr.on('data', chunk => { stderr += chunk; });
+      const timer = setTimeout(() => child.kill('SIGKILL'), 35000);
+      child.on('close', status => {
+        clearTimeout(timer);
+        active--;
+        resolve({ stdout, stderr, status, elapsedMs: Date.now() - spawnAt });
+        const next = waiting.shift();
+        if (next) next();
+      });
+    };
+    if (active < POOL) start(); else waiting.push(start);
+  });
+
+  writeFileSync(join(tree, 'tests/two-rows.js'),
+    'for (let i = 0; i < 2; i++) { const d = document.createElement("div"); d.className = "pass"; d.textContent = "ok"; document.body.append(d); } document.title = "PASS 2/2";\n');
+  writeFileSync(join(tree, 'tests/one-row.js'),
+    'const d = document.createElement("div"); d.className = "pass"; d.textContent = "ok"; document.body.append(d);\n');
+
+  // 1) All 2/2 rows render before load, then load is held until wall-clock
+  // spawnAt + 8400ms (deep inside the >= 7500ms waitTimeoutMs = 1000ms clamp).
+  writeFileSync(join(tree, 'tests/slow-load-ok.html'),
+    '<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="2"><title>slow-load</title><body>' +
+    '<script src="two-rows.js"></script><script src="hold-load-deep.js"></script></body>');
+
+  // 2) Load finishes at wall-clock spawnAt + 7850ms (clamping waitTimeoutMs to
+  // 1000ms -> stallTimer at ~8850ms), and row 2/2 arrives 650ms AFTER load
+  // (~350ms before stallTimer fires, leaving ~1550ms budgetForQuietMs >= 650ms).
+  writeFileSync(join(tree, 'tests/tail-quiet-ok.html'),
+    '<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="2"><title>tail-ok</title><body>' +
+    '<script src="one-row.js"></script><script src="hold-load-tail-ok.js"></script>' +
+    '<script>setTimeout(() => { const d = document.createElement("div"); d.className = "pass"; d.textContent = "ok"; document.body.append(d); document.title = "PASS 2/2"; }, 650);</script></body>');
+
+  // 3) Same clamped tail timing, except an undeclared 3rd row arrives 400ms
+  // after row 2 during the completed 1000ms quiet check — must still fail.
+  writeFileSync(join(tree, 'tests/tail-quiet-extra.html'),
+    '<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="2"><title>tail-extra</title><body>' +
+    '<script src="one-row.js"></script><script src="hold-load-tail-extra.js"></script>' +
+    '<script>const add = () => { const d = document.createElement("div"); d.className = "pass"; d.textContent = "ok"; document.body.append(d); }; setTimeout(add, 650); setTimeout(add, 1050);</script></body>');
+
+  const slowLoad = await runNormalSerial('slow-load-ok.html', 'hold-load-deep.js', 8400);
+  const tailOk = await runNormalSerial('tail-quiet-ok.html', 'hold-load-tail-ok.js', 7850);
+  const tailExtra = await runNormalSerial('tail-quiet-extra.html', 'hold-load-tail-extra.js', 7850);
+  assert.ok(slowLoad.elapsedMs >= 8000 && tailOk.elapsedMs >= 8500, 'load was not held past the clamp threshold');
+
+  assert.equal(slowLoad.status, 0, slowLoad.stdout + slowLoad.stderr);
+  assert.match(slowLoad.stdout, /pass=2 fail=0 skip=0 expected=2/);
+  assert.doesNotMatch(slowLoad.stdout, /STALLED/);
+
+  assert.equal(tailOk.status, 0, tailOk.stdout + tailOk.stderr);
+  assert.match(tailOk.stdout, /pass=2 fail=0 skip=0 expected=2/);
+  assert.doesNotMatch(tailOk.stdout, /STALLED/);
+
+  assert.equal(tailExtra.status, 1, tailExtra.stdout + tailExtra.stderr);
+  assert.match(tailExtra.stderr, /expected 2 result rows, found 3/);
+});

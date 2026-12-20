@@ -177,7 +177,7 @@ export async function runMutations(mutations, { command = null, timeoutMs = 3000
     }
     return true;
   };
-  const onExit = () => { if (!restored) restoreAll(); };
+  const onExit = () => { if (child) killGroup(child); if (!restored) restoreAll(); };
   const onSignal = signal => { if (child) killGroup(child); onExit(); restored = true; process.exit(128 + ({ SIGINT: 2, SIGHUP: 1, SIGTERM: 15 }[signal] || 0)); };
   const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
   process.on('exit', onExit);

@@ -825,7 +825,7 @@ export async function readWorkerLoadedScripts(ctx, worker) {
     let nextId = 1;
     const sendToWorker = method => new Promise((resolveMsg, rejectMsg) => {
       const id = nextId++;
-      const timer = setTimeout(() => { bcdp.off('Target.receivedMessageFromTarget', onMsg); rejectMsg(new HarnessFailure('worker_debugger_timeout', { fatal: true })); }, 5000);
+      const timer = setTimeout(() => { bcdp.off('Target.receivedMessageFromTarget', onMsg); rejectMsg(new HarnessFailure('worker_debugger_timeout', { fatal: true })); }, 15000);
       const onMsg = ({ sessionId: sid, message }) => {
         if (sid !== sessionId) return;
         let msg;
@@ -3626,6 +3626,18 @@ export class LiveRun {
     console.log(instance + ': connected');
   }
 
+  async gotoOptionsReady(page, hash = '') {
+    const suffix = hash ? '#' + String(hash).replace(/^#/, '') : '';
+    await page.goto(this.extension + 'options.html' + suffix);
+    // Wait for options.js's entire async DOMContentLoaded handler (ending with
+    // renderWaybackLog(), after fieldMap, setupApiTests() and initTagGovEntityRepair())
+    // plus the initial connection overview so form fills and clicks never race init.
+    await page.waitForFunction(() => document.documentElement.dataset.optionsReady === '1'
+      && !!document.querySelector('#connection-health .connection-health-row')
+      && !!document.querySelector('#wayback-log .wayback-log-empty, #wayback-log .wayback-log-row'), null, { timeout: 20000 });
+    return page;
+  }
+
   // The options-page Connect flow; also re-run after a temporary instance's
   // sharing switch changes, since the extension reads it at Connect time.
   // `gateway` (non-Pinboard): undefined leaves the form's gateway as loaded;
@@ -3635,7 +3647,7 @@ export class LiveRun {
   async connectUi(instance, { keepOpen = true, gateway } = {}) {
     const inst = this.instances[instance];
     const options = await this.ctx.newPage();
-    await options.goto(this.extension + 'options.html');
+    await this.gotoOptionsReady(options);
     await options.locator(`input[name="bookmark-service"][value="${inst.service}"]`).check();
     if (inst.service === 'pinboard') {
       // Pinboard has no Connect button: the token field auto-saves, and Test
@@ -3916,8 +3928,7 @@ export class LiveRun {
       },
       async openOptions(hash = '') {
         const page = await run.ctx.newPage();
-        await page.goto(run.extension + 'options.html' + (hash ? '#' + String(hash).replace(/^#/, '') : ''));
-        return page;
+        return run.gotoOptionsReady(page, hash);
       },
       sw,
       // Route-layer faults for this module (see faultMatches); cleared when

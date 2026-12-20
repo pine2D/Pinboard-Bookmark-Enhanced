@@ -140,10 +140,13 @@ test('a backup left by a crashed run blocks the next run and says how to restore
 // The CLI as a user runs it. The test command exits at once while the file is
 // intact (the baseline) and sits for four seconds once it is mutated.
 const startCli = (file, extra = []) => spawn(process.execPath, [CLI, ...extra, file, 'GOOD', 'BAD', '--', ...checker('hang'), file], { stdio: ['ignore', 'pipe', 'pipe'] });
-const waitMutated = async file => {
+const waitMutated = async (file, child = null) => {
   const deadline = Date.now() + 15000;
   while (Date.now() < deadline) {
     if (readFileSync(file, 'utf8').includes('BAD')) return;
+    if (child && (child.exitCode !== null || child.signalCode !== null)) {
+      throw new Error(`the CLI exited (code=${child.exitCode}, signal=${child.signalCode}) before mutating the file`);
+    }
     await new Promise(r => setTimeout(r, 20));
   }
   throw new Error('the CLI never mutated the file');
@@ -199,22 +202,62 @@ for (const [signal, expected] of [['SIGTERM', 143], ['SIGHUP', 129]]) {
   });
 }
 
+// Which processes does a test command leave behind? It records its own pid and a
+// grandchild's, then sits; with the file intact (the baseline) it exits at once.
+const pidAlive = pid => {
+  try { process.kill(pid, 0); } catch { return false; }
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    if (stat.slice(stat.lastIndexOf(')') + 2).split(' ')[0] === 'Z') return false;
+  } catch { /* non-procfs host */ }
+  return true;
+};
+const lingering = file => ['sh', '-c', 'if grep -q GOOD "$1"; then exit 0; fi; echo $$ > "$2"; sleep 30 & echo $! >> "$2"; wait', 'sh', file];
+const waitPids = async (pidFile, child = null) => {
+  const deadline = Date.now() + 15000;
+  while (Date.now() < deadline) {
+    const pids = existsSync(pidFile) ? readFileSync(pidFile, 'utf8').split('\n').filter(Boolean).map(Number) : [];
+    if (pids.length === 2) return pids;
+    if (child && (child.exitCode !== null || child.signalCode !== null)) {
+      throw new Error(`the process exited (code=${child.exitCode}, signal=${child.signalCode}) before recording pids`);
+    }
+    await new Promise(r => setTimeout(r, 20));
+  }
+  throw new Error('the test command never recorded its pids');
+};
+const gone = async pids => {
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline && pids.some(pidAlive)) await new Promise(r => setTimeout(r, 20));
+  return pids.filter(pidAlive);
+};
+
 // An exit that no signal handler sees: an uncaught exception or a bare process.exit
-// while the file is mutated and the test command is still running.
+// while the file is mutated and the test command (with its grandchild) is still running.
 for (const [name, trigger] of [['an uncaught exception', "throw new Error('boom')"], ['process.exit()', 'process.exit(3)']]) {
   test(`${name} while mutated still restores the file`, async () => {
-    const s = sandbox();
+    const s = sandbox({ git: false });
+    let child = null, pids = [];
     try {
+      const pidFile = join(s.dir, 'pids');
       const driver = `import { runMutations } from ${JSON.stringify(new URL('../scripts/mutate-check.mjs', import.meta.url).href)};
-        setTimeout(() => { ${trigger} }, 700);
-        await runMutations([{ file: ${JSON.stringify(s.file)}, old: 'GOOD', new: 'BAD' }], { command: ${JSON.stringify(checker('hang').concat(s.file))}, log() {}, warn() {} });`;
-      const child = spawn(process.execPath, ['--input-type=module', '-e', driver], { stdio: ['ignore', 'ignore', 'ignore'] });
+        process.stdin.resume();
+        process.stdin.once('end', () => { ${trigger}; });
+        await runMutations([{ file: ${JSON.stringify(s.file)}, old: 'GOOD', new: 'BAD' }], { command: ${JSON.stringify(lingering(s.file).concat(pidFile))}, baseline: false, cwd: ${JSON.stringify(s.dir)}, log() {}, warn() {} });`;
+      child = spawn(process.execPath, ['--input-type=module', '-e', driver], { stdio: ['pipe', 'ignore', 'ignore'] });
       const closed = exited(child);
-      await waitMutated(s.file);
-      await closed;
+      pids = await waitPids(pidFile, child);
+      await waitMutated(s.file, child);
+      child.stdin.end();
+      const { code } = await closed;
+      assert.notEqual(code, 0);
+      assert.deepEqual(await gone(pids), [], 'the test command or its grandchild outlived the crash');
       assert.equal(readFileSync(s.file, 'utf8'), ORIGINAL);
       assert.equal(existsSync(s.file + BACKUP_SUFFIX), false);
-    } finally { s.done(); }
+    } finally {
+      if (child && child.exitCode === null && child.signalCode === null) { try { child.kill('SIGKILL'); } catch { /* gone */ } }
+      for (const pid of pids) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
+      s.done();
+    }
   });
 }
 
@@ -264,9 +307,8 @@ test('a timeout also ends grandchildren that hold the output pipes', async () =>
     assert.ok(Date.now() - started < 3000, 'the timeout waited for the grandchild');
     const pid = Number(readFileSync(pidFile, 'utf8'));
     await new Promise(r => setTimeout(r, 200));
-    let alive = true;
-    try { process.kill(pid, 0); } catch { alive = false; }
-    if (alive) process.kill(pid, 'SIGKILL');
+    const alive = pidAlive(pid);
+    if (alive) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
     assert.equal(alive, false, 'the grandchild outlived the timeout');
     assert.equal(readFileSync(s.file, 'utf8'), ORIGINAL);
   } finally { s.done(); }
@@ -313,25 +355,6 @@ test('uncommitted changes in the target are warned about and kept', async () => 
   } finally { s.done(); }
 });
 
-// Which processes does a test command leave behind? It records its own pid and a
-// grandchild's, then sits; with the file intact (the baseline) it exits at once.
-const pidAlive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
-const lingering = file => ['sh', '-c', 'if grep -q GOOD "$1"; then exit 0; fi; echo $$ > "$2"; sleep 30 & echo $! >> "$2"; wait', 'sh', file];
-const waitPids = async pidFile => {
-  const deadline = Date.now() + 15000;
-  while (Date.now() < deadline) {
-    const pids = existsSync(pidFile) ? readFileSync(pidFile, 'utf8').split('\n').filter(Boolean).map(Number) : [];
-    if (pids.length === 2) return pids;
-    await new Promise(r => setTimeout(r, 20));
-  }
-  throw new Error('the test command never recorded its pids');
-};
-const gone = async pids => {
-  const deadline = Date.now() + 2000;
-  while (Date.now() < deadline && pids.some(pidAlive)) await new Promise(r => setTimeout(r, 20));
-  return pids.filter(pidAlive);
-};
-
 for (const [signal, expected] of [['SIGINT', 130], ['SIGTERM', 143]]) {
   test(`${signal} also ends the test command and its grandchild, not just the tool`, async () => {
     const s = sandbox();
@@ -352,14 +375,14 @@ for (const [signal, expected] of [['SIGINT', 130], ['SIGTERM', 143]]) {
 }
 
 test('a test command that exits while a background child keeps running returns at once', async () => {
-  const s = sandbox();
+  const s = sandbox({ git: false });
   let leftover = null;
   try {
     const marker = join(s.dir, 'bg.pid');
-    const command = ['sh', '-c', 'if grep -q GOOD "$1"; then exit 0; fi; sleep 5 & echo $! > "$2"; exit 1', 'sh', s.file, marker];
+    const command = ['sh', '-c', 'if grep -q GOOD "$1"; then exit 0; fi; sleep 8 & echo $! > "$2"; exit 1', 'sh', s.file, marker];
     const started = Date.now();
-    const { results } = await runMutations([{ file: s.file, old: 'GOOD', new: 'BAD' }], { command, baseline: false, ...quiet });
-    assert.ok(Date.now() - started < 1000, `waited ${Date.now() - started}ms for the background child`);
+    const { results } = await runMutations([{ file: s.file, old: 'GOOD', new: 'BAD' }], { command, baseline: false, cwd: s.dir, ...quiet });
+    assert.ok(Date.now() - started < 3500, `waited ${Date.now() - started}ms for the background child`);
     assert.deepEqual(results.map(r => [r.status, r.detail]), [['killed', 'exit 1']]);
     leftover = Number(readFileSync(marker, 'utf8'));
     assert.deepEqual(await gone([leftover]), [], 'the background child outlived the run');

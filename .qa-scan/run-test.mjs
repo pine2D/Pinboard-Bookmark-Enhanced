@@ -81,16 +81,18 @@ const BASE_TIMEOUT_MS = rel === "tests/library-vocab-tests.html" || rel === "tes
   : rel === "tests/md-convert-tests.html" ? 45000 : 30000;
 const TEST_TIMEOUT_MS = coverageDir ? BASE_TIMEOUT_MS * 2 : BASE_TIMEOUT_MS;
 const CLEANUP_TIMEOUT_MS = 5000;
+const DIAG_TIMEOUT_MS = 1500;
 // Cushion between "the wait-for-rows deadline + the diagnostic sample's own
 // bound" and the outer bounded("test", TEST_TIMEOUT_MS) deadline (started
 // before chromium.launch()). Without this, a fixed WAIT_TIMEOUT_MS computed
 // only from TEST_TIMEOUT_MS ignores launch/navigation time that already
 // elapsed before the wait even starts, and a worst-case diagnostic sample
-// (bounded by CLEANUP_TIMEOUT_MS) can push the total past TEST_TIMEOUT_MS —
+// can push the total past TEST_TIMEOUT_MS —
 // the outer deadline then wins the race first and the whole diagnostic
 // payload (STALLED marker, sample) is discarded, right in the "suite's main
 // thread is genuinely wedged" scenario this fix exists for.
 const SAFETY_MARGIN_MS = 1000;
+const POST_WAIT_RESERVE_MS = coverageDir ? CLEANUP_TIMEOUT_MS : DIAG_TIMEOUT_MS;
 
 // Completion is explicit: each suite declares `<meta name="pbp-expected-count" content="N">`
 // in its `<head>` and must emit exactly that many DOM result ROWS carrying a
@@ -137,14 +139,22 @@ const MIME = {
 };
 
 // Minimal static server rooted at the repo, so fetch("../shared.js") etc. resolve.
+// Cache file bytes per single-page runner process to avoid hundreds of repeated
+// disk reads when multi-realm suites load shared runtime scripts inside iframes.
+const staticCache = new Map();
 const server = createServer(async (req, res) => {
   try {
     const urlPath = decodeURIComponent((req.url || "/").split("?")[0]);
     const target = resolve(ROOT, "." + urlPath);
     if (!target.startsWith(ROOT)) { res.writeHead(403); res.end(); return; }
-    const body = await readFile(target);
-    res.writeHead(200, { "Content-Type": MIME[extname(target)] || "application/octet-stream" });
-    res.end(body);
+    let hit = staticCache.get(target);
+    if (!hit) {
+      const body = await readFile(target);
+      hit = { contentType: MIME[extname(target)] || "application/octet-stream", body };
+      staticCache.set(target, hit);
+    }
+    res.writeHead(200, { "Content-Type": hit.contentType });
+    res.end(hit.body);
   } catch (_) {
     res.writeHead(404); res.end("not found");
   }
@@ -219,6 +229,27 @@ try {
     });
 
     if (coverageDir) await page.coverage.startJSCoverage({ resetOnNavigation: false, reportAnonymousScripts: true });
+    // Track top-frame result-row count transitions from navigation start so a
+    // slow "load" event after synchronous/early rows have already settled does
+    // not restart the 1s quiet clock on the first post-goto CDP poll.
+    await page.addInitScript(() => {
+      if (window !== window.top) return;
+      const state = { total: 0, since: performance.now() };
+      const sync = () => {
+        const n = document.querySelectorAll(".pass, .fail, .skip").length;
+        if (n !== state.total) {
+          state.total = n;
+          state.since = performance.now();
+        }
+      };
+      window.__pbpRowActivity = { state, sync };
+      new MutationObserver(sync).observe(document, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["class"],
+      });
+    });
     const response = await page.goto(url, { waitUntil: "load", timeout: 0 });
     if (!response || !response.ok()) throw new Error(`test page failed to load: HTTP ${response && response.status()}`);
 
@@ -230,14 +261,14 @@ try {
     // line once the outer deadline eventually fires. Computed from actual
     // elapsed time (not a fixed fraction of TEST_TIMEOUT_MS): launch + goto
     // above already spent part of the budget, and the diagnostic sample
-    // below needs its own CLEANUP_TIMEOUT_MS reserved after this wait gives
+    // below needs POST_WAIT_RESERVE_MS reserved after this wait gives
     // up — both must still land inside TEST_TIMEOUT_MS, with SAFETY_MARGIN_MS
     // to spare, or the outer bounded() wins the race and discards everything
     // this fix gathers.
     const elapsedBeforeWait = Date.now() - taskStartedAt;
     const waitTimeoutMs = Math.max(
       1000,
-      TEST_TIMEOUT_MS - elapsedBeforeWait - CLEANUP_TIMEOUT_MS - SAFETY_MARGIN_MS,
+      TEST_TIMEOUT_MS - elapsedBeforeWait - POST_WAIT_RESERVE_MS - SAFETY_MARGIN_MS,
     );
     // Deliberately NOT passed as waitForFunction's own `timeout` option:
     // verified experimentally that Playwright's client-side deadline for
@@ -314,6 +345,11 @@ try {
       // reader-bookmark), so the run said "match" over a page with more rows.
       : page.waitForFunction((resultCount) => {
         const now = performance.now();
+        const act = window.__pbpRowActivity;
+        if (act) {
+          act.sync();
+          return act.state.total >= resultCount && now - act.state.since >= 1000;
+        }
         const total = document.querySelectorAll(".pass, .fail, .skip").length;
         const w = window.__pbpRunWatch || (window.__pbpRunWatch = { total: -1, since: now });
         if (w.total !== total) { w.total = total; w.since = now; }
@@ -338,24 +374,65 @@ try {
     // surface. A failed sample must not swallow the stall signal itself.
     // The diagnostic and optional coverage collection share the remaining time.
     // Never shorten the wait for the test itself or let coverage eat the stall report.
-    const remaining = () => Math.max(1, Math.min(CLEANUP_TIMEOUT_MS,
+    const remaining = () => Math.max(1, Math.min(POST_WAIT_RESERVE_MS,
       TEST_TIMEOUT_MS - (Date.now() - taskStartedAt) - SAFETY_MARGIN_MS));
+    const sampleDom = () => bounded("diagnostic sample", remaining(), () => page.evaluate(() => {
+      let pass = 0, fail = 0, skip = 0;
+      const failures = [];
+      const rows = document.querySelectorAll(".pass, .fail, .skip");
+      for (const el of rows) {
+        if (el.classList.contains("fail")) { fail++; failures.push(el.textContent || "FAIL"); }
+        else if (el.classList.contains("pass")) pass++;
+        else if (el.classList.contains("skip")) skip++;
+      }
+      const lastRows = [...rows].slice(-3).map((el) => (el.textContent || "").trim());
+      const watch = window.__pbpCountWatch;
+      const cases = window.__pbpCases;
+      const act = window.__pbpRowActivity;
+      if (act) act.sync();
+      const quietMs = act ? Math.max(0, performance.now() - act.state.since) : 0;
+      return { pass, fail, skip, failures: failures.slice(0, 20), title: document.title || "", lastRows, cases: cases ? { seen: cases.seen, ran: cases.ran, pending: cases.pending } : null, trusted: !!(watch && watch.trusted), windowMs: watch ? watch.windowMs : 3000, quietMs };
+    }));
     let dom;
     try {
-      dom = await bounded("diagnostic sample", remaining(), () => page.evaluate(() => {
-        let pass = 0, fail = 0, skip = 0;
-        const failures = [];
-        const rows = document.querySelectorAll(".pass, .fail, .skip");
-        for (const el of rows) {
-          if (el.classList.contains("fail")) { fail++; failures.push(el.textContent || "FAIL"); }
-          else if (el.classList.contains("pass")) pass++;
-          else if (el.classList.contains("skip")) skip++;
+      dom = await sampleDom();
+      // If waitTimeoutMs fired right after the final expected row rendered (less
+      // than 1000ms into the post-completion extra-row quiet check), the page's
+      // main thread is responsive and all N/N rows are present — finish the
+      // remainder of that 1000ms quiet window within the outer budget before
+      // declaring a stall, so late extra rows are still caught while genuine
+      // N/N completions near the wait boundary are not falsely marked STALLED.
+      if (stalled && !onlyFilter && !printCounts && expected !== undefined && (dom.pass + dom.fail + dom.skip) === expected && dom.fail === 0) {
+        const needQuietMs = Math.ceil(Math.max(0, 1000 - (dom.quietMs || 0)));
+        const postQuietReserveMs = coverageDir ? (DIAG_TIMEOUT_MS + SAFETY_MARGIN_MS) : 600;
+        const budgetForQuietMs = TEST_TIMEOUT_MS - (Date.now() - taskStartedAt) - postQuietReserveMs;
+        if (needQuietMs <= budgetForQuietMs) {
+          if (needQuietMs > 0) await new Promise((r) => setTimeout(r, needQuietMs));
+          const resampleBudgetMs = Math.max(1, Math.min(DIAG_TIMEOUT_MS, TEST_TIMEOUT_MS - (Date.now() - taskStartedAt) - 250));
+          try {
+            dom = await bounded("diagnostic resample", resampleBudgetMs, () => page.evaluate(() => {
+              let pass = 0, fail = 0, skip = 0;
+              const failures = [];
+              const rows = document.querySelectorAll(".pass, .fail, .skip");
+              for (const el of rows) {
+                if (el.classList.contains("fail")) { fail++; failures.push(el.textContent || "FAIL"); }
+                else if (el.classList.contains("pass")) pass++;
+                else if (el.classList.contains("skip")) skip++;
+              }
+              const lastRows = [...rows].slice(-3).map((el) => (el.textContent || "").trim());
+              const act = window.__pbpRowActivity;
+              if (act) act.sync();
+              const quietMs = act ? Math.max(0, performance.now() - act.state.since) : 0;
+              return { pass, fail, skip, failures: failures.slice(0, 20), title: document.title || "", lastRows, cases: null, trusted: false, windowMs: 3000, quietMs };
+            }));
+            if ((dom.pass + dom.fail + dom.skip) === expected && dom.fail === 0 && (dom.quietMs || 0) >= 950) {
+              stalled = false;
+            }
+          } catch (resampleError) {
+            dom.sampleError = resampleError && resampleError.message ? resampleError.message : String(resampleError);
+          }
         }
-        const lastRows = [...rows].slice(-3).map((el) => (el.textContent || "").trim());
-        const watch = window.__pbpCountWatch;
-        const cases = window.__pbpCases;
-        return { pass, fail, skip, failures: failures.slice(0, 20), title: document.title || "", lastRows, cases: cases ? { seen: cases.seen, ran: cases.ran, pending: cases.pending } : null, trusted: !!(watch && watch.trusted), windowMs: watch ? watch.windowMs : 3000 };
-      }));
+      }
     } catch (sampleError) {
       dom = {
         pass: 0, fail: 0, skip: 0, failures: [], title: "", lastRows: [],

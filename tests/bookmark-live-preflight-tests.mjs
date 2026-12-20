@@ -4370,6 +4370,7 @@ try {
       const extRoot = process.env.PBP_PREFLIGHT_EXT_ROOT ? ['--ext-root', process.env.PBP_PREFLIGHT_EXT_ROOT] : [];
       const done = await inProcess([...pbArgs(pbCredentials, 'pinboard.regress.*', 'pb-regress'), ...extRoot], mock);
       const mod = done.report.modules.find(m => m.id === 'pinboard.regress.tags-notes');
+      assert(mod, `missing pinboard.regress.tags-notes; failure=${JSON.stringify(done.report?.failure)}\n${done.output}`);
       // The twin merge is G4b (ec31de02): a product tree without it sends the
       // NFD and zero-width twins next to their visible spelling, and only that
       // part fails (PBP_PREFLIGHT_EXT_ROOT=<a G4b tree> checks the pass).
@@ -4398,6 +4399,7 @@ try {
       const worded = await inProcess([...pbArgs(pbCredentials, 'pinboard.regress.*', 'pb-regress-worded'), ...extRoot], { transport });
       assert.notEqual(worded.code, 0);
       const wmod = worded.report.modules[0];
+      assert(wmod, `missing worded module; failure=${JSON.stringify(worded.report?.failure)}\n${worded.output}`);
       assert.deepEqual(wmod.parts.map(p => [p.name, p.status, p.code || '']), [['create_plain', 'passed', ''], ['merge_twins', merge.status, merge.code || ''], ['duplicate_result_code', 'failed', 'duplicate_result_code'], ['reader_title_extended', 'passed', '']]);
       assert.deepEqual(wmod.notes.duplicateResultCode, { code: 'duplicate URL', status: 200, recognizedAs: 'api' });
       assert.equal(worded.report.cleanup.complete, true);
@@ -4419,6 +4421,7 @@ try {
         const transport = rewrite ? async url => (await rewrite(url, mock)) || mock.transport(url) : mock.transport;
         const done = await inProcess(pbArgs(pbCredentials, 'pinboard.tag-gov.entity-repair', name), { transport });
         const mod = done.report.modules.find(m => m.id === 'pinboard.tag-gov.entity-repair');
+        assert(mod, `missing pinboard.tag-gov.entity-repair (${name}); failure=${JSON.stringify(done.report?.failure)}\n${done.output}`);
         return { mock, done, mod, rep: done.report };
       };
       const callsTo = (mock, endpoint) => mock.calls.filter(c => c.path === endpoint);
