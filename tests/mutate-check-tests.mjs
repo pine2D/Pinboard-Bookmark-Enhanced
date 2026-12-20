@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { runMutations, MutateRefusal, BACKUP_SUFFIX, restoreHint, registryDir, entryPath } from '../scripts/mutate-check.mjs';
+import { runMutations, MutateRefusal, BACKUP_SUFFIX, restoreHint, registryDir, entryPath, readProcStatus } from '../scripts/mutate-check.mjs';
 
 const CLI = fileURLToPath(new URL('../scripts/mutate-check.mjs', import.meta.url));
 const ORIGINAL = 'const a = "GOOD";\nconst b = 1;\nconst c = 1;\n';
@@ -22,7 +22,7 @@ const sandbox = ({ git = true } = {}) => {
   const file = join(dir, 'target.js');
   writeFileSync(file, ORIGINAL);
   if (git) execFileSync('git', ['init', '-q'], { cwd: dir });
-  return { dir, file, done: () => rmSync(dir, { recursive: true, force: true }) };
+  return { dir, file, done: () => rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 }) };
 };
 const quiet = { log: () => {}, warn: () => {} };
 const withFile = (file, command) => command.map((part, i) => i === command.length - 1 ? part : part).concat(file);
@@ -204,20 +204,16 @@ for (const [signal, expected] of [['SIGTERM', 143], ['SIGHUP', 129]]) {
 
 // Which processes does a test command leave behind? It records its own pid and a
 // grandchild's, then sits; with the file intact (the baseline) it exits at once.
-const pidAlive = pid => {
+const pidAlive = (pid, opts) => {
   try { process.kill(pid, 0); } catch { return false; }
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
-    if (stat.slice(stat.lastIndexOf(')') + 2).split(' ')[0] === 'Z') return false;
-  } catch { /* non-procfs host */ }
-  return true;
+  return !readProcStatus(pid, opts).dead;
 };
-const lingering = file => ['sh', '-c', 'if grep -q GOOD "$1"; then exit 0; fi; echo $$ > "$2"; sleep 30 & echo $! >> "$2"; wait', 'sh', file];
+const lingering = file => ['sh', '-c', 'if grep -q GOOD "$1"; then exit 0; fi; sleep 30 & printf "%s\\n%s\\n" "$$" "$!" > "$2.tmp" && mv "$2.tmp" "$2"; wait', 'sh', file];
 const waitPids = async (pidFile, child = null) => {
   const deadline = Date.now() + 15000;
   while (Date.now() < deadline) {
     const pids = existsSync(pidFile) ? readFileSync(pidFile, 'utf8').split('\n').filter(Boolean).map(Number) : [];
-    if (pids.length === 2) return pids;
+    if (pids.length === 2 && pids.every(p => Number.isInteger(p) && p > 0)) return pids;
     if (child && (child.exitCode !== null || child.signalCode !== null)) {
       throw new Error(`the process exited (code=${child.exitCode}, signal=${child.signalCode}) before recording pids`);
     }
@@ -226,9 +222,13 @@ const waitPids = async (pidFile, child = null) => {
   throw new Error('the test command never recorded its pids');
 };
 const gone = async pids => {
+  let left = pids.filter(p => pidAlive(p));
   const deadline = Date.now() + 2000;
-  while (Date.now() < deadline && pids.some(pidAlive)) await new Promise(r => setTimeout(r, 20));
-  return pids.filter(pidAlive);
+  while (left.length > 0 && Date.now() < deadline) {
+    await new Promise(r => setTimeout(r, 20));
+    left = left.filter(p => pidAlive(p));
+  }
+  return left;
 };
 
 // An exit that no signal handler sees: an uncaught exception or a bare process.exit
@@ -363,11 +363,11 @@ for (const [signal, expected] of [['SIGINT', 130], ['SIGTERM', 143]]) {
       const pidFile = join(s.dir, 'pids');
       const child = spawn(process.execPath, [CLI, s.file, 'GOOD', 'BAD', '--', ...lingering(s.file).concat(pidFile)], { stdio: ['ignore', 'pipe', 'pipe'] });
       const closed = exited(child);
-      pids = await waitPids(pidFile);
+      pids = await waitPids(pidFile, child);
       child.kill(signal);
       assert.equal((await closed).code, expected);
       const left = await gone(pids);
-      for (const pid of left) process.kill(pid, 'SIGKILL');
+      for (const pid of left) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
       assert.deepEqual(left, [], 'the test command or its grandchild outlived the tool');
       assert.equal(readFileSync(s.file, 'utf8'), ORIGINAL);
     } finally { for (const pid of pids) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } } s.done(); }
@@ -501,6 +501,105 @@ test('losing the claim to a run that got in after the scan refuses, keeps that r
   } finally { s.done(); }
 });
 
+test('procfs reaping transitions (Z, X/x, ENOENT, ESRCH) count as dead while non-procfs hosts fall back cleanly', () => {
+  const fakeStat = (comm, state, start = '12345') => {
+    const rest = Array.from({ length: 25 }, (_, i) => i === 0 ? state : i === 19 ? start : '0').join(' ');
+    return `42 (${comm}) ${rest}\n`;
+  };
+  const errWithCode = code => () => { throw Object.assign(new Error(code), { code }); };
+  for (const state of ['Z', 'X', 'x']) {
+    assert.deepEqual(readProcStatus(process.pid, { hasProc: true, readStat: () => fakeStat('sh (sub) 1', state) }), { dead: true, start: null });
+    assert.equal(pidAlive(process.pid, { hasProc: true, readStat: () => fakeStat('sh (sub) 1', state) }), false);
+  }
+  for (const code of ['ENOENT', 'ESRCH']) {
+    assert.deepEqual(readProcStatus(process.pid, { hasProc: true, readStat: errWithCode(code) }), { dead: true, start: null });
+    assert.equal(pidAlive(process.pid, { hasProc: true, readStat: errWithCode(code) }), false);
+  }
+  assert.deepEqual(readProcStatus(process.pid, { hasProc: true, readStat: () => fakeStat('node (worker)', 'S', '98765') }), { dead: false, start: '98765' });
+  assert.equal(pidAlive(process.pid, { hasProc: true, readStat: () => fakeStat('node (worker)', 'S', '98765') }), true);
+  assert.deepEqual(readProcStatus(process.pid, { hasProc: true, readStat: errWithCode('EACCES') }), { dead: false, start: null });
+  assert.deepEqual(readProcStatus(process.pid, { hasProc: true, foreign: true, readStat: errWithCode('ENOENT') }), { dead: false, start: null });
+  assert.equal(pidAlive(process.pid, { hasProc: false, readStat: errWithCode('ENOENT') }), true);
+});
+
+test('an unreaped zombie owner with a backup counts as crashed, not still working', { skip: !hasProc && 'no /proc' }, async () => {
+  const s = sandbox();
+  let holder = null, holderClosed = null;
+  try {
+    writeFileSync(s.file, ORIGINAL.replace('GOOD', 'BAD'));
+    writeFileSync(s.file + BACKUP_SUFFIX, ORIGINAL);
+    holder = spawn(process.execPath, ['-e', `
+      const { spawn } = require('node:child_process');
+      const { readFileSync, readSync, writeSync } = require('node:fs');
+      const sab = new Int32Array(new SharedArrayBuffer(4));
+      const z = spawn('sh', ['-c', ':']);
+      let ready = false;
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline) {
+        const st = readFileSync('/proc/' + z.pid + '/stat', 'utf8');
+        const fields = st.slice(st.lastIndexOf(')') + 2).split(' ');
+        if (fields[0] === 'Z') {
+          writeSync(1, z.pid + ' ' + fields[19] + '\\n');
+          ready = true;
+          break;
+        }
+        Atomics.wait(sab, 0, 0, 5);
+      }
+      if (!ready) {
+        writeSync(2, 'timed out waiting for zombie state\\n');
+        process.exit(2);
+      }
+      try { readSync(0, Buffer.alloc(1), 0, 1, null); } catch {}
+    `], { stdio: ['pipe', 'pipe', 'pipe'] });
+    holderClosed = exited(holder);
+    let stderr = '';
+    holder.stderr.on('data', d => { stderr += d; });
+    const line = await new Promise((resolve, reject) => {
+      let out = '';
+      holder.stdout.on('data', d => {
+        out += d;
+        if (out.includes('\n')) resolve(out.trim());
+      });
+      holderClosed.then(({ code, signal }) => reject(new Error(`zombie holder exited early (code=${code}, signal=${signal}): ${stderr.trim()}`)));
+    });
+    const [zpidStr, start] = line.split(' ');
+    const dir = registryDir(s.dir);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(entryPath(dir, s.file), JSON.stringify({ file: s.file, pid: Number(zpidStr), start }));
+    await assert.rejects(runMutations([{ file: s.file, old: 'BAD', new: 'GOOD' }], { command: withFile(s.file, checker()), ...quiet }),
+      error => error instanceof MutateRefusal && error.message.includes(restoreHint(s.file)) && !/still working/.test(error.message));
+  } finally {
+    if (holder) {
+      try { holder.stdin.end(); } catch { /* gone */ }
+      const killTimer = setTimeout(() => {
+        if (holder.exitCode === null && holder.signalCode === null) { try { holder.kill('SIGKILL'); } catch { /* gone */ } }
+      }, 500);
+      try { await holderClosed; } finally { clearTimeout(killTimer); }
+    }
+    s.done();
+  }
+});
+
+test('an empty in-flight .tmp claim from a live writer is kept while a dead writer\'s .tmp is cleaned up', async () => {
+  const s = sandbox();
+  try {
+    const other = join(s.dir, 'other.js');
+    writeFileSync(other, ORIGINAL);
+    const dir = registryDir(s.dir);
+    mkdirSync(dir, { recursive: true });
+    const goneChild = spawn(process.execPath, ['-e', '']);
+    await exited(goneChild);
+    const liveTmp = `${entryPath(dir, s.file)}.${process.pid}.tmp`;
+    const deadTmp = `${entryPath(dir, s.file)}.${goneChild.pid}.tmp`;
+    writeFileSync(liveTmp, '');
+    writeFileSync(deadTmp, '');
+    const { survived } = await runMutations([{ file: other, old: 'GOOD', new: 'BAD' }], { command: withFile(other, checker()), cwd: s.dir, ...quiet });
+    assert.equal(survived, 0);
+    assert.equal(existsSync(liveTmp), true, 'scanRegistry deleted a live writer\'s 0-byte .tmp file');
+    assert.equal(existsSync(deadTmp), false, 'scanRegistry left a dead writer\'s 0-byte .tmp file behind');
+  } finally { s.done(); }
+});
+
 test('without a git checkout the system-temp registry works the same way', async () => {
   const s = sandbox({ git: false });
   try {
@@ -525,7 +624,9 @@ if (!process.env.PBP_MUTATE_SELFTEST_INNER) {
     for (let round = 0; round < 3; round++) {
       const [a, b] = await Promise.all([copy(), copy()]);
       for (const r of [a, b]) {
-        assert.equal(r.code, 0, `round ${round + 1}:\n${r.out.split('\n').filter(l => /✖|not ok|fail/.test(l)).slice(0, 12).join('\n')}`);
+        const failIdx = r.out.indexOf('✖ failing tests:');
+        const tail = failIdx >= 0 ? r.out.slice(failIdx).trim() : r.out.trim().split('\n').slice(-40).join('\n');
+        assert.equal(r.code, 0, `round ${round + 1}:\n${tail}`);
         const passed = Number(/^\S*\s*pass (\d+)/m.exec(r.out)?.[1]);
         assert.ok(passed > 0, `round ${round + 1}: the inner run executed no test:\n${r.out.slice(-400)}`);
         assert.match(r.out, /^\S*\s*fail 0$/m, r.out.slice(-400));

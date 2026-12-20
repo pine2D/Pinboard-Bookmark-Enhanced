@@ -54,19 +54,37 @@ export function registryDir(cwd) {
   return join(tmpdir(), 'pbp-mutate-check-inflight');
 }
 export const entryPath = (dir, file) => join(dir, createHash('sha1').update(file).digest('hex').slice(0, 16));
-// Field 22 of /proc/<pid>/stat; the command name (field 2) may hold spaces and
-// parentheses, so count from the last ")". null where /proc is unavailable.
-function processStart(pid) {
+const HAS_PROC = existsSync('/proc/self/stat');
+// Fields 3 (state) and 22 (starttime) of /proc/<pid>/stat; the command name
+// (field 2) may hold spaces and parentheses, so count from the last ")".
+// Zombies (Z) and tasks mid-reap (X/x, ENOENT, ESRCH) have already exited.
+function inspectProcStat(stat) {
+  const after = stat.lastIndexOf(')');
+  if (after < 0) return { dead: false, start: null };
+  const fields = stat.slice(after + 2).split(' ');
+  const state = fields[0] || '';
+  if (state === 'Z' || state === 'X' || state === 'x') return { dead: true, start: null };
+  return { dead: false, start: fields[19] || null };
+}
+export function readProcStatus(pid, { hasProc = HAS_PROC, foreign = false, readStat = p => readFileSync(`/proc/${p}/stat`, 'utf8') } = {}) {
+  if (!hasProc) return { dead: false, start: null };
   try {
-    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
-    return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19] || null;
-  } catch { return null; }
+    return inspectProcStat(readStat(pid));
+  } catch (error) {
+    if (error && (error.code === 'ESRCH' || (error.code === 'ENOENT' && !foreign))) return { dead: true, start: null };
+    return { dead: false, start: null };
+  }
+}
+function processStart(pid) {
+  return readProcStatus(pid).start;
 }
 function ownerAlive({ pid, start }) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
-  try { process.kill(pid, 0); } catch (error) { if (error.code !== 'EPERM') return false; }
-  const now = processStart(pid);
-  return !(start && now && start !== now);
+  let foreign = false;
+  try { process.kill(pid, 0); } catch (error) { if (error.code !== 'EPERM') return false; foreign = true; }
+  const proc = readProcStatus(pid, { foreign });
+  if (proc.dead) return false;
+  return !(start && proc.start && start !== proc.start);
 }
 function readEntry(path) {
   try {
@@ -87,7 +105,13 @@ function scanRegistry(dir) {
   try { names = readdirSync(dir); } catch { return { running, stranded }; }
   for (const name of names) {
     const path = join(dir, name), entry = readEntry(path);
-    if (name.endsWith('.tmp')) { if (!entry || !ownerAlive(entry)) rmSync(path, { force: true }); continue; }
+    if (name.endsWith('.tmp')) {
+      const m = /\.(\d+)\.tmp$/.exec(name);
+      const tmpPid = m ? Number(m[1]) : 0;
+      const writer = entry || (Number.isInteger(tmpPid) && tmpPid > 0 ? { pid: tmpPid, start: null } : null);
+      if (!writer || !ownerAlive(writer)) rmSync(path, { force: true });
+      continue;
+    }
     if (!entry) { rmSync(path, { force: true }); continue; }
     if (ownerAlive(entry)) running.set(entry.file, entry.pid);
     else if (existsSync(backupOf(entry.file))) stranded.push(entry.file);
