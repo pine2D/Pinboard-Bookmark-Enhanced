@@ -50,19 +50,19 @@
 | 2026-12-15 | notes-edit-clear：按 Escape 取消笔记编辑后恢复编辑按钮焦点 | 1126ef60 在 Xvfb 下前序 Ctrl+Enter 保存笔记触发本页 storage.onChanged 留下未清理的 250ms _notesHlRefreshTimer，跨过受控刷新与 Escape 二次重绘详情并替换按钮节点；library-notes 抑制本页自写回声并在 renderNotesPanel 清理挂起定时器后，同步/延迟回声单测与 journey 走查全部通过 | 已根治 023d45eb | - |
 | 2026-12-17 | tests/bookmark-service-runtime-tests.mjs：linkding SingleFile 确认框 | 单独跑通过，整组等待取消按钮超时。窗口高 520px 时连续 3 次复现自动滚动事件晚于点击，导致确认框收起。改为先把开关滚到视口中央，等两帧再点击，3 次对照和完整流程均通过。 | 已根治 34e3c55d | - |
 | 2026-12-17 | tests/options-listbox-tests.html：串行验收等待页面完成 | 26f17f1a 依次在 57、58、57 行超时。同轮另有五页超时，期间宿主机负载升高，根因未确定。等 CPU 空闲后按原时限单页运行，59/59 通过 | 已根治 3c591212 | - |
-| 2026-12-17 | tests/popup-offline-tests.html：串行验收等待页面完成 | 26f17f1a 已显示 16/16，运行器仍报停滞。保持原时限串行复测，16/16 通过 | 未处理 | - |
+| 2026-12-17 | tests/popup-offline-tests.html：串行验收等待页面完成 | 26f17f1a 已显示 16/16，运行器仍报停滞。排查确认为 .qa-scan/run-test.mjs 非覆盖率模式多扣 5s 清理预留、慢 load 下 waitTimeoutMs 触底 1s 晚于首次 CDP 轮询起算且尾段 1s 静默窗被提前截断；改为导航前用 MutationObserver 记录行变更时刻、在外层预算内补完尾段静默检查并缓存静态读盘后，边界合成自测与连续 8 轮单跑 16/16 通过 | 已根治 3b0ac2c0 | - |
 | 2026-12-17 | tests/reader-bookmark-tests.html：串行验收等待页面完成 | 26f17f1a 依次在 35、88、95 行超时。等 CPU 空闲后按原时限单页运行，114/114 通过 | 已隔离 | 2026-12-31 |
 | 2026-12-17 | tests/save-pipeline-tests.html：串行验收等待页面完成 | 26f17f1a 在首行结果出现前超时。保持原时限串行复测，126/126 通过 | 未处理 | - |
 | 2026-12-17 | tests/settings-persist-tests.html：串行验收等待页面完成 | 26f17f1a 依次在 99、359、99 行超时。等 CPU 空闲后按原时限单页运行，643/643 通过 | 未处理 | - |
 | 2026-12-17 | tests/tag-gov-entity-tests.html：串行验收等待页面完成 | 26f17f1a 在第 5 行后超时。保持原时限串行复测，25/25 通过 | 未处理 | - |
-| 2026-12-17 | tests/mutate-check-tests.mjs：并行副本中 process.exit() while mutated still restores the file | 静态验收第一轮内层用例耗时 15.39 秒后失败。低负载时用原时限重跑完整文件，30/30 通过 | 未处理 | - |
-| 2026-12-17 | tests/mutate-check-tests.mjs：并行副本中 a test command that exits while a background child keeps running returns at once | 静态验收第二轮内层用例耗时 1.55 秒后失败。低负载时用原时限重跑完整文件，30/30 通过 | 未处理 | - |
+| 2026-12-17 | tests/mutate-check-tests.mjs：并行副本中 process.exit() while mutated still restores the file | 静态验收第一轮内层用例耗时 15.39 秒后失败。根因是内层 driver 固定 700ms 定时器在双并发基线子进程完成前提前触发 exit(3)，外层 waitMutated 对未变异文件空等 15s；改为确认子进程记录双 PID 且文件已突变为 BAD 后由 stdin EOF 确定性触发，并在 onExit 同步清理测试进程组后，连续 3 轮双副本并发自测 30/30 通过 | 已根治 3b0ac2c0 | - |
+| 2026-12-17 | tests/mutate-check-tests.mjs：并行副本中 a test command that exits while a background child keeps running returns at once | 静态验收第二轮内层用例耗时 1.55 秒后失败。根因是用例默认初始化 git 仓库并以主工作树为 cwd 计入两次同步 git 子进程耗时；改为在非 git 临时目录将后台孤儿进程拉长至 sleep 8 并校验立即返回与孙进程清理后，连续 3 轮双副本并发自测单次 ~13ms、整组 30/30 通过 | 已根治 3b0ac2c0 | - |
 | 2026-12-17 | tests/reader-bookmark-tests.html：串行验收等待页面完成 | 本轮再次在第 88 行超时。错误提示矩阵改等编辑框和操作完成信号，负载波动时拆出该矩阵单验，再低负载单独跑完整页。原时限、全量断言及 CI 保持不变 | 已隔离 | 2026-12-31 |
 | 2026-12-17 | tests/offline-queue-tests.html：串行验收等待页面完成 | 8f950bd0 上的功能工作树首次在首行出现前超时。按原时限单页串行复测，40/40 通过 | 未处理 | - |
 | 2026-12-18 | tests/bookmark-service-runtime-tests.mjs：settings Disconnect 切换服务后的设置行 | 首次错取徽标行，合并采样后再次提前结束。实测异步谓词首次返回 false 时 waitForFunction 未重试，改用 until 等待读取再同步采集，逐服务核对徽标。单跑和完整 38 场景均通过。 | 已根治 7ae9dae6 | - |
-| 2026-12-18 | tests/options-ai-custom-tests.html：串行验收等待页面完成 | 11 页串行验收已显示 34/34，运行器等待稳定时超时。按原时限单跑 34/34 通过，最终整组 89 页全部通过。 | 未处理 | - |
+| 2026-12-18 | tests/options-ai-custom-tests.html：串行验收等待页面完成 | 11 页串行验收已显示 34/34，运行器等待稳定时超时。同 popup-offline，属 .qa-scan/run-test.mjs 尾段 1s 静默窗截断与多 iframe 重复无缓存读盘所致；运行器补完尾段静默检查并缓存静态文件后，连续 3 轮单跑与 90 页覆盖采集均 34/34 通过 | 已根治 3b0ac2c0 | - |
 | 2026-12-18 | render.options.sweep.ai-custom-entry：自定义 AI 表单初始化 | 全主题渲染等待 500ms 后找不到表单，单跑 AI 九场景通过。隔离浏览器延后设置读取可复现默认服务商仍在显示，改等设置初始化完成和目标输入框可见。修改后 175 个渲染场景全部通过。 | 已根治 7ae9dae6 | - |
-| 2026-12-18 | tests/bookmark-live-preflight-tests.mjs：Pinboard 模拟写入缺少回归模块 | 整组两次在第 4376 行读取缺失模块的 parts 中断，原因未证实。按原时限单跑写入、17 加 3 节分组复测及低负载时整组 20 节均通过。 | 未处理 | - |
+| 2026-12-18 | tests/bookmark-live-preflight-tests.mjs：Pinboard 模拟写入缺少回归模块 | 整组两次在第 4376 行读取缺失模块的 parts 中断。根因是 bookmark-service-live.mjs 的 connectUi 与 openOptions 在打开 options.html 后未等 options.js 异步 DOMContentLoaded 完成即填写 Token 并点击测试按钮，与 fieldMap 覆写及 setupApiTests 绑定竞态导致连接阶段超时中断、report.modules 为空；补齐 gotoOptionsReady 就绪等待与前置模块诊断断言后，整组 20 节全量通过 | 已根治 3b0ac2c0 | - |
 | 2026-12-19 | tests/options-listbox-tests.html：串行验收等待页面完成 | 在第 57 条之后超时。将最后两条会单独启动四个设置页的连接用例移至 options-connectivity，保留 15 个断言和原时限。两页分别通过 57/57、22/22。 | 已根治 3c591212 | - |
 | 2026-12-19 | tests/md-send-menu-tests.html：串行验收等待页面完成 | 改动前后分别停在第 42、41 条。将三个涉及多个阅读器的预览槽用例独立到 reader-preview-slot，保留 19 个断言和原时限。两页分别通过 41/41、3/3。 | 已根治 3c591212 | - |
 | 2026-12-19 | tests/md-ai-tests.html：图片解码期间编辑下一条草稿 | releaseImgF3 尚未注册就调用，原用例只等 15ms。改等账号读取、重试结束及图片解码实际开始，再切换配置。原断言保留，整页 1315/1315 通过。 | 已根治 3c591212 | - |
