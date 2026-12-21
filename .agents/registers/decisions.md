@@ -25,6 +25,9 @@
 | 2026-11-23 | savedThemes 维持单清单键分片存储与发布前代次重合并，不引入多代并存 CRDT 或全区孤儿分片扫描 | 同设备已由 Web Locks 串行，跨设备在复核、暂存分片后与清单 set 前检出新代会自动回滚暂存分片并重读合并；chrome.storage.sync 的 get 与最终单键清单 set 分属两次异步调用且无服务端原子 CAS，最终单次 set 瞬间的跨设备并发属平台固有最后写入者胜出边界，且按 K117/E12 禁止每次保存做 sync.get(null) 全区扫描 | 设置页外观、Chrome Sync |
 | 2026-12-01 | 不接入 OpenCode 免密网关与 Kilo AI 公共网关，维持纯 BYOK 与零日志定位 | OpenCode 免密需伪造官方 CLI User-Agent（MV3 须动用 DNR）并注入约 25KB 系统提示与 13 工具定义绕过 FreeTierError，伴随高频风控失效、破坏纯文本/JSON 契约及商店审核风险；Kilo 免费池虽为官方公开免密接口，但上游明确记录 prompt 用于改进服务且限流 200 次/小时/IP，与本扩展 BYOK 和隐私边界冲突 | AI 功能、设置页 |
 | 2026-12-10 | 扩展运行时不做在线拉取服务商模型清单（`/models` 或 Ollama `/api/tags`），维持手输型号与官方模型列表外链 | 各家 `/models` 响应结构与非对话模型噪音差异大，会新增扩展网络出口与隐私披露负担；仅 CI 每周哨兵按既定脚本查 OpenRouter 默认型号存活，扩展运行时不自动或按需拉取远端模型列表 | AI 功能、设置页 |
+| 2026-12-21 | pbpAiShield 不将列表或引用块内嵌的多行围栏代码块收入屏蔽槽，维持顶层 pre 跳过与现有 pbpTrBlockHash 缓存键 | md-translate.js 的 pbpTrBlockHash 对不含左方括号的块直接按 pbpAiShield 输出串计算 IndexedDB 翻译缓存哈希；直接改动切槽规则会静默作废既有已付费本地译文缓存，不为此引入多版本哈希回退探针 | 阅读器翻译 |
+| 2026-12-21 | persistSettings 在 chrome.storage.sync 触发 100KB 总配额溢出时不引入本地影子回退键，维持普通设置 fail-closed 报错与 console.warn 留痕 | 开启同步时普通设置以 sync 为唯一真源，新增本地影子回退键会制造双真源并引入跨设备合并状态机复杂度 | 设置存储、Chrome Sync |
+| 2026-12-21 | 锁定 Defuddle 0.19.4 前提下 site-rules.js 懒加载图回退止步于 picture/source，不展开或提取 noscript 内嵌 img | 在文档克隆上展开 noscript 会把反脚本提示横幅、追踪像素与重复正文注入 Defuddle 评分树，污染正文抽取或引发站点白名单膨胀 | 阅读器、正文提取 |
 
 ## 设计与交互
 
