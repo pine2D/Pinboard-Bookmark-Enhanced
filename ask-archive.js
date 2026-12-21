@@ -141,10 +141,15 @@ function pbpCreateAskArchiveStore({
   // snapshot inside IDB avoids keeping transactions alive for network requests.
   getWriteGuard = () => () => true
 } = {}) {
-  let opened = null;
+  let opened = null, openedDb = null;
+  const dropDb = (db) => {
+    if (!db) return;
+    if (openedDb === db) { opened = null; openedDb = null; }
+    try { db.close(); } catch (_) { /* swallow-ok: stale IDB handle may already be closed */ }
+  };
   const open = () => {
     if (opened) return opened;
-    opened = new Promise((resolve, reject) => {
+    const p = new Promise((resolve, reject) => {
       const request = database.open(dbName, 1);
       request.onupgradeneeded = () => {
         const records = request.result.createObjectStore("records", { keyPath: "key" });
@@ -155,14 +160,18 @@ function pbpCreateAskArchiveStore({
       };
       request.onsuccess = () => {
         const db = request.result;
-        db.onversionchange = () => { db.close(); opened = null; };
+        if (opened === p) openedDb = db;
+        const reset = () => { if (opened === p) { opened = null; openedDb = null; } };
+        db.onversionchange = () => { db.close(); reset(); };
+        db.onclose = reset;
         resolve(db);
       };
       request.onerror = () => reject(request.error);
       request.onblocked = () => console.warn("[ask-archive] database open blocked");
     });
-    opened.catch(() => { /* swallow-ok: clear cached open promise; callers await and handle rejection */ opened = null; });
-    return opened;
+    opened = p;
+    p.catch(() => { /* swallow-ok: clear cached open promise; callers await and handle rejection */ if (opened === p) { opened = null; openedDb = null; } });
+    return p;
   };
   const checkOwner = async (owner, options) => {
     if (!_pbpAskArchiveScope(owner) || await getCurrentOwner(options) !== owner) throw _pbpAskArchiveError("account_changed");
@@ -176,19 +185,31 @@ function pbpCreateAskArchiveStore({
   const keyOf = (owner, id) => owner + "|" + id;
   const outboxKey = (owner, id) => "outbox:" + owner + ":" + id;
   const batchKey = (permissionId, ownerHash, fileId) => "batch:" + permissionId + ":" + ownerHash + ":" + fileId;
-  const readState = async key => _pbpAskArchiveRequest((await open()).transaction("sync", "readonly").objectStore("sync").get(key));
-  const stateRows = async prefix => _pbpAskArchiveRequest((await open()).transaction("sync", "readonly").objectStore("sync")
-    .getAll(IDBKeyRange.bound(prefix, prefix + "\uffff")));
+  const readOp = async (work) => {
+    let db = null;
+    try { db = await open(); return await work(db); }
+    catch (error) {
+      if (error?.name === "InvalidStateError") dropDb(db);
+      if (typeof error?.code === "string") throw error;
+      console.warn("[ask-archive] read failed:", error?.name, error?.message);
+      throw _pbpAskArchiveError("local_store");
+    }
+  };
+  const readState = key => readOp(db => _pbpAskArchiveRequest(db.transaction("sync", "readonly").objectStore("sync").get(key)));
+  const stateRows = prefix => readOp(db => _pbpAskArchiveRequest(db.transaction("sync", "readonly").objectStore("sync")
+    .getAll(IDBKeyRange.bound(prefix, prefix + "\uffff"))));
   const transaction = async (owner, work, options) => {
     const current = getWriteGuard();
     const guard = () => {
       if (current() !== true || (options?.isCurrent && options.isCurrent() !== true)) throw _pbpAskArchiveError("account_changed");
     };
-    const db = await open();
-    await checkOwner(owner, options);
-    guard();
-    const tx = db.transaction(["records", "sync"], "readwrite"), done = _pbpAskArchiveDone(tx);
+    let db = null, tx = null, done = null;
     try {
+      db = await open();
+      await checkOwner(owner, options);
+      guard();
+      tx = db.transaction(["records", "sync"], "readwrite");
+      done = _pbpAskArchiveDone(tx);
       const result = await work(tx.objectStore("records"), tx.objectStore("sync"));
       // The final request's microtask runs before IDB can auto-commit. Abort
       // every record and cursor write if the captured account moved meanwhile.
@@ -197,10 +218,11 @@ function pbpCreateAskArchiveStore({
       return result;
     }
     catch (error) {
-      try { tx.abort(); } catch (_) { /* swallow-ok: transaction may already be finished or aborted */ }
-      await done.catch(() => { /* swallow-ok: wait for aborted transaction settle; original error is handled below */ });
+      if (error?.name === "InvalidStateError") dropDb(db);
+      try { if (tx) tx.abort(); } catch (_) { /* swallow-ok: transaction may already be finished or aborted */ }
+      if (done) await done.catch(() => { /* swallow-ok: wait for aborted transaction settle; original error is handled below */ });
       if (typeof error?.code === "string") throw error;
-      console.warn("[ask-archive] transaction failed:", error?.name);
+      console.warn("[ask-archive] transaction failed:", error?.name, error?.message);
       throw _pbpAskArchiveError("local_store");
     }
   };
@@ -273,21 +295,27 @@ function pbpCreateAskArchiveStore({
   }
   async function read(input) {
     const owner = _pbpAskArchiveOwner(input.owner), url = input.url ? _pbpAskArchiveUrlNorm(input.url) : "";
-    const db = await open(); await checkOwner(owner);
-    const records = db.transaction("records", "readonly").objectStore("records");
-    let rows, deleted;
-    if (url && !input.sessionId) {
-      // The reader asks for one article on every focus; read only its rounds.
-      // Delete tombstones carry no URL, so check each session found here.
-      rows = await _pbpAskArchiveRequest(records.index("url").getAll([owner, url]));
-      const ids = [...new Set(rows.map(row => row.sessionId))];
-      const siblings = await Promise.all(ids.map(id => _pbpAskArchiveRequest(records.index("session").getAll([owner, id]))));
-      deleted = new Set(siblings.flat().filter(row => row.owner === owner && row.event.value.kind === "delete").map(row => row.sessionId));
-    } else {
-      rows = await _pbpAskArchiveRequest(records.index(input.sessionId ? "session" : "owner")
+    await checkOwner(owner);
+    const { rows, deleted } = await readOp(async (db) => {
+      const records = db.transaction("records", "readonly").objectStore("records");
+      if (url && !input.sessionId) {
+        // The reader asks for one article on every focus; read only its rounds.
+        // Delete tombstones carry no URL, so check each session found here.
+        const byUrl = await _pbpAskArchiveRequest(records.index("url").getAll([owner, url]));
+        const ids = [...new Set(byUrl.map(row => row.sessionId))];
+        const siblings = await Promise.all(ids.map(id => _pbpAskArchiveRequest(records.index("session").getAll([owner, id]))));
+        return {
+          rows: byUrl,
+          deleted: new Set(siblings.flat().filter(row => row.owner === owner && row.event.value.kind === "delete").map(row => row.sessionId)),
+        };
+      }
+      const all = await _pbpAskArchiveRequest(records.index(input.sessionId ? "session" : "owner")
         .getAll(input.sessionId ? [owner, input.sessionId] : owner));
-      deleted = new Set(rows.filter(row => row.owner === owner && row.event.value.kind === "delete").map(row => row.sessionId));
-    }
+      return {
+        rows: all,
+        deleted: new Set(all.filter(row => row.owner === owner && row.event.value.kind === "delete").map(row => row.sessionId)),
+      };
+    });
     const sessions = new Map();
     for (const row of rows) {
       if (row.owner !== owner || row.event.value.kind !== "round" || deleted.has(row.sessionId) ||
@@ -321,8 +349,7 @@ function pbpCreateAskArchiveStore({
   async function exportOwner(owner) {
     const options = { initialize: false };
     await checkOwner(owner, options);
-    const db = await open();
-    const rows = await _pbpAskArchiveRequest(db.transaction("records").objectStore("records").index("owner").getAll(owner));
+    const rows = await readOp(db => _pbpAskArchiveRequest(db.transaction("records").objectStore("records").index("owner").getAll(owner)));
     const deleted = new Set(rows.filter(row => row.event?.value?.kind === "delete").map(row => row.event.value.sessionId));
     // The owner index orders equal keys by primary key (owner|recordKey).
     const events = rows.map(row => row.event).filter(event => pbpAskArchiveValidateEvent(event) &&
@@ -365,8 +392,11 @@ function pbpCreateAskArchiveStore({
     return result;
   }
   async function getMeta() {
-    const db = await open(), tx = db.transaction("sync", "readwrite"), done = _pbpAskArchiveDone(tx);
+    let db = null, tx = null, done = null;
     try {
+      db = await open();
+      tx = db.transaction("sync", "readwrite");
+      done = _pbpAskArchiveDone(tx);
       const sync = tx.objectStore("sync");
       let meta = await _pbpAskArchiveRequest(sync.get("meta"));
       if (!meta) { meta = { key: "meta", deviceId: crypto.randomUUID() }; sync.put(meta); }
@@ -374,9 +404,10 @@ function pbpCreateAskArchiveStore({
       if (!_pbpVocabDeviceId(meta.deviceId)) throw _pbpAskArchiveError("local_store");
       return meta;
     } catch (error) {
-      try { tx.abort(); } catch (_) { /* swallow-ok: transaction may already be finished or aborted */ }
-      await done.catch(() => { /* swallow-ok: wait for aborted transaction settle; original error is logged below */ });
-      console.warn("[ask-archive] device metadata unavailable:", error?.name);
+      if (error?.name === "InvalidStateError") dropDb(db);
+      try { if (tx) tx.abort(); } catch (_) { /* swallow-ok: transaction may already be finished or aborted */ }
+      if (done) await done.catch(() => { /* swallow-ok: wait for aborted transaction settle; original error is logged below */ });
+      console.warn("[ask-archive] device metadata unavailable:", error?.name, error?.message);
       throw _pbpAskArchiveError("local_store");
     }
   }
@@ -388,16 +419,19 @@ function pbpCreateAskArchiveStore({
   async function putAccountState(state) {
     if (!validState(state, state?.ownerHash)) return false;
     const owner = await checkHash(state.ownerHash);
-    await transaction(owner, async (_records, sync) => { sync.put(state); }); return true;
+    try { await transaction(owner, async (_records, sync) => { sync.put(state); }); return true; }
+    catch (error) { if (error?.code === "local_store") return false; throw error; }
   }
   async function putPreflightState(state) {
     if (state?.key !== "preflight:" + state?.ownerHash) return false;
     const options = { requireDriveAccount: false }, owner = await checkHash(state.ownerHash, options);
-    await transaction(owner, async (_records, sync) => { sync.put(state); }, options); return true;
+    try { await transaction(owner, async (_records, sync) => { sync.put(state); }, options); return true; }
+    catch (error) { if (error?.code === "local_store") return false; throw error; }
   }
   async function deletePreflightState(ownerHash) {
     const options = { requireDriveAccount: false }, owner = await checkHash(ownerHash, options);
-    await transaction(owner, async (_records, sync) => { sync.delete("preflight:" + ownerHash); }, options); return true;
+    try { await transaction(owner, async (_records, sync) => { sync.delete("preflight:" + ownerHash); }, options); return true; }
+    catch (error) { if (error?.code === "local_store") return false; throw error; }
   }
   async function activateAccount(permissionId, ownerHash) {
     const owner = await checkHash(ownerHash);
@@ -424,19 +458,24 @@ function pbpCreateAskArchiveStore({
     const events = batches.flatMap(body => body.entries);
     for (const event of events) if (await _pbpAskArchiveHash(event.value) !== event.recordKey) return { ok: false, error: "invalid_remote_page" };
     if (await checkHash(ownerHash) !== owner) return { ok: false, error: "account_changed" };
-    return transaction(owner, async (records, sync) => {
-      let applied = 0, ignored = 0;
-      for (const event of events) {
-        const row = rowOf(owner, event), existing = await _pbpAskArchiveRequest(records.get(row.key));
-        if (existing) {
-          if (existing.owner !== owner || !pbpVocabEventContentEqual(existing.event, event)) throw _pbpAskArchiveError("invalid_remote_page");
-          ignored++; continue;
+    try {
+      return await transaction(owner, async (records, sync) => {
+        let applied = 0, ignored = 0;
+        for (const event of events) {
+          const row = rowOf(owner, event), existing = await _pbpAskArchiveRequest(records.get(row.key));
+          if (existing) {
+            if (existing.owner !== owner || !pbpVocabEventContentEqual(existing.event, event)) throw _pbpAskArchiveError("invalid_remote_page");
+            ignored++; continue;
+          }
+          records.put(row); applied++;
         }
-        records.put(row); applied++;
-      }
-      if (cursorCommit) sync.put(cursorCommit);
-      return { ok: true, applied, ignored, merged: 0 };
-    });
+        if (cursorCommit) sync.put(cursorCommit);
+        return { ok: true, applied, ignored, merged: 0 };
+      });
+    } catch (error) {
+      if (error?.code === "local_store" || error?.code === "invalid_remote_page") return { ok: false, error: error.code };
+      throw error;
+    }
   }
   const listOutbox = owner => stateRows("outbox:" + owner + ":");
   const listPendingBatches = (permissionId, ownerHash) => stateRows(batchKey(permissionId, ownerHash, ""));
@@ -460,20 +499,23 @@ function pbpCreateAskArchiveStore({
   }
   async function deletePendingBatch(permissionId, ownerHash, fileId) {
     const owner = await checkHash(ownerHash);
-    await transaction(owner, async (_records, sync) => { sync.delete(batchKey(permissionId, ownerHash, fileId)); }); return true;
+    try { await transaction(owner, async (_records, sync) => { sync.delete(batchKey(permissionId, ownerHash, fileId)); }); return true; }
+    catch (error) { if (error?.code === "local_store") return false; throw error; }
   }
   async function snapshot(owner, ownerHash) {
-    const db = await open(), sync = db.transaction("sync", "readonly").objectStore("sync");
-    const [states, outbox, keys] = await Promise.all([
-      _pbpAskArchiveRequest(sync.getAll(IDBKeyRange.bound("account:", "account:\uffff"))),
-      _pbpAskArchiveRequest(sync.getAllKeys(IDBKeyRange.bound("outbox:" + owner + ":", "outbox:" + owner + ":\uffff"))),
-      _pbpAskArchiveRequest(sync.getAllKeys(IDBKeyRange.bound("batch:", "batch:\uffff")))
-    ]);
-    return { states: states.filter(row => row.ownerHash === ownerHash), outbox,
-      batches: keys.flatMap(key => {
-        const parts = key.split(":");
-        return parts[2] === ownerHash ? [{ key, drivePermissionId: parts[1], ownerHash }] : [];
-      }), notices: [] };
+    return readOp(async (db) => {
+      const sync = db.transaction("sync", "readonly").objectStore("sync");
+      const [states, outbox, keys] = await Promise.all([
+        _pbpAskArchiveRequest(sync.getAll(IDBKeyRange.bound("account:", "account:\uffff"))),
+        _pbpAskArchiveRequest(sync.getAllKeys(IDBKeyRange.bound("outbox:" + owner + ":", "outbox:" + owner + ":\uffff"))),
+        _pbpAskArchiveRequest(sync.getAllKeys(IDBKeyRange.bound("batch:", "batch:\uffff")))
+      ]);
+      return { states: states.filter(row => row.ownerHash === ownerHash), outbox,
+        batches: keys.flatMap(key => {
+          const parts = key.split(":");
+          return parts[2] === ownerHash ? [{ key, drivePermissionId: parts[1], ownerHash }] : [];
+        }), notices: [] };
+    });
   }
   return { append, read, remove, migrate, exportOwner, importEvents, getMeta, getAccountState, getPreflightState, putAccountState,
     putPreflightState, deletePreflightState, activateAccount, checkpointOwner, applyRemotePage, listOutbox,

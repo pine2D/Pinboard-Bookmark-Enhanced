@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="655"><title>Settings Persistence Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="657"><title>Settings Persistence Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 900px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -8685,6 +8685,48 @@ async function run() {
           crossErr?.code === "account_changed"
           && logoutErr?.code === "account_changed"
           && serviceErr?.code === "account_changed");
+
+        // Batch 2: saveSettings outer failure logs console.warn; tag-gov error handlers use sanitized console.warn (zero console.error, zero token/bookmark URL leak)
+        const savedWarn = console.warn, savedError = console.error;
+        const warnLogs = [], errorLogs = [];
+        console.warn = (...a) => warnLogs.push(a.map(String).join(" "));
+        console.error = (...a) => errorLogs.push(a.map(String).join(" "));
+        try {
+          await chrome.storage.local.set({ optSyncEnabled: false, pinboardToken: obfuscateKey("alice:TAGGOVSECRET"), pinboardTokenVerified: await pbpPinboardTokenDigest("alice:TAGGOVSECRET"), bookmarkServiceActive: "pinboard" });
+          _settingsStorageCache = null;
+          mock.failNext("storage.local.set", "MAX_WRITE_OPERATIONS_PER_MINUTE quota exceeded");
+          const failedSave = await persistSettings({ optTheme: "nord" });
+          check("Batch 2 persistSettings outer rejection logs console.warn before returning {ok:false}",
+            failedSave.ok === false && warnLogs.some((l) => l.includes("[settings]") && l.includes("MAX_WRITE_OPERATIONS_PER_MINUTE")));
+
+          warnLogs.length = 0;
+          errorLogs.length = 0;
+          const origPbFetch = globalThis.pinboardFetch;
+          globalThis.pinboardFetch = async (u) => {
+            if (String(u).includes("/v1/posts/all")) {
+              return { ok: true, status: 200, json: async () => [{ href: "https://private.example/secret-bookmark", description: "Private Doc" }] };
+            }
+            throw new Error("GET https://api.pinboard.in/v1/tags/get?auth_token=alice:TAGGOVSECRET failed");
+          };
+          mock.onSendMessage(async (msg) => {
+            if (msg?.type === "tag_gov_retag_post") throw new Error("IPC failed for auth_token=alice:TAGGOVSECRET");
+            return { ok: true };
+          });
+          try {
+            await loadTagCounts(true, "alice");
+            await ensureTagSnapshot("alice");
+            await retagBookmarksViaResave("alice", "oldtag", "newtag");
+          } finally {
+            globalThis.pinboardFetch = origPbFetch;
+          }
+          check("Batch 2 tag-gov failures emit console.warn with zero console.error and zero auth_token or private bookmark href leak",
+            errorLogs.length === 0
+            && warnLogs.length >= 3
+            && warnLogs.every((l) => !l.includes("TAGGOVSECRET") && !l.includes("https://private.example/secret-bookmark")));
+        } finally {
+          console.warn = savedWarn;
+          console.error = savedError;
+        }
       }
     } finally {
       globalThis.chrome = priorChrome;

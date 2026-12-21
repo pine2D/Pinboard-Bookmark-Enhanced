@@ -643,7 +643,7 @@ async function pbpCheckBookmarkStatus(url, capturedAuth = null, { queueKey = "",
   } catch (e) {
     // "Failed to fetch" is expected on network loss or API downtime — only warn for unexpected errors
     if (e?.code !== "account_changed" && !(e instanceof TypeError && /failed to fetch/i.test(e.message))) {
-      console.warn("pbpCheckBookmarkStatus error:", e);
+      console.warn("pbpCheckBookmarkStatus error:", e?.name, pbpSafePinboardErrMsg(e));
     }
     return { bookmarked: false };
   }
@@ -730,8 +730,11 @@ async function pbpVerifyBookmarkConnection({service, baseUrl, token, gateway}) {
   } catch (error) {
     // Product codes are already classified; keep unclassified platform failures observable.
     if (typeof error?.code !== "string") console.warn("[bookmark-connect] failed:", error?.name, error?.message);
-    return {ok:false,error:error?.code || "network",status:error?.status};
+    return {ok:false,error:pbpErrorCode(error, "network"),status:error?.status};
   }
+}
+function pbpErrorCode(error, fallback = "") {
+  return typeof error?.code === "string" && error.code ? error.code : fallback;
 }
 async function pbpBookmarkPostsResponse(auth, url) {
   if (!pbpSelfHostedAuth(auth)) return pinboardFetch(`https://api.pinboard.in/v1/posts/get?auth_token=${auth.token}&format=json&url=${encodeURIComponent(url)}`, { priority: 2 });
@@ -752,7 +755,8 @@ async function pbpBookmarkTagCounts(auth, { priority = 1 } = {}) {
   return resp.json();
 }
 function pbpBookmarkFailure(error) {
-  return pbpSaveFailure(error?.code === "auth" ? "not_logged_in" : error?.code || "network", {httpStatus:error?.status, tag:error?.tag, retryAfter:error?.retryAfter});
+  const code = pbpErrorCode(error);
+  return pbpSaveFailure(code === "auth" ? "not_logged_in" : code || "network", {httpStatus:error?.status, tag:error?.tag, retryAfter:error?.retryAfter});
 }
 // cached_user_tags holds the whole tag library (tens of KB for a heavy
 // Pinboard user). A quick save or a batch reads it once here: its counts
@@ -884,10 +888,11 @@ async function pbpDeliverSelfHosted(intent, auth, settings, tagVocab, prefetched
           ...(auth.service === "karakeep" ? {favourited:result.bookmark.favourited, summary:result.bookmark.summary} : {})} : {})},
       persisted:{...plan.fields, private:result.bookmark.private, toread:result.bookmark.toread}, retryable:false};
   } catch (error) {
+    if (typeof error?.code !== "string") console.warn("[bookmark-save] self-hosted delivery failed:", error?.name, error?.message);
     // linkding writes a new bookmark before its tags, so a tag the server
     // could not store may have left the bookmark behind without them.
     if (error?.code === "tag_too_long") pbpStatusCacheDelete(intent.url, auth);
-    return {result:pbpBookmarkFailure(error), persisted:null, retryable:pbpBookmarkFailureRetryable(error?.code)};
+    return {result:pbpBookmarkFailure(error), persisted:null, retryable:pbpBookmarkFailureRetryable(pbpErrorCode(error))};
   }
 }
 // A quick save or Batch page whose title the service cannot store: it is sent
@@ -995,11 +1000,16 @@ async function fetchExistingBookmark(url, token, auth = pbpCaptureBookmarkAuth(t
       post,
     };
   } catch (error) {
-    if (pbpSelfHostedAuth(auth)) return {exists:false, lookupFailed:true, reason:error?.code === "auth" ? "not_logged_in" : error?.code || "lookup", httpStatus:error?.status,
-      ...(error?.retryAfter !== undefined ? {retryAfter:error.retryAfter} : {}), retryable:pbpBookmarkFailureRetryable(error?.code)};
+    if (pbpSelfHostedAuth(auth)) {
+      if (typeof error?.code !== "string") console.warn("[bookmark-lookup] self-hosted check failed:", error?.name, error?.message);
+      const code = pbpErrorCode(error);
+      return {exists:false, lookupFailed:true, reason:code === "auth" ? "not_logged_in" : code || "lookup", httpStatus:error?.status,
+        ...(error?.retryAfter !== undefined ? {retryAfter:error.retryAfter} : {}), retryable:pbpBookmarkFailureRetryable(code)};
+    }
     if (error?.code === "account_changed") {
       return { exists: false, lookupFailed: true, reason: "account_changed", retryable: false };
     }
+    console.warn("[bookmark-lookup] Pinboard check failed:", error?.name, pbpSafePinboardErrMsg(error));
     return {
       exists: false,
       lookupFailed: true,
@@ -1032,6 +1042,7 @@ async function pbpSendResolvedPlan(plan, settings) {
     if (error?.code === "account_changed") {
       return { result: pbpSaveFailure("account_changed"), persisted: null, retryable: false };
     }
+    console.warn("[bookmark-save] Pinboard request failed:", error?.name, pbpSafePinboardErrMsg(error));
     return { result: pbpSaveFailure("network"), persisted: null, retryable: true };
   }
 
@@ -1608,7 +1619,8 @@ function sendOfflineItem(item, { manual = false } = {}) {
       envelope = { result: pbpSaveFailure("internal"), persisted: null, retryable: false };
     }
     await pbpSettleSummaryOwnershipHold(item.queueId, intent, envelope, deliveryAuth);
-    return { ...envelope, mode: intent.mode, settings: deliverySettings, auth: deliveryAuth };
+    const result = envelope.result?.reason === "conflict" ? { ...envelope.result, mode: intent.mode } : envelope.result;
+    return { ...envelope, result, mode: intent.mode, settings: deliverySettings, auth: deliveryAuth };
   });
 }
 
@@ -4397,7 +4409,7 @@ async function prewarmTagsNow() {
     });
   } catch (e) {
     // Tag cache write failure: stale data hurts autocomplete UX, log it
-    if (e?.code !== "account_changed") console.warn("[tag-cache] write failed:", e?.message || e);
+    if (e?.code !== "account_changed") console.warn("[tag-cache] write failed:", e?.name, pbpSafePinboardErrMsg(e));
   }
 }
 
@@ -4992,8 +5004,8 @@ function handleRuntimeMessage(message, sender, sendResponse) {
   }
   if (message.type === "bookmark_api") {
     pbpBookmarkApiRequest(message).then(sendResponse).catch(error => {
-      if (typeof error?.code !== "string") console.warn("[bookmark-api] failed:", error?.name, error?.message);
-      sendResponse({ok:false,status:error?.status || 0,error:error?.code || "network"});
+      if (typeof error?.code !== "string") console.warn("[bookmark-api] failed:", error?.name, pbpSafePinboardErrMsg(error));
+      sendResponse({ok:false,status:error?.status || 0,error:pbpErrorCode(error, "network")});
     });
     return true;
   }
@@ -5254,9 +5266,9 @@ function handleRuntimeMessage(message, sender, sendResponse) {
       // The server's HTTP status rides apart: status stays 0 so a self-hosted
       // 401 never reaches the popup's Pinboard login reset, while the copy for
       // a refused request can still name it.
-      console.warn("[lookup_bookmark] failed:", e && e.name, e && e.message);
+      console.warn("[lookup_bookmark] failed:", e && e.name, pbpSafePinboardErrMsg(e));
       _bgDiagError("bookmark_lookup", Number.isInteger(e?.status) ? "http" : "network", e, e?.status);
-      sendResponse({ ok: false, status: 0, error: e?.code || "Failed to fetch", ...(Number.isInteger(e?.status) ? { httpStatus: e.status } : {}), posts: null, account: "" });
+      sendResponse({ ok: false, status: 0, error: pbpErrorCode(e, "Failed to fetch"), ...(Number.isInteger(e?.status) ? { httpStatus: e.status } : {}), posts: null, account: "" });
     }).finally(finishAdmission);
     return true;
   }
@@ -5409,8 +5421,9 @@ function handleRuntimeMessage(message, sender, sendResponse) {
   if (message.type === "tag_gov_retag_post") {
     if (new URL(sender.url).pathname !== "/options.html") { sendResponse({ status: "failed", error: "forbidden" }); return true; }
     pbpRetagPinboardPost(message).then(sendResponse).catch((error) => {
-      console.warn("[tag-gov] retag failed:", error?.name, error?.code || "network_error");
-      sendResponse({ status: "failed", error: error?.code || "network_error" });
+      const code = pbpErrorCode(error, "network_error");
+      console.warn("[tag-gov] retag failed:", error?.name, code);
+      sendResponse({ status: "failed", error: code });
     });
     return true;
   }
@@ -5484,7 +5497,13 @@ function handleRuntimeMessage(message, sender, sendResponse) {
         }
         sendResponse({ ok: res.ok, status: res.status, text });
       })
-      .catch(err => sendResponse({ ok: false, status: 0, text: "", error: err.code || err.message }));
+      .catch((err) => {
+        const safeMsg = pbpSafePinboardErrMsg(err);
+        if (err?.code !== "account_changed" && err?.code !== "popup_closed") {
+          console.warn("[pinboard-api] call failed:", err?.name, safeMsg);
+        }
+        sendResponse({ ok: false, status: 0, text: "", error: pbpErrorCode(err) || safeMsg || "network" });
+      });
     return true;
   }
 
@@ -5528,7 +5547,11 @@ function handleRuntimeMessage(message, sender, sendResponse) {
     // into the existing .catch and reports as a network failure.
     fetch(`https://api.pinboard.in/v1/user/api_token/?auth_token=${encodeURIComponent(message.token)}&format=json`, { signal: ctrl.signal, redirect: "error" })
       .then(res => { clearTimeout(timer); sendResponse({ ok: res.ok, status: res.status }); })
-      .catch(err => { clearTimeout(timer); sendResponse({ ok: false, error: err.name === "AbortError" ? "timeout" : "network" }); });
+      .catch(err => {
+        clearTimeout(timer);
+        console.warn("[pinboard-token] test failed:", err?.name, pbpSafePinboardErrMsg(err));
+        sendResponse({ ok: false, error: err?.name === "AbortError" ? "timeout" : "network" });
+      });
     return true; // keep channel open for async response
   }
 
@@ -5554,7 +5577,11 @@ function handleRuntimeMessage(message, sender, sendResponse) {
     }
     pbpImgFixInstallRule({ domains, origin, tabId, docUrl: sender.url })
       .then((ruleId) => sendResponse({ ok: true, ruleId }))
-      .catch((e) => sendResponse({ ok: false, error: (e && e.message) || "install_failed" }));
+      .catch((e) => {
+        console.warn("[imgfix] rule install failed:", e?.name, e?.message);
+        _bgDiagError("dnr_rules", "failed", e);
+        sendResponse({ ok: false, error: (e && e.message) || "install_failed" });
+      });
     return true;
   }
 
@@ -5581,7 +5608,13 @@ function handleRuntimeMessage(message, sender, sendResponse) {
     const tabId = sender && sender.tab && sender.tab.id;
     const fromPreview = !!(sender && sender.frameId === 0 && _imgFixIsPreviewUrl(sender.url));
     if (typeof tabId !== "number" || !fromPreview) { sendResponse({ ok: false }); return true; }
-    pbpImgFixSweepRules(tabId).then(() => sendResponse({ ok: true }));
+    pbpImgFixSweepRules(tabId)
+      .then(() => sendResponse({ ok: true }))
+      .catch((e) => {
+        console.warn("[imgfix] tab rule sweep failed:", e?.name, e?.message);
+        _bgDiagError("dnr_rules", "failed", e);
+        sendResponse({ ok: false });
+      });
     return true;
   }
 
@@ -6691,6 +6724,7 @@ async function openMarkdownPreviewFromShortcut() {
     // storage.local.set can reject on quota; tabs.create can reject too. Surface
     // it instead of silently opening nothing (aligns with the read_later/quick_save
     // failure notifications in the onCommand listener below).
+    console.warn("[md-preview] open failed:", e?.name, e?.message);
     const quota = /quota/i.test((e && e.message) || "");
     showNotification(
       "mdpv-error",

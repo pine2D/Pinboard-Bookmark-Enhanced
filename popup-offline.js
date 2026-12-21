@@ -41,7 +41,7 @@
 
   // These failures need corrected bookmark fields. A proxy limit or duplicate
   // Read Later list can be fixed on the server before retrying the same record.
-  const resaveCodes = new Set(["invalid", "invalid_request", "url_invalid", "tag_too_long", "too_long"]);
+  const resaveCodes = new Set(["invalid", "invalid_request", "url_invalid", "tag_too_long", "too_long", "conflict"]);
   function describeRow(item, current) {
     const id = typeof item?.queueId === "string" ? item.queueId : "";
     const owner = pbpOfflineQueueAccount(item);
@@ -99,6 +99,7 @@
     const candidates = [
       saved.queueId && inRow(sameRow),
       sameRow?.querySelector(".offline-queue-settings"),
+      sameRow?.querySelector(".offline-queue-remove"),
       inRow(nearby),
       $id("offline-queue-toggle"),
       $id("url-input"),
@@ -229,7 +230,7 @@
         retry.innerHTML = PBP_ICONS.refresh;
         retry.title = t("offlineRetry");
         retry.setAttribute("aria-label", retry.title);
-        retry.addEventListener("click", () => onRetry(id, retry, pbpBookmarkAccountService(owner)));
+        retry.addEventListener("click", () => onRetry(id, retry, pbpBookmarkAccountService(owner), item.mode));
         actions.appendChild(retry);
       }
 
@@ -264,8 +265,11 @@
   // replay is fail-closed, so an item queued under another connection (the row's
   // meta names it) can never succeed however often it is clicked.
   // Same reason -> message table the save path uses in popup.js.
-  function retryFailureMessage(result, service) {
+  function retryFailureMessage(result, service, mode) {
     const reason = result && typeof result === "object" ? result.reason : "";
+    if (reason === "conflict") {
+      return t((mode || result?.mode) === "update" ? "bookmarkDeletedElsewhere" : "bookmarkChangedElsewhere");
+    }
     const partialKey = pbpBookmarkPartialKey(result);
     if (partialKey) return t(partialKey);
     const failureText = pbpBookmarkFailureText(result, service, t);
@@ -310,7 +314,7 @@
       try { result.tag = pbpLinkdingOverlongTag(pbpBookmarkParseTags(item.tags)); } catch (_) { /* swallow-ok: unparsable tags fall back to "?" placeholder in message */ }
     }
     if (failure.code === "too_long" && service !== "pinboard") result.limit = pbpBookmarkLimits(service).title;
-    return retryFailureMessage(result, service);
+    return retryFailureMessage(result, service, item.mode);
   }
 
   // One queued item, sent now. Resolves to background's { ok, result } or
@@ -348,7 +352,7 @@
     return stop;
   }
 
-  async function onRetry(queueId, btn, service) {
+  async function onRetry(queueId, btn, service, mode) {
     let hadFocus = document.activeElement === btn;
     let stopWatch = null;
     if (hadFocus) {
@@ -359,10 +363,10 @@
         if (heldFocus === held) heldFocus = null;
       });
     }
-    try { await sendRetry(queueId, btn, service, () => hadFocus); } finally { if (stopWatch) stopWatch(); }
+    try { await sendRetry(queueId, btn, service, () => hadFocus, mode); } finally { if (stopWatch) stopWatch(); }
   }
 
-  async function sendRetry(queueId, btn, service, focusHeld) {
+  async function sendRetry(queueId, btn, service, focusHeld, mode) {
     btn.disabled = true;
     btn.classList.add("loading");
     try {
@@ -373,16 +377,20 @@
         return;
       }
       if (!resp || !resp.ok) {
-        heldFocus = null;
-        btn.disabled = false;
-        if (focusHeld()) btn.focus({ preventScroll: true });
-        btn.classList.remove("loading");
-        btn.innerHTML = PBP_ICONS.refresh;
-        btn.classList.add("offline-queue-failed");
-        setTimeout(() => btn.classList.remove("offline-queue-failed"), 1200);
+        if (resaveCodes.has(resp?.result?.reason) || !btn.isConnected) {
+          await refreshBar();
+        } else {
+          heldFocus = null;
+          btn.disabled = false;
+          if (focusHeld()) btn.focus({ preventScroll: true });
+          btn.classList.remove("loading");
+          btn.innerHTML = PBP_ICONS.refresh;
+          btn.classList.add("offline-queue-failed");
+          setTimeout(() => btn.classList.remove("offline-queue-failed"), 1200);
+        }
         // The pulse acknowledges the click in place; the reason goes to the
         // popup's error card, the same surface batch and save failures use.
-        showStatus("status-msg", retryFailureMessage(resp && resp.result, service), "error", { remedy: true });
+        showStatus("status-msg", retryFailureMessage(resp && resp.result, service, mode), "error", { remedy: true });
         return;
       }
       // Success — background has removed this item; refresh list

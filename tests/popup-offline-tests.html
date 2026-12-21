@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="16"><title>Popup Offline Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="18"><title>Popup Offline Tests</title>
 <link rel="stylesheet" href="../popup.css">
 <style>
 #results { font-family: monospace; padding: 16px; }
@@ -65,10 +65,10 @@ async function until(fn, label) {
 
 // The other end of runtime.sendMessage: the service worker's offline-queue
 // handlers (background.js), answering with what each case sets.
-const worker = { queue: [], pause: null, account: "", retryReply: null, removeReply: { ok: true } };
+const worker = { queue: [], pause: null, account: "", retryReply: null, onRetry: null, removeReply: { ok: true } };
 mock.onSendMessage(async (message) => {
   if (message.type === "get_offline_queue") return { ok: true, queue: worker.queue, pause: worker.pause, account: worker.account };
-  if (message.type === "retry_offline_item") return worker.retryReply;
+  if (message.type === "retry_offline_item") return worker.onRetry ? worker.onRetry(message) : worker.retryReply;
   if (message.type === "remove_offline_item") return worker.removeReply;
   return undefined;
 });
@@ -142,6 +142,45 @@ async function showRows(queue) {
     assert(document.activeElement.matches(".confirm-popover .confirm-no"), "opening Remove did not focus Cancel");
     document.activeElement.click();
     assert(document.activeElement === remove && sent("remove_offline_item").length === removes, "Cancel removed a record or lost focus");
+  });
+
+  await test("a queued update marked conflict names bookmarkDeletedElsewhere, hides Retry, and shows re-save guidance", async () => {
+    worker.account = active;
+    const mark = pbpOfflineQueueFailureMark({ status: "failed", reason: "conflict" });
+    assert(mark && mark.code === "conflict", "expected conflict failure marker");
+    const [row] = await showRows([queued("conflict-update", active, { mode: "update", failure: mark })]);
+    assert(row.textContent.includes("bookmarkDeletedElsewhere"), "conflict update row must explain bookmarkDeletedElsewhere: " + row.textContent);
+    assert(row.textContent.includes("offlineQueueResaveHint"), "conflict update row must show re-save guidance: " + row.textContent);
+    assert(!row.querySelector(".offline-queue-retry") && row.querySelector(".offline-queue-remove"), "conflict update row must hide Retry and retain Remove");
+  });
+
+  await test("manual Retry hitting conflict on an unmarked row names bookmarkDeletedElsewhere/bookmarkChangedElsewhere and moves focus to Remove", async () => {
+    assert(message({ status: "failed", reason: "conflict" }, "linkding", "update") === "bookmarkDeletedElsewhere", "manual update conflict copy");
+    assert(message({ status: "failed", reason: "conflict", mode: "update" }, "linkding") === "bookmarkDeletedElsewhere", "queued-card update conflict copy");
+    assert(message({ status: "failed", reason: "conflict", mode: "merge" }, "linkding") === "bookmarkChangedElsewhere", "non-update conflict copy");
+    worker.account = active;
+    const item = queued("manual-conflict", active, { mode: "update" });
+    const [row] = await showRows([item]);
+    const retry = row.querySelector(".offline-queue-retry");
+    assert(retry, "unmarked row must initially offer Retry");
+    retry.focus();
+    assert(document.activeElement === retry, "Retry button should hold focus before click");
+    const statusesBefore = window.__statuses.length;
+    worker.onRetry = () => {
+      const result = { status: "failed", reason: "conflict", mode: "update" };
+      item.failure = pbpOfflineQueueFailureMark(result);
+      return { ok: false, result };
+    };
+    try {
+      retry.click();
+      await until(() => window.__statuses.length > statusesBefore, "conflict status shown");
+      assert(window.__statuses.at(-1)[1] === "bookmarkDeletedElsewhere", "manual Retry on conflict must not say offlineRetryFailed: " + JSON.stringify(window.__statuses.at(-1)));
+      assert(!byId("offline-queue-list").querySelector(".offline-queue-retry"), "conflict row must retire Retry button");
+      const removeBtn = byId("offline-queue-list").querySelector('[data-queue-id="manual-conflict"] .offline-queue-remove');
+      assert(removeBtn && document.activeElement === removeBtn, "focus must move to the surviving Remove button instead of dropping to body");
+    } finally {
+      worker.onRetry = null;
+    }
   });
 
   await test("signed-out, unknown and unowned records never offer an unbound retry", async () => {

@@ -2823,7 +2823,7 @@ function pbpOfflineQueueReduce(queue, action) {
 // automatically; the user retries or removes it (user decision 2026-11-02).
 // Connection-level failures pause the connection instead (G8).
 const PBP_OFFLINE_QUEUE_ATTENTION_CODES = Object.freeze(["too_long", "url_invalid", "tag_too_long", "payload_too_large",
-  "invalid_response", "invalid", "invalid_request", "remote", "http",
+  "invalid_response", "invalid", "invalid_request", "remote", "http", "conflict",
   // Karakeep holds several of our Read Later lists: a partial save the next
   // replay repeats until the user removes the extra list (G16b).
   "read_later_list"]);
@@ -2837,6 +2837,11 @@ function pbpOfflineQueueAttentionFailure(result) {
   // every status the worker did not classify, 5xx included.
   if (!Number.isInteger(status)) return reason === "remote";
   return status >= 400 && status < 500 && !PBP_OFFLINE_QUEUE_TRANSIENT_STATUSES.includes(status);
+}
+function pbpSafePinboardErrMsg(error) {
+  return String(error?.message || "")
+    .replace(/(https?:\/\/api\.pinboard\.in\/[^\s?#]+)\?[^\s"')\]]*/gi, "$1?[redacted]")
+    .replace(/auth_token(?:=|%3d)[^&\s"')\]]+/gi, "auth_token=[redacted]");
 }
 // Retry-After (RFC 9110 10.2.3) as a delay in ms: delay-seconds or an
 // HTTP-date. undefined when the header is missing, malformed or already
@@ -4952,6 +4957,7 @@ async function persistSettings(data, { previewModelChanges, previewModelReset = 
       return { ok: true, fellBackToLocal };
     });
   } catch (e) {
+    console.warn("[settings] save failed:", e?.name, e?.message);
     return { ok: false, fellBackToLocal, error: e instanceof Error ? e : new Error(String(e)) };
   }
 }

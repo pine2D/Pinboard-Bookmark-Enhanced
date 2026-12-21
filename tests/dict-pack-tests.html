@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="333"><title>dict-pack Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="335"><title>dict-pack Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -1419,6 +1419,68 @@ await ytest('Yomitan independent valid replacement switches only the expected ac
       return await pbpDictPackDelete(m.id, m.activeGeneration) && !(await pbpDictPackList()).some(p => p.id === m.id);
     });
     await ytest('Yomitan normalized results carry their exact package generation and revision',async()=>{const m=await pbpYomitanImportFile(pack({...index,title:'Generation provenance',revision:'exact-revision'}));const n=(await lookup('ging',{packId:m.id})).hits[0].norm;return n.generation===m.activeGeneration&&n.revision===m.revision;});
+    await ytest('pbpEcdictLookupMany logs console.warn when IDB transaction aborts with tx.error', async () => {
+      const origTx = IDBDatabase.prototype.transaction, origWarn = console.warn;
+      const warns = [];
+      console.warn = (...args) => warns.push(args.map(String).join(' '));
+      IDBDatabase.prototype.transaction = function (names) {
+        if (Array.isArray(names) && names.includes('ecdict')) {
+          const fakeTx = { error: new DOMException('aborted', 'AbortError'), objectStore() { return { get() { return {}; } }; } };
+          queueMicrotask(() => { if (typeof fakeTx.onabort === 'function') fakeTx.onabort(); });
+          return fakeTx;
+        }
+        return origTx.apply(this, arguments);
+      };
+      try {
+        const res = await pbpEcdictLookupMany(['house']);
+        return res instanceof Map && res.size === 0 && warns.some((l) => l.includes('[dict-pack]') && l.includes('AbortError'));
+      } finally {
+        IDBDatabase.prototype.transaction = origTx;
+        console.warn = origWarn;
+      }
+    });
+    await ytest('pbpEcdictLookupMany warns once and clears partial hits when W3C request error bubbles before tx.error is populated', async () => {
+      const origTx = IDBDatabase.prototype.transaction, origWarn = console.warn;
+      const warns = [];
+      console.warn = (...args) => warns.push(args.map(String).join(' '));
+      IDBDatabase.prototype.transaction = function (names) {
+        if (Array.isArray(names) && names.includes('ecdict')) {
+          const domErr = new DOMException('disk read failure', 'UnknownError');
+          const reqs = [];
+          const fakeTx = {
+            error: null,
+            objectStore(storeName) {
+              if (storeName === 'packs') {
+                return {
+                  get() {
+                    const r = { result: { state: 'ready', enabled: true }, onsuccess: null };
+                    queueMicrotask(() => {
+                      if (r.onsuccess) r.onsuccess();
+                      if (reqs[0]?.onsuccess) { reqs[0].result = [{ word: 'house', translation: '房子' }]; reqs[0].onsuccess(); }
+                      if (typeof fakeTx.onerror === 'function') fakeTx.onerror({ target: { error: domErr } });
+                      fakeTx.error = domErr;
+                      if (typeof fakeTx.onabort === 'function') fakeTx.onabort({ target: fakeTx });
+                    });
+                    return r;
+                  }
+                };
+              }
+              return { index() { return { getAll() { const r = { result: [], onsuccess: null }; reqs.push(r); return r; } }; } };
+            }
+          };
+          return fakeTx;
+        }
+        return origTx.apply(this, arguments);
+      };
+      try {
+        const res = await pbpEcdictLookupMany(['house', 'broken']);
+        const matchingWarns = warns.filter((l) => l.includes('[dict-pack]') && l.includes('UnknownError'));
+        return res instanceof Map && res.size === 0 && matchingWarns.length === 1;
+      } finally {
+        IDBDatabase.prototype.transaction = origTx;
+        console.warn = origWarn;
+      }
+    });
     if(typeof pbpDictPackList==='function')for(const m of await pbpDictPackList())await pbpDictPackDelete(m.id);
   }
 

@@ -1,4 +1,4 @@
-<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="46"><title>Ask Archive Tests</title></head>
+<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="49"><title>Ask Archive Tests</title></head>
 <body><h1>Ask Archive Tests</h1><div id="summary"></div><div id="results"></div>
 <script src="../shared.js"></script><script src="../vocab-store.js"></script><script src="../vocab-gdrive.js"></script><script src="../ai-cache.js"></script>
 <script src="../ask-archive.js"></script><script src="../ask-archive-gdrive.js"></script>
@@ -437,6 +437,62 @@ test("device metadata write failure is reported without an unhandled IDB rejecti
   IDBObjectStore.prototype.put = function (value, ...args) { if (value?.key === "meta") throw new DOMException("quota", "QuotaExceededError"); return original.call(this, value, ...args); };
   let result; try { result = await f.run(); } finally { IDBObjectStore.prototype.put = original; }
   assert(result.error === "local_store" && f.uploads.length === 0);
+});
+test("native IDB DOMException on open or transaction creation normalizes to string code local_store", async () => {
+  const failingDb = {
+    open() {
+      const req = {};
+      queueMicrotask(() => {
+        req.error = new DOMException("Disk full", "QuotaExceededError");
+        if (typeof req.onerror === "function") req.onerror();
+      });
+      return req;
+    }
+  };
+  const broken = pbpCreateAskArchiveStore({
+    dbName: "pbp-test-ask-open-fail-" + crypto.randomUUID(),
+    database: failingDb,
+    getWriteGuard: () => () => true,
+    getCurrentOwner: async () => OWNER,
+  });
+  await rejects(() => broken.append(input()), "local_store");
+  await rejects(() => broken.remove({ owner: OWNER, sessionId: "local-session-a" }), "local_store");
+  assert(await broken.putAccountState(state()) === false);
+  assert(await broken.putPreflightState({ key: "preflight:" + HASH, ownerHash: HASH }) === false);
+  assert(await broken.deletePreflightState(HASH) === false);
+  assert(await broken.deletePendingBatch("google-a", HASH, "file-a") === false);
+  const applied = await broken.applyRemotePage(OWNER, HASH, [batch()], state());
+  assert(applied.ok === false && applied.error === "local_store");
+});
+test("IDBDatabase.prototype.transaction throwing InvalidStateError blocks only Ask dataset as local_store", async () => {
+  const f = driveFixture({ remote: true }), origTx = IDBDatabase.prototype.transaction;
+  let rwCalls = 0;
+  IDBDatabase.prototype.transaction = function (names, mode) {
+    if (mode === "readwrite" && Array.isArray(names) && ++rwCalls >= 2) throw new DOMException("closing", "InvalidStateError");
+    return origTx.apply(this, arguments);
+  };
+  let result;
+  try { result = await f.run(); } finally { IDBDatabase.prototype.transaction = origTx; }
+  assert(result.ok === false && result.error === "local_store" && result.retryable === false, "expected non-retryable local_store, got " + JSON.stringify(result));
+  assert(f.connection() === null && f.uploads.length === 0);
+});
+test("closed cached IDBDatabase throwing real InvalidStateError resets open() so preflight blocked state persists and subsequent appends recover", async () => {
+  const f = driveFixture({ remote: true }), origTx = IDBDatabase.prototype.transaction;
+  let closedOnce = false;
+  IDBDatabase.prototype.transaction = function (names, mode) {
+    if (!closedOnce && mode === "readwrite" && Array.isArray(names) && names.includes("records") && this.name === f.settings.dbName) {
+      closedOnce = true;
+      this.close();
+    }
+    return origTx.apply(this, arguments);
+  };
+  let result;
+  try { result = await f.run(); } finally { IDBDatabase.prototype.transaction = origTx; }
+  const preflight = await f.store.getPreflightState(HASH);
+  assert(result.ok === false && result.error === "local_store" && result.retryable === false, "expected local_store, got " + JSON.stringify(result));
+  assert(preflight?.blocked === true && preflight?.lastError === "local_store", "preflight blocked state must persist after reopening closed IDB: " + JSON.stringify(preflight));
+  const appended = await f.store.append(input());
+  assert(!!appended?.id, "subsequent local append must succeed on reopened IDB handle");
 });
 (async () => {
   let pass = 0, fail = 0;

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="130"><title>Save Pipeline Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="132"><title>Save Pipeline Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -3875,6 +3875,96 @@ await suite("Pinboard rate-limit queue priority and popup cold-open admission", 
     equal(tagsReply?.ok, true);
     equal(dispatches.length, 3);
     equal(dispatches[2].path, "/v1/tags/get");
+  });
+
+  await test("native DOMException numeric .code never leaks into bookmark_api, lookup_bookmark, pinboard_api_call, tag_gov_retag_post, or save failure reasons", async () => {
+    const sw = await acquireCallerSw();
+    const domAbort = new DOMException("The operation was aborted.", "AbortError");
+    assert(typeof domAbort.code === "number" && domAbort.code === 20, "expected native DOMException numeric code 20");
+
+    const failRes = sw.win.pbpBookmarkFailure(domAbort);
+    equal(failRes.reason, "network", "pbpBookmarkFailure must normalize numeric DOMException.code to 'network'");
+
+    const shAuth = { service: "linkding", account: "linkding:https://ld.example/:c1", baseUrl: "https://ld.example", token: "tok" };
+    sw.win.pbpBookmarkClient = () => ({ check: async () => { throw domAbort; } });
+    const shLookup = await sw.win.fetchExistingBookmark("https://example.com/x", "tok", shAuth);
+    equal(shLookup.reason, "lookup", "self-hosted fetchExistingBookmark must normalize numeric DOMException.code to 'lookup'");
+
+    sw.win.pbpBookmarkApiRequest = async () => { throw domAbort; };
+    const apiReply = await new Promise((resolve) => {
+      sw.win.handleRuntimeMessage({ type: "bookmark_api", op: "check" }, extSender(sw, "popup.html"), resolve);
+    });
+    equal(apiReply?.error, "network", "bookmark_api must not leak numeric DOMException.code");
+
+    sw.win.getCurrentBookmarkAuth = async () => shAuth;
+    sw.win._dedupedBookmarkCheck = async () => { throw domAbort; };
+    const lookupReply = await new Promise((resolve) => {
+      sw.win.handleRuntimeMessage({ type: "lookup_bookmark", url: "https://example.com/x", account: shAuth.account }, extSender(sw, "popup.html"), resolve);
+    });
+    equal(lookupReply?.error, "Failed to fetch", "lookup_bookmark must not leak numeric DOMException.code");
+
+    sw.win.pbpRetagPinboardPost = async () => { throw domAbort; };
+    const retagReply = await new Promise((resolve) => {
+      sw.win.handleRuntimeMessage({ type: "tag_gov_retag_post" }, extSender(sw, "options.html"), resolve);
+    });
+    equal(retagReply?.error, "network_error", "tag_gov_retag_post must not leak numeric DOMException.code");
+
+    const pbAuth = { service: "pinboard", token: "alice:SECRET123", account: "alice", epoch: sw.get("_bookmarkAuthEpoch") };
+    sw.win.getCurrentBookmarkAuth = async () => pbAuth;
+    sw.win.pbpBookmarkAuthIsCurrent = () => true;
+    sw.win.pinboardFetch = async () => { throw domAbort; };
+    const pbApiReply = await new Promise((resolve) => {
+      sw.win.handleRuntimeMessage(
+        { type: "pinboard_api_call", url: "https://api.pinboard.in/v1/tags/get?auth_token=alice%3ASECRET123&format=json" },
+        extSender(sw, "popup.html"),
+        resolve
+      );
+    });
+    equal(typeof pbApiReply?.error, "string", "pinboard_api_call error must be a string");
+    equal(pbApiReply?.error, "The operation was aborted.");
+  });
+
+  await test("folded Pinboard and DNR errors emit console.warn traces with auth_token and private query params redacted", async () => {
+    const sw = await acquireCallerSw();
+    const warns = [];
+    sw.win.console = { ...sw.win.console, warn: (...args) => warns.push(args.map(String).join(" ")) };
+    const secretErr = new Error("GET https://api.pinboard.in/v1/posts/get?auth_token=alice:SUPERSECRET777&url=https%3A%2F%2Fsecret.internal%2Fdoc&tag=private-secret-tag&format=json and auth_token%3Dalice%3APERCENTSECRET888 net::ERR_FAILED");
+
+    const pbAuth = { service: "pinboard", token: "alice:SUPERSECRET777", account: "alice", epoch: sw.get("_bookmarkAuthEpoch") };
+    sw.win.getCurrentBookmarkAuth = async () => pbAuth;
+    sw.win.pbpBookmarkAuthIsCurrent = () => true;
+    sw.win.pinboardFetch = async () => { throw secretErr; };
+    sw.win.fetch = async () => { throw secretErr; };
+
+    await sw.win.fetchExistingBookmark("https://example.com/p", "alice:SUPERSECRET777", pbAuth);
+    await sw.win.pbpSendResolvedPlan({ fields: { url: "https://example.com/p", title: "T", notes: "", tags: "", private: false, toread: false }, replace: "yes" }, { pinboardToken: "alice:SUPERSECRET777" });
+    await new Promise((resolve) => {
+      sw.win.handleRuntimeMessage({ type: "bookmark_api", action: "tags", account: "alice" }, extSender(sw, "popup.html"), resolve);
+    });
+    const pbApiReply = await new Promise((resolve) => {
+      sw.win.handleRuntimeMessage(
+        { type: "pinboard_api_call", url: "https://api.pinboard.in/v1/tags/get?auth_token=alice%3ASUPERSECRET777&format=json" },
+        extSender(sw, "popup.html"),
+        resolve
+      );
+    });
+    await new Promise((resolve) => {
+      sw.win.handleRuntimeMessage({ type: "test_pinboard_token", token: "alice:SUPERSECRET777" }, extSender(sw, "options.html"), resolve);
+    });
+    sw.win.pbpImgFixInstallRule = async () => { throw new Error("DNR rule limit exceeded"); };
+    await new Promise((resolve) => {
+      sw.win.handleRuntimeMessage(
+        { type: "imgFixInstallReferer", domains: ["img.example.com"], origin: "https://example.com" },
+        { ...extSender(sw, "md-preview.html?k=1"), frameId: 0, tab: { id: 9 } },
+        resolve
+      );
+    });
+
+    assert(warns.length >= 6, "expected at least 6 console.warn traces across folded Pinboard/DNR handlers, got " + warns.length);
+    for (const needle of ["SUPERSECRET777", "PERCENTSECRET888", "secret.internal", "private-secret-tag"]) {
+      assert(warns.every((line) => !line.includes(needle)), "console.warn leaked " + needle + ": " + JSON.stringify(warns));
+      assert(!String(pbApiReply?.error || "").includes(needle), "pinboard_api_call reply leaked " + needle + ": " + JSON.stringify(pbApiReply));
+    }
   });
 });
 })();

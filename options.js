@@ -6586,12 +6586,16 @@ async function ensureTagSnapshot(expectedAccount) {
     }
     return true;
   } catch (e) {
-    if (e?.code !== "account_changed") console.error("[tag-gov] ensureTagSnapshot failed:", e);
+    if (e?.code !== "account_changed") console.warn("[tag-gov] ensureTagSnapshot failed:", e?.name, _tagGovSafeErrMsg(e));
     if (_tagGovUiOwned(expectedAccount) && progress) progress.hidden = false;
     if (_tagGovUiOwned(expectedAccount) && progressText) progressText.textContent = t("tagGovSnapshotFailed");
     _tagGovSetProgressBtn("dismiss", expectedAccount); // failure card must be closable on a fresh page
     return false;
   }
+}
+
+function _tagGovSafeErrMsg(e) {
+  return pbpSafePinboardErrMsg(e);
 }
 
 // Format a seconds estimate: "45s" under 90s, whole minutes above.
@@ -6786,6 +6790,7 @@ async function retagBookmarksViaResave(expectedAccount, oldTag, newTag, onProgre
     }
   } catch (e) {
     if (e?.code === "account_changed") throw e;
+    console.warn("[tag-gov] posts/all failed:", e?.name, _tagGovSafeErrMsg(e));
     return { total: 0, saved: 0, failed: 1, skipped: 0,
       problems: [{ url: "", title: "", kind: "failed", reason: "posts/all: " + (e?.name || "network error") }], aborted: false };
   }
@@ -6850,7 +6855,7 @@ async function retagBookmarksViaResave(expectedAccount, oldTag, newTag, onProgre
       }
     } catch (e) {
       if (e?.code === "account_changed") throw e;
-      console.error("[tag-gov] retag re-save failed:", post.href, e);
+      console.warn("[tag-gov] retag re-save failed:", e?.name, _tagGovSafeErrMsg(e));
       failed++;
       problems.push({ url: post.href, title: post.description || post.href, kind: "failed", reason: e?.name || "network error" });
     }
@@ -7198,7 +7203,7 @@ async function _runTagGovBatch(ops, expectedAccount) {
         }
       } catch (e) {
         if (e?.code === "account_changed") { aborted = true; break; }
-        console.error("[tag-gov] op failed:", op, e);
+        console.warn("[tag-gov] op failed:", op?.op, e?.name, _tagGovSafeErrMsg(e));
         fail++;
       }
       continue;
@@ -7242,7 +7247,7 @@ async function _runTagGovBatch(ops, expectedAccount) {
       }
     } catch (e) {
       if (e?.code === "account_changed") { aborted = true; break; }
-      console.error("[tag-gov] op failed:", op, e);
+      console.warn("[tag-gov] op failed:", op?.op, e?.name, _tagGovSafeErrMsg(e));
       fail++;
       _tagGovProblems.push({ kind: "failed", tag: op.tag, reason: e?.name || "network error" });
     }
@@ -7322,7 +7327,7 @@ async function loadTagCounts(forceFresh = false, expectedAccount = "") {
     try {
       resp = await pinboardFetch(url(auth.token), { timeoutMs: 30000 });
     } catch (e) {
-      console.warn("[tag-gov] tags/get failed, retrying once:", e?.name || e);
+      console.warn("[tag-gov] tags/get failed, retrying once:", e?.name, _tagGovSafeErrMsg(e));
       auth = await requireTagGovAuth(startAuth.account);
       resp = await pinboardFetch(url(auth.token), { timeoutMs: 30000 });
     }
@@ -7338,7 +7343,7 @@ async function loadTagCounts(forceFresh = false, expectedAccount = "") {
     // Expected failure mode (slow/unreachable API) and already surfaced in the UI —
     // warn, not error: unpacked extensions list console.error on chrome://extensions,
     // which should stay reserved for real defects.
-    if (e?.code !== "account_changed") console.warn("[tag-gov] loadTagCounts failed:", e);
+    if (e?.code !== "account_changed") console.warn("[tag-gov] loadTagCounts failed:", e?.name, _tagGovSafeErrMsg(e));
     return null;
   }
 }

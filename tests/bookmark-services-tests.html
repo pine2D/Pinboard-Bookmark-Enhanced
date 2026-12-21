@@ -2265,8 +2265,8 @@ test("only failures a retry cannot change mark a record; a transient one clears 
     [{reason:"remote",httpStatus:408},false],[{reason:"remote",httpStatus:425},false],[{reason:"http",httpStatus:429},false],
     [{reason:"http",httpStatus:404},true],[{reason:"http",httpStatus:503},false],[{reason:"http"},false],
     [{reason:"too_long",limit:512},true],[{reason:"url_invalid",httpStatus:400},true],[{reason:"tag_too_long",tag:"x",httpStatus:500},true],
-    [{reason:"payload_too_large",httpStatus:413},true],[{reason:"invalid_response"},true],[{reason:"invalid"},true],
-    ...["network","timeout","server","rate_limited","partial","conflict","account_mismatch","not_logged_in","permission","auth",...PBP_BOOKMARK_GATEWAY_CODES].map(reason=>[{reason},false]),
+    [{reason:"payload_too_large",httpStatus:413},true],[{reason:"invalid_response"},true],[{reason:"invalid"},true],[{reason:"conflict"},true],
+    ...["network","timeout","server","rate_limited","partial","account_mismatch","not_logged_in","permission","auth",...PBP_BOOKMARK_GATEWAY_CODES].map(reason=>[{reason},false]),
   ]){
     const mark=pbpOfflineQueueFailureMark({status:"failed",...result},5);
     equal([result.reason,result.httpStatus,!!mark],[result.reason,result.httpStatus,marked]);

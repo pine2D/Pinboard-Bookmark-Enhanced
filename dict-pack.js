@@ -1034,7 +1034,16 @@ async function pbpEcdictLookupMany(keys) {
         finish();
         return;
       }
-      tx.onabort = tx.onerror = finish;
+      let warned = false;
+      tx.onabort = tx.onerror = (ev) => {
+        const err = tx.error || ev?.target?.error;
+        if (!warned && err) {
+          warned = true;
+          console.warn("[dict-pack] ECDICT lookup tx aborted:", err.name, err.message);
+        }
+        out.clear();
+        finish();
+      };
       tx.oncomplete = finish;
       const metaReq = tx.objectStore(_PBP_PACK_META).get(_PBP_ECDICT_META_ID);
       metaReq.onsuccess = () => {

@@ -1,4 +1,4 @@
-<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="68"><title>Dictionary Archive Tests</title></head>
+<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="72"><title>Dictionary Archive Tests</title></head>
 <body><h1>Dictionary Archive Tests</h1><div id="summary"></div><div id="results"></div>
 <script src="../vocab-store.js"></script><script src="../vocab-gdrive.js"></script>
 <script src="../dict-archive.js"></script><script src="../dict-archive-gdrive.js"></script>
@@ -655,7 +655,7 @@ function driveFixture(options = {}) {
       }
       throw new Error("unexpected request " + url.pathname);
     } });
-  const f = fixture({ getCurrentOwner: async ({ requireDriveAccount = true } = {}) => {
+  const f = fixture({ readLegacy: options.readLegacy, getCurrentOwner: async ({ requireDriveAccount = true } = {}) => {
     if (!enabled) return null;
     if (requireDriveAccount && sessionPermissionId) {
       const identity = await client.about(); if (!identity.ok) throw Object.assign(new Error("identity unavailable"), { code: identity.error });
@@ -815,6 +815,72 @@ test("device metadata write failure is reported without an unhandled IDB rejecti
   IDBObjectStore.prototype.put = function (value, ...args) { if (value?.key === "meta") throw new DOMException("quota", "QuotaExceededError"); return original.call(this, value, ...args); };
   let result; try { result = await f.run(); } finally { IDBObjectStore.prototype.put = original; }
   assert(result.error === "local_store" && f.uploads.length === 0);
+});
+test("native IDB DOMException on open or transaction creation normalizes to string code local_store", async () => {
+  const failingDb = {
+    open() {
+      const req = {};
+      queueMicrotask(() => {
+        req.error = new DOMException("Disk full", "QuotaExceededError");
+        if (typeof req.onerror === "function") req.onerror();
+      });
+      return req;
+    }
+  };
+  const broken = pbpCreateDictArchiveStore({
+    dbName: "pbp-test-dict-open-fail-" + crypto.randomUUID(),
+    database: failingDb,
+    readLegacy: async () => [],
+    getWriteGuard: () => () => true,
+    getCurrentOwner: async () => OWNER,
+  });
+  await rejects(() => broken.save(input()), "local_store");
+  assert(await broken.putAccountState(state()) === false);
+  assert(await broken.putPreflightState({ key: "preflight:" + HASH, ownerHash: HASH }) === false);
+  assert(await broken.deletePreflightState(HASH) === false);
+  assert(await broken.deletePendingBatch("google-a", HASH, "file-a") === false);
+  const applied = await broken.applyRemotePage(OWNER, HASH, [batch()], state());
+  assert(applied.ok === false && applied.error === "local_store");
+});
+test("IDBDatabase.prototype.transaction throwing InvalidStateError blocks only dictionary dataset as local_store", async () => {
+  const f = driveFixture({ remote: true }), origTx = IDBDatabase.prototype.transaction;
+  let rwCalls = 0;
+  IDBDatabase.prototype.transaction = function (names, mode) {
+    if (mode === "readwrite" && Array.isArray(names) && ++rwCalls >= 2) throw new DOMException("closing", "InvalidStateError");
+    return origTx.apply(this, arguments);
+  };
+  let result;
+  try { result = await f.run(); } finally { IDBDatabase.prototype.transaction = origTx; }
+  assert(result.ok === false && result.error === "local_store" && result.retryable === false, "expected non-retryable local_store, got " + JSON.stringify(result));
+  assert(f.connection() === null && f.uploads.length === 0);
+});
+test("closed cached IDBDatabase throwing real InvalidStateError resets open() so preflight blocked state persists and subsequent writes recover", async () => {
+  const f = driveFixture({ remote: true }), origTx = IDBDatabase.prototype.transaction;
+  let closedOnce = false;
+  IDBDatabase.prototype.transaction = function (names, mode) {
+    if (!closedOnce && mode === "readwrite" && Array.isArray(names) && names.includes("records") && this.name === f.settings.dbName) {
+      closedOnce = true;
+      this.close();
+    }
+    return origTx.apply(this, arguments);
+  };
+  let result;
+  try { result = await f.run(); } finally { IDBDatabase.prototype.transaction = origTx; }
+  const preflight = await f.store.getPreflightState(HASH);
+  assert(result.ok === false && result.error === "local_store" && result.retryable === false, "expected local_store, got " + JSON.stringify(result));
+  assert(preflight?.blocked === true && preflight?.lastError === "local_store", "preflight blocked state must persist after reopening closed IDB: " + JSON.stringify(preflight));
+  const saved = await f.store.save(input());
+  assert(!!saved?.archiveId, "subsequent local save must succeed on reopened IDB handle");
+});
+test("legacy migration throwing native IDB QuotaExceededError blocks dictionary sync as local_store instead of retryable unexpected", async () => {
+  const f = driveFixture({
+    readLegacy: async () => { throw new DOMException("quota", "QuotaExceededError"); }
+  });
+  await rejects(() => f.store.migrate(OWNER), "local_store");
+  const result = await f.run();
+  const preflight = await f.store.getPreflightState(HASH);
+  assert(result.ok === false && result.error === "local_store" && result.retryable === false, "expected local_store, got " + JSON.stringify(result));
+  assert(preflight?.blocked === true && preflight?.lastError === "local_store");
 });
 (async () => {
   let pass = 0, fail = 0;

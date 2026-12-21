@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="40"><title>Offline Queue Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="41"><title>Offline Queue Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -214,6 +214,14 @@ await suite("offline queue", async () => {
     const row = rows.find((r) => r.id === "dup");
     assert(row && row.reason === PBP_BOOKMARK_FAILURE_KEYS.read_later_list, "row reason: " + (row && row.reason));
     assert(row.buttons.join() === "offlineRetry,offlineRemove" && row.hint === "offlineQueueAttentionHint", "row buttons/hint: " + row.buttons.join() + " / " + row.hint);
+  });
+  await test("a queued update hitting conflict (deleted elsewhere) is marked as needing attention and stops auto-replay", () => {
+    const now = Date.parse("2026-11-03T10:00:00Z");
+    const mark = pbpOfflineQueueFailureMark({ status: "failed", reason: "conflict" }, now);
+    assert(JSON.stringify(mark) === JSON.stringify({ code: "conflict", at: now }), "conflict marker: " + JSON.stringify(mark));
+    const stored = pbpOfflineQueueReduce([{ queueId: "u1", account: "alice", mode: "update", url: "https://page.example/u1" }], { kind: "mark_failure", queueId: "u1", failure: mark });
+    assert(pbpOfflineQueueNeedsAttention(stored[0]) && pbpOfflineQueueHeld(stored[0], now + 1e9), "conflict record must be held for user review");
+    assert(!pbpOfflineQueueAutoRetries(stored, { account: "alice", until: now + 1e9 }), "conflict record must not schedule perpetual automatic replay");
   });
   await test("new queue payload does not persist credentials", () => {
     const out = pbpOfflineQueueReduce([], { kind: "enqueue", item: { queueId: "a", account: "alice", url: "https://a.com", token: "secret" } });
