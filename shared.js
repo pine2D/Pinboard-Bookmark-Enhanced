@@ -2623,10 +2623,12 @@ function pbpPickDominantFrame(frames, vw, vh, pageOrigin) {
 if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged) {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "local" && changes.optSyncEnabled) {
-      _settingsStorageCache = null;
+      const v = changes.optSyncEnabled.newValue;
+      _settingsStorageCache = typeof v === "boolean"
+        ? (v ? chrome.storage.sync : chrome.storage.local)
+        : null;
       _pbpRecentPrimitiveReadBasis.clear();
       try {
-        const v = changes.optSyncEnabled.newValue;
         if (typeof v === "boolean" && typeof localStorage !== "undefined") {
           localStorage.setItem("pp-sync-enabled", v ? "1" : "0");
         }
@@ -3678,6 +3680,12 @@ async function pbpOpenBookmarkView(account, view, value, active = true) {
   }
 }
 
+function pbpIsValidPersonalLibraryOwner(val) {
+  return typeof val === "string" && val.length > 0
+    && encodeURIComponent(val).length <= 200
+    && !/[\p{Cc}\p{Cf}]/u.test(val);
+}
+
 // Adopt the active legacy library once; switching bookmark credentials never
 // changes this setting. Keeping the existing scope also preserves Drive hashes.
 // Settings sync carries this identity; explicit data restore can adopt it on an empty library.
@@ -3685,7 +3693,7 @@ async function pbpPersonalLibraryAccount({initialize = true} = {}) {
   const readOrInit = async () => {
     const s = await pbpReadSettingsWithSecrets({personalLibraryAccount:"", pinboardToken:""});
     if (s.personalLibraryAccount) {
-      if (typeof s.personalLibraryAccount !== "string" || encodeURIComponent(s.personalLibraryAccount).length > 200 || /[\p{Cc}\p{Cf}]/u.test(s.personalLibraryAccount)) throw new Error("personal_library_identity");
+      if (!pbpIsValidPersonalLibraryOwner(s.personalLibraryAccount)) throw new Error("personal_library_identity");
       return s.personalLibraryAccount;
     }
     const account = pbpPinboardAccountFromToken(s.pinboardToken) || "personal:default";
@@ -5622,60 +5630,175 @@ function pbpQueryRequestsKey(query, key) {
   return typeof query === "object" && Object.prototype.hasOwnProperty.call(query, key);
 }
 
-// The body of pbpReadSettingsWithSecrets; callers hold the secret lock.
-async function _pbpReadSettingsUnlockedWithState(query, { useChosenBookmarkService = false } = {}) {
-  const state = await pbpReadSecretSyncStateUnlocked();
-  const mainArea = state.optSyncEnabled ? chrome.storage.sync : chrome.storage.local;
-  _settingsStorageCache = mainArea;
+const _pbpDefaultReadSecretSyncStateUnlocked = pbpReadSecretSyncStateUnlocked;
+
+function _pbpMirrorSyncEnabledFlag(optSyncEnabled) {
   try {
-    if (typeof localStorage !== "undefined") localStorage.setItem("pp-sync-enabled", state.optSyncEnabled ? "1" : "0");
+    if (typeof localStorage !== "undefined") localStorage.setItem("pp-sync-enabled", optSyncEnabled ? "1" : "0");
   } catch (_) { /* swallow-ok: service worker and restricted contexts have no localStorage */ }
-  const wantsDictView = pbpQueryRequestsKey(query, "dictDefaultView");
-  const wantsRetiredAi = pbpQueryRequestsRetiredAiModels(query);
-  let settings;
-  if (!wantsDictView && !wantsRetiredAi) {
-    settings = await mainArea.get(query);
-  } else if (query == null) {
-    settings = await mainArea.get(query);
+}
+
+function _pbpMaterializeSettingsFromRaw(raw, query, {
+  isNullQuery,
+  isObjectQuery,
+  requestedList,
+  wantsDictView,
+  wantsRetiredAi,
+}) {
+  const src = raw && typeof raw === "object" ? raw : {};
+  if (isNullQuery) {
+    const settings = Object.assign({}, src);
     if (wantsDictView) settings.dictDefaultView = pbpDictDefaultView(settings);
     if (wantsRetiredAi) pbpApplyRetiredAiModelFallbacks(settings, null, query);
-  } else {
-    const isObjectQuery = !Array.isArray(query) && typeof query === "object";
-    const requestedList = typeof query === "string"
-      ? [query]
-      : (Array.isArray(query) ? query : Object.keys(query));
-    const fetchKeys = requestedList.slice();
-    const ensureKey = (k) => { if (!fetchKeys.includes(k)) fetchKeys.push(k); };
+    return settings;
+  }
+  const settings = {};
+  for (const k of requestedList) {
+    if (Object.prototype.hasOwnProperty.call(src, k)) {
+      settings[k] = src[k];
+    } else if (isObjectQuery) {
+      const defVal = query[k];
+      settings[k] = defVal && typeof defVal === "object" ? structuredClone(defVal) : defVal;
+    }
+  }
+  if (wantsDictView) settings.dictDefaultView = pbpDictDefaultView(src);
+  if (wantsRetiredAi) pbpApplyRetiredAiModelFallbacks(settings, src, query);
+  return settings;
+}
+
+// The body of pbpReadSettingsWithSecrets; callers hold the secret lock.
+async function _pbpReadSettingsUnlockedWithState(query, { useChosenBookmarkService = false } = {}) {
+  const isNullQuery = query == null;
+  const isObjectQuery = !isNullQuery && !Array.isArray(query) && typeof query === "object";
+  const requestedList = isNullQuery
+    ? null
+    : (typeof query === "string" ? [query] : (Array.isArray(query) ? query : Object.keys(query)));
+  const wantsDictView = pbpQueryRequestsKey(query, "dictDefaultView");
+  const wantsRetiredAi = pbpQueryRequestsRetiredAiModels(query);
+  const wantsActiveService = !useChosenBookmarkService && pbpQueryRequestsKey(query, "bookmarkService");
+  let mainFetchKeys = null;
+  if (!isNullQuery) {
+    mainFetchKeys = requestedList.slice();
+    const ensureKey = (k) => { if (!mainFetchKeys.includes(k)) mainFetchKeys.push(k); };
     if (wantsDictView) { ensureKey("dictDefaultView"); ensureKey("dictAiAutoGenerate"); }
     if (wantsRetiredAi) { ensureKey("openaiBaseUrl"); ensureKey("aiProvider"); ensureKey("previewAiModelByProvider"); }
-    // Fetch requested fields and evaluation context in ONE atomic array-form
-    // storage.get so concurrent Chrome Sync arrivals cannot stitch incompatible
-    // snapshots and no sentinel string can ever collide with stored user data.
-    const raw = await mainArea.get(fetchKeys);
-    settings = {};
-    for (const k of requestedList) {
-      if (Object.prototype.hasOwnProperty.call(raw, k)) settings[k] = raw[k];
-      else if (isObjectQuery) {
-        const defVal = query[k];
-        settings[k] = defVal && typeof defVal === "object" ? structuredClone(defVal) : defVal;
+  }
+  const spec = { isNullQuery, isObjectQuery, requestedList, wantsDictView, wantsRetiredAi };
+
+  // Preserve test seam if a caller monkey-patched pbpReadSecretSyncStateUnlocked.
+  if (pbpReadSecretSyncStateUnlocked !== _pbpDefaultReadSecretSyncStateUnlocked) {
+    const state = await pbpReadSecretSyncStateUnlocked();
+    const mainArea = state.optSyncEnabled ? chrome.storage.sync : chrome.storage.local;
+    _settingsStorageCache = mainArea;
+    _pbpMirrorSyncEnabledFlag(state.optSyncEnabled);
+    const raw = await mainArea.get(isNullQuery ? query : mainFetchKeys);
+    let settings = _pbpMaterializeSettingsFromRaw(raw, query, spec);
+    const resolvedChunked = await pbpResolveChunkedSettings(settings, mainArea, query);
+    const chunkedBasis = _pbpChunkedSettingsBasis.get(resolvedChunked);
+    settings = resolvedChunked;
+    if (pbpSecretRoutingActive(state.optSyncEnabled, state.syncApiKeys)) {
+      const requested = new Set([...API_KEY_FIELDS, "exportTargets"].filter(key => pbpQueryRequestsKey(query, key)));
+      const localSecrets = requested.size ? await chrome.storage.local.get([...requested]) : {};
+      settings = pbpOverlaySecrets(pbpClearSecrets(settings), localSecrets, requested);
+    }
+    if (wantsActiveService) {
+      const local = await chrome.storage.local.get(PBP_BOOKMARK_ACTIVE_KEY);
+      const active = local && local[PBP_BOOKMARK_ACTIVE_KEY];
+      if (PBP_BOOKMARK_SERVICES.includes(active)) settings.bookmarkService = active;
+    }
+    if (chunkedBasis && settings && typeof settings === "object") {
+      _pbpChunkedSettingsBasis.set(settings, chunkedBasis);
+    }
+    return { settings, state };
+  }
+
+  // Always re-read optSyncEnabled from storage inside the lock (MV3 SW holds no
+  // authoritative cross-event state). Only merge secret/null keys into the initial
+  // local read when _settingsStorageCache already points to the active local area;
+  // when sync is hinted or the cache is cold/null on a secret/null query, probe
+  // lightweight routing flags first so E4 local-fault isolation holds and sync
+  // profiles never trigger local.get(null) cache dumps.
+  const requestsSecrets = isNullQuery
+    || pbpQueryRequestsKey(query, "exportTargets")
+    || API_KEY_FIELDS.some((k) => pbpQueryRequestsKey(query, k));
+  const localHinted = _settingsStorageCache === chrome.storage.local;
+  const probeFlagsFirst = !localHinted && (_settingsStorageCache === chrome.storage.sync || requestsSecrets);
+  let localSnapshot;
+  let localCarriesMain = false;
+  if (!probeFlagsFirst) {
+    let localArg = query;
+    if (!isNullQuery) {
+      localArg = mainFetchKeys.slice();
+      for (const metaKey of wantsActiveService
+        ? ["optSyncEnabled", "syncApiKeys", PBP_BOOKMARK_ACTIVE_KEY]
+        : ["optSyncEnabled", "syncApiKeys"]) {
+        if (!localArg.includes(metaKey)) localArg.push(metaKey);
       }
     }
-    if (wantsDictView) settings.dictDefaultView = pbpDictDefaultView(raw);
-    if (wantsRetiredAi) pbpApplyRetiredAiModelFallbacks(settings, raw, query);
+    localSnapshot = (await chrome.storage.local.get(localArg)) || {};
+    localCarriesMain = true;
+  } else {
+    const flagKeys = wantsActiveService
+      ? ["optSyncEnabled", "syncApiKeys", PBP_BOOKMARK_ACTIVE_KEY]
+      : ["optSyncEnabled", "syncApiKeys"];
+    localSnapshot = (await chrome.storage.local.get(flagKeys)) || {};
   }
-  const resolvedChunked = await pbpResolveChunkedSettings(settings, mainArea, query);
+
+  if (localSnapshot.optSyncEnabled !== true) {
+    const state = { optSyncEnabled: false, syncApiKeys: false };
+    _settingsStorageCache = chrome.storage.local;
+    _pbpMirrorSyncEnabledFlag(false);
+    const localMainRaw = localCarriesMain
+      ? localSnapshot
+      : ((await chrome.storage.local.get(isNullQuery ? query : mainFetchKeys)) || {});
+    let settings = _pbpMaterializeSettingsFromRaw(localMainRaw, query, spec);
+    const resolvedChunked = await pbpResolveChunkedSettings(settings, chrome.storage.local, query);
+    const chunkedBasis = _pbpChunkedSettingsBasis.get(resolvedChunked);
+    settings = resolvedChunked;
+    if (wantsActiveService) {
+      const active = localSnapshot[PBP_BOOKMARK_ACTIVE_KEY];
+      if (PBP_BOOKMARK_SERVICES.includes(active)) settings.bookmarkService = active;
+    }
+    if (chunkedBasis && settings && typeof settings === "object") {
+      _pbpChunkedSettingsBasis.set(settings, chunkedBasis);
+    }
+    return { settings, state };
+  }
+
+  _settingsStorageCache = chrome.storage.sync;
+  _pbpMirrorSyncEnabledFlag(true);
+  const syncArg = isNullQuery
+    ? query
+    : (mainFetchKeys.includes("syncApiKeys") ? mainFetchKeys : mainFetchKeys.concat(["syncApiKeys"]));
+  let syncRaw = (await chrome.storage.sync.get(syncArg)) || {};
+  let state;
+  if (typeof syncRaw.syncApiKeys !== "boolean") {
+    state = await pbpReadSecretSyncStateUnlocked();
+    syncRaw = (await chrome.storage.sync.get(syncArg)) || {};
+  } else {
+    state = { optSyncEnabled: true, syncApiKeys: syncRaw.syncApiKeys };
+    if (Object.prototype.hasOwnProperty.call(localSnapshot, "syncApiKeys")
+        && typeof chrome.storage.local.remove === "function") {
+      await chrome.storage.local.remove("syncApiKeys").catch((error) => {
+        console.warn("[settings] legacy local syncApiKeys cleanup failed:", error?.name, error?.message);
+      });
+    }
+  }
+  let settings = _pbpMaterializeSettingsFromRaw(syncRaw, query, spec);
+  const resolvedChunked = await pbpResolveChunkedSettings(settings, chrome.storage.sync, query);
   const chunkedBasis = _pbpChunkedSettingsBasis.get(resolvedChunked);
   settings = resolvedChunked;
   if (pbpSecretRoutingActive(state.optSyncEnabled, state.syncApiKeys)) {
     const requested = new Set([...API_KEY_FIELDS, "exportTargets"].filter(key => pbpQueryRequestsKey(query, key)));
-    const localSecrets = await chrome.storage.local.get([...requested]);
+    const localSecrets = localCarriesMain
+      ? localSnapshot
+      : (requested.size ? await chrome.storage.local.get([...requested]) : {});
     settings = pbpOverlaySecrets(pbpClearSecrets(settings), localSecrets, requested);
   }
   // Manual backups keep the choice from this same storage snapshot. Runtime
   // callers save to the service that is actually connected on this device.
-  if (!useChosenBookmarkService && pbpQueryRequestsKey(query, "bookmarkService")) {
-    const local = await chrome.storage.local.get(PBP_BOOKMARK_ACTIVE_KEY);
-    const active = local && local[PBP_BOOKMARK_ACTIVE_KEY];
+  if (wantsActiveService) {
+    const active = localSnapshot[PBP_BOOKMARK_ACTIVE_KEY];
     if (PBP_BOOKMARK_SERVICES.includes(active)) settings.bookmarkService = active;
   }
   if (chunkedBasis && settings && typeof settings === "object") {
@@ -5791,6 +5914,12 @@ async function pbpMirrorSyncSecretsToLocalUnlocked() {
 // call any number of times: a clean sync area (no secrets) is a no-op.
 async function pbpMigrateSecretsToLocal() {
   try {
+    // Unlocked fast skip when device settings sync is off: pbpMigrateSecretsToLocal
+    // only mirrors or migrates cloud sync secrets when optSyncEnabled === true,
+    // and any false->true transition runs under pbpWithSecretStorageLock and also
+    // triggers background storage.onChanged -> pbpMigrateSecretsToLocal().
+    const pre = await chrome.storage.local.get({ optSyncEnabled: false });
+    if (!pre || pre.optSyncEnabled !== true) return;
     await pbpWithSecretStorageLock(async () => {
       const flags = await pbpReadSecretSyncStateUnlocked();
       if (!pbpSecretRoutingActive(flags.optSyncEnabled, flags.syncApiKeys)) {

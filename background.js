@@ -4427,10 +4427,12 @@ chrome.storage.onChanged.addListener((changes, area) => {
     _personalLibraryEpoch++;
     driveScopeEpoch++;
   }
-  if (area === "sync" && (changes.syncApiKeys || changes.exportTargets ||
-      API_KEY_FIELDS.some((key) => !!changes[key]))) {
-    // Mirror keys-on snapshots promptly on every participating online device;
-    // the periodic storage-warm run remains the MV3 restart/offline fallback.
+  if ((area === "local" && changes.optSyncEnabled?.newValue === true) ||
+      (area === "sync" && (changes.syncApiKeys || changes.exportTargets ||
+        API_KEY_FIELDS.some((key) => !!changes[key])))) {
+    // Mirror keys-on snapshots (or scrub sync residue once local optSyncEnabled
+    // commits true after an overwrite/useCloud transition) promptly; the periodic
+    // storage-warm run remains the MV3 restart/offline fallback.
     pbpMigrateSecretsToLocal().catch((e) => console.warn("[secrets-sync] onChanged mirror failed:", e?.name));
   }
   if (area === "local" && changes.vocabDriveConnected &&

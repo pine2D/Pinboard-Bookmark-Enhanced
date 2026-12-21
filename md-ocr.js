@@ -1058,16 +1058,20 @@ function pbpOcrSetKeyAvailable(ready) {
   pbpOcrSetConfiguredEngines(ok ? (_pbpOcrEngines.length ? _pbpOcrEngines : ["deepseek"]) : []);
 }
 
-function pbpOcrRefreshConfig() {
+function pbpOcrRefreshConfig(preloadedSettingsOrPromise) {
   const gen = ++_pbpOcrConfigGen;
   const run = (async () => {
     let engines = [];
     try {
-      let settings = null;
-      if (typeof pbpReadSettingsWithSecrets === "function") {
-        settings = await pbpReadSettingsWithSecrets({ deepseekApiKey: "", mistralApiKey: "" });
-      } else if (typeof chrome !== "undefined" && chrome.storage?.local?.get) {
-        settings = await chrome.storage.local.get({ deepseekApiKey: "", mistralApiKey: "" });
+      let settings = preloadedSettingsOrPromise !== undefined
+        ? await preloadedSettingsOrPromise
+        : null;
+      if (!settings) {
+        if (typeof pbpReadSettingsWithSecrets === "function") {
+          settings = await pbpReadSettingsWithSecrets({ deepseekApiKey: "", mistralApiKey: "" });
+        } else if (typeof chrome !== "undefined" && chrome.storage?.local?.get) {
+          settings = await chrome.storage.local.get({ deepseekApiKey: "", mistralApiKey: "" });
+        }
       }
       if (settings) {
         if (typeof pbpOcrConfiguredEngines === "function") {

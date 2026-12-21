@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="643"><title>Settings Persistence Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="655"><title>Settings Persistence Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 900px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -1993,6 +1993,20 @@ async function run() {
       check("E4 credentials on: synced credentials are used without reading local secrets",
         optedIn.geminiApiKey === "obf:cloud" && optedIn.exportTargets.github.token === "obf:cloud-target");
 
+      // Cold SW wake or post-reset (_settingsStorageCache === null) under syncApiKeys=true
+      // must neither read local secret keys nor dump chrome.storage.local.get(null).
+      chrome.storage.local.get = keys => (keys == null || (Array.isArray(keys) && keys.includes("geminiApiKey")))
+        ? Promise.reject(new Error("local secrets or null dump forbidden")) : localGet(keys);
+      _settingsStorageCache = null;
+      const coldOptedIn = await pbpReadSettingsWithSecrets(query);
+      _settingsStorageCache = null;
+      const coldNullOptedIn = await pbpReadSettingsWithSecrets(null);
+      check("E4 cold _settingsStorageCache=null with credentials on neither reads local secret keys nor dumps local.get(null)",
+        coldOptedIn.geminiApiKey === "obf:cloud"
+        && coldOptedIn.exportTargets.github.token === "obf:cloud-target"
+        && coldNullOptedIn.geminiApiKey === "obf:cloud"
+        && coldNullOptedIn.optTheme === "nord");
+
       // Full reads must also find fields that have never existed in sync.
       const isolated = pbpChromeMock.install({ storage: {
         local: { optSyncEnabled: true, openaiApiKey: "obf:device-only",
@@ -3673,11 +3687,15 @@ async function run() {
       pbp_hl_last_color: 4,
     });
     function storageGet(keys) {
-      if (personalOwnerUnavailable && keys && typeof keys === "object" && Object.hasOwn(keys,"personalLibraryAccount")) return Promise.reject(new Error("personal library unavailable"));
+      const asksForPersonalOwner = keys === "personalLibraryAccount" ||
+        (Array.isArray(keys) && keys.includes("personalLibraryAccount")) ||
+        (keys && typeof keys === "object" && !Array.isArray(keys) &&
+          Object.prototype.hasOwnProperty.call(keys, "personalLibraryAccount"));
       const asksForToken = keys === "pinboardToken" ||
         (Array.isArray(keys) && keys.includes("pinboardToken")) ||
         (keys && typeof keys === "object" && !Array.isArray(keys) &&
           Object.prototype.hasOwnProperty.call(keys, "pinboardToken"));
+      if (personalOwnerUnavailable && asksForPersonalOwner && asksForToken) return Promise.reject(new Error("personal library unavailable"));
       if (asksForToken) e7ExportOwnerReads++;
       if (keys === null) return Promise.resolve(Object.assign({}, localArea));
       if (Array.isArray(keys)) {
@@ -7704,19 +7722,20 @@ async function run() {
       {
         const NEW_KK = "https://new-keep.example/";
         const newKarakeepToken = pbpBookmarkCredentialSeal({ baseUrl: NEW_KK, token: "kk-new", connectionId: "k2", userId: "u2" });
-        const countGets = async (local, sync) => {
+        const countGets = async (local, sync, seedLocalHint = false) => {
           const mock = pbpChromeMock.install({ storage: { local, sync }, permissions: { origins: ORIGINS } });
-          _settingsStorageCache = null;
+          _settingsStorageCache = seedLocalHint ? chrome.storage.local : null;
           const state = await pbpReadBookmarkServiceState();
           const gets = mock.calls.filter((entry) => entry.api === "storage.local.get" || entry.api === "storage.sync.get");
           const bareChoiceGets = mock.calls.filter((entry) => entry.api === "storage.sync.get" && entry.args[0] === "bookmarkService");
           return { state, getCount: gets.length, bareChoiceCount: bareChoiceGets.length };
         };
         const localMode = await countGets({ optSyncEnabled: false, bookmarkService: "karakeep", bookmarkServiceActive: "bogus", ...karakeep() }, {});
+        const localModeHinted = await countGets({ optSyncEnabled: false, bookmarkService: "karakeep", bookmarkServiceActive: "bogus", ...karakeep() }, {}, true);
         const syncKeysOn = await countGets({ optSyncEnabled: true, bookmarkServiceActive: "linkding" }, { syncApiKeys: true, bookmarkService: "karakeep", ...karakeep(), ...linkding() });
         const syncKeysOff = await countGets({ optSyncEnabled: true, bookmarkServiceActive: "linkding", ...karakeep(), ...linkding() }, { syncApiKeys: false, bookmarkService: "karakeep", karakeepUrl: KK, linkdingUrl: LD });
-        check("G28 C1 snapshot: single main-area read (3/4/5 gets, no second bare bookmarkService get) and malformed activeStored falls back to chosen",
-          localMode.getCount === 3 && syncKeysOn.getCount === 4 && syncKeysOff.getCount === 5
+        check("G28 C1 snapshot: single main-area read (cold 3/3/4 gets, local-hinted 2 gets, no second bare bookmarkService get) and malformed activeStored falls back to chosen",
+          localMode.getCount === 3 && localModeHinted.getCount === 2 && syncKeysOn.getCount === 3 && syncKeysOff.getCount === 4
           && syncKeysOn.bareChoiceCount === 0 && syncKeysOff.bareChoiceCount === 0
           && localMode.state.activeStored === false && localMode.state.active === "karakeep" && localMode.state.chosen === "karakeep");
 
@@ -8493,6 +8512,185 @@ async function run() {
         threw = true;
       }
       check("Reader sync/zen backup: preflight rejects " + label, threw);
+    }
+  }
+
+  // Phase 2 Batch 1: Cold-start collapsed settings snapshot, pbpMigrateSecretsToLocal
+  // unlocked pre-check, Pinboard _authorizeFreshPinboardUrl account/token/retry
+  // isolation, and optSyncEnabled / storage.onChanged consistency.
+  {
+    const priorChrome = globalThis.chrome, priorCache = _settingsStorageCache, priorStorage = globalThis.__pbpTestStorage;
+    try {
+      delete globalThis.__pbpTestStorage;
+
+      // 1. Single-IPC local snapshot across string, array, defaults-object, and null queries.
+      {
+        const mock = pbpChromeMock.install({
+          storage: {
+            local: {
+              optSyncEnabled: false,
+              pinboardToken: obfuscateKey("alice:tok1"),
+              bookmarkService: "pinboard",
+              bookmarkServiceActive: "linkding",
+              optTheme: "dark",
+            },
+            sync: {},
+          },
+        });
+        _settingsStorageCache = null;
+        for (const [label, q, verify] of [
+          ["string", "optTheme", (res) => res.optTheme === "dark" && Object.keys(res).length === 1],
+          ["array+activeService", ["pinboardToken", "bookmarkService"], (res) =>
+            res.pinboardToken === obfuscateKey("alice:tok1") && res.bookmarkService === "linkding" && Object.keys(res).length === 2],
+          ["defaults-object", { optTheme: "auto", bookmarkService: "pinboard", optLang: "auto" }, (res) =>
+            res.optTheme === "dark" && res.bookmarkService === "linkding" && res.optLang === "auto"],
+          ["null", null, (res) =>
+            res.optTheme === "dark" && res.bookmarkService === "linkding" && res.pinboardToken === obfuscateKey("alice:tok1")],
+        ]) {
+          const start = mock.calls.length;
+          const res = await pbpReadSettingsWithSecrets(q);
+          const localGets = mock.calls.slice(start).filter((c) => c.api === "storage.local.get");
+          const syncGets = mock.calls.slice(start).filter((c) => c.api === "storage.sync.get");
+          check("Batch 1 collapsed local snapshot (" + label + "): 1 local.get, 0 sync.get, exact shape",
+            localGets.length === 1 && syncGets.length === 0 && verify(res));
+        }
+      }
+
+      // 2. pbpMigrateSecretsToLocal skips pbp-secret-storage Web Lock when optSyncEnabled=false,
+      // and still acquires lock + migrates when optSyncEnabled=true.
+      {
+        const mock = pbpChromeMock.install({
+          storage: {
+            local: { optSyncEnabled: false },
+            sync: { syncApiKeys: false, geminiApiKey: "obf:cloud-should-wait" },
+          },
+        });
+        _settingsStorageCache = null;
+        const origLockReq = navigator.locks.request.bind(navigator.locks);
+        let secretLocks = 0;
+        navigator.locks.request = (name, ...rest) => {
+          if (name === "pbp-secret-storage") secretLocks++;
+          return origLockReq(name, ...rest);
+        };
+        try {
+          await pbpMigrateSecretsToLocal();
+          const syncTouches = mock.calls.filter((c) => c.api.startsWith("storage.sync."));
+          check("Batch 1 pbpMigrateSecretsToLocal: optSyncEnabled=false takes 0 pbp-secret-storage locks and 0 sync IPCs",
+            secretLocks === 0 && syncTouches.length === 0 && mock.storageData("sync").geminiApiKey === "obf:cloud-should-wait");
+
+          await chrome.storage.local.set({ optSyncEnabled: true });
+          await pbpMigrateSecretsToLocal();
+          check("Batch 1 pbpMigrateSecretsToLocal: optSyncEnabled=true acquires lock, copies missing secret locally, and scrubs sync",
+            secretLocks === 1
+            && mock.storageData("local").geminiApiKey === "obf:cloud-should-wait"
+            && mock.storageData("sync").geminiApiKey === "");
+        } finally {
+          navigator.locks.request = origLockReq;
+        }
+      }
+
+      // 2b. TOCTOU convergence: sync write lands while local.optSyncEnabled is still false
+      // (as in options overwrite/useCloud), so the sync onChanged fast-skips; flipping
+      // local.optSyncEnabled to true MUST re-trigger background pbpMigrateSecretsToLocal().
+      {
+        const swToctou = await pbpSwRealm.boot({
+          storage: {
+            local: { optSyncEnabled: false },
+            sync: { syncApiKeys: false },
+          },
+        });
+        try {
+          // Step 1: cloud sync receives a stale secret while local optSyncEnabled is still false.
+          await swToctou.win.chrome.storage.sync.set({ syncApiKeys: false, openaiApiKey: "obf:toctou-cloud" });
+          await new Promise((r) => setTimeout(r, 20));
+          const heldWhileOff = swToctou.mock.storageData("sync").openaiApiKey === "obf:toctou-cloud";
+          // Step 2: local optSyncEnabled commits true -> background storage.onChanged must re-run migration.
+          await swToctou.win.chrome.storage.local.set({ optSyncEnabled: true });
+          const deadline = Date.now() + 2000;
+          while (Date.now() < deadline && swToctou.mock.storageData("sync").openaiApiKey !== "") {
+            await new Promise((r) => setTimeout(r, 15));
+          }
+          check("Batch 1 background onChanged: local optSyncEnabled false->true re-runs secret migration after sync-first TOCTOU",
+            heldWhileOff
+            && swToctou.mock.storageData("local").openaiApiKey === "obf:toctou-cloud"
+            && swToctou.mock.storageData("sync").openaiApiKey === "");
+        } finally {
+          swToctou.dispose();
+        }
+      }
+
+      // 3. optSyncEnabled toggle + storage.onChanged + stale hint resilience + _authorizeFreshPinboardUrl
+      // across same-account rotation, cross-account switch, logout, service switch, and transient error retry.
+      {
+        const mock = pbpChromeMock.install({
+          storage: {
+            local: {
+              optSyncEnabled: false,
+              pinboardToken: obfuscateKey("alice:v1"),
+              bookmarkService: "pinboard",
+            },
+            sync: {
+              syncApiKeys: true,
+              pinboardToken: obfuscateKey("alice:cloud-v2"),
+              bookmarkService: "pinboard",
+              optTheme: "nord",
+            },
+          },
+        });
+        _settingsStorageCache = null;
+        const baseUrl = "https://api.pinboard.in/v1/posts/get?auth_token=alice%3Av1&format=json";
+
+        // Initial local read & same-user rotation in local mode.
+        const u1 = await _authorizeFreshPinboardUrl(baseUrl);
+        await chrome.storage.local.set({ pinboardToken: obfuscateKey("alice:v2-local") });
+        const u2 = await _authorizeFreshPinboardUrl(baseUrl);
+        check("Batch 1 Pinboard auth: same-account token rotation rewrites auth_token before dispatch",
+          new URL(u1).searchParams.get("auth_token") === "alice:v1"
+          && new URL(u2).searchParams.get("auth_token") === "alice:v2-local");
+
+        // Toggle optSyncEnabled false -> true (firing storage.onChanged), read synced token;
+        // also test stale _settingsStorageCache hint when flipping back to false and forcing stale sync cache.
+        await chrome.storage.local.set({ optSyncEnabled: true });
+        const uSync = await _authorizeFreshPinboardUrl(baseUrl);
+        await chrome.storage.local.set({ optSyncEnabled: false });
+        // Force _settingsStorageCache back to sync to simulate a missed/delayed event:
+        // _pbpReadSettingsUnlockedWithState MUST still re-read optSyncEnabled from storage and obey local!
+        _settingsStorageCache = chrome.storage.sync;
+        const uStaleHintRecovered = await _authorizeFreshPinboardUrl(baseUrl);
+        check("Batch 1 routing consistency: optSyncEnabled onChanged switches to sync and stale sync cache hint still obeys stored local optSyncEnabled=false",
+          new URL(uSync).searchParams.get("auth_token") === "alice:cloud-v2"
+          && new URL(uStaleHintRecovered).searchParams.get("auth_token") === "alice:v2-local"
+          && _settingsStorageCache === chrome.storage.local);
+
+        // Transient storage read error fails closed (no dispatch) and clean retry after recovery succeeds.
+        mock.failNext("storage.local.get", "transient leveldb lock error");
+        let retryErr = null;
+        try { await _authorizeFreshPinboardUrl(baseUrl); } catch (e) { retryErr = e; }
+        const uAfterRetry = await _authorizeFreshPinboardUrl(baseUrl);
+        check("Batch 1 Pinboard auth retry: transient storage failure fails closed and subsequent retry reads fresh token",
+          retryErr && retryErr.message === "transient leveldb lock error"
+          && new URL(uAfterRetry).searchParams.get("auth_token") === "alice:v2-local");
+
+        // Cross-account switch, logout, and non-Pinboard active service all reject with code='account_changed'.
+        await chrome.storage.local.set({ pinboardToken: obfuscateKey("bob:v1") });
+        let crossErr = null;
+        try { await _authorizeFreshPinboardUrl(baseUrl); } catch (e) { crossErr = e; }
+        await chrome.storage.local.set({ pinboardToken: "" });
+        let logoutErr = null;
+        try { await _authorizeFreshPinboardUrl(baseUrl); } catch (e) { logoutErr = e; }
+        await chrome.storage.local.set({ pinboardToken: obfuscateKey("alice:v3"), bookmarkServiceActive: "karakeep" });
+        let serviceErr = null;
+        try { await _authorizeFreshPinboardUrl(baseUrl); } catch (e) { serviceErr = e; }
+        check("Batch 1 Pinboard auth isolation: cross-account switch, logout, and active-service switch all cancel with account_changed",
+          crossErr?.code === "account_changed"
+          && logoutErr?.code === "account_changed"
+          && serviceErr?.code === "account_changed");
+      }
+    } finally {
+      globalThis.chrome = priorChrome;
+      _settingsStorageCache = priorCache;
+      if (priorStorage === undefined) delete globalThis.__pbpTestStorage;
+      else globalThis.__pbpTestStorage = priorStorage;
     }
   }
 

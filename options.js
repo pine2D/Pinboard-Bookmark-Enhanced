@@ -355,7 +355,8 @@ async function renderConnectionOverview() {
     }
   }
   const selectedService = document.querySelector('input[name="bookmark-service"]:checked')?.value || "pinboard";
-  const bookmarkSettings = await pbpReadSettingsWithSecrets(SETTINGS_DEFAULTS);
+  const bookmarkQuery = Object.fromEntries(PBP_BOOKMARK_SETTING_KEYS.map((key) => [key, SETTINGS_DEFAULTS[key]]));
+  const bookmarkSettings = await pbpReadSettingsWithSecrets(bookmarkQuery, { useChosenBookmarkService: true });
   const bookmarkConnection = pbpBookmarkConnection({...bookmarkSettings,bookmarkService:selectedService});
   const selfHosted = selectedService !== "pinboard";
   const connectFailedHere = selfHosted && pbpConnectFailed.has(selectedService);
@@ -2979,7 +2980,18 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   // ---- All settings with defaults (from shared.js) ----
   await pbpMigrateSecretsToLocal();
+  let _bootSettingsStale = false;
+  const _onBootSettingsChanged = (changes, area) => {
+    if (area !== "sync" && area !== "local") return;
+    if (changes && Object.keys(changes).some((k) =>
+      k === "optSyncEnabled" || k === "syncApiKeys" || k === PBP_BOOKMARK_ACTIVE_KEY
+      || k === "linkdingSingleFileOwner" || Object.prototype.hasOwnProperty.call(SETTINGS_DEFAULTS, k))) {
+      _bootSettingsStale = true;
+    }
+  };
+  chrome.storage.onChanged?.addListener(_onBootSettingsChanged);
   let s = await pbpReadSettingsWithSecrets(SETTINGS_DEFAULTS);
+  const _rawBootSettings = Object.assign({}, s);
   deobfuscateSettings(s);
 
   // ---- Schema v2 migration: split customCSS into themePresetKey + customOverlayCSS ----
@@ -3027,11 +3039,13 @@ document.addEventListener("DOMContentLoaded", async () => {
       ]);
       migrated = localFlags._migrationV2 === true || syncFlags._migrationV2 === true;
     } catch (e) { console.warn("[options] migrationV2 flag read failed:", e?.name); }
-    const oldCSSFromSync = await syncGetLarge("customCSS", "");
-    let oldCSS = oldCSSFromSync;
-    if (!oldCSS) {
-      const localOldCSS = await chrome.storage.local.get({ customCSS: "" });
-      if (localOldCSS.customCSS) oldCSS = localOldCSS.customCSS;
+    let oldCSS = "";
+    if (!migrated) {
+      oldCSS = await syncGetLarge("customCSS", "");
+      if (!oldCSS) {
+        const localOldCSS = await chrome.storage.local.get({ customCSS: "" });
+        if (localOldCSS.customCSS) oldCSS = localOldCSS.customCSS;
+      }
     }
     const oldKeyForMigration = s.themePresetKey || "";
     // v1 evidence is the legacy customCSS ONLY. A bare themePresetKey is v2
@@ -3151,7 +3165,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   _previewModelShown = _previewModelMap[_previewModelProvider] ?? "";
 
   // Initialize the library before a bookmark-credential change can hide legacy data.
-  await pbpPersonalLibraryAccount();
+  const _bootOwner = _rawBootSettings.personalLibraryAccount;
+  const _bootOwnerValid = pbpIsValidPersonalLibraryOwner(_bootOwner);
+  if (_bootSettingsStale || !_bootOwnerValid) {
+    await pbpPersonalLibraryAccount();
+  }
   function refreshBookmarkServiceFields() {
     const service = document.querySelector('input[name="bookmark-service"]:checked')?.value || "pinboard";
     for (const name of ["pinboard", "karakeep", "linkding"]) $id("bookmark-" + name + "-fields").hidden = name !== service;
@@ -3547,10 +3565,16 @@ document.addEventListener("DOMContentLoaded", async () => {
     let displayedConnection = null;
     let connectionStateSeq = 0;
     let initialStatusPending = true;
-    const syncConnectionState = async ({ initial = false } = {}) => {
+    const syncConnectionState = async ({ initial = false, seed = null } = {}) => {
       if (initial) initialStatusPending = true;
       const seq = ++connectionStateSeq;
-      const fresh = await pbpReadSettingsWithSecrets(connectionQuery);
+      const fresh = seed
+        ? {
+          [service + "Url"]: seed[service + "Url"],
+          [service + "Token"]: seed[service + "Token"],
+          ...(service === "linkding" ? { linkdingSingleFile: seed.linkdingSingleFile } : {}),
+        }
+        : await pbpReadSettingsWithSecrets(connectionQuery);
       if (seq !== connectionStateSeq) return;
       const connection = pbpBookmarkConnection({...fresh, bookmarkService:service});
       const ready = !!connection.account && await pbpBookmarkServiceReadyHere(fresh, service);
@@ -3573,13 +3597,14 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (host) setConnectStatus("ok", () => t("bookmarkConnectedHost", host));
       }
     };
-    syncConnectionState({ initial: true }).catch(error => console.warn("[bookmark-connect] state read failed:", error?.name, error?.message));
     chrome.storage.onChanged?.addListener((changes, area) => {
       if ((area === "sync" || area === "local") && (changes[service + "Token"] || changes[service + "Url"] ||
           changes.optSyncEnabled || changes.syncApiKeys || (service === "linkding" && (changes.linkdingSingleFileOwner || changes.linkdingSingleFile)))) {
         syncConnectionState().catch((error) => console.warn("[bookmark-connect] state refresh failed:", error?.name));
       }
     });
+    syncConnectionState({ initial: true, seed: !_bootSettingsStale ? _rawBootSettings : null })
+      .catch(error => console.warn("[bookmark-connect] state read failed:", error?.name, error?.message));
     if (service === "linkding") singleFileToggle.addEventListener("change", () => {
       const expectedConnection = displayedConnection;
       const enabled = singleFileToggle.checked;
@@ -3635,6 +3660,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       });
     });
   }
+  chrome.storage.onChanged?.removeListener?.(_onBootSettingsChanged);
 
   // ---- Custom AI provider entries ----
   // The editor model holds every entry's values (the shared #fields-custom

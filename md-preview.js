@@ -1834,19 +1834,24 @@ const _pbpReaderBoot = (async function () {
   let _deepseekKeyGen = 0;
   let _deepseekKeySyncPromise = Promise.resolve();
   let _ocrConfigSyncPromise = Promise.resolve();
-  function _syncReaderOcrConfig() {
+  function _syncReaderOcrConfig(sharedSettingsPromise) {
     if (typeof pbpOcrRefreshConfig !== "function") {
       _ocrConfigSyncPromise = Promise.resolve(_pbpReaderHasDeepseekKey);
       return _ocrConfigSyncPromise;
     }
-    const p = pbpOcrRefreshConfig().catch(() => { /* swallow-ok: transient OCR config read keeps prior availability */ return false; });
+    const p = pbpOcrRefreshConfig(sharedSettingsPromise).catch(() => { /* swallow-ok: transient OCR config read keeps prior availability */ return false; });
     _ocrConfigSyncPromise = p;
     return p;
   }
-  function _syncReaderDeepseekKey(isBoot) {
+  function _syncReaderDeepseekKey(isBoot, sharedSettingsPromise) {
     const gen = ++_deepseekKeyGen;
-    const p = (typeof pbpReadSettingsWithSecrets === "function"
-      ? pbpReadSettingsWithSecrets({ deepseekApiKey: "" }).then((secrets) => (
+    const settingsPromise = sharedSettingsPromise !== undefined && sharedSettingsPromise !== null
+      ? Promise.resolve(sharedSettingsPromise)
+      : (typeof pbpReadSettingsWithSecrets === "function"
+        ? pbpReadSettingsWithSecrets({ deepseekApiKey: "" })
+        : null);
+    const p = (settingsPromise
+      ? settingsPromise.then((secrets) => (
         typeof pbpHasDeepseekKey === "function"
           ? pbpHasDeepseekKey(secrets)
           : Boolean(String(secrets?.deepseekApiKey || "").trim())
@@ -1883,19 +1888,24 @@ const _pbpReaderBoot = (async function () {
     _deepseekKeySyncPromise = p;
     return p;
   }
+  function _syncReaderSecretKeys(isBoot) {
+    const shared = typeof pbpReadSettingsWithSecrets === "function"
+      ? pbpReadSettingsWithSecrets({ deepseekApiKey: "", mistralApiKey: "" })
+      : null;
+    void _syncReaderDeepseekKey(isBoot, shared);
+    void _syncReaderOcrConfig(shared);
+  }
   if (chrome.storage?.onChanged) {
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== "sync" && area !== "local") return;
       if (changes.deepseekApiKey || changes.optSyncEnabled || changes.syncApiKeys) {
-        void _syncReaderDeepseekKey(false);
-      }
-      if (changes.deepseekApiKey || changes.mistralApiKey || changes.optSyncEnabled || changes.syncApiKeys) {
+        _syncReaderSecretKeys(false);
+      } else if (changes.mistralApiKey) {
         void _syncReaderOcrConfig();
       }
     });
   }
-  void _syncReaderDeepseekKey(true);
-  void _syncReaderOcrConfig();
+  _syncReaderSecretKeys(true);
   const data = await chrome.storage.local.get([MP_KEY, "pbp_font_tier", "pbp_leading_tier", "pbp_font_family", "pbp_zen_width"]);
   await Promise.all([_deepseekKeySyncPromise, _ocrConfigSyncPromise]);
   const effLeading = _pbpSyncedTypo.leading !== null ? _pbpSyncedTypo.leading : data.pbp_leading_tier;
@@ -2042,7 +2052,22 @@ const _pbpReaderBoot = (async function () {
   // Reading data uses the personal library owner. The handoff slot's account
   // owns its bookmark tags, notes and draft; switching connections retires
   // those fields together, including in any slot rewritten by this reader.
-  let libraryOwner = await pbpPersonalLibraryAccount();
+  let _bootIdentityChange = null;
+  const _onBootIdentityChange = (changes, area) => {
+    if (area !== "sync" && area !== "local") return;
+    if (changes.personalLibraryAccount || pbpBookmarkSettingsChanged(changes) || changes.optSyncEnabled || changes.syncApiKeys) {
+      _bootIdentityChange = {
+        changes: Object.assign({}, _bootIdentityChange?.changes, changes),
+        area,
+      };
+    }
+  };
+  chrome.storage.onChanged?.addListener(_onBootIdentityChange);
+  const [_initialLibraryOwner, initialConnection] = await Promise.all([
+    pbpPersonalLibraryAccount(),
+    pbpReadBookmarkConnection(),
+  ]);
+  let libraryOwner = _initialLibraryOwner;
   let bookmarkAccount = typeof info.account === "string" ? info.account : "";
   let tags = Array.isArray(info.tags) ? info.tags : [];
   let bookmarkNotes = info.description || "";
@@ -2081,7 +2106,6 @@ const _pbpReaderBoot = (async function () {
       console.warn("[preview] bookmark reset failed:", error?.name, error?.message);
     }
   }
-  const initialConnection = await pbpReadBookmarkConnection();
   if (bookmarkAccount !== initialConnection.account) await retireBookmarkMetadata(initialConnection.account);
   // X4: raw metadata transported by popup.js/background.js's widened
   // extraction payload. Gated by buildMeta()'s exportSettings.mdExportExtendedMeta
@@ -2151,8 +2175,20 @@ const _pbpReaderBoot = (async function () {
       } catch (error) { console.warn("[preview] identity refresh failed:", error?.name, error?.message); }
     };
     chrome.storage.onChanged.addListener(refreshIdentities);
-    // Close the gap between the initial read and listener registration.
-    void refreshIdentities({personalLibraryAccount:{}}, "local");
+    chrome.storage.onChanged.removeListener?.(_onBootIdentityChange);
+    // Replay only when an external identity/routing change fired during the
+    // initial read (skipping pbpPersonalLibraryAccount's own first-boot seed).
+    if (_bootIdentityChange) {
+      const bootKeys = Object.keys(_bootIdentityChange.changes);
+      const isSelfSeedOnly = bootKeys.length === 1
+        && bootKeys[0] === "personalLibraryAccount"
+        && _bootIdentityChange.changes.personalLibraryAccount?.newValue === libraryOwner;
+      if (!isSelfSeedOnly) {
+        void refreshIdentities(_bootIdentityChange.changes, _bootIdentityChange.area);
+      }
+    }
+  } else {
+    chrome.storage.onChanged?.removeListener?.(_onBootIdentityChange);
   }
 
   // Engine-switch plumbing, hoisted above the pending-extraction branch so a failed
