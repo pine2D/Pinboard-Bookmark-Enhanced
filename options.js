@@ -2980,13 +2980,22 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   // ---- All settings with defaults (from shared.js) ----
   await pbpMigrateSecretsToLocal();
-  let _bootSettingsStale = false;
+  let _bootOwnerStale = false;
+  let _bootConnectionSeedStale = false;
+  const _bootConnectionWatchKeys = new Set([
+    "optSyncEnabled", "syncApiKeys",
+    "karakeepUrl", "karakeepToken",
+    "linkdingUrl", "linkdingToken", "linkdingSingleFile", "linkdingSingleFileOwner",
+  ]);
   const _onBootSettingsChanged = (changes, area) => {
-    if (area !== "sync" && area !== "local") return;
-    if (changes && Object.keys(changes).some((k) =>
-      k === "optSyncEnabled" || k === "syncApiKeys" || k === PBP_BOOKMARK_ACTIVE_KEY
-      || k === "linkdingSingleFileOwner" || Object.prototype.hasOwnProperty.call(SETTINGS_DEFAULTS, k))) {
-      _bootSettingsStale = true;
+    if ((area !== "sync" && area !== "local") || !changes) return;
+    for (const k of Object.keys(changes)) {
+      if (k === "optSyncEnabled" || k === "syncApiKeys" || k === "personalLibraryAccount" || k === "pinboardToken") {
+        _bootOwnerStale = true;
+      }
+      if (_bootConnectionWatchKeys.has(k)) {
+        _bootConnectionSeedStale = true;
+      }
     }
   };
   chrome.storage.onChanged?.addListener(_onBootSettingsChanged);
@@ -3167,7 +3176,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   // Initialize the library before a bookmark-credential change can hide legacy data.
   const _bootOwner = _rawBootSettings.personalLibraryAccount;
   const _bootOwnerValid = pbpIsValidPersonalLibraryOwner(_bootOwner);
-  if (_bootSettingsStale || !_bootOwnerValid) {
+  if (_bootOwnerStale || !_bootOwnerValid) {
     await pbpPersonalLibraryAccount();
   }
   function refreshBookmarkServiceFields() {
@@ -3603,7 +3612,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         syncConnectionState().catch((error) => console.warn("[bookmark-connect] state refresh failed:", error?.name));
       }
     });
-    syncConnectionState({ initial: true, seed: !_bootSettingsStale ? _rawBootSettings : null })
+    syncConnectionState({ initial: true, seed: !_bootConnectionSeedStale ? _rawBootSettings : null })
       .catch(error => console.warn("[bookmark-connect] state read failed:", error?.name, error?.message));
     if (service === "linkding") singleFileToggle.addEventListener("change", () => {
       const expectedConnection = displayedConnection;

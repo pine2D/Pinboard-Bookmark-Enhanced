@@ -138,7 +138,7 @@ async function test(name, run) {
   // share the listbox suite's long-lived document or its storage state.
   const source = await fetch("../options.html").then(response => response.text());
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-  await test("self-hosted connection state reads only each URL, token and linkding's SingleFile preference (4/6/8 storage gets across local and sync modes) and renders initial status", async () => {
+  await test("self-hosted connection state reuses boot snapshot (0 narrow boot gets) and refreshes only each URL, token and linkding's SingleFile preference (2/4/6 storage gets across local and sync modes)", async () => {
     const kkUrl = "https://keep.example/";
     const ldUrl = "https://links.example/";
     const seal = (obj) => "obf:" + btoa(JSON.stringify(obj));
@@ -195,14 +195,16 @@ async function test(name, run) {
 
         const bootGets = mock.calls.filter((c) => c.api === "storage.local.get" || c.api === "storage.sync.get");
         const isConnectionQuery = q => {
-          if (!q || typeof q !== "object" || Array.isArray(q)) return false;
-          const ks = Object.keys(q).sort().join(",");
+          if (!q || typeof q !== "object") return false;
+          const ks = (Array.isArray(q) ? q : Object.keys(q))
+            .filter((k) => k !== "optSyncEnabled" && k !== "syncApiKeys")
+            .sort().join(",");
           return ks === "karakeepToken,karakeepUrl" || ks === "linkdingSingleFile,linkdingToken,linkdingUrl";
         };
         const bootNarrowGets = bootGets.filter(c => isConnectionQuery(c.args[0]));
         assert(!bootGets.some(c => c.args[0] === "linkdingSingleFileOwner"), "SingleFile off still read its proof");
-        assert(bootNarrowGets.length === 2,
-          `mode(${optSyncEnabled},${syncApiKeys}): expected 2 narrow connection boot reads, got ${bootNarrowGets.length}`);
+        assert(bootNarrowGets.length === 0,
+          `mode(${optSyncEnabled},${syncApiKeys}): expected 0 narrow connection boot reads (seeded from boot settings), got ${bootNarrowGets.length}`);
 
         const w = f.contentWindow;
         let connectionRefreshGets = 0;
@@ -235,6 +237,9 @@ async function test(name, run) {
         });
         assert(!touchedChunked,
           `mode(${optSyncEnabled},${syncApiKeys}): token refresh touched chunked keys: ` + JSON.stringify(delta));
+        const refreshNarrowGets = delta.filter((c) => isConnectionQuery(c.args[0]));
+        assert(refreshNarrowGets.length === 2,
+          `mode(${optSyncEnabled},${syncApiKeys}): expected 2 narrow connection storage gets on refresh (anti-vacuity check), got ${refreshNarrowGets.length}`);
         assert(connectionRefreshCalls === 2 && connectionRefreshGets === expectedRefreshGets,
           `mode(${optSyncEnabled},${syncApiKeys}): expected 2 refreshes totaling ${expectedRefreshGets} gets, got calls=${connectionRefreshCalls}, gets=${connectionRefreshGets}`);
       } finally {
@@ -244,9 +249,9 @@ async function test(name, run) {
     };
 
     await Promise.all([
-      runMode({ tag: "local", optSyncEnabled: false, syncApiKeys: false, expectedRefreshGets: 4 }),
-      runMode({ tag: "syncOn", optSyncEnabled: true, syncApiKeys: true, expectedRefreshGets: 6 }),
-      runMode({ tag: "syncOff", optSyncEnabled: true, syncApiKeys: false, expectedRefreshGets: 8 }),
+      runMode({ tag: "local", optSyncEnabled: false, syncApiKeys: false, expectedRefreshGets: 2 }),
+      runMode({ tag: "syncOn", optSyncEnabled: true, syncApiKeys: true, expectedRefreshGets: 4 }),
+      runMode({ tag: "syncOff", optSyncEnabled: true, syncApiKeys: false, expectedRefreshGets: 6 }),
     ]);
   });
 
