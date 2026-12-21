@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="116"><title>dict-entry Tests</title><style>body{font-family:monospace;padding:16px}.pass{color:green}.fail{color:red}.case{white-space:pre-wrap;padding:4px}</style></head><body><h1>Reusable AI dictionary entries</h1><div id="results"></div><div id="summary"></div>
+<!doctype html><html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="117"><title>dict-entry Tests</title><style>body{font-family:monospace;padding:16px}.pass{color:green}.fail{color:red}.case{white-space:pre-wrap;padding:4px}</style></head><body><h1>Reusable AI dictionary entries</h1><div id="results"></div><div id="summary"></div>
 <script src="../i18n.js"></script><script src="../shared.js"></script><script src="../ai.js"></script>
 <script>
 let owner='acct_test',calls=[],writes=[],reads=[],cache=new Map(),answer='',beforeGet=null,beforeAI=null,beforeDispatch=null,beforeOwner=null,beforeSet=null,live=true,keyAvailable=true,setReceipt=true,getFailure=false,setFailure=false,evidence=[],evidenceFailure=null,detectedLanguage=null,languageChecks=[];
@@ -577,6 +577,36 @@ await test('Batch 2: real callAIStream downgrades 8192->4096 once on 400 cap err
     window.callAIStream=savedStream;
     globalThis.fetch=savedFetch;
     globalThis.chrome=savedChrome;
+  }
+});
+await test('supplement reuse picks newest unreplaced match and tie-breaks equal timestamps by id without calling AI',async()=>{
+  reset();
+  const savedRead=window.pbpDictArchiveRead;
+  let fakeSupplements=[];
+  window.pbpDictArchiveRead=async()=>({
+    archiveId:'a'.repeat(64),
+    entry:JSON.parse(MODEL_RESPONSE),
+    supplements:fakeSupplements
+  });
+  try{
+    const req=request();
+    const profile=pbpDictSupplementProfile(req.settings,'confusables');
+    fakeSupplements=[
+      {id:'1'.repeat(64),category:'confusables',profile,content:'replaced despite highest timestamp',sources:[],learning:{replacesId:''},generatedAt:999},
+      {id:'9'.repeat(64),category:'confusables',profile,content:'older unreplaced higher id',sources:[],learning:{replacesId:'1'.repeat(64)},generatedAt:200},
+      {id:'2'.repeat(64),category:'confusables',profile,content:'newest unreplaced lower id',sources:[],learning:{replacesId:''},generatedAt:350}
+    ];
+    const hitNewest=await pbpDictSupplementRun({...req,category:'confusables'});
+    fakeSupplements=[
+      {id:'a'.repeat(64),category:'confusables',profile,content:'tie-low',sources:[],learning:{replacesId:''},generatedAt:500},
+      {id:'f'.repeat(64),category:'confusables',profile,content:'tie-high',sources:[],learning:{replacesId:''},generatedAt:500}
+    ];
+    const hitTie=await pbpDictSupplementRun({...req,category:'confusables'});
+    return calls.length===0&&hitNewest?.id==='2'.repeat(64)&&hitNewest.content==='newest unreplaced lower id'
+      &&hitTie?.id==='f'.repeat(64)&&hitTie.content==='tie-high';
+  }finally{
+    if(savedRead===undefined)delete window.pbpDictArchiveRead;
+    else window.pbpDictArchiveRead=savedRead;
   }
 });
 document.getElementById('summary').textContent=pass+' passed, '+fail+' failed';

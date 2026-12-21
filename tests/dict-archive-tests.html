@@ -1,4 +1,4 @@
-<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="72"><title>Dictionary Archive Tests</title></head>
+<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="75"><title>Dictionary Archive Tests</title></head>
 <body><h1>Dictionary Archive Tests</h1><div id="summary"></div><div id="results"></div>
 <script src="../vocab-store.js"></script><script src="../vocab-gdrive.js"></script>
 <script src="../dict-archive.js"></script><script src="../dict-archive-gdrive.js"></script>
@@ -881,6 +881,125 @@ test("legacy migration throwing native IDB QuotaExceededError blocks dictionary 
   const preflight = await f.store.getPreflightState(HASH);
   assert(result.ok === false && result.error === "local_store" && result.retryable === false, "expected local_store, got " + JSON.stringify(result));
   assert(preflight?.blocked === true && preflight?.lastError === "local_store");
+});
+test("entry learning sources require retrievedAt and etymology genre and round-trip through archive validation", async () => {
+  // Handwritten wire fixture hashed via Python sorted-key JSON (SHA-256).
+  const entryWithEtymSource = {
+    recordKey: "b3de34507cc8f786fcc0e7a68a46f7399cf7b5f19522170d0ba78271fff8a3f7",
+    value: {
+      kind: "entry",
+      term: "origin",
+      sourceLanguage: "en",
+      target: { name: "Chinese", lang: "zh-CN" },
+      provider: "peer-provider",
+      model: "peer-model",
+      generatedAt: 410,
+      entry: {
+        word: "origin",
+        language: "en",
+        pronunciation: "/ˈɒrɪdʒɪn/",
+        meanings: [{
+          partOfSpeech: "名词",
+          definition: "起源，源头。",
+          examples: [{ text: "The origin of the custom is unknown.", translation: "这一习俗的起源不详。" }]
+        }],
+        etymology: "来自拉丁语 origo。",
+        relatedWords: ["original"],
+        learning: {
+          version: 2,
+          formation: "",
+          history: "词源记载该词经古法语进入英语，源于拉丁语 origo（起始、源头）。",
+          related: [{ word: "original", relation: "family", note: "同源形容词，表示最初的。" }],
+          sources: [{
+            title: "origin",
+            url: "https://en.wiktionary.org/wiki/origin",
+            excerpt: "From Middle English origin, from Latin origo.",
+            author: "",
+            work: "Wiktionary",
+            location: "Etymology",
+            language: "en",
+            genre: "etymology",
+            revision: "901234",
+            retrievedAt: 1700000500000
+          }]
+        }
+      }
+    }
+  };
+  assert(pbpDictArchiveValidateEvent(entryWithEtymSource) === true, "valid etymology source on entry.learning accepted");
+  const wrongGenre = clone(entryWithEtymSource);
+  wrongGenre.value.entry.learning.sources[0].genre = "novel";
+  assert(pbpDictArchiveValidateEvent(wrongGenre) === false, "non-etymology source genre rejected on entry.learning");
+  const noRetrieved = clone(entryWithEtymSource);
+  // Valid 3-key schema 1 source passes _pbpDictArchiveSource(source) === true, so rejection comes specifically from dict-archive.js:78's Object.hasOwn(source, "retrievedAt") gate.
+  noRetrieved.value.entry.learning.sources[0] = {
+    title: "origin",
+    url: "https://en.wiktionary.org/wiki/origin",
+    excerpt: "From Middle English origin, from Latin origo."
+  };
+  assert(pbpDictArchiveValidateEvent(noRetrieved) === false, "entry.learning source without retrievedAt rejected");
+
+  const f = fixture();
+  const imported = await f.store.importEvents(OWNER, [entryWithEtymSource]);
+  const readBack = await f.store.read(request({ term: "origin" }));
+  assert(imported.written === 1 && readBack?.entry?.learning?.sources?.[0]?.work === "Wiktionary");
+});
+test("schema 1 batch body rejects supplement sources carrying schema 2 retrievedAt while schema 2 accepts them", () => {
+  // Handwritten wire fixture hashed via Python sorted-key JSON (SHA-256).
+  const suppWithRetrievedAt = {
+    recordKey: "44c05dff50cf3b2c3b2b32ce40ab59ee189e233ecafd55b8f30cd5d3c260b8a9",
+    value: {
+      kind: "supplement",
+      term: "May",
+      sourceLanguage: "en",
+      target: { name: "Chinese", lang: "zh-CN" },
+      provider: "peer-provider",
+      model: "peer-model",
+      generatedAt: 105,
+      archiveId: "346c52a911f6006b324ad42c81cf52a9f0a353b66a5e922432c99a8096f0309a",
+      category: "culture",
+      profile: { nativeLanguage: "Chinese", level: "intermediate", topic: "" },
+      content: "五月节庆习俗。",
+      sources: [{
+        title: "May Day",
+        url: "https://en.wikipedia.org/wiki/May_Day",
+        excerpt: "May Day is a public holiday.",
+        author: "",
+        work: "Wikipedia",
+        location: "Lead",
+        language: "en",
+        genre: "encyclopedia",
+        revision: "111",
+        retrievedAt: 1700000000000
+      }]
+    }
+  };
+  assert(pbpDictArchiveValidateEvent(suppWithRetrievedAt) === true, "event itself is structurally valid");
+  assert(pbpDictArchiveValidBatchBody({
+    schema: 1, ownerHash: HASH, deviceId: "peer-a", createdAt: 123, entries: [suppWithRetrievedAt]
+  }, HASH) === false, "schema 1 rejects retrievedAt on supplement sources");
+  for (const schema of [2, 3, 4]) {
+    assert(pbpDictArchiveValidBatchBody({
+      schema, ownerHash: HASH, deviceId: "peer-a", createdAt: 123, entries: [suppWithRetrievedAt]
+    }, HASH) === true, `schema ${schema} (>= 2) accepts retrievedAt on supplement sources`);
+  }
+});
+test("snapshot filters stored account states and pending batches strictly to requested ownerHash", async () => {
+  const f = fixture();
+  const otherHash = await pbpVocabOwnerHash(OTHER);
+  await f.store.putAccountState(state({ bootstrapComplete: true }));
+  f.owner(OTHER);
+  await f.store.putAccountState({ key: "account:google-a:" + otherHash, ownerHash: otherHash, drivePermissionId: "google-a", bootstrapComplete: false });
+  f.owner(OWNER);
+  await f.store.save(input());
+  const split = pbpVocabSplitDriveEntries((await f.store.listOutbox(OWNER)).map(row => row.event),
+    { ownerHash: HASH, deviceId: "local-a", createdAt: 100 }, PBP_DICT_ARCHIVE_DRIVE_PROTOCOL);
+  await f.store.freezeOutbox(OWNER, "google-a", HASH, "file-mine", split.batches[0]);
+  const snapMine = await f.store.snapshot(OWNER, HASH);
+  const snapOther = await f.store.snapshot(OTHER, otherHash);
+  assert(snapMine.states.length === 1 && snapMine.states[0].ownerHash === HASH && snapMine.states[0].bootstrapComplete === true);
+  assert(snapMine.batches.length === 1 && snapMine.batches[0].ownerHash === HASH);
+  assert(snapOther.states.length === 1 && snapOther.states[0].ownerHash === otherHash && snapOther.batches.length === 0);
 });
 (async () => {
   let pass = 0, fail = 0;

@@ -77,6 +77,7 @@
 | OpenAI 兼容接口 | tests/fixtures/dict-live-responses.mjs | 2026-11-23 | 2026-11-23 对照百炼/硅基流动/Command Code 实测 chat.completion 包络（model、logprobs、tokens_details）核实 |
 | OpenAI 兼容接口 | tests/fixtures/dict-chat-stream.mjs | 2026-11-23 | 2026-11-23 对照百炼/MiniMax/硅基流动/Command Code 实测 chat.completion.chunk 流式包络核实 |
 | OpenAI 兼容接口 | tests/md-ai-tests.html | 2026-11-23 | 2026-11-23 对照百炼/硅基流动实测 chat.completion.chunk（含 content: null 终止块与 usage 尾块）核实 |
+| OpenAI 兼容接口 | tests/md-translate-tests.html#makeOpenAiSseResponse | 未核实 | 按官方 chat.completion.chunk SSE 流式包络手写（role 首块、跨帧 content 增量块、finish_reason 终止块与独立 usage 尾块） |
 | OpenAI 兼容接口 | tests/dict-entry-tests.html | 2026-11-23 | 2026-11-23 纳入实测 constraint 双义项词条响应夹具并核验解析与缓存链路 |
 | OpenAI 兼容接口 | tests/dict-settings-tests.html | 2026-11-23 | 2026-11-23 对照百炼/硅基流动实测 chat.completion.chunk 流式响应核实 |
 | OpenAI 兼容接口 | tests/dict-protocol-tests.html | 2026-11-23 | 2026-11-23 对照百炼/MiniMax/硅基流动实测 SSE 流式帧（含 reasoning_content 与 usage 尾块）核实 |

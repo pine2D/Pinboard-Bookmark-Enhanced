@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="pbp-expected-count" content="10"><title>md-translate Runtime Tests</title>
+<link rel="stylesheet" href="../md-preview.css">
+<style>
+#results { font-family: monospace; padding: 16px; }
+.case { padding: 4px 8px; margin: 4px 0; white-space: pre-wrap; }
+.pass { color: #176; }
+.fail { color: #b00; font-weight: bold; }
+</style></head>
+<body>
+<div id="reader-fixture">
+  <aside id="rail" class="rail">
+    <div class="rail-section" id="export-section"><div class="rail-label">Export</div></div>
+    <nav id="toc" class="toc rail-section">
+      <div class="rail-label">Contents</div>
+      <ul id="toc-list" class="toc-list">
+        <li><a href="#intro" data-slug="intro">Introduction</a></li>
+      </ul>
+    </nav>
+    <details id="reader-source-details" class="rail-section">
+      <summary class="rail-label"><span>Source</span></summary>
+      <span id="source-badge" class="source-badge">
+        <button type="button" class="src-seg active" data-engine="local">Defuddle</button>
+      </span>
+      <div class="view-toggle">
+        <button id="btn-raw" class="toggle-btn" aria-pressed="false">Raw</button>
+        <button id="btn-rendered" class="toggle-btn active" aria-pressed="true">Rendered</button>
+      </div>
+    </details>
+  </aside>
+  <main>
+    <div class="doc-body">
+      <h1 id="article-title" class="article-title">Distributed Consensus Notes</h1>
+      <article id="rendered-view" class="content-view" tabindex="-1"></article>
+      <pre id="raw-view" class="content-view hidden"></pre>
+    </div>
+  </main>
+</div>
+<div id="results"></div>
+
+<!-- Load md-preview.js before installing chrome-mock so _pbpReaderBoot hits its
+     documented file:// bailout while exporting real pbpRailCollapsible; load
+     shared.js after chrome-mock so shared.js registers its optSyncEnabled
+     cache-invalidation listener ahead of md-ai-core.js and md-translate.js. -->
+<script src="../vendor/turndown.js"></script>
+<script src="../vendor/marked.min.js"></script>
+<script src="../vendor/purify.min.js"></script>
+<script src="../md-convert.js"></script>
+<script src="../i18n.js"></script>
+<script src="../md-preview.js"></script>
+<script src="fixtures/chrome-mock.js"></script>
+<script>
+try { localStorage.removeItem("pp-sync-enabled"); } catch (_) {}
+const mock = pbpChromeMock.install({
+  permissions: { origins: ["https://api.openai.com/*"] },
+  storage: {
+    local: {
+      optSyncEnabled: false,
+      personalLibraryAccount: "tr_alpha",
+      aiProvider: "openai",
+      openaiApiKey: "sk-mock-local-only",
+      openaiModel: "gpt-6-luna",
+      previewAiEnabled: true,
+      translateTargetLang: "zh-CN",
+      translateGlossary: "Raft => 筏式共识",
+      trHotkeyConfirm: true,
+    },
+    sync: {
+      syncApiKeys: false,
+      aiProvider: "openai",
+      openaiModel: "gpt-6-luna",
+      previewAiEnabled: true,
+      translateTargetLang: "zh-CN",
+      trHotkeyConfirm: true,
+    },
+  },
+});
+window.t = function t(key, ...values) {
+  return key + (values.length ? ":" + values.join(",") : "");
+};
+</script>
+<script src="../shared.js"></script>
+<script src="../vocab-store.js"></script>
+<script src="../ai.js"></script>
+<script src="../ai-cache.js"></script>
+<script src="../md-ai-core.js"></script>
+<script src="../md-translate.js"></script>
+<script>
+const resultsEl = document.getElementById("results");
+let pass = 0, fail = 0;
+async function test(name, fn) {
+  const row = document.createElement("div");
+  try {
+    await fn();
+    pass++;
+    row.className = "case pass";
+    row.textContent = "PASS " + name;
+  } catch (err) {
+    fail++;
+    row.className = "case fail";
+    row.textContent = "FAIL " + name + "\n  " + (err && (err.stack || err.message || err));
+  }
+  resultsEl.appendChild(row);
+}
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg || "assertion failed");
+}
+const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+async function settle(pred, label = "condition") {
+  for (let i = 0; i < 300; i++) {
+    if (pred()) return;
+    await tick(10);
+  }
+  throw new Error("timed out waiting for " + label);
+}
+
+// Hand-written OpenAI Chat Completions SSE response envelope (official wire shape;
+// === undefined defaults so empty strings/zeroes are never swallowed).
+// Emits separate role chunk -> incremental content chunks -> finish_reason stop chunk
+// -> trailing empty-choices usage chunk -> [DONE], exercising cross-chunk SSE JSON parsing.
+function makeOpenAiSseResponse(opts = {}) {
+  const content = opts.content === undefined ? "" : opts.content;
+  const finishReason = opts.finishReason === undefined ? "stop" : opts.finishReason;
+  const usage = opts.usage === undefined ? { prompt_tokens: 48, completion_tokens: 32, total_tokens: 80 } : opts.usage;
+  const chunk = (choices, chunkUsage = null) => "data: " + JSON.stringify({
+    id: "chatcmpl-fixture-01",
+    object: "chat.completion.chunk",
+    created: 1730000000,
+    model: "gpt-6-luna",
+    system_fingerprint: "",
+    choices,
+    usage: chunkUsage,
+  });
+  const parts = [];
+  if (content.length > 1) {
+    const mid = Math.floor(content.length / 2);
+    parts.push(content.slice(0, mid), content.slice(mid));
+  } else if (content.length === 1) {
+    parts.push(content);
+  }
+  const lines = [
+    chunk([{ index: 0, delta: { role: "assistant", content: "" }, logprobs: null, finish_reason: null }]),
+    ...parts.map((part) => chunk([{ index: 0, delta: { content: part }, logprobs: null, finish_reason: null }])),
+    chunk([{ index: 0, delta: { content: null }, logprobs: null, finish_reason: finishReason }]),
+    ...(usage === null ? [] : [chunk([], usage)]),
+    "data: [DONE]",
+    "",
+  ];
+  return new Response(lines.join("\n\n"), {
+    status: 200,
+    headers: { "Content-Type": "text/event-stream; charset=utf-8" },
+  });
+}
+
+(async () => {
+  const fetchQueue = [];
+  const fetchBodies = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const body = init && init.body ? JSON.parse(init.body) : null;
+    fetchBodies.push({ url: String(url), body });
+    const handler = fetchQueue.shift();
+    if (!handler) throw new Error("unexpected live fetch to " + url);
+    return typeof handler === "function" ? handler(url, body, init) : handler;
+  };
+  try {
+    await pbpAiCacheClearReclaimable();
+
+    await test("pbpTrBlockHash preserves legacy v1 hashes and salts diverged link/table/math/code/citation blocks", () => {
+      const plainWithBracket = "See [Guide](https://example.com/guide) and `raft_node`, $$E=mc^2$$, $x_1$, $5 to $10, ![pic](https://img.example/a.png), [[1]](#fn:1), and https://example.com/raw.";
+      const hPlain = pbpTrBlockHash(plainWithBracket);
+      assert(typeof hPlain === "string" && hPlain.length > 0 && hPlain === pbpAiHash(plainWithBracket),
+        "legacy-compatible bracket block preserves v1 hash");
+
+      const tableMd = "<table><tr><td>[Cell](https://en.wikipedia.org/wiki/A_(unit)) and ⟦C1⟧</td></tr></table>";
+      const hTable = pbpTrBlockHash(tableMd);
+      assert(typeof hTable === "string" && hTable !== pbpAiHash(tableMd),
+        "parenthesized Wikipedia link inside table diverges from v1 and receives s2 structural salt");
+    });
+
+    await test("pbpTrExportTargetLang reflects uninitialized state and initialized non-auto target language", async () => {
+      assert(window.pbpTrExportTargetLang() === "", "empty before pbpTrInit");
+
+      const view = document.getElementById("rendered-view");
+      const longFiller = Array.from({ length: 18 }, (_, i) =>
+        ` Raft consensus replication safety invariant sentence ${i + 1} ensures monotonic leader completeness across quorums.`
+      ).join("");
+      view.innerHTML = [
+        '<h2 id="intro">Introduction to Raft</h2>',
+        `<p>Leader election coordinates cluster nodes reliably.${longFiller}</p>`,
+        "<p>Log replication commits state machine entries safely across majority quorums.</p>",
+      ].join("");
+      pbpAiIndexBlocks(view);
+
+      document.dispatchEvent(new CustomEvent("pbp:rendered", {
+        detail: {
+          url: "https://consensus.example/raft",
+          title: "Distributed Consensus Notes",
+          account: "tr_alpha",
+        },
+      }));
+      await settle(() => !!_pbpTrState && Array.isArray(_pbpTrState.work) && _pbpTrState.work.length === 3, "st.work built");
+      await _pbpTrState.workReady;
+
+      assert(document.getElementById("tr-section"), "#tr-section mounted in rail");
+      assert(window.pbpTrExportTargetLang() === "zh-CN", "export target lang returns explicit zh-CN");
+    });
+
+    await test("rail change-lang button invokes pbpOpenOptionsTab('reader') and scroll listener updates viewTopBlock", async () => {
+      let openedTab = "";
+      const origOpenOpt = window.pbpOpenOptionsTab;
+      window.pbpOpenOptionsTab = (tab) => { openedTab = tab; };
+      try {
+        document.getElementById("tr-change-lang").click();
+        assert(openedTab === "reader", "#tr-change-lang opens reader options tab");
+      } finally {
+        if (origOpenOpt === undefined) delete window.pbpOpenOptionsTab;
+        else window.pbpOpenOptionsTab = origOpenOpt;
+      }
+
+      document.querySelector("#rendered-view [data-pb]")?.scrollIntoView({ block: "start" });
+      window.dispatchEvent(new Event("scroll"));
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      assert(_pbpTrState.viewTopBlock === 1, "scroll listener ran rAF block tracker: " + _pbpTrState.viewTopBlock);
+      window.scrollTo(0, 0);
+    });
+
+    await test("hotkey 't' in zen mode opens confirmation bar, checkbox updates trHotkeyConfirm, and Escape closes bar", async () => {
+      // Also exercise _pbpTrHotkeyTokens fallback when data-tokens attribute is absent
+      const est = document.getElementById("tr-estimate");
+      const prevTokens = est?.dataset?.tokens;
+      if (est?.dataset) delete est.dataset.tokens;
+      document.body.classList.add("zen");
+      try {
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "t", bubbles: true, cancelable: true }));
+        const bar = document.getElementById("tr-ask");
+        assert(bar && bar.getAttribute("role") === "alert", "zen mode 't' opens #tr-ask confirmation bar");
+        const box = bar.querySelector('input[type="checkbox"]');
+        box.focus();
+        box.checked = true;
+        box.dispatchEvent(new Event("change", { bubbles: true }));
+        let storedConfirm = true;
+        await settle(() => {
+          chrome.storage.local.get("trHotkeyConfirm").then((d) => { storedConfirm = d.trHotkeyConfirm; });
+          return storedConfirm === false;
+        }, "trHotkeyConfirm persisted as false");
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+        assert(!document.getElementById("tr-ask"), "Escape closes #tr-ask confirmation bar");
+      } finally {
+        if (est?.dataset && prevTokens !== undefined) est.dataset.tokens = prevTokens;
+        document.body.classList.remove("zen");
+        await chrome.storage.local.set({ trHotkeyConfirm: true });
+      }
+    });
+
+    await test("storage.onChanged updates target language and optSyncEnabled routing live", async () => {
+      await chrome.storage.local.set({ translateTargetLang: "ja" });
+      await settle(() => window.pbpTrExportTargetLang() === "ja" && _pbpTrState.target.code === "ja",
+        "target language updated to ja");
+      await chrome.storage.local.set({ translateTargetLang: "auto" });
+      await settle(() => window.pbpTrExportTargetLang() === "", "auto target language exports empty dc:language");
+      await chrome.storage.local.set({ optSyncEnabled: true });
+      await settle(() => window.pbpTrExportTargetLang() === "zh-CN" && _pbpTrState.target.code === "zh-CN",
+        "optSyncEnabled rerouted to sync zh-CN");
+      await chrome.storage.sync.set({ translateTargetLang: "de", trHotkeyConfirm: false });
+      await settle(() => window.pbpTrExportTargetLang() === "de" &&
+        _pbpTrState.target.code === "de" &&
+        _pbpTrState.s.trHotkeyConfirm === false,
+        "routed sync settings update target.code, export lang, and hotkey confirm");
+      await chrome.storage.local.set({ optSyncEnabled: false, translateTargetLang: "zh-CN", trHotkeyConfirm: true });
+      await settle(() => window.pbpTrExportTargetLang() === "zh-CN" &&
+        _pbpTrState.target.code === "zh-CN" &&
+        _pbpTrState.s.trHotkeyConfirm === true,
+        "restored local routing and hotkey confirm");
+      await chrome.storage.sync.set({ translateTargetLang: "ko" });
+      await tick(20);
+      assert(window.pbpTrExportTargetLang() === "zh-CN" && _pbpTrState.target.code === "zh-CN",
+        "unrouted sync change ignored when optSyncEnabled is false");
+      await chrome.storage.sync.set({ translateTargetLang: "zh-CN", trHotkeyConfirm: true });
+    });
+
+    await test("stop button aborts an in-flight stream and settles deferred pendingLangChange cleanly", async () => {
+      let enteredFetch = false;
+      fetchQueue.push((_url, _body, init) => new Promise((_resolve, reject) => {
+        enteredFetch = true;
+        init?.signal?.addEventListener("abort", () => {
+          reject(new DOMException("Aborted", "AbortError"));
+        }, { once: true });
+      }));
+      document.getElementById("btn-translate").click();
+      await settle(() => enteredFetch && _pbpTrState.running, "in-flight translation started");
+      // Change target language while run is active -> stashes pendingLangChange and aborts/settles on stop
+      await chrome.storage.local.set({ translateTargetLang: "fr" });
+      await settle(() => _pbpTrState.pendingLangChange?.translateTargetLang === "fr", "pendingLangChange stashed");
+      const stopBtn = document.getElementById("btn-tr-stop");
+      assert(stopBtn && !stopBtn.hidden, "stop button visible while translation is running");
+      stopBtn.click();
+      await settle(() => !_pbpTrState.running && window.pbpTrExportTargetLang() === "fr",
+        "stop + pendingLangChange settled target language to fr");
+      await chrome.storage.local.set({ translateTargetLang: "zh-CN" });
+      await settle(() => window.pbpTrExportTargetLang() === "zh-CN", "restored zh-CN before main batch test");
+    });
+
+    await test("batch stream truncation downgrades incomplete items to single-block stream, and handles single-block failure + retry", async () => {
+      // Call 1: auto-glossary extraction (article > 1500 chars triggers _pbpTrExtractGlossary; cached in IDB)
+      fetchQueue.push(() => makeOpenAiSseResponse({
+        content: JSON.stringify({ terms: [{ term: "quorums", translation: "法定多数" }] }),
+        usage: { prompt_tokens: 60, completion_tokens: 20, total_tokens: 80 },
+      }));
+      // Call 2: packed batch truncates mid-item (finishReason: "length" -> onTruncated -> all 3 blocks downgrade to requestSingle)
+      fetchQueue.push(() => makeOpenAiSseResponse({
+        content: '{"translations":[{"id":1,"text":"筏式',
+        finishReason: "length",
+      }));
+      // Call 3: requestSingle for block 1 succeeds
+      fetchQueue.push(() => makeOpenAiSseResponse({
+        content: JSON.stringify({ translations: [{ id: 1, text: "筏式共识导论" }] }),
+      }));
+      // Call 4: requestSingle for block 2 succeeds (conserves length ratio)
+      const tr2 = "领导者选举可靠地协调集群节点。" + "筏式共识复制安全不变量确保跨法定多数的单调领导者完备性。".repeat(16);
+      fetchQueue.push(() => makeOpenAiSseResponse({
+        content: JSON.stringify({ translations: [{ id: 2, text: tr2 }] }),
+      }));
+      // Call 5: requestSingle for block 3 truncates -> plants .pb-tr-err failure card!
+      fetchQueue.push(() => makeOpenAiSseResponse({
+        content: '{"translations":[{"id":3,"text":"日志复制"}',
+        finishReason: "length",
+      }));
+
+      document.getElementById("btn-translate").click();
+      await settle(() => !_pbpTrState.running && document.querySelectorAll("#rendered-view .pb-tr-err").length === 1,
+        "run settled with 2 translated blocks and 1 failed block");
+
+      assert(_pbpTrState.status === "partial", "status is partial when 1 block failed");
+      assert(_pbpTrState.usage.inTok > 0 && _pbpTrState.usage.outTok > 0, "real SSE usage accumulated across glossary + blocks");
+      assert(document.querySelectorAll("#rendered-view .pb-tr").length === 2, "blocks 1 and 2 rendered .pb-tr");
+      assert(document.querySelector("#rendered-view .pb-tr-err .pb-tr-err-reason")?.textContent.includes("aiErrorOutputTruncated"),
+        "error card reason reports output truncation");
+
+      // Retry failed block 3 via its inline .pb-tr-err-retry button: first truncate once (L3565), then succeed!
+      fetchQueue.push(() => makeOpenAiSseResponse({
+        content: '{"translations":[{"id":3,"text":"截断"}',
+        finishReason: "length",
+      }));
+      const retryBtn1 = document.querySelector("#rendered-view .pb-tr-err .pb-tr-err-retry");
+      retryBtn1.click();
+      await settle(() => !document.querySelector("#rendered-view .pb-tr-err .pb-tr-err-retry")?.disabled && fetchQueue.length === 0,
+        "truncated single-block retry finished");
+      assert(document.querySelectorAll("#rendered-view .pb-tr-err").length === 1, "truncated retry keeps error card");
+      assert(document.querySelector("#rendered-view .pb-tr-err .pb-tr-err-reason")?.textContent.includes("aiErrorOutputTruncated"),
+        "truncated retry preserves truncation reason on error card");
+
+      // Now retry all failed (#tr-retry-all) with valid full response -> completes article to 'done'!
+      fetchQueue.push(() => makeOpenAiSseResponse({
+        content: JSON.stringify({ translations: [{ id: 3, text: "日志复制在多数派法定节点间安全提交状态机条目。" }] }),
+      }));
+      document.getElementById("tr-retry-all").click();
+      await settle(() => _pbpTrState.status === "done", "retry-all completes remaining block");
+      assert(document.querySelectorAll("#rendered-view .pb-tr").length === 3, "all 3 blocks translated");
+    });
+
+    await test("view toggle buttons, startViewTransition, TOC sync, and pbpViewMarkdown export strip UI nodes across flat and forum DOMs", async () => {
+      let vtCalled = 0;
+      const origVT = document.startViewTransition;
+      document.startViewTransition = (cb) => {
+        vtCalled++;
+        cb();
+        return { finished: Promise.resolve() };
+      };
+      const origReduced = window.pbpPrefersReducedMotion;
+      window.pbpPrefersReducedMotion = () => false;
+      try {
+        const trOnlyBtn = document.querySelector('#tr-view-toggle button[data-tr-mode="translated"]');
+        trOnlyBtn.click();
+        await tick(10);
+        assert(vtCalled >= 1 && document.body.classList.contains("tr-only"), "translated view transition applied");
+        assert(document.querySelector('#toc-list a[data-slug="intro"]').textContent === "筏式共识导论",
+          "TOC link swaps to translated heading in translated-only mode");
+        assert(typeof window.pbpViewMarkdown === "function" && window.pbpViewMarkdown().includes("筏式共识导论"),
+          "pbpViewMarkdown exports translated blocks");
+
+        // Forum comment body serialization branch (_pbpTrSerializeForumView) strips .pb-tr-err & .pbp-img-fix-ui
+        const forumProbe = document.createElement("div");
+        forumProbe.className = "pb-comment-body";
+        const fakeErr = document.createElement("div");
+        fakeErr.className = "pb-tr-err";
+        fakeErr.textContent = "FAKE TR ERR UI TEXT";
+        const fakeImgFix = document.createElement("div");
+        fakeImgFix.className = "pbp-img-fix-ui";
+        fakeImgFix.textContent = "FAKE IMG FIX BUTTON";
+        document.getElementById("rendered-view").append(forumProbe, fakeErr, fakeImgFix);
+        try {
+          const forumTrOnly = window.pbpViewMarkdown();
+          assert(forumTrOnly.includes("筏式共识导论") && !forumTrOnly.includes("Introduction to Raft") &&
+            !forumTrOnly.includes("FAKE TR ERR UI TEXT") && !forumTrOnly.includes("FAKE IMG FIX BUTTON"),
+            "forum translated-only serializer drops [data-pb-tr-done] originals and UI chrome");
+          document.querySelector('#tr-view-toggle button[data-tr-mode="bilingual"]').click();
+          await tick(10);
+          const forumBilingual = window.pbpViewMarkdown();
+          assert(forumBilingual.includes("Introduction to Raft") && forumBilingual.includes("筏式共识导论") &&
+            !forumBilingual.includes("FAKE TR ERR UI TEXT") && !forumBilingual.includes("FAKE IMG FIX BUTTON"),
+            "forum bilingual serializer keeps both original and .pb-tr while stripping UI chrome");
+        } finally {
+          forumProbe.remove();
+          fakeErr.remove();
+          fakeImgFix.remove();
+        }
+      } finally {
+        document.startViewTransition = origVT;
+        window.pbpPrefersReducedMotion = origReduced;
+      }
+    });
+
+    await test("stale verdict enables explicit retranslate action without touching current translation until clicked", async () => {
+      _pbpTrState.staleVerdict = "stale";
+      _pbpTrSetStatus(_pbpTrState, "done");
+      const tr2 = "新版领导者选举可靠协调集群节点。" + "筏式共识复制安全不变量确保跨法定多数的单调领导者完备性。".repeat(16);
+      // Auto-glossary was cached in IDB during the previous run, so retranslate dispatches 1 packed batch request
+      fetchQueue.push(() => makeOpenAiSseResponse({
+        content: JSON.stringify({
+          translations: [
+            { id: 1, text: "新版筏式共识导论" },
+            { id: 2, text: tr2 },
+            { id: 3, text: "新版日志复制在多数派法定节点间安全提交状态机条目。" },
+          ],
+        }),
+      }));
+      document.getElementById("btn-translate").click();
+      await settle(() => !_pbpTrState.running && _pbpTrState.status === "done" &&
+        document.querySelector("#rendered-view .pb-tr")?.textContent.includes("新版筏式共识导论"),
+        "stale done button re-runs full retranslate");
+    });
+
+    await test("visibilitychange flushes cache, and account/article replacement reset safely without auto-spending tokens", async () => {
+      const w0 = _pbpTrState.work[0];
+      const flushSentinel = "隐藏刷新哨兵译文";
+      _pbpTrState.flushBuf = { [w0.hash]: flushSentinel };
+      const origVis = Object.getOwnPropertyDescriptor(document, "visibilityState");
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+      try {
+        document.dispatchEvent(new Event("visibilitychange"));
+        assert(Object.keys(_pbpTrState.flushBuf).length === 0, "visibilitychange synchronously drained flushBuf");
+        await settle(() => !_pbpTrState.flushInflight, "visibilitychange flushInflight settled");
+        const flushedEntry = await pbpTrCacheGet(
+          _pbpTrState.url,
+          _pbpTrState.target.code,
+          _pbpTrState.modelKey,
+          _pbpTrState.account,
+        );
+        assert(flushedEntry?.blocks?.[w0.hash] === flushSentinel,
+          "visibilitychange persisted sentinel block to IndexedDB");
+      } finally {
+        if (origVis) Object.defineProperty(document, "visibilityState", origVis);
+        else delete document.visibilityState;
+      }
+
+      _pbpTrState.replaceRun = true;
+      document.dispatchEvent(new CustomEvent("pbp:account-changed", { detail: { account: "tr_beta" } }));
+      assert(_pbpTrState.account === "tr_beta" && _pbpTrState.replaceRun === false,
+        "pbp:account-changed updates owner and disarms replaceRun");
+
+      const fetchesBeforeReplace = fetchBodies.length;
+      document.dispatchEvent(new CustomEvent("pbp:article-will-replace", { detail: { revision: 2 } }));
+      assert(window.pbpViewMarkdown === null && _pbpTrState.status === "idle",
+        "pbp:article-will-replace clears pbpViewMarkdown export closure");
+
+      const view = document.getElementById("rendered-view");
+      view.innerHTML = "<p>Fresh replacement transcript paragraph one.</p><p>Fresh replacement transcript paragraph two.</p>";
+      pbpAiIndexBlocks(view);
+      document.dispatchEvent(new CustomEvent("pbp:article-replaced", {
+        detail: { revision: 2, url: "https://consensus.example/raft", title: "Replaced", account: "tr_beta" },
+      }));
+      await settle(() => _pbpTrState.work.length === 2, "pbp:article-replaced rebuilt st.work for new blocks");
+      await _pbpTrState.workReady;
+      assert(fetchBodies.length === fetchesBeforeReplace, "article replacement never auto-spends AI tokens");
+    });
+  } finally {
+    if (typeof _pbpTrState === "object" && _pbpTrState) {
+      try { await settle(() => !_pbpTrState.flushInflight, "final flushInflight settled"); }
+      catch (_) { /* best-effort teardown drain before wiping reclaimable IDB rows */ }
+    }
+    await pbpAiCacheClearReclaimable();
+    try { localStorage.removeItem("pp-sync-enabled"); } catch (_) {}
+    globalThis.fetch = origFetch;
+  }
+
+  document.title = fail ? "FAIL md-translate Runtime Tests" : "PASS md-translate Runtime Tests";
+})();
+</script></body></html>
