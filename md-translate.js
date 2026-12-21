@@ -4325,9 +4325,13 @@ function _pbpTrSetMode(st, mode, persist) {
 // visible line) is kept in lockstep with textContent here too, or the
 // tooltip would keep showing the original heading after a translated swap.
 function _pbpTrSyncToc(st, mode) {
+  const view = document.getElementById("rendered-view");
   document.querySelectorAll("#toc-list a[data-slug]").forEach((a) => {
     if (mode === "translated") {
-      const headEl = document.getElementById(a.dataset.slug);
+      const slug = a.dataset.slug;
+      const headEl = (view && slug)
+        ? view.querySelector("#" + (typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(slug) : slug))
+        : null;
       if (!headEl || !headEl.dataset.pb) return;
       // Relies on _pbpTrFill keeping .pb-tr as the heading's immediate next sibling
       // (it removes any .pb-tr-err pill before inserting). Missing/failed translations

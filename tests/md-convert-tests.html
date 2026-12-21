@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1056"><title>md-convert Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1068"><title>md-convert Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -6067,6 +6067,264 @@ window._pbpSvgBakeAuditDone = (async () => {
     JSON.stringify(g2SpecRes.pixels));
 })();
 
+window._pbpBatch3HardeningDone = (async () => {
+  section("Batch 3: lazy images, <base href>, heading ID anti-clobbering, table <pre>, math & EPUB fidelity");
+
+  // 1. pbpNormalizeLazyImages + pbpUpgradeSrcsetImages: uppercase DATA:, data: srcset removal, <picture><source>, and <base href>
+  {
+    const doc1 = new DOMParser().parseFromString(
+      '<!doctype html><html><head><base href="https://assets.example.org/blog/2026/"></head><body>'
+      + '<img id="wp" src="DATA:image/gif;base64,R0lGODlhAQABAIAAAAAAAP" srcset="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP 1w" data-srcset="p-400.jpg 400w, p-1200.jpg 1200w">'
+      + '<img id="up" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP" srcset="DATA:image/gif;base64,R0lGODlhAQABAIAAAAAAAP 1w" data-src="low.jpg" data-srcset="low.jpg 400w, hi.jpg 1200w">'
+      + '<picture><source data-srcset="hero-800.webp 800w, hero-1600.webp 1600w"><img id="pic" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP" alt="Hero"></picture>'
+      + '</body></html>',
+      "text/html"
+    );
+    const nNorm = pbpNormalizeLazyImages(doc1, "https://example.com/post");
+    const nUp = pbpUpgradeSrcsetImages(doc1, "https://example.com/post");
+    const wp = doc1.getElementById("wp");
+    const up = doc1.getElementById("up");
+    const pic = doc1.getElementById("pic");
+    check("Batch 3.1a: pbpNormalizeLazyImages + pbpUpgradeSrcsetImages honor <base href>, uppercase DATA:, data: srcset removal, and <picture><source> fallback",
+      nNorm === 3 && nUp === 1
+        && wp.getAttribute("src") === "https://assets.example.org/blog/2026/p-1200.jpg"
+        && !wp.hasAttribute("srcset")
+        && up.getAttribute("src") === "https://assets.example.org/blog/2026/hi.jpg"
+        && !up.hasAttribute("srcset")
+        && pic.getAttribute("src") === "https://assets.example.org/blog/2026/hero-1600.webp",
+      doc1.body.innerHTML);
+  }
+
+  // 2. fixLazyImages via Zhihu site rule: whitespace/data data-original does not poison data-actualsrc, uppercase DATA: src & data: srcset cleaned
+  {
+    const zhLazyDoc = new DOMParser().parseFromString(
+      '<!doctype html><html lang="zh"><head><title>Zh</title></head><body>'
+      + '<script id="js-initialData" type="text/json">'
+      + JSON.stringify({ initialState: { entities: { articles: { "200": {
+        title: "Lazy Img Post",
+        content: '<p><img src="DATA:image/svg+xml;utf8,&lt;svg&gt;&lt;/svg&gt;" srcset="data:image/gif;base64,xx 1w" data-original="   " data-actualsrc="https://picx.zhimg.com/v2-real.jpg"></p>'
+      } } } } })
+      + '<\/script></body></html>',
+      "text/html"
+    );
+    const zhHit = applySiteRule(zhLazyDoc, "https://zhuanlan.zhihu.com/p/200");
+    const probe = document.implementation.createHTMLDocument("").createElement("div");
+    probe.innerHTML = zhHit ? zhHit.contentHtml : "";
+    const img = probe.querySelector("img");
+    check("Batch 3.1b: Zhihu fixLazyImages skips whitespace/placeholder candidates, promotes uppercase DATA: src, and clears data: srcset",
+      !!img && img.getAttribute("src") === "https://picx.zhimg.com/v2-real.jpg" && !img.hasAttribute("srcset"),
+      probe.innerHTML);
+  }
+
+  // 3. Heading ID anti-clobbering across renderMarkdown, buildToc, and raw HTML <h1..h6 id="...">
+  {
+    const clobberMd = [
+      "## ask-input",
+      "",
+      "## ask-input",
+      "",
+      "## raw-view",
+      "",
+      '<h3 id="rendered-view">Injected raw heading</h3>',
+      "",
+      "## Normal Section"
+    ].join("\n");
+    const html = renderMarkdown(clobberMd);
+    const toc = buildToc(clobberMd, { minLevel: 2, maxLevel: 4 });
+    const parsed = new DOMParser().parseFromString(html, "text/html");
+    const ids = [...parsed.querySelectorAll("h1,h2,h3,h4,h5,h6")].map((h) => h.id);
+    check("Batch 3.2a: renderMarkdown and buildToc namespace reserved reader shell/overlay IDs to h-* in lockstep without shadowing getElementById",
+      JSON.stringify(ids) === JSON.stringify(["h-ask-input", "h-ask-input-1", "h-raw-view", "h-rendered-view", "normal-section"])
+        && JSON.stringify(toc.headings.map((h) => h.slug)) === JSON.stringify(["h-ask-input", "h-ask-input-1", "h-raw-view", "normal-section"])
+        && toc.tocMarkdown.includes("(#h-ask-input)")
+        && toc.tocMarkdown.includes("(#h-ask-input-1)"),
+      JSON.stringify({ ids, toc: toc.headings }));
+  }
+
+  // 4. Headered table containing multi-line <pre><code> preserves code newlines via complex-table passthrough
+  {
+    const tblHtml = '<table><thead><tr><th>Lang</th><th>Example</th></tr></thead>'
+      + '<tbody><tr><td>JS</td><td><pre><code class="language-js">const a = 1;\n\nconst b = 2;</code></pre></td></tr></tbody></table>';
+    const md = htmlToMarkdown(tblHtml, {});
+    const rendered = renderMarkdown(md);
+    const doc = new DOMParser().parseFromString(rendered, "text/html");
+    const pre = doc.querySelector("table pre");
+    check("Batch 3.2b: table cell containing multi-line <pre> preserves newlines across htmlToMarkdown -> renderMarkdown",
+      !!pre && pre.textContent.includes("const a = 1;\n\nconst b = 2;"),
+      JSON.stringify({ md, rendered }));
+  }
+
+  // 5. \(...\) and \[...\] containing multiple _ or * pairs survive marked without <em>/<del> splitting
+  {
+    const rawMathMd = "Let \\(a_1 + b_2\\) and \\(f*g + h*k\\) hold, with:\n\n\\[\nx_1 * y_2 = z_3\n\\]";
+    const normMd = pbpLatexNormalize(rawMathMd);
+    const normMd2 = pbpLatexNormalize(normMd);
+    const rendered = renderMarkdown(normMd);
+    const host = document.createElement("div");
+    host.innerHTML = rendered;
+    renderMathInElement(host, {
+      delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }],
+      throwOnError: false
+    });
+    const texOut = pbpMarkdownMathAsTex(normMd);
+    check("Batch 3.2c: pbpLatexNormalize escapes emphasis inside \\(...\\)/\\[...\\] idempotently so KaTeX renders all formulas and text export unescapes cleanly",
+      normMd === normMd2
+        && !/<em>/.test(rendered)
+        && host.querySelectorAll(".katex").length === 3
+        && texOut.includes("$a_1 + b_2$")
+        && texOut.includes("$f*g + h*k$")
+        && texOut.includes("$$\nx_1 * y_2 = z_3\n$$"),
+      JSON.stringify({ normMd, rendered, katexCount: host.querySelectorAll(".katex").length, texOut }));
+  }
+
+  // 6. pbpMarkdownMathAsTex preserves pipe-table cell boundaries on both outer- and inner-piped GFM tables idempotently
+  {
+    const tableMd = [
+      "Prose $|a \\| b|$ stays unescaped.",
+      "",
+      "| Name | Formula |",
+      "|---|---|",
+      "| Outer | $\\|x\\| + \\\\\\|y\\\\\\| + a\\_1$ |",
+      "",
+      "Name | Formula",
+      "---|---",
+      "Inner | $\\|u\\| + b\\_2$"
+    ].join("\n");
+    const tex1 = pbpMarkdownMathAsTex(tableMd);
+    const tex2 = pbpMarkdownMathAsTex(tex1);
+    const parsedExport = new DOMParser().parseFromString(renderMarkdown(tex1), "text/html");
+    const rowCells = [...parsedExport.querySelectorAll("tbody tr")].map((tr) => tr.querySelectorAll("td").length);
+    check("Batch 3.2d: pbpMarkdownMathAsTex preserves GFM pipe-table cell boundaries idempotently while unescaping prose math",
+      tex1 === tex2
+        && tex1.includes("Prose $|a | b|$ stays unescaped.")
+        && tex1.includes("| Outer | $\\|x\\| + \\Vert y\\Vert + a_1$ |")
+        && tex1.includes("Inner | $\\|u\\| + b_2$")
+        && parsedExport.body.textContent.includes("a_1")
+        && parsedExport.body.textContent.includes("b_2")
+        && JSON.stringify(rowCells) === JSON.stringify([2, 2]),
+      JSON.stringify({ tex1, tex2, rowCells, bodyText: parsedExport.body.textContent }));
+  }
+
+  // 7. pbpEpubContentOpf pure layer canonicalizes dc:language via pbpEpubLang
+  {
+    const opfZh = pbpEpubContentOpf({ title: "T", url: "https://e.com/zh", clipped: "2026-12-21", lang: "zh_CN" }, []);
+    const opfFree = pbpEpubContentOpf({ title: "T", url: "https://e.com/cc", clipped: "2026-12-21", lang: "Classical Chinese" }, []);
+    check("Batch 3.4a: pbpEpubContentOpf canonicalizes non-BCP-47 meta.lang in <dc:language>",
+      opfZh.includes("<dc:language>zh-CN</dc:language>") && opfFree.includes("<dc:language>und</dc:language>"),
+      JSON.stringify({ opfZh, opfFree }));
+  }
+
+  // 8. pbpBuildEpub strips empty id="" and deduplicates duplicate IDs across h5/h6 and all elements
+  {
+    const epubEntries = _pbpZipEntries(new Uint8Array(await pbpBuildEpub({
+      md: "##### ✨\n\n###### 🚀\n\n##### Notes\n\n<h5 id=\"notes\">Duplicate h5</h5>",
+      meta: { title: "Subheading ID Test", url: "https://example.com/sub", lang: "zh_CN", clipped: "2026-12-21" },
+      images: new Map()
+    }).arrayBuffer()));
+    const dec = new TextDecoder();
+    const opfText = dec.decode(epubEntries.find((e) => e.name === "OEBPS/content.opf").data);
+    const xhtmlText = dec.decode(epubEntries.find((e) => e.name === "OEBPS/content.xhtml").data);
+    const xdoc = new DOMParser().parseFromString(xhtmlText, "application/xhtml+xml");
+    const allIdEls = [...xdoc.querySelectorAll("[id]")];
+    const allIds = allIdEls.map((el) => el.getAttribute("id"));
+    check("Batch 3.4b: pbpBuildEpub emits zero parsererror, zero empty id=\"\", zero duplicate IDs across h5/h6, and canonical dc:language",
+      !xdoc.querySelector("parsererror")
+        && opfText.includes("<dc:language>zh-CN</dc:language>")
+        && allIds.every((id) => typeof id === "string" && id.length > 0)
+        && new Set(allIds).size === allIds.length,
+      JSON.stringify({ opfHasZh: opfText.includes("<dc:language>zh-CN</dc:language>"), allIds }));
+  }
+
+  // 9. R2-B1: End-to-end Defuddle 0.19.4 parse preserves promoted hi-res URLs and strips residual data:/DATA: srcset & <source>
+  {
+    const pageUrl = "https://example.com/blog/post";
+    const proseBody = "<p>" + "Defuddle article paragraph with sufficient words to pass extraction scoring cleanly. ".repeat(8) + "</p>";
+    const defDoc = new DOMParser().parseFromString(
+      "<!doctype html><html><head><title>Lazy Defuddle</title></head><body><article><h1>Lazy Defuddle</h1>"
+      + proseBody
+      + '<p><img id="abs-up" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP" srcset="DATA:image/gif;base64,R0lGODlhAQABAIAAAAAAAP 1w" data-src="https://cdn.example.com/low.jpg" data-srcset="https://cdn.example.com/low.jpg 400w, https://cdn.example.com/hi.jpg 1200w" alt="AbsUp"></p>'
+      + '<p><picture><source srcset="DATA:image/gif;base64,R0lGODlhAQABAIAAAAAAAP 1w" data-srcset="https://cdn.example.com/hero-400.webp 400w, https://cdn.example.com/hero-1600.webp 1600w"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP" alt="HeroUpper"></picture></p>'
+      + '<p><picture><source srcset="https://cdn.example.com/pic-400.webp 400w, https://cdn.example.com/pic-1600.webp 1600w"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP" alt="HeroCur"></picture></p>'
+      + '<p><img id="real-up" src="https://cdn.example.com/real-low.jpg" srcset="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP 1w" data-srcset="https://cdn.example.com/real-low.jpg 400w, https://cdn.example.com/real-hi.jpg 1200w" alt="RealUp"></p>'
+      + proseBody
+      + "</article></body></html>",
+      "text/html"
+    );
+    pbpNormalizeLazyImages(defDoc, pageUrl);
+    pbpUpgradeSrcsetImages(defDoc, pageUrl);
+    const parsed = new Defuddle(defDoc).parse();
+    const outDoc = new DOMParser().parseFromString(parsed.content || "", "text/html");
+    const srcs = [...outDoc.querySelectorAll("img")].map((img) => ({
+      alt: img.getAttribute("alt"),
+      src: img.getAttribute("src"),
+      srcset: img.getAttribute("srcset")
+    }));
+    check("Batch 3 R2-B1: end-to-end Defuddle.parse() retains upgraded hi-res URLs and leaves zero data:/DATA: src or srcset",
+      srcs.length === 4
+        && srcs[0].src === "https://cdn.example.com/hi.jpg" && !srcs[0].srcset
+        && srcs[1].src === "https://cdn.example.com/hero-1600.webp" && (!srcs[1].srcset || !/^\s*data:/i.test(srcs[1].srcset))
+        && srcs[2].src === "https://cdn.example.com/pic-1600.webp"
+        && srcs[3].src === "https://cdn.example.com/real-hi.jpg" && !srcs[3].srcset,
+      JSON.stringify(srcs));
+  }
+
+  // 10. R2-B2 + A3b: Raw-HTML <pre> table shields code from pbpLatexNormalize, keeps raw-HTML table \(...\) unescaped for KaTeX, and escapes \(<g>\) in prose
+  {
+    const tableHtml = '<table><thead><tr><th>Code</th><th>Math</th></tr></thead><tbody><tr>'
+      + '<td><pre><code>echo \\(u_1 * v_2\\) &amp;&amp; echo $$$</code></pre></td>'
+      + '<td>Cell \\(a_1 + b_2\\) and \\(f*g\\)</td>'
+      + '</tr></tbody></table>';
+    const md = pbpLatexNormalize("Generated subgroup \\(<g>\\) in prose.\n\n" + htmlToMarkdown(tableHtml, {}));
+    const md2 = pbpLatexNormalize(md);
+    const host = document.createElement("div");
+    host.innerHTML = renderMarkdown(md);
+    renderMathInElement(host, {
+      delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }],
+      throwOnError: false
+    });
+    const codeText = host.querySelector("table pre code")?.textContent || "";
+    const redErrs = host.querySelectorAll('.katex-error, [style*="cc0000"]');
+    check("Batch 3 R2-B2: pbpLatexNormalize shields raw-HTML <pre><code>, renders raw-HTML table \\(...\\) without \\* KaTeX error, and renders prose \\(<g>\\)",
+      md === md2
+        && codeText === "echo \\(u_1 * v_2\\) && echo $$$"
+        && host.querySelectorAll(".katex").length === 3
+        && redErrs.length === 0,
+      JSON.stringify({ md, codeText, katex: host.querySelectorAll(".katex").length, errs: [...redErrs].map((e) => e.textContent) }));
+  }
+
+  // 11. R2-B3: Single-line $$...$$ GFM table cell and \\\\\| TeX linebreak before single bar preserve cell boundaries and single bar
+  {
+    const tblMathHtml = '<table><thead><tr><th>Kind</th><th>Formula</th></tr></thead><tbody>'
+      + '<tr><td>Display</td><td><math display="block" alttext="|x| + \\|y\\|">ignored</math></td></tr>'
+      + '<tr><td>Array</td><td><math alttext="\\begin{array}{c} a \\\\|b| \\end{array}">ignored</math></td></tr>'
+      + '</tbody></table>';
+    const readerMd = htmlToMarkdown(tblMathHtml, {});
+    const exportedMd = pbpMarkdownMathAsTex(readerMd);
+    const reparsed = new DOMParser().parseFromString(renderMarkdown(exportedMd), "text/html");
+    const trs = [...reparsed.querySelectorAll("tbody tr")];
+    check("Batch 3 R2-B3: pbpMarkdownMathAsTex keeps single-line $$...$$ table pipes escaped and preserves TeX \\\\ before |b| without bogus \\Vert",
+      exportedMd.includes("$$\\|x\\| + \\Vert y\\Vert$$")
+        && exportedMd.includes("a \\\\ \\|b\\|")
+        && !exportedMd.includes("Vert b")
+        && trs.length === 2
+        && trs.every((tr) => tr.querySelectorAll("td").length === 2)
+        && trs[0].textContent.includes("Vert y")
+        && trs[1].textContent.includes("|b|"),
+      JSON.stringify({ readerMd, exportedMd, rows: trs.map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent)) }));
+  }
+
+  // 12. R2-A2 + A3a: pbpEpubContentOpf ar_EG sets RTL spine, and _pbpSafeHeadingId preserves ordinary Search/Video/Dict/Export headings
+  {
+    const opfAr = pbpEpubContentOpf({ title: "AR", url: "https://e.com/ar", clipped: "2026-12-21", lang: "ar_EG" }, []);
+    const toc = buildToc("## Search API\n\n## Video Pipeline\n\n## ask-input\n\n## ask-input-hint\n\n## skim-title\n\n## xp-dict-save-menu-1", { minLevel: 2, maxLevel: 4 });
+    check("Batch 3 R2-A2/A3: pbpEpubContentOpf stamps RTL spine on ar_EG and heading reservation spares ordinary English headings",
+      opfAr.includes("<dc:language>ar-EG</dc:language>")
+        && opfAr.includes('<spine page-progression-direction="rtl">')
+        && JSON.stringify(toc.headings.map((h) => h.slug)) === JSON.stringify(["search-api", "video-pipeline", "h-ask-input", "h-ask-input-hint", "h-skim-title", "h-xp-dict-save-menu-1"]),
+      JSON.stringify({ opfAr, slugs: toc.headings.map((h) => h.slug) }));
+  }
+})();
+
 (async () => {
   if (window._pbpSiteEntryDone) await window._pbpSiteEntryDone;
   if (window._pbpExportFixDone) await window._pbpExportFixDone;
@@ -6076,6 +6334,7 @@ window._pbpSvgBakeAuditDone = (async () => {
   if (window._pbpHljsChunkedK14Done) await window._pbpHljsChunkedK14Done;
   if (window._pbpTypoExportDone) await window._pbpTypoExportDone;
   if (window._pbpSvgBakeAuditDone) await window._pbpSvgBakeAuditDone;
+  if (window._pbpBatch3HardeningDone) await window._pbpBatch3HardeningDone;
   document.getElementById("summary").textContent = `${pass} passed, ${fail} failed`;
   document.getElementById("summary").style.color = fail ? "#c00" : "#0a0";
 })();

@@ -66,31 +66,79 @@
     return last;
   }
 
+  function resolveEffectiveBaseHref(rootEl, baseHref) {
+    if (rootEl && typeof rootEl.querySelector === "function") {
+      var baseEl = rootEl.querySelector("base[href]");
+      if (baseEl) {
+        var raw = String(baseEl.getAttribute("href") || "").replace(/^\s+|\s+$/g, "");
+        if (raw) {
+          try {
+            var bu = new URL(raw, baseHref || undefined);
+            if (bu.protocol === "http:" || bu.protocol === "https:") return bu.href;
+          } catch (_) { /* swallow-ok: malformed <base href> falls back to page baseHref */ }
+        }
+      }
+    }
+    return baseHref;
+  }
+
   function pbpNormalizeLazyImages(rootEl, baseHref) {
     if (!rootEl || typeof rootEl.querySelectorAll !== "function") return 0;
+    var effBase = resolveEffectiveBaseHref(rootEl, baseHref);
     var count = 0;
     rootEl.querySelectorAll("img").forEach(function (img) {
       var src = img.getAttribute("src");
       var trimmed = (src == null) ? "" : String(src).replace(/^\s+|\s+$/g, "");
-      var isPlaceholder = (src === null) || trimmed === "" || trimmed.indexOf("data:") === 0;
+      var isPlaceholder = (src === null) || trimmed === "" || /^data:/i.test(trimmed);
       if (!isPlaceholder) return; // real src: never touched
 
       var candidate = null;
+      var usedPictureSource = false;
       if (img.hasAttribute("data-src")) candidate = img.getAttribute("data-src");
       else if (img.hasAttribute("data-original")) candidate = img.getAttribute("data-original");
       else if (img.hasAttribute("data-lazy-src")) candidate = img.getAttribute("data-lazy-src");
       else {
-        var srcset = img.hasAttribute("srcset") ? img.getAttribute("srcset")
-          : (img.hasAttribute("data-srcset") ? img.getAttribute("data-srcset") : null);
+        var rawSrcset = img.hasAttribute("srcset") ? String(img.getAttribute("srcset") || "") : "";
+        var rawDataSrcset = img.hasAttribute("data-srcset") ? String(img.getAttribute("data-srcset") || "") : "";
+        var srcset = (rawSrcset && !/^\s*(?:$|data:)/i.test(rawSrcset)) ? rawSrcset
+          : ((rawDataSrcset && !/^\s*(?:$|data:)/i.test(rawDataSrcset)) ? rawDataSrcset : null);
         if (srcset) candidate = lastSrcsetCandidate(srcset);
+        if (!candidate && img.parentElement && img.parentElement.tagName === "PICTURE") {
+          var sources = img.parentElement.querySelectorAll("source");
+          for (var si = 0; si < sources.length; si++) {
+            var sData = sources[si].getAttribute("data-srcset") || "";
+            var sCur = sources[si].getAttribute("srcset") || "";
+            var sPick = (sData && !/^\s*(?:$|data:)/i.test(sData)) ? sData
+              : ((sCur && !/^\s*(?:$|data:)/i.test(sCur)) ? sCur : "");
+            if (sPick) {
+              candidate = lastSrcsetCandidate(sPick);
+              if (candidate) { usedPictureSource = true; break; }
+            }
+          }
+        }
       }
       if (candidate != null) candidate = String(candidate).replace(/^\s+|\s+$/g, "");
       if (!candidate) return; // present-but-empty/whitespace or absent: no write, no fallthrough
 
       var u;
-      try { u = new URL(candidate, baseHref); } catch (_) { /* swallow-ok: malformed candidate or page URL is skipped by pure site-rule helper */  return; }
+      try { u = new URL(candidate, effBase); } catch (_) { /* swallow-ok: malformed candidate or page URL is skipped by pure site-rule helper */  return; }
       if (u.protocol !== "http:" && u.protocol !== "https:") return;
       img.setAttribute("src", u.href);
+      if (img.hasAttribute("srcset") && /^\s*(?:$|data:)/i.test(img.getAttribute("srcset") || "")) {
+        img.removeAttribute("srcset");
+      }
+      img.removeAttribute("data-src");
+      img.removeAttribute("data-original");
+      img.removeAttribute("data-lazy-src");
+      if (img.hasAttribute("data-srcset") && !/\b\d+(?:\.\d+)?w\b/i.test(img.getAttribute("data-srcset") || "")) {
+        img.removeAttribute("data-srcset");
+      }
+      if (img.parentElement && img.parentElement.tagName === "PICTURE") {
+        Array.from(img.parentElement.querySelectorAll("source")).forEach(function (s) {
+          if (usedPictureSource) s.remove();
+          else if (/^\s*(?:$|data:)/i.test(s.getAttribute("srcset") || "")) s.removeAttribute("srcset");
+        });
+      }
       count++;
     });
     return count;
@@ -106,12 +154,18 @@
   // embed commas).
   function pbpUpgradeSrcsetImages(rootEl, baseHref) {
     if (!rootEl || typeof rootEl.querySelectorAll !== "function") return 0;
+    var effBase = resolveEffectiveBaseHref(rootEl, baseHref);
     var count = 0;
     rootEl.querySelectorAll("img[srcset], img[data-srcset]").forEach(function (img) {
       var src = img.getAttribute("src");
       var trimmed = (src == null) ? "" : String(src).replace(/^\s+|\s+$/g, "");
-      if (src === null || trimmed === "" || trimmed.indexOf("data:") === 0) return; // placeholder: lazy pass owns it
-      var srcset = img.getAttribute("srcset") || img.getAttribute("data-srcset") || "";
+      if (src === null || trimmed === "" || /^data:/i.test(trimmed)) return; // placeholder: lazy pass owns it
+      var rawSrcset = img.getAttribute("srcset") || "";
+      if (img.hasAttribute("srcset") && /^\s*(?:$|data:)/i.test(rawSrcset)) {
+        img.removeAttribute("srcset");
+        rawSrcset = "";
+      }
+      var srcset = rawSrcset || (img.getAttribute("data-srcset") || "");
       var toks = String(srcset).trim().split(/\s+/);
       var pendingUrl = null, best = null, described = 0;
       for (var i = 0; i < toks.length; i++) {
@@ -142,10 +196,12 @@
       }
       if (described < 2 || !best || best.w < 600) return;
       var resolved;
-      try { resolved = new URL(best.url, baseHref || undefined).href; } catch (_) { /* swallow-ok: malformed candidate or page URL is skipped by pure site-rule helper */  return; }
+      try { resolved = new URL(best.url, effBase || undefined).href; } catch (_) { /* swallow-ok: malformed candidate or page URL is skipped by pure site-rule helper */  return; }
       if (!/^https?:$/.test(new URL(resolved).protocol)) return;
       var current;
-      try { current = new URL(trimmed, baseHref || undefined).href; } catch (_) { /* swallow-ok: malformed candidate or page URL is skipped by pure site-rule helper */  current = trimmed; }
+      try { current = new URL(trimmed, effBase || undefined).href; } catch (_) { /* swallow-ok: malformed candidate or page URL is skipped by pure site-rule helper */  current = trimmed; }
+      img.removeAttribute("data-src");
+      img.removeAttribute("data-srcset");
       if (resolved === current) return;
       img.setAttribute("src", resolved);
       count++;
@@ -225,10 +281,25 @@
   // (see inertDoc) — never the live DOM, and never a node that could fetch.
   function fixLazyImages(root) {
     if (!root || !root.querySelectorAll) return root;
+    var attrs = ["data-original", "data-actualsrc", "data-src"];
     root.querySelectorAll("img").forEach(function (img) {
-      var real = img.getAttribute("data-original") || img.getAttribute("data-actualsrc") || img.getAttribute("data-src");
-      var cur = img.getAttribute("src") || "";
-      if (real && (!cur || cur.indexOf("data:") === 0)) img.setAttribute("src", real);
+      var cur = String(img.getAttribute("src") || "").replace(/^\s+|\s+$/g, "");
+      if (!cur || /^data:/i.test(cur)) {
+        for (var i = 0; i < attrs.length; i++) {
+          var cand = String(img.getAttribute(attrs[i]) || "").replace(/^\s+|\s+$/g, "");
+          if (!cand || /^data:/i.test(cand)) continue;
+          try {
+            var u = new URL(cand, "https://www.zhihu.com");
+            if (u.protocol === "http:" || u.protocol === "https:") {
+              img.setAttribute("src", cand);
+              if (img.hasAttribute("srcset") && /^\s*(?:$|data:)/i.test(img.getAttribute("srcset") || "")) {
+                img.removeAttribute("srcset");
+              }
+              break;
+            }
+          } catch (_) { /* swallow-ok: skip malformed Zhihu lazy image attribute */ }
+        }
+      }
       img.removeAttribute("data-original");
       img.removeAttribute("data-actualsrc");
       img.removeAttribute("data-src");

@@ -74,7 +74,7 @@ function pbpEpubXmlEscape(s) {
 // caller's candidate can be a free-text translation-target label (e.g. "Classical
 // Chinese") or empty -- canonicalize via Intl, falling back to "und" (unknown).
 function pbpEpubLang(candidate) {
-  try { return Intl.getCanonicalLocales(candidate)[0] || "und"; } catch (_) { /* swallow-ok: free-form or unsupported BCP 47 tag falls back to raw label or und */  return "und"; }
+  try { return Intl.getCanonicalLocales(String(candidate || "").trim().replace(/_/g, "-"))[0] || "und"; } catch (_) { /* swallow-ok: free-form or unsupported BCP 47 tag falls back to raw label or und */  return "und"; }
 }
 
 function pbpEpubIsRtlLang(lang) {
@@ -95,10 +95,11 @@ function pbpEpubContainerXml() {
 
 function pbpEpubContentOpf(meta, items) {
   const esc = pbpEpubXmlEscape;
+  const lang = pbpEpubLang(meta && meta.lang);
   const ident = "urn:pbp:" + pbpCrc32(new TextEncoder().encode(meta.url || "")).toString(16).padStart(8, "0");
   const manifest = items.map(i =>
     `<item id="${esc(i.id)}" href="${esc(i.href)}" media-type="${esc(i.mediaType)}"${i.properties ? ` properties="${esc(i.properties)}"` : ""}/>`).join("\n    ");
-  const rtl = (meta && meta.dir === "rtl") || pbpEpubIsRtlLang(meta && meta.lang);
+  const rtl = (meta && meta.dir === "rtl") || pbpEpubIsRtlLang(lang);
   return `<?xml version="1.0" encoding="UTF-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="pub-id">
   <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
@@ -107,7 +108,7 @@ function pbpEpubContentOpf(meta, items) {
     ${meta.author ? `<dc:creator>${esc(meta.author)}</dc:creator>` : ""}
     <dc:source>${esc(meta.url || "")}</dc:source>
     <dc:date>${esc(meta.date || meta.clipped || "")}</dc:date>
-    <dc:language>${esc(meta.lang || "und")}</dc:language>
+    <dc:language>${esc(lang)}</dc:language>
     <meta property="dcterms:modified">${esc((meta.clipped || "1970-01-01") + "T00:00:00Z")}</meta>
   </metadata>
   <manifest>
@@ -200,9 +201,16 @@ function pbpBuildEpub({ md, meta, images, ask, math = false, hljsCss = "" }) {
   const idOwners = new Map();
   for (const el of host.querySelectorAll("[id]")) {
     // Reserve the first heading's ID and preserve targets outside the nav (e.g. Ask sources).
-    const xmlId = pbpEpubStripXmlInvalid(el.id);
+    const xmlId = pbpEpubStripXmlInvalid(el.id).trim();
+    if (!xmlId) {
+      if (el.matches(headingSelector)) el.id = "";
+      else el.removeAttribute("id");
+      continue;
+    }
     if (xmlId !== el.id) el.id = xmlId;
-    if (!idOwners.has(el.id) || !el.matches(headingSelector)) idOwners.set(el.id, el);
+    if (!idOwners.has(el.id) || (!el.matches(headingSelector) && idOwners.get(el.id).matches(headingSelector))) {
+      idOwners.set(el.id, el);
+    }
   }
   const headings = [...host.querySelectorAll(headingSelector)].map((h, i) => {
     if (!h.id || idOwners.get(h.id) !== h) {
@@ -213,6 +221,19 @@ function pbpBuildEpub({ md, meta, images, ask, math = false, hljsCss = "" }) {
     }
     return { id: h.id, text: h.textContent.trim() || h.id, level: Number(h.localName.slice(1)) };
   });
+  let extraIdSeq = 0;
+  for (const el of host.querySelectorAll("[id]")) {
+    if (!el.id) {
+      el.removeAttribute("id");
+      continue;
+    }
+    if (idOwners.get(el.id) !== el) {
+      let nextId = "pbp-id-" + (++extraIdSeq);
+      while (idOwners.has(nextId)) nextId += "x";
+      el.id = nextId;
+      idOwners.set(nextId, el);
+    }
+  }
   const title = String(meta.title || "Untitled");
   const first = host.firstElementChild;
   if (first?.localName !== "h1" || first.textContent.trim() !== title.trim()) {

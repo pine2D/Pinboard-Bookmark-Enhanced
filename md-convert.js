@@ -455,7 +455,7 @@ function _pbpGetTurndown() {
       // cellMd's newline collapse — unreadable garbage. querySelector on the
       // table matches DESCENDANTS only, so the outer table itself never
       // self-triggers.
-      if (_pbpIsInfoboxTable(node) || (node.querySelector && node.querySelector("th[rowspan],td[rowspan],th[colspan],td[colspan],table"))) {
+      if (_pbpIsInfoboxTable(node) || (node.querySelector && node.querySelector("th[rowspan],td[rowspan],th[colspan],td[colspan],table,pre"))) {
         return "\n\n" + _pbpSanitizeComplexTableHtml(node) + "\n\n";
       }
       // :scope-limited to this table's own direct rows. A nested <table> now
@@ -851,11 +851,60 @@ function slugify(text) {
     .replace(/^-+|-+$/g, "");
 }
 
+// Reader shell & dynamic overlay IDs/prefixes (md-preview.html + md-*.js).
+// Untrusted heading slugs or raw <h1..h6 id> matching these would shadow
+// document.getElementById(...) across Ask, Translate, Bookmark, Dict, and
+// Rail modules; prefixing with "h-" keeps TOC anchors resolving in lockstep
+// and is idempotent under DOMPurify's afterSanitizeAttributes hook.
+const _PBP_RESERVED_READER_IDS = new Set([
+  "ai-setup-section", "article-title", "ask-chips", "ask-clear", "ask-clear-confirm", "ask-clear-detail",
+  "ask-clear-error", "ask-close", "ask-empty", "ask-export", "ask-export-conversation", "ask-form",
+  "ask-history", "ask-img-att", "ask-img-clear", "ask-img-name", "ask-input", "ask-input-hint", "ask-meta",
+  "ask-mic", "ask-new", "ask-open", "ask-panel", "ask-scope-near", "ask-section", "ask-send", "ask-stop",
+  "ask-storage", "ask-temporary", "ask-temporary-label", "ask-thinking", "ask-thread", "ask-tip", "ask-title",
+  "ask-toggles", "ask-voice-status", "btn-copy-html", "btn-copy-md", "btn-dl-epub", "btn-dl-html",
+  "btn-dl-md", "btn-import-ocr", "btn-raw", "btn-rendered", "btn-tr-stop", "btn-translate", "copy-status",
+  "dict-resize-pop", "engine-status", "exp-frontmatter", "exp-image-policy", "exp-include-ask",
+  "exp-include-hl", "exp-include-toc", "exp-scope-article", "exp-scope-ask", "explain-pop", "export-more",
+  "export-note", "export-section", "export-summary", "fn-pop", "hl-list", "hl-rail-copy", "hl-rail-section",
+  "hljs-dark-link", "hljs-light-link", "img-fix-note", "kbd-help-pop", "kbd-help-title", "movie_player",
+  "ocr-cached-title", "ocr-drop-pop", "ocr-file-input", "ocr-variant-title", "pb-hl-bar", "pb-hl-card",
+  "pb-img-explain-btn", "pb-lb-close", "pb-lb-explain", "pb-lb-img", "pb-lb-next", "pb-lb-open", "pb-lb-prev",
+  "pb-lb-zoom-in", "pb-lb-zoom-out", "pb-lb-zoom-reset", "pb-lightbox", "preview-title", "preview-url",
+  "rail", "rail-bottom-row", "rail-history-btn", "rail-history-pop", "rail-kbd-help-btn", "rail-ocr-btn",
+  "rail-scrim", "rail-search-btn", "rail-settings-btn", "rail-toggle", "rail-typo-btn", "rail-zen-btn",
+  "raw-view", "reader-ai-configure", "reader-ask-view", "reader-dict-empty", "reader-dict-query",
+  "reader-dict-view", "reader-notes-view", "reader-source-details", "reading-stats", "rendered-view",
+  "search-close", "search-count", "search-input", "search-next", "search-pop", "search-prev", "search-regex",
+  "send-caret", "send-menu", "send-primary", "send-primary-ic", "send-primary-label", "send-split",
+  "send-status", "skim-body", "skim-collapse", "skim-regen", "skim-section", "skim-stale",
+  "skim-stale-regen", "skim-status", "skim-stop", "skim-title", "skim-usage", "skip-link", "source-badge",
+  "toc", "toc-list", "token-count", "tr-ask", "tr-change-lang", "tr-done-ref", "tr-estimate",
+  "tr-glossary-hits", "tr-peek-hint", "tr-progress", "tr-retry-all", "tr-section", "tr-skip-note",
+  "tr-stale-act", "tr-stale-note", "tr-stale-retranslate", "tr-status-line", "tr-target", "tr-usage",
+  "tr-view-line", "tr-view-toggle", "typo-font-minus", "typo-font-plus", "typo-pop",
+  "video-description", "video-panel", "video-skim-slot", "vocab-lookup-lang", "xp-move-hint", "xp-resize-hint",
+  "zen-bar", "zen-exit-btn", "zen-typo-btn"
+]);
+const _PBP_RESERVED_READER_ID_PREFIXES = [
+  "rail-sec-", "pb-tr-err-", "xp-dict-", "reader-bookmark-", "reader-tab-"
+];
+function _pbpSafeHeadingId(id) {
+  const raw = String(id || "").trim();
+  if (!raw) return "";
+  const lower = raw.toLowerCase();
+  if (_PBP_RESERVED_READER_IDS.has(lower) || _PBP_RESERVED_READER_ID_PREFIXES.some((p) => lower.startsWith(p))) {
+    return "h-" + raw;
+  }
+  return raw;
+}
+
 // Reserve the final id as well as the base counter. A real "Contents-1"
 // heading must not collide with the suffix assigned to a second "Contents".
 // Pure-symbol/emoji headings whose slugify() base is "" keep "" so md-epub.js
 // can backfill deterministic pbp-h-N ids and buildToc omits broken (#) links.
 function _pbpUniqueHeadingSlug(base, seen) {
+  base = _pbpSafeHeadingId(base);
   if (!base) return "";
   let slug = base, n = seen[base] || 0;
   while (Object.prototype.hasOwnProperty.call(seen, slug)) slug = base + "-" + (++n);
@@ -1010,6 +1059,10 @@ function _ensurePurifyHook() {
     // so strip it post-filter on everything except h1-h6.
     if (!/^H[1-6]$/.test(node.tagName) && node.hasAttribute("id")) {
       node.removeAttribute("id");
+    } else if (/^H[1-6]$/.test(node.tagName) && node.hasAttribute("id")) {
+      const curId = node.getAttribute("id") || "";
+      const safeId = _pbpSafeHeadingId(curId);
+      if (safeId !== curId) node.setAttribute("id", safeId);
     }
     // D1-3: same reject-by-default rule for class (see PBP_RENDER_CLASS_ALLOW
     // above). Filtered per TOKEN rather than all-or-nothing, so a crafted
@@ -2106,7 +2159,7 @@ function _pbpTexMaskMultilineSpans(md, stash) {
   let buf = [];
   const flush = () => {
     if (!buf.length) return;
-    const chunk = buf.join("\n").replace(/(`+)[\s\S]*?\1/g, (m) => {
+    const chunk = buf.join("\n").replace(/<pre\b[^>]*>[\s\S]*?<\/pre>|<code\b[^>]*>[\s\S]*?<\/code>|(`+)[\s\S]*?\1/gi, (m) => {
       stash.push(m);
       return "\x00T" + (stash.length - 1) + "\x00";
     });
@@ -2211,49 +2264,84 @@ function _pbpTexConvertBracketDelims(md, stash) {
   const out = [];
   const inFence = _pbpFenceTracker();
   const isIndentedCodeLine = _pbpIndentedCodeLineTracker();
-  let buf = [];
+  const htmlBlockStartRe = /^\s*<\/?(?:table|thead|tbody|tfoot|tr|td|th|div|figure|figcaption|blockquote|ul|ol|li|dl|dt|dd|pre|p|section|article|aside|details|summary|header|footer|nav|main|h[1-6])\b/i;
+  let buf = [], bufInHtml = false, inHtml = false, prevBlank = true;
   const maskUrlOnly = (urlPart) => {
     stash.push(urlPart);
     return "\x00T" + (stash.length - 1) + "\x00";
   };
-  const flush = () => {
+  const flush = (escapeMd) => {
     if (!buf.length) return;
     let chunk = buf.join("\n");
-    // Shield ONLY the URL destination token (never [label] or "title", which
-    // may already hold \x00T<n>\x00 code-span markers).
-    chunk = chunk.replace(/(?<!\\)\]\(([ \t]*)(<(?:[^>\r\n\\]|\\.)*>|(?:[^()\s\\]|\\.|(\([^()\n]*\)))+)((?:[ \t]+(?:"[^"]*"|'[^']*'))?[ \t]*\))/g,
-      (m, sp, urlPart, _inner, tail) => "](" + sp + maskUrlOnly(urlPart) + tail);
-    chunk = chunk.replace(/(^|\n)([ \t]{0,3}\[[^\]\r\n]+\]:[ \t]*)(\S+)/g,
-      (m, pre, head, urlPart) => pre + head + maskUrlOnly(urlPart));
-    chunk = chunk.replace(/<(?:https?:\/\/|mailto:)[^>\s]+>/gi, (m) => maskUrlOnly(m));
+    if (escapeMd) {
+      // Shield ONLY the URL destination token (never [label] or "title", which
+      // may already hold \x00T<n>\x00 code-span markers).
+      chunk = chunk.replace(/(?<!\\)\]\(([ \t]*)(<(?:[^>\r\n\\]|\\.)*>|(?:[^()\s\\]|\\.|(\([^()\n]*\)))+)((?:[ \t]+(?:"[^"]*"|'[^']*'))?[ \t]*\))/g,
+        (m, sp, urlPart, _inner, tail) => "](" + sp + maskUrlOnly(urlPart) + tail);
+      chunk = chunk.replace(/(^|\n)([ \t]{0,3}\[[^\]\r\n]+\]:[ \t]*)(\S+)/g,
+        (m, pre, head, urlPart) => pre + head + maskUrlOnly(urlPart));
+      chunk = chunk.replace(/<(?:https?:\/\/|mailto:)[^>\s]+>/gi, (m) => maskUrlOnly(m));
+    }
 
-    chunk = chunk.replace(/\\\[((?:(?!\\\[|\\\]).)+)\\\](?!\()/gs, (m, body) => {
+    chunk = chunk.replace(/(?<!\\)\\\[((?:(?!\\\[|\\\]).)+)\\\](?!\()/gs, (m, body) => {
       if (!_pbpHasExplicitBracketMathSignal(body)) return m;
-      return /\n/.test(body) ? ("$$\n" + body.replace(/^\n+|\n+$/g, "") + "\n$$") : ("$$" + body.trim() + "$$");
+      const clean = escapeMd ? _pbpEscapeTexMdEmphasis(body) : body;
+      return /\n/.test(clean) ? ("$$\n" + clean.replace(/^\n+|\n+$/g, "") + "\n$$") : ("$$" + clean.trim() + "$$");
     });
-    chunk = chunk.replace(/\\\(((?:(?!\\\(|\\\))[^\r\n])+)\\\)(?!\()/g, (m, body) => {
+    chunk = chunk.replace(/(?<!\\)\\\(((?:(?!\\\(|\\\))[^\r\n])+)\\\)(?!\()/g, (m, body) => {
       const inner = body.trim();
       if (!inner || /https?:\/\//i.test(inner) || !/[A-Za-z0-9\\^_{}=<>+\-*/]/.test(inner)) return m;
-      return "$" + inner + "$";
+      return "$" + (escapeMd ? _pbpEscapeTexMdEmphasis(inner) : inner) + "$";
     });
     out.push(chunk);
     buf = [];
   };
   for (const line of lines) {
+    const blank = !line.trim();
     if (inFence(line)) {
-      flush();
+      flush(!bufInHtml);
+      inHtml = false;
+      bufInHtml = false;
       out.push(line);
+      prevBlank = false;
+      continue;
+    }
+    if (inHtml) {
+      if (blank) {
+        flush(false);
+        inHtml = false;
+        bufInHtml = false;
+        out.push(line);
+        prevBlank = true;
+      } else {
+        buf.push(line);
+      }
       continue;
     }
     if (isIndentedCodeLine(line)) {
-      flush();
+      flush(!bufInHtml);
+      bufInHtml = false;
       out.push(line);
+      prevBlank = blank;
+      continue;
+    }
+    if (prevBlank && htmlBlockStartRe.test(line)) {
+      flush(!bufInHtml);
+      inHtml = true;
+      bufInHtml = true;
+      buf.push(line);
+      prevBlank = false;
       continue;
     }
     buf.push(line);
+    prevBlank = blank;
   }
-  flush();
+  flush(!bufInHtml);
   return out.join("\n");
+}
+
+function _pbpEscapeTexMdEmphasis(s) {
+  return String(s).replace(/(\\\\)|\\([_*~<])|([_*~<])/g, (m, _pair, _esc, bare) => bare ? "\\" + bare : m);
 }
 
 function pbpLatexNormalize(md) {
@@ -2303,10 +2391,26 @@ function _pbpMathTextUnescapeChunk(chunk) {
     last = re.lastIndex = c.index + n;
   }
   parts.push(chunk.slice(last));
-  const unescape = (s) => s.replace(/\\([!-\/:-@\[-`{-~])/g, "$1");
+  const unescape = (s, keepPipe) => keepPipe
+    ? s.replace(/(\\\\\\\\)(?=\\\|)|(\\\\\\\|)|\\([!-\/:-@\[-`{-~])/g, (_m, quadBeforePipe, triplePipe, ch, off, str) => {
+      if (quadBeforePipe) return "\\\\ ";
+      if (triplePipe) return /[A-Za-z]/.test(str[off + triplePipe.length] || "") ? "\\Vert " : "\\Vert";
+      return ch === "|" ? "\\|" : ch;
+    })
+    : s.replace(/\\([!-\/:-@\[-`{-~])/g, "$1");
   return parts.join("")
     .replace(/\$\$([\s\S]+?)\$\$|(?<![$\\])\$(?!\$)([^$\n]+)\$(?!\$)/g,
-      (all, block, inline) => block !== undefined ? "$$" + unescape(block) + "$$" : "$" + unescape(inline) + "$")
+      (all, block, inline, off, full) => {
+        if (block !== undefined && /\n/.test(block)) return "$$" + unescape(block, false) + "$$";
+        const ls = full.lastIndexOf("\n", off) + 1;
+        const le = full.indexOf("\n", off);
+        const line = full.slice(ls, le < 0 ? full.length : le);
+        const stripped = line
+          .replace(/\$\$[^$\n]+\$\$/g, "")
+          .replace(/(?<![$\\])\$(?!\$)[^$\n]+\$(?!\$)/g, "");
+        const keepPipe = /(?<!\\)(?:\\\\)*\|/.test(stripped);
+        return block !== undefined ? ("$$" + unescape(block, keepPipe) + "$$") : ("$" + unescape(inline, keepPipe) + "$");
+      })
     .replace(/\x00C(\d+)\x00/g, (all, k) => stash[+k] !== undefined ? stash[+k] : all);
 }
 

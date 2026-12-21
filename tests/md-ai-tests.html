@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1317"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1321"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -7147,6 +7147,19 @@ suiteIf("_pbpHlLocateTextFor", "_pbpHlLocateTextFor", () => {
     const blockEl = pbpAiBlockEl(n);
     blockEl.textContent = "mutated-but-should-be-ignored";
     assertEq(_pbpHlLocateTextFor(blockEl, n), "original", "plain block path unchanged: frozen cache still wins");
+    root.remove();
+  });
+  test("pre-rendered .katex block without pbHlWatched flag uses live textContent instead of frozen pre-KaTeX snapshot", () => {
+    const root = document.createElement("div");
+    root.innerHTML = '<p id="b1">Energy $E=mc^2$ conserved</p>';
+    document.body.appendChild(root);
+    pbpAiIndexBlocks(root);
+    const n = pbpAiBlocks()[0].n;
+    assertEq(pbpAiTextOf(n), "Energy $E=mc^2$ conserved", "frozen pre-KaTeX snapshot seeded");
+    const blockEl = pbpAiBlockEl(n);
+    blockEl.innerHTML = 'Energy <span class="katex">E = m c^2</span> conserved';
+    assert(!blockEl.dataset.pbHlWatched, "pbHlWatched not set before first pbpHlRestore");
+    assertEq(_pbpHlLocateTextFor(blockEl, n), "Energy E = m c^2 conserved", "live KaTeX text used before pbHlWatched is armed");
     root.remove();
   });
 });
@@ -18992,6 +19005,34 @@ suite("Reader Vision pure helpers (P1-C)", () => {
     }
   });
 
+  test("_pbpTrSyncToc ignores same-ID chrome elements outside #rendered-view", () => {
+    const chromeSpoof = document.createElement("div");
+    chromeSpoof.id = "spoof-slug";
+    chromeSpoof.dataset.pb = "99";
+    const chromeSib = document.createElement("div");
+    chromeSib.className = "pb-tr";
+    chromeSib.textContent = "SPOOFED CHROME TEXT";
+    const view = document.createElement("div");
+    view.id = "rendered-view";
+    const toc = document.createElement("div");
+    toc.id = "toc-list";
+    const link = document.createElement("a");
+    link.dataset.slug = "spoof-slug";
+    link.textContent = "Real TOC Label";
+    link.title = "Real TOC Label";
+    toc.appendChild(link);
+    document.body.append(chromeSpoof, chromeSib, view, toc);
+    try {
+      _pbpTrSyncToc({ mode: "translated", target: { code: "zh-CN" }, trMd: {} }, "translated");
+      assertEq(link.textContent, "Real TOC Label", "must never read element outside #rendered-view");
+    } finally {
+      chromeSpoof.remove();
+      chromeSib.remove();
+      view.remove();
+      toc.remove();
+    }
+  });
+
   test("reader-typography: _pbpSkimStampLang sets rtl dir for RTL summaries and _pbpSkimShowError clears lang and dir", () => {
     const sec = document.createElement("section");
     const body = document.createElement("div");
@@ -22952,6 +22993,64 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       window.pbpTrCacheSet = savedCacheSet;
       view.remove();
       rail.remove();
+    }
+  });
+
+  await atest("Batch 3.3b: pbpHlRestore arms MutationObserver on unrendered $...$ math block and re-anchors highlight when async KaTeX mutates DOM", async () => {
+    if (typeof Highlight !== "function") return;
+    const root = document.createElement("div");
+    root.innerHTML = "<p>Energy $E = mc^2$ conserved forever</p>";
+    document.body.appendChild(root);
+    pbpAiIndexBlocks(root);
+    const n = pbpAiBlocks()[0].n;
+    const blockEl = pbpAiBlockEl(n);
+    _pbpHlState = {
+      url: "t-katex", title: "t",
+      items: [{ id: "k1", n, fp: _pbpHlCurrentFp(), quote: "conserved forever", prefix: "$ ", suffix: "", color: 1, note: "", ts: 1 }],
+      ranges: Object.create(null), degraded: Object.create(null),
+      resolvedN: Object.create(null), orphans: Object.create(null),
+    };
+    try {
+      pbpHlRestore();
+      assertEq(blockEl.dataset.pbHlWatched, "1", "unrendered $...$ math paragraph must arm MutationObserver");
+      blockEl.innerHTML = 'Energy <span class="katex">E=mc2</span> conserved forever';
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const painted = _pbpHlState.ranges.k1 && _pbpHlState.ranges.k1.range;
+      assert(!!painted && painted.startContainer.isConnected, "re-anchored range must attach to live post-KaTeX DOM");
+      assertEq(painted.toString(), "conserved forever", "re-anchored range must match exact quote after KaTeX rewrite");
+    } finally {
+      for (const c of [1, 2, 3, 4, 5]) CSS.highlights.delete("pbp-hl-" + c);
+      _pbpHlState = null;
+      root.remove();
+    }
+  });
+
+  await atest("Batch 3 R2-A1: pbpHlInit pre-warms _pbpAiTextCache synchronously before storage awaits so mid-init KaTeX DOM rewrite cannot skew _pbpHlCurrentFp", async () => {
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    view.innerHTML = "<p>Energy $E = mc^2$ conserved</p>";
+    document.body.appendChild(view);
+    pbpAiIndexBlocks(view);
+    // Compute expected pre-KaTeX fingerprint on an identical scratch copy without warming view's cache
+    const expectedPreFp = pbpHlFpOfBlocks([["P", "Energy $E = mc^2$ conserved"]]);
+    // Re-index view cleanly so _pbpAiTextCache is cold (empty) entering pbpHlInit
+    pbpAiIndexBlocks(view);
+    const origGet = chrome.storage.local.get;
+    let mutatedDuringStorage = false;
+    chrome.storage.local.get = async (defaults) => {
+      if (!mutatedDuringStorage) {
+        mutatedDuringStorage = true;
+        view.querySelector("p").innerHTML = 'Energy <span class="katex">E = m c^2 (rewritten)</span> conserved';
+      }
+      return origGet(defaults);
+    };
+    try {
+      await pbpHlInit({ url: "https://example.test/katex-fp", title: "K" });
+      assertEq(_pbpHlCurrentFp(), expectedPreFp, "pbpHlInit must freeze pre-KaTeX block text fingerprint before storage await yields to rAF KaTeX");
+    } finally {
+      chrome.storage.local.get = origGet;
+      _pbpHlState = null;
+      view.remove();
     }
   });
 })();

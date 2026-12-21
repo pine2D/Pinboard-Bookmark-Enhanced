@@ -1001,6 +1001,7 @@ async function pbpHlInit(detail) {
     if (!view.querySelector(".pb-tr")) pbpAiIndexBlocks(view);
     if (!pbpAiBlocks().length) return;
   }
+  _pbpHlCurrentFp(); // Freeze pre-KaTeX block snapshots synchronously before storage awaits yield to rAF
   _pbpHlInitInFlight = true;
   try {
     const url = String((detail && detail.url) || "");
@@ -1058,7 +1059,9 @@ function _pbpHlBuildRange(item, blockEl, blockText) {
 // (non-watched) blocks are byte-for-byte unaffected: they still resolve to
 // pbpAiTextOf, exactly as before this change.
 function _pbpHlLocateTextFor(blockEl, n) {
-  return blockEl.dataset.pbHlWatched ? (blockEl.textContent || "") : pbpAiTextOf(n);
+  return (blockEl.dataset.pbHlWatched || (blockEl.querySelector && blockEl.querySelector(".katex, math")))
+    ? (blockEl.textContent || "")
+    : pbpAiTextOf(n);
 }
 
 // Idempotent full rebuild (spec 3): clears every pbp-hl-* Highlight and
@@ -1192,7 +1195,7 @@ function pbpHlRestore() {
 // guards against re-arming an already-watched block on a later
 // pbpHlRestore() call.
 function _pbpHlNeedsWatch(blockEl) {
-  return !!blockEl.querySelector("pre code, .katex, math");
+  return !!(blockEl.querySelector("pre code, .katex, math") || /\$\$[\s\S]+?\$\$|\$[^$\n]+\$/.test(blockEl.textContent || ""));
 }
 
 function _pbpHlArmBlockObserver(blockEl, n) {
