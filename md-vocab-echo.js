@@ -11,6 +11,7 @@
 const PBP_ECHO_TERM_LIMIT = 500; // matching keys cap (newest updatedAt first)
 const PBP_ECHO_PER_TERM = 20;    // drawn ranges per term
 const PBP_ECHO_TOTAL = 500;      // drawn ranges total
+const _pbpDefaultVocabAll = typeof pbpVocabAll === "function" ? pbpVocabAll : null;
 
 // Adjacent letter/number/combining-mark/underscore rejects a word-boundary
 // match. \p{M} matters: a combining accent glued to the match edge means the
@@ -32,27 +33,11 @@ function pbpEchoTermSet(rows, cap) {
   const seen = new Set();
   const out = [];
   for (const r of Array.isArray(rows) ? rows : []) {
-    if (!r || typeof r.term !== "string") continue;
-    // "Known" words opted out of the reading reminder: the record (and its
-    // export/search presence) stays, only the underline retires. Skipping
-    // here also frees the term's slot in the cap for a word still learning.
-    if (String(r.status || "new") === "known") continue;
-    const language = pbpDictPrimaryLang(r.language);
-    if (!language || language === "und") continue; // no language identity, no claim that this is the saved word
-    const display = r.term.normalize("NFC").trim();
-    if (!display) continue;
+    const parsed = pbpVocabEchoParseTerm(r);
+    if (!parsed || seen.has(parsed.id)) continue;
+    seen.add(parsed.id);
+    const { id, key, language, display } = parsed;
     const bound = pbpEchoNeedsBoundary(display);
-    // Only single LATIN letters are noise ("a", "I"); single chars of other
-    // scripts (书 / 단 / я) are legitimate words -- boundary matching keeps
-    // their precision (spec §2).
-    if (/^\p{Script=Latin}$/u.test(display)) continue;
-    let key = display.toLowerCase();
-    // Case folding that changes length (Turkish İ) breaks index mapping --
-    // degrade that term to exact-case matching instead of guessing offsets.
-    if (key.length !== display.length) key = display;
-    const id = language + "|" + key;
-    if (seen.has(id)) continue;
-    seen.add(id);
     // fold = the form _echoScanBlock's block prefilter compares against a
     // lowercased copy of the block text. Identical to the old inline
     // key.toLowerCase() -- a normal key is already lowercase, and a degraded
@@ -496,7 +481,10 @@ async function _echoRestart() {
     if (epoch !== _echoEpoch || owner !== _echoOwner || !_echoEnabled) return;
     if (live !== owner) { _echoBailClosed(); return; }
   }
-  const rows = await (typeof pbpVocabAll === "function" ? pbpVocabAll(owner).catch(() => /* swallow-ok: fail-closed vocabulary owner or store read degrades to safe sentinel */ []) : []);
+  const readEchoRows = (typeof pbpVocabReadForEcho === "function" && pbpVocabAll === _pbpDefaultVocabAll)
+    ? () => pbpVocabReadForEcho(owner, PBP_ECHO_TERM_LIMIT)
+    : (typeof pbpVocabAll === "function" ? () => pbpVocabAll(owner) : null);
+  const rows = await (readEchoRows ? readEchoRows().catch(() => /* swallow-ok: fail-closed vocabulary owner or store read degrades to safe sentinel */ []) : []);
   if (epoch !== _echoEpoch || owner !== _echoOwner || !_echoEnabled) return;
   // The source article is sampled once by md-dict. Reliable-only, with no
   // Latin-script or UI-locale fallback; inline and translated lang still win.

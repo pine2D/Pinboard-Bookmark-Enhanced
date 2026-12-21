@@ -387,6 +387,169 @@ async function pbpVocabAll(owner) {
   return rows;
 }
 
+/**
+ * Shared linguistic eligibility & key parser for reader vocabulary echo
+ * (consumed by both pbpVocabReadForEcho and md-vocab-echo.js's pbpEchoTermSet).
+ * @param {any} r
+ * @returns {{ id: string, key: string, language: string, display: string } | null}
+ */
+function pbpVocabEchoParseTerm(r) {
+  if (!r || typeof r.term !== "string") return null;
+  if (String(r.status || "new") === "known") return null;
+  const language = pbpDictPrimaryLang(r.language);
+  if (!language || language === "und") return null;
+  const display = r.term.normalize("NFC").trim();
+  if (!display || /^\p{Script=Latin}$/u.test(display)) return null;
+  let key = display.toLowerCase();
+  if (key.length !== display.length) key = display;
+  return { id: language + "|" + key, key, language, display };
+}
+
+/**
+ * Projects only the 5 fields consumed by pbpEchoTermSet + deterministic tie-breaking,
+ * avoiding groups normalization and retention of contexts/gloss/notes on 20k libraries.
+ * @param {any} r
+ * @returns {{ id: any, term: string, language: string, status: string, updatedAt: number }}
+ */
+function _pbpVocabEchoProject(r) {
+  return {
+    id: r.id,
+    term: r.term,
+    language: String(r.language || "und"),
+    status: String(r.status || "new"),
+    updatedAt: Number(r.updatedAt) || 0,
+  };
+}
+
+/**
+ * Bounded, owner-isolated vocabulary read for md-vocab-echo.js using the existing
+ * IDB v2 "updatedAt" index in reverse order, with adaptive density/skew fallback to
+ * index("owner").getAll(scope) inside the same readonly transaction. Guarantees 100%
+ * output parity with pbpEchoTermSet(await pbpVocabAll(owner), limit).
+ * @param {string} owner
+ * @param {number} [limit]
+ * @returns {Promise<Array<{ id: any, term: string, language: string, status: string, updatedAt: number }>>}
+ */
+async function pbpVocabReadForEcho(owner, limit = 500) {
+  const scope = owner || "ownerless";
+  const cap = Number.isInteger(limit) && limit > 0 ? limit : 500;
+  const db = await _pbpVocabOpenDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(_PBP_VOCAB_STORE, "readonly");
+    tx.onabort = () => reject(tx.error || new Error("vocab echo transaction aborted"));
+    const store = tx.objectStore(_PBP_VOCAB_STORE);
+    const ownerIdx = store.index("owner");
+
+    const fallbackToOwnerGetAll = () => {
+      const allReq = ownerIdx.getAll(scope);
+      allReq.onsuccess = () => {
+        const raw = Array.isArray(allReq.result) ? allReq.result : [];
+        raw.sort((a, b) => ((b && b.updatedAt) || 0) - ((a && a.updatedAt) || 0));
+        /** @type {Array<{ id: any, term: string, language: string, status: string, updatedAt: number }>} */
+        const projected = [];
+        const seenIds = new Set();
+        for (const r of raw) {
+          const parsed = pbpVocabEchoParseTerm(r);
+          if (!parsed || seenIds.has(parsed.id)) continue;
+          seenIds.add(parsed.id);
+          projected.push(_pbpVocabEchoProject(r));
+          if (projected.length >= cap) break;
+        }
+        resolve(projected);
+      };
+      allReq.onerror = () => reject(allReq.error || new Error("vocab echo read failed"));
+    };
+
+    if (!store.indexNames.contains("updatedAt")) {
+      fallbackToOwnerGetAll();
+      return;
+    }
+
+    const maxSteps = Math.max(2200, Math.ceil(cap * 4.5));
+    let steps = 0;
+    let ownerVisited = 0;
+    /** @type {number | null} */
+    let boundaryTs = null;
+    const seen = new Set();
+    /** @type {Array<{ echoId: string, id: any, updatedAt: number, row: { id: any, term: string, language: string, status: string, updatedAt: number } }>} */
+    const collected = [];
+
+    const finalizeCollected = () => {
+      collected.sort((a, b) => ((b.updatedAt || 0) - (a.updatedAt || 0)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      /** @type {Array<{ id: any, term: string, language: string, status: string, updatedAt: number }>} */
+      const out = [];
+      const seenIds = new Set();
+      for (const item of collected) {
+        if (seenIds.has(item.echoId)) continue;
+        seenIds.add(item.echoId);
+        out.push(item.row);
+        if (out.length >= cap) break;
+      }
+      resolve(out);
+    };
+
+    const finishAfterUnindexedCheck = (/** @type {boolean} */ needOwnerCountCheck) => {
+      if (!needOwnerCountCheck) {
+        finalizeCollected();
+        return;
+      }
+      // Lazy count check only when < cap eligible terms were found or boundaryTs <= 0,
+      // avoiding an O(N) LevelDB index count scan on normal >= cap libraries.
+      const countReq = ownerIdx.count(scope);
+      countReq.onerror = () => reject(countReq.error || new Error("vocab echo count failed"));
+      countReq.onsuccess = () => {
+        const ownerTotal = Number(countReq.result) || 0;
+        if (ownerVisited < ownerTotal) {
+          fallbackToOwnerGetAll();
+          return;
+        }
+        finalizeCollected();
+      };
+    };
+
+    const cursorReq = store.index("updatedAt").openCursor(null, "prev");
+    cursorReq.onerror = () => reject(cursorReq.error || new Error("vocab echo cursor failed"));
+    cursorReq.onsuccess = () => {
+      const cursor = cursorReq.result;
+      if (!cursor) {
+        finishAfterUnindexedCheck(seen.size < cap || (boundaryTs !== null && boundaryTs <= 0));
+        return;
+      }
+      if (boundaryTs !== null && typeof cursor.key === "number" && cursor.key < boundaryTs) {
+        finishAfterUnindexedCheck(boundaryTs <= 0);
+        return;
+      }
+      steps++;
+      const val = cursor.value;
+      if (val && val.owner === scope) {
+        ownerVisited++;
+        if (typeof val.updatedAt !== "number" || !Number.isFinite(val.updatedAt)) {
+          fallbackToOwnerGetAll();
+          return;
+        }
+        const ts = val.updatedAt;
+        const parsed = pbpVocabEchoParseTerm(val);
+        if (parsed) {
+          collected.push({ echoId: parsed.id, id: val.id, updatedAt: ts, row: _pbpVocabEchoProject(val) });
+          if (!seen.has(parsed.id)) {
+            seen.add(parsed.id);
+            if (boundaryTs === null && seen.size >= cap) {
+              boundaryTs = ts;
+            }
+          }
+        }
+      }
+      if ((steps === 32 && ownerVisited < 4)
+          || (steps === 96 && seen.size < 10)
+          || steps >= maxSteps) {
+        fallbackToOwnerGetAll();
+        return;
+      }
+      cursor.continue();
+    };
+  });
+}
+
 function _pbpVocabRequest(req) {
   return new Promise((resolve, reject) => {
     req.onsuccess = () => resolve(req.result);

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="939"><title>md-dict Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="946"><title>md-dict Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -1710,6 +1710,212 @@ async function runVocabIdbTests() {
   assert(await pbpVocabBatchDelete(groupIds, "acct_a"), "same-owner batch delete resolves true on transaction completion");
   assertEq((await pbpVocabAll("acct_a")).length, 0, "same-owner batch delete removes the complete selection");
   assertEq((await pbpVocabAll("acct_b")).length, 1, "batch mutations never touch the other owner");
+
+  // Phase 2 Batch 2: pbpVocabReadForEcho bounded cursor + adaptive fallback parity & isolation
+  {
+    const db = await _pbpVocabOpenDB();
+    const putBatch = async (records) => {
+      const tx = db.transaction(_PBP_VOCAB_STORE, "readwrite");
+      const store = tx.objectStore(_PBP_VOCAB_STORE);
+      for (const rec of records) store.put(rec);
+      await _pbpVocabTransactionDone(tx);
+    };
+    const deleteOwners = async (owners) => {
+      const tx = db.transaction(_PBP_VOCAB_STORE, "readwrite");
+      const store = tx.objectStore(_PBP_VOCAB_STORE);
+      const idx = store.index("owner");
+      for (const ow of owners) {
+        const req = idx.getAllKeys(ow);
+        req.onsuccess = () => { for (const k of req.result || []) store.delete(k); };
+      }
+      await _pbpVocabTransactionDone(tx);
+    };
+    const testOwners = ["acct_echo_b2", "acct_foreign_b2", "acct_sparse_b2", "acct_legacy_undef_b2", "acct_legacy_str_b2", "acct_s2_active", "acct_s2_foreign"];
+    try {
+      // 1. 700-row active library (> cap=50) with 3-way same-ms updatedAt ties at cutoff,
+      // case-duplicates, single Latin noise, und language, and heavy contexts/groups fields.
+      const echoRecs = [];
+      for (let i = 0; i < 700; i++) {
+        const ts = Math.floor(i / 3) + 100;
+        const term = i === 695 ? "Cafe" : i === 694 ? "cafe" : i === 693 ? "a" : `echoterm${i}`;
+        const language = i === 692 ? "und" : "en";
+        const status = i % 7 === 0 ? "known" : "new";
+        echoRecs.push({
+          owner: "acct_echo_b2",
+          id: `acct_echo_b2|${language}|${term}_${i}`,
+          term,
+          language,
+          gloss: "heavy gloss",
+          contexts: [{ quote: "heavy context quote" }],
+          groups: ["Heavy Group"],
+          status,
+          createdAt: ts,
+          updatedAt: ts,
+        });
+      }
+      await putBatch(echoRecs);
+      const boundedRows = await pbpVocabReadForEcho("acct_echo_b2", 50);
+      const refEchoTerms = pbpEchoTermSet(await pbpVocabAll("acct_echo_b2"), 50);
+      const candEchoTerms = pbpEchoTermSet(boundedRows);
+      assert(
+        JSON.stringify(candEchoTerms) === JSON.stringify(refEchoTerms)
+        && boundedRows.length === 50
+        && boundedRows.every((r) => !("contexts" in r) && !("gloss" in r) && !("groups" in r)),
+        "pbpVocabReadForEcho reverse cursor matches pbpEchoTermSet(pbpVocabAll) across same-ms ties and caps at 50 lightweight 5-field rows",
+      );
+
+      // 2. Foreign-owner skew (800 newer foreign records above acct_echo_b2) triggers early density pivot with zero leakage.
+      const foreignRecs = [];
+      for (let j = 0; j < 800; j++) {
+        foreignRecs.push({
+          owner: "acct_foreign_b2",
+          id: `acct_foreign_b2|en|foreign_${j}`,
+          term: `foreignword${j}`,
+          language: "en",
+          status: "new",
+          updatedAt: 50000 + j,
+        });
+      }
+      await putBatch(foreignRecs);
+      const skewTerms = pbpEchoTermSet(await pbpVocabReadForEcho("acct_echo_b2", 50), 50);
+      assert(
+        JSON.stringify(skewTerms) === JSON.stringify(refEchoTerms)
+        && !skewTerms.some((t) => t.key.startsWith("foreignword")),
+        "pbpVocabReadForEcho isolates active owner and pivots cleanly under newer foreign-owner skew",
+      );
+
+      // 3. Sparse-eligible (98% known, 650 rows total) pivots to owner getAll in same tx with exact parity.
+      const sparseRecs = [];
+      for (let k = 0; k < 650; k++) {
+        sparseRecs.push({
+          owner: "acct_sparse_b2",
+          id: `acct_sparse_b2|en|sparse_${k}`,
+          term: `sparseword${k}`,
+          language: "en",
+          status: k % 50 === 0 ? "new" : "known",
+          updatedAt: 1000 + k,
+        });
+      }
+      await putBatch(sparseRecs);
+      const sparseCand = pbpEchoTermSet(await pbpVocabReadForEcho("acct_sparse_b2", 50), 50);
+      const sparseRef = pbpEchoTermSet(await pbpVocabAll("acct_sparse_b2"), 50);
+      assert(
+        sparseCand.length === 13 && JSON.stringify(sparseCand) === JSON.stringify(sparseRef),
+        "pbpVocabReadForEcho sparse-known library falls back cleanly with exact parity",
+      );
+
+      // 3b. S2 stop-loss: older foreign records sandwiched immediately below boundaryTs (> maxSteps)
+      // terminate at cursor.key < boundaryTs on the very next step without falling back to ownerIdx.getAll.
+      await deleteOwners(["acct_echo_b2", "acct_foreign_b2", "acct_sparse_b2"]);
+      const s2Recs = [];
+      for (let i = 0; i < 55; i++) {
+        s2Recs.push({ owner: "acct_s2_active", id: `acct_s2_active|en|new_${i}`, term: `s2new${i}`, language: "en", status: "new", updatedAt: 3000 + i });
+      }
+      for (let i = 0; i < 40; i++) {
+        s2Recs.push({ owner: "acct_s2_active", id: `acct_s2_active|en|old_${i}`, term: `s2old${i}`, language: "en", status: "new", updatedAt: 10 + i });
+      }
+      for (let j = 0; j < 2400; j++) {
+        s2Recs.push({ owner: "acct_s2_foreign", id: `acct_s2_foreign|en|mid_${j}`, term: `s2mid${j}`, language: "en", status: "new", updatedAt: 500 + j });
+      }
+      await putBatch(s2Recs);
+      const origIdxGetAll = IDBIndex.prototype.getAll;
+      let s2GetAllCalls = 0;
+      IDBIndex.prototype.getAll = function (...args) { s2GetAllCalls++; return origIdxGetAll.apply(this, args); };
+      let s2Rows;
+      try {
+        s2Rows = await pbpVocabReadForEcho("acct_s2_active", 50);
+      } finally {
+        IDBIndex.prototype.getAll = origIdxGetAll;
+      }
+      const s2Ref = pbpEchoTermSet(await pbpVocabAll("acct_s2_active"), 50);
+      assert(
+        s2GetAllCalls === 0 && JSON.stringify(pbpEchoTermSet(s2Rows)) === JSON.stringify(s2Ref),
+        "pbpVocabReadForEcho halts immediately on cursor.key < boundaryTs without scanning older sandwiched foreign records",
+      );
+      await deleteOwners(["acct_s2_active", "acct_s2_foreign"]);
+
+      // 4a. B1 counterexample: pure unindexed updatedAt:undefined record with boundaryTs === 0 at !cursor
+      // (no string key above it, no rows below 0) MUST run lazy ownerIdx.count and select ["alpha", "beta"].
+      await putBatch([
+        { owner: "acct_legacy_undef_b2", id: "acct_legacy_undef_b2|en|alpha", term: "alpha", language: "en", status: "new", updatedAt: 10 },
+        { owner: "acct_legacy_undef_b2", id: "acct_legacy_undef_b2|en|beta", term: "beta", language: "en", status: "new" },
+        { owner: "acct_legacy_undef_b2", id: "acct_legacy_undef_b2|en|zeta", term: "zeta", language: "en", status: "new", updatedAt: 0 },
+      ]);
+      const origIdxCount = IDBIndex.prototype.count;
+      let lazyCountCalls = 0;
+      IDBIndex.prototype.count = function (...args) { lazyCountCalls++; return origIdxCount.apply(this, args); };
+      let undefCand;
+      try {
+        undefCand = pbpEchoTermSet(await pbpVocabReadForEcho("acct_legacy_undef_b2", 2), 2);
+      } finally {
+        IDBIndex.prototype.count = origIdxCount;
+      }
+      const undefRef = pbpEchoTermSet(await pbpVocabAll("acct_legacy_undef_b2"), 2);
+      assert(
+        lazyCountCalls === 1
+        && JSON.stringify(undefCand) === JSON.stringify(undefRef)
+        && undefCand.map((t) => t.key).sort().join(",") === "alpha,beta",
+        "pbpVocabReadForEcho runs lazy count at !cursor when boundaryTs <= 0 and recovers unindexed updatedAt:undefined tie",
+      );
+      await deleteOwners(["acct_legacy_undef_b2"]);
+
+      // 4b. Non-numeric string updatedAt key ("999999") falls back cleanly with exact pbpVocabAll parity.
+      const strTsRecs = Array.from({ length: 10 }, (_, m) => ({
+        owner: "acct_legacy_str_b2",
+        id: `acct_legacy_str_b2|en|str_${m}`,
+        term: `strword${m}`,
+        language: "en",
+        status: "new",
+        updatedAt: m === 0 ? "999999" : 100 + m,
+      }));
+      await putBatch(strTsRecs);
+      const strCand = pbpEchoTermSet(await pbpVocabReadForEcho("acct_legacy_str_b2", 5), 5);
+      const strRef = pbpEchoTermSet(await pbpVocabAll("acct_legacy_str_b2"), 5);
+      assert(
+        JSON.stringify(strCand) === JSON.stringify(strRef),
+        "pbpVocabReadForEcho detects non-numeric string updatedAt keys and preserves exact pbpVocabAll parity",
+      );
+      await deleteOwners(["acct_legacy_str_b2"]);
+
+      // 5. _echoRestart wiring uses pbpVocabReadForEcho by default and fails closed on rejection.
+      await putBatch([{ owner: "acct_echo_b2", id: "acct_echo_b2|en|echoterm699", term: "echoterm699", language: "en", status: "new", updatedAt: 999 }]);
+      const origReadForEcho = window.pbpVocabReadForEcho;
+      const origCurrentOwner = window.pbpVocabCurrentOwner;
+      let fastCalls = 0;
+      try {
+        window.pbpVocabCurrentOwner = async () => "acct_echo_b2";
+        window.pbpVocabReadForEcho = async (ow, lim) => {
+          fastCalls++;
+          return origReadForEcho(ow, lim);
+        };
+        const host = document.createElement("div");
+        host.id = "rendered-view";
+        host.lang = "en";
+        host.innerHTML = "<p>Testing echoterm699 underline wiring.</p>";
+        const prevView = document.getElementById("rendered-view");
+        if (!prevView) document.body.appendChild(host);
+        try {
+          _echoOwner = "acct_echo_b2";
+          _echoEnabled = true;
+          await _echoRestart();
+          const usedFast = fastCalls === 1 && _echoTerms.length === 1;
+          window.pbpVocabReadForEcho = async () => { throw new Error("synthetic echo read failure"); };
+          await _echoRestart();
+          assert(usedFast && _echoTerms.length === 0,
+            "_echoRestart routes through pbpVocabReadForEcho by default and fails closed on rejection");
+        } finally {
+          _echoBailClosed();
+          if (!prevView) host.remove();
+        }
+      } finally {
+        window.pbpVocabReadForEcho = origReadForEcho;
+        if (origCurrentOwner === undefined) delete window.pbpVocabCurrentOwner;
+        else window.pbpVocabCurrentOwner = origCurrentOwner;
+      }
+    } finally {
+      await deleteOwners(testOwners);
+    }
+  }
 }
 // Integration-level ladder tests: the REAL _pbpDictResolveLang against a
 // scripted chrome.i18n.detectLanguage and a real #rendered-view fixture.
