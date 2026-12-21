@@ -58,18 +58,21 @@ function declarationValueMap(css, selector, { context = [] } = {}) {
 }
 
 const root = resolve(import.meta.dirname, "..");
-const espree = createRequire(resolve(root, ".qa-scan/package.json"))("espree");
+const qaRequire = createRequire(resolve(root, ".qa-scan/package.json"));
+const espree = qaRequire("espree");
+const eslintScope = qaRequire("eslint-scope");
 const read = (file) => readFileSync(resolve(root, file), "utf8");
 const fail = [];
 const check = (ok, msg) => { if (!ok) fail.push(msg); };
 const jsAstCache = new Map();
+const jsScopeCache = new Map();
 function parseJsAst(src) {
   let ast = jsAstCache.get(src);
   if (!ast) {
     try {
-      ast = espree.parse(src, { ecmaVersion: "latest", sourceType: "script", range: true });
+      ast = espree.parse(src, { ecmaVersion: "latest", sourceType: "script", range: true, loc: true });
     } catch {
-      ast = espree.parse(src, { ecmaVersion: "latest", sourceType: "module", range: true });
+      ast = espree.parse(src, { ecmaVersion: "latest", sourceType: "module", range: true, loc: true });
     }
     jsAstCache.set(src, ast);
   }
@@ -147,12 +150,115 @@ function jsListenerCode(src, targetText, eventType, label) {
   check(!!fn, `ui-contract: JS listener missing, ambiguous, or non-function (${label || `${targetText}:${eventType}`})`);
   return fn ? src.slice(fn.range[0], fn.range[1]) : "";
 }
-function sliceBetween(src, startNeedle, endNeedle, label) {
-  const start = src.indexOf(startNeedle);
-  const end = src.indexOf(endNeedle, start === -1 ? 0 : start + startNeedle.length);
-  check(start !== -1 && end !== -1 && end > start,
-    `ui-contract: slice anchor missing (${label || startNeedle})`);
-  return start !== -1 && end !== -1 && end > start ? src.slice(start, end) : "";
+const isJsFnNode = (n) => !!n && /^(?:FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/.test(n.type);
+const unchainAst = (n) => (n?.type === "ChainExpression" ? n.expression : n);
+function staticStrAst(n) {
+  if (!n) return null;
+  if (n.type === "Literal" && typeof n.value === "string") return n.value;
+  if (n.type === "TemplateLiteral" && n.expressions.length === 0) return n.quasis[0]?.value?.cooked ?? null;
+  return null;
+}
+function memberPropAst(member) {
+  const m = unchainAst(member);
+  if (!m || m.type !== "MemberExpression") return null;
+  return m.computed ? staticStrAst(m.property) : m.property?.name ?? null;
+}
+function astAll(rootNode, pred, { sameFunction = false } = {}) {
+  const out = [];
+  if (!rootNode) return out;
+  const visit = (node, parent, depth) => {
+    if (!node || typeof node.type !== "string") return;
+    if (sameFunction && depth > 0 && isJsFnNode(node)) return;
+    if (pred(node, parent)) out.push(node);
+    for (const key of Object.keys(node)) {
+      if (key === "parent" || key === "loc" || key === "range") continue;
+      const v = node[key];
+      if (Array.isArray(v)) {
+        for (const c of v) if (c && typeof c.type === "string") visit(c, node, depth + 1);
+      } else if (v && typeof v.type === "string") {
+        visit(v, node, depth + 1);
+      }
+    }
+  };
+  visit(rootNode, null, 0);
+  return out;
+}
+function astFirst(rootNode, pred, opts) {
+  return astAll(rootNode, pred, opts)[0] || null;
+}
+function astPos(rootNode, pred, opts) {
+  const n = astFirst(rootNode, pred, opts);
+  return n ? n.range[0] : -1;
+}
+function astSpanMatch(src, rootNode, text, opts) {
+  return astFirst(rootNode, (n) => src.slice(n.range[0], n.range[1]) === text, opts);
+}
+function astSpanOrder(src, rootNode, parts, opts) {
+  let cursor = -1;
+  for (const part of parts) {
+    const hit = astFirst(rootNode, (n) => n.range[0] > cursor && (typeof part === "function"
+      ? part(n, src)
+      : src.slice(n.range[0], n.range[1]) === part), opts);
+    if (!hit) return false;
+    cursor = hit.range[0];
+  }
+  return true;
+}
+function analyzeJsScope(src) {
+  let entry = jsScopeCache.get(src);
+  if (!entry) {
+    const ast = parseJsAst(src);
+    const sm = eslintScope.analyze(ast, {
+      ecmaVersion: 2024,
+      sourceType: ast.sourceType || "script",
+      childVisitorKeys: espree.VisitorKeys,
+      optimistic: true,
+    });
+    const vars = new Set();
+    const identToVar = new Map();
+    for (const s of sm.scopes) {
+      for (const v of s.variables) {
+        vars.add(v);
+        for (const r of v.references) identToVar.set(r.identifier, v);
+        for (const d of v.defs) if (d.name) identToVar.set(d.name, v);
+      }
+      for (const r of s.references) if (r.resolved) identToVar.set(r.identifier, r.resolved);
+    }
+    const parentMap = new Map();
+    walkJsAst(ast, (node, parent) => { if (parent) parentMap.set(node, parent); });
+    entry = { ast, sm, vars: [...vars], identToVar, parentMap };
+    jsScopeCache.set(src, entry);
+  }
+  return entry;
+}
+function jsVariableEpochRefs(variable, targetOffset) {
+  const writeStarts = [];
+  for (const def of variable.defs) if (def.node?.range) writeStarts.push(def.node.range[0]);
+  for (const ref of variable.references) if (ref.isWrite() && ref.identifier?.range) writeStarts.push(ref.identifier.range[0]);
+  writeStarts.sort((a, b) => a - b);
+  let lo = -Infinity, hi = Infinity;
+  for (const w of writeStarts) {
+    if (w <= targetOffset) lo = w;
+    else { hi = w; break; }
+  }
+  return variable.references.filter((r) => {
+    const pos = r.identifier?.range?.[0] ?? -1;
+    return pos >= lo && pos < hi;
+  });
+}
+function evalObjectExprAst(objNode) {
+  if (!objNode || objNode.type !== "ObjectExpression") return null;
+  const out = {};
+  for (const p of objNode.properties) {
+    if (p.type !== "Property" || p.computed) return null;
+    const k = p.key.type === "Identifier" ? p.key.name : staticStrAst(p.key);
+    if (k === null) return null;
+    if (p.value.type === "Literal") out[k] = p.value.value;
+    else if (p.value.type === "ArrayExpression" && p.value.elements.every((e) => e?.type === "Literal")) {
+      out[k] = p.value.elements.map((e) => e.value);
+    } else return null;
+  }
+  return out;
 }
 function fnBodyChecked(src, sig) {
   const name = /(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/.exec(sig)?.[1] || sig.trim();
@@ -716,14 +822,16 @@ const libHandRoot = declarationValueMap(libHandCss, ":root");
   check(JSON.stringify(scale.map(([, px]) => px)) === JSON.stringify([2, 4, 8, 12, 16, 24, 32, 48, 64, 96]) &&
     scale.every(([n], i) => n === i),
   `library.css :root must define --lib-sp-0..9 = 2/4/8/12/16/24/32/48/64/96 (spec §6.2); got ${JSON.stringify(scale)}`);
-  const runnerSrc = read("scripts/ui-render-audit.mjs");
-  const spAt = runnerSrc.indexOf("  spacingScale: {");
-  const spBlock = spAt >= 0 ? runnerSrc.slice(spAt, runnerSrc.indexOf("componentInset:", spAt)) : "";
-  const namesSrc = /\n\s*names:\s*(\[[^\]]*\])/.exec(spBlock);
-  const tokensSrc = /\n\s*tokens:\s*\{[^}]*\}/.exec(spBlock);
-  const libFallbackSrc = tokensSrc && /\blibrary:\s*(\[[^\]]*\])/.exec(tokensSrc[0]);
-  const spNames = namesSrc ? JSON.parse(namesSrc[1]) : [];
-  const libFallback = libFallbackSrc ? JSON.parse(libFallbackSrc[1]) : null;
+  const runnerAst = parseJsAst(read("scripts/ui-render-audit.mjs"));
+  const spProp = astFirst(runnerAst, (n) =>
+    n.type === "Property" && !n.computed && n.key?.name === "spacingScale" && n.value?.type === "ObjectExpression");
+  const spNamesProp = (spProp?.value.properties || []).find((p) => p.type === "Property" && !p.computed && p.key?.name === "names");
+  const spTokensProp = (spProp?.value.properties || []).find((p) => p.type === "Property" && !p.computed && p.key?.name === "tokens");
+  const spLibProp = (spTokensProp?.value?.properties || []).find((p) => p.type === "Property" && !p.computed && p.key?.name === "library");
+  const spNames = spNamesProp?.value?.type === "ArrayExpression" ? spNamesProp.value.elements.map(staticStrAst).filter((x) => x !== null) : [];
+  const libFallback = spLibProp?.value?.type === "ArrayExpression"
+    ? spLibProp.value.elements.map((e) => (e?.type === "Literal" && typeof e.value === "number" ? e.value : NaN))
+    : null;
   check(scale.length > 0 && scale.every(([n]) => spNames.includes(String(n))),
     `scripts/ui-render-audit.mjs spacingScale.names must probe every --lib-sp-N on :root (through sp-9); got ${JSON.stringify(spNames)}`);
   check(JSON.stringify(libFallback) === JSON.stringify(scale.map(([, px]) => px)),
@@ -806,8 +914,9 @@ const libHandRoot = declarationValueMap(libHandCss, ":root");
   const density = readOptionsDensity(root);
   const compactFromPilots = density.compactTargets;
 
-  const mapSrc = optionsThemeEarlyJs.match(/PBP_OPTIONS_DENSITY_MAP\s*=\s*Object\.freeze\((\{[^}]*\})\)/);
-  const densityMap = mapSrc ? runInNewContext("(" + mapSrc[1] + ")", {}) : {};
+  const mapDecl = jsDeclNode(optionsThemeEarlyJs, "PBP_OPTIONS_DENSITY_MAP");
+  const mapObjNode = mapDecl?.init?.type === "CallExpression" ? mapDecl.init.arguments[0] : mapDecl?.init;
+  const densityMap = evalObjectExprAst(mapObjNode) || {};
   const compactFromMap = Object.entries(densityMap).filter(([, v]) => v === "compact").map(([k]) => k).sort();
   check(compactFromPilots.length > 0 && JSON.stringify(compactFromPilots) === JSON.stringify(compactFromMap),
     "options-theme-early.js density map does not equal the pilots' ui.density=\"compact\" set, expanded through PBP_OPTIONS_ADAPTIVE_MAP (both directions)");
@@ -845,14 +954,9 @@ check(mdPreviewJs.includes('renderEmptyState(t("mdPreviewEmpty"), "mdPreviewClos
   "md-preview empty payload state does not offer a localized close action");
 
 {
-  const searchSetup = sliceBetween(
-    optionsJs,
-    "function setupOptionsSearch",
-    "async function pbpBuildSanitizedDiagnostics",
-    "options search setup",
-  );
-  check(/id="options-search-input"/.test(optionsHtml) &&
-    !/id="options-search-input"[^>]*aria-expanded=/.test(optionsHtml) &&
+  const searchSetup = jsDeclCode(optionsJs, "setupOptionsSearch", "options.js setupOptionsSearch");
+  const searchEl = parseHtmlDoc(optionsHtml).byId("options-search-input");
+  check(!!searchEl && !Object.hasOwn(searchEl.attrs, "aria-expanded") &&
     !/setAttribute\("aria-expanded"/.test(searchSetup),
     "options searchbox uses aria-expanded without a combobox/listbox contract");
 }
@@ -1603,12 +1707,7 @@ check(/id="vocab-no-account"[^>]*role="region"[^>]*aria-labelledby="vocab-no-acc
   "signed-out Vocabulary state lacks a named region or localized narrow lookup route");
 
 {
-  // Bounded by the next declaration rather than by the export handler, which
-  // has moved down the file before and would silently widen this slice.
-  const renderPreview = optionsBackupJs.slice(
-    optionsBackupJs.indexOf("const renderPreview ="),
-    optionsBackupJs.indexOf("const renderResult =", optionsBackupJs.indexOf("const renderPreview =")),
-  );
+  const renderPreview = jsDeclCode(optionsBackupJs, "renderPreview", "options-backup.js renderPreview");
   check(renderPreview.includes("pbpLargeFallbackFieldLabel(key)") &&
     !renderPreview.includes('customTagPrompt: "labelTagPrompt"') &&
     !renderPreview.includes('savedThemes: "labelSavedThemes"'),
@@ -1688,21 +1787,31 @@ check(zipInstallSmoke.includes("const EXPECTED_EXTENSION_ID = 'pnjndmjhljjbdlbej
   "privacy.md: Google Drive request or third-party disclosure omits convergence fields");
 }
 check(!backgroundJs.includes('"webdav.js"'), "background.js still imports webdav.js");
-check(backgroundJs.includes('"vocab-store.js"') && backgroundJs.includes('"vocab-gdrive.js"') &&
-  backgroundJs.indexOf('"vocab-store.js"') < backgroundJs.indexOf('"vocab-gdrive.js"'),
-  "background.js does not load the vocabulary sync dependencies in order");
+{
+  const bgImports = astAll(parseJsAst(backgroundJs), (n) => n.type === "CallExpression" && n.callee?.type === "Identifier" && n.callee.name === "importScripts")
+    .flatMap((c) => c.arguments.map(staticStrAst).filter(Boolean));
+  const storeIdx = bgImports.indexOf("vocab-store.js");
+  const gdriveIdx = bgImports.indexOf("vocab-gdrive.js");
+  check(storeIdx >= 0 && gdriveIdx > storeIdx,
+    "background.js does not load the vocabulary sync dependencies in order");
+}
 check(vocabGdriveJs.includes("function pbpCreateDriveSyncRunner("),
   "vocab-gdrive.js is missing the serialized sync runner");
 
 
 {
-  const readyAt = mdPreviewJs.indexOf("const pbpDeferredScriptsReady");
-  const renderedAt = mdPreviewJs.indexOf('document.dispatchEvent(new CustomEvent("pbp:rendered"');
-  const awaitAt = mdPreviewJs.lastIndexOf("await pbpDeferredScriptsReady", renderedAt);
-  const readyGate = mdPreviewJs.slice(readyAt, readyAt + 400);
-  check(readyAt >= 0 && awaitAt > readyAt && renderedAt > awaitAt &&
-    readyGate.includes('document.readyState === "complete"') &&
-    readyGate.includes("DOMContentLoaded"),
+  const mdAst = parseJsAst(mdPreviewJs);
+  const readyDecl = jsDeclNode(mdPreviewJs, "pbpDeferredScriptsReady");
+  const readyCode = readyDecl ? mdPreviewJs.slice(readyDecl.range[0], readyDecl.range[1]) : "";
+  const renderedNode = astFirst(mdAst, (n) =>
+    n.type === "NewExpression" && n.callee?.name === "CustomEvent" && staticStrAst(n.arguments[0]) === "pbp:rendered");
+  const awaitNodes = astAll(mdAst, (n) =>
+    n.type === "AwaitExpression" && n.argument?.type === "Identifier" && n.argument.name === "pbpDeferredScriptsReady");
+  const awaitBeforeRendered = renderedNode ? awaitNodes.filter((n) => n.range[0] < renderedNode.range[0]).pop() : null;
+  check(!!readyDecl && !!renderedNode && !!awaitBeforeRendered &&
+    awaitBeforeRendered.range[0] > readyDecl.range[0] &&
+    readyCode.includes('document.readyState === "complete"') &&
+    readyCode.includes("DOMContentLoaded"),
     "md-preview.js: pbp:rendered can fire before later defer scripts register their listeners");
 }
 {
@@ -1824,17 +1933,39 @@ check(libraryVocabJs.includes('card.setAttribute("aria-selected", isSelected ? "
   // _pbpVocabBuildNoteEditor. Every other aria-expanded in the file -- an
   // editBtn or noteMore line anywhere else included -- is still the row lie.
   (() => {
-    const fnRe = (name) => new RegExp(`\\n(?:async )?function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}\\n`);
-    const render = (fnRe("_pbpVocabRenderDetail").exec(libraryVocabJs) || [""])[0];
-    const note = (fnRe("_pbpVocabBuildNoteEditor").exec(libraryVocabJs) || [""])[0];
-    const outside = libraryVocabJs.replace(fnRe("_pbpVocabToggleGroupEditor"), "\n").replace(fnRe("_pbpVocabRenderDetail"), "\n")
-      .replace(fnRe("_pbpVocabCloseExportMenu"), "\n").replace(fnRe("_pbpVocabOpenExportMenu"), "\n")
-      .replace(fnRe("_pbpVocabBuildNoteEditor"), "\n");
-    const renderRest = render.split("\n").filter((line) => !/^\s*editBtn\./.test(line)).join("\n");
-    const noteRest = note.split("\n").filter((line) => !/^\s*noteMore\.setAttribute\("aria-expanded"/.test(line)).join("\n");
-    return render.includes('editBtn.setAttribute("aria-expanded", "false");') &&
-      /noteMore\.setAttribute\("aria-expanded"/.test(note) &&
-      !outside.includes("aria-expanded") && !renderRest.includes("aria-expanded") && !noteRest.includes("aria-expanded");
+    const { ast, parentMap } = analyzeJsScope(libraryVocabJs);
+    const fnMap = new Map(["_pbpVocabToggleGroupEditor", "_pbpVocabOpenExportMenu", "_pbpVocabCloseExportMenu", "_pbpVocabRenderDetail", "_pbpVocabBuildNoteEditor"]
+      .map((name) => [name, jsDeclNode(libraryVocabJs, name)]));
+    if ([...fnMap.values()].some((fn) => !fn)) return false;
+    const inRange = (fn, n) => n.range[0] >= fn.range[0] && n.range[1] <= fn.range[1];
+    const receiverName = (hit) => {
+      if (hit.type === "MemberExpression") return unchainAst(hit.object)?.name || "";
+      const p = parentMap.get(hit);
+      if (p?.type === "CallExpression" && unchainAst(p.callee)?.type === "MemberExpression") {
+        return unchainAst(unchainAst(p.callee).object)?.name || "";
+      }
+      return "";
+    };
+    const renderNode = fnMap.get("_pbpVocabRenderDetail");
+    const noteNode = fnMap.get("_pbpVocabBuildNoteEditor");
+    const hasEditInit = !!astFirst(renderNode, (n) =>
+      n.type === "CallExpression" && memberPropAst(n.callee) === "setAttribute" &&
+      unchainAst(unchainAst(n.callee)?.object)?.name === "editBtn" &&
+      staticStrAst(n.arguments[0]) === "aria-expanded" && staticStrAst(n.arguments[1]) === "false");
+    const hasNoteMoreInit = !!astFirst(noteNode, (n) =>
+      n.type === "CallExpression" && memberPropAst(n.callee) === "setAttribute" &&
+      unchainAst(unchainAst(n.callee)?.object)?.name === "noteMore" &&
+      staticStrAst(n.arguments[0]) === "aria-expanded");
+    const hits = astAll(ast, (n) =>
+      staticStrAst(n) === "aria-expanded" || (n.type === "MemberExpression" && memberPropAst(n) === "ariaExpanded"));
+    return hasEditInit && hasNoteMoreInit && hits.length >= 5 && hits.every((hit) => {
+      if (inRange(fnMap.get("_pbpVocabToggleGroupEditor"), hit) ||
+          inRange(fnMap.get("_pbpVocabOpenExportMenu"), hit) ||
+          inRange(fnMap.get("_pbpVocabCloseExportMenu"), hit)) return true;
+      if (inRange(renderNode, hit)) return receiverName(hit) === "editBtn";
+      if (inRange(noteNode, hit)) return receiverName(hit) === "noteMore";
+      return false;
+    });
   })() &&
   /\nfunction _pbpVocabToggleGroupEditor\(/.test(libraryVocabJs),
   "library-vocab.js/library.html: vocabulary rows lost the grid/aria-selected selection path or master-detail activation state");
@@ -1862,7 +1993,12 @@ check(libraryViews.length === Object.keys(libraryPanes).length &&
   check([vocabSpace, notesSpace].every((h) => /e\.key !== " "/.test(h) && /e\.preventDefault\(\)/.test(h) && !/RowSelect/.test(h)) &&
     libraryVocabJs.includes('head.setAttribute("aria-keyshortcuts", "/ K Delete Escape")') &&
     libraryNotesSrc.includes('btn.setAttribute("aria-keyshortcuts", "/ Delete Escape")') &&
-    !/Control\+Space|Shift\+Space/.test([...(libraryVocabJs + libraryNotesSrc).matchAll(/aria-keyshortcuts", "([^"]*)"/g)].map((m) => m[1]).join(" ") + libraryHtml),
+    ![libraryVocabJs, libraryNotesSrc].some((s) => astAll(parseJsAst(s), (n) =>
+      n.type === "CallExpression" && memberPropAst(n.callee) === "setAttribute" &&
+      staticStrAst(n.arguments[0]) === "aria-keyshortcuts" &&
+      !!astFirst(n.arguments[1], (lit) => /Control\+Space|Shift\+Space/.test(
+        staticStrAst(lit) || (lit.type === "TemplateElement" ? lit.value.raw : "")))).length > 0) &&
+    !/Control\+Space|Shift\+Space/.test(libraryHtml),
     "library: multi-select must stay pointer-only -- a row keydown handler selects on Space again, stopped swallowing a modified Space, or a Control+Space / Shift+Space announcement came back");
   // "/" and "?" are page-wide (2026-10-22: "/" used to live on the two
   // lists and died once focus left them), in library.js, gated on the
@@ -1935,9 +2071,8 @@ check(libraryVocabJs.includes('t("vocabLoading")') &&
   // copies drifting apart (a second `function` declaration of the same name
   // just shadows the first; it is not a SyntaxError). This is the only
   // remaining guard for the "verbatim twin" comment both files carry.
-  const flashStatusPattern = /function _pbpVocabFlashStatus\(ok, text\) \{[\s\S]*?\n\}/;
-  const optionsFlash = (optionsVocabJs.match(flashStatusPattern) || [""])[0];
-  const libraryFlash = (libraryVocabJs.match(flashStatusPattern) || [""])[0];
+  const optionsFlash = jsDeclCode(optionsVocabJs, "_pbpVocabFlashStatus", "options-vocab.js _pbpVocabFlashStatus");
+  const libraryFlash = jsDeclCode(libraryVocabJs, "_pbpVocabFlashStatus", "library-vocab.js _pbpVocabFlashStatus");
   check(optionsFlash.length > 0 && optionsFlash === libraryFlash,
     "options-vocab.js/library-vocab.js: _pbpVocabFlashStatus twin definitions drifted");
 }
@@ -1999,17 +2134,16 @@ check(!read("anki-connect.js").includes("PBP_ANKI_ENDPOINT"),
   // Sliced to the function's own body (up to its column-0 closing brace)
   // rather than matched through a character window: this one carries enough
   // comment to make any distance bound a tripwire for editing the comment.
+  const notesRefreshNode = jsDeclNode(libraryNotesJs, "_pbpNotesRefreshPreservingState");
   const notesRefresh = fnBodyChecked(libraryNotesJs, "async function _pbpNotesRefreshPreservingState");
-  const captureNotesView = notesRefresh.indexOf("_pbpNotesCaptureView()");
+  const captureNotesAt = astPos(notesRefreshNode, (n) => n.type === "CallExpression" && n.callee?.name === "_pbpNotesCaptureView");
+  const restoreScrollAt = astPos(notesRefreshNode, (n) =>
+    n.type === "AssignmentExpression" && n.left?.type === "MemberExpression" &&
+    n.left.object?.name === "region" && memberPropAst(n.left) === "scrollTop" && n.right?.name === "listScroll");
   check(libraryNotesJs.includes("rowEl.dataset.notesKey = hit.key") &&
     ["_pbpNotesMarkCurrentRow()", "_pbpNotesFocus("].every((s) => notesRefresh.includes(s)) &&
-    // The list region is the scroll container now (library redesign §2.5
-    // #2): its offset is read before the rebuild, written back after it, and
-    // the page itself is never scrolled.
-    // Capture the currently displayed view once the storage read has finished.
-    // The notes journey holds that read across a real Escape keypress.
     libraryNotesJs.includes("const listScroll = region ? region.scrollTop : 0;") &&
-    captureNotesView >= 0 && notesRefresh.indexOf("region.scrollTop = listScroll") > captureNotesView &&
+    captureNotesAt >= 0 && restoreScrollAt > captureNotesAt &&
     !/window\.scroll(?:To|Y)/.test(notesRefresh) &&
     /pbp-lib-view[\s\S]{0,120}_pbpNotesRefreshPreservingState\(\)/.test(libraryNotesJs) &&
     // Debounced: a single highlight drag rewrites the whole record per
@@ -2216,7 +2350,12 @@ check(sharedJs.includes('const state = ok ? "ok" : "bad"') &&
   // (detail > 0, motion-ready, no reduced motion) marks the clicked <details>;
   // keyboard and reduced motion strip the marker so the flip is instant.
   {
-    const handler = sliceBetween(optionsJs, 'const det = summary && summary.closest("details");', "}, true);", "options.js details click gate");
+    const detListener = astFirst(parseJsAst(optionsJs), (n) =>
+      n.type === "CallExpression" && memberPropAst(n.callee) === "addEventListener" &&
+      n.callee?.object?.name === "document" && staticStrAst(n.arguments[0]) === "click" &&
+      n.arguments[2]?.value === true && isJsFnNode(n.arguments[1]) &&
+      optionsJs.slice(n.arguments[1].range[0], n.arguments[1].range[1]).includes('summary.closest("details")'));
+    const handler = detListener ? optionsJs.slice(detListener.arguments[1].range[0], detListener.arguments[1].range[1]) : "";
     check(handler !== "" &&
       /const animate = e\.detail > 0 && !pbpPrefersReducedMotion\(\)\s*&& document\.documentElement\.classList\.contains\("motion-ready"\);/.test(handler) &&
       /if \(animate\) pbpMotionMark\(det\);\s*else pbpMotionUnmark\(det\);/.test(handler) &&
@@ -2506,16 +2645,19 @@ check(mdTranslateJs.includes("pbpTrSingleKeyAllowed(") && mdAskJs.includes("pbpT
   "md-preview single-key shortcuts do not share the modifier/typing/raw-view gate");
 {
   const explainShortcut = jsDeclCode(mdAskJs, "_pbpExplainOnShortcut", "md-ask.js _pbpExplainOnShortcut");
-  const explainInit = jsDeclCode(mdAskJs, "pbpExplainInit", "md-ask.js pbpExplainInit");
+  const explainInitNode = jsDeclNode(mdAskJs, "pbpExplainInit");
+  const triggerOffAt = astPos(explainInitNode, (n) =>
+    n.type === "IfStatement" && n.test?.type === "BinaryExpression" &&
+    n.test.left?.name === "_pbpExplainTrigger" && staticStrAst(n.test.right) === "off" &&
+    (n.consequent?.type === "ReturnStatement" || n.consequent?.body?.[0]?.type === "ReturnStatement"));
+  const keydownBindAt = astPos(explainInitNode, (n) =>
+    n.type === "CallExpression" && memberPropAst(n.callee) === "addEventListener" &&
+    staticStrAst(n.arguments[0]) === "keydown" && n.arguments[1]?.name === "_pbpExplainOnShortcut");
   check(mdTranslateJs.includes("_pbpTrTrigger(st)") &&
-    // ZH-1b: a completed CURRENT translation stays inert (no re-entry, no
-    // tokens), while a stale/mixed one may re-arm as an explicit retranslate
-    // -- the guard chain is running -> done -> !staleVerdict.
     /if \(st\.running\) return;[\s\S]{0,160}if \(st\.status === "done"\) \{[\s\S]{0,500}if \(!st\.staleVerdict\) return;/.test(mdTranslateJs) &&
     explainShortcut.includes('_pbpExplainTrigger === "off"') &&
     explainShortcut.includes('pbpExplainInvoke(key === "d" ? "dict" : "explain")') &&
-    explainInit.indexOf('if (_pbpExplainTrigger === "off") return') >= 0 &&
-    explainInit.indexOf('if (_pbpExplainTrigger === "off") return') < explainInit.indexOf('document.addEventListener("keydown", _pbpExplainOnShortcut)'),
+    triggerOffAt >= 0 && triggerOffAt < keydownBindAt,
     "t/d shortcuts bypass the shared translation/selection action chains");
 }
 check(/\{ chips: \["t"\], key: "kbdHelpTranslate" \}/.test(mdReaderJsSource) &&
@@ -2568,11 +2710,13 @@ check(mdTranslateJs.includes('scrollIntoView({ block: "start", behavior: "instan
 {
   const captureFocus = jsDeclCode(mdTranslateJs, "_pbpTrCaptureFocusHandoff", "md-translate.js _pbpTrCaptureFocusHandoff");
   const applyFocus = jsDeclCode(mdTranslateJs, "_pbpTrApplyFocusHandoff", "md-translate.js _pbpTrApplyFocusHandoff");
-  const applyMode = jsDeclCode(mdTranslateJs, "_pbpTrApplyMode", "md-translate.js _pbpTrApplyMode");
+  const applyModeNode = jsDeclNode(mdTranslateJs, "_pbpTrApplyMode");
+  const focusHandoffAt = astPos(applyModeNode, (n) => n.type === "CallExpression" && n.callee?.name === "_pbpTrApplyFocusHandoff");
+  const settleAnchorAt = astPos(applyModeNode, (n) => n.type === "CallExpression" && n.callee?.name === "_pbpTrSettleViewAnchor");
   check(captureFocus.includes('mode !== "original" && mode !== "translated"') &&
     applyFocus.includes("document.activeElement !== handoff.active") &&
     applyFocus.includes("target.focus({ preventScroll: true })") &&
-    applyMode.indexOf("_pbpTrApplyFocusHandoff(focusHandoff)") < applyMode.indexOf("_pbpTrSettleViewAnchor(anchor, mode)"),
+    focusHandoffAt >= 0 && focusHandoffAt < settleAnchorAt,
   "translation view switching can hide focus or let focus scroll override anchor restoration");
 }
 check(/orig\.dataset\.pbTrDone = "1";[\s\S]{0,380}_pbpTrSyncToc\(st, "translated"\)/.test(mdTranslateJs),
@@ -2599,10 +2743,13 @@ check(/orig\.dataset\.pbTrDone = "1";[\s\S]{0,380}_pbpTrSyncToc\(st, "translated
     "md-translate.js: target language code does not reach batch, downgrade and manual retry quality gates");
 }
 {
+  const waybackLogNode = jsDeclNode(optionsJs, "renderWaybackLog");
   const waybackLog = jsDeclCode(optionsJs, "renderWaybackLog", "options.js renderWaybackLog");
-  const permissionBranch = sliceBetween(waybackLog, 'outcome === "permDenied"',
-    'outcome === "rate-limited"', "options.js renderWaybackLog permDenied");
-  check(waybackLog.includes("wayback-perm-help") &&
+  const permIf = astFirst(waybackLogNode, (n) =>
+    n.type === "IfStatement" && n.test?.type === "BinaryExpression" &&
+    n.test.left?.name === "outcome" && staticStrAst(n.test.right) === "permDenied");
+  const permissionBranch = permIf ? optionsJs.slice(permIf.consequent.range[0], permIf.consequent.range[1]) : "";
+  check(!!permIf && waybackLog.includes("wayback-perm-help") &&
     waybackLog.includes("PBP_ICONS.warning") &&
     waybackLog.includes('pbpScrollIntoView(target, { block: "center", behavior: "smooth" })') &&
     waybackLog.includes('focus({ preventScroll: true })') &&
@@ -2811,18 +2958,40 @@ const LIBRARY_VALUE_BOX = (() => {
     ids.add(id);
   }
   const built = [];
-  // The reusable AI entry renderer is also mounted by library-vocab.js.
-  // Harvest its entire body so another future field cannot escape coverage;
-  // reader-only selectors elsewhere in md-dict.js belong to another surface.
-  const sharedEntryStart = mdDictJs.indexOf("function _pbpDictEntryMount(");
-  const sharedEntry = sharedEntryStart < 0 ? "" : mdDictJs.slice(sharedEntryStart).split(/\n(?:async )?function /, 1)[0];
-  const builders = ["library-vocab.js", "library-notes.js", "library.js"].map(file => [file, read(file)]);
-  builders.push(["md-dict.js", sharedEntry]);
-  for (const [file, source] of builders) {
-    for (const m of source.matchAll(/const (\w+) = document\.createElement\("(input|select|textarea)"\);(?=([\s\S]{0,400}))/g)) {
-      const [, v, tag, after] = m;
-      const cls = (new RegExp(`\\b${v}\\.className = "([^"]+)"`).exec(after) || [])[1];
-      const type = (new RegExp(`\\b${v}\\.type = "([^"]+)"`).exec(after) || [])[1];
+  // Harvest runtime value-box createElement("input"|"select"|"textarea") calls via
+  // AST + eslint-scope lexical write-epochs (including md-dict.js's shared
+  // _pbpDictEntryMount mounted by library-vocab.js).
+  for (const [file, source, onlyFn] of [
+    ["library-vocab.js", read("library-vocab.js"), null],
+    ["library-notes.js", read("library-notes.js"), null],
+    ["library.js", read("library.js"), null],
+    ["md-dict.js", mdDictJs, "_pbpDictEntryMount"],
+  ]) {
+    const { ast, identToVar, parentMap } = analyzeJsScope(source);
+    const fnScope = onlyFn ? jsDeclNode(source, onlyFn) : ast;
+    check(!!fnScope, `ui-contract-tests.mjs: missing ${onlyFn} in ${file} for LIBRARY_VALUE_BOX harvest`);
+    if (!fnScope) continue;
+    for (const decl of astAll(fnScope, (n) => n.type === "VariableDeclarator" && n.id?.type === "Identifier")) {
+      const call = unchainAst(decl.init);
+      if (call?.type !== "CallExpression") continue;
+      const cal = unchainAst(call.callee);
+      if (cal?.type !== "MemberExpression" || cal.object?.name !== "document" || memberPropAst(cal) !== "createElement") continue;
+      const tag = staticStrAst(call.arguments[0]);
+      if (tag !== "input" && tag !== "select" && tag !== "textarea") continue;
+      const variable = identToVar.get(decl.id);
+      const refs = variable ? jsVariableEpochRefs(variable, decl.range[0]) : [];
+      let cls = "", type = "";
+      for (const ref of refs) {
+        if (!ref.isRead()) continue;
+        const p1 = parentMap.get(ref.identifier);
+        const p2 = p1 ? parentMap.get(p1) : null;
+        if (p1?.type === "MemberExpression" && p1.object === ref.identifier && p2?.type === "AssignmentExpression" && p2.left === p1) {
+          const pn = memberPropAst(p1);
+          const sv = staticStrAst(p2.right);
+          if (pn === "className" && sv && !cls) cls = sv;
+          if (pn === "type" && sv && !type) type = sv;
+        }
+      }
       built.push(`${file}:${tag}${type ? `[type="${type}"]` : ""}${cls ? `.${cls}` : ""}`);
     }
   }
@@ -3268,7 +3437,7 @@ check(focusShapeOffenders("@media (forced-colors: active) { .r.selected .b:not(:
 // state; this pins the wiring it depends on.
 {
   const libraryJsSrc = read("library.js");
-  const measure = (libraryJsSrc.split("function pbpLibMeasureScrollbar() {")[1] || "").split("\n}\n")[0];
+  const measure = jsDeclCode(libraryJsSrc, "pbpLibMeasureScrollbar", "library.js pbpLibMeasureScrollbar");
   check(/probe\.offsetWidth - probe\.clientWidth/.test(measure) &&
     /document\.documentElement\.style\.setProperty\("--lib-sb-w", w \+ "px"\)/.test(measure) &&
     libraryJsSrc.includes('window.addEventListener("resize", pbpLibMeasureScrollbar);') &&
@@ -4568,10 +4737,8 @@ check(popupCss.includes("html[data-theme] .confirm-popover .confirm-no:hover { b
   optionsCss.includes("html[data-theme] .theme-name-popover .tnp-save:hover { background: var(--opt-fg)"),
   "custom themed popovers can fall back to hardcoded hover backgrounds with unreadable foregrounds");
 {
-  const failed = sliceBetween(mdTranslateJs, "function _pbpTrMarkFailed",
-    "function _pbpTrMarkPartial", "md-translate.js _pbpTrMarkFailed");
-  const partial = sliceBetween(mdTranslateJs, "function _pbpTrMarkPartial",
-    "function _pbpTrClearPendingFailures", "md-translate.js _pbpTrMarkPartial");
+  const failed = jsDeclCode(mdTranslateJs, "_pbpTrMarkFailed", "md-translate.js _pbpTrMarkFailed");
+  const partial = jsDeclCode(mdTranslateJs, "_pbpTrMarkPartial", "md-translate.js _pbpTrMarkPartial");
   // Both pills write their reason + accessible name through one helper (which
   // also keeps the visible label at the front of the name, WCAG 2.5.3). The
   // reason is printed in the pill (.pb-tr-err-reason); the old hover/focus
@@ -4643,27 +4810,50 @@ check(/<div class="tabs" role="tablist" aria-orientation="vertical">/.test(optio
 check(/btn\.tabIndex = btn\.classList\.contains\("active"\) \? 0 : -1;/.test(optionsJs),
   "options.js: tab button roving-tabindex init is missing (btn.tabIndex = ...active ? 0 : -1)");
 {
-  const kdStart = optionsJs.indexOf('_tabBtns.forEach((btn) => {');
-  const kdEnd = kdStart < 0 ? -1 : optionsJs.indexOf("mobileTabSelect?.addEventListener", kdStart);
-  const kdBody = kdStart < 0 || kdEnd < 0 ? "" : optionsJs.slice(kdStart, kdEnd);
+  const kdFn = jsListenerNode(optionsJs, "btn", "keydown");
+  const kdBody = kdFn ? optionsJs.slice(kdFn.range[0], kdFn.range[1]) : "";
   check(/"ArrowDown"/.test(kdBody) && /"ArrowUp"/.test(kdBody) &&
     /activateTab\(target\)/.test(kdBody) && /target\.focus\(\)/.test(kdBody) && /!b\.hidden/.test(kdBody),
     "options.js: tab keydown handler lost the ArrowDown/ArrowUp roving-focus branches");
 }
 {
-  // Native <button> needs no role/tabindex/keydown of its own -- the
-  // contract that matters post-fix is the accessible name (title +
-  // aria-label pair), not the ARIA-widget shape the retired fixture pinned.
-  const editIdx = popupJs.indexOf('const edit = document.createElement("button");');
-  const delIdx = popupJs.indexOf('const del = document.createElement("button");');
-  check(editIdx >= 0 && delIdx >= 0,
+  // Lexical write-epoch check via eslint-scope on pbpBookmarkEditButton's edit
+  // and fetchRecentBookmarks' del <button> elements.
+  const { ast: popAst, identToVar, parentMap } = analyzeJsScope(popupJs);
+  const checkBtnAccessiblePair = (varName, classToken) => {
+    const decl = astFirst(popAst, (n) => {
+      if (n.type !== "VariableDeclarator" || n.id?.name !== varName) return false;
+      const call = unchainAst(n.init);
+      if (call?.type !== "CallExpression" || memberPropAst(call.callee) !== "createElement" || staticStrAst(call.arguments[0]) !== "button") return false;
+      const v = identToVar.get(n.id);
+      if (!v) return false;
+      return jsVariableEpochRefs(v, n.range[0]).some((r) => {
+        const p1 = parentMap.get(r.identifier), p2 = p1 && parentMap.get(p1);
+        return p1?.type === "MemberExpression" && memberPropAst(p1) === "className" &&
+          p2?.type === "AssignmentExpression" && staticStrAst(p2.right) === classToken;
+      });
+    });
+    if (!decl) return { created: false, hasTitle: false, hasAria: false };
+    const refs = jsVariableEpochRefs(identToVar.get(decl.id), decl.range[0]);
+    let hasTitle = false, hasAria = false;
+    for (const ref of refs) {
+      if (!ref.isRead()) continue;
+      const p1 = parentMap.get(ref.identifier), p2 = p1 && parentMap.get(p1);
+      if (p1?.type === "MemberExpression" && p1.object === ref.identifier) {
+        const pn = memberPropAst(p1);
+        if (pn === "title" && p2?.type === "AssignmentExpression" && p2.left === p1) hasTitle = true;
+        if (pn === "setAttribute" && p2?.type === "CallExpression" && p2.callee === p1 && staticStrAst(p2.arguments[0]) === "aria-label") hasAria = true;
+      }
+    }
+    return { created: true, hasTitle, hasAria };
+  };
+  const editBtn = checkBtnAccessiblePair("edit", "recent-bm-edit");
+  const delBtn = checkBtnAccessiblePair("del", "recent-bm-del");
+  check(editBtn.created && delBtn.created,
     "popup.js: recent-row edit/delete controls are no longer built as <button> elements");
-  const editSlice = editIdx >= 0 && delIdx > editIdx ? popupJs.slice(editIdx, delIdx) : "";
-  const delEnd = delIdx >= 0 ? popupJs.indexOf("showConfirmPopover(del,", delIdx) : -1;
-  const delSlice = delIdx >= 0 && delEnd > delIdx ? popupJs.slice(delIdx, delEnd) : "";
-  check(/edit\.title = /.test(editSlice) && /edit\.setAttribute\("aria-label", /.test(editSlice),
+  check(editBtn.hasTitle && editBtn.hasAria,
     "popup.js: recent-row edit button lost its title/aria-label pair");
-  check(/del\.title = /.test(delSlice) && /del\.setAttribute\("aria-label", /.test(delSlice),
+  check(delBtn.hasTitle && delBtn.hasAria,
     "popup.js: recent-row delete button lost its title/aria-label pair");
 }
 
@@ -4687,14 +4877,13 @@ check(/const PBP_ALT_CHECKBOX_CODES = \{ KeyP: "private-check", KeyR: "readlater
   /PBP_ALT_CHECKBOX_LETTERS\[String\(e\.key\)\.toLowerCase\(\)\]/.test(popupJs),
   "popup.js: the Alt+P/R/A table lost its e.code or its e.key half -- one of macOS (composed Alt+letter) or AZERTY/Dvorak (physical key) loses the shortcut");
 {
-  // Bounded to THIS handler, not sliced to EOF: an unrelated `box.checked =`
-  // added anywhere later in popup.js would otherwise trip a K72-labelled
-  // assertion and send the next reader hunting in the wrong place.
-  const altStart = popupJs.indexOf("const PBP_ALT_CHECKBOX_CODES =");
-  const altEnd = altStart < 0 ? -1 : popupJs.indexOf("\n});", altStart);
-  check(altStart >= 0 && altEnd > altStart,
-    "popup.js: the Alt hotkey keydown handler no longer ends in a recognizable `});` -- the K72 甲 gates below are slicing nothing");
-  const altBody = altStart >= 0 && altEnd > altStart ? popupJs.slice(altStart, altEnd + 3) : "";
+  const altHandlerNode = astFirst(parseJsAst(popupJs), (n) =>
+    n.type === "CallExpression" && memberPropAst(n.callee) === "addEventListener" &&
+    n.callee?.object?.name === "document" && staticStrAst(n.arguments[0]) === "keydown" &&
+    isJsFnNode(n.arguments[1]) && !!astFirst(n.arguments[1], (c) => c.type === "Identifier" && c.name === "PBP_ALT_CHECKBOX_CODES"));
+  check(!!altHandlerNode,
+    "popup.js: the Alt hotkey keydown handler was not found -- the K72 甲 gates below have nothing to inspect");
+  const altBody = altHandlerNode ? popupJs.slice(altHandlerNode.arguments[1].range[0], altHandlerNode.arguments[1].range[1]) : "";
   check(/\bbox\.click\(\);/.test(altBody) && !/\bbox\.checked\s*=/.test(altBody),
     "popup.js: the Alt+P/R/A handler stopped routing through box.click() -- the checkboxes' own change listeners would no longer run");
   check(/mainSection\.classList\.contains\("hidden"\)/.test(altBody) && /mainSection\.classList\.contains\("unsupported-url"\)/.test(altBody),
@@ -4723,21 +4912,21 @@ check(/const PBP_ALT_CHECKBOX_CODES = \{ KeyP: "private-check", KeyR: "readlater
 check(/const PBP_ROVING_EXTRA_ITEMS = "\.add-all-link, \.regen-link";/.test(popupTagsJs),
   "popup-tags.js: the roving ring's non-chip members no longer include .regen-link -- the cached-AI state goes back to three tab stops for one group");
 {
-  const renderStart = popupAiJs.indexOf("function renderAITags(tags, fromCache) {");
-  const cacheBranch = renderStart < 0 ? -1 : popupAiJs.indexOf("  if (fromCache) {", renderStart);
-  // indexOf FROM cacheBranch, not lastIndexOf over the whole file (F6, final
-  // review): a whole-file lastIndexOf only happens to land on the call this
-  // gate wants because it is today's LAST of three -- any later function that
-  // adds a fourth call anywhere below this one would keep winning that race
-  // and the gate would stop failing even if the call inside the cache branch
-  // were deleted. Anchoring to cacheBranch makes it find the first (and only
-  // needed) call at or after the branch, however many more appear later.
-  const slotInCacheBranch = renderStart < 0 ? -1 : popupAiJs.indexOf("pbpAssignAltNumBadges();", cacheBranch);
-  check(renderStart >= 0 && cacheBranch > renderStart && slotInCacheBranch > cacheBranch,
+  const renderNode = jsDeclNode(popupAiJs, "renderAITags");
+  const cacheIf = astFirst(renderNode, (n) => n.type === "IfStatement" && n.test?.type === "Identifier" && n.test.name === "fromCache");
+  const badgeCallAfterCache = cacheIf ? astFirst(renderNode, (n) =>
+    n.type === "CallExpression" && n.callee?.name === "pbpAssignAltNumBadges" && n.range[0] > cacheIf.consequent.range[1] - 1) : null;
+  check(!!renderNode && !!cacheIf && !!badgeCallAfterCache,
     "popup-ai.js: renderAITags re-slots Alt+N / the roving toolbar BEFORE its fromCache branch appends the regen links -- they would keep their native tabindex");
 }
-check(/^\s*syncSuggestTagStates\(\);/m.test(popupTagsJs.slice(popupTagsJs.indexOf("function pbpAssignAltNumBadges()"))),
-  "popup-tags.js: pbpAssignAltNumBadges no longer opens with syncSuggestTagStates() -- the second rebuild single point would stop re-applying the roving state");
+{
+  const assignBadgesNode = jsDeclNode(popupTagsJs, "pbpAssignAltNumBadges");
+  const firstStmt = assignBadgesNode?.body?.body?.[0];
+  check(firstStmt?.type === "ExpressionStatement" &&
+    firstStmt.expression?.type === "CallExpression" &&
+    firstStmt.expression.callee?.name === "syncSuggestTagStates",
+    "popup-tags.js: pbpAssignAltNumBadges no longer opens with syncSuggestTagStates() -- the second rebuild single point would stop re-applying the roving state");
+}
 {
   const popDocRov = parseHtmlDoc(popupHtml);
   for (const id of ["tag-presets", "ai-suggest-tags", "pinboard-suggest-tags"]) {
@@ -4808,27 +4997,16 @@ for (const [id, label, heading, tag] of [["opt-lang", "secLanguage", "opt-lang-l
   // tests/frame-candidate-tests.html, which evaluates these very function
   // bodies against iframe fixtures.
   const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-  const sliceFn = (src, name) => {
-    const start = src.indexOf("function " + name + "(");
-    if (start < 0) return "";
-    let i = src.indexOf("{", start), depth = 0;
-    for (; i < src.length; i++) { if (src[i] === "{") depth++; else if (src[i] === "}" && --depth === 0) break; }
-    return src.slice(start, i + 1);
-  };
   const guards = ['f.hasAttribute("srcdoc")', 'allow-same-origin', 'cs.display === "none"', 'cs.visibility === "hidden"', 'Number(cs.opacity) === 0', 'n = n.parentElement', 'bestArea >= 0.4 * vw * vh', '/^https:\\/\\//.test(origin)', 'origin === location.origin', 'Math.min(r.right, vw)', 'Math.min(r.bottom, vh)'];
   for (const [name, src] of [["background.js", backgroundJs], ["popup.js", popupJs]]) {
-    const body = stripComments(sliceFn(src, "dominantFrameOrigin"));
+    const body = stripComments(jsDeclCode(src, "dominantFrameOrigin", `${name} dominantFrameOrigin`));
     check(body && guards.every((g) => body.includes(g)),
       `${name}: the embedded-frame detector lost one of its guards (${guards.filter((g) => !body.includes(g)).join(", ") || "none"})`);
   }
-  // The "nothing here" gate must judge TEXT, not the HTML string (device
-  // 2026-08-26: Defuddle returned the <main> shell holding only the artifact
-  // <iframe> on claude.ai, a truthy string, so the frame offer never showed).
-  // Both injected copies carry the same predicate and both gates call it.
   const predGuards = ['/<(img|picture|video|audio|svg|canvas|object|embed|math)\\b/i', 'replace(/<[^>]*>/g, " ")', '&(nbsp|#160|#xa0);'];
   const predBodies = {};
   for (const [name, src] of [["background.js", backgroundJs], ["popup.js", popupJs]]) {
-    const body = stripComments(sliceFn(src, "extractionLooksEmpty"));
+    const body = stripComments(jsDeclCode(src, "extractionLooksEmpty", `${name} extractionLooksEmpty`));
     predBodies[name] = body.replace(/^\s+/gm, "");
     check(body && predGuards.every((g) => body.includes(g)),
       `${name}: extractionLooksEmpty is missing or lost a guard (${predGuards.filter((g) => !body.includes(g)).join(", ") || "not found"})`);
@@ -4837,29 +5015,44 @@ for (const [id, label, heading, tag] of [["opt-lang", "secLanguage", "opt-lang-l
   }
   check(predBodies["background.js"] && predBodies["background.js"] === predBodies["popup.js"],
     "background.js and popup.js carry the same extractionLooksEmpty predicate (isolated-context twins must not drift)");
-  const hStart = backgroundJs.indexOf('message.type === "reextractMarkdown"');
-  const hEnd = backgroundJs.indexOf("\n}\nchrome.runtime.onMessage.addListener(handleRuntimeMessage);", hStart);
-  const handler = stripComments(backgroundJs.slice(hStart, hEnd));
-  const containsAt = handler.indexOf("held = await chrome.permissions.contains({ origins: [frameOrigin + \"/*\"] })");
-  const refuseAt = handler.indexOf('if (!held) { sendResponse({ ok: false, error: "host_permission" }); return; }');
-  const extractAt = handler.indexOf("await extractForPreview(");
-  check(hStart >= 0 && hEnd > hStart && containsAt >= 0 && refuseAt > containsAt && extractAt > refuseAt &&
+  const bgAst = parseJsAst(backgroundJs);
+  const reextractIf = astFirst(bgAst, (n) =>
+    n.type === "IfStatement" && n.test?.type === "BinaryExpression" &&
+    memberPropAst(n.test.left) === "type" && staticStrAst(n.test.right) === "reextractMarkdown");
+  const handler = reextractIf ? stripComments(backgroundJs.slice(reextractIf.range[0], reextractIf.range[1])) : "";
+  const frameGuardIf = astFirst(reextractIf, (n) => n.type === "IfStatement" && n.test?.type === "Identifier" && n.test.name === "frame");
+  const containsAt = astPos(frameGuardIf, (n) =>
+    n.type === "AssignmentExpression" && n.left?.name === "held" &&
+    n.right?.type === "AwaitExpression" && memberPropAst(n.right.argument?.callee) === "contains" &&
+    backgroundJs.slice(n.right.range[0], n.right.range[1]).includes('frameOrigin + "/*"'));
+  const refuseAt = astPos(frameGuardIf, (n) =>
+    n.type === "IfStatement" && n.test?.type === "UnaryExpression" && n.test.argument?.name === "held" &&
+    backgroundJs.slice(n.consequent.range[0], n.consequent.range[1]).includes('"host_permission"'));
+  const extractAt = astPos(reextractIf, (n) =>
+    n.type === "AwaitExpression" && n.argument?.type === "CallExpression" && n.argument.callee?.name === "extractForPreview");
+  check(!!reextractIf && containsAt >= 0 && refuseAt > containsAt && extractAt > refuseAt &&
     handler.includes('u.protocol === "https:" && u.origin === message.frameOrigin') &&
     handler.includes("frame, frameOrigin });"),
     "background.js: the frame pass must URL-parse the origin, hold an exact-origin permissions.contains grant, refuse with host_permission otherwise, and only then extract");
-  const eStart = backgroundJs.indexOf("async function extractForPreview(");
-  const eEnd = backgroundJs.indexOf("async function openMarkdownPreviewFromShortcut", eStart);
-  const extract = stripComments(backgroundJs.slice(eStart, eEnd));
-  const probeAt = extract.indexOf("func: () => location.origin");
-  const targetAt = extract.indexOf("target = { tabId, frameIds };");
-  const defuddleAt = extract.indexOf('files: ["vendor/defuddle.js"]');
-  const branchStart = extract.indexOf("if (frame === true && Array.isArray(results))");
-  const branch = branchStart >= 0 ? extract.slice(branchStart, extract.indexOf("}", extract.indexOf("frameBase = pick.result.url", branchStart))) : "";
-  check(eStart >= 0 && eEnd > eStart && probeAt >= 0 && targetAt > probeAt && defuddleAt > targetAt &&
+  const extractNode = jsDeclNode(backgroundJs, "extractForPreview");
+  const extract = extractNode ? stripComments(backgroundJs.slice(extractNode.range[0], extractNode.range[1])) : "";
+  const probeAt = astPos(extractNode, (n) =>
+    n.type === "Property" && n.key?.name === "func" && isJsFnNode(n.value) &&
+    backgroundJs.slice(n.value.range[0], n.value.range[1]).includes("location.origin"));
+  const targetAt = astPos(extractNode, (n) =>
+    n.type === "AssignmentExpression" && n.left?.name === "target" &&
+    backgroundJs.slice(n.right.range[0], n.right.range[1]).includes("frameIds"));
+  const defuddleAt = astPos(extractNode, (n) =>
+    n.type === "Property" && n.key?.name === "files" && n.value?.type === "ArrayExpression" &&
+    n.value.elements.some((el) => staticStrAst(el) === "vendor/defuddle.js"));
+  const branchIf = astFirst(extractNode, (n) =>
+    n.type === "IfStatement" && backgroundJs.slice(n.test.range[0], n.test.range[1]) === "frame === true && Array.isArray(results)");
+  const branch = branchIf ? stripComments(backgroundJs.slice(branchIf.consequent.range[0], branchIf.consequent.range[1])) : "";
+  check(!!extractNode && probeAt >= 0 && targetAt > probeAt && defuddleAt > targetAt &&
     extract.includes("r.result === frameOrigin).map((r) => r.frameId)") &&
     branch.includes("new URL(u).origin === frameOrigin") &&
     branch.includes("out = pick ? pick.result : null") &&
-    !/results\[0\]|\.at\(0\)|framed\[0\]|=\s*top\b/.test(branch), // no positional or top-frame fallback assignment inside the frame branch
+    !/results\[0\]|\.at\(0\)|framed\[0\]|=\s*top\b/.test(branch),
     "background.js: the frame pass must probe frame origins, inject only into the equal-origin frameIds, take only an equal-origin result, and never fall back to another frame");
 }
 check(/id="translate-target-lang-custom"[^>]+aria-labelledby="translate-target-lang-label"/.test(optionsHtml),
@@ -4867,14 +5060,17 @@ check(/id="translate-target-lang-custom"[^>]+aria-labelledby="translate-target-l
 check(/id="tag-gov-progress-bar"[^>]+role="progressbar"[^>]+aria-labelledby="tag-gov-progress-text"[^>]+aria-valuenow="0"/.test(optionsHtml) &&
   /id="tag-gov-progress-text"[^>]+role="status"[^>]+aria-live="polite"/.test(optionsHtml),
   "options.html: tag governance progress lacks its accessible name/value or live status");
-const tagGovProgressHelper = optionsJs.slice(
-  optionsJs.indexOf("function _tagGovSetProgress(value"),
-  optionsJs.indexOf('document.addEventListener("click",', optionsJs.indexOf("function _tagGovSetProgress(value"))
-);
-check(/fill\.style\.width = percent \+ "%"/.test(tagGovProgressHelper) &&
-  /bar\.setAttribute\("aria-valuenow", String\(percent\)\)/.test(tagGovProgressHelper) &&
-  !optionsJs.replace(tagGovProgressHelper, "").includes('$id("tag-gov-progress-fill")'),
-  "options.js: tag governance visual and ARIA progress can drift");
+{
+  const tagGovHelperNode = jsDeclNode(optionsJs, "_tagGovSetProgress");
+  const tagGovProgressHelper = tagGovHelperNode ? optionsJs.slice(tagGovHelperNode.range[0], tagGovHelperNode.range[1]) : "";
+  const fillCallsOutside = astAll(parseJsAst(optionsJs), (n) =>
+    n.type === "CallExpression" && n.callee?.name === "$id" && staticStrAst(n.arguments[0]) === "tag-gov-progress-fill" &&
+    (!tagGovHelperNode || n.range[0] < tagGovHelperNode.range[0] || n.range[1] > tagGovHelperNode.range[1]));
+  check(!!tagGovHelperNode && /fill\.style\.width = percent \+ "%"/.test(tagGovProgressHelper) &&
+    /bar\.setAttribute\("aria-valuenow", String\(percent\)\)/.test(tagGovProgressHelper) &&
+    fillCallsOutside.length === 0,
+    "options.js: tag governance visual and ARIA progress can drift");
+}
 check(/id="tags-input"[^>]+role="combobox"[^>]+aria-controls="tags-autocomplete"[^>]+aria-expanded="false"/.test(popupHtml) &&
   /id="tags-autocomplete"[^>]+role="listbox"/.test(popupHtml),
   "popup.html: tag autocomplete lacks combobox/listbox semantics");
@@ -4896,9 +5092,22 @@ check(/btn\.disabled = true;\s*\$id\("tags-input"\)\?\.focus\(\)/.test(popupBatc
 check(/btn\.disabled = true;\s*\$id\("tags-input"\)\?\.focus\(\)/.test(popupBatchJs) &&
   /if \(!currentTags\.length\) \{\s*document\.querySelectorAll\("#tag-presets \.preset-btn\.used"\)\.forEach\(\(b\) => \{\s*b\.classList\.remove\("used"\);\s*b\.disabled = false;\s*\}\);\s*\}/.test(popupTagsJs),
   "popup-tags.js: renderTags does not reset presets once tags are cleared to zero");
-const cleanHint = popupJs.slice(popupJs.indexOf("function _renderCleanHint"), popupJs.indexOf('document.addEventListener("DOMContentLoaded"'));
-check(cleanHint.indexOf('hint.classList.add("hidden")') < cleanHint.indexOf("urlInput.focus()"),
-  "popup.js: URL-clean undo hides its focused button without returning focus");
+{
+  const cleanHintNode = jsDeclNode(popupJs, "_renderCleanHint");
+  const undoClickFn = astFirst(cleanHintNode, (n) =>
+    n.type === "CallExpression" && memberPropAst(n.callee) === "addEventListener" &&
+    unchainAst(n.callee)?.object?.name === "undo" && staticStrAst(n.arguments[0]) === "click" &&
+    isJsFnNode(n.arguments[1]))?.arguments[1] || null;
+  const hideAt = astPos(undoClickFn?.body, (n) =>
+    n.type === "CallExpression" && memberPropAst(n.callee) === "add" &&
+    staticStrAst(n.arguments[0]) === "hidden" && memberPropAst(n.callee?.object) === "classList" &&
+    unchainAst(n.callee?.object)?.object?.name === "hint", { sameFunction: true });
+  const focusAt = astPos(undoClickFn?.body, (n) =>
+    n.type === "CallExpression" && memberPropAst(n.callee) === "focus" && unchainAst(n.callee)?.object?.name === "urlInput",
+    { sameFunction: true });
+  check(!!undoClickFn && hideAt >= 0 && hideAt < focusAt,
+    "popup.js: URL-clean undo hides its focused button without returning focus");
+}
 
 check(manifest.host_permissions.join(",") === "https://api.pinboard.in/*,https://pinboard.in/*",
   "manifest.json: required hosts are not limited to core Pinboard access");
@@ -4954,8 +5163,16 @@ for (const lbl of parseHtmlDoc(optionsHtml).byTag("label").filter((n) => n.attrs
 check(/cb\.type = "checkbox";\s*cb\.setAttribute\("role", "switch"\);/.test(optionsJs),
   'options.js: the Send-to enable toggle lacks role="switch"');
 
-const helperSource = optionsJs.slice(0, optionsJs.indexOf('document.addEventListener("DOMContentLoaded"'));
-const permissionHelpers = Function(helperSource + "; return { pbpExactOriginPermissionSnapshot, pbpRevokeLegacyAllSitesPermission }; ")();
+const permissionHelpers = Function(
+  [
+    "pbpExactOriginPermissionSnapshot",
+    "pbpRevokeLegacyAllSitesPermission",
+  ].map((name) => {
+    const d = jsDeclNode(optionsJs, name);
+    check(!!d, `options.js: missing ${name} declaration for legacy revoke contract`);
+    return d ? optionsJs.slice(d.range[0], d.range[1]) : "";
+  }).join("\n") + "\nreturn { pbpExactOriginPermissionSnapshot, pbpRevokeLegacyAllSitesPermission };"
+)();
 check(permissionHelpers.pbpExactOriginPermissionSnapshot([
   "*://*/*",
   "https://api.pinboard.in/*",
@@ -5005,44 +5222,53 @@ check(permissionHelpers.pbpExactOriginPermissionSnapshot([
 check(optionsJs.includes("btn.disabled = result.wildcardAbsent"),
   "options.js: partial legacy revoke failure can be retried into a false success");
 
-const sendRuntimeStart = mdExportSendJs.indexOf("async function pbpSendToTarget");
-const sendRuntimeEnd = mdExportSendJs.indexOf("\n}", sendRuntimeStart) + 2;
-const sendRuntime = mdExportSendJs.slice(sendRuntimeStart, sendRuntimeEnd);
-check(sendRuntimeStart >= 0 && /permissions\.contains/.test(sendRuntime) && !/permissions\.request/.test(sendRuntime),
-  "md-export-send.js: execution layer must contain-check without requesting");
-const doSendStart = mdPreviewJs.indexOf("async function doSend(id)");
-const doSendEnd = mdPreviewJs.indexOf("primary.addEventListener", doSendStart);
-const doSend = mdPreviewJs.slice(doSendStart, doSendEnd);
-check(doSendStart >= 0 && doSendEnd > doSendStart &&
-  doSend.indexOf("await pbpRequestTargetPermission(id, cfg)") >= 0 &&
-  doSend.indexOf("await pbpRequestTargetPermission(id, cfg)") < doSend.indexOf("await pbpSetLastTarget(id)"),
-  "md-preview.js: Send-to permission request is not the first await before last-target storage");
-// Send-to status honesty. `.send-status` defaults to the SUCCESS stripe
-// (md-preview.css: it is "only ever shown after a completed send"), so a
-// failure that forgets isError paints a green bar for a send that never left
-// the page -- md-export-send.js's required-settings guard returns
-// "missing:<key>" before any request is fired. Category check over every
-// branch keyed on res.error, not a list of codes, so a new error code added
-// later is covered without editing this test.
 {
-  const branches = doSend.split(/\}\s*else\s+if\s*\(/).slice(1);
-  const keyedOnError = branches.filter((b) => /^[^)]*res\.error/.test(b) && b.includes("showSendStatus("));
-  check(keyedOnError.length >= 6,
-    "md-preview.js: the Send-to failure ladder no longer parses as else-if branches -- re-derive this check before trusting it");
-  check(keyedOnError.every((b) => /showSendStatus\([^;]*?,\s*true[,)]/.test(b)),
-    "md-preview.js: a Send-to branch keyed on res.error paints its status with isError=false -- nothing was sent, but .send-status keeps its default success stripe, so a blocked/failed send looks identical to a completed one");
-}
-// ... and a failure must not be swept away on a timer: mdSendApiBadToken and
-// mdSendNotionNotShared are instructions to leave the reader and change a
-// setting elsewhere. Only link-less SUCCESS auto-hides; click-to-dismiss and
-// the next send's clearTimeout already bound an error's lifetime, the same
-// lifetime md-video.js's pbvSetStatus gives kind "error".
-{
-  const fnStart = mdPreviewJs.indexOf("function showSendStatus(msg, isError, url, viewLabel)");
-  const fn = mdPreviewJs.slice(fnStart, mdPreviewJs.indexOf("\n    }", fnStart));
-  const autoHide = (fn.match(/^.*sendStatusTimer = setTimeout.*$/m) || [""])[0];
-  check(fnStart > 0 && /!isError/.test(autoHide),
-    "md-preview.js: showSendStatus arms its 6s auto-hide without excluding errors -- the failure copy that tells the user to go re-paste a token or share a Notion page disappears before it can be read or acted on");
+  const sendRuntime = jsDeclCode(mdExportSendJs, "pbpSendToTarget", "md-export-send.js pbpSendToTarget");
+  check(sendRuntime.length > 0 && /permissions\.contains/.test(sendRuntime) && !/permissions\.request/.test(sendRuntime),
+    "md-export-send.js: execution layer must contain-check without requesting");
+  const doSendNode = jsDeclNode(mdPreviewJs, "doSend");
+  const doSendAwaits = astAll(doSendNode?.body, (n) => n.type === "AwaitExpression", { sameFunction: true });
+  const reqPermAt = doSendAwaits.findIndex((a) => a.argument?.type === "CallExpression" && a.argument.callee?.name === "pbpRequestTargetPermission");
+  const setLastAt = doSendAwaits.findIndex((a) => a.argument?.type === "CallExpression" && a.argument.callee?.name === "pbpSetLastTarget");
+  check(!!doSendNode && reqPermAt === 0 && setLastAt > reqPermAt,
+    "md-preview.js: Send-to permission request is not the first await before last-target storage");
+  const errorIfs = astAll(doSendNode?.body, (n) =>
+    n.type === "IfStatement" &&
+    !!astFirst(n.test, (t) => t.type === "MemberExpression" && t.object?.name === "res" && memberPropAst(t) === "error") &&
+    astAll(n.consequent, (c) => c.type === "CallExpression" && c.callee?.name === "showSendStatus").length > 0,
+    { sameFunction: true });
+  check(errorIfs.length >= 6,
+    "md-preview.js: the Send-to failure ladder no longer parses as res.error branches -- re-derive this check before trusting it");
+  let tailElse = errorIfs[0] || null;
+  while (tailElse?.type === "IfStatement") tailElse = tailElse.alternate;
+  const doSendCatch = astFirst(doSendNode?.body, (n) => n.type === "TryStatement" && !!n.handler, { sameFunction: true })?.handler?.body || null;
+  const allCallsTrue = (block) => {
+    const calls = astAll(block, (c) => c.type === "CallExpression" && c.callee?.name === "showSendStatus", { sameFunction: true });
+    return calls.length > 0 && calls.every((c) => c.arguments[1]?.type === "Literal" && c.arguments[1].value === true);
+  };
+  check(errorIfs.every((ifNode) => allCallsTrue(ifNode.consequent)) &&
+    !!tailElse && allCallsTrue(tailElse) && !!doSendCatch && allCallsTrue(doSendCatch),
+    "md-preview.js: a Send-to failure branch (res.error ladder, fallback else, or catch) paints its status without isError=true -- nothing was sent, so .send-status would keep its default success stripe");
+  const showSendNode = jsDeclNode(mdPreviewJs, "showSendStatus");
+  const { parentMap: mdParentMap } = analyzeJsScope(mdPreviewJs);
+  const topAndTerms = (expr) => expr?.type === "LogicalExpression" && expr.operator === "&&"
+    ? [...topAndTerms(expr.left), ...topAndTerms(expr.right)] : [expr];
+  const sendTimeouts = astAll(showSendNode?.body, (n) => n.type === "CallExpression" && n.callee?.name === "setTimeout");
+  const timerGuarded = sendTimeouts.length === 1 && (() => {
+    let cur = sendTimeouts[0];
+    while (cur && cur !== showSendNode.body) {
+      const p = mdParentMap.get(cur);
+      if (p?.type === "IfStatement" && p.consequent === cur &&
+          topAndTerms(p.test).some((t) => t?.type === "UnaryExpression" && t.operator === "!" &&
+            t.argument?.type === "Identifier" && t.argument.name === "isError")) {
+        return true;
+      }
+      cur = p;
+    }
+    return false;
+  })();
+  check(timerGuarded,
+    "md-preview.js: showSendStatus arms its 6s auto-hide without a top-level !isError conjunction guard (or arms an extra timer)");
 }
 // Engine segments express structural unavailability with aria-disabled, never
 // the disabled property: a disabled control receives no pointer events in
@@ -5060,27 +5286,21 @@ check(doSendStart >= 0 && doSendEnd > doSendStart &&
 // With imagePolicy=embed a download runs a host-permission prompt and a
 // budgeted image-fetch round, seconds to tens of seconds with the page still:
 // an ungated second click starts a second full pass and lands a second file.
-for (const id of ["btn-dl-md", "btn-dl-html", "btn-dl-epub"]) {
-  const at = mdPreviewJs.indexOf('document.getElementById("' + id + '").addEventListener("click"');
-  const head = mdPreviewJs.slice(at, at + 300);
-  check(at > 0 && /if \(_exporting\) return;/.test(head) && /setExportBusy\(true\)/.test(head),
-    "md-preview.js: #" + id + " has no re-entrancy gate or no busy indicator before its first await -- an embed export is silent for seconds, so the second click a user makes runs a whole second export");
-}
-// Copy HTML runs no resolveEmbed pass, but it lazily injects highlight.js and
-// KaTeX and warms every mermaid diagram before copyToClipboard flashes the
-// button label -- the same seconds of stillness, so it holds the same gate.
-// Ordering, not adjacency: the handler carries enough comment that a fixed
-// character window would double as a comment-length tripwire.
-{
-  const at = mdPreviewJs.indexOf('document.getElementById("btn-copy-html").addEventListener("click"');
-  const end = mdPreviewJs.indexOf('document.getElementById("btn-dl-md")', at);
-  const handler = at > 0 && end > at ? mdPreviewJs.slice(at, end) : "";
-  const code = handler.split("\n").filter((line) => !line.trim().startsWith("//")).join("\n");
-  const gateAt = code.indexOf("if (_exporting) return;");
-  const busyAt = code.indexOf("setExportBusy(true)");
-  const awaitAt = code.indexOf("await ");
-  check(gateAt > 0 && busyAt > gateAt && awaitAt > busyAt,
-    "md-preview.js: #btn-copy-html has no re-entrancy gate or no busy indicator before its first await -- the reader gets no feedback until copyToClipboard finally flashes, so a second click on that silence runs a second full pipeline and writes the clipboard twice");
+for (const [id, msg] of [
+  ["btn-dl-md", "an embed export is silent for seconds, so the second click a user makes runs a whole second export"],
+  ["btn-dl-html", "an embed export is silent for seconds, so the second click a user makes runs a whole second export"],
+  ["btn-dl-epub", "an embed export is silent for seconds, so the second click a user makes runs a whole second export"],
+  ["btn-copy-html", "the reader gets no feedback until copyToClipboard finally flashes, so a second click on that silence runs a second full pipeline and writes the clipboard twice"],
+]) {
+  const fn = jsListenerNode(mdPreviewJs, `document.getElementById("${id}")`, "click");
+  const gateAt = astPos(fn?.body, (n) => n.type === "IfStatement" && n.test?.name === "_exporting" &&
+    (n.consequent?.type === "ReturnStatement" || n.consequent?.body?.[0]?.type === "ReturnStatement"), { sameFunction: true });
+  const busyAt = astPos(fn?.body, (n) => n.type === "CallExpression" && n.callee?.name === "setExportBusy" &&
+    n.arguments[0]?.type === "Literal" && n.arguments[0].value === true, { sameFunction: true });
+  const firstAwait = astFirst(fn?.body, (n) => n.type === "AwaitExpression", { sameFunction: true });
+  const awaitAt = firstAwait ? firstAwait.range[0] : -1;
+  check(!!fn && gateAt >= 0 && busyAt > gateAt && awaitAt > busyAt,
+    `md-preview.js: #${id} has no re-entrancy gate or no busy indicator before its first await -- ${msg}`);
 }
 // TOC current-section state must exist for assistive tech, not only as a
 // colour: aria-current is this project's established "you are here" carrier
@@ -5095,65 +5315,90 @@ for (const id of ["btn-dl-md", "btn-dl-html", "btn-dl-epub"]) {
 check(/const PBP_JINA_ORIGIN_PATTERN = "https:\/\/r\.jina\.ai\/\*";/.test(sharedJs) &&
   !/const\s+JINA_ORIGIN_PATTERN/.test(jinaJs) && /PBP_JINA_ORIGIN_PATTERN/.test(jinaJs),
   "Jina exact-origin pattern is not shared by preview and Service Worker paths");
-const jinaRetryStart = mdPreviewJs.indexOf("async function retryExtract(engine, failure)");
-// attemptExtract carries an `opts` bag since the embedded-frame pass (2026-08-25);
-// match the signature by prefix so the slice still ends at that function.
-const jinaRetryEnd = mdPreviewJs.indexOf("async function attemptExtract(engine", jinaRetryStart);
-const jinaRetry = mdPreviewJs.slice(jinaRetryStart, jinaRetryEnd);
-check(jinaRetryStart >= 0 && jinaRetryEnd > jinaRetryStart &&
-  jinaRetry.indexOf("inFlight = true") >= 0 &&
-  jinaRetry.indexOf("inFlight = true") < jinaRetry.indexOf("await pbpRequestEngineHostPermission(engine)") &&
-  jinaRetry.indexOf("await pbpRequestEngineHostPermission(engine)") >= 0 &&
-  jinaRetry.indexOf("await pbpRequestEngineHostPermission(engine)") < jinaRetry.indexOf("await attemptExtract(engine)") &&
-  /finally\s*\{\s*inFlight = false;/.test(jinaRetry),
-  "md-preview.js: remote-engine retry is not guarded before its exact-origin request");
-const switchRetryStart = mdPreviewJs.indexOf('if ((e === "jina" || e === "deepseek") && enginePermissionMissing.has(e))');
-const switchHandlerStart = mdPreviewJs.lastIndexOf('seg.addEventListener("click", async () => {', switchRetryStart);
-const switchRetryEnd = mdPreviewJs.indexOf("chrome.runtime.sendMessage", switchRetryStart) + "chrome.runtime.sendMessage".length;
-const switchRetry = mdPreviewJs.slice(switchHandlerStart, switchRetryEnd);
-check(switchHandlerStart >= 0 && switchRetryEnd > switchRetryStart &&
-  switchRetry.indexOf("switching = true") >= 0 &&
-  switchRetry.indexOf("switching = true") < switchRetry.indexOf("await pbpRequestEngineHostPermission(e)") &&
-  switchRetry.indexOf("await pbpRequestEngineHostPermission(e)") < switchRetry.indexOf("chrome.runtime.sendMessage") &&
-  /if \(!await pbpRequestEngineHostPermission\(e\)\) \{[\s\S]*?switching = false;[\s\S]*?applyAvailability\(curEngine\);[\s\S]*?return;/.test(switchRetry),
-  "md-preview.js: remote-engine switch retry is not guarded before its permission request");
-const renderErrorState = mdPreviewJs.slice(
-  mdPreviewJs.indexOf("function renderErrorState"),
-  mdPreviewJs.indexOf("function pbpRequestJinaHostPermission")
-);
-check(renderErrorState.indexOf('btn.textContent = t(permissionRequired ? "aiGrantRetry" : "askErrRetry")') >= 0 &&
-  renderErrorState.indexOf('btn.setAttribute("aria-disabled", "true")') < renderErrorState.indexOf("await retryFn()") &&
-  renderErrorState.indexOf('btn.setAttribute("aria-disabled", "false")') > renderErrorState.indexOf("await retryFn()") &&
-  !/\.disabled\s*=/.test(renderErrorState) && // a real disabled drops focus to <body> (G6a-S01)
-  mdPreviewJs.includes('pr && pr.error === "host_permission"'),
-  "md-preview.js: Jina permission retry lacks grant copy or synchronous button guard");
+{
+  const retryExtractNode = jsDeclNode(mdPreviewJs, "retryExtract");
+  const jinaRetry = retryExtractNode ? mdPreviewJs.slice(retryExtractNode.range[0], retryExtractNode.range[1]) : "";
+  const inFlightOnAt = astPos(retryExtractNode?.body, (n) => n.type === "AssignmentExpression" && n.left?.name === "inFlight" && n.right?.value === true, { sameFunction: true });
+  const permReqAt = astPos(retryExtractNode?.body, (n) => n.type === "AwaitExpression" && n.argument?.callee?.name === "pbpRequestEngineHostPermission", { sameFunction: true });
+  const attemptAt = astPos(retryExtractNode?.body, (n) => n.type === "AwaitExpression" && n.argument?.callee?.name === "attemptExtract", { sameFunction: true });
+  check(!!retryExtractNode && inFlightOnAt >= 0 && permReqAt > inFlightOnAt && attemptAt > permReqAt &&
+    /finally\s*\{\s*inFlight = false;/.test(jinaRetry),
+    "md-preview.js: remote-engine retry is not guarded before its exact-origin request");
 
-const aiRecovery = jsDeclCode(mdAiCoreJs, "pbpAiRetryWithPermission", "md-ai-core.js pbpAiRetryWithPermission");
-check(aiRecovery.length > 0 && aiRecovery.indexOf("await requestAIHostPermissions(settings)") >= 0 &&
-  aiRecovery.indexOf("await requestAIHostPermissions(settings)") < aiRecovery.indexOf("await retry()"),
-  "md-ai-core.js: retry callback can run before the provider permission request");
-check((mdAskJs.match(/pbpAiRetryWithPermission\(/g) || []).length >= 2,
-  "md-ask.js: Ask and Explain do not both use permission-aware retry");
-const skimRegen = jsDeclCode(mdSkimJs, "_pbpSkimRegen", "md-skim.js _pbpSkimRegen");
-check(skimRegen.length > 0 && skimRegen.indexOf("await pbpAiRetryWithPermission") >= 0 &&
-  skimRegen.indexOf("st.running = true") >= 0 &&
-  skimRegen.indexOf("st.running = true") < skimRegen.indexOf("await pbpAiRetryWithPermission") &&
-  skimRegen.indexOf("retry.disabled = true") < skimRegen.indexOf("await pbpAiRetryWithPermission") &&
-  skimRegen.indexOf("await pbpAiRetryWithPermission") < skimRegen.indexOf("body.replaceChildren()") &&
-  /finally\s*\{[\s\S]*?st\.running = false;[\s\S]*?retry\.disabled = false;/.test(skimRegen),
-  "md-skim.js: regenerate is not guarded before permission recovery");
-const explainRetryStart = mdAskJs.indexOf('retry.className = "xp-retry"');
-const explainRetryEnd = mdAskJs.indexOf("wrap.appendChild(retry)", explainRetryStart);
-const explainRetry = mdAskJs.slice(explainRetryStart, explainRetryEnd);
-check(explainRetryStart >= 0 && explainRetryEnd > explainRetryStart &&
-  explainRetry.indexOf("retry.disabled = true") >= 0 &&
-  explainRetry.indexOf("retry.disabled = true") < explainRetry.indexOf("await pbpAiRetryWithPermission") &&
-  (explainRetry.match(/retry\.disabled = false/g) || []).length === 2,
-  "md-ask.js: Explain permission retry lacks a synchronous button guard");
-const trStart = jsDeclCode(mdTranslateJs, "_pbpTrStart", "md-translate.js _pbpTrStart");
-check(trStart.indexOf("await pbpAiRetryWithPermission") >= 0 &&
-  trStart.indexOf("await pbpAiRetryWithPermission") < trStart.indexOf("if (st.workReady) await st.workReady"),
-  "md-translate.js: Continue does work before permission recovery");
+  const switchSegFn = astFirst(parseJsAst(mdPreviewJs), (n) =>
+    n.type === "CallExpression" && memberPropAst(n.callee) === "addEventListener" &&
+    n.callee?.object?.name === "seg" && staticStrAst(n.arguments[0]) === "click" &&
+    isJsFnNode(n.arguments[1]) && n.arguments[1].async === true)?.arguments[1] || null;
+  const switchRetry = switchSegFn ? mdPreviewJs.slice(switchSegFn.range[0], switchSegFn.range[1]) : "";
+  const switchOnAt = astPos(switchSegFn?.body, (n) => n.type === "AssignmentExpression" && n.left?.name === "switching" && n.right?.value === true, { sameFunction: true });
+  const switchPermAt = astPos(switchSegFn?.body, (n) => n.type === "AwaitExpression" && n.argument?.callee?.name === "pbpRequestEngineHostPermission", { sameFunction: true });
+  const switchMsgAt = astPos(switchSegFn?.body, (n) => n.type === "CallExpression" && memberPropAst(n.callee) === "sendMessage", { sameFunction: true });
+  check(!!switchSegFn && switchOnAt >= 0 && switchPermAt > switchOnAt && switchMsgAt > switchPermAt &&
+    /if \(!await pbpRequestEngineHostPermission\(e\)\) \{[\s\S]*?switching = false;[\s\S]*?applyAvailability\(curEngine\);[\s\S]*?return;/.test(switchRetry),
+    "md-preview.js: remote-engine switch retry is not guarded before its permission request");
+
+  const renderErrNode = jsDeclNode(mdPreviewJs, "renderErrorState");
+  const renderErrorState = renderErrNode ? mdPreviewJs.slice(renderErrNode.range[0], renderErrNode.range[1]) : "";
+  const errBtnClickFn = astFirst(renderErrNode, (n) =>
+    n.type === "CallExpression" && memberPropAst(n.callee) === "addEventListener" &&
+    unchainAst(n.callee)?.object?.name === "btn" && staticStrAst(n.arguments[0]) === "click" &&
+    isJsFnNode(n.arguments[1]))?.arguments[1] || null;
+  const ariaDisTrueAt = astPos(errBtnClickFn?.body, (n) =>
+    n.type === "CallExpression" && memberPropAst(n.callee) === "setAttribute" &&
+    unchainAst(n.callee)?.object?.name === "btn" &&
+    staticStrAst(n.arguments[0]) === "aria-disabled" && staticStrAst(n.arguments[1]) === "true", { sameFunction: true });
+  const retryCallAt = astPos(errBtnClickFn?.body, (n) =>
+    n.type === "AwaitExpression" && n.argument?.type === "CallExpression" && n.argument.callee?.name === "retryFn", { sameFunction: true });
+  const errBtnTry = astFirst(errBtnClickFn?.body, (n) => n.type === "TryStatement" && !!n.finalizer, { sameFunction: true });
+  const ariaDisFalseInFinally = !!astFirst(errBtnTry?.finalizer, (n) =>
+    n.type === "CallExpression" && memberPropAst(n.callee) === "setAttribute" &&
+    unchainAst(n.callee)?.object?.name === "btn" &&
+    staticStrAst(n.arguments[0]) === "aria-disabled" && staticStrAst(n.arguments[1]) === "false", { sameFunction: true });
+  check(!!renderErrNode && !!errBtnClickFn &&
+    renderErrorState.includes('btn.textContent = t(permissionRequired ? "aiGrantRetry" : "askErrRetry")') &&
+    ariaDisTrueAt >= 0 && retryCallAt > ariaDisTrueAt && !!errBtnTry && errBtnTry.range[0] > ariaDisTrueAt && ariaDisFalseInFinally &&
+    !/\.disabled\s*=/.test(renderErrorState) &&
+    mdPreviewJs.includes('pr && pr.error === "host_permission"'),
+    "md-preview.js: Jina permission retry lacks grant copy or synchronous button guard");
+}
+
+{
+  const aiRecoveryNode = jsDeclNode(mdAiCoreJs, "pbpAiRetryWithPermission");
+  const reqAt = astPos(aiRecoveryNode?.body, (n) => n.type === "AwaitExpression" && n.argument?.callee?.name === "requestAIHostPermissions", { sameFunction: true });
+  const retryAt = astPos(aiRecoveryNode?.body, (n) => n.type === "AwaitExpression" && n.argument?.callee?.name === "retry", { sameFunction: true });
+  check(!!aiRecoveryNode && reqAt >= 0 && reqAt < retryAt,
+    "md-ai-core.js: retry callback can run before the provider permission request");
+  check((mdAskJs.match(/pbpAiRetryWithPermission\(/g) || []).length >= 2,
+    "md-ask.js: Ask and Explain do not both use permission-aware retry");
+
+  const skimRegenNode = jsDeclNode(mdSkimJs, "_pbpSkimRegen");
+  const skimRegen = jsDeclCode(mdSkimJs, "_pbpSkimRegen", "md-skim.js _pbpSkimRegen");
+  const skimRunAt = astPos(skimRegenNode?.body, (n) => n.type === "AssignmentExpression" && n.left?.object?.name === "st" && memberPropAst(n.left) === "running" && n.right?.value === true, { sameFunction: true });
+  const skimDisAt = astPos(skimRegenNode?.body, (n) => n.type === "AssignmentExpression" && n.left?.object?.name === "retry" && memberPropAst(n.left) === "disabled" && n.right?.value === true, { sameFunction: true });
+  const skimRetryAt = astPos(skimRegenNode?.body, (n) => n.type === "AwaitExpression" && n.argument?.callee?.name === "pbpAiRetryWithPermission", { sameFunction: true });
+  const skimClearAt = astPos(skimRegenNode?.body, (n) => n.type === "CallExpression" && n.callee?.object?.name === "body" && memberPropAst(n.callee) === "replaceChildren", { sameFunction: true });
+  check(!!skimRegenNode && skimRetryAt >= 0 && skimRunAt >= 0 && skimDisAt >= 0 &&
+    skimRunAt < skimRetryAt && skimDisAt < skimRetryAt && skimRetryAt < skimClearAt &&
+    /finally\s*\{[\s\S]*?st\.running = false;[\s\S]*?retry\.disabled = false;/.test(skimRegen),
+    "md-skim.js: regenerate is not guarded before permission recovery");
+
+  const explainRetryFn = astFirst(jsDeclNode(mdAskJs, "_pbpExplainRun"), (n) =>
+    n.type === "CallExpression" && memberPropAst(n.callee) === "addEventListener" &&
+    n.callee?.object?.name === "retry" && staticStrAst(n.arguments[0]) === "click" &&
+    isJsFnNode(n.arguments[1]) && n.arguments[1].async === true &&
+    !!astFirst(n.arguments[1], (c) => c.type === "CallExpression" && c.callee?.name === "pbpAiRetryWithPermission"))?.arguments[1] || null;
+  const expDisOnAt = astPos(explainRetryFn?.body, (n) => n.type === "AssignmentExpression" && n.left?.object?.name === "retry" && memberPropAst(n.left) === "disabled" && n.right?.value === true, { sameFunction: true });
+  const expPermAt = astPos(explainRetryFn?.body, (n) => n.type === "AwaitExpression" && n.argument?.callee?.name === "pbpAiRetryWithPermission", { sameFunction: true });
+  const expDisOffCount = astAll(explainRetryFn?.body, (n) => n.type === "AssignmentExpression" && n.left?.object?.name === "retry" && memberPropAst(n.left) === "disabled" && n.right?.value === false, { sameFunction: true }).length;
+  check(!!explainRetryFn && expDisOnAt >= 0 && expDisOnAt < expPermAt && expDisOffCount === 2,
+    "md-ask.js: Explain permission retry lacks a synchronous button guard");
+
+  const trStartNode = jsDeclNode(mdTranslateJs, "_pbpTrStart");
+  const trPermAt = astPos(trStartNode?.body, (n) => n.type === "AwaitExpression" && n.argument?.callee?.name === "pbpAiRetryWithPermission", { sameFunction: true });
+  const trWorkAt = astPos(trStartNode?.body, (n) => n.type === "AwaitExpression" && memberPropAst(n.argument) === "workReady", { sameFunction: true });
+  check(!!trStartNode && trPermAt >= 0 && trPermAt < trWorkAt,
+    "md-translate.js: Continue does work before permission recovery");
+}
 
 
 let waybackLoad = "";
@@ -5172,66 +5417,88 @@ check(waybackToggle.length > 0 &&
 check(/result\.missing\.join\(", "\)/.test(optionsJs) && !/result\.ok[\s\S]{0,300}batchPermNone/.test(optionsJs),
   "options.js: legacy revoke restoration failure is not reported explicitly");
 
-const popupRetryStart = popupAiJs.indexOf('$id("ai-error-retry")?.addEventListener');
-const popupRetryEnd = popupAiJs.indexOf('$id("ai-error-fallback")?.addEventListener', popupRetryStart);
-const popupRetry = popupAiJs.slice(popupRetryStart, popupRetryEnd);
-check(popupRetryStart >= 0 && popupRetryEnd > popupRetryStart &&
-  popupRetry.indexOf("retryBtn.disabled = true") >= 0 &&
-  popupRetry.indexOf("retryBtn.disabled = true") < popupRetry.indexOf("await requestAIHostPermissions") &&
-  popupRetry.indexOf("retryBtn.disabled = false") > popupRetry.indexOf("await requestAIHostPermissions") &&
-  popupRetry.indexOf("await requestAIHostPermissions(recovery.settings, extraOrigins)") === popupRetry.indexOf("await ") &&
-  popupRetry.includes("recovery.origins.filter") && !popupRetry.includes("PBP_JINA_ORIGIN_PATTERN") &&
-  !popupRetry.includes("aiContentSource"),
-  "popup-ai.js: permission retry recomputes destinations instead of using the failed-stage origins");
+{
+  const popupRetryNode = jsListenerNode(popupAiJs, '$id("ai-error-retry")', "click");
+  const popupRetry = jsListenerCode(popupAiJs, '$id("ai-error-retry")', "click", "popup-ai.js ai-error-retry click");
+  const prAwaits = astAll(popupRetryNode?.body, (n) => n.type === "AwaitExpression", { sameFunction: true });
+  const prDisOn = astPos(popupRetryNode?.body, (n) => n.type === "AssignmentExpression" && n.left?.object?.name === "retryBtn" && memberPropAst(n.left) === "disabled" && n.right?.value === true, { sameFunction: true });
+  const prDisOff = astPos(popupRetryNode?.body, (n) => n.type === "AssignmentExpression" && n.left?.object?.name === "retryBtn" && memberPropAst(n.left) === "disabled" && n.right?.value === false, { sameFunction: true });
+  const prFirstIsReq = prAwaits[0]?.argument?.type === "CallExpression" &&
+    prAwaits[0].argument.callee?.name === "requestAIHostPermissions" &&
+    prAwaits[0].argument.arguments.length === 2;
+  check(!!popupRetryNode && prFirstIsReq && prDisOn >= 0 && prDisOn < prAwaits[0].range[0] && prDisOff > prAwaits[0].range[0] &&
+    popupRetry.includes("recovery.origins.filter") && !popupRetry.includes("PBP_JINA_ORIGIN_PATTERN") &&
+    !popupRetry.includes("aiContentSource"),
+    "popup-ai.js: permission retry recomputes destinations instead of using the failed-stage origins");
+}
 check(/err\.permissionStage = "extracting";[\s\S]{0,100}err\.permissionOrigins = origins;/.test(popupAiJs) &&
   (popupAiJs.match(/e\.permissionStage = "calling";/g) || []).length === 2 &&
-  // (s) = the op's immutable settings snapshot (audit A4), not the mutable global
   (popupAiJs.match(/e\.permissionOrigins = _aiRequiredOriginPatterns\(s\);/g) || []).length === 2,
   "popup-ai.js: extraction and provider permission failures do not record their actual stage/origins");
 
-const popupWayback = jsListenerCode(popupJs, '$id("archive-check")', "change", "popup.js archive-check change");
-check(popupWayback.length > 0 &&
-  popupWayback.indexOf('await chrome.permissions.request({ origins: ["https://web.archive.org/*"] })') === popupWayback.indexOf("await ") &&
-  !popupWayback.includes("permissions.contains"),
-  "popup.js: Wayback grant is not the first await in the checkbox gesture");
+{
+  const popupWaybackNode = jsListenerNode(popupJs, '$id("archive-check")', "change");
+  const popupWayback = jsListenerCode(popupJs, '$id("archive-check")', "change", "popup.js archive-check change");
+  const wbAwaits = astAll(popupWaybackNode?.body, (n) => n.type === "AwaitExpression", { sameFunction: true });
+  check(!!popupWaybackNode && wbAwaits.length > 0 &&
+    popupJs.slice(wbAwaits[0].range[0], wbAwaits[0].range[1]) === 'await chrome.permissions.request({ origins: ["https://web.archive.org/*"] })' &&
+    !popupWayback.includes("permissions.contains"),
+    "popup.js: Wayback grant is not the first await in the checkbox gesture");
+}
 
-const markdownClick = jsListenerCode(popupJs, "extractMarkdownButton", "click", "popup.js extractMarkdownButton click");
-check(markdownClick.length > 0 &&
-  markdownClick.indexOf("extractMarkdownButton.disabled = true") >= 0 &&
-  markdownClick.indexOf("extractMarkdownButton.disabled = true") < markdownClick.indexOf("await chrome.permissions.request") &&
-  markdownClick.indexOf("extractMarkdownButton.disabled = false") > markdownClick.indexOf("await chrome.permissions.request") &&
-  markdownClick.indexOf("await chrome.permissions.request({ origins: [remoteGrantPattern] })") === markdownClick.indexOf("await ") &&
-  markdownClick.includes('result.code === "host_permission"') && markdownClick.includes('t("aiGrantRetry")'),
-  "popup.js: Markdown host-permission recovery is not an exact-origin first-await grant and retry");
-check(
-  markdownClick.includes('result.code !== "host_permission"') &&
-  markdownClick.includes("const localResult = await extractLocalMarkdown(tab.id)") &&
-  markdownClick.includes('actualEngine = "local"') &&
-  markdownClick.includes("source: actualEngine") &&
-  markdownClick.includes("deepseekFallbackNotice"),
-  "popup.js: DeepSeek Fetch Reader flow must fall back to local extraction on non-permission errors and attribute actualEngine");
+{
+  const mdClickNode = jsListenerNode(popupJs, "extractMarkdownButton", "click");
+  const markdownClick = jsListenerCode(popupJs, "extractMarkdownButton", "click", "popup.js extractMarkdownButton click");
+  const mdAwaits = astAll(mdClickNode?.body, (n) => n.type === "AwaitExpression", { sameFunction: true });
+  const mdDisOn = astPos(mdClickNode?.body, (n) => n.type === "AssignmentExpression" && n.left?.object?.name === "extractMarkdownButton" && memberPropAst(n.left) === "disabled" && n.right?.value === true, { sameFunction: true });
+  const mdDisOff = astPos(mdClickNode?.body, (n) => n.type === "AssignmentExpression" && n.left?.object?.name === "extractMarkdownButton" && memberPropAst(n.left) === "disabled" && n.right?.value === false, { sameFunction: true });
+  check(!!mdClickNode && mdAwaits.length > 0 &&
+    popupJs.slice(mdAwaits[0].range[0], mdAwaits[0].range[1]) === "await chrome.permissions.request({ origins: [remoteGrantPattern] })" &&
+    mdDisOn >= 0 && mdDisOn < mdAwaits[0].range[0] && mdDisOff > mdAwaits[0].range[0] &&
+    markdownClick.includes('result.code === "host_permission"') && markdownClick.includes('t("aiGrantRetry")'),
+    "popup.js: Markdown host-permission recovery is not an exact-origin first-await grant and retry");
+  check(
+    markdownClick.includes('result.code !== "host_permission"') &&
+    markdownClick.includes("const localResult = await extractLocalMarkdown(tab.id)") &&
+    markdownClick.includes('actualEngine = "local"') &&
+    markdownClick.includes("source: actualEngine") &&
+    markdownClick.includes("deepseekFallbackNotice"),
+    "popup.js: DeepSeek Fetch Reader flow must fall back to local extraction on non-permission errors and attribute actualEngine");
+}
 
-const tagGovClickStart = optionsJs.indexOf('$id("tag-gov-ai-btn")?.addEventListener');
-const tagGovClickEnd = optionsJs.indexOf("await renderWaybackLog()", tagGovClickStart);
-const tagGovClick = optionsJs.slice(tagGovClickStart, tagGovClickEnd);
-check(tagGovClickStart >= 0 && tagGovClickEnd > tagGovClickStart &&
-  tagGovClick.indexOf("btn.disabled = true") >= 0 &&
-  tagGovClick.indexOf("btn.disabled = true") < tagGovClick.indexOf("await requestAIHostPermissions(pending)") &&
-  // The finally re-enables the button only while the panel has tag data
-  // (pbpSetTagGovHasData); with no counts on screen it stays off.
-  tagGovClick.indexOf('btn.disabled = !$id("panel-tags")?.dataset.tagGovHasData') > tagGovClick.indexOf("await requestAIHostPermissions(pending)") &&
-  tagGovClick.indexOf("await requestAIHostPermissions(pending)") === tagGovClick.indexOf("await ") &&
-  tagGovClick.includes("tagGovAiPendingSettings !== pending") &&
-  tagGovClick.includes("await runTagGovAi(pending)"),
-  "options.js: tag-governance grant click does not request before retrying the saved settings snapshot");
-check(/opt-ai-provider[\s\S]{0,160}tagGovAiPendingSettings = null/.test(optionsJs.slice(optionsJs.indexOf("let tagGovAiPendingSettings"))),
-  "options.js: tag-governance pending permission retry is not cleared when provider changes");
-check(/function pbpLiveAiSettingsSnapshot\(provider\)/.test(optionsConnectivityJs) &&
-  /const cs = pbpLiveAiSettingsSnapshot\(provider\);/.test(optionsConnectivityJs) &&
-  (optionsConnectivityJs.match(/geminiApiKey: getOptVal/g) || []).length === 1 &&
-  tagGovClick.indexOf("const live = pbpLiveAiSettingsSnapshot") < tagGovClick.indexOf("let sNow = await") &&
-  tagGovClick.includes("sNow = { ...sNow, ...live"),
-  "Options connectivity and tag governance do not share one live provider form snapshot");
+{
+  const tagGovClickNode = jsListenerNode(optionsJs, '$id("tag-gov-ai-btn")', "click");
+  const tagGovClick = jsListenerCode(optionsJs, '$id("tag-gov-ai-btn")', "click", "options.js tag-gov-ai-btn click");
+  const tgAwaits = astAll(tagGovClickNode?.body, (n) => n.type === "AwaitExpression", { sameFunction: true });
+  const tgDisOn = astPos(tagGovClickNode?.body, (n) => n.type === "AssignmentExpression" && n.left?.object?.name === "btn" && memberPropAst(n.left) === "disabled" && n.right?.value === true, { sameFunction: true });
+  const tgTry = astFirst(tagGovClickNode?.body, (n) => n.type === "TryStatement" && !!n.finalizer, { sameFunction: true });
+  const tgFinallyCode = tgTry ? optionsJs.slice(tgTry.finalizer.range[0], tgTry.finalizer.range[1]) : "";
+  check(!!tagGovClickNode && tgAwaits.length > 0 &&
+    optionsJs.slice(tgAwaits[0].range[0], tgAwaits[0].range[1]) === "await requestAIHostPermissions(pending)" &&
+    tgDisOn >= 0 && tgDisOn < tgAwaits[0].range[0] &&
+    tgFinallyCode.includes('btn.disabled = !$id("panel-tags")?.dataset.tagGovHasData') &&
+    tagGovClick.includes("tagGovAiPendingSettings !== pending") &&
+    tagGovClick.includes("await runTagGovAi(pending)"),
+    "options.js: tag-governance grant click does not request before retrying the saved settings snapshot");
+  const providerChangeClearsPending = astAll(parseJsAst(optionsJs), (n) => {
+    if (n.type !== "CallExpression") return false;
+    const cal = unchainAst(n.callee);
+    if (cal?.type !== "MemberExpression" || memberPropAst(cal) !== "addEventListener") return false;
+    if (staticStrAst(n.arguments[0]) !== "change" || !isJsFnNode(n.arguments[1])) return false;
+    if (optionsJs.slice(cal.object.range[0], cal.object.range[1]) !== '$id("opt-ai-provider")') return false;
+    return !!astFirst(n.arguments[1], (c) => c.type === "AssignmentExpression" && c.left?.name === "tagGovAiPendingSettings" && c.right?.value === null);
+  }).length > 0;
+  check(providerChangeClearsPending,
+    "options.js: tag-governance pending permission retry is not cleared when provider changes");
+  const liveSnapAt = astPos(tagGovClickNode?.body, (n) => n.type === "VariableDeclarator" && n.id?.name === "live" && n.init?.callee?.name === "pbpLiveAiSettingsSnapshot", { sameFunction: true });
+  const sNowReadAt = astPos(tagGovClickNode?.body, (n) => n.type === "VariableDeclarator" && n.id?.name === "sNow" && n.init?.type === "AwaitExpression", { sameFunction: true });
+  check(/function pbpLiveAiSettingsSnapshot\(provider\)/.test(optionsConnectivityJs) &&
+    /const cs = pbpLiveAiSettingsSnapshot\(provider\);/.test(optionsConnectivityJs) &&
+    (optionsConnectivityJs.match(/geminiApiKey: getOptVal/g) || []).length === 1 &&
+    liveSnapAt >= 0 && liveSnapAt < sNowReadAt &&
+    tagGovClick.includes("sNow = { ...sNow, ...live"),
+    "Options connectivity and tag governance do not share one live provider form snapshot");
+}
 
 check(/@media \(max-width: 720px\)[\s\S]*\.container\s*{[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)/.test(optionsCss), "options.css: mobile column must shrink below intrinsic translated widths");
 check(/@media \(max-width: 720px\)[\s\S]*\.options-nav\s*{[\s\S]*position:\s*static/.test(optionsCss) &&
@@ -5400,16 +5667,9 @@ check(corrected.values.get("pp-theme") === "light" && corrected.values.get("pp-t
 // data-theme lookup.
 {
   function extractAdaptiveMapLiteral(source, varName) {
-    const marker = `const ${varName} = {`;
-    const start = source.indexOf(marker);
-    if (start === -1) return null;
-    const end = source.indexOf("\n};", start);
-    if (end === -1) return null;
-    try {
-      return runInNewContext("(" + source.slice(start + `const ${varName} = `.length, end + 2) + ")", {});
-    } catch (_) {
-      return null;
-    }
+    const decl = jsDeclNode(source, varName);
+    const obj = decl?.init?.type === "CallExpression" ? decl.init.arguments[0] : decl?.init;
+    return evalObjectExprAst(obj);
   }
   const adaptiveMapCopies = {
     "shared.js": extractAdaptiveMapLiteral(sharedJs, "ADAPTIVE_THEME_MAP"),
@@ -5697,7 +5957,8 @@ for (const boot of [runPopupEarly, runOptionsEarly]) {
 
   // Both layers must reach the same layout, edit-time and commit-time checks.
   const layoutLintSrc = read("docs/theme-surface/tools/layout-lint.mjs");
-  const governed = new RegExp(read("scripts/ui-consumer-lint.mjs").match(/^const GOVERNED = \/(.+)\/;$/m)[1]);
+  const govRegex = jsDeclNode(read("scripts/ui-consumer-lint.mjs"), "GOVERNED")?.init?.regex;
+  const governed = new RegExp(govRegex.pattern, govRegex.flags);
   const uiCommit = new RegExp(read("scripts/pre-commit-hook.sh").match(/^UI_HTML_RE='([^']+)'$/m)[1]);
   for (const [file] of ptSheets) {
     check(layoutLintSrc.includes(JSON.stringify(file)), "layout-lint.mjs TARGETS must include " + file);
@@ -6659,31 +6920,35 @@ for (const boot of [runPopupEarly, runOptionsEarly]) {
 check(/\.container\s*{[\s\S]{0,100}visibility:\s*hidden/.test(optionsCss) &&
   /html\[data-options-ready\]\s+\.container\s*{\s*visibility:\s*visible/.test(optionsCss),
   "options.css: stable first-frame gate is missing");
-function inOrder(source, ...parts) {
-  let cursor = -1;
-  return parts.every(part => (cursor = source.indexOf(part, cursor + 1)) >= 0);
-}
 const optionsThemeApply = jsDeclCode(optionsJs, "applyOptionsPageTheme", "options.js applyOptionsPageTheme");
 check(optionsThemeApply.includes('pbpApplyOptionsEarlyTheme(themeMode, presetKey, $id("opt-popup-follow-theme").checked)') &&
   !optionsThemeApply.includes("pbpStoreOptionsThemeMirror"),
   "options.js: visual theme apply also mutates the persisted mirror");
-check(inOrder(optionsJs,
-  "Object.entries(fieldMap)", "el.value = val", "Object.entries(checkMap)", "el.checked = val",
-  "syncKeysToggle.checked = syncApiKeys", "applyOptionsPageTheme(currentPresetKey, s.optTheme);",
+check(astSpanOrder(optionsJs, parseJsAst(optionsJs), [
+  "Object.entries(fieldMap)",
+  "el.value = val",
+  "Object.entries(checkMap)",
+  "el.checked = val",
+  "syncKeysToggle.checked = syncApiKeys",
+  "applyOptionsPageTheme(currentPresetKey, s.optTheme);",
   "pbpStoreOptionsThemeMirror(s.optTheme, currentPresetKey, s.optPopupFollowTheme !== false);",
-  'document.documentElement.dataset.optionsReady = "1";', "// Language change"),
-  "options.js: General values, authoritative theme/mirror, and ready gate are out of order");
-const optionsSnapshotStart = optionsJs.indexOf("async function pbpSaveOptionsSnapshot");
-const optionsSnapshotEnd = optionsJs.indexOf("function pbpQueueOptionsSave", optionsSnapshotStart);
-const optionsSnapshot = optionsJs.slice(optionsSnapshotStart, optionsSnapshotEnd);
-const optionsSaveAllStart = optionsJs.indexOf("async function saveAll()", optionsSnapshotEnd);
-const optionsSaveAllEnd = optionsJs.indexOf("function reportAutoSaveFailure", optionsSaveAllStart);
-const optionsSaveAll = optionsJs.slice(optionsSaveAllStart, optionsSaveAllEnd);
-check(inOrder(optionsSnapshot, "await persist(settingsDelta,", "if (!res.ok)",
-  "if (onSettingsSaved) onSettingsSaved(settingsDelta);",
-  "overlay = await saveOverlay(overlayValue);") &&
-  /onSettingsSaved\(settingsDelta\)[\s\S]*pbpStoreOptionsThemeMirror\(data\.optTheme, data\.themePresetKey, data\.optPopupFollowTheme !== false\)/.test(optionsSaveAll),
-  "options.js: theme mirror is updated before settings persistence succeeds or after overlay work");
+  'document.documentElement.dataset.optionsReady = "1";',
+  (n) => n.type === "CallExpression" && memberPropAst(n.callee) === "addEventListener" &&
+    optionsJs.slice(n.callee.object.range[0], n.callee.object.range[1]) === '$id("opt-lang")' &&
+    staticStrAst(n.arguments[0]) === "change",
+]), "options.js: General values, authoritative theme/mirror, and ready gate are out of order");
+{
+  const optionsSnapshotNode = jsDeclNode(optionsJs, "pbpSaveOptionsSnapshot");
+  const optionsSaveAll = jsDeclCode(optionsJs, "saveAll", "options.js saveAll");
+  check(!!optionsSnapshotNode && astSpanOrder(optionsJs, optionsSnapshotNode, [
+    (n) => n.type === "AwaitExpression" && n.argument?.callee?.name === "persist" && n.argument.arguments[0]?.name === "settingsDelta",
+    (n) => n.type === "IfStatement" && optionsJs.slice(n.test.range[0], n.test.range[1]) === "!res.ok",
+    "if (onSettingsSaved) onSettingsSaved(settingsDelta);",
+    "overlay = await saveOverlay(overlayValue)",
+  ]) &&
+    /onSettingsSaved\(settingsDelta\)[\s\S]*pbpStoreOptionsThemeMirror\(data\.optTheme, data\.themePresetKey, data\.optPopupFollowTheme !== false\)/.test(optionsSaveAll),
+    "options.js: theme mirror is updated before settings persistence succeeds or after overlay work");
+}
 
 check(/const el = document\.createElement\("button"\);[\s\S]{0,240}el\.className = "stag";/.test(popupTagsJs), "popup-tags.js: suggested tag is not a button");
 check(/const aa = document\.createElement\("button"\);[\s\S]{0,240}aa\.className = "add-all-link";/.test(popupTagsJs), "popup-tags.js: add-all is not a button");
@@ -6696,13 +6961,15 @@ check(/<section\b(?=[^>]*id="batch-permission")(?=[^>]*aria-labelledby="batch-pe
 check(["batch-permission-grant", "batch-permission-cancel"].every(id =>
   new RegExp(`<button\\b(?=[^>]*id="${id}")(?=[^>]*type="button")[^>]*>`).test(popupHtml)),
   "popup.html: Batch permission actions are not real buttons");
-const batchGrantStart = popupBatchJs.indexOf('grantBtn?.addEventListener("click", async () =>');
-const batchGrantEnd = popupBatchJs.indexOf('cancelBtn?.addEventListener', batchGrantStart);
-const batchGrant = popupBatchJs.slice(batchGrantStart, batchGrantEnd);
-check(batchGrantStart >= 0 && batchGrantEnd > batchGrantStart &&
-  batchGrant.indexOf("await chrome.permissions.request({ origins: pending.origins })") === batchGrant.indexOf("await ") &&
-  batchGrant.indexOf("await chrome.permissions.request({ origins: pending.origins })") < batchGrant.indexOf("await dispatchBatchSave"),
-  "popup-batch.js: Grant does not request the disclosed origins as its first await before starting Batch");
+{
+  const batchGrantNode = jsListenerNode(popupBatchJs, "grantBtn", "click");
+  const bgAwaits = astAll(batchGrantNode?.body, (n) => n.type === "AwaitExpression", { sameFunction: true });
+  const dispatchIdx = bgAwaits.findIndex((a) => a.argument?.callee?.name === "dispatchBatchSave");
+  check(!!batchGrantNode && bgAwaits.length > 0 &&
+    popupBatchJs.slice(bgAwaits[0].range[0], bgAwaits[0].range[1]) === "await chrome.permissions.request({ origins: pending.origins })" &&
+    dispatchIdx > 0,
+    "popup-batch.js: Grant does not request the disclosed origins as its first await before starting Batch");
+}
 check(!/\bconfirm\s*\(/.test(popupBatchJs) && !popupBatchJs.includes("BATCH_PERMISSION_DISCLOSE_LIMIT") &&
   !popupBatchJs.includes("batchPermMore") && !popupBatchJs.includes("*://*/*"),
   "popup-batch.js: native confirm, truncated disclosure, or broad wildcard remains");
@@ -6720,32 +6987,28 @@ check(/\.batch-permission-list\s*\{[\s\S]*?max-height:\s*92px;[\s\S]*?overflow:\
 
 check(/<aside\b(?=[^>]*id="rail")(?=[^>]*aria-labelledby="preview-title")[^>]*>/.test(mdHtml),
   "md-preview.html: mobile drawer is not labelled by the document title");
-const drawerSetupStart = mdPreviewJs.indexOf("function setupDrawer()");
-const drawerSetupEnd = mdPreviewJs.indexOf("function pbpRailDrawerClose()", drawerSetupStart);
-const drawerSetup = mdPreviewJs.slice(drawerSetupStart, drawerSetupEnd);
-const drawerCloseEnd = mdPreviewJs.indexOf("function pbpFocusArticleTarget", drawerSetupEnd);
-const drawerClose = mdPreviewJs.slice(drawerSetupEnd, drawerCloseEnd);
-check(drawerSetupStart >= 0 && drawerSetup.includes("main.inert = true") &&
-  drawerSetup.includes('rail.setAttribute("aria-modal", "true")') &&
-  drawerSetup.includes("requestAnimationFrame(() =>") &&
-  drawerSetup.includes('document.getElementById("btn-rendered")') &&
-  drawerSetup.includes('window.matchMedia("(max-width: 1000px)").addEventListener("change"') &&
-  drawerSetup.includes("if (!e.matches) pbpRailDrawerClose()"),
-"md-preview.js: drawer open/breakpoint state does not manage modal inertness");
-// Opening the drawer must land focus INSIDE the modal. Any preferred landing
-// element has to be visibility-tested first, with a fallback to the rail's own
-// focusable list: on the extraction-failure shell body.md-shell hides
-// `#reader-source-details > .view-toggle`, so focusing a hidden #btn-rendered is a silent no-op
-// and focus stays on the hamburger, outside the aria-modal drawer.
-const drawerOpenStart = drawerSetup.indexOf("if (main) main.inert = true");
-const drawerOpenFocus = drawerOpenStart < 0 ? ""
-  : drawerSetup.slice(drawerOpenStart, drawerSetup.indexOf("} else {", drawerOpenStart));
-check(drawerOpenFocus.includes("offsetParent !== null") && drawerOpenFocus.includes("focusables()"),
-  "md-preview.js: the drawer's open focus handoff is not visibility-gated -- a hidden landing element (body.md-shell hides the Raw/Rendered pair on the error shell) makes focus() a no-op, so the modal drawer opens with focus stranded outside it");
-check(drawerClose.includes('document.body.classList.remove("rail-open")') &&
-  drawerClose.includes("scrim.hidden = true") && drawerClose.includes('rail.removeAttribute("aria-modal")') &&
-  drawerClose.includes("main.inert = false"),
-"md-preview.js: shared drawer close does not clear every modal state");
+{
+  const drawerSetupNode = jsDeclNode(mdPreviewJs, "setupDrawer");
+  const drawerSetup = jsDeclCode(mdPreviewJs, "setupDrawer", "md-preview.js setupDrawer");
+  const drawerClose = jsDeclCode(mdPreviewJs, "pbpRailDrawerClose", "md-preview.js pbpRailDrawerClose");
+  check(drawerSetup.length > 0 && drawerSetup.includes("main.inert = true") &&
+    drawerSetup.includes('rail.setAttribute("aria-modal", "true")') &&
+    drawerSetup.includes("requestAnimationFrame(() =>") &&
+    drawerSetup.includes('document.getElementById("btn-rendered")') &&
+    drawerSetup.includes('window.matchMedia("(max-width: 1000px)").addEventListener("change"') &&
+    drawerSetup.includes("if (!e.matches) pbpRailDrawerClose()"),
+  "md-preview.js: drawer open/breakpoint state does not manage modal inertness");
+  const openBranch = astFirst(drawerSetupNode, (n) =>
+    n.type === "IfStatement" && !!astFirst(n.consequent, (c) =>
+      c.type === "AssignmentExpression" && c.left?.object?.name === "main" && memberPropAst(c.left) === "inert" && c.right?.value === true));
+  const drawerOpenFocus = openBranch ? mdPreviewJs.slice(openBranch.consequent.range[0], openBranch.consequent.range[1]) : "";
+  check(drawerOpenFocus.includes("offsetParent !== null") && drawerOpenFocus.includes("focusables()"),
+    "md-preview.js: the drawer's open focus handoff is not visibility-gated -- a hidden landing element (body.md-shell hides the Raw/Rendered pair on the error shell) makes focus() a no-op, so the modal drawer opens with focus stranded outside it");
+  check(drawerClose.includes('document.body.classList.remove("rail-open")') &&
+    drawerClose.includes("scrim.hidden = true") && drawerClose.includes('rail.removeAttribute("aria-modal")') &&
+    drawerClose.includes("main.inert = false"),
+  "md-preview.js: shared drawer close does not clear every modal state");
+}
 const focusTarget = jsDeclCode(mdPreviewJs, "pbpFocusArticleTarget", "md-preview.js pbpFocusArticleTarget");
 check(focusTarget.includes("pbpRailDrawerClose()") && focusTarget.includes("target.focus({ preventScroll: true })") &&
   mdPreviewJs.includes("pbpFocusArticleTarget(target);") &&
@@ -6758,22 +7021,33 @@ check(askOpen.includes("drawerWasOpen") && askOpen.includes("pbpRailDrawerClose(
   askOpen.includes('document.getElementById("rail-toggle")') && askOpen.includes("getBoundingClientRect()") &&
   askOpen.includes('document.getElementById("ask-open")') && askOpen.includes(".find(isVisible)"),
 "md-ask.js: opening Ask from the drawer leaves a hidden opener/focus target");
-const askError = jsDeclCode(mdAskJs, "_pbpAskErrorUi", "md-ask.js _pbpAskErrorUi");
-check(askError.indexOf("aEl.focus()") >= 0 && askError.indexOf("aEl.focus()") < askError.indexOf("aEl.replaceChildren()"),
-  "md-ask.js: Ask retry removes its focused button before focus handoff");
-const askClear = jsDeclCode(mdAskJs, "_pbpAskShowClearConfirm", "md-ask.js _pbpAskShowClearConfirm");
-check(askClear.indexOf("input.focus()") >= 0 && askClear.indexOf("input.focus()") < askClear.indexOf("strip.remove()") &&
-  askClear.indexOf("clearBtn.focus()") >= 0 && askClear.indexOf("clearBtn.focus()") < askClear.lastIndexOf("strip.remove()"),
-"md-ask.js: clear confirmation removes the focused action before focus handoff");
-const askRegenerate = jsDeclCode(mdAskJs, "_pbpAskRegenerate", "md-ask.js _pbpAskRegenerate");
-check(askRegenerate.indexOf("el.focus()") >= 0 && askRegenerate.indexOf("el.focus()") < askRegenerate.indexOf("el.replaceChildren()"),
-  "md-ask.js: regenerate removes its focused button before focus handoff");
-const skimRegenFocus = jsDeclCode(mdSkimJs, "_pbpSkimRegen", "md-skim.js _pbpSkimRegen");
-check(skimRegenFocus.indexOf("body.focus()") >= 0 && skimRegenFocus.indexOf("body.focus()") < skimRegenFocus.indexOf("body.replaceChildren()"),
-  "md-skim.js: retry removes its focused button before focus handoff");
+{
+  const focusBeforeEmptyMutateInBody = (bodyNode, focusObj, mutObj, mutMethod) => {
+    const fNodes = astAll(bodyNode, (n) => n.type === "CallExpression" && unchainAst(n.callee)?.object?.name === focusObj && memberPropAst(n.callee) === "focus", { sameFunction: true });
+    const mAt = astPos(bodyNode, (n) => n.type === "CallExpression" && unchainAst(n.callee)?.object?.name === mutObj && memberPropAst(n.callee) === mutMethod && n.arguments.length === 0, { sameFunction: true });
+    return !!bodyNode && fNodes.length > 0 && mAt >= 0 && fNodes.every((f) => f.range[0] < mAt);
+  };
+  const askErrNode = jsDeclNode(mdAskJs, "_pbpAskErrorUi");
+  const askErrRetryCb = astFirst(askErrNode, (n) => n.type === "CallExpression" && n.callee?.name === "pbpAiRetryWithPermission" && isJsFnNode(n.arguments[2]))?.arguments[2] || null;
+  check(focusBeforeEmptyMutateInBody(askErrRetryCb?.body, "aEl", "aEl", "replaceChildren"),
+    "md-ask.js: Ask retry removes its focused button before focus handoff");
+
+  const clearConfirmNode = jsDeclNode(mdAskJs, "_pbpAskShowClearConfirm");
+  const yesClickCb = astFirst(clearConfirmNode, (n) => n.type === "CallExpression" && memberPropAst(n.callee) === "addEventListener" && unchainAst(n.callee)?.object?.name === "yes" && staticStrAst(n.arguments[0]) === "click" && isJsFnNode(n.arguments[1]))?.arguments[1] || null;
+  const noClickCb = astFirst(clearConfirmNode, (n) => n.type === "CallExpression" && memberPropAst(n.callee) === "addEventListener" && unchainAst(n.callee)?.object?.name === "no" && staticStrAst(n.arguments[0]) === "click" && isJsFnNode(n.arguments[1]))?.arguments[1] || null;
+  check(focusBeforeEmptyMutateInBody(yesClickCb?.body, "input", "strip", "remove") &&
+    focusBeforeEmptyMutateInBody(noClickCb?.body, "clearBtn", "strip", "remove") &&
+    focusBeforeEmptyMutateInBody(noClickCb?.body, "input", "strip", "remove"),
+    "md-ask.js: clear confirmation removes the focused action before focus handoff");
+
+  check(focusBeforeEmptyMutateInBody(jsDeclNode(mdAskJs, "_pbpAskRegenerate")?.body, "el", "el", "replaceChildren"),
+    "md-ask.js: regenerate removes its focused button before focus handoff");
+  check(focusBeforeEmptyMutateInBody(jsDeclNode(mdSkimJs, "_pbpSkimRegen")?.body, "body", "body", "replaceChildren"),
+    "md-skim.js: retry removes its focused button before focus handoff");
+  check(focusBeforeEmptyMutateInBody(jsDeclNode(mdAskJs, "_pbpExplainRun")?.body, "body", "body", "replaceChildren"),
+    "md-ask.js: Explain retry removes its focused button before focus handoff");
+}
 const explainRun = jsDeclCode(mdAskJs, "_pbpExplainRun", "md-ask.js _pbpExplainRun");
-check(explainRun.indexOf("body.focus()") >= 0 && explainRun.indexOf("body.focus()") < explainRun.indexOf("body.replaceChildren()"),
-  "md-ask.js: Explain retry removes its focused button before focus handoff");
 const explainShell = [
   "PBP_EXPLAIN_DIALOG_LABELS",
   "pbpExplainClampPosition",
@@ -6790,8 +7064,13 @@ check(explainShell.includes('pop.setAttribute("popover", "manual")') &&
   explainShell.includes('pin.setAttribute("aria-pressed"') && explainShell.includes('pin.setAttribute("aria-label", label)') &&
   explainShell.includes('close.setAttribute("aria-label", t("explainClose"))'),
 "md-ask.js: explain-pop is not a manual popover with native pin/close SVG controls");
-check(explainShell.indexOf("_pbpExplainSetPinned(pop, false)") > explainShell.indexOf("pop.appendChild(head)"),
-  "md-ask.js: explain pin is initialized before it becomes a popover descendant");
+{
+  const ensurePopNode = jsDeclNode(mdAskJs, "_pbpExplainEnsurePop");
+  const appendHeadAt = astPos(ensurePopNode, (n) => n.type === "CallExpression" && n.callee?.object?.name === "pop" && memberPropAst(n.callee) === "appendChild" && n.arguments[0]?.name === "head");
+  const setPinnedAt = astPos(ensurePopNode, (n) => n.type === "CallExpression" && n.callee?.name === "_pbpExplainSetPinned" && n.arguments[0]?.name === "pop" && n.arguments[1]?.value === false);
+  check(!!ensurePopNode && appendHeadAt >= 0 && setPinnedAt > appendHeadAt,
+    "md-ask.js: explain pin is initialized before it becomes a popover descendant");
+}
 check(explainShell.includes("setPointerCapture") && explainShell.includes('addEventListener("pointermove"') &&
   explainShell.includes('addEventListener("pointercancel"') && explainShell.includes('addEventListener("resize"') &&
   explainShell.includes("new ResizeObserver") && explainShell.includes('matches(":popover-open")') &&
@@ -6906,8 +7185,15 @@ check(mdDictJs.includes("dictMatchedHeadword") && mdDictJs.includes("dictPermiss
 // only for i18n placeholders here, and the safe {name}-token replaces on
 // placeholder-less keys don't match.
 for (const f of readdirSync(root).filter((n) => n.endsWith(".js"))) {
-  const m = read(f).match(/\.replace(?:All)?\(\s*["'`]\$[A-Za-z_]\w*\$["'`]\s*,/);
-  check(!m, `${f}: literal $NAME$ manual replace -- pass substitutions as t() args instead -> ${m && m[0]}`);
+  const src = read(f);
+  const hit = astFirst(parseJsAst(src), (n) => {
+    if (n.type !== "CallExpression") return false;
+    const mName = memberPropAst(n.callee);
+    if (mName !== "replace" && mName !== "replaceAll") return false;
+    const arg0 = staticStrAst(n.arguments[0]);
+    return typeof arg0 === "string" && /^\$[A-Za-z_]\w*\$$/.test(arg0);
+  });
+  check(!hit, `${f}: literal $NAME$ manual replace -- pass substitutions as t() args instead -> ${hit && src.slice(hit.range[0], hit.range[1])}`);
 }
 // applyI18n (i18n.js) can never supply substitutions, so a placeholders key
 // wired to a data-i18n* attribute renders empty (auto mode) or as a literal
@@ -6943,36 +7229,37 @@ check(sharedJs.includes("function pbpTypoApplyVars") && sharedJs.includes("PBP_T
 check(!mdReaderJs.includes("function pbpTypoApplyVars") && !mdReaderJs.includes("PBP_TYPO_FONT_SCALES ="),
   "md-reader.js: re-defines typography maps/apply (load-order race: it loads AFTER md-preview.js)");
 {
-  // Both indexes checked >= 0 explicitly: a DELETED apply call returns -1,
-  // and -1 < renderAt would sail through the bare comparison (Codex final
-  // review) -- the gate must catch removal, not just reordering.
-  const applyAt = mdPreviewJs.indexOf("pbpTypoApplyVars(");
-  const renderAt = mdPreviewJs.indexOf("renderedView.innerHTML = renderedHtml");
-  // Key membership, not the literal array text: the reading-width key rides
-  // the same get (item #93) and more may follow. What matters is that no
-  // reading preference costs a SECOND storage round trip, and that they are
-  // all applied before the first paint.
-  const preReadCall = (mdPreviewJs.match(/chrome\.storage\.local\.get\(\[MP_KEY[^\]]*\]\)/) || [""])[0];
-  check(preReadCall.includes('"pbp_font_tier"') && preReadCall.includes('"pbp_leading_tier"') &&
+  const mdAst = parseJsAst(mdPreviewJs);
+  const applyAt = astPos(mdAst, (n) => n.type === "CallExpression" && n.callee?.name === "pbpTypoApplyVars");
+  const renderAt = astPos(mdAst, (n) => n.type === "AssignmentExpression" && n.left?.object?.name === "renderedView" &&
+    memberPropAst(n.left) === "innerHTML" && n.right?.name === "renderedHtml");
+  const preReadNode = astFirst(mdAst, (n) =>
+    n.type === "CallExpression" && memberPropAst(n.callee) === "get" &&
+    n.arguments[0]?.type === "ArrayExpression" && n.arguments[0].elements[0]?.name === "MP_KEY");
+  const preReadKeys = new Set((preReadNode?.arguments[0]?.elements || []).map(staticStrAst).filter(Boolean));
+  check(preReadKeys.has("pbp_font_tier") && preReadKeys.has("pbp_leading_tier") &&
     applyAt >= 0 && renderAt >= 0 && applyAt < renderAt,
     "md-preview.js: typography tiers not applied before the first render (rode the MP_KEY read)");
-  // Same contract for the reading width: md-reader.js's _pbpZenInit only runs
-  // on "pbp:rendered", so a stored off-default step painted at the CSS fallback
-  // and re-laid the whole article out once per open.
-  const widthAt = mdPreviewJs.indexOf('document.body.style.setProperty("--pbp-width"');
-  check(preReadCall.includes('"pbp_zen_width"') && widthAt >= 0 && widthAt < renderAt &&
+  const widthAt = astPos(mdAst, (n) =>
+    n.type === "CallExpression" && memberPropAst(n.callee) === "setProperty" &&
+    staticStrAst(n.arguments[0]) === "--pbp-width" && mdPreviewJs.slice(n.callee.object.range[0], n.callee.object.range[1]) === "document.body.style");
+  check(preReadKeys.has("pbp_zen_width") && widthAt >= 0 && widthAt < renderAt &&
     mdPreviewJs.includes("window._pbpZenWidthStored = { width: data.pbp_zen_width }"),
     "md-preview.js: the stored reading width no longer rides the pre-paint read (or no longer hands md-reader.js the raw value), so an off-default width paints at the CSS fallback and re-lays the article out after the first render");
-  // The default width is hand-mirrored in three places (2026-10-19: 880 ->
-  // 720): md-reader.js's PBP_ZEN_DEFAULT_WIDTH, .doc-body's CSS fallback, and
-  // md-preview.js's pre-paint whitelist, which must name every OTHER step and
-  // never the default. Read the real step list, not a typed copy.
-  const steps = JSON.parse((mdReaderJs.match(/const PBP_ZEN_WIDTHS = (\[[^\]]*\]);/) || [, "[]"])[1]);
-  const dflt = Number((mdReaderJs.match(/const PBP_ZEN_DEFAULT_WIDTH = (\d+);/) || [])[1]);
+  const widthsDecl = jsDeclNode(mdReaderJs, "PBP_ZEN_WIDTHS");
+  const steps = (widthsDecl?.init?.type === "ArrayExpression" ? widthsDecl.init.elements : [])
+    .filter((e) => e?.type === "Literal" && typeof e.value === "number").map((e) => e.value);
+  const dfltDecl = jsDeclNode(mdReaderJs, "PBP_ZEN_DEFAULT_WIDTH");
+  const dflt = dfltDecl?.init?.type === "Literal" ? Number(dfltDecl.init.value) : NaN;
   const docBodyMaxW = declarationValueMap(mdCss, ".doc-body").get("max-width") || "";
   const cssFallback = Number((/^var\(--pbp-width,\s*(\d+)px\)/.exec(docBodyMaxW) || [])[1]);
-  const whitelistLine = (mdPreviewJs.match(/if \(data\.pbp_zen_width === [^{]*\{/) || [""])[0];
-  const whitelisted = [...whitelistLine.matchAll(/=== (\d+)/g)].map((m) => Number(m[1])).sort((x, y) => x - y);
+  const whitelistIf = astFirst(mdAst, (n) =>
+    n.type === "IfStatement" && !!astFirst(n.test, (t) =>
+      t.type === "BinaryExpression" && t.operator === "===" &&
+      t.left?.object?.name === "data" && memberPropAst(t.left) === "pbp_zen_width"));
+  const whitelisted = astAll(whitelistIf?.test, (n) =>
+    n.type === "BinaryExpression" && n.operator === "===" && n.right?.type === "Literal" && typeof n.right.value === "number")
+    .map((n) => n.right.value).sort((x, y) => x - y);
   check(steps.includes(dflt) && cssFallback === dflt,
     `md-reader.js default width ${dflt} is not a step of [${steps}] or disagrees with .doc-body's CSS fallback ${cssFallback}`);
   check(JSON.stringify(whitelisted) === JSON.stringify(steps.filter((w) => w !== dflt).sort((x, y) => x - y)),
@@ -6982,7 +7269,7 @@ check(!mdReaderJs.includes("function pbpTypoApplyVars") && !mdReaderJs.includes(
 // path has a delayed second settle any more (2026-11-05: the width path's
 // 300ms two-phase settle was removed with it; md-reader.js settles once).
 {
-  const typoSet = mdReaderJs.slice(mdReaderJs.indexOf("function _pbpTypoSet"), mdReaderJs.indexOf("function _pbpTypoSyncPop"));
+  const typoSet = jsDeclCode(mdReaderJs, "_pbpTypoSet", "md-reader.js _pbpTypoSet");
   check(typoSet.includes("_pbpZenSettleAnchor(anchor)") && !typoSet.includes("_pbpZenSettleAfterLayout"),
     "md-reader.js: _pbpTypoSet uses the delayed two-phase settle (drags a user scroll back within 300ms)");
   check(mdReaderJs.includes("if (window.scrollY === 0) return null;"),
@@ -7043,13 +7330,11 @@ check(mdCss.includes("text-autospace: normal") && /#rendered-view :is\(pre, code
 // ---- A4: export reuse of the preview fix cache (Codex-adjudicated). Scoped
 // to the resolveEmbed function body, not the whole file. ----
 {
+  const embedFnNode = jsDeclNode(mdPreviewJs, "resolveEmbed");
   const embedFn = jsDeclCode(mdPreviewJs, "resolveEmbed", "md-preview.js resolveEmbed");
-  // The partition is synchronous and sits BEFORE the permission prompt --
-  // chrome.permissions.request must stay the click chain's FIRST await, and a
-  // full cache hit must reach zero-prompt/zero-network without ever asking.
-  const partAt = embedFn.indexOf("pbpEmbedCacheEntryValid(");
-  const permAt = embedFn.indexOf("chrome.permissions.request");
-  check(partAt >= 0 && permAt >= 0 && partAt < permAt,
+  const partAt = astPos(embedFnNode, (n) => n.type === "CallExpression" && n.callee?.name === "pbpEmbedCacheEntryValid");
+  const permAt = astPos(embedFnNode, (n) => n.type === "CallExpression" && memberPropAst(n.callee) === "request" && memberPropAst(n.callee?.object) === "permissions");
+  check(!!embedFnNode && partAt >= 0 && permAt >= 0 && partAt < permAt,
     "md-preview.js: resolveEmbed cache partition missing or moved after the permission prompt (first-await gesture invariant)");
   // The hotlink retry draws failures from the NETWORK list only: cache hits
   // and budget-dropped entries must never reach the DNR retry round.
@@ -7073,12 +7358,14 @@ check(mdCss.includes("text-autospace: normal") && /#rendered-view :is\(pre, code
     "md-translate.js": mdTranslateJs, "popup-tags.js": popupTagsJs,
   };
   for (const [name, src] of Object.entries(scrollOwners)) {
-    // Raw `.scrollIntoView(` is allowed only when it cannot animate: either no
-    // `behavior` at all (CSS default `auto`, and no stylesheet sets `smooth`)
-    // or an explicit `"instant"`. shared.js owns the one guarded call.
-    const raw = [...src.matchAll(/\.scrollIntoView\(\{[^}]*\}/g)]
-      .map((m) => m[0])
-      .filter((call) => /behavior:\s*"smooth"/.test(call));
+    const raw = astAll(parseJsAst(src), (n) => {
+      if (n.type !== "CallExpression" || memberPropAst(n.callee) !== "scrollIntoView") return false;
+      const arg = n.arguments[0];
+      if (!arg || arg.type !== "ObjectExpression") return false;
+      return arg.properties.some((p) =>
+        p.type === "Property" && (p.key?.name === "behavior" || staticStrAst(p.key) === "behavior") &&
+        staticStrAst(p.value) === "smooth");
+    }).map((n) => src.slice(n.range[0], n.range[1]));
     check(raw.length === 0,
       `${name}: smooth scrollIntoView bypasses pbpScrollIntoView, so prefers-reduced-motion cannot reach it (${raw.join(" | ")})`);
   }
@@ -7156,10 +7443,17 @@ check(mdCss.includes("text-autospace: normal") && /#rendered-view :is\(pre, code
     { css: ["options.css", optionsCss], js: [["options.js", optionsJs], ["options-connectivity.js", optionsConnectivityJs]] },
   ];
   for (const { css: [cssName, cssSrc], js } of surfaces) {
+    const definedTokens = new Set();
+    for (const rule of parseStyleRules(cssSrc)) {
+      for (const d of parseDeclarations(rule.body)) {
+        if (d.property.startsWith("--")) definedTokens.add(d.property);
+      }
+    }
     for (const [jsName, jsSrc] of js) {
-      for (const m of jsSrc.matchAll(/getPropertyValue\(\s*"(--[a-z0-9-]+)"\s*\)/g)) {
-        const token = m[1];
-        check(new RegExp(`^\\s*${token}\\s*:`, "m").test(cssSrc),
+      for (const call of astAll(parseJsAst(jsSrc), (n) => n.type === "CallExpression" && memberPropAst(n.callee) === "getPropertyValue")) {
+        const token = staticStrAst(call.arguments[0]);
+        if (!token || !/^--[a-z0-9-]+$/.test(token)) continue;
+        check(definedTokens.has(token),
           `${jsName} reads ${token} but ${cssName} does not define it — getPropertyValue returns "" and the fallback silently takes over`);
       }
     }
@@ -7173,8 +7467,10 @@ check(mdCss.includes("text-autospace: normal") && /#rendered-view :is\(pre, code
 // popup opens under a cursor already resting on the toolbar button, so the move
 // that lands there must not count, or the feature would never fire for anyone.
 {
-  const block = popupJs.slice(popupJs.indexOf('bar.className = "auto-close-bar"'),
-    popupJs.indexOf('if (btn.classList.contains("saved-success")) setSubmitState("idle"); }, 1200)'));
+  const autoCloseIf = astFirst(parseJsAst(popupJs), (n) =>
+    n.type === "IfStatement" && !!astFirst(n.consequent, (c) =>
+      c.type === "AssignmentExpression" && memberPropAst(c.left) === "className" && staticStrAst(c.right) === "auto-close-bar"));
+  const block = autoCloseIf ? popupJs.slice(autoCloseIf.consequent.range[0], autoCloseIf.consequent.range[1]) : "";
   check(!/^[^/*\n]*animation-play-state\s*:\s*paused/m.test(popupCss),
     "popup.css: the auto-close bar can be frozen again while its timer keeps running");
   check(/Math\.abs\(e\.clientX - moveOrigin\.x\) < 8 && Math\.abs\(e\.clientY - moveOrigin\.y\) < 8/.test(block),
@@ -7205,9 +7501,10 @@ check(mdCss.includes("text-autospace: normal") && /#rendered-view :is\(pre, code
 
 // ---- Explain popover: the drag must not commit on a plain press ----
 {
-  const down = mdAskJs.slice(mdAskJs.indexOf('head.addEventListener("pointerdown"'),
-    mdAskJs.indexOf('const endDrag = (e) =>'));
-  const [downHandler, moveHandler] = down.split('head.addEventListener("pointermove"');
+  const downFn = jsListenerNode(mdAskJs, "head", "pointerdown");
+  const moveFn = jsListenerNode(mdAskJs, "head", "pointermove");
+  const downHandler = downFn ? mdAskJs.slice(downFn.range[0], downFn.range[1]) : "";
+  const moveHandler = moveFn ? mdAskJs.slice(moveFn.range[0], moveFn.range[1]) : "";
   // Pinning takes the card out of light-dismiss, so pinning on pointerdown made
   // a press that only meant to grab the card silently change how it closes.
   check(!downHandler.includes("_pbpExplainSetPinned") && !downHandler.includes('classList.add("xp-dragging")'),
@@ -7243,19 +7540,53 @@ check(mdCss.includes("text-autospace: normal") && /#rendered-view :is\(pre, code
     "md-reader.js": mdReaderJs, "md-preview.js": mdPreviewJs, "shared.js": sharedJs,
     "pinboard-sort.js": read("pinboard-sort.js"),
   };
+  const staticStrConcatAst = (node) => {
+    const s = staticStrAst(node);
+    if (s !== null) return s;
+    if (node?.type === "BinaryExpression" && node.operator === "+") {
+      const l = staticStrConcatAst(node.left), r = staticStrConcatAst(node.right);
+      return l !== null && r !== null ? l + r : null;
+    }
+    return null;
+  };
+  const svgHitsByFile = new Map();
+  let box16Hits = 0;
   const offenders = [];
   const classify = (file, name, tag) => {
-    const family = tag.includes('viewBox="0 0 16 16"') ? BOX_16
+    svgHitsByFile.set(file, (svgHitsByFile.get(file) || 0) + 1);
+    const is16 = tag.includes('viewBox="0 0 16 16"');
+    if (is16) box16Hits++;
+    const family = is16 ? BOX_16
       : tag.includes('viewBox="0 0 24 24"') ? FEATHER_24 : null;
     if (!family) { offenders.push(`${file}:${name} (foreign viewBox)`); return; }
     const missing = family.filter((attr) => !tag.includes(attr));
     if (missing.length) offenders.push(`${file}:${name} (${missing.join(" ")})`);
   };
   for (const [file, src] of Object.entries(surfaces)) {
-    // Matches both the `const PBP_*_SVG = '<svg ...>'` constants and the icon
-    // registry entries in shared.js, which are `name: '<svg ...>'`.
-    for (const m of src.matchAll(/(PBP_[A-Z0-9_]*SVG|[a-zA-Z][a-zA-Z0-9]*)\s*[:=]\s*'(<svg[^>]*>)/g)) classify(file, m[1], m[2]);
+    const emptyIllus = file === "shared.js" ? jsDeclNode(src, "EMPTY_STATE_SVG") : null;
+    walkJsAst(parseJsAst(src), (n, parent) => {
+      if (emptyIllus && n.range[0] >= emptyIllus.range[0] && n.range[1] <= emptyIllus.range[1]) return;
+      if (parent?.type === "BinaryExpression" && parent.operator === "+") return;
+      let name = null, val = null;
+      if (n.type === "VariableDeclarator" && n.id?.type === "Identifier") {
+        name = n.id.name;
+        val = staticStrConcatAst(n.init);
+      } else if (n.type === "Property" && !n.computed && (n.key?.type === "Identifier" || staticStrAst(n.key))) {
+        name = n.key?.name || staticStrAst(n.key);
+        val = staticStrConcatAst(n.value);
+      } else if (n.type === "AssignmentExpression" && n.operator === "=") {
+        name = memberPropAst(n.left) || n.left?.name || "assign";
+        val = staticStrConcatAst(n.right);
+      }
+      if (name && typeof val === "string" && val.trimStart().startsWith("<svg")) {
+        const trimmed = val.trimStart();
+        const end = trimmed.indexOf(">");
+        if (end !== -1) classify(file, name, trimmed.slice(0, end + 1));
+      }
+    });
   }
+  check((svgHitsByFile.get("pinboard-sort.js") || 0) >= 1 && box16Hits >= 2,
+    `ui-contract: inline SVG scan lost coverage of pinboard-sort.js (${svgHitsByFile.get("pinboard-sort.js") || 0}) or 16-box icons (${box16Hits})`);
   // The reader's own markup carries six icons directly. They were the family
   // the JS ones are measured against, so leaving them unpinned would mean the
   // reference itself could drift.
@@ -7302,7 +7633,7 @@ check(mdCss.includes("text-autospace: normal") && /#rendered-view :is\(pre, code
     "md-ask.js: an upward-opening explain popover is no longer bottom-anchored, so streamed content grows back over the selection");
   // Natural-height budgets are per-open; a deliberately resized popover
   // keeps its geometry through exit across all actions (covered by md-explain-layout).
-  const closeExplain = (mdAskJs.split("function _pbpExplainClose(pop, restoreFocus = false) {")[1] || "").split("\n}\n")[0];
+  const closeExplain = jsDeclCode(mdAskJs, "_pbpExplainClose", "md-ask.js _pbpExplainClose");
   check(closeExplain.includes("_pbpExplainAnchorBottom = null;") && closeExplain.includes("_pbpExplainResizeEnd();") &&
     closeExplain.includes('if (!_pbpDictWindowSize) pop.style.removeProperty("max-height");'),
     "md-ask.js: closing Explain must clear the selection anchor and natural height budget, while retaining explicit window size through exit");
@@ -7318,11 +7649,15 @@ check(mdCss.includes("text-autospace: normal") && /#rendered-view :is\(pre, code
 // ---- Connectivity tests: one run per target, and no cross-run status wipe ----
 {
   {
-    const fn = jsDeclCode(optionsConnectivityJs, "testAIProvider", "options-connectivity.js testAIProvider");
-    const disableAt = fn.indexOf("btn.disabled = true");
-    const tryAt = fn.indexOf("try {");
-    const finallyAt = fn.lastIndexOf("} finally {");
-    check(disableAt > 0 && tryAt > disableAt && finallyAt > tryAt && fn.slice(finallyAt).includes("btn.disabled = false"),
+    const fnNode = jsDeclNode(optionsConnectivityJs, "testAIProvider");
+    const disableAt = astPos(fnNode?.body, (n) =>
+      n.type === "AssignmentExpression" && n.left?.object?.name === "btn" && memberPropAst(n.left) === "disabled" && n.right?.value === true,
+      { sameFunction: true });
+    const tryNode = astFirst(fnNode?.body, (n) => n.type === "TryStatement" && !!n.finalizer, { sameFunction: true });
+    const reenabledInFinally = !!astFirst(tryNode?.finalizer, (n) =>
+      n.type === "AssignmentExpression" && n.left?.object?.name === "btn" && memberPropAst(n.left) === "disabled" && n.right?.value === false,
+      { sameFunction: true });
+    check(!!fnNode && !!tryNode && disableAt >= 0 && tryNode.range[0] > disableAt && reenabledInFinally,
       "options-connectivity.js: provider Test buttons no longer disable for the run and re-enable in a finally, so two runs can share one status element");
   }
   // Anonymous clear timers let a finished run erase the next run's real result.
@@ -7346,12 +7681,13 @@ check(mdCss.includes("text-autospace: normal") && /#rendered-view :is\(pre, code
     "pinboard-style.js: cloak stopped branching on a cached background");
   // The cached value comes out of pinboard.in's own localStorage and goes into
   // a <style> element. It must be validated on the way in, every time.
-  const reSrc = styleJs.match(/const PBP_CLOAK_BG_RE = (\/.*\/);/);
-  check(!!reSrc, "pinboard-style.js: PBP_CLOAK_BG_RE is gone — the cached colour would reach <style> unvalidated");
-  if (reSrc) {
+  const reDecl = jsDeclNode(styleJs, "PBP_CLOAK_BG_RE");
+  const reLit = reDecl?.init?.type === "Literal" && reDecl.init.regex ? reDecl.init.regex : null;
+  check(!!reLit, "pinboard-style.js: PBP_CLOAK_BG_RE is gone — the cached colour would reach <style> unvalidated");
+  if (reLit) {
     check(/PBP_CLOAK_BG_RE\.test\(cached\)/.test(styleJs) && /PBP_CLOAK_BG_RE\.test\(bg\)/.test(styleJs),
       "pinboard-style.js: the cloak colour is validated on only one of the read/write paths");
-    const re = runInNewContext(reSrc[1]);
+    const re = new RegExp(reLit.pattern, reLit.flags);
     for (const good of ["rgb(28, 27, 26)", "rgba(28, 27, 26, 0.5)", "rgb(255,255,255)", "rgba(0, 0, 0, 1)"]) {
       check(re.test(good), `pinboard-style.js: PBP_CLOAK_BG_RE rejects a legitimate computed colour ${good}`);
     }
@@ -7714,56 +8050,50 @@ function stripJsComments(input) {
       `ui-contract: comment scanner changed a string/regex/division boundary in ${JSON.stringify(input)}`);
   }
 
-  const slice = (startNeedle, endNeedle, label) => {
-    const a = src.indexOf(startNeedle);
-    const b = src.indexOf(endNeedle, a === -1 ? 0 : a + startNeedle.length);
-    check(a !== -1 && b !== -1 && b > a,
-      `ui-contract: cannot slice ${label} out of md-preview.js (anchor moved) -- every invariant in this block is UNVERIFIED until the anchor is fixed`);
-    return a !== -1 && b !== -1 && b > a ? src.slice(a, b) : "";
-  };
-  const render = slice("function renderArticleContent(markdown) {", "\n  renderArticleContent(canonicalMarkdown);", "renderArticleContent");
-  const toc = slice("function rebuildToc() {", "\n  rebuildToc();", "rebuildToc");
-  const spy = slice("function setupScrollSpy(renderedView, tocList) {", "function cssEscape(s) {", "setupScrollSpy");
-  const imgReset = slice("function imgFixResetForNewArticle() {", "async function imgFixAutoCheck", "imgFixResetForNewArticle");
-  const rawSync = slice("function syncRawView() {", "function pbpScrollMapBlocks()", "syncRawView");
+  const srcAst = parseJsAst(src);
+  const renderNode = jsDeclNode(src, "renderArticleContent");
+  const tocNode = jsDeclNode(src, "rebuildToc");
+  const spyNode = jsDeclNode(src, "setupScrollSpy");
+  const imgResetNode = jsDeclNode(src, "imgFixResetForNewArticle");
+  const rawSyncNode = jsDeclNode(src, "syncRawView");
+  const render = renderNode ? src.slice(renderNode.range[0], renderNode.range[1]) : "";
+  const toc = tocNode ? src.slice(tocNode.range[0], tocNode.range[1]) : "";
+  const spy = spyNode ? src.slice(spyNode.range[0], spyNode.range[1]) : "";
+  const imgReset = imgResetNode ? src.slice(imgResetNode.range[0], imgResetNode.range[1]) : "";
+  const rawSync = rawSyncNode ? src.slice(rawSyncNode.range[0], rawSyncNode.range[1]) : "";
   check(render.includes("renderMarkdown(") && toc.includes("tocList.replaceChildren()") &&
     spy.includes("IntersectionObserver") && imgReset.includes("imgFixFailed") && rawSync.includes("getMarkdown()"),
-    "ui-contract: an md-preview.js slice came back without its landmark -- the anchors are matching the wrong region");
+    "ui-contract: an md-preview.js declaration came back without its landmark");
 
-  // --- Revision fence: captured at SCHEDULING time, re-checked in every
-  // deferred continuation. A fence read inside the callback instead would
-  // always see the current value and never fire, so the capture must precede
-  // the first deferral; and any continuation that skips the re-check is a hole
-  // through which a stale enhancer paints into the next article.
-  check((render.match(/const rev = _articleRevision;/g) || []).length === 1,
+  // --- Revision fence
+  const revDecls = astAll(renderNode, (n) => n.type === "VariableDeclarator" && n.id?.name === "rev" && n.init?.name === "_articleRevision");
+  check(revDecls.length === 1,
     "md-preview.js: renderArticleContent must capture the article revision exactly once, as `const rev = _articleRevision;`");
-  const capAt = render.indexOf("const rev = _articleRevision;");
-  const deferOffsets = [...render.matchAll(/requestAnimationFrame\(|\.then\(/g)].map((m) => m.index);
-  check(capAt >= 0 && deferOffsets.length > 0 && capAt < deferOffsets[0],
+  const capAt = revDecls[0] ? revDecls[0].range[0] : -1;
+  const deferCalls = astAll(renderNode, (n) =>
+    n.type === "CallExpression" && (n.callee?.name === "requestAnimationFrame" || memberPropAst(n.callee) === "then"));
+  check(capAt >= 0 && deferCalls.length > 0 && capAt < deferCalls[0].range[0],
     "md-preview.js: renderArticleContent captures the revision AFTER its first deferred continuation -- a fence captured that late cannot fence anything");
-  check(deferOffsets.length >= 5,
-    `md-preview.js: renderArticleContent has ${deferOffsets.length} deferred continuations, expected at least 5 (hljs rAF + its .then, mermaid rAF, KaTeX rAF + its .then) -- the enhancer set changed, so re-check by hand that every new continuation carries the revision fence, then update this count`);
-  const unfenced = deferOffsets.filter((i) => !render.slice(i, i + 160).includes("_articleRevision"));
+  check(deferCalls.length >= 5,
+    `md-preview.js: renderArticleContent has ${deferCalls.length} deferred continuations, expected at least 5 (hljs rAF + its .then, mermaid rAF, KaTeX rAF + its .then) -- the enhancer set changed, so re-check by hand that every new continuation carries the revision fence, then update this count`);
+  const unfenced = deferCalls.filter((c) => {
+    const cb = c.arguments[0];
+    return !cb || !astFirst(cb, (n) => n.type === "Identifier" && n.name === "_articleRevision");
+  });
   check(unfenced.length === 0,
     `md-preview.js: ${unfenced.length} deferred continuation(s) in renderArticleContent do not re-check _articleRevision -- a late hljs/mermaid/KaTeX callback can paint into a newer article`);
 
-  // --- lang/dir must be cleared before re-detection, or an RTL article
-  // followed by an LTR one keeps dir="rtl" forever (the branches only ever SET).
-  // Detection runs through pbpReaderArticleLang (script detector + the
-  // source page's declared language); the script-level verdict translation
-  // reads (data-pb-script-lang) is cleared with them.
-  const detectAt = render.indexOf("pbpReaderArticleLang(");
-  const langRmAt = render.indexOf('removeAttribute("lang")');
-  const dirRmAt = render.indexOf('removeAttribute("dir")');
-  const scriptRmAt = render.indexOf("delete renderedView.dataset.pbScriptLang");
+  // --- lang/dir cleared before pbpReaderArticleLang
+  const detectAt = astPos(renderNode, (n) => n.type === "CallExpression" && n.callee?.name === "pbpReaderArticleLang");
+  const langRmAt = astPos(renderNode, (n) => n.type === "CallExpression" && memberPropAst(n.callee) === "removeAttribute" && staticStrAst(n.arguments[0]) === "lang");
+  const dirRmAt = astPos(renderNode, (n) => n.type === "CallExpression" && memberPropAst(n.callee) === "removeAttribute" && staticStrAst(n.arguments[0]) === "dir");
+  const scriptRmAt = astPos(renderNode, (n) => n.type === "UnaryExpression" && n.operator === "delete" && memberPropAst(n.argument) === "pbScriptLang");
   check(langRmAt >= 0 && dirRmAt >= 0 && scriptRmAt >= 0 && detectAt > langRmAt && detectAt > dirRmAt && detectAt > scriptRmAt,
     "md-preview.js: renderArticleContent must clear lang, dir AND data-pb-script-lang before pbpReaderArticleLang -- otherwise language/direction detection is not idempotent across renders");
 
-  // --- Per-article image-fix accounting is dropped with the DOM it describes,
-  // and only the per-article half: the page-level ceilings must survive or each
-  // replacement punches a fresh hole through the page's network budget.
-  const resetAt = render.indexOf("imgFixResetForNewArticle()");
-  const injectAt = render.indexOf("renderedView.innerHTML =");
+  // --- Per-article image-fix accounting reset before DOM swap
+  const resetAt = astPos(renderNode, (n) => n.type === "CallExpression" && n.callee?.name === "imgFixResetForNewArticle");
+  const injectAt = astPos(renderNode, (n) => n.type === "AssignmentExpression" && n.left?.object?.name === "renderedView" && memberPropAst(n.left) === "innerHTML");
   check(resetAt >= 0 && injectAt > resetAt,
     "md-preview.js: renderArticleContent must reset the per-article image-fix state before swapping #rendered-view's children (else the sr-only note sums counts across two articles and old broken URLs leak into the new article's exports)");
   for (const stmt of ["imgFixFailed.clear()", "imgFixTried.clear()", "imgFixObserved.clear()", "imgFixFixed = 0", "imgFixStranded = 0", "clearTimeout(imgFixTimer)"]) {
@@ -7772,144 +8102,103 @@ function stripJsComments(input) {
   check(!/imgFixBudget|imgFixOriginsSeen|imgFixCache\.clear|imgFixRunning\s*=|imgFixRerun\s*=/.test(imgReset),
     "md-preview.js: imgFixResetForNewArticle clears page-lifetime state (byte budget / origins seen / data-URI cache) or live run state -- those must survive a replacement, or every swap refunds the page's network ceiling");
 
-  // --- TOC: one delegated listener bound once on the container, never
-  // per-rebuild; and the rebuild clears before it appends.
+  // --- TOC listener & rebuild order
   check((src.match(/tocList\.addEventListener\(/g) || []).length === 1,
     "md-preview.js: #toc-list must carry exactly one click listener (delegated) -- a second binding makes every TOC jump fire twice");
   check(!/addEventListener\(/.test(toc),
     "md-preview.js: rebuildToc() binds an event listener -- listeners must live outside the rebuild or each rebuild stacks another handler on the same container");
-  const bindAt = src.indexOf('tocList.addEventListener("click"');
-  const rebuildAt = src.indexOf("function rebuildToc() {");
+  const bindAt = astPos(srcAst, (n) => n.type === "CallExpression" && n.callee?.object?.name === "tocList" && memberPropAst(n.callee) === "addEventListener" && staticStrAst(n.arguments[0]) === "click");
+  const rebuildAt = tocNode ? tocNode.range[0] : -1;
   check(bindAt >= 0 && rebuildAt > bindAt,
     "md-preview.js: the delegated TOC click listener must be bound before/outside rebuildToc()");
-  const clearAt = toc.indexOf("tocList.replaceChildren()");
-  const appendAt = toc.indexOf("tocList.appendChild(");
+  const clearAt = astPos(tocNode, (n) => n.type === "CallExpression" && n.callee?.object?.name === "tocList" && memberPropAst(n.callee) === "replaceChildren");
+  const appendAt = astPos(tocNode, (n) => n.type === "CallExpression" && n.callee?.object?.name === "tocList" && memberPropAst(n.callee) === "appendChild");
   check(clearAt >= 0 && appendAt > clearAt,
     "md-preview.js: rebuildToc() appends without calling tocList.replaceChildren() first -- a second build would append to the first one's items");
   check(toc.includes("tocNav.hidden = true"),
     "md-preview.js: rebuildToc() no longer re-hides #toc on the no-headings path -- replacing an article with a headingless one would leave an empty TOC on screen");
 
-  // --- Scroll spy hands back a dispose that unhooks ALL THREE things it
-  // installs, and the rebuild runs it before the links it holds leave the DOM.
-  // Brace-depth scoped: setupScrollSpy's nested helpers (runFallback, the
-  // observer callback, onSpyScroll) legitimately use bare `return;`, so a
-  // whole-body /\breturn;/ scan would flag them. Only the function's OWN exits
-  // -- depth 1 -- have to hand back a dispose.
-  const topLevelReturns = [];
-  {
-    let depth = 0;
-    for (let i = 0; i < spy.length; i++) {
-      const ch = spy[i];
-      if (ch === "{") depth++;
-      else if (ch === "}") depth--;
-      else if (depth === 1 && spy.startsWith("return", i) &&
-        !/[\w$]/.test(spy[i - 1] || " ") && !/[\w$]/.test(spy[i + 6] || " ")) {
-        topLevelReturns.push(spy.slice(i, i + 24));
-      }
-    }
-  }
+  // --- Scroll spy top-level returns & dispose
+  const topLevelReturns = astAll(spyNode?.body, (n) => n.type === "ReturnStatement", { sameFunction: true });
   check(topLevelReturns.length === 3,
     `md-preview.js: setupScrollSpy has ${topLevelReturns.length} top-level returns, expected 3 (two early no-ops + the dispose) -- a new exit path must also hand back a callable`);
-  check(topLevelReturns.every((r) => !/^return\s*;/.test(r)),
+  check(topLevelReturns.every((r) => r.argument !== null),
     "md-preview.js: setupScrollSpy has a bare `return;` at its top level -- every exit must hand back a callable dispose so callers can store and invoke it unconditionally");
-  check((spy.match(/return noop;/g) || []).length === 2,
+  check(topLevelReturns.filter((r) => r.argument?.type === "Identifier" && r.argument.name === "noop").length === 2,
     "md-preview.js: setupScrollSpy's two early-exit paths must both return the no-op dispose");
-  const disposeAt = spy.indexOf("return () => {");
-  const dispose = disposeAt >= 0 ? spy.slice(disposeAt) : "";
+  const disposeFnNode = topLevelReturns.find((r) => isJsFnNode(r.argument))?.argument || null;
+  const dispose = disposeFnNode ? src.slice(disposeFnNode.range[0], disposeFnNode.range[1]) : "";
   check(dispose.includes("observer.disconnect()") &&
     dispose.includes('removeEventListener("scroll", onSpyScroll)') &&
     dispose.includes("cancelAnimationFrame(spyRaf)"),
     "md-preview.js: setupScrollSpy's dispose must disconnect the observer, remove the named scroll listener, AND cancel a pending rAF -- a surviving frame runs runFallback() against the old headings after teardown");
   check((src.match(/_scrollSpyDispose = setupScrollSpy\(/g) || []).length === 1,
     "md-preview.js: the scroll-spy dispose must be stored in the module-level holder at its single install site");
-  const disposeCallAt = toc.indexOf("_scrollSpyDispose()");
+  const disposeCallAt = astPos(tocNode, (n) => n.type === "CallExpression" && n.callee?.name === "_scrollSpyDispose");
   check(disposeCallAt >= 0 && clearAt > disposeCallAt,
     "md-preview.js: rebuildToc() must dispose the old scroll spy BEFORE clearing the list -- otherwise the observer briefly holds links already detached from the document");
 
-  // --- Raw view: filled lazily, but once filled it is kept in sync, and the
-  // sync must not silently scroll the reader to the top (the campaign's whole
-  // premise is that nothing about the page resets).
+  // --- Raw view sync & scroll restoration order
   check(rawSync.includes("_rawFilled") && rawSync.includes("rawView.textContent = getMarkdown()"),
     "md-preview.js: syncRawView must be gated on _rawFilled and write the current canonical markdown");
-  // Ordering, not mere presence: the position has to be READ before the write
-  // and RESTORED after it. A presence-only scan went green when the restore was
-  // deleted, because the capture line still mentioned rawView.scrollTop.
-  const rawWriteAt = rawSync.indexOf("rawView.textContent = getMarkdown()");
-  const rawTopRestoreAt = rawSync.indexOf("rawView.scrollTop = ");
-  const rawWinRestoreAt = rawSync.indexOf("window.scrollTo(");
+  const rawWriteAt = astPos(rawSyncNode, (n) => n.type === "AssignmentExpression" && n.left?.object?.name === "rawView" && memberPropAst(n.left) === "textContent");
+  const rawTopRestoreAt = astPos(rawSyncNode, (n) => n.type === "AssignmentExpression" && n.left?.object?.name === "rawView" && memberPropAst(n.left) === "scrollTop");
+  const rawWinRestoreAt = astPos(rawSyncNode, (n) => n.type === "CallExpression" && n.callee?.object?.name === "window" && memberPropAst(n.callee) === "scrollTo");
   check(rawWriteAt >= 0 && rawTopRestoreAt > rawWriteAt && rawWinRestoreAt > rawWriteAt,
     "md-preview.js: syncRawView must restore reading position (rawView.scrollTop AND the window offset) AFTER rewriting the <pre> -- writing textContent rebuilds the box and dumps the reader at the top, which is the same felt regression as the reload this campaign removes");
 
-  // ---- The commit transaction itself (in-place-replace campaign, T3).
-  // pbpVideoCommitTranscript used to write the payload and reload the page;
-  // it now writes the payload and swaps the article in place. The properties
-  // that make that safe are ordering properties, and ordering is exactly what
-  // no other gate in this repo checks.
-  const commitFn = slice("window.pbpVideoCommitTranscript = async (", "\n  };", "pbpVideoCommitTranscript");
-  const applier = slice("_applyArticleCommit = (markdown, meta) => {", "\n  };", "the in-place commit applier");
-  // Slice self-check FIRST. Both anchors end on the same generic `\n  };`, so
-  // an over-run would quietly hand the checks below a region containing the
-  // other function (and every "must not contain" assertion would still pass).
-  check(commitFn.includes("chrome.storage.local.set") && commitFn.includes("return true;") &&
+  // ---- Commit transaction (pbpVideoCommitTranscript & in-place _applyArticleCommit)
+  const commitAssign = astFirst(srcAst, (n) =>
+    n.type === "AssignmentExpression" && n.left?.object?.name === "window" &&
+    memberPropAst(n.left) === "pbpVideoCommitTranscript" && isJsFnNode(n.right));
+  const commitFnNode = commitAssign?.right || null;
+  const applierAssigns = astAll(srcAst, (n) =>
+    n.type === "AssignmentExpression" && n.left?.type === "Identifier" && n.left.name === "_applyArticleCommit" && isJsFnNode(n.right));
+  const applierNode = applierAssigns.find((a) => a.right.params.length >= 2)?.right || null;
+  const commitFn = commitFnNode ? src.slice(commitFnNode.range[0], commitFnNode.range[1]) : "";
+  const applier = applierNode ? src.slice(applierNode.range[0], applierNode.range[1]) : "";
+  check(!!commitFnNode && !!applierNode &&
+    commitFn.includes("chrome.storage.local.set") && commitFn.includes("return true;") &&
     !commitFn.includes("_applyArticleCommit = ") && !commitFn.includes("renderArticleContent(") &&
     applier.includes("renderArticleContent(") && applier.includes("rebuildToc()") &&
     !applier.includes("chrome.storage.local.set"),
-    "ui-contract: the T3 slices came back wrong (committer / applier anchors moved or over-ran) -- every T3 invariant below is UNVERIFIED");
+    "ui-contract: could not locate pbpVideoCommitTranscript / in-place _applyArticleCommit AST functions");
 
-  // --- No reload. This is the campaign's entire premise: a reload restarts
-  // the player, drops the scroll position, and throws away the Ask/translate
-  // session. The two page shells that genuinely cannot replace in place
-  // install their own reload applier instead (asserted below), which is why
-  // the file still contains the call at all.
   check(!/location\.reload\(/.test(commitFn),
     "md-preview.js: pbpVideoCommitTranscript reloads the page -- removing exactly that is the point of the in-place replacement campaign; a shell that cannot replace in place must install a reload applier instead");
   check(!/location\.reload\(/.test(applier),
     "md-preview.js: the in-place commit applier reloads the page -- it exists precisely to avoid that");
-  check((src.match(/_applyArticleCommit = \(\) => \{ location\.reload\(\); \};/g) || []).length === 2,
-    "md-preview.js: expected exactly 2 reload appliers (the pending/error shell and the empty-content guard, both of which return before the article runtime is built) -- if a shell lost its applier, a transcript committed there is written to storage and never shown; if a third appeared, an in-place-capable page is reloading for nothing");
+  const reloadAppliers = applierAssigns.filter((a) => a.right.params.length === 0 &&
+    !!astFirst(a.right, (c) => c.type === "CallExpression" && c.callee?.object?.name === "location" && memberPropAst(c.callee) === "reload"));
+  check(reloadAppliers.length === 2,
+    "md-preview.js: expected exactly 2 reload appliers (the pending/error shell and the empty-content guard, both of which return before the article runtime is built)");
 
-  // --- pbp:rendered means "the FIRST render finished" and drives one-shot
-  // init across the whole md-ai layer. Re-dispatching it on a replacement
-  // would re-run every one of those inits; the two lifecycle events exist so
-  // it does not have to be.
   check((src.match(/CustomEvent\("pbp:rendered"/g) || []).length === 1,
     "md-preview.js: pbp:rendered is dispatched more than once -- the in-place replacement path must announce itself with pbp:article-will-replace / pbp:article-replaced, never by re-firing the first-render event");
   check(!commitFn.includes("pbp:rendered") && !applier.includes("pbp:rendered"),
     "md-preview.js: the commit path dispatches pbp:rendered -- that event is the first render's, and re-firing it re-runs every one-shot md-ai init");
 
-  // --- Transaction order in the committer: validate, THEN persist, THEN
-  // swap. Validation via its own renderMarkdown() call is what makes a bad
-  // transcript leave storage and the DOM untouched (renderArticleContent
-  // renders and commits in one breath, so it cannot be the validator).
-  const probeAt = commitFn.indexOf("renderMarkdown(");
-  const setAt = commitFn.indexOf("chrome.storage.local.set");
-  const applyAt = commitFn.indexOf("_applyArticleCommit(");
+  const probeAt = astPos(commitFnNode, (n) => n.type === "CallExpression" && n.callee?.name === "renderMarkdown");
+  const setAt = astPos(commitFnNode, (n) => n.type === "CallExpression" && memberPropAst(n.callee) === "set" && memberPropAst(n.callee?.object) === "local");
+  const applyAt = astPos(commitFnNode, (n) => n.type === "CallExpression" && n.callee?.name === "_applyArticleCommit");
   check(probeAt >= 0 && setAt > probeAt && applyAt > setAt,
     "md-preview.js: pbpVideoCommitTranscript must pre-render (renderMarkdown) BEFORE the storage write and swap the article only AFTER it -- any other order can leave storage, memory and the DOM disagreeing");
-  // Serial lock, released in a finally so a throw cannot wedge the page.
-  const lockSetAt = commitFn.indexOf("_commitInFlight = true;");
-  const finallyAt = commitFn.indexOf("} finally {");
-  const lockClearAt = commitFn.indexOf("_commitInFlight = false;");
-  check(commitFn.indexOf("if (_commitInFlight)") >= 0 && lockSetAt > commitFn.indexOf("if (_commitInFlight)") &&
-    finallyAt > lockSetAt && lockClearAt > finallyAt,
+  const lockGuardAt = astPos(commitFnNode?.body, (n) => n.type === "IfStatement" && n.test?.name === "_commitInFlight", { sameFunction: true });
+  const lockSetAt = astPos(commitFnNode?.body, (n) => n.type === "AssignmentExpression" && n.left?.name === "_commitInFlight" && n.right?.value === true, { sameFunction: true });
+  const commitTry = astFirst(commitFnNode?.body, (n) => n.type === "TryStatement" && !!n.finalizer, { sameFunction: true });
+  const lockClearedInFinally = !!astFirst(commitTry?.finalizer, (n) => n.type === "AssignmentExpression" && n.left?.name === "_commitInFlight" && n.right?.value === false, { sameFunction: true });
+  check(lockGuardAt >= 0 && lockSetAt > lockGuardAt && !!commitTry && commitTry.range[0] > lockSetAt && lockClearedInFinally,
     "md-preview.js: pbpVideoCommitTranscript must refuse a re-entrant commit and release its lock in a finally -- a lock leaked on a throw refuses every later commit for the life of the page");
 
-  // --- Transaction order in the applier. Each of these is load-bearing:
-  // the bump must precede the announcement (listeners fence on the revision
-  // they are told about, and renderArticleContent captures the same counter);
-  // canonical must be assigned before the render (every export/Copy/Raw reader
-  // goes through it); the AI block index must be rebuilt before
-  // article-replaced, or the first listener to read a block index reads the
-  // previous article's detached elements.
-  const bumpAt = applier.indexOf("_articleRevision++");
-  const willAt = applier.indexOf('"pbp:article-will-replace"');
-  const canonAt = applier.indexOf("canonicalMarkdown = markdown");
-  const renderAt = applier.indexOf("renderArticleContent(canonicalMarkdown)");
-  const tocAt = applier.indexOf("rebuildToc()");
-  const statsAt = applier.indexOf("refreshReadingStats()");
-  const rawAt = applier.indexOf("syncRawView()");
-  const indexAt = applier.indexOf("pbpAiIndexBlocks(renderedView)");
-  const replacedAt = applier.indexOf('"pbp:article-replaced"');
+  const bumpAt = astPos(applierNode, (n) => n.type === "UpdateExpression" && n.argument?.name === "_articleRevision");
+  const willAt = astPos(applierNode, (n) => n.type === "NewExpression" && n.callee?.name === "CustomEvent" && staticStrAst(n.arguments[0]) === "pbp:article-will-replace");
+  const canonAt = astPos(applierNode, (n) => n.type === "AssignmentExpression" && n.left?.name === "canonicalMarkdown" && n.right?.name === "markdown");
+  const renderAt = astPos(applierNode, (n) => n.type === "CallExpression" && n.callee?.name === "renderArticleContent" && n.arguments[0]?.name === "canonicalMarkdown");
+  const tocAt = astPos(applierNode, (n) => n.type === "CallExpression" && n.callee?.name === "rebuildToc");
+  const statsAt = astPos(applierNode, (n) => n.type === "CallExpression" && n.callee?.name === "refreshReadingStats");
+  const rawAt = astPos(applierNode, (n) => n.type === "CallExpression" && n.callee?.name === "syncRawView");
+  const indexAt = astPos(applierNode, (n) => n.type === "CallExpression" && n.callee?.name === "pbpAiIndexBlocks" && n.arguments[0]?.name === "renderedView");
+  const replacedAt = astPos(applierNode, (n) => n.type === "NewExpression" && n.callee?.name === "CustomEvent" && staticStrAst(n.arguments[0]) === "pbp:article-replaced");
   check([bumpAt, willAt, canonAt, renderAt, tocAt, statsAt, rawAt, indexAt, replacedAt].every((i) => i >= 0),
     "md-preview.js: the in-place applier is missing one of its steps (revision bump / will-replace / canonical assignment / renderArticleContent / rebuildToc / refreshReadingStats / syncRawView / pbpAiIndexBlocks / article-replaced)");
   check(bumpAt < willAt && willAt < canonAt,
@@ -7918,89 +8207,58 @@ function stripJsComments(input) {
     "md-preview.js: the in-place applier's order must be canonical -> render -> TOC -> AI block index -> pbp:article-replaced; pbpAiIndexBlocks after the announcement means the first listener reads the OLD article's detached blocks");
   check(rawAt > canonAt && statsAt > canonAt,
     "md-preview.js: the in-place applier must refresh the reading stats and the raw view AFTER canonicalMarkdown is reassigned -- both read it through getMarkdown() and would otherwise repeat the previous article's text");
-  // Final review M1: the "replaced ALWAYS pairs with will-replace" invariant
-  // had no gate -- moving the dispatch out of its finally broke nothing.
-  // Every subscriber tears down on will-replace and only recovers on
-  // article-replaced, so a swap that throws WITHOUT this pairing leaves the
-  // whole md-ai layer dead for the session. Structural pin: the replaced
-  // dispatch must sit inside a finally block within the applier.
-  // The dispatch must sit INSIDE the finally body, not merely after a finally
-  // somewhere: slice from "} finally {" to its first closing brace -- an empty
-  // finally with the dispatch moved below it fails this (the first draft of
-  // this check only compared positions and passed exactly that mutation).
-  const replFinallyAt = applier.indexOf("} finally {");
-  const replFinallyBody = replFinallyAt >= 0
-    ? applier.slice(replFinallyAt, applier.indexOf("}", replFinallyAt + "} finally {".length) + 1) : "";
-  check(replFinallyBody.includes('"pbp:article-replaced"'),
+  const applierTry = astFirst(applierNode?.body, (n) => n.type === "TryStatement" && !!n.finalizer, { sameFunction: true });
+  check(!!astFirst(applierTry?.finalizer, (n) => n.type === "NewExpression" && n.callee?.name === "CustomEvent" && staticStrAst(n.arguments[0]) === "pbp:article-replaced"),
     "md-preview.js: pbp:article-replaced must be dispatched from INSIDE a finally block -- a throw mid-swap would otherwise leave every will-replace subscriber torn down for the session");
-  // Synchronous end to end: rebuildToc()'s scroll-spy teardown sits AFTER
-  // renderArticleContent() has already swapped the children, so any suspension
-  // between them leaves an IntersectionObserver holding detached links.
-  // Two independent clauses on purpose: the `async` one is checked against the
-  // WHOLE file, so it still fires when marking the applier async is what moved
-  // the slice anchor (which would otherwise be reported only as "anchor moved").
-  check(!/\bawait\b/.test(applier),
-    "md-preview.js: the in-place applier awaits -- (1) the scroll-spy teardown inside rebuildToc runs after the DOM swap and is only safe while both happen in one synchronous task; (2) every article-replacement subscriber assumes will-replace and article-replaced arrive back-to-back in ONE task, and md-vocab-echo.js rests on that EXCLUSIVELY (it has no will handler at all) -- an await here silently breaks them");
-  check(!/_applyArticleCommit\s*=\s*async\b/.test(src),
-    "md-preview.js: an _applyArticleCommit implementation is async -- the applier must run start to finish in one task (renderArticleContent swaps the children, rebuildToc disposes the spy that was watching them)");
-  // The event contract T4/T5/T6 consume. Detail keys, not just the names.
+  check(!applierNode?.async && astAll(applierNode, (n) => n.type === "AwaitExpression").length === 0,
+    "md-preview.js: the in-place applier awaits -- (1) the scroll-spy teardown inside rebuildToc runs after the DOM swap and is only safe while both happen in one synchronous task; (2) every article-replacement subscriber assumes will-replace and article-replaced arrive back-to-back in ONE task");
+  check(applierAssigns.every((a) => !a.right.async),
+    "md-preview.js: an _applyArticleCommit implementation is async -- the applier must run start to finish in one task");
+  const detailDecl = astFirst(applierNode, (n) => n.type === "VariableDeclarator" && n.id?.name === "detail");
+  const detailObj = detailDecl?.init?.type === "CallExpression" ? detailDecl.init.arguments[0] : detailDecl?.init;
+  const detailKeys = new Set((detailObj?.properties || []).filter((p) => p.type === "Property").map((p) => p.key?.name || staticStrAst(p.key)));
   for (const key of ["revision", "reason", "url", "title", "forum", "account"]) {
-    check(new RegExp(`const detail = (?:Object\\.freeze\\()?\\{[^}]*\\b${key}\\b`).test(applier),
+    check(detailKeys.has(key),
       `md-preview.js: the article-replacement event detail no longer carries \`${key}\` -- md-video/md-ask/md-highlight listeners fence and re-anchor on that detail`);
   }
-  const reasonsAt = src.indexOf("const VIDEO_COMMIT_REASONS = new Set(");
-  const reasonsDecl = reasonsAt >= 0 ? src.slice(reasonsAt, src.indexOf(";", reasonsAt)) : "";
+  const reasonsNode = jsDeclNode(src, "VIDEO_COMMIT_REASONS");
+  const reasonVals = new Set((reasonsNode?.init?.arguments?.[0]?.elements || []).map(staticStrAst).filter(Boolean));
   for (const r of ["video-track-switch", "video-ai-punctuation", "video-promotion", "legacy"]) {
-    check(reasonsDecl.includes(`"${r}"`),
-      `md-preview.js: the commit reason "${r}" left VIDEO_COMMIT_REASONS -- unknown reasons collapse to "legacy", which silently disables the per-reason behaviour keyed on it (e.g. punctuation-tolerant highlight re-anchoring)`);
+    check(reasonVals.has(r),
+      `md-preview.js: the commit reason "${r}" left VIDEO_COMMIT_REASONS -- unknown reasons collapse to "legacy", which silently disables the per-reason behaviour keyed on it`);
   }
   check(commitFn.includes("VIDEO_COMMIT_REASONS.has(o.reason)") && commitFn.includes('aiPunct: opts === true'),
-    "md-preview.js: pbpVideoCommitTranscript must validate opts.reason against the enum and keep the legacy third-argument mapping -- md-preview.js's OWN error-shell commit still calls it with two arguments, which lands on that fallback; deleting it would set reason:undefined on that path");
+    "md-preview.js: pbpVideoCommitTranscript must validate opts.reason against the enum and keep the legacy third-argument mapping");
 
-  // --- Payload/restore-record parity, read off the two object literals rather
-  // than off a list in this file: both write the SAME MP_KEY slot and both are
-  // read back by the SAME committed-transcript bootstrap branch, so a field
-  // only one of them carries is silently lost on the F5 after the other wrote
-  // last (this is how videoState would have been dropped).
-  const braceBody = (text, from) => {
-    const open = text.indexOf("{", from);
-    if (open < 0) return "";
-    let depth = 0;
-    for (let i = open; i < text.length; i++) {
-      if (text[i] === "{") depth++;
-      else if (text[i] === "}") { depth--; if (depth === 0) return text.slice(open + 1, i); }
-    }
-    return "";
-  };
-  const objectKeys = (body) => {
-    const parts = [];
-    let depth = 0, cur = "";
-    for (const ch of body) {
-      if ("{[(".includes(ch)) depth++;
-      else if ("}])".includes(ch)) depth--;
-      if (ch === "," && depth === 0) { parts.push(cur); cur = ""; continue; }
-      cur += ch;
-    }
-    parts.push(cur);
-    return parts.map((p) => p.trim()).filter(Boolean)
-      .map((p) => (p.includes(":") ? p.slice(0, p.indexOf(":")) : p).trim())
-      .filter((key) => /^[A-Za-z_$][\w$]*$/.test(key));
-  };
-  const payloadKeys = objectKeys(braceBody(commitFn, commitFn.indexOf("[MP_KEY]:")));
-  const restoreAt = src.indexOf("const _restoreRecord = info.videoTranscript === true");
-  const restoreKeys = objectKeys(braceBody(src, restoreAt));
+  // --- Payload/restore-record parity via ObjectExpression AST properties
+  const extractObjKeys = (objExpr) => (objExpr?.properties || [])
+    .filter((p) => p.type === "Property" && !p.computed)
+    .map((p) => p.key?.name || staticStrAst(p.key))
+    .filter(Boolean);
+  const extractObjSpreads = (objExpr) => (objExpr?.properties || [])
+    .filter((p) => p.type === "SpreadElement")
+    .map((p) => src.slice(p.argument.range[0], p.argument.range[1]));
+  const mpKeyProp = astFirst(commitFnNode, (n) => n.type === "Property" && n.computed && n.key?.name === "MP_KEY" && n.value?.type === "ObjectExpression");
+  const restoreDecl = jsDeclNode(src, "_restoreRecord");
+  const restoreVideoObj = restoreDecl?.init?.type === "ConditionalExpression" ? restoreDecl.init.consequent : null;
+  const payloadKeys = extractObjKeys(mpKeyProp?.value);
+  const restoreKeys = extractObjKeys(restoreVideoObj);
+  const payloadSpreads = extractObjSpreads(mpKeyProp?.value);
+  const restoreSpreads = extractObjSpreads(restoreVideoObj);
   check(payloadKeys.length >= 12 && restoreKeys.length >= 12,
     `ui-contract: could not read the commit payload / restore record object literals (${payloadKeys.length} and ${restoreKeys.length} keys) -- the parity check below is UNVERIFIED`);
   const missingInRestore = payloadKeys.filter((key) => !restoreKeys.includes(key));
   const missingInPayload = restoreKeys.filter((key) => !payloadKeys.includes(key));
-  check(missingInRestore.length === 0 && missingInPayload.length === 0,
-    `md-preview.js: the commit payload and the committed-transcript restore record disagree -- only in the payload: [${missingInRestore.join(", ")}]; only in the restore record: [${missingInPayload.join(", ")}]. Both write the same MP_KEY slot, so whichever wrote last decides what an F5 gets, and a field missing from one is lost the moment that one wins`);
-  // Parity alone cannot see a field BOTH records drop (bug sweep G6a-04):
-  // the committed transcript must also forward the article metadata the
-  // handoff carried. The set is read from the code: every article const
-  // taken off the payload as `const x = info.x || ""`, plus the page
-  // language the render reads off info.
-  const articleMetaKeys = [...src.matchAll(/^  const ([A-Za-z_$][\w$]*) = info\.\1 \|\| "";$/gm)].map((m) => m[1]);
+  check(missingInRestore.length === 0 && missingInPayload.length === 0 &&
+    JSON.stringify(payloadSpreads) === JSON.stringify(restoreSpreads),
+    `md-preview.js: the commit payload and the committed-transcript restore record disagree -- only in the payload: [${missingInRestore.join(", ")}]; only in the restore record: [${missingInPayload.join(", ")}]`);
+  const bootFnNode = astFirst(jsDeclNode(src, "_pbpReaderBoot"), isJsFnNode);
+  const articleMetaKeys = astAll(bootFnNode?.body, (n) =>
+    n.type === "VariableDeclarator" && n.id?.type === "Identifier" &&
+    n.init?.type === "LogicalExpression" && n.init.operator === "||" &&
+    staticStrAst(n.init.right) === "" &&
+    n.init.left?.type === "MemberExpression" && n.init.left.object?.name === "info" &&
+    memberPropAst(n.init.left) === n.id.name, { sameFunction: true }).map((n) => n.id.name);
   if (/\binfo && info\.lang\b/.test(src)) articleMetaKeys.push("lang");
   check(articleMetaKeys.length >= 5,
     `ui-contract: could not read the article metadata the reader takes off its payload (${articleMetaKeys.join(", ")}) -- the forward check below is UNVERIFIED`);
@@ -8008,80 +8266,96 @@ function stripJsComments(input) {
   check(metaMissing.length === 0,
     `md-preview.js: the committed-transcript records drop article metadata the handoff carried: [${metaMissing.join(", ")}] -- the reload after a commit exports without it`);
 
-  // ---- Lazy video module load order (bug sweep G8b-01 / G8b-04). md-video.js
-  // is loaded on demand by ensureVideoModule(), so a typeof probe of one of
-  // its globals in the boot flow is only meaningful once an AWAITED load has
-  // run on that same branch -- otherwise the probe always sees "undefined"
-  // and silently takes its fallback (every F5 of a committed transcript
-  // declined hydration this way). The names come from md-video.js itself,
-  // plus the md-preview.js top-level helpers that call them (the hydration
-  // gate), so a new probe of any of them is covered without listing it here.
-  // An un-awaited warm-up (`ensureVideoModule().catch(...)`) does not count.
+  // --- Shared boot-flow AST segmentation for G8b lazy video load order & G6a video-mode settle
+  const bootStmts = bootFnNode?.body?.body || [];
+  const dataReadIdx = bootStmts.findIndex((s) =>
+    s.type === "VariableDeclaration" && s.declarations.some((d) => d.id?.name === "data" && d.init?.type === "AwaitExpression"));
+  const shellIfIdx = bootStmts.findIndex((s, idx) => idx > dataReadIdx &&
+    s.type === "IfStatement" && s.test?.type === "LogicalExpression" && s.test.operator === "||" &&
+    memberPropAst(s.test.left) === "pending" && memberPropAst(s.test.right) === "restore");
+  const restoreDeclIdx = bootStmts.findIndex((s, idx) => idx > shellIfIdx &&
+    s.type === "VariableDeclaration" && s.declarations.some((d) => d.id?.name === "_restoreRecord"));
+  const noInfoStmts = dataReadIdx >= 0 && shellIfIdx > dataReadIdx ? bootStmts.slice(dataReadIdx, shellIfIdx) : [];
+  const shellIfNode = shellIfIdx >= 0 ? bootStmts[shellIfIdx] : null;
+  const articleStmts = shellIfIdx >= 0 && restoreDeclIdx > shellIfIdx ? bootStmts.slice(shellIfIdx + 1, restoreDeclIdx) : [];
+
   {
-    const videoSrc = stripJsComments(read("md-video.js"));
+    const videoAst = parseJsAst(read("md-video.js"));
     const videoGlobals = new Set();
-    for (const m of videoSrc.matchAll(/^function (pbp[A-Za-z0-9_$]*)\s*\(/gm)) videoGlobals.add(m[1]);
-    for (const m of videoSrc.matchAll(/\bwindow\.(pbp[A-Za-z0-9_$]*)\s*=(?!=)/g)) videoGlobals.add(m[1]);
-    const ownFns = [...src.matchAll(/^function ([A-Za-z_$][\w$]*)\s*\(/gm)].map((m) => m[1]);
-    const ownBodies = new Map();
-    for (const name of ownFns) {
-      const at = src.search(new RegExp("^function " + name.replace(/\$/g, "\\$") + "\\s*\\(", "m"));
-      const end = src.indexOf("\n}", at);
-      ownBodies.set(name, src.slice(at, end));
+    for (const s of videoAst.body) {
+      if (s.type === "FunctionDeclaration" && s.id?.name?.startsWith("pbp")) videoGlobals.add(s.id.name);
     }
+    walkJsAst(videoAst, (n) => {
+      if (n.type === "AssignmentExpression" && n.operator === "=" && n.left?.object?.name === "window") {
+        const pn = memberPropAst(n.left);
+        if (pn?.startsWith("pbp")) videoGlobals.add(pn);
+      }
+    });
     const consumers = new Set(videoGlobals);
-    for (const [name, body] of ownBodies) {
-      if (name === "ensureVideoModule") continue;
-      if ([...videoGlobals].some((g) => new RegExp("\\b" + g + "\\b").test(body.slice(body.indexOf("{"))))) consumers.add(name);
+    for (const s of srcAst.body) {
+      if (s.type === "FunctionDeclaration" && s.id?.name && s.id.name !== "ensureVideoModule") {
+        if (astFirst(s.body, (n) => n.type === "Identifier" && videoGlobals.has(n.name))) {
+          consumers.add(s.id.name);
+        }
+      }
     }
     check(videoGlobals.has("pbpVideoStateValidate") && videoGlobals.has("pbpVideoEscapeMdText") && videoGlobals.has("pbpVideoSession") && consumers.has("pbpVideoHydrationAccept"),
       `ui-contract: could not read md-video.js's globals (${videoGlobals.size}) or their md-preview.js consumers -- the lazy-load order check below is UNVERIFIED`);
-    const bootFrom = src.indexOf("const data = await chrome.storage.local.get([MP_KEY");
-    const shellFrom = src.indexOf("if (info.pending || info.restore) {", bootFrom);
-    const shellBody = braceBody(src, shellFrom);
-    const shellTo = src.indexOf("{", shellFrom) + 1 + shellBody.length;
-    const bootTo = src.indexOf("const _restoreRecord", shellTo);
-    check(bootFrom > 0 && shellFrom > bootFrom && shellBody.includes("attemptExtract(info.engine)") && bootTo > shellTo,
-      "ui-contract: could not slice md-preview.js's boot flow into the shell branch and the article path -- the lazy-load order check below is UNVERIFIED");
-    const segments = [["the pending/restore shell branch", shellBody], ["the article path", src.slice(shellTo, bootTo)]];
-    const namePattern = new RegExp("\\b(" + [...consumers].map((n) => n.replace(/\$/g, "\\$")).join("|") + ")\\b", "g");
+    check(!!shellIfNode && !!astFirst(shellIfNode, (n) => n.type === "CallExpression" && n.callee?.name === "attemptExtract") && articleStmts.length > 0,
+      "ui-contract: could not segment md-preview.js's boot flow into the shell branch and the article path -- the lazy-load order check below is UNVERIFIED");
+    const segments = [
+      ["the pending/restore shell branch", shellIfNode ? [shellIfNode.consequent] : []],
+      ["the article path", articleStmts],
+    ];
     let probes = 0;
-    for (const [label, body] of segments) {
-      const firstAwait = body.indexOf("await ensureVideoModule()");
-      for (const m of body.matchAll(namePattern)) {
-        probes++;
-        check(firstAwait >= 0 && firstAwait < m.index,
-          `md-preview.js: ${label} uses md-video.js's ${m[1]} before any \`await ensureVideoModule()\` on that branch -- the module is lazy, so the probe sees nothing and silently takes its fallback`);
+    for (const [label, nodes] of segments) {
+      let firstAwaitPos = -1;
+      for (const rootN of nodes) {
+        const hit = astFirst(rootN, (n) => n.type === "AwaitExpression" && n.argument?.type === "CallExpression" && n.argument.callee?.name === "ensureVideoModule");
+        if (hit && (firstAwaitPos < 0 || hit.range[0] < firstAwaitPos)) firstAwaitPos = hit.range[0];
+      }
+      for (const rootN of nodes) {
+        for (const idNode of astAll(rootN, (n, parent) =>
+          n.type === "Identifier" && consumers.has(n.name) &&
+          !(parent?.type === "MemberExpression" && parent.property === n && !parent.computed && parent.object?.name !== "window"))) {
+          probes++;
+          check(firstAwaitPos >= 0 && firstAwaitPos < idNode.range[0],
+            `md-preview.js: ${label} uses md-video.js's ${idNode.name} before any \`await ensureVideoModule()\` on that branch`);
+        }
       }
     }
     check(probes >= 8, `ui-contract: only ${probes} md-video.js probes found in md-preview.js's boot flow -- the lazy-load order check is not looking at the real code`);
   }
 
-  // ---- Video-mode hand-over between the twin scheme resolvers (bug sweep
-  // G6a-01). md-preview-theme-early.js decides "video page" from the URL
-  // mark; pbpReaderSchemeApply must read that SAME mark until the payload
-  // decides body.video-mode, or its first authoritative apply undoes the
-  // dark first frame. Each boot branch must then settle it once judged.
   {
-    const earlyJs = stripJsComments(read("md-preview-theme-early.js"));
-    const earlyMark = (earlyJs.match(/var videoMode = (\/[^\n]*?\/)\.test\(location\.search\)/) || [])[1];
-    const hintMark = (src.match(/videoHint: (\/[^\n]*?\/)\.test\(location\.search\)/) || [])[1];
+    const earlyAst = parseJsAst(read("md-preview-theme-early.js"));
+    const earlyVar = astFirst(earlyAst, (n) => n.type === "VariableDeclarator" && n.id?.name === "videoMode");
+    const earlyRegex = earlyVar?.init?.type === "CallExpression" && earlyVar.init.callee?.object?.regex ? earlyVar.init.callee.object.regex : null;
+    const schemeDecl = jsDeclNode(src, "_pbpScheme");
+    const hintProp = astFirst(schemeDecl, (n) => n.type === "Property" && n.key?.name === "videoHint");
+    const hintRegex = hintProp?.value?.type === "CallExpression" && hintProp.value.callee?.object?.regex ? hintProp.value.callee.object.regex : null;
+    const earlyMark = earlyRegex ? `/${earlyRegex.pattern}/${earlyRegex.flags}` : "";
+    const hintMark = hintRegex ? `/${hintRegex.pattern}/${hintRegex.flags}` : "";
     check(!!earlyMark && earlyMark === hintMark,
-      `md-preview.js: _pbpScheme.videoHint must test location.search with the exact video=1 pattern md-preview-theme-early.js uses (early ${earlyMark}, reader ${hintMark}) -- the two resolvers are twins and must agree on "video page" before the payload is read`);
-    const applyBody = (src.match(/function pbpReaderSchemeApply\(\) \{[\s\S]*?\n\}/) || [""])[0];
+      `md-preview.js: _pbpScheme.videoHint must test location.search with the exact video=1 pattern md-preview-theme-early.js uses (early ${earlyMark}, reader ${hintMark})`);
+    const applyBody = jsDeclCode(src, "pbpReaderSchemeApply", "md-preview.js pbpReaderSchemeApply");
     check(/videoMode: document\.body\.classList\.contains\("video-mode"\) \|\| _pbpScheme\.videoHint\b/.test(applyBody),
       "md-preview.js: pbpReaderSchemeApply must treat the URL video hint as video-mode until the payload is judged");
-    const bootFrom = src.indexOf("const data = await chrome.storage.local.get([MP_KEY");
-    const shellFrom = src.indexOf("if (info.pending || info.restore) {", bootFrom);
-    const shellBody = braceBody(src, shellFrom);
-    const shellTo = src.indexOf("{", shellFrom) + 1 + shellBody.length;
-    const articleBody = src.slice(shellTo, src.indexOf("const _restoreRecord", shellTo));
-    const noInfo = src.slice(bootFrom, shellFrom);
-    for (const [label, body] of [["the missing-payload exit", noInfo], ["the pending/restore shell branch", shellBody], ["the article path", articleBody]]) {
-      const settleAt = body.indexOf("pbpReaderSchemeVideoSettled()");
-      const firstVideoMode = body.indexOf('classList.add("video-mode")');
+    for (const [label, nodes] of [
+      ["the missing-payload exit", noInfoStmts],
+      ["the pending/restore shell branch", shellIfNode ? [shellIfNode.consequent] : []],
+      ["the article path", articleStmts],
+    ]) {
+      let settleAt = -1, firstVideoMode = -1;
+      for (const rootN of nodes) {
+        const sHit = astFirst(rootN, (n) => n.type === "CallExpression" && n.callee?.name === "pbpReaderSchemeVideoSettled");
+        if (sHit && (settleAt < 0 || sHit.range[0] < settleAt)) settleAt = sHit.range[0];
+        const vHit = astFirst(rootN, (n) => n.type === "CallExpression" && memberPropAst(n.callee) === "add" &&
+          memberPropAst(n.callee?.object) === "classList" && staticStrAst(n.arguments[0]) === "video-mode");
+        if (vHit && (firstVideoMode < 0 || vHit.range[0] < firstVideoMode)) firstVideoMode = vHit.range[0];
+      }
       check(settleAt >= 0 && (firstVideoMode < 0 || firstVideoMode < settleAt),
-        `md-preview.js: ${label} must call pbpReaderSchemeVideoSettled() once it has judged the payload, after its first video-mode add -- otherwise the URL hint keeps a non-video page on the video default, or drops a video page's dark before the class lands`);
+        `md-preview.js: ${label} must call pbpReaderSchemeVideoSettled() once it has judged the payload, after its first video-mode add`);
     }
   }
 }
@@ -8167,11 +8441,15 @@ function stripJsComments(input) {
 // paints below 1000px, and that branch returns before the fully-rendered
 // path's setupDrawer() call -- an unwired toggle there is a lit no-op.
 {
-  const earlyReturn = mdPreviewJs.indexOf("await attemptExtract(info.engine);");
-  const mainSetup = mdPreviewJs.lastIndexOf("setupDrawer();");
-  check(earlyReturn > 0 && mainSetup > earlyReturn,
+  const mdAst = parseJsAst(mdPreviewJs);
+  const earlyAttempt = astFirst(mdAst, (n) =>
+    n.type === "AwaitExpression" && n.argument?.type === "CallExpression" &&
+    n.argument.callee?.name === "attemptExtract" &&
+    n.argument.arguments[0]?.object?.name === "info" && memberPropAst(n.argument.arguments[0]) === "engine");
+  const drawerCalls = astAll(mdAst, (n) => n.type === "CallExpression" && n.callee?.name === "setupDrawer");
+  check(!!earlyAttempt && drawerCalls.some((c) => c.range[0] > earlyAttempt.range[0]),
     "md-preview.js: the pending-extraction branch anchor moved -- re-derive this check before trusting it");
-  check(mdPreviewJs.slice(0, earlyReturn).includes("setupDrawer();"),
+  check(!!earlyAttempt && drawerCalls.some((c) => c.range[0] < earlyAttempt.range[0]),
     "md-preview.js: the error-shell early-return path no longer calls setupDrawer() -- renderErrorState removes body.md-empty, so below 1000px the drawer hamburger paints with no click/Esc listener and the rail stays off-canvas (a lit no-op control)");
 }
 // (1c) The shell hides the Raw/Rendered pair because it is wired only after
@@ -8268,10 +8546,10 @@ check(/^\.pop-panel \{[\s\S]*?\}/m.test(mdCss) && !/#pb-hl-card \{[^}]*box-shado
 // bar / view toggle / cue list leave the gate again.
 {
   const mdVideoJs = read("md-video.js");
-  const prep = /async function prepareVideoSession\(ctx\) \{([\s\S]*?)\n  \}\n/.exec(mdVideoJs);
-  const fixtureAt = prep ? prep[1].indexOf("window.pbpVideoFixture") : -1;
-  const containsAt = prep ? prep[1].indexOf("chrome.permissions.contains") : -1;
-  check(prep && fixtureAt >= 0 && containsAt > fixtureAt && /if \(window\.pbpVideoFixture\) return true;/.test(mdVideoJs),
+  const prepNode = jsDeclNode(mdVideoJs, "prepareVideoSession");
+  const fixtureAt = astPos(prepNode, (n) => n.type === "MemberExpression" && n.object?.name === "window" && memberPropAst(n) === "pbpVideoFixture");
+  const containsAt = astPos(prepNode, (n) => n.type === "MemberExpression" && memberPropAst(n.object) === "permissions" && memberPropAst(n) === "contains");
+  check(!!prepNode && fixtureAt >= 0 && containsAt > fixtureAt && /if \(window\.pbpVideoFixture\) return true;/.test(mdVideoJs),
     "md-video.js: prepareVideoSession must build a session from window.pbpVideoFixture before it checks the origin grant, and requestVideoOrigin must honour it -- the render sweep's video leg depends on it");
 }
 
@@ -8379,192 +8657,60 @@ for (const [file, html] of [["popup.html", popupHtml], ["options.html", optionsH
   }
 }
 
-// Regex-literal-vs-division disambiguation for blankNonCode below. Genuinely
-// ambiguous from a single "/" in a text scan; this only resolves the
-// unambiguous cases (an operator, an opening bracket, ";", or the "return"
-// keyword immediately before it, skipping whitespace) and defaults to
-// "division" otherwise -- getting that wrong is safe: a regex misread as
-// division leaves its content unblanked, which can desync enclosingBlock,
-// but the fail-closed check below turns that into a visible gate failure
-// instead of a silent pass, so this heuristic only needs to cover the
-// common cases, not all of them.
-function regexLiteralAllowedBefore(src, i) {
-  let j = i - 1;
-  while (j >= 0 && /\s/.test(src[j])) j--;
-  if (j < 0) return true;
-  const c = src[j];
-  if ("(,=:[!&|?{};".includes(c)) return true;
-  if (/[A-Za-z0-9_$]/.test(c)) {
-    let k = j;
-    while (k >= 0 && /[A-Za-z0-9_$]/.test(src[k])) k--;
-    return src.slice(k + 1, j + 1) === "return";
-  }
-  return false;
-}
-
-// Blanks out string/template literals, regex literals and comments (same
-// length, kept as spaces/newlines so indices don't move) so the brace
-// counter below cannot be fooled by a "{"/"}" that only exists inside one
-// of them -- both are real shapes in this codebase, not hypothetical:
-// md-video.js:467's sentence-end regex has a literal "}" inside its
-// character class (`/[...}"']*$/`), and md-epub.js:80 / popup-batch.js:301
-// both nest a template literal inside another template's `${...}`. A naive
-// quote-to-quote string scanner desyncs on the inner template's backtick;
-// this tracks `${...}` interpolation with a depth-counted stack (one frame
-// per currently-open interpolation) so nesting to any depth resolves, and
-// the interpolation's own "${" / matching "}" delimiters are blanked while
-// any real code braces inside it (an arrow function body, an object
-// literal) pass through untouched for the caller's brace matching.
-function blankNonCode(src) {
-  const n = src.length;
-  const out = new Array(n);
-  const blank = (i) => { out[i] = src[i] === "\n" ? "\n" : " "; };
-  const tpl = []; // depth of unmatched "{" remaining to close each open ${...}
-  let mode = "code"; // code | linecomment | blockcomment | dq | sq | regex | template
-  let regexInClass = false;
-  let i = 0;
-  while (i < n) {
-    const c = src[i], c2 = src[i + 1];
-    if (mode === "code") {
-      if (c === "/" && c2 === "/") { mode = "linecomment"; blank(i); i++; continue; }
-      if (c === "/" && c2 === "*") { mode = "blockcomment"; blank(i); i++; continue; }
-      if (c === "/" && regexLiteralAllowedBefore(src, i)) { mode = "regex"; regexInClass = false; blank(i); i++; continue; }
-      if (c === '"') { mode = "dq"; blank(i); i++; continue; }
-      if (c === "'") { mode = "sq"; blank(i); i++; continue; }
-      if (c === "`") { mode = "template"; blank(i); i++; continue; }
-      if (tpl.length) {
-        if (c === "{") { tpl[tpl.length - 1]++; out[i] = c; i++; continue; }
-        if (c === "}") {
-          tpl[tpl.length - 1]--;
-          if (tpl[tpl.length - 1] === 0) { tpl.pop(); blank(i); mode = "template"; i++; continue; }
-          out[i] = c; i++; continue;
-        }
-      }
-      out[i] = c; i++; continue;
-    }
-    if (mode === "linecomment") {
-      blank(i);
-      if (c === "\n") mode = "code";
-      i++; continue;
-    }
-    if (mode === "blockcomment") {
-      blank(i);
-      if (c === "*" && c2 === "/") { blank(i + 1); i += 2; mode = "code"; continue; }
-      i++; continue;
-    }
-    if (mode === "dq" || mode === "sq") {
-      const q = mode === "dq" ? '"' : "'";
-      if (c === "\\") { blank(i); i++; if (i < n) { blank(i); i++; } continue; }
-      blank(i);
-      if (c === q) mode = "code";
-      i++; continue;
-    }
-    if (mode === "regex") {
-      if (c === "\\") { blank(i); i++; if (i < n) { blank(i); i++; } continue; }
-      if (c === "[") { regexInClass = true; blank(i); i++; continue; }
-      if (c === "]") { regexInClass = false; blank(i); i++; continue; }
-      if (c === "/" && !regexInClass) {
-        blank(i); i++;
-        while (i < n && /[a-z]/i.test(src[i])) { blank(i); i++; }
-        mode = "code";
-        continue;
-      }
-      if (c === "\n") { blank(i); mode = "code"; i++; continue; } // unterminated -- bail defensively
-      blank(i); i++; continue;
-    }
-    if (mode === "template") {
-      if (c === "\\") { blank(i); i++; if (i < n) { blank(i); i++; } continue; }
-      if (c === "`") { blank(i); mode = "code"; i++; continue; }
-      if (c === "$" && c2 === "{") { blank(i); blank(i + 1); i += 2; tpl.push(1); mode = "code"; continue; }
-      blank(i); i++; continue;
-    }
-  }
-  return out.join("");
-}
-
-// The smallest {...} block that encloses `index` in `code` (a blankNonCode
-// output). Walking backward with a depth counter finds the nearest "{" that
-// isn't already closed by a "}" seen between it and index; walking forward
-// from there finds its matching close. Returns [openIndex, closeIndex], or
-// null if index sits outside any block (top-level module code).
-function enclosingBlock(code, index) {
-  let depth = 0;
-  for (let i = index - 1; i >= 0; i--) {
-    const c = code[i];
-    if (c === "}") depth++;
-    else if (c === "{") {
-      if (depth === 0) {
-        let d = 1;
-        for (let j = i + 1; j < code.length; j++) {
-          if (code[j] === "{") d++;
-          else if (code[j] === "}") { d--; if (d === 0) return [i, j]; }
-        }
-        return [i, code.length];
-      }
-      depth--;
-    }
-  }
-  return null;
-}
-
 // The lone "×" glyph is rules/ui-fonts-icons.md's one literal-character exception for an
-// icon-only close/cancel/delete button (it inherits a fast-loading fallback
-// font, unlike emoji/dingbats) -- but a bare "×" is still not an accessible
-// name by itself, so every JS-constructed button that sets textContent to
-// "×" must also set both a title and an aria-label near that assignment,
-// same as its documented siblings (popup.html's #ai-error-dismiss is static
-// and already covered by the HTML scan above; this re-derives the JS-built
-// ones from the actual call sites across every root JS file instead of
-// pinning three file:line locations, so a newly added one is covered too).
-//
-// Bound to real lexical scope, not a fixed character window: find the
-// smallest enclosing {...} block around the × assignment (brace-balanced,
-// via blankNonCode + enclosingBlock above), then within that block find
-// this variable's most recent declaration/reassignment before the ×
-// assignment and its next declaration/reassignment after it, if any -- the
-// search window sits strictly between those two. A second button that
-// happens to reuse the same local name, whether shadowed in a nested block
-// or reassigned later in the very same block, cannot lend its title/
-// aria-label to a different button that never set its own (reviewer
-// counterexample: two `btn`-named buttons in one function, only the
-// non-× one titled -- proven red/green by hand, see the K113 fix report).
-//
-// blankNonCode's regex/template handling is a heuristic, not a full parser
-// (see regexLiteralAllowedBefore above), so enclosingBlock() can still fail
-// to balance on a shape it doesn't recognize. When that happens this does
-// NOT fall back to searching the whole file -- an unrelated .title on some
-// other same-named variable elsewhere would silently satisfy the check,
-// which is exactly the false pass a reviewer reproduced against the prior
-// +-400-char-window version. Instead it fails the gate directly, naming the
-// file and variable, so a desync is visible instead of silently passing.
-for (const f of readdirSync(root).filter((n) => n.endsWith(".js"))) {
-  const src = read(f);
-  const code = blankNonCode(src);
-  const xRe = /(\b[A-Za-z_$][\w$]*)\.textContent\s*=\s*(?:"×"|'×'|"\\u00d7"|'\\u00d7')/g;
-  let xm;
-  while ((xm = xRe.exec(src))) {
-    const v = xm[1];
-    const block = enclosingBlock(code, xm.index);
-    if (!block) {
-      check(false, `${f}: cannot determine enclosing scope for × button "${v}" -- blankNonCode likely desynced on a regex literal or template nesting it doesn't recognize; fix the scanner or, if this is a false trigger, narrow it instead of widening the scope search`);
+// icon-only close/cancel/delete button. Every JS-constructed button setting
+// textContent = "×" (including "\u00d7") must set BOTH .title and aria-label
+// within the same lexical variable write-epoch (espree + eslint-scope), so
+// reassigned `let` bindings and shadowed inner variables cannot lend their
+// accessible name across buttons.
+function checkCrossButtonsInJsSource(file, src) {
+  const { ast, identToVar, parentMap } = analyzeJsScope(src);
+  const errs = [];
+  for (const assign of astAll(ast, (n) => n.type === "AssignmentExpression" && n.operator === "=")) {
+    const lhs = unchainAst(assign.left);
+    if (lhs?.type !== "MemberExpression" || memberPropAst(lhs) !== "textContent") continue;
+    if (staticStrAst(assign.right) !== "×") continue;
+    if (lhs.object?.type !== "Identifier") {
+      errs.push(`${file}: non-identifier × textContent receiver cannot be verified for title/aria-label`);
       continue;
     }
-    const [blockStart, blockEnd] = block;
-    const declRe = new RegExp(`(?:\\b(?:const|let|var)\\s+${v}\\b|[^.\\w$]${v}\\s*=(?!=))`, "g");
-    let scopeStart = blockStart, scopeEnd = blockEnd, dm;
-    declRe.lastIndex = blockStart;
-    while ((dm = declRe.exec(code)) && dm.index < blockEnd) {
-      if (dm.index < xm.index) { scopeStart = dm.index; continue; }
-      scopeEnd = dm.index;
-      break;
+    const variable = identToVar.get(lhs.object);
+    if (!variable || variable.scope.type === "global") {
+      errs.push(`${file}: cannot resolve lexical scope for × button "${lhs.object.name}"`);
+      continue;
     }
-    const scope = src.slice(scopeStart, scopeEnd);
-    const titleRe = new RegExp(`\\b${v}\\.title\\s*=`);
-    const ariaRe = new RegExp(`\\b${v}\\.setAttribute\\(\\s*["']aria-label["']|\\b${v}\\.ariaLabel\\s*=`);
-    check(titleRe.test(scope), `${f}: a JS-constructed "×" button ("${v}") has no ${v}.title assignment in its own scope -- a bare × glyph is not an accessible name on its own`);
-    check(ariaRe.test(scope), `${f}: a JS-constructed "×" button ("${v}") has no aria-label in its own scope near its textContent = "×" assignment`);
+    const writeRefs = variable.references.filter((r) => r.isWrite());
+    if (writeRefs.length > 1 || (variable.defs.some((d) => d.node?.type === "VariableDeclarator" && !d.node.init) && writeRefs.length > 0)) {
+      errs.push(`${file}: × button "${lhs.object.name}" uses a reassigned or multi-branch binding -- bind it to its own const so accessible names cannot cross branches`);
+      continue;
+    }
+    const refs = jsVariableEpochRefs(variable, assign.range[0]);
+    let hasTitle = false, hasAria = false;
+    for (const ref of refs) {
+      if (!ref.isRead()) continue;
+      const p1 = parentMap.get(ref.identifier), p2 = p1 && parentMap.get(p1);
+      if (p1?.type === "MemberExpression" && p1.object === ref.identifier) {
+        const pn = memberPropAst(p1);
+        if (pn === "title" && p2?.type === "AssignmentExpression" && p2.left === p1) hasTitle = true;
+        else if (pn === "ariaLabel" && p2?.type === "AssignmentExpression" && p2.left === p1) hasAria = true;
+        else if (pn === "setAttribute" && p2?.type === "CallExpression" && p2.callee === p1 &&
+          staticStrAst(p2.arguments[0]) === "aria-label" && p2.arguments.length >= 2) hasAria = true;
+      }
+    }
+    if (!hasTitle) errs.push(`${file}: a JS-constructed "×" button ("${lhs.object.name}") has no ${lhs.object.name}.title assignment in its own scope`);
+    if (!hasAria) errs.push(`${file}: a JS-constructed "×" button ("${lhs.object.name}") has no aria-label in its own scope`);
   }
+  return errs;
 }
+for (const f of readdirSync(root).filter((n) => n.endsWith(".js"))) {
+  for (const err of checkCrossButtonsInJsSource(f, read(f))) check(false, err);
+}
+check(
+  checkCrossButtonsInJsSource("syn.js", `function f(){ const b = document.createElement("button"); b.textContent = "×"; b.title = "Close"; b.setAttribute("aria-label", "Close"); }`).length === 0 &&
+  checkCrossButtonsInJsSource("syn.js", `function f(){ let b = document.createElement("button"); b.textContent = "×"; b = document.createElement("button"); b.title = "Other"; b.setAttribute("aria-label", "Other"); }`).length >= 1 &&
+  checkCrossButtonsInJsSource("syn.js", `function f(){ let b; if (c) { b = document.createElement("button"); } else { b = document.createElement("button"); b.title = "Other"; b.setAttribute("aria-label", "Other"); } b.textContent = "×"; }`).length >= 1 &&
+  checkCrossButtonsInJsSource("syn.js", `function f(){ const b = document.createElement("button"); b.title = "Outer"; b.setAttribute("aria-label", "Outer"); { const b = document.createElement("button"); b.textContent = "\\u00d7"; } }`).length === 2,
+  "ui-contract-tests.mjs: × button lexical write-epoch check no longer rejects reassigned, branch-joined, or shadowed bindings");
 
 // K25: the pbp-hl:<key> Web Lock prefix has four resident writers
 // (md-highlight.js's reader commit path, library-notes.js's delete path,
@@ -9448,11 +9594,9 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
   // no longer run (renamed, moved, a new DOM call) stops the test instead of
   // silently harvesting nothing.
   const RUNTIME_KEY_WRAP_IDS = (() => {
-    const head = "  function renderExportTargets(exportTargets) {";
-    const start = optionsJs.indexOf(head);
-    const end = start < 0 ? -1 : optionsJs.indexOf("\n  }\n", start);
-    if (start < 0 || end < 0 || optionsJs.indexOf(head, start + 1) >= 0) {
-      check(false, "ui-contract-tests.mjs: cannot find exactly one `function renderExportTargets(exportTargets)` in options.js to harvest the runtime key-wrap ids from");
+    const renderTargetsNode = jsDeclNode(optionsJs, "renderExportTargets");
+    if (!renderTargetsNode) {
+      check(false, "ui-contract-tests.mjs: cannot find unique `function renderExportTargets(exportTargets)` in options.js to harvest the runtime key-wrap ids from");
       return new Set();
     }
     class StubEl {
@@ -9469,7 +9613,7 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
     }
     const host = new StubEl("div");
     try {
-      const targetIds = runInNewContext(`${read("export-targets.js")}\n${optionsJs.slice(start, end + 4)}\nrenderExportTargets({}); pbpExportTargetIds();`, {
+      const targetIds = runInNewContext(`${read("export-targets.js")}\n${optionsJs.slice(renderTargetsNode.range[0], renderTargetsNode.range[1])}\nrenderExportTargets({}); pbpExportTargetIds();`, {
         document: { createElement: (tag) => new StubEl(tag) }, window: {},
         $id: (id) => (id === "export-targets" ? host : null), t: (key) => key, deobfuscateKey: (v) => v,
         pbpAccRestore() {}, setupSecretToggles() {}, bindAutoSave() {},
@@ -10491,13 +10635,19 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
   check(/document\.addEventListener\("DOMContentLoaded", \(\) => \{\s*\n\s*if \(!\$id\("lib-tab-vocab"\)\) return;/.test(libJs) &&
     /if \(typeof requestAnimationFrame === "function" && document\.getElementById\("lib-tab-vocab"\)\)/.test(libJs),
     "library.js: the DOMContentLoaded body or the motion-ready double rAF runs without the #lib-tab-vocab page guard -- the test pages that load library.js for its helpers would hydrate, route and arm motion-ready");
+  const libHelperNames = ["pbpLibSplitCount", "pbpLibFillCount", "pbpLibRenderCount", "pbpLibQuietCount", "pbpLibFormatDay", "pbpLibFormatTime", "pbpLibSameDay"];
   for (const sig of ["function pbpLibSplitCount(format, values)", "function pbpLibFillCount(host, parts, tagFor)",
     "function pbpLibRenderCount(host, items, full)", "function pbpLibFormatDay(ts, now = Date.now())",
     "function pbpLibFormatTime(ts)", "function pbpLibSameDay(a, b)"]) {
     check(libJs.includes(sig), `library.js: shared helper missing or re-signed: ${sig}`);
   }
-  check(!/innerHTML/.test(libJs.slice(libJs.indexOf("function pbpLibSplitCount"))),
-    "library.js: the count helpers must build text with textContent only (no innerHTML)");
+  const libAst = parseJsAst(libJs);
+  const libHtmlSinks = astAll(libAst, (n) => n.type === "MemberExpression" && ["innerHTML", "outerHTML", "insertAdjacentHTML"].includes(memberPropAst(n)));
+  check(libHelperNames.every((name) => {
+    const fn = jsDeclNode(libJs, name);
+    return !!fn && !astFirst(fn, (n) => n.type === "MemberExpression" && ["innerHTML", "outerHTML", "insertAdjacentHTML"].includes(memberPropAst(n)));
+  }) && libHtmlSinks.length === 1 && memberPropAst(libHtmlSinks[0]) === "innerHTML",
+    "library.js: count/render helpers must build text with textContent only (no innerHTML/outerHTML/insertAdjacentHTML beyond the single PBP_ICONS hydration)");
 }
 
 // ---- library redesign T4b (spec §3.1-§3.5): the vocabulary list header. ----
@@ -10768,12 +10918,14 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
   check(/const listGone = [^;]*getClientRects\(\)\.length === 0/.test(host) && /!listGone && batch/.test(host) &&
     /if \(detailReady !== undefined\) _vocabStatusDetailReady = !!detailReady;/.test(host),
     "library-vocab.js: _pbpVocabStatusHost must take the batch row's slot only while the list pane is rendered -- narrow detail takes it off the page (spec §4.7 \"batch row visible\") -- and an undefined detailReady must keep the last readiness (T4b re-home)");
-  const idle = fnBodyChecked(libraryVocabJs, "function _pbpVocabRenderRefIdle(mode) {");
-  const clickAt = idle.indexOf('addEventListener("click", async');
-  check(clickAt !== -1, "library-vocab.js: missing _pbpVocabRenderRefIdle click handler");
-  const click = clickAt !== -1 ? idle.slice(clickAt) : "";
-  const firstAwait = (/await\s+([^;]+);/.exec(click) || [])[1] || "";
-  check(/^chrome\.permissions\.request\(\{ origins: \[PBP_DICT_ORIGIN \+ "\/\*"\] \}\)$/.test(firstAwait.trim()),
+  const idleNode = jsDeclNode(libraryVocabJs, "_pbpVocabRenderRefIdle");
+  const idleClickFn = astFirst(idleNode, (n) =>
+    n.type === "CallExpression" && memberPropAst(n.callee) === "addEventListener" &&
+    staticStrAst(n.arguments[0]) === "click" && isJsFnNode(n.arguments[1]) && n.arguments[1].async === true)?.arguments[1] || null;
+  check(!!idleClickFn, "library-vocab.js: missing _pbpVocabRenderRefIdle click handler");
+  const idleFirstAwait = astFirst(idleClickFn?.body, (n) => n.type === "AwaitExpression", { sameFunction: true });
+  const firstAwait = idleFirstAwait ? libraryVocabJs.slice(idleFirstAwait.argument.range[0], idleFirstAwait.argument.range[1]).trim() : "";
+  check(firstAwait === 'chrome.permissions.request({ origins: [PBP_DICT_ORIGIN + "/*"] })',
     `library-vocab.js: the lookup button's first await must be chrome.permissions.request (the user gesture is spent by any earlier await) -- got ${JSON.stringify(firstAwait)}`);
   check(!fnBodyChecked(libraryVocabJs, "function _pbpVocabReconcileDetail() {").includes("vocab-detail-dict"),
     "library-vocab.js: _pbpVocabReconcileDetail still carries dictionary nodes -- #vocab-ref-result is static and a same-word refresh never rebuilds it");
@@ -11376,8 +11528,17 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
   const inHelperRegion = (stripComments(optionsJs.slice(regionStart, regionEnd)).match(addressing) || []).length;
   const elsewhere = [optionsConnectivityJs, optionsVocabJs, read("options-backup.js")].reduce((n, src) => n + (stripComments(src).match(addressing) || []).length, 0);
   check(outsideHandler + elsewhere === 0 && inHelperRegion === 2, `options scripts: the Connect status line must be addressed only by the helper's own lookup and the Connect handler's statusId (found ${outsideHandler + elsewhere} other references, ${inHelperRegion} in the handler region)`);
-  const states = [...outside.matchAll(/setConnectStatus\("(\w+)"/g)].map((m) => m[1]);
-  check(states.length > 0 && states.every((state) => ["pending", "ok", "bad", "clear"].includes(state)),
+  const connectStatusCalls = astAll(loopBlock, (n) =>
+    n.type === "CallExpression" && n.callee?.type === "Identifier" && n.callee.name === "setConnectStatus" &&
+    (!helperNode || n.range[0] < helperNode.range[0] || n.range[1] > helperNode.range[1]));
+  const allowedStates = new Set(["pending", "ok", "bad", "clear"]);
+  const validConnectStatusArg = (arg) => {
+    const s = staticStrAst(arg);
+    if (s !== null) return allowedStates.has(s);
+    if (arg?.type === "ConditionalExpression") return validConnectStatusArg(arg.consequent) && validConnectStatusArg(arg.alternate);
+    return arg?.type === "MemberExpression" && arg.object?.name === "lastConnectStatus" && memberPropAst(arg) === "state";
+  };
+  check(connectStatusCalls.length > 0 && connectStatusCalls.every((c) => validConnectStatusArg(c.arguments[0])),
     "options.js: setConnectStatus called with a state other than pending / ok / bad / clear");
   check(/setConnectStatus\("bad", \(\) => t\("bookmarkDisconnectFailed"\)\)/.test(disconnect) && /setConnectStatus\("ok", \(\) => t\("bookmarkDisconnected"\)\)/.test(disconnect),
     "options.js: the Disconnect handler must report through setConnectStatus: bookmarkDisconnected on success, bookmarkDisconnectFailed on a failed write");
@@ -11412,55 +11573,184 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
   // must match exactly one literal in its file: a second copy of an exempted line is new code, and an
   // entry that matches nothing is stale. An exemption pins the whole line: once the exempted expression is
   // removed, nothing that can open a tab or window may be left on that line.
+  const isRuntimeGetUrlCall = (n, lit) => {
+    const cal = unchainAst(n?.callee);
+    return n?.type === "CallExpression" && n.arguments[0] === lit && staticStrAst(lit) === "md-preview.html" &&
+      cal?.type === "MemberExpression" && memberPropAst(cal) === "getURL" &&
+      unchainAst(cal.object)?.type === "MemberExpression" && memberPropAst(cal.object) === "runtime" &&
+      unchainAst(unchainAst(cal.object).object)?.name === "chrome";
+  };
+  const isTabsQueryPattern = (lit, pm) => {
+    const g = pm.get(lit), plus = g && pm.get(g), prop = plus && pm.get(plus), obj = prop && pm.get(prop), qCall = obj && pm.get(obj);
+    const cal = unchainAst(qCall?.callee);
+    return isRuntimeGetUrlCall(g, lit) &&
+      plus?.type === "BinaryExpression" && plus.operator === "+" && plus.left === g && staticStrAst(plus.right) === "*" &&
+      prop?.type === "Property" && !prop.computed && (prop.key?.name || staticStrAst(prop.key)) === "url" &&
+      obj?.type === "ObjectExpression" && qCall?.type === "CallExpression" && qCall.arguments[0] === obj &&
+      cal?.type === "MemberExpression" && memberPropAst(cal) === "query" &&
+      unchainAst(cal.object)?.type === "MemberExpression" && memberPropAst(cal.object) === "tabs" &&
+      unchainAst(unchainAst(cal.object).object)?.name === "chrome";
+  };
   const nonOpeners = [
-    ["background.js", /u\.pathname === "\/md-preview\.html"/, "pathname comparison in pbpReaderDocumentUrl"],
-    ["background.js", /startsWith\(chrome\.runtime\.getURL\("md-preview\.html"\)\)/, "URL prefix test in _imgFixIsPreviewUrl"],
-    ["background.js", /chrome\.tabs\.query\(\{ url: chrome\.runtime\.getURL\("md-preview\.html"\) \+ "\*" \}\)/, "tabs.query match pattern (lookup only)"],
-    ["background.js", /const base = chrome\.runtime\.getURL\("md-preview\.html"\);/, "orphan sweep prefix, only startsWith-tested against tab urls"],
-    ["shared.js", /path\.endsWith\("\/md-preview\.html"\)/, "pathname comparison in pbpDetectDiagSurface"],
-    ["shared.js", /chrome\.tabs\.query\(\{ url: chrome\.runtime\.getURL\("md-preview\.html"\) \+ "\*" \}\)/, "tabs.query match pattern for live reader tab activation"],
+    ["background.js", "pathname === '/md-preview.html' in pbpReaderDocumentUrl",
+      (lit, pm) => staticStrAst(lit) === "/md-preview.html" && (() => {
+        const b = pm.get(lit);
+        return b?.type === "BinaryExpression" && b.operator === "===" && memberPropAst(b.left === lit ? b.right : b.left) === "pathname";
+      })()],
+    ["background.js", "startsWith(chrome.runtime.getURL('md-preview.html')) in _imgFixIsPreviewUrl",
+      (lit, pm) => {
+        const g = pm.get(lit), s = g && pm.get(g);
+        return isRuntimeGetUrlCall(g, lit) && s?.type === "CallExpression" && memberPropAst(s.callee) === "startsWith" && s.arguments[0] === g;
+      }],
+    ["background.js", "chrome.tabs.query({ url: chrome.runtime.getURL('md-preview.html') + '*' }) lookup",
+      (lit, pm) => isTabsQueryPattern(lit, pm)],
+    ["background.js", "const base = chrome.runtime.getURL('md-preview.html') orphan sweep prefix",
+      (lit, pm, identToVar) => {
+        const g = pm.get(lit), vd = g && pm.get(g);
+        if (!isRuntimeGetUrlCall(g, lit) || vd?.type !== "VariableDeclarator" || vd.id?.name !== "base") return false;
+        const v = identToVar.get(vd.id);
+        const reads = (v?.references || []).filter((r) => r.isRead());
+        return reads.every((r) => {
+          const p = pm.get(r.identifier);
+          return p?.type === "CallExpression" && memberPropAst(p.callee) === "startsWith" && p.arguments[0] === r.identifier;
+        });
+      }],
+    ["shared.js", "path.endsWith('/md-preview.html') in pbpDetectDiagSurface",
+      (lit, pm) => staticStrAst(lit) === "/md-preview.html" && (() => {
+        const c = pm.get(lit);
+        return c?.type === "CallExpression" && memberPropAst(c.callee) === "endsWith" && c.arguments[0] === lit;
+      })()],
+    ["shared.js", "chrome.tabs.query({ url: chrome.runtime.getURL('md-preview.html') + '*' }) live reader lookup",
+      (lit, pm) => isTabsQueryPattern(lit, pm)],
   ];
-  const openCall = /\b(?:tabs|windows)\s*\.\s*(?:create|update)\b|\bwindow\s*\.\s*open\b|\bopen\s*\(|\blocation\s*(?:\.\s*(?:assign|replace|href)\b|\s*=)/;
-  const exemptionHolds = (re, lineText) => re.test(lineText) && !openCall.test(lineText.replace(re, ""));
-  // files: [[name, strippedCode]]. Pure, so the synthetic cases below can feed it.
+  const isChromeTabWinOpenAst = (n) => {
+    const cal = unchainAst(n?.callee);
+    if (n?.type !== "CallExpression" || cal?.type !== "MemberExpression") return false;
+    const method = memberPropAst(cal);
+    if (method !== "create" && method !== "update") return false;
+    const obj = unchainAst(cal.object);
+    const ns = obj?.type === "MemberExpression" ? memberPropAst(obj) : null;
+    return (ns === "tabs" || ns === "windows") && unchainAst(obj?.object)?.name === "chrome";
+  };
+  const isAnyOpenAst = (n) => {
+    if (isChromeTabWinOpenAst(n)) return true;
+    if (n?.type === "CallExpression") {
+      const cal = unchainAst(n.callee);
+      if (cal?.type === "Identifier" && cal.name === "open") return true;
+      if (cal?.type === "MemberExpression") {
+        const prop = memberPropAst(cal), obj = unchainAst(cal.object);
+        if (prop === "open" && obj?.name === "window") return true;
+        if ((prop === "assign" || prop === "replace") &&
+            (obj?.name === "location" || (obj?.type === "MemberExpression" && obj.object?.name === "window" && memberPropAst(obj) === "location"))) return true;
+      }
+    }
+    if (n?.type === "AssignmentExpression") {
+      const lhs = unchainAst(n.left);
+      if (lhs?.type === "Identifier" && lhs.name === "location") return true;
+      if (lhs?.type === "MemberExpression") {
+        const prop = memberPropAst(lhs), obj = unchainAst(lhs.object);
+        if (prop === "location" && obj?.name === "window") return true;
+        if (prop === "href" && (obj?.name === "location" || (obj?.type === "MemberExpression" && obj.object?.name === "window" && memberPropAst(obj) === "location"))) return true;
+      }
+    }
+    return false;
+  };
+  const exprHasVideoMark = (expr) => !!expr &&
+    !!astFirst(expr, (x) => x.type === "CallExpression" && unchainAst(x.callee)?.name === "pbpVideoDetect") &&
+    !!astFirst(expr, (x) => (staticStrAst(x) || "").includes("&video=1") ||
+      (x.type === "TemplateLiteral" && x.quasis.some((q) => q.value.raw.includes("&video=1"))));
+  // files: [[name, jsSource]]. Pure AST + eslint-scope analysis so synthetic cases below feed it directly.
   const scanReaderOpeners = (files) => {
     const openers = [];
     const indirect = [];
     const nonOpenerHits = nonOpeners.map(() => 0);
-    for (const [f, code] of files) {
-      const covered = [];
-      for (const m of code.matchAll(/\bchrome\.(?:tabs|windows)\.(?:create|update)\(/g)) {
-        const open = m.index + m[0].length - 1;
-        let depth = 0, end = open;
-        for (; end < code.length; end++) {
-          if (code[end] === "(") depth++;
-          else if (code[end] === ")") { depth--; if (depth === 0) break; }
-        }
-        const args = code.slice(open, end + 1);
-        if (!args.includes("md-preview.html")) continue;
-        covered.push([open, end]);
-        const before = code.slice(Math.max(0, m.index - 2000), m.index);
-        const ids = [...new Set(args.match(/[A-Za-z_$][\w$]*/g) || [])];
-        const marked = ids.some((id) => new RegExp("const " + id.replace(/\$/g, "\\$") + " = [^;]*\\bpbpVideoDetect\\([^;]*\"&video=1\"").test(before));
-        openers.push({ where: f + ":" + code.slice(0, m.index).split("\n").length, marked });
+    const enclosingBlockSet = (node, pm) => {
+      const s = new Set();
+      for (let c = node; c; c = pm.get(c)) {
+        if (c.type === "BlockStatement" || c.type === "Program") s.add(c);
+        if (isJsFnNode(c)) break;
       }
-      for (const m of code.matchAll(/md-preview\.html/g)) {
-        if (covered.some(([lo, hi]) => m.index >= lo && m.index <= hi)) continue;
-        const ls = code.lastIndexOf("\n", m.index) + 1;
-        const le = code.indexOf("\n", m.index);
-        const lineText = code.slice(ls, le < 0 ? code.length : le).trim();
-        // Comments (block and line) were already removed by stripJsComments; anything left is code.
-        const known = nonOpeners.findIndex(([nf, re]) => nf === f && exemptionHolds(re, lineText));
+      return s;
+    };
+    const nearestBlock = (node, pm) => {
+      for (let c = node; c; c = pm.get(c)) {
+        if (c.type === "BlockStatement" || c.type === "Program") return c;
+      }
+      return null;
+    };
+    for (const [f, code] of files) {
+      const { ast, identToVar, parentMap } = analyzeJsScope(code);
+      const allOpenNodes = astAll(ast, isAnyOpenAst);
+      const lits = astAll(ast, (n) =>
+        (n.type === "Literal" && typeof n.value === "string" && n.value.includes("md-preview.html")) ||
+        (n.type === "TemplateLiteral" && n.quasis.some((q) => q.value.raw.includes("md-preview.html"))));
+      for (const lit of lits) {
+        let cur = lit, openCallNode = null, urlPropVal = null, branchExpr = lit;
+        while (cur && !isJsFnNode(cur)) {
+          const p = parentMap.get(cur);
+          if (!p) break;
+          if (!urlPropVal && (p.type === "ConditionalExpression" && (p.consequent === cur || p.alternate === cur) ||
+              p.type === "LogicalExpression" && (p.left === cur || p.right === cur))) {
+            // Keep the narrowest branch expression directly enclosing lit so a ternary arm cannot shield an unmarked sibling arm.
+          } else if (!urlPropVal) {
+            if (p.type === "Property" && !p.computed && (p.key?.name || staticStrAst(p.key)) === "url" && p.value === cur) {
+              urlPropVal = cur;
+            } else {
+              branchExpr = p;
+            }
+          }
+          if (isChromeTabWinOpenAst(p) && p.arguments.includes(cur) && urlPropVal) { openCallNode = p; break; }
+          cur = p;
+        }
+        if (openCallNode && urlPropVal) {
+          const openBlocks = enclosingBlockSet(openCallNode, parentMap);
+          let marked = exprHasVideoMark(branchExpr);
+          if (!marked) {
+            for (const idNode of astAll(branchExpr, (x) => x.type === "Identifier")) {
+              const v = identToVar.get(idNode);
+              if (!v) continue;
+              const writes = [];
+              for (const d of v.defs) {
+                if (d.node?.type === "VariableDeclarator" && d.node.range[0] < idNode.range[0]) {
+                  writes.push({ pos: d.node.range[0], expr: d.node.init || null, block: nearestBlock(d.node, parentMap) });
+                }
+              }
+              for (const r of v.references) {
+                if (r.isWrite() && r.identifier.range[0] < idNode.range[0]) {
+                  // Deduplicate VariableDeclarator init write (same identifier as def.name).
+                  if (v.defs.some((d) => d.name === r.identifier)) continue;
+                  writes.push({ pos: r.identifier.range[0], expr: r.writeExpr || null, block: nearestBlock(r.identifier, parentMap) });
+                }
+              }
+              writes.sort((a, b) => a.pos - b.pos);
+              const domWrites = writes.filter((w) => openBlocks.has(w.block));
+              const lastDom = domWrites.at(-1);
+              if (!lastDom || !exprHasVideoMark(lastDom.expr)) continue;
+              const laterNonDom = writes.filter((w) => w.pos > lastDom.pos);
+              if (laterNonDom.every((w) => exprHasVideoMark(w.expr))) { marked = true; break; }
+            }
+          }
+          openers.push({ where: `${f}:${lit.loc.start.line}`, marked });
+          continue;
+        }
+        const line = lit.loc.start.line;
+        const sameLineOpen = allOpenNodes.some((o) => o.loc.start.line === line);
+        const known = sameLineOpen ? -1 : nonOpeners.findIndex(([nf, , pred]) => nf === f && pred(lit, parentMap, identToVar));
         if (known >= 0 && nonOpenerHits[known] === 0) { nonOpenerHits[known]++; continue; }
         if (known >= 0) nonOpenerHits[known]++;
-        indirect.push(f + ":" + code.slice(0, m.index).split("\n").length + " `" + lineText.slice(0, 80) + "`");
+        let stmt = lit;
+        while (parentMap.get(stmt) && parentMap.get(stmt).type !== "Program" && parentMap.get(stmt).type !== "BlockStatement") {
+          stmt = parentMap.get(stmt);
+        }
+        indirect.push(`${f}:${line} \`${code.slice(stmt.range[0], stmt.range[1]).slice(0, 80)}\``);
       }
     }
     return { openers, indirect, nonOpenerHits };
   };
   const { openers, indirect, nonOpenerHits } = scanReaderOpeners(
-    readdirSync(root).filter((n) => n.endsWith(".js")).map((f) => [f, stripJsComments(read(f))]));
-  // The exemption must not hide an opener appended to the same line (synthetic code, background.js).
+    readdirSync(root).filter((n) => n.endsWith(".js")).map((f) => [f, read(f)]));
+  // The exemption must not hide an opener appended to the same line (synthetic code, background.js),
+  // and reassigned let bindings or unmarked ternary arms must be caught.
   {
     const exempt = 'const base = chrome.runtime.getURL("md-preview.html");';
     const plain = scanReaderOpeners([["background.js", exempt]]);
@@ -11476,6 +11766,14 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
       "ui-contract: the exempted tabs.query line alone must still pass the reader-opener scan");
     check(scanReaderOpeners([["background.js", q + " chrome.tabs.create({ url: base });"]]).indirect.length === 1,
       "ui-contract: an opener appended after the tabs.query exemption must be reported");
+    const reassigned = 'let videoQ = pbpVideoDetect(u1) ? "&video=1" : ""; chrome.tabs.create({ url: "md-preview.html?k=" + k1 + videoQ }); videoQ = ""; chrome.tabs.create({ url: "md-preview.html?k=" + k2 + videoQ });';
+    const rRes = scanReaderOpeners([["popup.js", reassigned]]);
+    check(rRes.openers.length === 2 && rRes.openers[0].marked && !rRes.openers[1].marked,
+      "ui-contract: scanReaderOpeners must reject a reader opener whose videoQ binding was reassigned to an unmarked value");
+    const splitArm = 'const videoQ = pbpVideoDetect(u) ? "&video=1" : ""; chrome.tabs.create({ url: cond ? "md-preview.html?k=" + k + videoQ : "md-preview.html?k=" + k });';
+    const sRes = scanReaderOpeners([["popup.js", splitArm]]);
+    check(sRes.openers.length === 2 && sRes.openers[0].marked && !sRes.openers[1].marked,
+      "ui-contract: scanReaderOpeners must check every URL branch of a multi-literal open call independently");
   }
   check(openers.length >= 4,
     `ui-contract: found only ${openers.length} reader openers (${openers.map((o) => o.where).join(", ")}) -- the video=1 opener check is not looking at the real code`);

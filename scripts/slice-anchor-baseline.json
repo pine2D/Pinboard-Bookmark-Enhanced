@@ -1,32 +1,9 @@
 {
   "note": "Slice anchors per test file (scripts/slice-anchor-lint.mjs). Only shrinks: refresh with --update after removing anchors. New tests load the real file with tests/fixtures/chrome-mock.js instead of cutting source.",
-  "total": 292,
+  "total": 9,
   "files": {
     "tests/drive-migration-tests.html": {
       "count": 9
-    },
-    "tests/ui-contract-tests.mjs": {
-      "count": 283,
-      "growth": [
-        {
-          "date": "2026-11-10",
-          "from": 533,
-          "to": 564,
-          "reason": "measurement fix: the lint now also counts helpers that read the source from their closure (block(start, end)); no test changed"
-        },
-        {
-          "date": "2026-11-10",
-          "from": 564,
-          "to": 605,
-          "reason": "counting correction from review round 1: the lint now follows eval scopes, || [] fallbacks, const-held regexes, more fetch/read forms, split pieces, wrapper/object/options helpers and loop markers; every newly counted anchor already existed on main (old and new lint run on the same tree); no test changed"
-        },
-        {
-          "date": "2026-11-10",
-          "from": 605,
-          "to": 609,
-          "reason": "counting correction from review round 2: regex split separators (ui-contract 271, 2456, 5298) and reads of each name in a literal array (ui-contract 2044) now count; all four already exist on main (old and new lint run on the same git archive of main); no test changed"
-        }
-      ]
     }
   }
 }
