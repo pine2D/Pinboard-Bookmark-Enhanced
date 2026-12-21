@@ -6,9 +6,15 @@
 // Override pinboardFetch to route through background service worker.
 // This prevents Chrome's native credentials dialog when Pinboard returns 401.
 // (function declarations on window are writable, so reassignment works)
-function _pbpProxyPinboardFetch(url, immediate) {
+function _pbpProxyPinboardFetch(url, immediate, options) {
   return new Promise((resolve, reject) => {
-    chrome.runtime.sendMessage({ type: "pinboard_api_call", url, immediate: immediate === true })
+    chrome.runtime.sendMessage({
+      type: "pinboard_api_call",
+      url,
+      immediate: immediate === true,
+      fromPopup: true,
+      ...(Number.isInteger(options?.priority) ? { priority: options.priority } : {}),
+    })
       .then(resp => {
         if (!resp) { reject(new Error("no background response")); return; }
         if (resp.status === 401) {
@@ -37,8 +43,8 @@ function _pbpProxyPinboardFetch(url, immediate) {
   });
 }
 
-pinboardFetch = function(url) {
-  return _pbpProxyPinboardFetch(url, false);
+pinboardFetch = function(url, options) {
+  return _pbpProxyPinboardFetch(url, false, options);
 };
 
 pinboardFetchImmediate = function(url) {
@@ -2025,24 +2031,34 @@ async function showMain(token) {
     });
   }
 
-  // Fetch all user tags first (cache hit is instant, populates the spelling index)
-  fetchAllUserTags(token).then(() => {
+  // Bookmark check — dispatch before secondary Pinboard reads so active-page
+  // status always claims the first 3.1s rate-limit slot on cold uncached open,
+  // while warm cached_user_tags still resolves in 0ms without waiting on network.
+  // Pass a lexical per-open lookupDispatched promise (zero module-global state).
+  let releaseLookupDispatched = () => {};
+  const lookupDispatched = pbpPopupHasWebUrl(targetUrl)
+    ? new Promise((resolve) => { releaseLookupDispatched = resolve; })
+    : null;
+  if (pbpPopupHasWebUrl(targetUrl)) {
+    const lookupRun = checkExistingBookmark(token, targetUrl, {
+      prefetchUrl: _bookmarkPrefetchUrl,
+      prefetchPromise: _bookmarkPrefetchPromise,
+      fragmentProbe: true,
+      onLookupDispatched: releaseLookupDispatched,
+    });
+    // Promise.resolve handles synchronous test stubs (e.g. popup-save-tests.html:967).
+    Promise.resolve(lookupRun).finally(releaseLookupDispatched);
+  }
+  // Fetch all user tags (cache hit is instant, populates the spelling index;
+  // network miss yields until initial lookup_bookmark is dispatched)
+  fetchAllUserTags(token, lookupDispatched).then(() => {
     if (settings.optAiAutoTags && settings.optShowAiTags !== false && hasAIKey(settings)) $id("ai-tags-btn").click();
   });
-  // Suggest tags — enqueue after user tags so the spelling index is ready.
-  // #suggest-row's own unhide already happened up in the showMain visibility
-  // switch (K70) so the skeleton isn't waiting on this await chain to paint.
+  // Suggest tags — immediate non-queued endpoint; #suggest-row's own unhide
+  // already happened up in the showMain visibility switch (K70).
   if (settings.optShowSuggestTags && pbpPopupHasWebUrl(targetUrl)) fetchPinboardSuggestTags(token, targetUrl);
-  // Bookmark check — non-blocking, updates UI when ready.
-  // Pass the prefetched cache promise (started right after popup-form-ready) so the
-  // service-worker round-trip overlaps with getPageInfoFromTab instead of running after it.
-  if (pbpPopupHasWebUrl(targetUrl)) checkExistingBookmark(token, targetUrl, {
-    prefetchUrl: _bookmarkPrefetchUrl,
-    prefetchPromise: _bookmarkPrefetchPromise,
-    fragmentProbe: true,
-  });
   // Recent bookmarks — lowest priority, enqueue last
-  if (settings.optShowRecent) fetchRecentBookmarks(token);
+  if (settings.optShowRecent) fetchRecentBookmarks(token, false, lookupDispatched);
 
   document.querySelector(".tags-input-wrap")?.addEventListener("click", () => $id("tags-input").focus());
 }
@@ -2585,78 +2601,94 @@ function pbpPopupRenderDescriptionHint() {
 // worker's reason (.code) so the caller can name it. Also the request behind
 // the fragment probe below, so both ask the server the same way.
 async function pbpPopupLookupPosts(token, lookupUrl, prefetch, forceFresh) {
-  let data;
-  if (!forceFresh) {
-    try {
-      let cached;
-      const lookupAccount = pbpBookmarkConnection(typeof settings === "object" ? settings : {pinboardToken:token}).account;
-      if (prefetch && prefetch.prefetchUrl === lookupUrl && prefetch.prefetchPromise) {
-        cached = await prefetch.prefetchPromise;
-      } else {
-        cached = await chrome.runtime.sendMessage({ type: "get_bookmark_data", url: lookupUrl, account: lookupAccount });
-      }
-      if (cached?.account !== lookupAccount) cached = null;
-      if (cached?.posts) data = { posts: cached.posts, metadata: cached.metadata ?? null };
-    } catch (_) { /* swallow-ok: worker cache probe miss falls through to lookup_bookmark */ }
-  }
-  // K1: a cold miss goes BACK to the worker rather than straight to the
-  // network. The worker resolves it through the same status cache and
-  // in-flight dedup the toolbar icon uses, so this query and the icon's own
-  // check for the same page become one posts/get instead of two competing
-  // for the same rate-limit slot, and the answer is cached for the next
-  // open (the bare proxy path below never wrote it back). forceFresh keeps
-  // the direct call: after a save or delete the cache is exactly what must
-  // not be trusted. A worker that cannot answer (rejected sendMessage) just
-  // falls through to the direct call, unchanged.
-  if (!forceFresh && !data) {
-    let workerError = null;
-    try {
-      const lookupAccount = pbpBookmarkConnection(typeof settings === "object" ? settings : {pinboardToken:token}).account;
-      const resolved = await chrome.runtime.sendMessage({ type: "lookup_bookmark", url: lookupUrl, account: lookupAccount });
-      if (resolved?.ok && resolved.account === lookupAccount && Array.isArray(resolved.posts)) {
-        data = { posts: resolved.posts, metadata: resolved.metadata ?? null };
-      } else if (resolved && resolved.ok === false) {
-        // This reply did not travel through _pbpProxyPinboardFetch, so the
-        // 401 -> login-screen handoff it owns has to be made here too --
-        // otherwise an invalidated token would leave the popup silently
-        // stuck on a form it can never submit (the catch below stays quiet
-        // on 401 precisely because the login screen is supposed to be up).
-        if (resolved.status === 401) resetPinboardSession(token);
-        // Same error shape the proxied branch below builds, so the catch
-        // names an account switch and a dead network apart either way.
-        workerError = new Error(`HTTP ${resolved.status || 0}`);
-        workerError.status = resolved.status || 0;
-        if (resolved.error) workerError.code = resolved.error;
-        if (Number.isInteger(resolved.httpStatus)) workerError.httpStatus = resolved.httpStatus;
-      }
-      // Deliberate: an `ok:false` reply here always throws below rather than
-      // falling through to the direct call, even for reasons the popup could
-      // sometimes recover from on its own (e.g. a transient
-      // getCurrentPinboardAuth() failure inside the worker). A retry would
-      // burn another slot against the 3.1s rate limit for what is likely a
-      // one-off hiccup; console.warn("[lookup_bookmark] failed: ...") on the
-      // worker side leaves a trail to tell that apart from a real outage in
-      // the field. Only a genuinely unreachable worker (rejected
-      // sendMessage, caught below) falls through to the direct call.
-    } catch (_) { /* swallow-ok: worker unreachable; fall through to direct API call */ }
-    if (workerError) throw workerError;
-  }
-  if (!data) {
-    const resp = await (pbpBookmarkServiceId(typeof settings === "object" ? settings : null) === "pinboard" ? pinboardFetch(`https://api.pinboard.in/v1/posts/get?url=${enc(lookupUrl)}&auth_token=${token}&format=json`) : pbpPopupBookmarkApi("lookup", lookupUrl));
-    // Carry the status on the error so the catch can name the failure
-    // (and stay silent on 401, where pinboardFetch already swapped in the
-    // login screen). Carry the worker's reason string as well: status 0 is
-    // what every proxied failure looks like, so without it an account
-    // switch mid-lookup is indistinguishable from a dead network.
-    if (!resp.ok || resp.status === 0) {
-      const httpError = new Error(`HTTP ${resp.status}`);
-      httpError.status = resp.status;
-      if (resp.error) httpError.code = resp.error;
-      throw httpError;
+  const releaseGate = () => {
+    if (typeof prefetch?.onLookupDispatched === "function") prefetch.onLookupDispatched();
+  };
+  try {
+    let data;
+    if (!forceFresh) {
+      try {
+        let cached;
+        const lookupAccount = pbpBookmarkConnection(typeof settings === "object" ? settings : {pinboardToken:token}).account;
+        if (prefetch && prefetch.prefetchUrl === lookupUrl && prefetch.prefetchPromise) {
+          cached = await prefetch.prefetchPromise;
+        } else {
+          cached = await chrome.runtime.sendMessage({ type: "get_bookmark_data", url: lookupUrl, account: lookupAccount });
+        }
+        if (cached?.account !== lookupAccount) cached = null;
+        if (cached?.posts) {
+          data = { posts: cached.posts, metadata: cached.metadata ?? null };
+          releaseGate();
+        }
+      } catch (_) { /* swallow-ok: worker cache probe miss falls through to lookup_bookmark */ }
     }
-    data = await resp.json();
+    // K1: a cold miss goes BACK to the worker rather than straight to the
+    // network. The worker resolves it through the same status cache and
+    // in-flight dedup the toolbar icon uses, so this query and the icon's own
+    // check for the same page become one posts/get instead of two competing
+    // for the same rate-limit slot, and the answer is cached for the next
+    // open (the bare proxy path below never wrote it back). forceFresh keeps
+    // the direct call: after a save or delete the cache is exactly what must
+    // not be trusted. A worker that cannot answer (rejected sendMessage) just
+    // falls through to the direct call, unchanged.
+    if (!forceFresh && !data) {
+      let workerError = null;
+      try {
+        const lookupAccount = pbpBookmarkConnection(typeof settings === "object" ? settings : {pinboardToken:token}).account;
+        const lookupPromise = chrome.runtime.sendMessage({ type: "lookup_bookmark", url: lookupUrl, account: lookupAccount });
+        releaseGate();
+        const resolved = await lookupPromise;
+        if (resolved?.ok && resolved.account === lookupAccount && Array.isArray(resolved.posts)) {
+          data = { posts: resolved.posts, metadata: resolved.metadata ?? null };
+        } else if (resolved && resolved.ok === false) {
+          // This reply did not travel through _pbpProxyPinboardFetch, so the
+          // 401 -> login-screen handoff it owns has to be made here too --
+          // otherwise an invalidated token would leave the popup silently
+          // stuck on a form it can never submit (the catch below stays quiet
+          // on 401 precisely because the login screen is supposed to be up).
+          if (resolved.status === 401) resetPinboardSession(token);
+          // Same error shape the proxied branch below builds, so the catch
+          // names an account switch and a dead network apart either way.
+          workerError = new Error(`HTTP ${resolved.status || 0}`);
+          workerError.status = resolved.status || 0;
+          if (resolved.error) workerError.code = resolved.error;
+          if (Number.isInteger(resolved.httpStatus)) workerError.httpStatus = resolved.httpStatus;
+        }
+        // Deliberate: an `ok:false` reply here always throws below rather than
+        // falling through to the direct call, even for reasons the popup could
+        // sometimes recover from on its own (e.g. a transient
+        // getCurrentPinboardAuth() failure inside the worker). A retry would
+        // burn another slot against the 3.1s rate limit for what is likely a
+        // one-off hiccup; console.warn("[lookup_bookmark] failed: ...") on the
+        // worker side leaves a trail to tell that apart from a real outage in
+        // the field. Only a genuinely unreachable worker (rejected
+        // sendMessage, caught below) falls through to the direct call.
+      } catch (_) { /* swallow-ok: worker unreachable; fall through to direct API call */ }
+      if (workerError) throw workerError;
+    }
+    if (!data) {
+      const respPromise = pbpBookmarkServiceId(typeof settings === "object" ? settings : null) === "pinboard"
+        ? pinboardFetch(`https://api.pinboard.in/v1/posts/get?url=${enc(lookupUrl)}&auth_token=${token}&format=json`, { priority: 2 })
+        : pbpPopupBookmarkApi("lookup", lookupUrl);
+      releaseGate();
+      const resp = await respPromise;
+      // Carry the status on the error so the catch can name the failure
+      // (and stay silent on 401, where pinboardFetch already swapped in the
+      // login screen). Carry the worker's reason string as well: status 0 is
+      // what every proxied failure looks like, so without it an account
+      // switch mid-lookup is indistinguishable from a dead network.
+      if (!resp.ok || resp.status === 0) {
+        const httpError = new Error(`HTTP ${resp.status}`);
+        httpError.status = resp.status;
+        if (resp.error) httpError.code = resp.error;
+        throw httpError;
+      }
+      data = await resp.json();
+    }
+    return data;
+  } finally {
+    releaseGate();
   }
-  return data;
 }
 
 // Also refresh the localized date and count after an in-place update or
@@ -3629,17 +3661,20 @@ function pbpBookmarkEditButton(onEdit) {
   return edit;
 }
 
-async function fetchRecentBookmarks(token, readOnly = false) {
+async function fetchRecentBookmarks(token, readOnly = false, lookupDispatched = null) {
   const container = $id("recent-bookmarks");
   const account = pbpBookmarkConnection(typeof settings === "object" ? settings : {pinboardToken:token}).account;
   if (!container) return;
   // A native archive can refresh this list while its initial GET is pending.
   const request = container.pbpRecentRequest = Symbol();
   try {
-    const resp = await (pbpBookmarkServiceId(typeof settings === "object" ? settings : null) === "pinboard" ? pinboardFetch(`https://api.pinboard.in/v1/posts/recent?auth_token=${token}&format=json&count=5`) : pbpPopupBookmarkApi("recent"));
     const recentService = pbpBookmarkServiceId(typeof settings === "object" ? settings : null);
+    if (recentService === "pinboard" && lookupDispatched) {
+      await lookupDispatched;
+    }
+    const resp = await (recentService === "pinboard" ? pinboardFetch(`https://api.pinboard.in/v1/posts/recent?auth_token=${token}&format=json&count=5`) : pbpPopupBookmarkApi("recent"));
     // Only Pinboard stays silent on 401: pinboardFetch already redirected to login.
-    if (resp.status === 401 && recentService === "pinboard") return;
+    if ((resp.status === 401 || resp.error === "popup_closed") && recentService === "pinboard") return;
     if (!resp.ok) {
       const failure = new Error(`HTTP ${resp.status}`);
       failure.shownText = pbpBookmarkFailureText({reason:resp.error, httpStatus:resp.status}, recentService, t);

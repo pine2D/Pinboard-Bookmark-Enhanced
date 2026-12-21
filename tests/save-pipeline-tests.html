@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="126"><title>Save Pipeline Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="130"><title>Save Pipeline Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -3538,6 +3538,343 @@ await suite("summary ownership after worker saves", async () => {
     equal(await popup.restore(), "legacy", "the legacy marker is no longer recognized");
     popup.regenerate("Second summary");
     equal(popup.field.value, "Auto notes\n\n<blockquote>Second summary</blockquote>");
+  });
+});
+
+await suite("Pinboard rate-limit queue priority and popup cold-open admission", async () => {
+  async function createQueueRealm(initialToken = "alice:tok") {
+    const realm = await pbpSwRealm.loadRealmScripts(["shared.js"]);
+    let clock = 10_000;
+    let storedTs = 0;
+    let currentToken = initialToken;
+    const timers = [];
+    const dispatches = [];
+    realm.win.Date.now = () => clock;
+    realm.win.setTimeout = (fn, ms) => {
+      timers.push({ fn, ms: Number(ms) || 0 });
+      return timers.length;
+    };
+    realm.win.chrome = {
+      storage: {
+        local: {
+          get: async () => ({ _pbRateLimitTs: storedTs }),
+          set: async (obj) => {
+            if (Object.hasOwn(obj, "_pbRateLimitTs")) storedTs = obj._pbRateLimitTs;
+          },
+        },
+      },
+    };
+    realm.win.pbpReadSettingsWithSecrets = async () => ({
+      bookmarkService: "pinboard",
+      pinboardToken: obfuscateKey(currentToken),
+    });
+    realm.win.fetch = async (requestUrl, init) => {
+      const u = new URL(requestUrl);
+      const label = u.searchParams.get("label") || u.pathname;
+      dispatches.push({ label, path: u.pathname, token: u.searchParams.get("auth_token"), at: clock, initKeys: Object.keys(init || {}) });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ posts: [] }),
+        text: async () => '{"posts":[]}',
+      };
+    };
+    async function flushMicrotasks(rounds = 10) {
+      for (let i = 0; i < rounds; i++) await Promise.resolve();
+    }
+    async function stepTimer() {
+      await flushMicrotasks();
+      if (!timers.length) throw new Error("expected a pending rate-limit timer");
+      const next = timers.shift();
+      clock += next.ms;
+      next.fn();
+      await flushMicrotasks();
+    }
+    return {
+      realm,
+      dispatches,
+      timers,
+      now: () => clock,
+      storedTs: () => storedTs,
+      setToken: (tok) => { currentToken = tok; },
+      flushMicrotasks,
+      stepTimer,
+    };
+  }
+
+  await test("sleep-before-dequeue schedules tier 2 > 1 > 0 with FIFO ties and strict >= 3100ms spacing", async () => {
+    const q = await createQueueRealm("alice:tok");
+    try {
+      const p0 = q.realm.win.pinboardFetch("https://api.pinboard.in/v1/posts/get?auth_token=alice%3Atok&label=bg0&format=json", { priority: 0 });
+      await q.flushMicrotasks();
+      equal(q.dispatches.length, 1, "first item must dispatch immediately at t0");
+      equal(q.dispatches[0].label, "bg0");
+
+      // Enqueue mixed priorities while the pump is sleeping on the 3100ms cooldown.
+      const pBg1 = q.realm.win.pinboardFetch("https://api.pinboard.in/v1/posts/get?auth_token=alice%3Atok&label=bg1&format=json", { priority: 0 });
+      const pRecent = q.realm.win.pinboardFetch("https://api.pinboard.in/v1/posts/recent?auth_token=alice%3Atok&label=recent&format=json");
+      const pTags1 = q.realm.win.pinboardFetch("https://api.pinboard.in/v1/tags/get?auth_token=alice%3Atok&label=tags1&format=json");
+      const pTags2 = q.realm.win.pinboardFetch("https://api.pinboard.in/v1/tags/get?auth_token=alice%3Atok&label=tags2&format=json");
+      const pLookup = q.realm.win.pinboardFetch("https://api.pinboard.in/v1/posts/get?auth_token=alice%3Atok&label=lookupActive&format=json", { priority: 2, queueKey: "0\nhttps://example.com/a" });
+      const pAdd = q.realm.win.pinboardFetch("https://api.pinboard.in/v1/posts/add?auth_token=alice%3Atok&label=saveAdd&url=https%3A%2F%2Fexample.com&description=T");
+
+      await q.flushMicrotasks();
+      equal(q.timers.length, 1, "single rate-limit timer expected during cooldown");
+      equal(q.timers[0].ms, 3100);
+
+      for (let i = 0; i < 6; i++) await q.stepTimer();
+      await Promise.all([p0, pBg1, pRecent, pTags1, pTags2, pLookup, pAdd]);
+
+      equal(
+        q.dispatches.map((d) => d.label).join(" -> "),
+        "bg0 -> lookupActive -> saveAdd -> tags1 -> tags2 -> bg1 -> recent",
+        "priority 2 > 1 > 0 with strict FIFO tie-breaking failed"
+      );
+      for (let i = 1; i < q.dispatches.length; i++) {
+        const gap = q.dispatches[i].at - q.dispatches[i - 1].at;
+        assert(gap >= 3100, `rate-limit gap < 3100ms at index ${i}: ${gap}`);
+      }
+      for (const d of q.dispatches) {
+        assert(!d.initKeys.includes("priority") && !d.initKeys.includes("queueKey") && !d.initKeys.includes("shouldDropBeforeDispatch"),
+          "internal queue options leaked into fetch init: " + JSON.stringify(d.initKeys));
+      }
+    } finally {
+      q.realm.dispose();
+    }
+  });
+
+  await test("aborted, closed-popup, and account_changed queue entries burn zero 3.1s slots", async () => {
+    const q = await createQueueRealm("alice:old");
+    try {
+      const p0 = q.realm.win.pinboardFetch("https://api.pinboard.in/v1/posts/get?auth_token=alice%3Aold&label=slot0&format=json", { priority: 0 });
+      await q.flushMicrotasks();
+      equal(q.dispatches.length, 1);
+      const t0 = q.dispatches[0].at;
+
+      const ac = new q.realm.win.AbortController();
+      let abortSettledImmediately = false;
+      const pAborted = q.realm.win.pinboardFetch(
+        "https://api.pinboard.in/v1/tags/get?auth_token=alice%3Aold&label=aborted&format=json",
+        { signal: ac.signal }
+      ).catch((e) => { abortSettledImmediately = true; return e; });
+
+      const pClosedPopup = q.realm.win.pinboardFetch(
+        "https://api.pinboard.in/v1/posts/recent?auth_token=alice%3Aold&label=closedPopup&format=json",
+        { priority: 2, shouldDropBeforeDispatch: async () => true }
+      ).catch((e) => e);
+
+      const pWrongAccount = q.realm.win.pinboardFetch(
+        "https://api.pinboard.in/v1/posts/add?auth_token=bob%3Atok&label=wrongAccount&url=https%3A%2F%2Fexample.com&description=T"
+      ).catch((e) => e);
+
+      // Rotate alice's token mid-cooldown; valid item must rewrite token and take the single t0+3100 slot.
+      q.setToken("alice:rotated");
+      const pValid = q.realm.win.pinboardFetch(
+        "https://api.pinboard.in/v1/posts/get?auth_token=alice%3Aold&label=validNext&format=json",
+        { priority: 1 }
+      );
+
+      await q.flushMicrotasks();
+      ac.abort();
+      const abortErr = await pAborted;
+      equal(abortSettledImmediately, true, "abort during cooldown did not reject immediately");
+      equal(abortErr?.name, "AbortError");
+
+      await q.stepTimer();
+      const [closedErr, accountErr] = await Promise.all([pClosedPopup, pWrongAccount, pValid, p0]);
+      equal(closedErr?.code, "popup_closed");
+      equal(accountErr?.code, "account_changed");
+      equal(q.dispatches.length, 2, "dropped/rejected items must not dispatch");
+      equal(q.dispatches[1].label, "validNext");
+      equal(q.dispatches[1].token, "alice:rotated");
+      equal(q.dispatches[1].at - t0, 3100, "dropped/account_changed items burned an extra 3.1s slot");
+      equal(q.timers.length, 0, "no trailing timer should remain after queue drains");
+    } finally {
+      q.realm.dispose();
+    }
+  });
+
+  await test("SW lookup_bookmark admission barrier claims slot #0 ahead of concurrent popup tags/recent and drops closed popup orphans", async () => {
+    const sw = await acquireCoreSw();
+    let clock = 50_000;
+    let storedTs = 0;
+    const timers = [];
+    const dispatches = [];
+    let openPopupDocs = new Set(["popup-doc-1"]);
+
+    sw.win.Date.now = () => clock;
+    sw.win.setTimeout = (fn, ms) => { timers.push({ fn, ms: Number(ms) || 0 }); return timers.length; };
+    sw.win.pbpReadSettingsWithSecrets = async () => ({
+      bookmarkService: "pinboard",
+      pinboardToken: obfuscateKey("alice:tok"),
+    });
+    sw.win.getCurrentBookmarkAuth = async () => ({
+      service: "pinboard",
+      token: obfuscateKey("alice:tok"),
+      account: "alice",
+      epoch: sw.get("_bookmarkAuthEpoch"),
+    });
+    sw.win.chrome = {
+      ...sw.mock.chrome,
+      runtime: {
+        ...sw.mock.chrome.runtime,
+        getContexts: async () => [...openPopupDocs].map((documentId) => ({ contextType: "POPUP", documentId })),
+      },
+      storage: {
+        ...sw.mock.chrome.storage,
+        local: {
+          ...sw.mock.chrome.storage.local,
+          get: async (key) => (key === "_pbRateLimitTs" ? { _pbRateLimitTs: storedTs } : {}),
+          set: async (obj) => { if (Object.hasOwn(obj, "_pbRateLimitTs")) storedTs = obj._pbRateLimitTs; },
+        },
+      },
+    };
+    sw.win.fetch = async (requestUrl) => {
+      const u = new URL(requestUrl);
+      dispatches.push({ path: u.pathname, targetUrl: u.searchParams.get("url") || "", at: clock });
+      const body = u.pathname === "/v1/posts/get"
+        ? JSON.stringify({ posts: [{ href: BASE_INTENT.url, description: "Hit", extended: "Note", tags: "t1", shared: "no", toread: "no", time: "2026-12-20T00:00:00Z" }] })
+        : '{"posts":[]}';
+      return { ok: true, status: 200, json: async () => JSON.parse(body), text: async () => body };
+    };
+    sw.set("_pinboardLastCall", 0);
+
+    // Real Chromium MV3 popup MessageSender has { id, url, origin } WITHOUT documentId;
+    // documentId lives on runtime.getContexts({ contextTypes: ["POPUP"] }) entries.
+    const popupSender1 = extSender(sw, "popup.html");
+    const callRuntime = (msg, sender = popupSender1) => new Promise((resolve) => {
+      sw.win.handleRuntimeMessage(msg, sender, resolve);
+    });
+
+    // Fire lookup_bookmark alongside popup tags/get and posts/recent; lookup_bookmark has
+    // more async storage steps than pinboard_api_call, so without _pendingLookupAdmissions
+    // tags/get or posts/recent would steal slot #0.
+    const lookupReplyP = callRuntime({ type: "lookup_bookmark", url: BASE_INTENT.url, account: "alice" });
+    const recentReplyP = callRuntime({ type: "pinboard_api_call", fromPopup: true, url: "https://api.pinboard.in/v1/posts/recent?auth_token=alice%3Atok&format=json&count=5" });
+    const tagsReplyP = callRuntime({ type: "pinboard_api_call", fromPopup: true, url: "https://api.pinboard.in/v1/tags/get?auth_token=alice%3Atok&format=json" });
+
+    const lookupReply = await lookupReplyP;
+    equal(lookupReply?.ok, true);
+    equal(lookupReply?.posts?.length, 1);
+    equal(dispatches.length, 1, "only slot #0 should have dispatched before the 3.1s timer");
+    equal(dispatches[0].path, "/v1/posts/get", "lookup_bookmark must win slot #0 ahead of tags/recent");
+
+    // User closes Popup #1 and opens Popup #2 before the 3.1s cooldown finishes:
+    // Popup #1's orphaned tags/get and posts/recent must drop without burning slots!
+    openPopupDocs = new Set(["popup-doc-2"]);
+    equal(timers.length, 1);
+    const next = timers.shift();
+    clock += next.ms;
+    next.fn();
+
+    const [recentReply, tagsReply] = await Promise.all([recentReplyP, tagsReplyP]);
+    equal(recentReply?.error, "popup_closed");
+    equal(tagsReply?.error, "popup_closed");
+    equal(dispatches.length, 1, "closed Popup #1 orphans must not hit fetch even when Popup #2 is open");
+    equal(storedTs, 50_000, "closed Popup #1 orphans must not advance _pbRateLimitTs");
+
+    // Tab-hosted popup.html (sender.tab present, contextType "TAB") must NOT be
+    // dropped as popup_closed even when getContexts({ contextTypes: ["POPUP"] }) is empty!
+    openPopupDocs = new Set();
+    const tabPopupSender = { ...extSender(sw, "popup.html"), tab: { id: 7 } };
+    const tabTagsReply = await callRuntime(
+      { type: "pinboard_api_call", fromPopup: true, url: "https://api.pinboard.in/v1/tags/get?auth_token=alice%3Atok&format=json" },
+      tabPopupSender
+    );
+    equal(tabTagsReply?.ok, true, "tab-hosted popup.html tags/get must not be dropped as popup_closed");
+    equal(dispatches.length, 2, "tab-hosted popup.html tags/get must dispatch immediately because closed orphans burned 0 slots");
+    equal(dispatches[1].path, "/v1/tags/get");
+  });
+
+  await test("lookup_bookmark promotes an already-queued background status check in place above tags/get", async () => {
+    const sw = await acquireCoreSw();
+    let clock = 80_000;
+    let storedTs = 0;
+    const timers = [];
+    const dispatches = [];
+
+    sw.win.Date.now = () => clock;
+    sw.win.setTimeout = (fn, ms) => { timers.push({ fn, ms: Number(ms) || 0 }); return timers.length; };
+    sw.win.pbpReadSettingsWithSecrets = async () => ({
+      bookmarkService: "pinboard",
+      pinboardToken: obfuscateKey("alice:tok"),
+    });
+    const auth = {
+      service: "pinboard",
+      token: obfuscateKey("alice:tok"),
+      account: "alice",
+      epoch: sw.get("_bookmarkAuthEpoch"),
+    };
+    sw.win.getCurrentBookmarkAuth = async () => auth;
+    sw.win.chrome = {
+      ...sw.mock.chrome,
+      storage: {
+        ...sw.mock.chrome.storage,
+        local: {
+          ...sw.mock.chrome.storage.local,
+          get: async (key) => (key === "_pbRateLimitTs" ? { _pbRateLimitTs: storedTs } : {}),
+          set: async (obj) => { if (Object.hasOwn(obj, "_pbRateLimitTs")) storedTs = obj._pbRateLimitTs; },
+        },
+      },
+    };
+    sw.win.fetch = async (requestUrl) => {
+      const u = new URL(requestUrl);
+      const target = u.searchParams.get("url") || "";
+      dispatches.push({ path: u.pathname, target, at: clock });
+      const posts = target === BASE_INTENT.url
+        ? [{ href: BASE_INTENT.url, description: "Promoted", extended: "", tags: "p1", shared: "no", toread: "no", time: "2026-12-20T00:00:00Z" }]
+        : [];
+      const body = u.pathname === "/v1/tags/get" ? '{"p1":1}' : JSON.stringify({ posts });
+      return { ok: true, status: 200, json: async () => JSON.parse(body), text: async () => body };
+    };
+    sw.set("_pinboardLastCall", 0);
+
+    // 1. bg-0 consumes slot #0 at t=80000.
+    const pBg0 = sw.win._dedupedBookmarkCheck("https://example.com/bg-0", auth);
+    for (let i = 0; i < 12; i++) await Promise.resolve();
+    equal(dispatches.length, 1);
+    equal(dispatches[0].target, "https://example.com/bg-0");
+
+    // 2. While cooling down, tags/get (priority 1) and a background check for BASE_INTENT.url (priority 0) queue up.
+    const tagsP = new Promise((resolve) => {
+      sw.win.handleRuntimeMessage(
+        { type: "pinboard_api_call", url: "https://api.pinboard.in/v1/tags/get?auth_token=alice%3Atok&format=json" },
+        extSender(sw, "popup.html"),
+        resolve
+      );
+    });
+    const bgTargetP = sw.win._dedupedBookmarkCheck(BASE_INTENT.url, auth);
+    for (let i = 0; i < 12; i++) await Promise.resolve();
+
+    // 3. Popup opens on BASE_INTENT.url and sends lookup_bookmark -> must promote the existing queued check from 0 -> 2!
+    const lookupP = new Promise((resolve) => {
+      sw.win.handleRuntimeMessage(
+        { type: "lookup_bookmark", url: BASE_INTENT.url, account: "alice" },
+        extSender(sw, "popup.html"),
+        resolve
+      );
+    });
+    for (let i = 0; i < 12; i++) await Promise.resolve();
+
+    // Step 1st cooldown (t=83100): promoted BASE_INTENT.url check must overtake tags/get without a duplicate posts/get!
+    const t1 = timers.shift();
+    clock += t1.ms;
+    t1.fn();
+    const [lookupReply, bgTargetRes] = await Promise.all([lookupP, bgTargetP, pBg0]);
+    equal(lookupReply?.ok, true);
+    equal(lookupReply?.posts?.[0]?.description, "Promoted");
+    equal(bgTargetRes?.bookmarked, true);
+    equal(dispatches.length, 2);
+    equal(dispatches[1].target, BASE_INTENT.url, "promoted check must overtake tags/get at t0+3100ms");
+
+    // Step 2nd cooldown (t=86200): tags/get finishes cleanly.
+    const t2 = timers.shift();
+    clock += t2.ms;
+    t2.fn();
+    const tagsReply = await tagsP;
+    equal(tagsReply?.ok, true);
+    equal(dispatches.length, 3);
+    equal(dispatches[2].path, "/v1/tags/get");
   });
 });
 })();

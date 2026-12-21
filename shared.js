@@ -1325,16 +1325,79 @@ function pbpParseJsonText(text) {
 }
 
 // ---- Pinboard API rate limiter ----
-// Ensures minimum 3.1s between Pinboard API calls
+// Ensures minimum 3.1s between Pinboard API calls.
+// Priority tiers (FIFO within the same tier):
+//   2: active-page bookmark lookup, save/delete mutations, pre-write checks
+//   1: interactive secondary reads (e.g. open popup tags/get, options test)
+//   0: background status checks, badge, tag prewarm, recent list, bulk scans
 const _pinboardQueue = [];
 let _pinboardLastCall = 0;
 let _pinboardProcessing = false;
+
+function _pbpResolvePinboardPriority(url, options) {
+  if (Number.isInteger(options?.priority) && options.priority >= 0 && options.priority <= 2) {
+    return options.priority;
+  }
+  try {
+    const pathname = new URL(url).pathname;
+    if (pathname === "/v1/posts/add" || pathname === "/v1/posts/delete") return 2;
+    if (pathname === "/v1/posts/recent" || pathname === "/v1/posts/all") return 0;
+  } catch (_) { /* swallow-ok: malformed or relative test URL defaults to medium priority */ }
+  return 1;
+}
+
+function _pbpPromotePinboardQueueKey(queueKey, minPriority = 2) {
+  if (typeof queueKey !== "string" || !queueKey) return false;
+  let promoted = false;
+  for (const item of _pinboardQueue) {
+    if (item.queueKey === queueKey && item.priority < minPriority) {
+      item.priority = minPriority;
+      promoted = true;
+    }
+  }
+  return promoted;
+}
+
+function _pbpPinboardAbortError(signal) {
+  return signal?.reason !== undefined
+    ? signal.reason
+    : new DOMException("The operation was aborted.", "AbortError");
+}
 
 // Accepts options.timeoutMs (default 15000) to override abort timeout per call.
 // Non-critical endpoints (e.g. suggest) should pass a shorter value to fail fast.
 function pinboardFetch(url, options) {
   return new Promise((resolve, reject) => {
-    _pinboardQueue.push({ url, options: options || {}, resolve, reject });
+    const opts = options || {};
+    if (opts.signal?.aborted) {
+      reject(_pbpPinboardAbortError(opts.signal));
+      return;
+    }
+    const entry = {
+      url,
+      options: opts,
+      priority: _pbpResolvePinboardPriority(url, opts),
+      queueKey: typeof opts.queueKey === "string" ? opts.queueKey : "",
+      resolve,
+      reject,
+      cleanupAbort: null,
+    };
+    if (opts.signal && typeof opts.signal.addEventListener === "function") {
+      const onAbort = () => {
+        const idx = _pinboardQueue.indexOf(entry);
+        if (idx !== -1) {
+          _pinboardQueue.splice(idx, 1);
+          entry.cleanupAbort = null;
+          reject(_pbpPinboardAbortError(opts.signal));
+        }
+      };
+      opts.signal.addEventListener("abort", onAbort, { once: true });
+      entry.cleanupAbort = () => {
+        opts.signal.removeEventListener("abort", onAbort);
+        entry.cleanupAbort = null;
+      };
+    }
+    _pinboardQueue.push(entry);
     // The pump settles each queued item's own promise; its return value is
     // advisory. Log unexpected pump-level failures without unhandled rejection
     // (the finally inside guarantees the flag resets either way).
@@ -1367,16 +1430,24 @@ async function _processPinboardQueue() {
   if (_pinboardProcessing || !_pinboardQueue.length) return;
   _pinboardProcessing = true;
   try {
+    const pickHighestPriorityIndex = () => {
+      let bestIdx = 0;
+      for (let i = 1; i < _pinboardQueue.length; i++) {
+        if (_pinboardQueue[i].priority > _pinboardQueue[bestIdx].priority) bestIdx = i;
+      }
+      return bestIdx;
+    };
+
     while (_pinboardQueue.length) {
-      const { url, options, resolve, reject } = _pinboardQueue.shift();
-      // Cross-context coordination: read shared timestamp from storage.
+      // Cross-context / SW-restart coordination: read shared timestamp from storage.
       // _pbRateLimitTs is an ABSOLUTE persisted timestamp — after a backwards
       // clock step (VM resume, NTP correction, dead CMOS battery) a stored
       // value can sit far in the "future" and would stall this single-threaded
       // pump (and every caller behind it) until the wall clock catches up.
-      // Legitimate reservations never exceed now + 3100 (+ concurrent-writer
+      // Legitimate timestamps never exceed now + 3100 (+ concurrent-writer
       // skew), so ignore anything beyond a 8100ms horizon as clock damage.
       const now = Date.now();
+      if (_pinboardLastCall > now + 8100) _pinboardLastCall = 0;
       let lastCall = _pinboardLastCall;
       try {
         const stored = await chrome.storage.local.get("_pbRateLimitTs");
@@ -1386,28 +1457,73 @@ async function _processPinboardQueue() {
       } catch (error) {
         console.warn("[pinboard-queue] rate-limit timestamp read failed:", error?.name, error?.message);
       }
+      if (!_pinboardQueue.length) break;
+
       // Clamp: 3100ms is the physical upper bound of this rate limit — a larger
       // computed wait can only mean the time base is untrustworthy.
+      // Sleep BEFORE dequeuing so higher-priority active-page requests arriving
+      // during the 3.1s cooldown overtake queued low-priority background items.
       const wait = Math.min(3100, Math.max(0, 3100 - (now - lastCall)));
-      // Reserve the time slot BEFORE waiting/fetching to prevent race conditions
-      // between popup and background contexts reading stale timestamps
-      const reservedTime = now + wait;
-      _pinboardLastCall = reservedTime;
-      try { await chrome.storage.local.set({ _pbRateLimitTs: reservedTime }); }
-      catch (error) { console.warn("[pinboard-queue] rate-limit timestamp write failed:", error?.name, error?.message); }
-      if (wait > 0) await new Promise(r => setTimeout(r, wait));
+      if (wait > 0) {
+        const targetWake = now + wait;
+        await new Promise((r) => setTimeout(r, wait));
+        const earlyMs = targetWake - Date.now();
+        if (earlyMs > 0 && earlyMs <= 50) {
+          await new Promise((r) => setTimeout(r, earlyMs));
+        }
+        if (!_pinboardQueue.length) break;
+      }
+
+      let bestIdx = pickHighestPriorityIndex();
+      if (_pinboardQueue[bestIdx].priority < 2 && typeof globalThis._pbpAwaitPendingLookupAdmissions === "function") {
+        const pendingAdmission = globalThis._pbpAwaitPendingLookupAdmissions();
+        if (pendingAdmission) {
+          await pendingAdmission;
+          if (!_pinboardQueue.length) break;
+        }
+      }
+      bestIdx = pickHighestPriorityIndex();
+      const [item] = _pinboardQueue.splice(bestIdx, 1);
+      item.cleanupAbort?.();
+      if (typeof item.options?.shouldDropBeforeDispatch === "function") {
+        let shouldDrop = false;
+        try {
+          shouldDrop = await item.options.shouldDropBeforeDispatch();
+        } catch (error) {
+          console.warn("[pinboard-queue] pre-dispatch drop check failed:", error?.name, error?.message);
+        }
+        if (shouldDrop) {
+          const dropErr = new Error("popup_closed");
+          dropErr.code = "popup_closed";
+          item.reject(dropErr);
+          continue;
+        }
+      }
+
       let authorizedUrl;
       try {
-        authorizedUrl = await _authorizeFreshPinboardUrl(url);
+        authorizedUrl = await _authorizeFreshPinboardUrl(item.url);
       } catch (error) {
-        reject(error);
+        item.reject(error);
         continue;
       }
+      if (item.options?.signal?.aborted) {
+        item.reject(_pbpPinboardAbortError(item.options.signal));
+        continue;
+      }
+
+      // Stamp the rate-limit slot ONLY for a request that actually dispatches,
+      // so aborted, closed-popup, or account_changed items burn zero budget.
+      const dispatchTime = Date.now();
+      _pinboardLastCall = dispatchTime;
+      try { await chrome.storage.local.set({ _pbRateLimitTs: dispatchTime }); }
+      catch (error) { console.warn("[pinboard-queue] rate-limit timestamp write failed:", error?.name, error?.message); }
+
       // Fire without awaiting — rate limit is timing-based (gap between request starts),
       // not completion-based. Awaiting each fetch caused queue starvation: a slow/hung
       // request (e.g. suggest for a niche URL) would delay all subsequent queued requests
       // by its full timeout duration.
-      _executePinboardFetch(authorizedUrl, options, resolve, reject);
+      _executePinboardFetch(authorizedUrl, item.options, item.resolve, item.reject);
     }
   } finally {
     // An escaped exception must never pin the flag: that would freeze this
@@ -1417,7 +1533,13 @@ async function _processPinboardQueue() {
 }
 
 function _executePinboardFetch(url, options, resolve, reject) {
-  const { timeoutMs = 15000, ...fetchOpts } = options;
+  const {
+    timeoutMs = 15000,
+    priority: _priority,
+    queueKey: _queueKey,
+    shouldDropBeforeDispatch: _shouldDropBeforeDispatch,
+    ...fetchOpts
+  } = options;
   // The deadline must outlive the fetch promise: it settles as soon as the
   // response HEADERS arrive, while every caller then awaits res.text() /
   // res.json(). A hand-cleared setTimeout disarms the abort at that moment and

@@ -248,6 +248,12 @@ function _scheduleTabCheck(tabId, fn, delay) {
   }, delay));
 }
 const _pendingChecks = new Map(); // auth epoch + URL -> Promise
+const _pendingCheckMeta = new Map(); // auth epoch + URL -> { priority, networkEnqueued, listeners }
+const _pendingLookupAdmissions = new Set();
+
+globalThis._pbpAwaitPendingLookupAdmissions = () => (
+  _pendingLookupAdmissions.size ? Promise.all([..._pendingLookupAdmissions]) : null
+);
 
 function invalidateBookmarkAuthState() {
   _bookmarkAuthEpoch++;
@@ -267,6 +273,7 @@ function pbpResetBookmarkStatusView() {
   const epoch = _bookmarkAuthEpoch;
   statusCache.clear();
   _pendingChecks.clear();
+  _pendingCheckMeta.clear();
   _lastIconState.clear();
   _iconPageUrl.clear();
   _lastCheckedUrl.clear();
@@ -343,14 +350,39 @@ async function debouncedCheck(url) {
 // Resolves {bookmarked, failure?} (see pbpCheckBookmarkStatus): both callers
 // share one request, and a self-hosted failure's cause reaches the popup
 // without a second request against the same server.
-function _dedupedBookmarkCheck(url, capturedAuth = null) {
+function _dedupedBookmarkCheck(url, capturedAuth = null, priority = 0, onNetworkEnqueued = null) {
   const pendingKey = _bookmarkAuthEpoch + "\n" + url;
   const inFlight = _pendingChecks.get(pendingKey);
-  if (inFlight) return inFlight;
-  const promise = pbpCheckBookmarkStatus(url, capturedAuth);
+  if (inFlight) {
+    const meta = _pendingCheckMeta.get(pendingKey);
+    if (meta && priority > meta.priority) {
+      meta.priority = priority;
+      if (typeof _pbpPromotePinboardQueueKey === "function") {
+        _pbpPromotePinboardQueueKey(pendingKey, priority);
+      }
+    }
+    if (typeof onNetworkEnqueued === "function") {
+      if (!meta || meta.networkEnqueued) onNetworkEnqueued();
+      else meta.listeners.push(onNetworkEnqueued);
+    }
+    return inFlight;
+  }
+  const meta = {
+    priority,
+    networkEnqueued: false,
+    listeners: typeof onNetworkEnqueued === "function" ? [onNetworkEnqueued] : [],
+    notifyNetworkEnqueued() {
+      if (this.networkEnqueued) return;
+      this.networkEnqueued = true;
+      for (const fn of this.listeners.splice(0)) fn();
+    },
+  };
+  _pendingCheckMeta.set(pendingKey, meta);
+  const promise = pbpCheckBookmarkStatus(url, capturedAuth, { queueKey: pendingKey, meta });
   _pendingChecks.set(pendingKey, promise);
   return promise.finally(() => {
     if (_pendingChecks.get(pendingKey) === promise) _pendingChecks.delete(pendingKey);
+    if (_pendingCheckMeta.get(pendingKey) === meta) _pendingCheckMeta.delete(pendingKey);
   });
 }
 
@@ -582,7 +614,7 @@ function setIcon(tabId, state, pageUrl) {
 // keeps its last known state, and the popup names the cause at once instead
 // of asking the server again (a linkding check makes it fetch the page, up to
 // one timeout per request).
-async function pbpCheckBookmarkStatus(url, capturedAuth = null) {
+async function pbpCheckBookmarkStatus(url, capturedAuth = null, { queueKey = "", meta = null } = {}) {
   const auth = capturedAuth || await getCurrentBookmarkAuth();
   if (!auth.token || !auth.account) return { bookmarked: false };
   if (capturedAuth && !pbpBookmarkAuthIsCurrent(auth)) return { bookmarked: false };
@@ -591,12 +623,18 @@ async function pbpCheckBookmarkStatus(url, capturedAuth = null) {
   if (cached && Date.now() - cached.timestamp < CACHE_TTL) return { bookmarked: cached.bookmarked };
   try {
     if (pbpSelfHostedAuth(auth)) {
+      meta?.notifyNetworkEnqueued();
       const found = await fetchExistingBookmark(url, auth.token, auth);
       if (!found.lookupFailed) return { bookmarked: !!found.exists };
       console.warn("[bookmark-status] self-hosted check failed:", found.reason, found.httpStatus);
       return { bookmarked: null, failure: { reason: found.reason, ...(Number.isInteger(found.httpStatus) ? { httpStatus: found.httpStatus } : {}) } };
     }
-    const resp = await pinboardFetch(`https://api.pinboard.in/v1/posts/get?auth_token=${auth.token}&format=json&url=${encodeURIComponent(url)}`);
+    const respPromise = pinboardFetch(
+      `https://api.pinboard.in/v1/posts/get?auth_token=${auth.token}&format=json&url=${encodeURIComponent(url)}`,
+      { priority: meta?.priority ?? 0, ...(queueKey ? { queueKey } : {}) }
+    );
+    meta?.notifyNetworkEnqueued();
+    const resp = await respPromise;
     if (!resp.ok) return { bookmarked: false };
     const data = await resp.json();
     const posts = data.posts || [];
@@ -696,20 +734,20 @@ async function pbpVerifyBookmarkConnection({service, baseUrl, token, gateway}) {
   }
 }
 async function pbpBookmarkPostsResponse(auth, url) {
-  if (!pbpSelfHostedAuth(auth)) return pinboardFetch(`https://api.pinboard.in/v1/posts/get?auth_token=${auth.token}&format=json&url=${encodeURIComponent(url)}`);
+  if (!pbpSelfHostedAuth(auth)) return pinboardFetch(`https://api.pinboard.in/v1/posts/get?auth_token=${auth.token}&format=json&url=${encodeURIComponent(url)}`, { priority: 2 });
   const {bookmark, metadata} = await pbpBookmarkClient(auth).check(url);
   return {ok:true, status:200, json:async () => ({posts:bookmark ? [pbpBookmarkAsPinboardPost(bookmark)] : [], metadata})};
 }
 async function pbpBookmarkDeleteResponse(auth, url) {
-  if (!pbpSelfHostedAuth(auth)) return pinboardFetch(`https://api.pinboard.in/v1/posts/delete?auth_token=${auth.token}&url=${encodeURIComponent(url)}&format=json`);
+  if (!pbpSelfHostedAuth(auth)) return pinboardFetch(`https://api.pinboard.in/v1/posts/delete?auth_token=${auth.token}&url=${encodeURIComponent(url)}&format=json`, { priority: 2 });
   const client = pbpBookmarkClient(auth);
   const bookmark = await client.lookup(url);
   if (bookmark) await client.remove(bookmark);
   return {ok:true, status:200, json:async () => ({result_code:"done"})};
 }
-async function pbpBookmarkTagCounts(auth) {
+async function pbpBookmarkTagCounts(auth, { priority = 1 } = {}) {
   if (pbpSelfHostedAuth(auth)) return Object.fromEntries((await pbpBookmarkClient(auth).tags()).map(tag => [tag.name, tag.count]));
-  const resp = await pinboardFetch(`https://api.pinboard.in/v1/tags/get?auth_token=${auth.token}&format=json`);
+  const resp = await pinboardFetch(`https://api.pinboard.in/v1/tags/get?auth_token=${auth.token}&format=json`, { priority });
   if (!resp.ok) throw Object.assign(new Error("bookmark_tags"), {status:resp.status});
   return resp.json();
 }
@@ -913,7 +951,7 @@ function validateSaveIntent(intent) {
 
 // Delivery-time merge/skip decisions always use a fresh read. statusCache remains
 // a presentation cache and is refreshed only after a successful lookup.
-async function fetchExistingBookmark(url, token, auth = pbpCaptureBookmarkAuth(token)) {
+async function fetchExistingBookmark(url, token, auth = pbpCaptureBookmarkAuth(token), { priority = 2 } = {}) {
   try {
     if (pbpSelfHostedAuth(auth)) {
       // Keep linkding's page prefill and URL rule tags with the lookup that
@@ -924,7 +962,7 @@ async function fetchExistingBookmark(url, token, auth = pbpCaptureBookmarkAuth(t
       return {exists:!!bookmark, lookupFailed:false, post:posts[0] || null, bookmark, metadata};
     }
 
-    const resp = await pinboardFetch(`https://api.pinboard.in/v1/posts/get?auth_token=${token}&format=json&url=${encodeURIComponent(url)}`);
+    const resp = await pinboardFetch(`https://api.pinboard.in/v1/posts/get?auth_token=${token}&format=json&url=${encodeURIComponent(url)}`, { priority });
     if (!resp.ok) {
       const httpStatus = Number.isInteger(resp.status) ? resp.status : undefined;
       const reason = httpStatus === 401 || httpStatus === 403 ? "not_logged_in" : "http";
@@ -4350,7 +4388,7 @@ async function prewarmTagsNow() {
   const auth = await getCurrentBookmarkAuth();
   if (!auth.token) return;
   try {
-    const data = await pbpBookmarkTagCounts(auth);
+    const data = await pbpBookmarkTagCounts(auth, { priority: 0 });
     if (!pbpBookmarkAuthIsCurrent(auth)) return;
     // Store only the count map + timestamp; the popup rebuilds the sorted tag list
     // from counts on read (deterministic), so storing the array too is dead weight.
@@ -5158,16 +5196,23 @@ function handleRuntimeMessage(message, sender, sendResponse) {
   if (message.type === "lookup_bookmark" && message.url) {
     const url = message.url;
     const refuse = () => sendResponse({ ok: false, status: 0, error: "account_changed", posts: null, account: "" });
+    let releaseAdmission;
+    const admission = new Promise((resolve) => { releaseAdmission = resolve; });
+    _pendingLookupAdmissions.add(admission);
+    const finishAdmission = () => {
+      if (_pendingLookupAdmissions.delete(admission)) releaseAdmission();
+    };
     (async () => {
       const auth = await getCurrentBookmarkAuth();
       if (!message.account || message.account !== auth.account) { refuse(); return; }
       if (!auth.token) { refuse(); return; }
+      if (pbpSelfHostedAuth(auth)) finishAdmission();
       const freshPosts = () => pbpStatusCacheFormPosts(pbpStatusCacheGet(url, auth), auth);
       const freshMetadata = () => pbpStatusCacheGet(url, auth)?.metadata ?? null;
       await pbpStatusCacheRestore(url, auth);
       let posts = freshPosts();
       if (!posts) {
-        const check = await _dedupedBookmarkCheck(url, auth);
+        const check = await _dedupedBookmarkCheck(url, auth, 2, finishAdmission);
         if (!pbpBookmarkAuthIsCurrent(auth)) { refuse(); return; }
         // A self-hosted check that already failed is answered with its cause:
         // asking the same server again only doubles the wait (linkding fetches
@@ -5188,7 +5233,11 @@ function handleRuntimeMessage(message, sender, sendResponse) {
         // never needs this extra request, though --
         // pbpCheckBookmarkStatus() still writes `posts: []` on success, and `[]` is
         // truthy, so freshPosts() returns it and this second request is skipped.
-        const resp = await (pbpSelfHostedAuth(auth) ? pbpBookmarkPostsResponse(auth, url) : pinboardFetch(`https://api.pinboard.in/v1/posts/get?auth_token=${auth.token}&format=json&url=${encodeURIComponent(url)}`));
+        const respPromise = pbpSelfHostedAuth(auth)
+          ? pbpBookmarkPostsResponse(auth, url)
+          : pinboardFetch(`https://api.pinboard.in/v1/posts/get?auth_token=${auth.token}&format=json&url=${encodeURIComponent(url)}`, { priority: 2 });
+        finishAdmission();
+        const resp = await respPromise;
         if (!resp.ok) {
           sendResponse({ ok: false, status: resp.status, error: resp.error || "", posts: null, account: auth.account });
           return;
@@ -5208,7 +5257,7 @@ function handleRuntimeMessage(message, sender, sendResponse) {
       console.warn("[lookup_bookmark] failed:", e && e.name, e && e.message);
       _bgDiagError("bookmark_lookup", Number.isInteger(e?.status) ? "http" : "network", e, e?.status);
       sendResponse({ ok: false, status: 0, error: e?.code || "Failed to fetch", ...(Number.isInteger(e?.status) ? { httpStatus: e.status } : {}), posts: null, account: "" });
-    });
+    }).finally(finishAdmission);
     return true;
   }
 
@@ -5372,21 +5421,62 @@ function handleRuntimeMessage(message, sender, sendResponse) {
       sendResponse({ ok: false, status: 0, text: "", error: "invalid_pinboard_api_url" });
       return true;
     }
+    let senderPath = "";
+    try { if (sender?.url) senderPath = new URL(sender.url).pathname; }
+    catch (_) { /* swallow-ok: synthetic test sender without valid URL */ }
+    const trackPopupLifecycle = senderPath === "/popup.html"
+      && !sender?.tab
+      && message.fromPopup === true
+      && typeof chrome?.runtime?.getContexts === "function";
+    const popupContextsPromise = trackPopupLifecycle
+      ? chrome.runtime.getContexts({ contextTypes: ["POPUP"] }).catch((e) => {
+          console.warn("[pinboard-queue] popup context snapshot failed:", e?.name, e?.message);
+          return null;
+        })
+      : null;
     getCurrentBookmarkAuth().then(async (auth) => {
       const authorizedUrl = pbpAuthorizePinboardApiUrl(message.url, auth.token);
       if (!authorizedUrl) {
         sendResponse({ ok: false, status: 0, text: "", error: "account_changed" });
         return;
       }
+      const pathname = new URL(authorizedUrl).pathname;
       const immediate = message.immediate === true
-        && new URL(authorizedUrl).pathname === "/v1/posts/suggest";
+        && pathname === "/v1/posts/suggest";
       // timeoutMs pass-through (roadmap #23): options' tag-governance calls
       // need 30s for posts/all-sized reads; clamp so a page can't park a
       // queue slot forever.
       const timeoutMs = Math.min(60000, Math.max(1000, Number(message.timeoutMs) || 15000));
+      const priority = (senderPath === "/popup.html" && pathname === "/v1/posts/get" && message.priority === 2)
+        ? 2
+        : undefined;
+      // Tab-hosted popup.html (e.g. chrome.tabs.create or direct navigation) has
+      // sender.tab and registers as contextType "TAB", never "POPUP" — only real
+      // toolbar action popups (!sender?.tab) are eligible for POPUP-close pruning.
+      // Note: Chromium MV3 omits sender.documentId on extension popup pages, so we
+      // bind to the live POPUP context's documentId/contextId captured on arrival.
+      let shouldDropBeforeDispatch;
+      if (popupContextsPromise && (pathname === "/v1/tags/get" || pathname === "/v1/posts/recent")) {
+        const initialCtxs = await popupContextsPromise;
+        if (Array.isArray(initialCtxs)) {
+          const initialIds = new Set(initialCtxs.map((c) => c?.documentId || c?.contextId || "POPUP"));
+          if (!initialIds.size) {
+            sendResponse({ ok: false, status: 0, text: "", error: "popup_closed" });
+            return;
+          }
+          shouldDropBeforeDispatch = async () => {
+            const ctxs = await chrome.runtime.getContexts({ contextTypes: ["POPUP"] });
+            return !Array.isArray(ctxs) || !ctxs.some((c) => initialIds.has(c?.documentId || c?.contextId || "POPUP"));
+          };
+        }
+      }
       const res = immediate
         ? await pinboardFetchImmediate(authorizedUrl, { timeoutMs: 8000 })
-        : await pinboardFetch(authorizedUrl, { timeoutMs });
+        : await pinboardFetch(authorizedUrl, {
+            timeoutMs,
+            ...(priority !== undefined ? { priority } : {}),
+            ...(shouldDropBeforeDispatch ? { shouldDropBeforeDispatch } : {}),
+          });
         const text = await res.text();
         if (!pbpBookmarkAuthIsCurrent(auth)) {
           sendResponse({ ok: false, status: 0, text: "", error: "account_changed" });
@@ -5955,7 +6045,7 @@ async function _runBatchSave(tabs, expectedAccount, resumeState = null) {
         // too: only a new bookmark is sent that title (a merge keeps the
         // server's), so only a page not saved yet is counted too long.
         let lookup;
-        if (mode === "skip" || titleTooLong) lookup = { url: bookmarkUrl, account, found: await fetchExistingBookmark(bookmarkUrl, itemAuth.token, itemAuth) };
+        if (mode === "skip" || titleTooLong) lookup = { url: bookmarkUrl, account, found: await fetchExistingBookmark(bookmarkUrl, itemAuth.token, itemAuth, { priority: 0 }) };
         const settled = !!lookup && ((mode === "skip" && lookup.found.exists) || (lookup.found.lookupFailed && !lookup.found.retryable));
         // Counted before any page read, AI request or write.
         if (titleTooLong && !lookup.found.exists && !lookup.found.lookupFailed) { tooLong++; continue; }

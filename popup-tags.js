@@ -253,7 +253,7 @@ function pbpPopupTagContext(s = settings) {
 const PREWARM_STALE_CEILING = PBP_TAG_VOCAB_STALE_CEILING;
 let _popupUserTagAccount = "";
 
-async function fetchAllUserTags(token) {
+async function fetchAllUserTags(token, lookupDispatched = null) {
   const cacheKey = "cached_user_tags";
   const account = (typeof settings === "object" && pbpBookmarkServiceId(settings) !== "pinboard" ? pbpBookmarkConnection(settings).account : pbpPinboardAccountFromToken(token));
   if (!account || !pbpPopupTagAccountIsCurrent(account)) return;
@@ -287,11 +287,15 @@ async function fetchAllUserTags(token) {
   if (!pbpPopupTagAccountIsCurrent(account)) return;
   // Fetch from Pinboard (fresh, or cached-expired, or prewarmed-stale/missing)
   try {
-    const resp = await (pbpBookmarkServiceId(settings) === "pinboard" ? pinboardFetch(`https://api.pinboard.in/v1/tags/get?auth_token=${token}&format=json`) : pbpPopupBookmarkApi("tags"));
-    if (!pbpPopupTagAccountIsCurrent(account)) return;
     const tagService = pbpBookmarkServiceId(settings);
+    if (tagService === "pinboard" && lookupDispatched) {
+      await lookupDispatched;
+      if (!pbpPopupTagAccountIsCurrent(account)) return;
+    }
+    const resp = await (tagService === "pinboard" ? pinboardFetch(`https://api.pinboard.in/v1/tags/get?auth_token=${token}&format=json`) : pbpPopupBookmarkApi("tags"));
+    if (!pbpPopupTagAccountIsCurrent(account)) return;
     // Self-hosted never redirects to the Pinboard login, so only Pinboard may stay silent on 401.
-    if (resp.status === 401 && tagService === "pinboard") return; // pinboardFetch already redirected to login
+    if ((resp.status === 401 || resp.error === "popup_closed") && tagService === "pinboard") return; // pinboardFetch already redirected to login
     if (!resp.ok) {
       const tagFailure = {reason:resp.error, httpStatus:resp.status};
       const tagFailureKey = pbpBookmarkFailureKey(tagFailure, tagService);
