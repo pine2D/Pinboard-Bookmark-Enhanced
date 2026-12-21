@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="610"><title>library-vocab Tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="635"><title>library-vocab Tests</title>
 <link rel="stylesheet" href="../library.css">
 <style>
 body{font-family:monospace;padding:16px}.case{padding:5px;border-bottom:1px solid #ddd}.pass{color:#176}.fail{color:#b00}
@@ -5019,6 +5019,394 @@ await (async () => {
       _pbpDictEntryMount = old.mount; _pbpDictSlotRun = old.remote; _pbpDictEcdictSide = old.local;
       _pbpDictCedictSide = old.cedict; _pbpDictPackSide = old.packs; _pbpVocabAutoLookup = old.auto;
       pbpReadSettingsWithSecrets = old.settings; _vocabRows = old.rows; _vocabCurrentOwner = old.owner;
+    }
+  }
+
+  // ---- Batch 3 real-script coverage: detail lemma/group/speak controls, batch toolbar, export menu, mount callbacks & IME sync ----
+  {
+    const owner = "acct_vocab_b3";
+    const origOwnerFn = pbpVocabCurrentOwner;
+    const origChrome = window.chrome;
+    const origSetLemma = window.pbpVocabSetLemma;
+    const origSetNote = window.pbpVocabSetNote;
+    const origAddGrp = window.pbpVocabBatchAddGroup;
+    const origRemGrp = window.pbpVocabBatchRemoveGroup;
+    const origSetStatus = window.pbpVocabBatchSetStatus;
+    const origAll = window.pbpVocabAll;
+    const origSpeak = window.pbpDictSpeak;
+    const origEudicReady = window.pbpVocabEudicReady;
+    const origExportTsv = window.pbpVocabExportTsv;
+    const origOpenTab = window.pbpOpenExtensionTab;
+    const origSecretState = window.pbpReadSecretSyncState;
+    const origSoftReload = _pbpVocabSoftReload;
+    const origAutoLookup = _pbpVocabAutoLookup;
+    const origLocalProbe = _pbpVocabLocalProbe;
+    const origDictCacheGet = _pbpDictCacheGet;
+    const origEntryMount = _pbpDictEntryMount;
+    const origSlotRun = _pbpDictSlotRun;
+    const origEcdictSide = _pbpDictEcdictSide;
+    const origCedictSide = _pbpDictCedictSide;
+    const origPackSide = _pbpDictPackSide;
+    const origViewShown = _vocabViewShown;
+
+    let memRows = [
+      { id: "b3_1", owner, term: "running", lemma: "run", language: "en", gloss: "moving fast", note: "init", status: "new", groups: ["Sports"], contexts: [{ quote: "She was running.", articleTitle: "Track" }], updatedAt: 500 },
+      { id: "b3_2", owner, term: "sprint", lemma: "", language: "en", gloss: "short race", note: "", status: "new", groups: [], contexts: [], updatedAt: 400 },
+    ];
+    const settleTick = () => new Promise((r) => setTimeout(r, 10));
+    try {
+      pbpVocabCurrentOwner = async () => owner;
+      window.pbpVocabAll = pbpVocabAll = async (o) => o === owner ? memRows.map((r) => ({ ...r, groups: [...(r.groups || [])] })) : [];
+      window.pbpVocabSetLemma = pbpVocabSetLemma = async (id, o, lemma) => {
+        const row = memRows.find((r) => r.id === id && r.owner === o);
+        if (!row) return false;
+        row.lemma = lemma;
+        return true;
+      };
+      let failNoteOnce = false;
+      window.pbpVocabSetNote = pbpVocabSetNote = async (id, o, note) => {
+        if (failNoteOnce) { failNoteOnce = false; return false; }
+        const row = memRows.find((r) => r.id === id && r.owner === o);
+        if (!row) return false;
+        row.note = note;
+        return true;
+      };
+      window.pbpVocabBatchAddGroup = pbpVocabBatchAddGroup = async (idsToChange, o, name) => {
+        for (const row of memRows) {
+          if (row.owner === o && idsToChange.includes(row.id) && !row.groups.includes(name)) row.groups.push(name);
+        }
+        return idsToChange.length;
+      };
+      window.pbpVocabBatchRemoveGroup = pbpVocabBatchRemoveGroup = async (idsToChange, o, name) => {
+        for (const row of memRows) {
+          if (row.owner === o && idsToChange.includes(row.id)) row.groups = row.groups.filter((g) => g !== name);
+        }
+        return idsToChange.length;
+      };
+      window.pbpVocabBatchSetStatus = pbpVocabBatchSetStatus = async (idsToChange, o, nextStatus) => {
+        for (const row of memRows) {
+          if (row.owner === o && idsToChange.includes(row.id)) row.status = nextStatus;
+        }
+        return idsToChange.length;
+      };
+      // Exercise broadcast .catch when runtime.sendMessage rejects, and _pbpVocabRefreshAuthFlags .catch
+      window.chrome = {
+        runtime: { sendMessage: () => Promise.reject(new Error("no_sw_listener")) },
+        storage: { sync: { get: async () => ({}) } },
+      };
+      window.pbpReadSecretSyncState = async () => { throw new Error("sync_flags_err"); };
+      _pbpVocabAutoLookup = async () => "stub";
+
+      await renderVocabPanel();
+      _pbpVocabClearFilters();
+      _pbpVocabApplyView(true);
+      await settleTick();
+      _pbpVocabOpenSavedWord("b3_1");
+      await settleTick();
+
+      // 1) Lemma Escape revert & Enter save + .vocab-lookup-base click + .vocab-detail-speak click
+      const detailEl = $id("vocab-detail");
+      const lemmaInput = detailEl.querySelector(".vocab-lemma-input");
+      lemmaInput.value = "runner";
+      lemmaInput.dispatchEvent(new Event("input", { bubbles: true }));
+      lemmaInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      check("lemma Escape reverts unsaved edit and disables save button",
+        lemmaInput.value === "run" && detailEl.querySelector(".vocab-lemma-save").disabled === true);
+
+      lemmaInput.value = "ran";
+      lemmaInput.dispatchEvent(new Event("input", { bubbles: true }));
+      lemmaInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      await settleTick();
+      await settleTick();
+      check("lemma Enter saves normalized base form and broadcasts cleanly",
+        memRows[0].lemma === "ran");
+
+      let spoken = null;
+      window.pbpDictSpeak = pbpDictSpeak = (word, lang) => { spoken = word + ":" + lang; };
+      $id("vocab-detail").querySelector(".vocab-detail-speak").click();
+      check("detail speak button invokes pbpDictSpeak with term and language", spoken === "running:en");
+
+      const origLookupOther = _pbpVocabLookupOther;
+      let lookedUpBase = null;
+      _pbpVocabLookupOther = (term, lang) => { lookedUpBase = term + ":" + lang; };
+      try {
+        $id("vocab-detail").querySelector(".vocab-lookup-base").click();
+        check("word-family base lookup button looks up unstored lemma", lookedUpBase === "ran:en");
+      } finally {
+        _pbpVocabLookupOther = origLookupOther;
+      }
+
+      // 2) Detail group editor (#vocab-group-editor) +, -, Escape, and .chip-remove clicks
+      $id("vocab-detail").querySelector(".vocab-edit-groups")?.click();
+      const groupEditor = $id("vocab-group-editor");
+      const detailGroupInput = groupEditor.querySelector(".vocab-group-unit input");
+      const [detailAddBtn] = groupEditor.querySelectorAll(".vocab-group-unit button");
+      detailGroupInput.value = "  Track  ";
+      detailAddBtn.click();
+      await settleTick();
+      await settleTick();
+      check("detail group + button adds normalized group to word", memRows[0].groups.includes("Track"));
+
+      if ($id("vocab-group-editor").hidden) $id("vocab-detail").querySelector(".vocab-edit-groups")?.click();
+      const groupEditorEsc = $id("vocab-group-editor");
+      groupEditorEsc.querySelector(".vocab-group-unit input")
+        .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      const closedByEsc = groupEditorEsc.hidden === true;
+      $id("vocab-detail").querySelector(".vocab-edit-groups")?.click();
+      const groupEditor2 = $id("vocab-group-editor");
+      const detailGroupInput2 = groupEditor2.querySelector(".vocab-group-unit input");
+      const [, detailRemBtn2] = groupEditor2.querySelectorAll(".vocab-group-unit button");
+      detailGroupInput2.value = "Track";
+      detailRemBtn2.click();
+      await settleTick();
+      await settleTick();
+      check("detail group - button removes typed group and Escape closes editor",
+        closedByEsc && !memRows[0].groups.includes("Track"));
+
+      const sportsChipRemove = $id("vocab-group-editor").querySelector(".vocab-detail-group-chips .chip-remove");
+      sportsChipRemove.click();
+      await settleTick();
+      await settleTick();
+      check("detail group chip remove button removes its group", !memRows[0].groups.includes("Sports"));
+
+      // 3) Note save !ok pins .is-error onto matching list card (library-vocab.js:618)
+      failNoteOnce = true;
+      const noteArea = $id("vocab-detail").querySelector(".vocab-note-input");
+      noteArea.value = "will fail once";
+      noteArea.dispatchEvent(new Event("input", { bubbles: true }));
+      document.querySelector(".vocab-note-save").click();
+      await settleTick();
+      await settleTick();
+      const errCard = document.querySelector('#vocab-list > .vocab-card[data-vocab-id="b3_1"]');
+      check("failed note save marks the rebuilt vocabulary card with .is-error",
+        !!errCard && errCard.classList.contains("is-error"));
+
+      // 4) Batch toolbar listeners (#vocab-group-input, #vocab-add-group, #vocab-remove-group, #vocab-mark-known, #vocab-mark-learning, #vocab-clear-selection)
+      _vocabSelected = new Set(["b3_1", "b3_2"]);
+      _pbpVocabSyncSelectionUi();
+      const batchInput = $id("vocab-group-input");
+      batchInput.value = " Finals ";
+      batchInput.dispatchEvent(new Event("input", { bubbles: true }));
+      $id("vocab-add-group").click();
+      await settleTick();
+      await settleTick();
+      check("batch #vocab-add-group adds group to all selected words",
+        memRows.every((r) => r.groups.includes("Finals")));
+
+      _vocabSelected = new Set(["b3_1", "b3_2"]);
+      _pbpVocabSyncSelectionUi();
+      batchInput.value = "Finals";
+      batchInput.dispatchEvent(new Event("input", { bubbles: true }));
+      $id("vocab-remove-group").click();
+      await settleTick();
+      await settleTick();
+      check("batch #vocab-remove-group removes group from selected words",
+        memRows.every((r) => !r.groups.includes("Finals")));
+
+      _vocabSelected = new Set(["b3_1"]);
+      _pbpVocabSyncSelectionUi();
+      $id("vocab-mark-known").click();
+      await settleTick();
+      await settleTick();
+      check("batch #vocab-mark-known marks selected words known", memRows[0].status === "known");
+
+      _vocabSelected = new Set(["b3_1"]);
+      _pbpVocabSyncSelectionUi();
+      $id("vocab-mark-learning").click();
+      await settleTick();
+      await settleTick();
+      check("batch #vocab-mark-learning returns selected words to learning", memRows[0].status === "new");
+
+      _vocabSelected = new Set(["b3_1"]);
+      _pbpVocabSyncSelectionUi();
+      $id("vocab-clear-selection").click();
+      check("batch #vocab-clear-selection empties selection and restores count-row focus",
+        _vocabSelected.size === 0 && document.activeElement === $id("vocab-select-all"));
+
+      // 5) motion-ready _pbpVocabExitSettle wait branch (library-vocab.js:42)
+      document.documentElement.classList.add("motion-ready");
+      try {
+        _vocabExitHoldUntil = performance.now() + 12;
+        await _pbpVocabExitSettle();
+        check("_pbpVocabExitSettle awaits remaining card-exit hold window cleanly",
+          performance.now() >= _vocabExitHoldUntil - 2);
+      } finally {
+        document.documentElement.classList.remove("motion-ready");
+        _vocabExitHoldUntil = 0;
+      }
+
+      // 6) Export menu (#vocab-export-open, pending Escape/pointerdown/otherPopover, settings link, failing export catch)
+      const exportBtn = $id("vocab-export-open");
+      exportBtn.disabled = false;
+      let resolveEudic;
+      window.pbpVocabEudicReady = pbpVocabEudicReady = () => new Promise((r) => { resolveEudic = r; });
+      exportBtn.focus();
+      exportBtn.click();
+      await settleTick();
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      resolveEudic(false);
+      await settleTick();
+      window.pbpVocabEudicReady = pbpVocabEudicReady = () => new Promise((r) => { resolveEudic = r; });
+      exportBtn.click();
+      await settleTick();
+      document.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      resolveEudic(false);
+      await settleTick();
+      check("Escape and outside pointerdown while Eudic readiness is pending cancel export menu before open",
+        !document.querySelector(".vocab-export-menu") && _vocabExportSession === null);
+
+      const popGuard = document.createElement("div");
+      popGuard.setAttribute("popover", "manual");
+      document.body.appendChild(popGuard);
+      try {
+        window.pbpVocabEudicReady = pbpVocabEudicReady = () => new Promise((r) => { resolveEudic = r; });
+        exportBtn.click();
+        await settleTick();
+        popGuard.showPopover();
+        resolveEudic(false);
+        await settleTick();
+        check("opening another popover during Eudic readiness check aborts export menu display",
+          !document.querySelector(".vocab-export-menu"));
+      } finally {
+        try { popGuard.hidePopover(); } catch (_) {}
+        popGuard.remove();
+      }
+
+      window.pbpVocabEudicReady = pbpVocabEudicReady = async () => true;
+      let openedSettingsTab = null;
+      window.pbpOpenExtensionTab = pbpOpenExtensionTab = (page, hash) => { openedSettingsTab = page + "#" + hash; };
+      exportBtn.focus();
+      exportBtn.click();
+      await settleTick();
+      const exportMenu = document.querySelector(".vocab-export-menu");
+      check("export button opens menu with Eudic item and settings link",
+        !!exportMenu && exportMenu.querySelectorAll(".vocab-export-choice").length === 5);
+      const settingsLink = exportMenu.querySelector("a.vocab-export-choice");
+      settingsLink.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+      check("export menu settings item closes menu and opens options.html#vocab",
+        openedSettingsTab === "options.html#vocab" && !document.querySelector(".vocab-export-menu"));
+
+      window.pbpVocabExportTsv = pbpVocabExportTsv = async () => { throw new Error("disk_full"); };
+      exportBtn.click();
+      await settleTick();
+      document.querySelector(".vocab-export-menu .vocab-export-choice").click();
+      await settleTick();
+      check("rejected export promise logs and resets _vocabExportBusy + button state",
+        _vocabExportBusy === false && exportBtn.disabled === false && !exportBtn.hasAttribute("aria-busy"));
+
+      // 7) _pbpDictEntryMount onSettingsChange & onLookup callbacks, autoLookup again(), _pbpVocabResetRef(word), and _pbpVocabLookupLangChanged
+      let capturedEntryOpts = null;
+      let slotRuns = 0;
+      _pbpDictEntryMount = (hostEl, opts) => {
+        capturedEntryOpts = opts;
+        const el = document.createElement("div");
+        return { element: el };
+      };
+      _pbpDictSlotRun = async () => { slotRuns++; return null; };
+      _pbpDictEcdictSide = async () => {};
+      _pbpDictCedictSide = async () => {};
+      _pbpDictPackSide = async () => {};
+      _pbpVocabAutoLookup = origAutoLookup;
+      _pbpVocabLocalProbe = async () => ({
+        source: "cache",
+        norm: { word: "running", entries: [{ pos: "v.", ipas: [], forms: [], senses: [{ gloss: "moving fast" }] }] },
+        packResult: null,
+      });
+      _pbpDictCacheGet = async () => null;
+
+      _pbpVocabResetRef(memRows[0]);
+      await settleTick();
+      const runsAfterAuto = slotRuns;
+      capturedEntryOpts?.onSettingsChange?.();
+      await settleTick();
+      check("dictionary mount onSettingsChange triggers rerun via autoLookup again() callback",
+        runsAfterAuto >= 1 && slotRuns > runsAfterAuto);
+
+      capturedEntryOpts?.onLookup?.("sprint");
+      await settleTick();
+      check("dictionary mount onLookup routes derived headword to _pbpVocabLookupOther",
+        $id("vocab-ref-result").dataset.refTerm === "sprint");
+
+      $id("vocab-ref-result").dataset.refState = "word";
+      delete $id("vocab-ref-result").dataset.refTerm;
+      _pbpVocabRelookedWordId = null;
+      _pbpVocabDetailWordId = "b3_1";
+      const runsBeforeLangChange = slotRuns;
+      _pbpVocabLookupLangChanged();
+      await settleTick();
+      check("_pbpVocabLookupLangChanged re-triggers autoLookup for the open word when not manually relooked",
+        slotRuns > runsBeforeLangChange);
+
+      // 8) IME compositionstart / compositionend / focusout deferred PBP_VOCAB_SYNCED flush
+      let softReloads = 0;
+      let failSoftOnce = true;
+      _pbpVocabSoftReload = async () => {
+        softReloads++;
+        if (failSoftOnce) { failSoftOnce = false; throw new Error("soft_reload_transient"); }
+      };
+      _vocabCurrentOwner = owner;
+      _vocabViewShown = true;
+      const syncListener = _capturedRuntimeListeners[0];
+      // Immediate sync when not editing detail (exercises L3967 + .catch)
+      document.body.focus();
+      syncListener({ type: "PBP_VOCAB_SYNCED", owner });
+      await settleTick();
+      check("PBP_VOCAB_SYNCED triggers immediate soft reload when detail is not being edited",
+        softReloads === 1 && _vocabSyncPending === false);
+
+      // Deferred during IME composition in detail, then flushed on compositionend and focusout
+      const detailFocusBtn = $id("vocab-detail").querySelector(".vocab-detail-speak");
+      detailFocusBtn.focus();
+      detailFocusBtn.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      syncListener({ type: "PBP_VOCAB_SYNCED", owner });
+      const heldDuringIme = softReloads === 1 && _vocabSyncPending === true;
+      detailFocusBtn.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      await settleTick();
+      check("PBP_VOCAB_SYNCED defers reload during detail IME composition and flushes on compositionend",
+        heldDuringIme && softReloads === 2 && _vocabSyncPending === false);
+
+      const activeDetailInput = $id("vocab-detail").querySelector(".vocab-lemma-input");
+      activeDetailInput.focus();
+      syncListener({ type: "PBP_VOCAB_SYNCED", owner });
+      const heldDuringFocus = softReloads === 2 && _vocabSyncPending === true;
+      activeDetailInput.blur();
+      await settleTick();
+      check("focusout flushes pending PBP_VOCAB_SYNCED after focus leaves detail input",
+        heldDuringFocus && softReloads === 3 && _vocabSyncPending === false);
+    } finally {
+      _pbpVocabDictCtrl?.abort(); _pbpVocabDictChildCtrl?.abort();
+      _pbpVocabCloseExportMenu(false);
+      clearTimeout(_vocabFlashTimer);
+      _vocabFlashTimer = 0;
+      pbpVocabCurrentOwner = origOwnerFn;
+      if (origChrome === undefined) delete window.chrome; else window.chrome = origChrome;
+      window.pbpVocabSetLemma = pbpVocabSetLemma = origSetLemma;
+      window.pbpVocabSetNote = pbpVocabSetNote = origSetNote;
+      window.pbpVocabBatchAddGroup = pbpVocabBatchAddGroup = origAddGrp;
+      window.pbpVocabBatchRemoveGroup = pbpVocabBatchRemoveGroup = origRemGrp;
+      window.pbpVocabBatchSetStatus = pbpVocabBatchSetStatus = origSetStatus;
+      window.pbpVocabAll = pbpVocabAll = origAll;
+      window.pbpDictSpeak = pbpDictSpeak = origSpeak;
+      window.pbpVocabEudicReady = pbpVocabEudicReady = origEudicReady;
+      window.pbpVocabExportTsv = pbpVocabExportTsv = origExportTsv;
+      window.pbpOpenExtensionTab = pbpOpenExtensionTab = origOpenTab;
+      window.pbpReadSecretSyncState = origSecretState;
+      _pbpVocabSoftReload = origSoftReload;
+      _pbpVocabAutoLookup = origAutoLookup;
+      _pbpVocabLocalProbe = origLocalProbe;
+      _pbpDictCacheGet = origDictCacheGet;
+      _pbpDictEntryMount = origEntryMount;
+      _pbpDictSlotRun = origSlotRun;
+      _pbpDictEcdictSide = origEcdictSide;
+      _pbpDictCedictSide = origCedictSide;
+      _pbpDictPackSide = origPackSide;
+      _vocabViewShown = origViewShown;
+      _vocabSyncPending = false;
+      _vocabComposing = false;
+      _pbpVocabClearVisibleState();
+      _vocabCurrentOwner = null;
+      _pbpVocabSetLoading(false);
+      _pbpVocabRenderDetail(null);
     }
   }
 

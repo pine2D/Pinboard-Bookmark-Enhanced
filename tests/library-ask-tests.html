@@ -1,0 +1,630 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="16"><title>library-ask Tests</title>
+<link rel="stylesheet" href="../library.css">
+<style>
+body{font-family:monospace;padding:16px}.case{padding:5px;border-bottom:1px solid #ddd;white-space:pre-wrap}.pass{color:#176}.fail{color:#b00;font-weight:bold}
+body.test-narrow-back .ask-library-back{display:inline-flex}
+</style></head>
+<body>
+<!-- Offscreen, not display:none, so getClientRects() and focus checks work
+     identically to the live library.html surface. -->
+<div id="fixture" style="position:fixed;left:-9999px;top:0;width:960px">
+  <div role="tablist">
+    <button type="button" class="lib-tab" id="lib-tab-notes" role="tab" data-view="notes" aria-selected="false">Notes</button>
+    <button type="button" class="lib-tab" id="lib-tab-vocab" role="tab" data-view="vocab" aria-selected="false">Vocabulary</button>
+    <button type="button" class="lib-tab" id="lib-tab-ask" role="tab" data-view="ask" aria-selected="true">Questions</button>
+  </div>
+  <section id="view-notes" class="lib-view" hidden><input id="notes-filter" type="search"></section>
+  <section id="view-vocab" class="lib-view" hidden><input id="vocab-search" type="search"></section>
+  <section id="view-ask" class="lib-view" role="tabpanel" aria-labelledby="lib-tab-ask">
+    <div class="ask-library-workbench">
+      <div class="ask-library-index">
+        <div class="notes-toolbar">
+          <input type="search" id="ask-library-search" aria-label="Search articles, questions and answers" placeholder="Search articles, questions and answers" autocomplete="off" />
+          <button type="button" class="btn" id="ask-library-retry" title="Refresh history" aria-label="Refresh history"><span class="btn-ic" data-ic="refresh"></span></button>
+        </div>
+        <div class="lib-count-row" hidden>
+          <span class="notes-count" id="ask-library-count" aria-live="polite"></span>
+        </div>
+        <p class="save-status" id="ask-library-status" role="status" aria-live="polite"></p>
+        <div class="ask-library-scroll">
+          <div id="ask-library-list" aria-label="Conversation history"></div>
+          <div class="notes-empty" id="ask-library-empty" hidden><span>Completed answers appear here automatically.</span></div>
+        </div>
+      </div>
+      <aside class="ask-library-pane" id="ask-library-detail-pane" aria-label="Conversation history" style="max-height:220px;overflow-y:auto">
+        <div class="lib-cover" id="ask-library-cover">
+          <h2 class="lib-cover-title lib-first-line">Questions</h2>
+          <p class="lib-cover-hint">Choose a conversation to read its answers and source excerpts, or continue in the reader.</p>
+        </div>
+        <div id="ask-library-detail" hidden></div>
+      </aside>
+    </div>
+  </section>
+</div>
+<div id="results"></div>
+
+<script src="fixtures/chrome-mock.js"></script>
+<script>
+const mock = pbpChromeMock.install({
+  storage: {
+    local: {
+      optSyncEnabled: false,
+      personalLibraryAccount: "ask_alpha",
+    },
+    sync: {
+      syncApiKeys: false,
+    },
+  },
+});
+// Real relative path resolution for _pbpLibAskEnsureMarkdown lazy script loading.
+// Start with a nonexistent prefix during initial DOMContentLoaded boot so test #4
+// genuinely exercises cold script.onerror + recovery without DOMContentLoaded pre-caching it.
+let runtimeUrlPrefix = "../nonexistent-dir/";
+chrome.runtime.getURL = (path) => runtimeUrlPrefix + String(path || "").replace(/^\/+/, "");
+
+let restoreCalls = [];
+mock.onSendMessage(async (msg) => {
+  if (msg && msg.type === "PBP_ASK_ARCHIVE_RESTORE") {
+    restoreCalls.push(msg);
+    if (typeof window.__restoreHandler === "function") return window.__restoreHandler(msg);
+    return window.__restoreReply || { ok: true, connected: false };
+  }
+  if (msg && msg.type === "PBP_ASK_ARCHIVE_DIRTY") return { ok: true };
+  return undefined;
+});
+location.hash = "#ask";
+</script>
+<script src="../i18n.js"></script>
+<script src="../shared.js"></script>
+<script src="../vocab-store.js"></script>
+<script src="../ai-cache.js"></script>
+<script src="../ask-archive.js"></script>
+<script src="../library-notes.js"></script>
+<script src="../library-ask.js"></script>
+<script src="../library.js"></script>
+<script>
+// Deterministic t() echo matching library-notes-tests / popup-offline-tests so
+// locale keys and arguments are directly inspectable without network fetches.
+window.t = function t(key, ...values) {
+  return key + (values.length ? ":" + values.join(",") : "");
+};
+
+const resultsEl = document.getElementById("results");
+let pass = 0, fail = 0;
+async function test(name, fn) {
+  const row = document.createElement("div");
+  try {
+    await fn();
+    pass++;
+    row.className = "case pass";
+    row.textContent = "PASS " + name;
+  } catch (err) {
+    fail++;
+    row.className = "case fail";
+    row.textContent = "FAIL " + name + "\n  " + (err && (err.stack || err.message || err));
+  }
+  resultsEl.appendChild(row);
+}
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg || "assertion failed");
+}
+const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+async function settle(pred, label = "condition") {
+  for (let i = 0; i < 250; i++) {
+    if (pred()) return;
+    await tick(5);
+  }
+  throw new Error("timed out waiting for " + label);
+}
+
+(async () => {
+  if (document.readyState === "loading") {
+    await new Promise((r) => document.addEventListener("DOMContentLoaded", r, { once: true }));
+  }
+  await tick(20);
+  const ownerA = "acct_ask_alpha";
+  const ownerB = "acct_ask_beta";
+
+  await test("URL safety helpers reject credentials, non-http schemes, and local-doc sentinel", () => {
+    assert(pbpLibAskSafeUrl("https://example.com/a?x=1") === "https://example.com/a?x=1", "https allowed");
+    assert(pbpLibAskSafeUrl("https://user:secret@example.com/a") === "", "credentials rejected");
+    assert(pbpLibAskSafeUrl("javascript:alert(1)") === "", "javascript rejected");
+    assert(pbpLibAskSafeUrl("not a url") === "", "malformed rejected");
+    const localUrl = pbpLocalDocUrlFromSha256("a".repeat(64));
+    assert(pbpLibAskSafeUrl(localUrl) === localUrl, "safeUrl keeps https local sentinel for internal reopen");
+    assert(pbpLibAskExternalUrl(localUrl) === "", "externalUrl hides local-doc sentinel from external links");
+  });
+
+  await test("NFKC ligature folding maps excerpt indices back to original source text with ellipses", () => {
+    const prefix = "Introductory context words repeated to exceed ninety-six characters before the target hit in prose. ";
+    const suffix = " Trailing context words repeated to exceed ninety-six characters after the target ligature phrase.";
+    const session = {
+      id: "sess_ligature_01",
+      url: "https://example.com/typography",
+      title: "Typography Notes",
+      records: [{
+        id: "rec_lig_1",
+        replacesId: "",
+        q: "How are ligatures handled?",
+        a: prefix + "Eﬀicient ﬁltering preserves author spelling." + suffix + "\n\nCITES: P2",
+        cites: [{ p: 2, quote: "Eﬀicient ﬁltering" }],
+        evidence: [],
+        ts: 1700000001000,
+        model: "gpt-test",
+      }],
+    };
+    const hit = pbpLibAskMatch(session, "efficient filtering");
+    assert(hit && hit.recordId === "rec_lig_1", "folded query matches ligature answer");
+    assert(hit.excerpt.includes("Eﬀicient ﬁltering"), "excerpt preserves original ligature code points: " + hit.excerpt);
+    assert(hit.excerpt.startsWith("…") && hit.excerpt.endsWith("…"), "long surrounding text adds both ellipses: " + hit.excerpt);
+  });
+
+  await test("pbpLibAskMatch prioritizes live answers over replaced versions and falls back to title/URL", () => {
+    const session = {
+      id: "sess_ver_01",
+      url: "https://example.com/compiler-guide",
+      title: "Register Allocation Guide",
+      records: [
+        { id: "r_old", replacesId: "", q: "What is coalescing?", a: "Legacy graph coloring note.", cites: [], evidence: [], ts: 1000, model: "m1" },
+        { id: "r_new", replacesId: "r_old", q: "What is coalescing?", a: "Modern linear scan note.", cites: [], evidence: [], ts: 2000, model: "m2" },
+      ],
+    };
+    assert(pbpLibAskMatch(session, "   ") === null, "blank query returns null");
+    const mLive = pbpLibAskMatch(session, "linear scan");
+    assert(mLive && mLive.recordId === "r_new", "matches live record first");
+    const mOld = pbpLibAskMatch(session, "graph coloring");
+    assert(mOld && mOld.recordId === "r_old", "matches replaced version when live does not match");
+    const mTitle = pbpLibAskMatch(session, "register allocation");
+    assert(mTitle && mTitle.recordId === "", "title match carries empty recordId");
+    const mUrl = pbpLibAskMatch(session, "compiler-guide");
+    assert(mUrl && mUrl.recordId === "", "external URL match carries empty recordId");
+  });
+
+  await test("lazy Markdown loader reports renderer failure cleanly and recovers once scripts load", async () => {
+    $id("view-notes").hidden = true;
+    $id("view-vocab").hidden = true;
+    $id("view-ask").hidden = false;
+    await pbpAskArchiveAppend({
+      owner: ownerA,
+      sessionId: "sess_alpha_01",
+      url: "https://alpha.example/article",
+      title: "Alpha Deep Dive",
+      record: {
+        q: "What does Alpha prove?",
+        a: "## Summary\n\nAlpha proves **soundness** with ![diagram alt](https://tracker.invalid/img.png), [reference](https://ref.example/doc), [cred](https://user:secret@bad.example/x), [local](" + pbpLocalDocUrlFromSha256("c".repeat(64)) + "), and [bad](javascript:alert(1)).\n\nCITES: P1",
+        cites: [{ p: 1, quote: "Theorem 1 establishes soundness." }],
+        evidence: [
+          { p: 1, quote: "Theorem 1 establishes soundness.", state: "matched", sourceUrl: "https://alpha.example/article" },
+          { p: 2, quote: "Changed paragraph.", state: "source-changed", sourceUrl: "", time: 12, deepUrl: "https://alpha.example/article?t=12" },
+          { p: 3, quote: "Unverified cite.", state: "unverified", sourceUrl: "" },
+        ],
+        ts: 1700000100000,
+        model: "claude-test",
+        blocksHash: "bh1",
+      },
+    });
+
+    runtimeUrlPrefix = "../nonexistent-dir/";
+    await pbpLibAskRefresh();
+    assert($id("ask-library-status").classList.contains("bad"), "failed script load marks status bad");
+    assert($id("ask-library-status").textContent.includes("askHistoryLoadFailed"), "failed script load shows askHistoryLoadFailed");
+
+    runtimeUrlPrefix = "../";
+    _libAskRequestedSession = "sess_alpha_01";
+    await pbpLibAskRefresh();
+    assert($id("ask-library-status").textContent === "", "recovered load clears error status");
+    assert(_libAskSelected === "sess_alpha_01", "requested askSession auto-selects matching session");
+    assert(document.body.classList.contains("lib-narrow-ask"), "auto-selected askSession sets lib-narrow-ask");
+    assert($id("ask-library-count").title.includes("askHistoryConversationsOne:1") &&
+      $id("ask-library-count").title.includes("askHistoryArticlesOne:1"),
+      "single conversation and article render singular count keys: " + $id("ask-library-count").title);
+  });
+
+  await test("rendered answer sanitizes heading IDs, replaces remote images with alt text, and strips unsafe links", () => {
+    const answer = $id("ask-library-detail").querySelector(".ask-library-answer");
+    assert(answer, "detail rendered answer container");
+    assert(answer.querySelectorAll("img").length === 0, "no live <img> left in answer DOM");
+    assert(answer.textContent.includes("diagram alt"), "image alt text preserved inline");
+    assert(answer.querySelectorAll("[id]").length === 0, "all [id] attributes stripped inside answer");
+    const links = [...answer.querySelectorAll("a")];
+    const safeLink = links.find((a) => a.textContent === "reference");
+    const credLink = links.find((a) => a.textContent === "cred");
+    const localLink = links.find((a) => a.textContent === "local");
+    const badLink = links.find((a) => a.textContent === "bad");
+    assert(safeLink && safeLink.getAttribute("href") === "https://ref.example/doc" && safeLink.target === "_blank", "safe link preserved with _blank");
+    assert(credLink && !credLink.hasAttribute("href"), "credentialed https link stripped of href by pbpLibAskExternalUrl");
+    assert(localLink && !localLink.hasAttribute("href"), "local-doc sentinel link stripped of href by pbpLibAskExternalUrl");
+    assert(!badLink || !badLink.hasAttribute("href"), "unsafe scheme link stripped of href");
+  });
+
+  await test("earlier replaced versions render in collapsible history and preserve disclosure + focus across re-render", async () => {
+    const firstList = await pbpAskArchiveRead({ owner: ownerA });
+    const firstRecordId = firstList.find((s) => s.id === "sess_alpha_01").records[0].id;
+    await pbpAskArchiveAppend({
+      owner: ownerA,
+      sessionId: "sess_alpha_01",
+      url: "https://alpha.example/article",
+      title: "Alpha Deep Dive",
+      replacesId: firstRecordId,
+      record: {
+        q: "What does Alpha prove?",
+        a: "Updated answer mentioning monotonic lattice convergence.",
+        cites: [],
+        evidence: [{ p: 4, quote: "Lattice convergence lemma.", state: "matched", sourceUrl: "https://alpha.example/article" }],
+        ts: 1700000200000,
+        model: "claude-test-v2",
+        blocksHash: "bh2",
+      },
+    });
+    await pbpLibAskRefresh();
+
+    const detail = $id("ask-library-detail");
+    const versions = detail.querySelector('details[data-ask-versions="1"]');
+    const evidenceDetails = detail.querySelector(".ask-library-round details.ask-library-evidence");
+    assert(versions && !versions.open, "earlier versions disclosure initially closed");
+    assert(evidenceDetails && !evidenceDetails.open, "evidence disclosure initially closed");
+
+    evidenceDetails.open = true;
+    versions.open = true;
+    const evSummary = evidenceDetails.querySelector(":scope > summary");
+    evSummary.tabIndex = 0;
+    evSummary.focus();
+    _pbpLibAskRenderDetail();
+
+    const afterVersions = detail.querySelector('details[data-ask-versions="1"]');
+    const afterEvidence = detail.querySelector(".ask-library-round details.ask-library-evidence");
+    assert(afterVersions.open === true && afterEvidence.open === true, "re-render of same session preserves open disclosures");
+
+    // Focused button inside detail is also preserved across re-render
+    const copyBtn = [...detail.querySelectorAll(".ask-library-actions button")][2];
+    copyBtn.focus();
+    _pbpLibAskRenderDetail();
+    assert(document.activeElement === [...detail.querySelectorAll(".ask-library-actions button")][2],
+      "re-render preserves focused action button index");
+  });
+
+  await test("search hit inside an earlier version auto-opens versions disclosure upon selection", async () => {
+    const search = $id("ask-library-search");
+    search.value = "diagram alt";
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    const hitBtn = $id("ask-library-list").querySelector(".ask-library-hit");
+    assert(hitBtn && hitBtn.querySelector(".ask-library-snippet"), "filtered hit renders snippet");
+    const detail = $id("ask-library-detail");
+    const versions0 = detail.querySelector('details[data-ask-versions="1"]');
+    if (versions0) versions0.open = false;
+    hitBtn.click();
+    const versionsAfter = detail.querySelector('details[data-ask-versions="1"]');
+    assert(versionsAfter && versionsAfter.open === true, "selecting a hit from an earlier version opens data-ask-versions");
+  });
+
+  await test("zero-result search shows clear button and resets filter + focus on click", () => {
+    const search = $id("ask-library-search");
+    search.value = "nonexistent-xyz-query-999";
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    const empty = $id("ask-library-empty");
+    assert(!empty.hidden && empty.textContent.includes("askHistoryNoResults"), "empty state shows no-results message");
+    const clearBtn = empty.querySelector("button");
+    assert(clearBtn, "clear search button rendered");
+    clearBtn.click();
+    assert(search.value === "" && empty.hidden, "clicking clear resets search and hides empty state");
+    assert(document.activeElement === search, "clicking clear returns focus to search box");
+  });
+
+  await test("local OCR conversation hides external link and exports markdown with local badge, versions, and evidence", async () => {
+    const localUrl = pbpLocalDocUrlFromSha256("b".repeat(64));
+    await pbpAskArchiveAppend({
+      owner: ownerA,
+      sessionId: "sess_local_ocr",
+      url: localUrl,
+      title: "",
+      record: {
+        q: "Summarize scanned invoice",
+        a: "Total due is $42.00.",
+        cites: [],
+        evidence: [{ p: 1, quote: "Amount Due: $42.00", state: "matched", sourceUrl: localUrl }],
+        ts: 1700000300000,
+        model: "mistral-ocr",
+        blocksHash: "bh_ocr",
+      },
+    });
+    await pbpLibAskRefresh();
+    const ocrBtn = [...$id("ask-library-list").querySelectorAll(".ask-library-hit")]
+      .find((b) => b.dataset.session === "sess_local_ocr");
+    assert(ocrBtn, "local OCR session listed");
+    // Rebuild list while focus is inside #ask-library-list -> focus stays on matching session button
+    ocrBtn.focus();
+    _pbpLibAskRenderList();
+    assert(document.activeElement?.dataset?.session === "sess_local_ocr", "list rebuild preserves focused row");
+    document.activeElement.click();
+
+    const sourceEl = $id("ask-library-detail").querySelector(".ask-library-source");
+    assert(sourceEl && sourceEl.tagName === "P" && sourceEl.textContent.includes("mdOcrLocalDocBadge"),
+      "local OCR renders <p> badge instead of external <a>");
+
+    const alphaSession = _libAskSessions.find((s) => s.id === "sess_alpha_01");
+    const md = pbpLibAskExport(alphaSession);
+    assert(md.includes("# Alpha Deep Dive") && md.includes("### askVersions") && md.includes("askExportMatched") &&
+      md.includes("askExportSourceChanged") && md.includes("askExportUnverified"), "exported markdown includes versions and all 3 evidence states");
+    const ocrMd = pbpLibAskExport(_libAskSessions.find((s) => s.id === "sess_local_ocr"));
+    assert(ocrMd.includes("# mdOcrLocalDocBadge") && !ocrMd.includes(PBP_LOCAL_DOC_HOST),
+      "local OCR export uses badge heading and never leaks internal local-doc sentinel URL");
+    assert(pbpLibAskFilename(_libAskSessions.find((s) => s.id === "sess_local_ocr")).endsWith(".md"),
+      "local OCR filename falls back cleanly without leaking host");
+  });
+
+  await test("copy and download actions write markdown, guard owner/failures, and derive clean filenames", async () => {
+    const alphaBtn = [...$id("ask-library-list").querySelectorAll(".ask-library-hit")]
+      .find((b) => b.dataset.session === "sess_alpha_01");
+    alphaBtn.click();
+
+    let copiedText = "";
+    let failClipboard = false;
+    const origClip = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (txt) => {
+          if (failClipboard) throw new Error("clipboard_denied");
+          copiedText = txt;
+        },
+      },
+    });
+    let downloaded = null;
+    const origAnchorClick = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      if (this.download) downloaded = { download: this.download, href: this.href };
+    };
+    try {
+      const actionBtns = [...$id("ask-library-detail").querySelectorAll(".ask-library-actions button")];
+      const downloadBtn = actionBtns[1];
+      const copyBtn = actionBtns[2];
+
+      // Owner/revision mismatch guards copy & download fail-closed without touching clipboard or anchor download
+      const liveOwner = _libAskOwner;
+      _libAskOwner = "acct_stale_mismatch";
+      try {
+        copiedText = "";
+        downloaded = null;
+        copyBtn.click();
+        downloadBtn.click();
+        await tick(20);
+        assert(copiedText === "" && downloaded === null, "owner mismatch blocks both copy and download");
+      } finally {
+        _libAskOwner = liveOwner;
+      }
+
+      copyBtn.click();
+      await settle(() => copiedText.includes("# Alpha Deep Dive"), "clipboard copy");
+      assert($id("ask-library-status").textContent.includes("askCopied"), "copy sets askCopied status");
+
+      failClipboard = true;
+      copyBtn.click();
+      await settle(() => $id("ask-library-status").textContent.includes("askHistoryActionFailed"), "clipboard failure status");
+      assert($id("ask-library-status").classList.contains("bad"), "copy failure sets bad class");
+
+      downloadBtn.click();
+      await settle(() => !!downloaded, "markdown download");
+      assert(downloaded.download === "Alpha Deep Dive.md",
+        "download filename derived from title: " + downloaded.download);
+    } finally {
+      HTMLAnchorElement.prototype.click = origAnchorClick;
+      if (origClip) Object.defineProperty(navigator, "clipboard", origClip);
+      else delete navigator.clipboard;
+    }
+  });
+
+  await test("continue in reader locks button while pending, reports permission_denied and open failures, then unlocks", async () => {
+    const origOpen = window.pbpLibOpenInReader;
+    let resolveGate;
+    let mode = "hold_then_denied";
+    let receivedArgs = null;
+    window.pbpLibOpenInReader = async (args) => {
+      receivedArgs = args;
+      assert(await args.checkCurrent() === true, "checkCurrent validates active owner/revision");
+      if (mode === "hold_then_denied") {
+        await new Promise((r) => { resolveGate = r; });
+        return "permission_denied";
+      }
+      throw new Error("tab_open_failed");
+    };
+    try {
+      const continueBtn = $id("ask-library-detail").querySelector(".ask-library-actions button");
+      continueBtn.click();
+      await settle(() => !!resolveGate, "pbpLibOpenInReader entered");
+      assert(continueBtn.disabled === true, "continue button disabled while opening");
+      assert(receivedArgs.askSession === "sess_alpha_01", "passes askSession to pbpLibOpenInReader");
+
+      resolveGate();
+      await settle(() => continueBtn.disabled === false, "continue button re-enabled");
+      assert($id("ask-library-status").textContent.includes("askHistoryPermissionNeeded") &&
+        $id("ask-library-status").classList.contains("bad"), "permission_denied surfaces askHistoryPermissionNeeded");
+
+      mode = "throw";
+      continueBtn.click();
+      await settle(() => $id("ask-library-status").textContent.includes("askHistoryOpenFailed"), "thrown error status");
+      assert(continueBtn.disabled === false, "button unlocked after error");
+    } finally {
+      window.pbpLibOpenInReader = origOpen;
+    }
+  });
+
+  await test("back button exits narrow detail state and returns focus to current row or search fallback", () => {
+    document.body.classList.add("lib-narrow-ask");
+    const backBtn = $id("ask-library-detail").querySelector(".ask-library-back");
+    assert(backBtn, "back button exists");
+    backBtn.click();
+    assert(!document.body.classList.contains("lib-narrow-ask"), "back button clears lib-narrow-ask");
+    assert(document.activeElement?.dataset?.session === "sess_alpha_01", "focus returns to aria-current row");
+  });
+
+  await test("list keyboard navigation and page-level pbpLibAskRouteListKey support wide, narrow, and Delete flows", async () => {
+    document.body.tabIndex = -1;
+    document.body.focus();
+    const routed = new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true });
+    document.body.dispatchEvent(routed);
+    const rows = [...$id("ask-library-list").querySelectorAll(".ask-library-hit")];
+    assert(rows.length === 2, "two sessions in list");
+    assert(document.activeElement === rows[1] && _libAskSelected === rows[1].dataset.session,
+      "wide ArrowDown focuses and activates next row");
+
+    rows[1].dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true, cancelable: true }));
+    assert(document.activeElement === rows[0] && _libAskSelected === rows[0].dataset.session, "Home selects first row");
+    rows[0].dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));
+    assert(document.activeElement === rows[1] && _libAskSelected === rows[1].dataset.session, "End selects last row");
+
+    const origMatchMedia = window.matchMedia;
+    document.body.classList.add("test-narrow-back");
+    window.matchMedia = (q) => ({
+      matches: q === "(max-width: 860px)",
+      media: q,
+      addEventListener() {},
+      removeEventListener() {},
+    });
+    try {
+      const selectedBefore = _libAskSelected;
+      rows[1].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }));
+      assert(document.activeElement === rows[0] && rows[0].tabIndex === 0 && rows[1].tabIndex === -1,
+        "narrow ArrowUp moves roving tabStop to previous row");
+      assert(_libAskSelected === selectedBefore, "narrow ArrowUp does not auto-open row");
+      rows[0].click();
+      const detailBack = $id("ask-library-detail").querySelector("button");
+      assert(document.activeElement === detailBack, "narrow click focuses first button in detail");
+    } finally {
+      document.body.classList.remove("test-narrow-back");
+      document.body.removeAttribute("tabindex");
+      window.matchMedia = origMatchMedia;
+    }
+  });
+
+  await test("delete confirmation permanently tombstones session, handles delete errors, and restores focus", async () => {
+    const targetId = _libAskSelected;
+    // Route Delete from outside #ask-library-list so pbpLibAskRouteListKey's
+    // deleting ? '[aria-current="true"]' : '[tabindex="0"]' branch forwards to the open row
+    document.body.tabIndex = -1;
+    try {
+      document.body.focus();
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }));
+    } finally {
+      document.body.removeAttribute("tabindex");
+    }
+    const pop = document.querySelector(".confirm-popover:not(.is-closing)");
+    assert(pop, "routed Delete key opens active confirm popover");
+
+    const realStore = _pbpAskArchiveDefaultStore();
+    _pbpAskArchiveStore = { ...realStore, remove: async () => { throw new Error("idb_write_failed"); } };
+    try {
+      pop.querySelector(".confirm-yes").click();
+      await settle(() => $id("ask-library-status").textContent.includes("askHistoryActionFailed"), "delete failure status");
+    } finally {
+      _pbpAskArchiveStore = realStore;
+    }
+
+    const delBtn = $id("ask-library-detail").querySelector(".ask-library-delete");
+    delBtn.click();
+    const pop2 = document.querySelector(".confirm-popover:not(.is-closing)");
+    assert(pop2 && pop2 !== pop, "detail delete button opens a fresh non-closing confirm popover");
+    pop2.querySelector(".confirm-yes").click();
+    await settle(() => !_libAskSessions.some((s) => s.id === targetId), "session removed from state");
+    assert($id("ask-library-detail").hidden && !$id("ask-library-cover").hidden, "detail returns to cover after delete");
+    assert(document.activeElement === $id("ask-library-search"), "focus returns to search after delete");
+    const reread = await pbpAskArchiveRead({ owner: ownerA });
+    assert(!reread.some((s) => s.id === targetId), "deleted session tombstoned in IndexedDB");
+  });
+
+  await test("100-item render batch cap renders #ask-load-more and transfers roving focus to first appended row", async () => {
+    const realStore = _pbpAskArchiveDefaultStore();
+    const many = Array.from({ length: 105 }, (_, i) => ({
+      id: "sess_bulk_" + String(i).padStart(3, "0"),
+      url: "https://bulk.example/post-" + (i % 7),
+      title: "Bulk Article " + (i % 7),
+      updatedAt: 1700009000000 - i * 1000,
+      records: [{
+        id: "rec_bulk_" + i,
+        replacesId: "",
+        q: "Question #" + i,
+        a: "Answer #" + i,
+        cites: [],
+        evidence: [],
+        ts: 1700009000000 - i * 1000,
+        model: "m",
+      }],
+    }));
+    _pbpAskArchiveStore = { ...realStore, read: async () => many };
+    try {
+      _libAskRenderLimit = PBP_ASK_RENDER_BATCH;
+      await pbpLibAskRefresh();
+      assert($id("ask-library-list").querySelectorAll(".ask-library-hit").length === 100, "initial render capped at 100");
+      const more = $id("ask-load-more");
+      assert(more && more.textContent.includes("5"), "#ask-load-more shows remaining 5");
+      more.click();
+      assert(!$id("ask-load-more"), "final load-more removes button");
+      const allRows = [...$id("ask-library-list").querySelectorAll(".ask-library-hit")];
+      assert(allRows.length === 105, "all 105 rows rendered after load-more");
+      assert(document.activeElement === allRows[100] && allRows[100].tabIndex === 0,
+        "focus and roving tabStop move to first newly appended row (index 100)");
+    } finally {
+      _pbpAskArchiveStore = realStore;
+      _libAskRenderLimit = PBP_ASK_RENDER_BATCH;
+      await pbpLibAskRefresh();
+    }
+  });
+
+  await test("pbp-lib-view, retry button, runtime sync messages, auth-flag rejection fallback, and account switch clear stale owner state fail-closed", async () => {
+    restoreCalls = [];
+    _libAskRestoreOwner = null;
+    window.__restoreReply = { ok: true, connected: true };
+    document.dispatchEvent(new CustomEvent("pbp-lib-view", { detail: { view: "ask" } }));
+    await settle(() => restoreCalls.length >= 1, "pbp-lib-view triggers restore");
+
+    // Restore rejection is caught without breaking local archive
+    window.__restoreHandler = async () => { throw new Error("drive_offline"); };
+    try {
+      $id("ask-library-retry").click();
+      await settle(() => restoreCalls.length >= 2, "retry button forces restore");
+      await tick(10);
+    } finally {
+      window.__restoreHandler = null;
+    }
+
+    // Auth-flag read failure falls back cleanly
+    const origSecretState = window.pbpReadSecretSyncState;
+    window.pbpReadSecretSyncState = async () => { throw new Error("sync_read_failed"); };
+    try {
+      _libAskAuthFlags = null;
+      _pbpLibAskRefreshAuthFlags();
+      await tick(10);
+      assert(_libAskAuthFlags === null, "failed auth-flags read leaves _libAskAuthFlags null");
+    } finally {
+      window.pbpReadSecretSyncState = origSecretState;
+    }
+
+    // Runtime PBP_ASK_ARCHIVE_SYNCED refreshes current owner, ignores foreign owner
+    const loadBefore = _libAskLoad;
+    chrome.runtime.onMessage.dispatch({ type: "PBP_ASK_ARCHIVE_SYNCED", owner: "acct_someone_else" });
+    assert(_libAskLoad === loadBefore, "foreign owner sync message ignored");
+    chrome.runtime.onMessage.dispatch({ type: "PBP_ASK_ARCHIVE_DIRTY", owner: ownerA });
+    await settle(() => _libAskLoad > loadBefore, "matching owner dirty/sync message triggers refresh");
+
+    // Focus inside detail before account switch -> storage.onChanged clears old owner synchronously and moves focus to search
+    const remainBtn = $id("ask-library-list").querySelector(".ask-library-hit");
+    remainBtn.click();
+    const detailBtn = $id("ask-library-detail").querySelector("button");
+    detailBtn.focus();
+    await chrome.storage.local.set({ personalLibraryAccount: "ask_beta" });
+    await settle(() => _libAskOwner === ownerB && $id("ask-library-list").children.length === 0, "switched to empty ownerB");
+    assert($id("ask-library-detail").hidden && _libAskSelected === "", "old owner detail cleared fail-closed");
+    assert(document.activeElement === $id("ask-library-search"), "lost detail focus recovered to #ask-library-search");
+
+    // Test optSyncEnabled & syncApiKeys authFlags routing in storage.onChanged with real assertions and settled refresh
+    await chrome.storage.local.set({ optSyncEnabled: true });
+    await settle(() => _libAskAuthFlags?.optSyncEnabled === true, "_libAskAuthFlags reflects optSyncEnabled=true");
+    const revBeforeSyncFlip = _libAskRevision;
+    await chrome.storage.sync.set({ syncApiKeys: true });
+    await settle(() => _libAskRevision > revBeforeSyncFlip && _libAskAuthFlags?.syncApiKeys === true &&
+      $id("ask-library-status").textContent === "", "syncApiKeys change invalidates revision and settles refresh");
+  });
+
+  document.title = fail ? "FAIL library-ask Tests" : "PASS library-ask Tests";
+})();
+</script></body></html>

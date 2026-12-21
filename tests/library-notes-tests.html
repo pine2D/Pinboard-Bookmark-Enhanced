@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="378"><title>library-notes Tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="386"><title>library-notes Tests</title>
 <link rel="stylesheet" href="../library.css">
 <style>
 body{font-family:monospace;padding:16px}.case{padding:5px;border-bottom:1px solid #ddd}.pass{color:#176}.fail{color:#b00}
@@ -123,6 +123,7 @@ window.chrome = {
 </script>
 <script src="../shared.js"></script>
 <script src="../vocab-store.js"></script>
+<script src="../notes-sync.js"></script>
 <script src="../listbox.js"></script>
 <script src="../library-notes.js"></script>
 <script src="../library.js"></script>
@@ -2950,6 +2951,186 @@ const fireStorageChange = (changes, area) => { for (const fn of onChangedListene
       if (original.clipboard) Object.defineProperty(navigator, "clipboard", original.clipboard); else delete navigator.clipboard;
       for (const handoff of calls.slots) delete store[handoff.key];
       delete store[key]; _notesOwnerCache = null;
+    }
+  }
+
+  // ---- real notes-sync writeRecord seam, colour menu choice, form submit, getKeys & authFlags ----
+  {
+    const origOwnerFn = window.pbpVocabCurrentOwner;
+    const origSet = chrome.storage.local.set;
+    const origGet = chrome.storage.local.get;
+    const origSync = chrome.storage.sync;
+    const origSecretState = window.pbpReadSecretSyncState;
+    const origRenderNotes = window.renderNotesPanel;
+    const syncUrl = "https://sync-seam.example/article";
+    const syncKey = pbpNotesArticleKey(syncUrl);
+    let activeOwner = "acct_notes_seam_a";
+    window.pbpVocabCurrentOwner = async () => activeOwner;
+    try {
+      store[syncKey] = {
+        v: 1,
+        url: syncUrl,
+        title: "Sync Seam Article",
+        items: [
+          { id: "s1", n: 1, quote: "first sync seam quote", color: 1, note: "initial note", ts: 9001, owner: activeOwner },
+          { id: "s2", n: 2, quote: "second sync seam quote", color: 2, note: "", ts: 9000, owner: activeOwner },
+        ],
+      };
+      _notesOwnerCache = null;
+      _notesActiveColors = new Set();
+      $id("notes-filter").value = "";
+      await renderNotesPanel();
+      rowEl(syncKey + "#s1").querySelector(".notes-hit-btn").click();
+
+      // 1) Form submit event listener (library-notes.js:1332) + real pbpNotesWriteRecord CRDT enrollment
+      detail().querySelector('[aria-current] .notes-note-edit').click();
+      const noteForm = detail().querySelector("form.notes-note-editor");
+      const textarea = noteForm.querySelector("textarea");
+      textarea.value = "submitted via form event";
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+      noteForm.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await settle(() => store[syncKey]?.items?.find((it) => it.id === "s1")?.note === "submitted via form event");
+      check("note editor form submit writes through real pbpNotesWriteRecord and enrols pending CRDT metadata",
+        store[syncKey].notesSync?.owners?.[activeOwner]?.pending?.s1 === true &&
+        !!store[syncKey].notesSync?.owners?.[activeOwner]?.events?.s1,
+        JSON.stringify(store[syncKey].notesSync));
+
+      // 2) Mid-write owner flip INSIDE pbpNotesWriteRecord's read(key) (the 2nd get(syncKey);
+      // the 1st get(syncKey) is _pbpNotesWriteItem's outer read) triggers getCurrentOwner -> account_changed -> "changed"
+      let syncKeyReads = 0;
+      chrome.storage.local.get = async (keys) => {
+        const res = await origGet(keys);
+        if (String(keys) === syncKey) {
+          syncKeyReads++;
+          if (syncKeyReads === 2) activeOwner = "acct_notes_seam_b";
+        }
+        return res;
+      };
+      const hitBeforeFlip = _pbpNotesHits().find((h) => h.key === syncKey + "#s1");
+      const changedOutcome = await _pbpNotesWriteNote(hitBeforeFlip, "must not overwrite", "acct_notes_seam_a");
+      chrome.storage.local.get = origGet;
+      activeOwner = "acct_notes_seam_a";
+      _notesOwnerCache = null;
+      check("pbpNotesWriteRecord getCurrentOwner aborts mid-write account switch with 'changed' and preserves stored note",
+        syncKeyReads >= 2 && changedOutcome === "changed" &&
+        store[syncKey].items.find((it) => it.id === "s1").note === "submitted via form event",
+        "reads=" + syncKeyReads + " outcome=" + changedOutcome);
+
+      // 3) Mid-write external sync echo + uncommitted write schedules 250ms recovery refresh (library-notes.js:2131-2137)
+      await renderNotesPanel();
+      const hitForEcho = _pbpNotesHits().find((h) => h.key === syncKey + "#s1");
+      chrome.storage.local.set = async (obj) => {
+        if (obj && Object.prototype.hasOwnProperty.call(obj, syncKey)) {
+          // Concurrent external write arrives while our write is in flight, then storage rejects
+          store[syncKey] = {
+            ...store[syncKey],
+            items: store[syncKey].items.map((it) => it.id === "s1" ? { ...it, note: "remote echo note" } : it),
+          };
+          fireStorageChange({ [syncKey]: { newValue: store[syncKey] } }, "local");
+          throw new Error("quota_exceeded");
+        }
+        return origSet(obj);
+      };
+      let echoWriteErr = null;
+      try {
+        await _pbpNotesWriteNote(hitForEcho, "failing local write", activeOwner);
+      } catch (err) {
+        echoWriteErr = err;
+      } finally {
+        chrome.storage.local.set = origSet;
+      }
+      await new Promise((r) => setTimeout(r, 290));
+      await settle(() => _pbpNotesHits().find((h) => h.key === syncKey + "#s1")?.item?.note === "remote echo note");
+      check("uncommitted self-write after sync echo schedules recovery refresh to adopt remote state",
+        !!echoWriteErr && _pbpNotesHits().find((h) => h.key === syncKey + "#s1")?.item?.note === "remote echo note");
+
+      // 4) Colour menu click -> _pbpNotesChooseColor normal save AND active-filter hide transition
+      rowEl(syncKey + "#s1").querySelector(".notes-hit-btn").click();
+      detail().querySelector('[aria-current] .notes-excerpt-color').click();
+      const menu1 = document.querySelector(".notes-color-menu");
+      const greenChoice = menu1?.querySelectorAll(".notes-color-choice")?.[1]; // color 2
+      greenChoice?.click();
+      await settle(() => store[syncKey]?.items?.find((it) => it.id === "s1")?.color === 2 && !document.querySelector(".notes-color-menu"));
+      check("clicking a colour menu choice updates the highlight colour and closes the menu",
+        store[syncKey].items.find((it) => it.id === "s1").color === 2 &&
+        (_pbpNotesStatusEl()?.textContent || "").includes("notesColorSaved"));
+
+      // Filter strictly to colour 2, then recolour #s1 to colour 4 so it leaves the filtered view (hidden = true)
+      const color2Toggle = $id("notes-color-filters").querySelector('[data-color="2"]');
+      color2Toggle.click();
+      rowEl(syncKey + "#s1").querySelector(".notes-hit-btn").click();
+      const visibleBeforeRecolor = _pbpNotesVisibleHits().map((h) => h.key);
+      const posOfS1 = visibleBeforeRecolor.indexOf(syncKey + "#s1");
+      const expectedNextKey = visibleBeforeRecolor.filter((k) => k !== syncKey + "#s1")[posOfS1] ||
+        visibleBeforeRecolor.filter((k) => k !== syncKey + "#s1").at(-1);
+      detail().querySelector('[aria-current] .notes-excerpt-color').click();
+      const menu2 = document.querySelector(".notes-color-menu");
+      menu2?.querySelectorAll(".notes-color-choice")?.[3]?.click(); // color 4
+      await settle(() => store[syncKey]?.items?.find((it) => it.id === "s1")?.color === 4 && !rowEl(syncKey + "#s1"));
+      check("recolouring an item out of the active colour filter advances selection and reports notesColorFiltered",
+        !rowEl(syncKey + "#s1") && !!expectedNextKey &&
+        _pbpNotesSelectedKey === expectedNextKey &&
+        $id("notes-list").querySelector('.notes-hit[aria-current="true"]')?.dataset.notesKey === expectedNextKey &&
+        (_pbpNotesStatusEl()?.textContent || "").includes("notesColorFiltered"),
+        "selected=" + _pbpNotesSelectedKey + " expected=" + expectedNextKey);
+      $id("notes-color-filters").querySelector('[data-color="all"]').click();
+
+      // 5) chrome.storage.local.getKeys fast path (library-notes.js:412-420) & authFlags sync error path (L322, 375)
+      let getKeysCalls = 0;
+      let fetchedKeyBatches = [];
+      chrome.storage.local.getKeys = async () => { getKeysCalls++; return Object.keys(store); };
+      chrome.storage.local.get = async (keys) => {
+        fetchedKeyBatches.push(keys);
+        if (Array.isArray(keys)) {
+          const out = {};
+          for (const k of keys) if (k in store) out[k] = store[k];
+          return out;
+        }
+        return origGet(keys);
+      };
+      await renderNotesPanel();
+      check("renderNotesPanel uses chrome.storage.local.getKeys when available and skips non-article keys",
+        getKeysCalls === 1 && fetchedKeyBatches.length === 1 &&
+        Array.isArray(fetchedKeyBatches[0]) &&
+        fetchedKeyBatches[0].includes(syncKey) &&
+        !fetchedKeyBatches[0].includes("pbp_hl_last_color") &&
+        !fetchedKeyBatches[0].includes("pbpNotesSyncDeviceId") &&
+        !!rowEl(syncKey + "#s1"),
+        JSON.stringify(fetchedKeyBatches));
+      delete chrome.storage.local.getKeys;
+      chrome.storage.local.get = origGet;
+
+      chrome.storage.sync = { get: async () => ({}) };
+      window.pbpReadSecretSyncState = async () => { throw new Error("sync_flags_unavailable"); };
+      _notesAuthFlags = null;
+      _pbpNotesRefreshAuthFlags();
+      await tick();
+      check("failed pbpReadSecretSyncState leaves _notesAuthFlags null for conservative invalidation",
+        _notesAuthFlags === null);
+
+      let caughtRerender = false;
+      window.renderNotesPanel = async () => { caughtRerender = true; throw new Error("rerender_boom"); };
+      fireStorageChange({ optSyncEnabled: { oldValue: false, newValue: true } }, "local");
+      await tick();
+      window.renderNotesPanel = origRenderNotes;
+      check("account-switch storage.onChanged catches async renderNotesPanel rejection after synchronous clear",
+        caughtRerender && _notesAllRows.length === 0);
+    } finally {
+      window.renderNotesPanel = origRenderNotes;
+      delete chrome.storage.local.getKeys;
+      window.pbpVocabCurrentOwner = origOwnerFn;
+      chrome.storage.local.set = origSet;
+      chrome.storage.local.get = origGet;
+      if (origSync === undefined) delete chrome.storage.sync; else chrome.storage.sync = origSync;
+      window.pbpReadSecretSyncState = origSecretState;
+      clearTimeout(_notesHlRefreshTimer);
+      _notesHlRefreshTimer = 0;
+      _notesRecentSelfEcho.clear();
+      delete store[syncKey];
+      delete store.pbpNotesSyncDeviceId;
+      _notesOwnerCache = null;
+      _notesActiveColors = new Set();
+      await renderNotesPanel();
     }
   }
   document.title = fail ? "FAIL library-notes Tests" : "PASS library-notes Tests";
