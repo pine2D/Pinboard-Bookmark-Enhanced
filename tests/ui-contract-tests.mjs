@@ -7233,10 +7233,10 @@ check(!mdReaderJs.includes("function pbpTypoApplyVars") && !mdReaderJs.includes(
   const applyAt = astPos(mdAst, (n) => n.type === "CallExpression" && n.callee?.name === "pbpTypoApplyVars");
   const renderAt = astPos(mdAst, (n) => n.type === "AssignmentExpression" && n.left?.object?.name === "renderedView" &&
     memberPropAst(n.left) === "innerHTML" && n.right?.name === "renderedHtml");
-  const preReadNode = astFirst(mdAst, (n) =>
+  const preReadCall = astFirst(mdAst, (n) =>
     n.type === "CallExpression" && memberPropAst(n.callee) === "get" &&
     n.arguments[0]?.type === "ArrayExpression" && n.arguments[0].elements[0]?.name === "MP_KEY");
-  const preReadKeys = new Set((preReadNode?.arguments[0]?.elements || []).map(staticStrAst).filter(Boolean));
+  const preReadKeys = new Set((preReadCall?.arguments[0]?.elements || []).map(staticStrAst).filter(Boolean));
   check(preReadKeys.has("pbp_font_tier") && preReadKeys.has("pbp_leading_tier") &&
     applyAt >= 0 && renderAt >= 0 && applyAt < renderAt,
     "md-preview.js: typography tiers not applied before the first render (rode the MP_KEY read)");
