@@ -5166,7 +5166,8 @@ html.motion-ready #pb-lightbox:popover-open {
 }
 
 @media print {
-  #explain-pop:popover-open, #pb-hl-bar:popover-open, #pb-hl-card:popover-open,
+  #explain-pop:popover-open, #dict-resize-pop:popover-open, .xp-dict-save-menu:popover-open,
+  #pb-hl-bar:popover-open, #pb-hl-card:popover-open,
   #pb-img-explain-btn:popover-open, #pb-lightbox, #pb-lightbox:popover-open,
   #fn-pop:popover-open, #search-pop:popover-open, #kbd-help-pop:popover-open,
   #rail-history-pop:popover-open, #ocr-drop-pop:popover-open,
@@ -5976,7 +5977,7 @@ body.raw-active #reader-bookmark-footer { display: none; }
 #reader-bookmark-editor-status { margin: 0; font-size: 12px; }
 :where(#reader-bookmark-lists).action-btn[aria-expanded="true"],
 #reader-bookmark-apply { background: var(--btn-hover); border-color: var(--link); color: var(--link-on-raised); }
-@media print { #reader-bookmark-footer, #reader-bookmark-editor { display: none; } }
+@media print { #reader-bookmark-footer, #reader-bookmark-editor, #reader-bookmark-editor:popover-open { display: none; } }
 @media (forced-colors: active) {
   #ask-form:focus-within { outline-color: Highlight; }
   #reader-bookmark-suggestions [role="option"][aria-selected="true"] {

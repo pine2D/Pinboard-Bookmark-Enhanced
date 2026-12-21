@@ -1,12 +1,12 @@
 {
   "note": "Slice anchors per test file (scripts/slice-anchor-lint.mjs). Only shrinks: refresh with --update after removing anchors. New tests load the real file with tests/fixtures/chrome-mock.js instead of cutting source.",
-  "total": 455,
+  "total": 292,
   "files": {
     "tests/drive-migration-tests.html": {
       "count": 9
     },
     "tests/ui-contract-tests.mjs": {
-      "count": 446,
+      "count": 283,
       "growth": [
         {
           "date": "2026-11-10",

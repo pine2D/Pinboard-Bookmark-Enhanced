@@ -163,6 +163,215 @@ function fnBodyChecked(src, sig) {
   return body && body.type === "BlockStatement" ? src.slice(body.range[0] + 1, body.range[1] - 1) : "";
 }
 
+const HTML_VOID_TAGS = new Set([
+  "area", "base", "br", "col", "embed", "hr", "img", "input",
+  "link", "meta", "param", "source", "track", "wbr",
+]);
+const HTML_RAW_TEXT_TAGS = new Set(["script", "style"]);
+const htmlDocCache = new Map();
+function decodeHtmlBasicEntities(str) {
+  let out = "";
+  for (let i = 0; i < str.length; i++) {
+    if (str[i] === "&") {
+      if (str.startsWith("&amp;", i)) { out += "&"; i += 4; continue; }
+      if (str.startsWith("&lt;", i)) { out += "<"; i += 3; continue; }
+      if (str.startsWith("&gt;", i)) { out += ">"; i += 3; continue; }
+      if (str.startsWith("&quot;", i)) { out += '"'; i += 5; continue; }
+      if (str.startsWith("&nbsp;", i)) { out += "\u00a0"; i += 5; continue; }
+      if (str.startsWith("&#39;", i)) { out += "'"; i += 4; continue; }
+      if (str.startsWith("&apos;", i)) { out += "'"; i += 5; continue; }
+    }
+    out += str[i];
+  }
+  return out;
+}
+function parseHtmlDoc(html, { fresh = false } = {}) {
+  if (!fresh) {
+    const cached = htmlDocCache.get(html);
+    if (cached) return cached;
+  }
+  const root = {
+    tag: "#root", id: "", attrs: {}, classes: [], parent: null, children: [],
+    directText: "", text: "", order: -1, start: 0, openEnd: 0, closeStart: html.length, end: html.length,
+    staticClasses: new Set(), staticAttrs: new Set(), staticIds: new Set(),
+  };
+  const nodes = [];
+  const byIdMap = new Map();
+  let cur = root;
+  let i = 0;
+  const n = html.length;
+  const isSpace = (ch) => ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f";
+  const isAlpha = (ch) => {
+    if (!ch) return false;
+    const c = ch.charCodeAt(0);
+    return (c >= 97 && c <= 122) || (c >= 65 && c <= 90);
+  };
+  const isNameChar = (ch) => {
+    const c = ch.charCodeAt(0);
+    return (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || ch === "-" || ch === "_" || ch === ":";
+  };
+  while (i < n) {
+    if (html[i] !== "<") {
+      const start = i;
+      while (i < n && html[i] !== "<") i++;
+      cur.directText += decodeHtmlBasicEntities(html.slice(start, i));
+      continue;
+    }
+    if (html.startsWith("<!--", i)) {
+      i += 4;
+      while (i < n && !html.startsWith("-->", i)) i++;
+      i = Math.min(n, i + 3);
+      continue;
+    }
+    if (html[i + 1] === "!" || html[i + 1] === "?") {
+      i += 2;
+      while (i < n && html[i] !== ">") i++;
+      i = Math.min(n, i + 1);
+      continue;
+    }
+    if (html[i + 1] === "/" && isAlpha(html[i + 2])) {
+      const closeStart = i;
+      i += 2;
+      const nameStart = i;
+      while (i < n && isNameChar(html[i])) i++;
+      const tag = html.slice(nameStart, i).toLowerCase();
+      while (i < n && html[i] !== ">") i++;
+      if (i < n) i++;
+      for (let p = cur; p !== root; p = p.parent) {
+        if (p.tag === tag) {
+          p.closeStart = closeStart;
+          p.end = i;
+          cur = p.parent;
+          break;
+        }
+      }
+      continue;
+    }
+    if (i + 1 < n && isAlpha(html[i + 1])) {
+      const tagStart = i;
+      i++;
+      const nameStart = i;
+      while (i < n && isNameChar(html[i])) i++;
+      const tag = html.slice(nameStart, i).toLowerCase();
+      const attrs = {};
+      const dupAttrs = new Set();
+      let selfClose = false;
+      while (i < n) {
+        while (i < n && isSpace(html[i])) i++;
+        if (i >= n) break;
+        if (html[i] === ">") { i++; break; }
+        if (html[i] === "/" && html[i + 1] === ">") { selfClose = true; i += 2; break; }
+        const attrStart = i;
+        while (i < n && !isSpace(html[i]) && html[i] !== "=" && html[i] !== ">" && !(html[i] === "/" && html[i + 1] === ">")) i++;
+        const attrName = html.slice(attrStart, i).toLowerCase();
+        if (!attrName) { i++; continue; }
+        while (i < n && isSpace(html[i])) i++;
+        let attrVal = "";
+        if (i < n && html[i] === "=") {
+          i++;
+          while (i < n && isSpace(html[i])) i++;
+          if (i < n && (html[i] === '"' || html[i] === "'")) {
+            const q = html[i++];
+            const valStart = i;
+            while (i < n && html[i] !== q) i++;
+            attrVal = decodeHtmlBasicEntities(html.slice(valStart, i));
+            if (i < n) i++;
+          } else {
+            const valStart = i;
+            while (i < n && !isSpace(html[i]) && html[i] !== ">" && !(html[i] === "/" && html[i + 1] === ">")) i++;
+            attrVal = decodeHtmlBasicEntities(html.slice(valStart, i));
+          }
+        }
+        // HTML5 §13.2.5.32: the first occurrence of a duplicate attribute wins;
+        // record duplicates explicitly so callers can reject malformed markup.
+        if (Object.hasOwn(attrs, attrName)) dupAttrs.add(attrName);
+        else attrs[attrName] = attrVal;
+      }
+      const openEnd = i;
+      const classes = (attrs.class || "").split(/\s+/).filter(Boolean);
+      const node = {
+        tag, id: attrs.id || "", attrs, dupAttrs, classes, parent: cur, children: [],
+        directText: "", text: "", order: nodes.length,
+        start: tagStart, openEnd, closeStart: openEnd, end: openEnd,
+      };
+      for (const cls of classes) root.staticClasses.add(cls);
+      for (const name of Object.keys(attrs)) root.staticAttrs.add(name);
+      if (node.id) {
+        root.staticIds.add(node.id);
+        if (!byIdMap.has(node.id)) byIdMap.set(node.id, []);
+        byIdMap.get(node.id).push(node);
+      }
+      cur.children.push(node);
+      nodes.push(node);
+      if (!selfClose && !HTML_VOID_TAGS.has(tag)) {
+        if (HTML_RAW_TEXT_TAGS.has(tag)) {
+          const rawStart = i;
+          const needle = "</" + tag;
+          while (i < n) {
+            if (html[i] === "<" && html.slice(i, i + needle.length).toLowerCase() === needle) {
+              const after = html[i + needle.length] || "";
+              if (after === ">" || isSpace(after)) break;
+            }
+            i++;
+          }
+          node.directText = html.slice(rawStart, i);
+          node.closeStart = i;
+          while (i < n && html[i] !== ">") i++;
+          if (i < n) i++;
+          node.end = i;
+        } else {
+          cur = node;
+        }
+      }
+      continue;
+    }
+    cur.directText += "<";
+    i++;
+  }
+  const fillText = (el) => {
+    let t = el.directText;
+    for (const c of el.children) t += fillText(c);
+    el.text = t;
+    return t;
+  };
+  fillText(root);
+  const doc = {
+    root,
+    nodes,
+    byId: (id) => (byIdMap.get(id) || [])[0] || null,
+    allById: (id) => byIdMap.get(id) || [],
+    byTag: (tag) => nodes.filter((el) => el.tag === tag),
+    byClass: (cls) => nodes.filter((el) => el.classes.includes(cls)),
+    byAttr: (name, val) => nodes.filter((el) => val === undefined ? Object.hasOwn(el.attrs, name) : el.attrs[name] === val),
+  };
+  if (!fresh) htmlDocCache.set(html, doc);
+  return doc;
+}
+function htmlAncestor(node, pred) {
+  for (let p = node?.parent; p && p.tag !== "#root"; p = p.parent) {
+    if (pred(p)) return p;
+  }
+  return null;
+}
+function htmlDescendants(rootNode, pred = () => true) {
+  const out = [];
+  if (!rootNode) return out;
+  const walk = (el) => {
+    for (const c of el.children) {
+      if (pred(c)) out.push(c);
+      walk(c);
+    }
+  };
+  walk(rootNode);
+  return out;
+}
+function htmlNextSibling(node) {
+  if (!node?.parent) return null;
+  const sibs = node.parent.children;
+  const idx = sibs.indexOf(node);
+  return idx >= 0 && idx + 1 < sibs.length ? sibs[idx + 1] : null;
+}
+
 // Cached syntax data is shared only within this audit invocation. These
 // fixtures guard both the context/source-order contract and accidental
 // mutation leaking from one gate to a later gate.
@@ -192,6 +401,15 @@ function fnBodyChecked(src, sig) {
   "ui-contract CSS cache: value maps must be fresh and isolate selectors and ordered at-rule contexts");
   check(declarationValueMap(css.replace("color: blue", "color: orange"), ".same").get("color") === "orange",
     "ui-contract CSS cache: changed text must never reuse stale syntax or declarations");
+  const htmlProbe = parseHtmlDoc('<!-- <div id="ghost"></div> --><div id="a" role="button" role="link">1 <5 &amp; <-2<input id="v" hidden><script>if (a < b) c();</script></div>');
+  const probeA = htmlProbe.byId("a");
+  const fresh1 = parseHtmlDoc('<span id="x"></span>', { fresh: true }).byId("x");
+  const fresh2 = parseHtmlDoc('<span id="x"></span>', { fresh: true }).byId("x");
+  fresh1.parent = probeA;
+  check(!htmlProbe.byId("ghost") && !!probeA && probeA.attrs.role === "button" && probeA.dupAttrs.has("role") &&
+    probeA.directText === "1 <5 & <-2" && htmlProbe.byId("v")?.parent === probeA &&
+    htmlProbe.byTag("script")[0]?.directText === "if (a < b) c();" && fresh2.parent !== probeA,
+    "ui-contract parseHtmlDoc self-test: HTML5 first-attribute-wins, dupAttrs, non-alpha <, void/raw tags, and fresh tree isolation must hold");
 }
 
 const extensionIdFromKey = (key) => {
@@ -368,31 +586,34 @@ check(optionsHtml.includes('data-i18n="secBackupRestore">Backup &amp; Restore</h
     // options.js drives it and #opt-sync-api-keys-requires says why.
     "opt-sync-api-keys",
   ]);
-  const html = optionsHtml.replace(/<!--[\s\S]*?-->/g, "");
-  const subRows = [...html.matchAll(/<div\b[^>]*\bclass="[^"]*\bpref-row-sub\b[^"]*"[^>]*>([\s\S]*?)<\/div>/g)];
+  const optionsDoc = parseHtmlDoc(optionsHtml);
+  const subRows = optionsDoc.byClass("pref-row-sub").filter((el) => el.tag === "div");
   check(subRows.length >= 7, `options.html: expected the seven .pref-row-sub rows, found ${subRows.length} -- the scan stopped matching`);
-  for (const m of subRows) {
-    const open = m[0].slice(0, m[0].indexOf(">") + 1);
-    const ownId = (m[1].match(/<input\b[^>]*\bid="([^"]+)"/) || [])[1];
-    const parent = (open.match(/\bdata-parent="([^"]+)"/) || [])[1];
+  for (const row of subRows) {
+    const ownInput = htmlDescendants(row, (el) => el.tag === "input" && !!el.id)[0];
+    const ownId = ownInput?.id || "";
+    const parent = row.attrs["data-parent"];
     if (SUB_ROW_EXEMPT.has(ownId)) { check(!parent, `options.html: exempt sub row ${ownId} gained a data-parent -- drop it from SUB_ROW_EXEMPT`); continue; }
     check(!!parent, `options.html: .pref-row-sub holding #${ownId} has no data-parent -- it will not dim while its parent switch is off`);
     if (!parent) continue;
-    check(new RegExp(`<input\\b[^>]*\\btype="checkbox"[^>]*\\bid="${parent}"|<input\\b[^>]*\\bid="${parent}"[^>]*\\btype="checkbox"`).test(html) && !m[1].includes(`id="${parent}"`),
+    const parentEl = optionsDoc.byId(parent);
+    check(!!parentEl && parentEl.tag === "input" && parentEl.attrs.type === "checkbox" && !htmlAncestor(parentEl, (anc) => anc === row),
       `options.html: sub row #${ownId} names data-parent="${parent}", which is not a checkbox outside the row`);
   }
   // Indented field blocks hold controls too; each one that does must name its
   // parent switch the same way. A block with no control just follows its
   // neighbours' indent (the archive.org "Get key" line was one until it moved
   // under the S3 Access Key field).
-  const blockOpens = [...html.matchAll(/<(?:div|p)\b[^>]*\bclass="[^"]*\bentry-block-sub\b[^"]*"[^>]*>/g)];
+  const blockOpens = optionsDoc.byClass("entry-block-sub").filter((el) => el.tag === "div" || el.tag === "p");
   check(blockOpens.length >= 8, `options.html: expected at least eight .entry-block-sub blocks, found ${blockOpens.length}`);
-  for (const m of blockOpens) {
-    const tail = html.slice(m.index + m[0].length, m.index + m[0].length + 1500);
-    const ownId = (tail.match(/<(?:input|textarea|select)\b[^>]*\bid="([^"]+)"/) || [])[1];
-    const parent = (m[0].match(/\bdata-parent="([^"]+)"/) || [])[1];
-    const holdsControl = /^[\s\S]*?<(?:input|textarea|select)\b/.test(tail.split(/<div\b[^>]*\bclass="[^"]*\b(?:fg|pref-group|pref-row)\b/)[0]);
-    if (!holdsControl) continue;
+  for (const block of blockOpens) {
+    const controls = htmlDescendants(block, (el) =>
+      (el.tag === "input" || el.tag === "textarea" || el.tag === "select") &&
+      !htmlAncestor(el, (anc) => anc !== block && anc.tag === "div" &&
+        (anc.classes.includes("fg") || anc.classes.includes("pref-group") || anc.classes.includes("pref-row"))));
+    if (!controls.length) continue;
+    const ownId = controls[0].id || "";
+    const parent = block.attrs["data-parent"];
     check(!!parent, `options.html: .entry-block-sub holding #${ownId} has no data-parent -- indentation must mean dependency`);
   }
 }
@@ -1495,12 +1716,10 @@ check(vocabGdriveJs.includes("function pbpCreateDriveSyncRunner("),
 // deliberately NOT the #rail-bottom-row tray, whose four cells are all
 // in-page reading-experience toggles).
 {
-  const btnStart = mdHtml.indexOf('id="rail-settings-btn"');
-  const tagStart = btnStart >= 0 ? mdHtml.lastIndexOf("<button", btnStart) : -1;
-  const tagEnd = tagStart >= 0 ? mdHtml.indexOf("</button>", tagStart) : -1;
-  const btn = tagStart >= 0 && tagEnd > tagStart ? mdHtml.slice(tagStart, tagEnd) : "";
-  check(!!btn && btn.includes('title="Settings"') && btn.includes('data-i18n-title="settings"') &&
-    btn.includes('aria-label="Settings"') && btn.includes('data-i18n-aria="settings"') && btn.includes("<svg"),
+  const btn = parseHtmlDoc(mdHtml).byId("rail-settings-btn");
+  check(!!btn && btn.tag === "button" && btn.attrs.title === "Settings" && btn.attrs["data-i18n-title"] === "settings" &&
+    btn.attrs["aria-label"] === "Settings" && btn.attrs["data-i18n-aria"] === "settings" &&
+    htmlDescendants(btn, (el) => el.tag === "svg").length > 0,
     "md-preview.html: #rail-settings-btn is missing title/aria-label/icon (or dropped the shared \"settings\" i18n key)");
   check(/function pbpRailSettingsBtnInit\(\)[\s\S]{0,300}getElementById\("rail-settings-btn"\)[\s\S]{0,120}addEventListener\("click", \(\) => pbpOpenOptionsTab\("reader"\)\)/.test(mdPreviewJs),
     "md-preview.js: #rail-settings-btn's click handler does not open the Reader settings tab");
@@ -1516,8 +1735,16 @@ check(vocabGdriveJs.includes("function pbpCreateDriveSyncRunner("),
 {
   const en = JSON.parse(read("_locales/en/messages.json"));
   const libJsSrc = read("library.js");
-  const macMap = Object.fromEntries([...((libJsSrc.match(/const PBP_LIB_MAC_KEYS = \{([^}]*)\}/) || [])[1] || "").matchAll(/(\w+): "(\w+)"/g)].map((m) => [m[1], m[2]]));
-  const used = new Set([...libraryHtml.matchAll(/data-i18n(?:-title|-aria)?="([^"]+)"/g)].map((m) => m[1]));
+  const macDecl = jsDeclNode(libJsSrc, "PBP_LIB_MAC_KEYS");
+  const macMap = Object.fromEntries((macDecl?.init?.properties || [])
+    .filter((p) => p.type === "Property" && (p.key.type === "Identifier" || p.key.type === "Literal") && p.value.type === "Literal")
+    .map((p) => [p.key.type === "Identifier" ? p.key.name : String(p.key.value), String(p.value.value)]));
+  const used = new Set();
+  for (const el of parseHtmlDoc(libraryHtml).nodes) {
+    for (const attr of ["data-i18n", "data-i18n-title", "data-i18n-aria"]) {
+      if (el.attrs[attr]) used.add(el.attrs[attr]);
+    }
+  }
   const chordKeys = [...used].filter((k) => en[k] && /\bCtrl[-+]\s?(?:click|clic)/i.test(en[k].message));
   const missing = chordKeys.filter((k) => !macMap[k] || !en[macMap[k]] || /Ctrl/.test(en[macMap[k]].message));
   check(chordKeys.length >= 1 && missing.length === 0,
@@ -1527,17 +1754,18 @@ for (const id of ["vocab-search", "vocab-group-filter", "vocab-sort", "vocab-sel
   "vocab-invert-selection", "vocab-batch-toolbar", "vocab-group-input", "vocab-add-group",
   "vocab-batch-delete", "vocab-no-results", "vocab-load-more", "vocab-list",
   "vocab-sort-label", "vocab-sort-face", "vocab-stat-all", "vocab-filter-narrow", "vocab-filter-set", "vocab-context-bar"]) {
-  check(libraryHtml.includes(`id="${id}"`), `library.html: scalable vocabulary control #${id} is missing`);
+  check(!!parseHtmlDoc(libraryHtml).byId(id), `library.html: scalable vocabulary control #${id} is missing`);
 }
 // options.html no longer renders the word list (retired for the library
 // page, Task 9) -- what has to hold here is that the settings tab still
 // opens with the entry link, ahead of the collapsed secondary settings.
-check((optionsHtml.match(/<details class="disclosure"(?: id="[^"]+")? data-acc-key="vocab-/g) || []).length === 5 &&
-  optionsHtml.indexOf('id="vocab-open-library"') < optionsHtml.indexOf('id="dict-anki-deck"'),
+const optionsDocMain = parseHtmlDoc(optionsHtml);
+const optionsDisclosures = optionsDocMain.nodes.filter((el) =>
+  el.tag === "details" && el.classes.includes("disclosure") && el.attrs["data-acc-key"]);
+check(optionsDisclosures.filter((el) => el.attrs["data-acc-key"].startsWith("vocab-")).length === 5 &&
+  (optionsDocMain.byId("vocab-open-library")?.order ?? Infinity) < (optionsDocMain.byId("dict-anki-deck")?.order ?? -1),
   "options.html: the library entry link is not first or secondary settings are not collapsed");
-const disclosureKeys = [...optionsHtml.matchAll(
-  /<details class="disclosure"(?: id="[^"]+")? data-acc-key="([^"]+)"/g
-)].map((match) => match[1]);
+const disclosureKeys = optionsDisclosures.map((el) => el.attrs["data-acc-key"]);
 check(disclosureKeys.join(",") ===
   "connection-overview,ai-deepseek-tools,ai-mistral-ocr,vocab-reading,vocab-learning,vocab-multilingual-packs,vocab-ecdict-pack,vocab-dictionary-pack",
   "options.html: settings disclosures lack stable pp-acc keys");
@@ -1668,21 +1896,11 @@ check(vocabStore.includes("function _pbpVocabLocalMutation") && vocabStore.inclu
 // scrolling list region, never sticky. What they may paint is held by the
 // flat-canvas gate (both are canvasStructures since T4d).
 {
-  const nextSiblingIs = (html, fromId, toId) => {
-    const a = html.indexOf(`id="${fromId}"`), b = html.indexOf(`id="${toId}"`);
-    if (a < 0 || b < a) return false;
-    const re = /<(\/?)div\b[^>]*>/g;
-    re.lastIndex = a;
-    let depth = 1, m;
-    while ((m = re.exec(html)) && m.index < b) {
-      if (!m[1]) { depth++; continue; }
-      depth--;
-      if (depth === 0) return /^\s*(?:<!--[\s\S]*?-->\s*)*<div\b[^>]*$/.test(html.slice(re.lastIndex, b));
-    }
-    return false;
-  };
+  const libDoc = parseHtmlDoc(libraryHtml);
   for (const [ctx, bar] of [["vocab-context-bar", "vocab-batch-toolbar"], ["notes-context-bar", "notes-batch-toolbar"]]) {
-    check(nextSiblingIs(libraryHtml, ctx, bar),
+    const ctxEl = libDoc.byId(ctx);
+    const nextEl = htmlNextSibling(ctxEl);
+    check(!!ctxEl && ctxEl.tag === "div" && !!nextEl && nextEl.tag === "div" && nextEl.id === bar,
       `library.html: #${bar} is not #${ctx}'s next sibling -- the batch row replaces the count row in place (spec §3.9)`);
   }
   const batchHand = stripGeneratedRegions(libraryCss);
@@ -1694,9 +1912,16 @@ check(vocabStore.includes("function _pbpVocabLocalMutation") && vocabStore.inclu
     /\.vocab-batch-bar > \.vocab-group-unit \{[^}]*flex:\s*1 1 100%/.test(batchHand) &&
     /\.lib-batch-status \{ display: contents; \}/.test(batchHand),
     "library.css: the batch rows must be display:none at rest, never sticky, the vocabulary one a wrapping row whose group unit takes a line of its own, with a contents-only status slot (spec §3.9)");
+  const vocabList = libDoc.byId("vocab-list");
+  const vocabLoadMore = libDoc.byId("vocab-load-more");
+  const vocabBatchToolbar = libDoc.byId("vocab-batch-toolbar");
+  const vocabListRegion = libDoc.byClass("vocab-list-region")[0];
   check(libraryCss.includes(".vocab-card .notes-card-top") &&
-    libraryHtml.indexOf('id="vocab-list"') < libraryHtml.indexOf('id="vocab-load-more"') &&
-    libraryHtml.indexOf('id="vocab-batch-toolbar"') < libraryHtml.indexOf('class="vocab-list-region"'),
+    !!vocabList && !!vocabLoadMore && !!vocabBatchToolbar && !!vocabListRegion &&
+    !!htmlAncestor(vocabList, (anc) => anc === vocabListRegion) &&
+    !!htmlAncestor(vocabLoadMore, (anc) => anc === vocabListRegion) &&
+    vocabList.order < vocabLoadMore.order &&
+    vocabBatchToolbar.order < vocabListRegion.order,
     "library.html: Load more must follow the list inside its region, and the batch row must sit in the header above the region");
 }
 check(/#view-vocab\s+\.vocab-load-more\[hidden\][\s\S]{0,80}display:\s*none/.test(libraryCss),
@@ -1848,20 +2073,22 @@ check(sharedJs.includes('const state = ok ? "ok" : "bad"') &&
   // plain .hint between the counts and the warning slot -- a fact about the
   // operation, not an alarm, so it must not borrow hint-warn.
   {
-    const semantics = optionsHtml.match(
-      /<p class="([^"]*)" id="backup-preview-semantics" data-i18n="backupPreviewSemantics">/);
-    const previewAt = optionsHtml.indexOf('id="backup-import-preview"');
-    const countsEnd = optionsHtml.indexOf("</dl>", previewAt);
-    const semanticsAt = optionsHtml.indexOf('id="backup-preview-semantics"');
-    const warningAt = optionsHtml.indexOf('id="backup-preview-warning"');
-    check(!!semantics && /(^|\s)hint(\s|$)/.test(semantics[1]) && !semantics[1].includes("hint-warn") &&
-      countsEnd > previewAt && semanticsAt > countsEnd && semanticsAt < warningAt,
+    const previewEl = optionsDocMain.byId("backup-import-preview");
+    const countsDl = previewEl ? htmlDescendants(previewEl, (el) => el.tag === "dl")[0] : null;
+    const semantics = optionsDocMain.byId("backup-preview-semantics");
+    const warning = optionsDocMain.byId("backup-preview-warning");
+    check(!!previewEl && !!countsDl && !!semantics && !!warning &&
+      semantics.tag === "p" && semantics.attrs["data-i18n"] === "backupPreviewSemantics" &&
+      semantics.classes.includes("hint") && !semantics.classes.includes("hint-warn") &&
+      !!htmlAncestor(semantics, (anc) => anc === previewEl) &&
+      !htmlAncestor(semantics, (anc) => anc === countsDl) &&
+      countsDl.order > previewEl.order && semantics.order > countsDl.order && semantics.order < warning.order,
       "options.html: the import preview no longer states which sections a restore replaces, as a plain hint between the counts and the warning slot");
   }
-  const readerPanel = sliceBetween(
-    optionsHtml, 'id="panel-reader"', 'id="panel-vocab"', "options.html #panel-reader");
-  check(readerPanel.includes('id="open-shortcuts-link-md"') &&
-    !readerPanel.includes('class="kbd-help-list"') && !readerPanel.includes('data-i18n="kbdHelpIntro"'),
+  const readerPanel = optionsDocMain.byId("panel-reader");
+  check(!!readerPanel &&
+    htmlDescendants(readerPanel, (el) => el.id === "open-shortcuts-link-md").length > 0 &&
+    htmlDescendants(readerPanel, (el) => el.classes.includes("kbd-help-list") || el.attrs["data-i18n"] === "kbdHelpIntro").length === 0,
     "options.html: Reader still duplicates its in-page shortcut help or lost the Chrome shortcut entry point");
   check(!/\.kbd-help-(list|row|chips|subtitle)/.test(optionsCss),
     "options.css: removed Reader shortcut list left dead layout rules behind");
@@ -1887,28 +2114,30 @@ check(sharedJs.includes('const state = ok ? "ok" : "bad"') &&
     "vocabCompleteExportHint", "ecdictHint", "dictPackHint",
   ];
   const isInsideContextHelp = (key) => {
-    const marker = optionsHtml.indexOf(`data-i18n="${key}"`);
-    if (marker < 0) return false;
-    const open = optionsHtml.lastIndexOf('<details class="context-help', marker);
-    const close = optionsHtml.lastIndexOf("</details>", marker);
-    return open > close;
+    const matches = optionsDocMain.byAttr("data-i18n", key);
+    return matches.length > 0 && matches.every((el) =>
+      !!htmlAncestor(el, (anc) => anc.tag === "details" && anc.classes.includes("context-help")));
   };
   check(contextualHelpKeys.every(isInsideContextHelp),
     "options.html: routine explanatory copy is still permanently expanded instead of using contextual help");
-  const contextHelpCount = [...optionsHtml.matchAll(/<details class="context-help(?:\s|\")/g)].length;
-  const contextHelpSummaries = [...optionsHtml.matchAll(
-    /<summary class="btn btn-sm ghost context-help-toggle"[^>]*data-i18n-title="contextHelpTitle"[^>]*data-i18n-aria="contextHelpTitle"[^>]*>[\s\S]*?<span class="btn-ic" data-ic="help"><\/span>[\s\S]*?<\/summary>/g
-  )].length;
+  const contextHelps = optionsDocMain.nodes.filter((el) => el.tag === "details" && el.classes.includes("context-help"));
+  const contextHelpCount = contextHelps.length;
+  const contextHelpSummaries = contextHelps.filter((det) => {
+    const sum = det.children[0];
+    return !!sum && sum.tag === "summary" &&
+      ["btn", "btn-sm", "ghost", "context-help-toggle"].every((c) => sum.classes.includes(c)) &&
+      sum.attrs["data-i18n-title"] === "contextHelpTitle" &&
+      sum.attrs["data-i18n-aria"] === "contextHelpTitle" &&
+      htmlDescendants(sum, (el) => el.tag === "span" && el.classes.includes("btn-ic") && el.attrs["data-ic"] === "help").length > 0;
+  }).length;
   check(contextHelpCount >= 25 && contextHelpSummaries === contextHelpCount,
     "options.html: contextual-help toggles are missing the shared ghost/help-icon/accessibility contract");
-  const contextHelpHosts = [...optionsHtml.matchAll(
-    /<div\s+class="[^"]*(?:context-help-host|context-help-action-row)[^"]*"[^>]*>/g
-  )].map((match) => match[0]);
+  const contextHelpHosts = optionsDocMain.nodes.filter((el) =>
+    el.tag === "div" && (el.classes.includes("context-help-host") || el.classes.includes("context-help-action-row")));
   const contextHelpRoles = new Set(["section", "field", "choice", "group", "action"]);
-  check(contextHelpHosts.length === contextHelpCount && contextHelpHosts.every((tag) => {
-    const roles = [...tag.matchAll(/data-help-role="([^"]+)"/g)].map((match) => match[1]);
-    return roles.length === 1 && contextHelpRoles.has(roles[0]);
-  }) && [...contextHelpRoles].every((role) => contextHelpHosts.some((tag) => tag.includes(`data-help-role="${role}"`))),
+  check(contextHelpHosts.length === contextHelpCount && contextHelpHosts.every((host) =>
+    !host.dupAttrs.has("data-help-role") && contextHelpRoles.has(host.attrs["data-help-role"] || "")) &&
+    [...contextHelpRoles].every((role) => contextHelpHosts.some((host) => host.attrs["data-help-role"] === role)),
   "options.html: contextual-help hosts no longer have one complete semantic-role registry");
   // Fold language (COMPONENTS.md §3): collapse at --motion-collapse-out with a
   // faster opacity fade, expand at --motion-collapse with the fade-in, both
@@ -1923,34 +2152,46 @@ check(sharedJs.includes('const state = ok ? "ok" : "bad"') &&
   // back on the last; a fold body jumped 2px). The .switch answer keeps its
   // 6px / -2px geometry from margins that do not change with the fold.
   {
-    const ruleBody = (sel) => sliceBetween(optionsCss, sel + " {", "\n}", `options.css ${sel}`);
-    const base = ruleBody("html.motion-ready details.motion-toggle::details-content");
-    const open = ruleBody("html.motion-ready details.motion-toggle[open]::details-content");
-    const rootBlock = sliceBetween(optionsCss, ":root {", "\n}", "options.css :root");
-    check(/--motion-collapse-out:\s*160ms/.test(rootBlock) && /--motion-collapse:\s*200ms/.test(rootBlock) &&
-      /height var\(--motion-collapse-out\) var\(--ease-out\)/.test(base) &&
-      /opacity var\(--motion-pop-out\) var\(--ease-out\)/.test(base) &&
-      /content-visibility var\(--motion-collapse-out\) allow-discrete/.test(base) &&
-      !/ease-in-out/.test(base + open) &&
-      /transition-duration:\s*var\(--motion-collapse\), var\(--motion-pop\), var\(--motion-collapse\)/.test(open) &&
-      /@starting-style\s*\{\s*height:\s*0;\s*opacity:\s*0;\s*\}/.test(open) &&
-      /(?:^|\n)details::details-content \{[^}]*opacity:\s*0;/.test(optionsCss) &&
-      /(?:^|\n)details\[open\]::details-content \{[^}]*opacity:\s*1;/.test(optionsCss) &&
-      ![...optionsCss.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/(?:^|\n)([^{}\n][^{}]*\.context-help[^{]*)\{([^}]*)\}/g)].some((m) =>
-        /transition\s*:[^;]*\b(?:height|all|grid|margin|padding)\b/.test(m[2]) &&
-        !(/^html\.motion-ready \.context-help-host > \.context-help\.motion-toggle \+ \*,\s*html\.motion-ready \.context-help-host > \.context-help\.motion-toggle \+ select\[data-listbox\] \+ \.listbox$/.test(m[1].trim()) &&
-          /^\s*transition:\s*margin-top var\(--motion-collapse-out\) var\(--ease-out\);\s*$/.test(m[2]))) &&
-      /(?:^|\n)html\.motion-ready \.context-help-host > \.context-help\.motion-toggle\[open\] \+ \*,\s*html\.motion-ready \.context-help-host > \.context-help\.motion-toggle\[open\] \+ select\[data-listbox\] \+ \.listbox \{\s*transition-duration:\s*var\(--motion-collapse\);\s*\}/.test(optionsCss) &&
-      /(?:^|\n)details::details-content \{[^}]*display:\s*flow-root;/.test(optionsCss) &&
-      /(?:^|\n)label\.switch > \.context-help > \.context-help-body \{\s*margin-top:\s*var\(--opt-sp-2\);\s*cursor:\s*auto;\s*\}/.test(optionsCss) &&
-      /(?:^|\n)label\.switch > \.context-help::details-content \{\s*margin-top:\s*var\(--opt-sp-1\);\s*margin-bottom:\s*calc\(var\(--opt-sp-1\) \* -1\);\s*\}/.test(optionsCss) &&
-      /\.context-help > summary\.context-help-toggle \{[^}]*transition:\s*color var\(--motion-state\) ease, opacity var\(--motion-state\) ease;/.test(optionsCss),
+    const optRules = parseStyleRules(optionsCss);
+    const rootVars = declarationValueMap(optionsCss, ":root");
+    const baseRule = optRules.find((r) => r.context.length === 0 && r.selectors.includes("html.motion-ready details.motion-toggle::details-content"));
+    const openRule = optRules.find((r) => r.context.length === 0 && r.selectors.includes("html.motion-ready details.motion-toggle[open]::details-content"));
+    const baseTransition = declarationValueMap(optionsCss, "html.motion-ready details.motion-toggle::details-content").get("transition") || "";
+    const openDuration = declarationValueMap(optionsCss, "html.motion-ready details.motion-toggle[open]::details-content").get("transition-duration") || "";
+    const allowedCompanionSel = "html.motion-ready .context-help-host > .context-help.motion-toggle + *, html.motion-ready .context-help-host > .context-help.motion-toggle + select[data-listbox] + .listbox";
+    const illegalHelpTransitions = optRules.filter((r) =>
+      r.selectorText.includes(".context-help") &&
+      parseDeclarations(r.body).some((d) =>
+        d.property === "transition" && /\b(?:height|all|grid|margin|padding)\b/.test(d.value) &&
+        !(r.selectorText === allowedCompanionSel && d.value === "margin-top var(--motion-collapse-out) var(--ease-out)")));
+    check(rootVars.get("--motion-collapse-out") === "160ms" && rootVars.get("--motion-collapse") === "200ms" &&
+      !!baseRule && !!openRule &&
+      /height var\(--motion-collapse-out\) var\(--ease-out\)/.test(baseTransition) &&
+      /opacity var\(--motion-pop-out\) var\(--ease-out\)/.test(baseTransition) &&
+      /content-visibility var\(--motion-collapse-out\) allow-discrete/.test(baseTransition) &&
+      !/ease-in-out/.test(baseTransition + " " + openDuration) &&
+      openDuration === "var(--motion-collapse), var(--motion-pop), var(--motion-collapse)" &&
+      /@starting-style\s*\{\s*height:\s*0;\s*opacity:\s*0;\s*\}/.test(openRule.body) &&
+      declarationValueMap(optionsCss, "details::details-content").get("opacity") === "0" &&
+      declarationValueMap(optionsCss, "details[open]::details-content").get("opacity") === "1" &&
+      illegalHelpTransitions.length === 0 &&
+      optRules.some((r) =>
+        r.selectorText === "html.motion-ready .context-help-host > .context-help.motion-toggle[open] + *, html.motion-ready .context-help-host > .context-help.motion-toggle[open] + select[data-listbox] + .listbox" &&
+        parseDeclarations(r.body).some((d) => d.property === "transition-duration" && d.value === "var(--motion-collapse)")) &&
+      declarationValueMap(optionsCss, "details::details-content").get("display") === "flow-root" &&
+      declarationValueMap(optionsCss, "label.switch > .context-help > .context-help-body").get("margin-top") === "var(--opt-sp-2)" &&
+      declarationValueMap(optionsCss, "label.switch > .context-help > .context-help-body").get("cursor") === "auto" &&
+      declarationValueMap(optionsCss, "label.switch > .context-help::details-content").get("margin-top") === "var(--opt-sp-1)" &&
+      declarationValueMap(optionsCss, "label.switch > .context-help::details-content").get("margin-bottom") === "calc(var(--opt-sp-1) * -1)" &&
+      declarationValueMap(optionsCss, ".context-help > summary.context-help-toggle").get("transition") === "color var(--motion-state) ease, opacity var(--motion-state) ease",
       "options.css: the native-details fold lost its recipe (collapse 160ms + faster fade-out / expand 200ms + fade-in, ease-out, entry from height 0 + opacity 0, a flow-root box, the .switch answer's fold-independent margins, the answer -> control gap riding the same curve), contextual help grew its own fold transition, or the ? toggle lost its colour/opacity hover fade");
     // `*` never matches ::details-content, so reduced motion must name it.
-    const reducedAt = optionsCss.indexOf("@media (prefers-reduced-motion: reduce) {\n  *, *::before, *::after");
-    check(reducedAt !== -1, "options.css: missing prefers-reduced-motion media block");
-    const reduced = reducedAt !== -1 ? optionsCss.slice(reducedAt) : "";
-    check(/^[\s\S]{0,600}details::details-content \{ transition-duration: 0\.01ms !important; \}/.test(reduced),
+    const reducedMotionCtx = ["@media (prefers-reduced-motion: reduce)"];
+    const hasUniversalReduced = optRules.some((r) =>
+      r.context.length === 1 && r.context[0] === reducedMotionCtx[0] &&
+      ["*", "*::before", "*::after"].every((sel) => r.selectors.includes(sel)));
+    check(hasUniversalReduced, "options.css: missing prefers-reduced-motion media block");
+    check(declarationValueMap(optionsCss, "details::details-content", { context: reducedMotionCtx }).get("transition-duration") === "0.01ms !important",
       "options.css: prefers-reduced-motion no longer stops the native-details fold (the universal selector does not reach ::details-content)");
   }
   // Hosts with copy anchor the toggle to the copy baseline (font ascent/descent
@@ -2036,43 +2277,48 @@ check(sharedJs.includes('const state = ok ? "ok" : "bad"') &&
     optUrlCleanCustomHint: "opt-urlclean-custom", optUrlCleanExcludeHint: "opt-urlclean-exclude",
   };
   check(Object.entries(helpBeforeControl).every(([key, id]) => {
-    const help = optionsHtml.indexOf(`data-i18n="${key}"`);
-    const control = optionsHtml.indexOf(`id="${id}"`);
-    return help >= 0 && control >= 0 && help < control;
+    const helpEl = optionsDocMain.byAttr("data-i18n", key)[0];
+    const controlEl = optionsDocMain.byId(id);
+    return !!helpEl && !!controlEl && helpEl.order < controlEl.order;
   }), "options.html: field contextual help expands after its control instead of directly below the label");
 
-  const themeTitle = optionsHtml.indexOf('id="opt-theme-label"');
-  const themeSelect = optionsHtml.indexOf('id="opt-theme"', themeTitle);
-  const themeHelp = optionsHtml.lastIndexOf('<details class="context-help"', themeSelect);
-  check(themeTitle >= 0 && themeHelp > themeTitle && themeHelp < themeSelect,
+  const themeTitle = optionsDocMain.byId("opt-theme-label");
+  const themeSelect = optionsDocMain.byId("opt-theme");
+  const themeHelp = optionsDocMain.nodes.find((el) =>
+    el.tag === "details" && el.classes.includes("context-help") &&
+    !!themeTitle && !!themeSelect && el.order > themeTitle.order && el.order < themeSelect.order);
+  check(!!themeTitle && !!themeSelect && !!themeHelp,
     "options.html: theme help is anchored over the select chevron instead of beside the section title");
 
-  check(/id="batch-legacy-permission"[^>]*hidden/.test(optionsHtml) &&
+  check(Object.hasOwn(optionsDocMain.byId("batch-legacy-permission")?.attrs || {}, "hidden") &&
     /batchLegacy = \$id\("batch-legacy-permission"\)[\s\S]{0,300}batchLegacy\.hidden = !has/.test(optionsJs),
     "options: the legacy all-sites maintenance block still occupies space when no broad grant exists");
-  const waybackHost = optionsHtml.indexOf('class="fg entry-block wayback-log-host"');
-  const waybackHeading = optionsHtml.indexOf('class="wayback-log-heading"', waybackHost);
-  const waybackHelp = optionsHtml.indexOf('class="context-help-host wayback-log-help"', waybackHeading);
-  const waybackTitle = optionsHtml.indexOf('data-i18n="archiveLogTitle"', waybackHelp);
-  const waybackNote = optionsHtml.indexOf('data-i18n="archiveLogNote"', waybackTitle);
-  const waybackClear = optionsHtml.indexOf('id="wayback-log-clear"', waybackNote);
-  const waybackLog = optionsHtml.indexOf('id="wayback-log"', waybackClear);
-  check(waybackHost >= 0 && waybackHeading > waybackHost && waybackHelp > waybackHeading &&
-    waybackTitle > waybackHelp && waybackNote > waybackTitle && waybackClear > waybackNote &&
-    waybackLog > waybackClear && /\.wayback-log-help \{ flex: 1; min-width: 0; \}/.test(optionsCss),
+  const waybackHost = optionsDocMain.byClass("wayback-log-host")[0];
+  const waybackHeading = waybackHost ? htmlDescendants(waybackHost, (el) => el.classes.includes("wayback-log-heading"))[0] : null;
+  const waybackHelp = waybackHeading ? htmlDescendants(waybackHeading, (el) => el.classes.includes("context-help-host") && el.classes.includes("wayback-log-help"))[0] : null;
+  const waybackTitle = waybackHelp ? htmlDescendants(waybackHelp, (el) => el.attrs["data-i18n"] === "archiveLogTitle")[0] : null;
+  const waybackNote = waybackHelp ? htmlDescendants(waybackHelp, (el) => el.attrs["data-i18n"] === "archiveLogNote")[0] : null;
+  const waybackClear = optionsDocMain.byId("wayback-log-clear");
+  const waybackLog = optionsDocMain.byId("wayback-log");
+  check(!!waybackHost && !!waybackHeading && !!waybackHelp && !!waybackTitle && !!waybackNote && !!waybackClear && !!waybackLog &&
+    waybackHeading.order > waybackHost.order && waybackHelp.order > waybackHeading.order &&
+    waybackTitle.order > waybackHelp.order && waybackNote.order > waybackTitle.order &&
+    waybackClear.order > waybackNote.order && waybackLog.order > waybackClear.order &&
+    declarationValueMap(optionsCss, ".wayback-log-help").get("flex") === "1" &&
+    declarationValueMap(optionsCss, ".wayback-log-help").get("min-width") === "0",
     "options.html: Wayback Clear still burns a standalone action row");
 }
 
 {
   for (const [file, css] of [["popup.css", popupCss], ["options.css", optionsCss],
     ["library.css", libraryCss], ["md-preview.css", mdCss]]) {
-    const popoverRule = css.match(/\.confirm-popover\s*\{([\s\S]*?)\}/)?.[1] || "";
-    const messageRule = css.match(/\.confirm-popover \.confirm-msg\s*\{([\s\S]*?)\}/)?.[1] || "";
-    const actionsRule = css.match(/\.confirm-popover \.confirm-actions\s*\{([\s\S]*?)\}/)?.[1] || "";
-    check(/box-sizing:\s*border-box/.test(popoverRule) && /flex-direction:\s*column/.test(popoverRule) &&
-      /flex-wrap:\s*wrap/.test(actionsRule) && /min-width:\s*0/.test(actionsRule) &&
-      !/white-space:\s*nowrap/.test(popoverRule) && /min-width:\s*0/.test(messageRule) &&
-      /overflow-wrap:\s*anywhere/.test(messageRule),
+    const popoverDecl = declarationValueMap(css, ".confirm-popover");
+    const messageDecl = declarationValueMap(css, ".confirm-popover .confirm-msg");
+    const actionsDecl = declarationValueMap(css, ".confirm-popover .confirm-actions");
+    check(popoverDecl.get("box-sizing") === "border-box" && popoverDecl.get("flex-direction") === "column" &&
+      actionsDecl.get("flex-wrap") === "wrap" && actionsDecl.get("min-width") === "0" &&
+      popoverDecl.get("white-space") !== "nowrap" && messageDecl.get("min-width") === "0" &&
+      messageDecl.get("overflow-wrap") === "anywhere",
     `${file}: confirm popover can overflow a narrow content surface`);
   }
   check(/window\.addEventListener\("resize",\s*schedulePosition\)/.test(sharedJs) &&
@@ -2083,21 +2329,22 @@ check(sharedJs.includes('const state = ok ? "ok" : "bad"') &&
   "shared.js: confirm positioning does not track viewport and content-surface resizes");
 }
 {
-  const ankiTest = optionsHtml.indexOf('id="vocab-anki-test-btn"');
-  const ankiStatus = optionsHtml.indexOf('id="vocab-anki-test-status"', ankiTest);
-  const eudicTest = optionsHtml.indexOf('id="vocab-eudic-test-btn"');
-  const eudicStatus = optionsHtml.indexOf('id="vocab-eudic-test-status"', eudicTest);
-  const vocabToolbar = optionsHtml.indexOf('class="vocab-toolbar"', eudicStatus);
-  const toolbarStatus = optionsHtml.indexOf('id="vocab-status"', vocabToolbar);
-  check(ankiTest >= 0 && ankiStatus > ankiTest && ankiStatus < eudicTest &&
-    eudicTest >= 0 && eudicStatus > eudicTest && eudicStatus < vocabToolbar &&
-    vocabToolbar >= 0 && toolbarStatus > vocabToolbar,
+  const ankiTest = optionsDocMain.byId("vocab-anki-test-btn");
+  const ankiStatus = optionsDocMain.byId("vocab-anki-test-status");
+  const eudicTest = optionsDocMain.byId("vocab-eudic-test-btn");
+  const eudicStatus = optionsDocMain.byId("vocab-eudic-test-status");
+  const vocabToolbar = optionsDocMain.nodes.find((el) => el.classes.includes("vocab-toolbar") && el.order > (eudicStatus?.order ?? -1));
+  const toolbarStatus = optionsDocMain.byId("vocab-status");
+  check(!!ankiTest && !!ankiStatus && !!eudicTest && !!eudicStatus && !!vocabToolbar && !!toolbarStatus &&
+    ankiStatus.order > ankiTest.order && ankiStatus.order < eudicTest.order &&
+    eudicStatus.order > eudicTest.order && eudicStatus.order < vocabToolbar.order &&
+    toolbarStatus.order > vocabToolbar.order,
     "options.html: vocabulary connection tests or export actions lost their local status slot");
   // The flex row's gap owns button -> status spacing everywhere (.fg-actions,
   // .vocab-toolbar, .vocab-drive-actions); a margin on the status itself would
   // double it in every row and need a per-row reset (five of those were
   // deleted in the 2026-09 rhythm retrospective).
-  check(!/\.save-status\s*\{[^}]*margin-left/.test(optionsCss) && !/\.save-status\s*\{\s*margin-left:\s*0/.test(optionsCss),
+  check(!declarationValueMap(optionsCss, ".save-status").has("margin-left"),
     "options.css: .save-status carries its own horizontal margin again; the row gap owns button->status spacing");
   check(!optionsVocabJs.includes('_pbpVocabConnectionResult(id, ok, text, code) {\n  _pbpVocabFlashStatus(ok, text);'),
     "options-vocab.js: connection tests still route feedback through the vocabulary toolbar status");
@@ -2106,9 +2353,9 @@ check(sharedJs.includes('const state = ok ? "ok" : "bad"') &&
     ["ecdict-pack-import", "ecdict-pack-action-status"],
     ["dict-pack-import", "dict-pack-action-status"],
   ]) {
-    const button = optionsHtml.indexOf(`id="${buttonId}"`);
-    const status = optionsHtml.indexOf(`id="${statusId}"`, button);
-    check(button >= 0 && status > button,
+    const button = optionsDocMain.byId(buttonId);
+    const status = optionsDocMain.byId(statusId);
+    check(!!button && !!status && status.order > button.order,
       `options.html: #${buttonId} lost its nearby #${statusId} feedback slot`);
   }
   check(optionsVocabJs.includes('_pbpVocabFlashLocalStatus("vocab-drive-action-status"') &&
@@ -2118,41 +2365,44 @@ check(sharedJs.includes('const state = ok ? "ok" : "bad"') &&
   check(/class="vocab-drive-notice-row"[\s\S]{0,240}id="vocab-drive-notices"[\s\S]{0,240}class="btn btn-sm ghost vocab-drive-notice-dismiss"[^>]*id="vocab-drive-clear-notices"[\s\S]{0,240}<span class="btn-ic" data-ic="cross"><\/span>/.test(optionsHtml),
     "options.html: Drive conflict notices still use a detached full-width clear action");
 
-  const packSection = optionsHtml.indexOf('data-i18n="dictPackSection"');
-  const packHint = optionsHtml.indexOf('data-i18n="dictPackHint"', packSection);
-  const packStatus = optionsHtml.indexOf('id="dict-pack-status"', packSection);
-  // The "does not support English word lookup" clause is GONE on purpose: the
-  // ECDICT pack provides exactly that, so pinning it here would pin a lie. What
-  // still has to hold is that this hint describes CC-CEDICT's own direction.
   const inHelp = (key) => {
-    const marker = optionsHtml.indexOf(`data-i18n="${key}"`);
-    return marker >= 0 && optionsHtml.lastIndexOf('<details class="context-help', marker) > optionsHtml.lastIndexOf("</details>", marker);
+    const matches = optionsDocMain.byAttr("data-i18n", key);
+    return matches.length > 0 && matches.every((el) =>
+      !!htmlAncestor(el, (anc) => anc.tag === "details" && anc.classes.includes("context-help")));
   };
-  // dictPackHint is the answer of the import row's ? since 2026-10-30
-  // (COMPONENTS §2.5: the copy policy's last pending notes), so it now
-  // follows the status line, inside that row.
-  const packRow = optionsHtml.indexOf('class="context-help-action-row" data-help-role="action"', packStatus);
-  check(packSection >= 0 && packStatus > packSection && packRow > packStatus && packHint > packRow &&
-    optionsHtml.indexOf('id="dict-pack-import"', packRow) < packHint && inHelp("dictPackHint") &&
+  const packSection = optionsDocMain.byAttr("data-i18n", "dictPackSection")[0];
+  const packHint = optionsDocMain.byAttr("data-i18n", "dictPackHint")[0];
+  const packStatus = optionsDocMain.byId("dict-pack-status");
+  const packImport = optionsDocMain.byId("dict-pack-import");
+  const packRow = optionsDocMain.nodes.find((el) =>
+    el.classes.includes("context-help-action-row") && el.attrs["data-help-role"] === "action" &&
+    !!packStatus && el.order > packStatus.order && !!packImport && htmlAncestor(packImport, (anc) => anc === el));
+  check(!!packSection && !!packStatus && !!packRow && !!packHint && !!packImport &&
+    packStatus.order > packSection.order && packRow.order > packStatus.order &&
+    packHint.order > packRow.order && packImport.order < packHint.order && inHelp("dictPackHint") &&
     optionsHtml.includes("Simplified or Traditional Chinese terms") &&
     !optionsHtml.includes("does not support English word lookup"),
   "options.html: CC-CEDICT capability hint is missing, misplaced, or still denies English lookup");
 
   // The ECDICT block states the opposite direction, offers no download route,
   // and reuses the same control families as the pack above it.
-  const eSection = optionsHtml.indexOf('data-i18n="ecdictSection"');
-  const eHint = optionsHtml.indexOf('data-i18n="ecdictHint"', eSection);
-  const eNote = optionsHtml.indexOf('data-i18n="ecdictFormatNote"', eSection);
-  const eStatus = optionsHtml.indexOf('id="ecdict-pack-status"', eSection);
-  const eRow = optionsHtml.indexOf('class="context-help-action-row" data-help-role="action"', eStatus);
-  check(eSection >= 0 && eNote > eSection && eStatus > eNote && eRow > eStatus && eHint > eRow &&
-    optionsHtml.indexOf('id="ecdict-pack-import"', eRow) < eHint && inHelp("ecdictHint"),
+  const eSection = optionsDocMain.byAttr("data-i18n", "ecdictSection")[0];
+  const eHint = optionsDocMain.byAttr("data-i18n", "ecdictHint")[0];
+  const eNote = optionsDocMain.byAttr("data-i18n", "ecdictFormatNote")[0];
+  const eStatus = optionsDocMain.byId("ecdict-pack-status");
+  const eImport = optionsDocMain.byId("ecdict-pack-import");
+  const eRow = optionsDocMain.nodes.find((el) =>
+    el.classes.includes("context-help-action-row") && el.attrs["data-help-role"] === "action" &&
+    !!eStatus && el.order > eStatus.order && !!eImport && htmlAncestor(eImport, (anc) => anc === el));
+  check(!!eSection && !!eNote && !!eStatus && !!eRow && !!eHint && !!eImport &&
+    eNote.order > eSection.order && eStatus.order > eNote.order && eRow.order > eStatus.order &&
+    eHint.order > eRow.order && eImport.order < eHint.order && inHelp("ecdictHint"),
     "options.html: ECDICT section, provenance note, status and the import row's ? (ecdictHint) are missing or out of order");
-  check(!/id="ecdict-pack-open"/.test(optionsHtml) &&
+  check(!optionsDocMain.byId("ecdict-pack-open") &&
     !/ecdict[\s\S]{0,400}mdbg\.net|ecdict[\s\S]{0,400}github\.com/i.test(optionsHtml),
     "options.html: the ECDICT block offers a download route, which its licence position forbids");
-  check(/id="ecdict-pack-status" role="status" aria-live="polite"/.test(optionsHtml) &&
-    /id="ecdict-pack-import"[^>]*class="btn btn-sm"|class="btn btn-sm"[^>]*id="ecdict-pack-import"/.test(optionsHtml) &&
+  check(eStatus?.attrs.role === "status" && eStatus?.attrs["aria-live"] === "polite" &&
+    !!eImport && eImport.classes.includes("btn") && eImport.classes.includes("btn-sm") &&
     optionsHtml.includes('accept=".csv,.txt,.gz,.zip"'),
     "options.html: ECDICT controls left the shared status/button/file-input families");
   // One rung, the widest, chosen once in code. A picker was declined (it would
@@ -2173,13 +2423,15 @@ check(sharedJs.includes('const state = ok ? "ok" : "bad"') &&
 {
   const offenders = [];
   for (const file of ["popup.css", "options.css"]) {
-    const src = read(file).replace(/\/\*[\s\S]*?\*\//g, "");
-    for (const m of src.matchAll(/border-radius:\s*([^;}]+)/g)) {
-      const value = m[1].trim();
-      // Split on top-level whitespace, keeping var(...) groups intact.
-      const parts = value.match(/var\([^)]*\)|[^\s]+/g) || [];
-      const bad = parts.filter((p) => !/^var\(--(?:pp|opt)-radius-/.test(p) && p !== "0" && p !== "50%");
-      if (bad.length) offenders.push(`${file}: border-radius: ${value}`);
+    for (const rule of parseStyleRules(read(file))) {
+      for (const decl of parseDeclarations(rule.body)) {
+        if (decl.property !== "border-radius") continue;
+        const value = decl.value.trim();
+        // Split on top-level whitespace, keeping var(...) groups intact.
+        const parts = value.match(/var\([^)]*\)|[^\s]+/g) || [];
+        const bad = parts.filter((p) => !/^var\(--(?:pp|opt)-radius-/.test(p) && p !== "0" && p !== "50%");
+        if (bad.length) offenders.push(`${file}: border-radius: ${value}`);
+      }
     }
   }
   check(offenders.length === 0,
@@ -2188,10 +2440,9 @@ check(sharedJs.includes('const state = ok ? "ok" : "bad"') &&
   // The :root blocks are the no-preset generic -- the only state left where the
   // two surfaces could disagree, since all 13 themes derive their own scale.
   const scale = (file, prefix) => {
-    const src = read(file);
-    const root = src.slice(src.indexOf(":root {"));
+    const rootDecls = declarationValueMap(read(file), ":root");
     return ["sm", "md", "lg", "full"]
-      .map((k) => (root.slice(0, root.indexOf("\n}")).match(new RegExp(`--${prefix}-radius-${k}:\\s*([^;]+);`)) || [])[1])
+      .map((k) => rootDecls.get(`--${prefix}-radius-${k}`) || "")
       .join("/");
   };
   const popupScale = scale("popup.css", "pp"), optionsScale = scale("options.css", "opt");
@@ -2208,7 +2459,6 @@ check(sharedJs.includes('const state = ok ? "ok" : "bad"') &&
 // where these tokens DO resolve.
 {
   const optionsCss = read("options.css");
-  const src = optionsCss.replace(/\/\*[\s\S]*?\*\//g, "");
   // Fold EVERY top-level `:root { ... }` block, not just the first: Task 5
   // added a second one (generated, at the end of @generated:ui-themes) that
   // supplies the default-state value for a handful of newly-derived tokens
@@ -2219,30 +2469,32 @@ check(sharedJs.includes('const state = ok ? "ok" : "bad"') &&
   // block makes them resolve just fine (same specificity, later source wins
   // is irrelevant to *whether* it resolves, only to *which value* wins).
   const declaredOnRoot = new Set();
-  for (const rootMatch of src.matchAll(/:root\s*\{([^}]*)\}/g)) {
-    for (const m of rootMatch[1].matchAll(/(--opt-[a-z0-9-]+)\s*:/g)) declaredOnRoot.add(m[1]);
-  }
-  // Brace walk rather than a line scan: single-line rules, multi-line selector
-  // lists and the @supports/@media wrappers all have to resolve to the right
-  // governing selector, and a line-based version silently mis-attributed a
-  // dozen themed rules to an unthemed one.
-  const stack = [];
-  let chunk = "", offenders = [];
-  const themed = () => stack.some((s) => s.includes("html[data-theme"));
-  const scan = (text) => {
-    if (!stack.length || themed()) return;
-    for (const m of text.matchAll(/var\((--opt-[a-z0-9-]+)\s*\)/g)) {
-      if (!declaredOnRoot.has(m[1])) offenders.push(`${stack[stack.length - 1].slice(0, 60)} -> ${m[1]}`);
+  const parsedRules = parseStyleRules(optionsCss);
+  for (const rule of parsedRules) {
+    if (rule.context.length === 0 && rule.selectors.includes(":root")) {
+      for (const d of parseDeclarations(rule.body)) {
+        if (/^--opt-[a-z0-9-]+$/.test(d.property)) declaredOnRoot.add(d.property);
+      }
     }
-  };
-  for (const ch of src) {
-    if (ch === "{") { stack.push(chunk.trim()); chunk = ""; }
-    else if (ch === "}") { scan(chunk); stack.pop(); chunk = ""; }
-    else if (ch === ";") { scan(chunk); chunk = ""; }
-    else chunk += ch;
   }
+  const themeOnlyOffendersIn = (rules) => {
+    const out = [];
+    for (const rule of rules) {
+      if (rule.context.some((c) => c.includes("html[data-theme")) ||
+          rule.selectors.every((s) => s.includes("html[data-theme"))) continue;
+      for (const d of parseDeclarations(rule.body)) {
+        for (const m of d.value.matchAll(/var\((--opt-[a-z0-9-]+)\s*\)/g)) {
+          if (!declaredOnRoot.has(m[1])) out.push(`${rule.selectorText.slice(0, 60)} -> ${m[1]}`);
+        }
+      }
+    }
+    return out;
+  };
+  const offenders = themeOnlyOffendersIn(parsedRules);
   check(offenders.length === 0,
     `options.css: theme-only token used with no fallback outside html[data-theme] (invisible in the default light state): ${offenders.join(", ")}`);
+  check(themeOnlyOffendersIn(parseStyleRules('.unthemed, html[data-theme="nord"] .themed { border-color: var(--opt-never-on-root); }')).length === 1,
+    "ui-contract-tests.mjs: theme-only token scan must not exempt mixed unthemed/themed selector lists");
 }
 
 check(!mdTranslateJs.includes("lastViewMode") &&
@@ -2379,16 +2631,16 @@ check(/\.theme-name-popover input\[type="text"\]:focus \{[^}]*border-color: var\
 // flatten 13 presets into one look while still "having a focus ring".
 // The tnp pair are `borderless` rather than `bordered` on purpose -- tnp-save
 // is a solid accent button whose 1px edge is its tier, not neutral chrome.
-const BORDERLESS_FOCUS = (ns) =>
-  new RegExp(`outline: 1px solid var\\(--${ns}-accent\\); outline-offset: 2px; box-shadow: var\\(--${ns}-focus-ring\\);`);
-check(/\.theme-name-popover \.tnp-save:focus-visible,\s*\n\s*\.theme-name-popover \.tnp-cancel:focus-visible \{ [^}]*\}/.test(optionsCss) &&
-  BORDERLESS_FOCUS("opt").test(
-    optionsCss.slice(optionsCss.indexOf(".theme-name-popover .tnp-save:focus-visible"),
-      optionsCss.indexOf(".theme-name-popover .tnp-save:focus-visible") + 260)),
+const hasBorderlessFocus = (css, selector, ns) => {
+  const d = declarationValueMap(css, selector);
+  return d.get("outline") === `1px solid var(--${ns}-accent)` &&
+    d.get("outline-offset") === "2px" &&
+    d.get("box-shadow") === `var(--${ns}-focus-ring)`;
+};
+check(hasBorderlessFocus(optionsCss, ".theme-name-popover .tnp-save:focus-visible", "opt") &&
+  hasBorderlessFocus(optionsCss, ".theme-name-popover .tnp-cancel:focus-visible", "opt"),
   "options.css: the theme-name popover's Save/Cancel lost the §7.3 borderless focus recipe (1px accent core + var(--opt-focus-ring) glow)");
-check(/\.regen-link:focus-visible \{ [^}]*\}/.test(popupCss) &&
-  BORDERLESS_FOCUS("pp").test(popupCss.slice(popupCss.indexOf(".regen-link:focus-visible"),
-    popupCss.indexOf(".regen-link:focus-visible") + 200)),
+check(hasBorderlessFocus(popupCss, ".regen-link:focus-visible", "pp"),
   "popup.css: .regen-link lost the §7.3 borderless focus recipe (1px accent core + var(--pp-focus-ring) glow)");
 // §7.3 unification, file-wide, WHITELIST form: every hand-written
 // :focus-visible rule that draws a focus indicator must match one of the
@@ -2424,10 +2676,8 @@ const FOCUS_SHAPE_EXEMPT = {
 };
 function parseFocusShape(body) {
   const d = {};
-  for (const decl of body.split(";")) {
-    const i = decl.indexOf(":");
-    if (i < 0) continue;
-    d[decl.slice(0, i).trim().toLowerCase()] = decl.slice(i + 1).trim();
+  for (const decl of parseDeclarations(body)) {
+    d[decl.property] = `${decl.value}${decl.important ? " !important" : ""}`;
   }
   const num = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
   const COLOR = /var\([^)]*\)|#[0-9a-fA-F]{3,8}|rgba?\([^)]*\)|color-mix\([^)]*\)|\bHighlight\b/i;
@@ -2454,21 +2704,6 @@ function parseFocusShape(body) {
     shadow: d["box-shadow"],
     borderColor: d["border-color"],
   };
-}
-function forcedColorsBodyRanges(css) {
-  const ranges = [];
-  for (const m of css.matchAll(/@media\s*\(\s*forced-colors\s*:\s*active\s*\)\s*\{/g)) {
-    const open = css.indexOf("{", m.index);
-    let depth = 1;
-    for (let i = open + 1; i < css.length; i += 1) {
-      if (css[i] === "{") depth += 1;
-      else if (css[i] === "}" && --depth === 0) {
-        ranges.push([open + 1, i]);
-        break;
-      }
-    }
-  }
-  return ranges;
 }
 // ---- B+ value-box selector model (fix round 1; shared by §7.3's field core
 // and the Task 2 value-box scans below). A selector is judged by its SUBJECT
@@ -2528,15 +2763,15 @@ function classifyCompound(compound) {
 }
 const OPTIONS_VALUE_BOX_IDS = (() => {
   const ids = new Set(), selectIds = new Set();
-  for (const m of optionsHtml.matchAll(/<(input|textarea|select)\b([^>]*)>/gi)) {
-    const tag = m[1].toLowerCase(), attrs = m[2];
-    const id = (/\bid="([^"]+)"/.exec(attrs) || [])[1];
+  for (const el of parseHtmlDoc(optionsHtml).nodes) {
+    if (el.tag !== "input" && el.tag !== "textarea" && el.tag !== "select") continue;
+    const id = el.id;
     if (!id) continue;
-    if (tag === "input" && !TEXT_ENTRY_TYPES.has(((/\btype="([^"]+)"/.exec(attrs) || [])[1] || "text").toLowerCase())) continue;
+    if (el.tag === "input" && !TEXT_ENTRY_TYPES.has((el.attrs.type || "text").toLowerCase())) continue;
     ids.add(id);
-    if (tag === "select") {
+    if (el.tag === "select") {
       selectIds.add(id);
-      if (/\sdata-listbox\b/.test(attrs)) ids.add(`${id}-btn`);
+      if (Object.hasOwn(el.attrs, "data-listbox")) ids.add(`${id}-btn`);
     }
   }
   return { ids, selectIds };
@@ -2559,20 +2794,20 @@ check(OPTIONS_VALUE_BOX_IDS.ids.has("dict-anki-deck") && OPTIONS_VALUE_BOX_IDS.i
 // children are passengers.
 const LIBRARY_VALUE_BOX = (() => {
   const ids = new Set(), ghostTriggers = new Set();
-  for (const m of libraryHtml.matchAll(/<(input|textarea|select)\b([^>]*)>/gi)) {
-    const tag = m[1].toLowerCase(), attrs = m[2];
-    const id = (/\bid="([^"]+)"/.exec(attrs) || [])[1];
+  for (const el of parseHtmlDoc(libraryHtml).nodes) {
+    if (el.tag !== "input" && el.tag !== "textarea" && el.tag !== "select") continue;
+    const id = el.id;
     if (!id) continue;
     // listbox.js (library redesign T6, spec §8.4) renders a select[data-listbox]
     // as the button it builds, `<id>-btn`, whether or not the carrier itself is
     // `hidden`. That button is a value box unless the select wears the ghost
     // face (the sort menu button: a .btn, never a value box), which is
     // harvested apart so the gates below can say so.
-    if (tag === "select" && /\sdata-listbox="/.test(attrs)) {
-      (/\sdata-listbox-face="ghost"/.test(attrs) ? ghostTriggers : ids).add(`${id}-btn`);
+    if (el.tag === "select" && el.attrs["data-listbox"]) {
+      (el.attrs["data-listbox-face"] === "ghost" ? ghostTriggers : ids).add(`${id}-btn`);
     }
-    if (/\shidden(?=[\s/]|$)/.test(attrs)) continue;
-    if (tag === "input" && !TEXT_ENTRY_TYPES.has(((/\btype="([^"]+)"/.exec(attrs) || [])[1] || "text").toLowerCase())) continue;
+    if (Object.hasOwn(el.attrs, "hidden")) continue;
+    if (el.tag === "input" && !TEXT_ENTRY_TYPES.has((el.attrs.type || "text").toLowerCase())) continue;
     ids.add(id);
   }
   const built = [];
@@ -2704,16 +2939,11 @@ function stripPseudoArgs(selector, { keepArgs = false } = {}) {
 // The scan is a function (P12, B+ field family 2026-09-28) so its widening
 // below can be run against synthetic CSS, not only the shipped files.
 function focusShapeOffenders(css, ns) {
-  const hand = stripGeneratedRegions(css).replace(/\/\*[\s\S]*?\*\//g, "");
-  const forcedColorsRanges = forcedColorsBodyRanges(hand);
-  const rules = [];
-  for (const m of hand.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    rules.push({
-      selector: m[1].trim().replace(/\s+/g, " "),
-      body: m[2],
-      forcedColors: forcedColorsRanges.some(([start, end]) => m.index >= start && m.index < end),
-    });
-  }
+  const rules = parseStyleRules(stripGeneratedRegions(css)).map((r) => ({
+    selector: r.selectorText,
+    body: r.body,
+    forcedColors: inForcedColors(r),
+  }));
   // Partners -- the `:focus` rule that carries a glow-only rule's core --
   // are looked up in the WHOLE file, generated regions included (stage 4
   // Task 6, spec §5.1): popup's value-box cores live in FIELD_TARGETS.pp's
@@ -2721,9 +2951,9 @@ function focusShapeOffenders(css, ns) {
   // reject every popup glow. Only hand rules are CHECKED; bodies of equal
   // selector lists merge.
   const bySelector = new Map();
-  for (const m of css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    const sel = m[1].trim().replace(/\s+/g, " ");
-    bySelector.set(sel, `${bySelector.get(sel) ?? ""};${m[2]}`);
+  for (const r of parseStyleRules(css)) {
+    const sel = r.selectorText;
+    bySelector.set(sel, `${bySelector.get(sel) ?? ""};${r.body}`);
   }
   // Stage 4 (spec §5.1, Task 7 T7-d): a value box's focus border now lives in
   // @generated:ui-components (composers/ui-components.mjs FIELD_TARGETS) and
@@ -2954,9 +3184,12 @@ check(focusShapeOffenders("@media (forced-colors: active) { .r.selected .b:not(:
   // straight past the pane unless the rule also names a break policy. Asked as
   // a CATEGORY ("every pre-wrap/pre-line rule in the hand layer"), not as the
   // selectors that carry it today.
-  const unbrokenProse = [...live.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-    .filter(([, , body]) => /white-space:\s*pre-(wrap|line)/.test(body) && !/overflow-wrap:\s*anywhere/.test(body))
-    .map(([, sel]) => sel.trim().split("\n").pop().trim());
+  const unbrokenProse = parseStyleRules(hand)
+    .filter((r) => {
+      const m = new Map(parseDeclarations(r.body).map((d) => [d.property, d.value]));
+      return /^pre-(?:wrap|line)$/.test(m.get("white-space") || "") && m.get("overflow-wrap") !== "anywhere";
+    })
+    .map((r) => r.selectorText);
   check(unbrokenProse.length === 0,
     `library.css: a pre-wrap prose rule declares no break policy — inside the detail column an unbreakable run overflows the pane instead of wrapping: ${unbrokenProse.join(" | ")}`);
   // The vocabulary tail: delete first, air pushing the rest to the right end
@@ -3019,11 +3252,11 @@ check(focusShapeOffenders("@media (forced-colors: active) { .r.selected .b:not(:
 // button with Lucide v0.525.0 arrow-left in both views. `cross` belongs to the
 // delete / remove / close family, and "back to the list" is not a close.
 {
-  const backAt = libraryHtml.indexOf('id="vocab-detail-back"');
-  const backTag = backAt < 0 ? "" : libraryHtml.slice(libraryHtml.lastIndexOf("<button", backAt), libraryHtml.indexOf("</button>", backAt));
+  const backBtn = parseHtmlDoc(libraryHtml).byId("vocab-detail-back");
   const notesSrc = read("library-notes.js");
   check(sharedJs.includes(`arrowLeft: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>'`) &&
-    backTag.includes('class="btn btn-sm ghost vocab-detail-back"') && backTag.includes('data-ic="arrowLeft"') &&
+    backBtn?.tag === "button" && backBtn.attrs.class === "btn btn-sm ghost vocab-detail-back" &&
+    (backBtn.attrs["data-ic"] === "arrowLeft" || htmlDescendants(backBtn).some((c) => c.attrs["data-ic"] === "arrowLeft")) &&
     notesSrc.includes('back.className = "btn btn-sm ghost notes-detail-back";') &&
     notesSrc.includes('setBtnIcon(back, "arrowLeft", t("libraryBack"));'),
     "shared.js/library.html/library-notes.js: the narrow back button is not a ghost Lucide arrow-left (v0.525.0, 14px) in both views");
@@ -3079,9 +3312,12 @@ check(focusShapeOffenders("@media (forced-colors: active) { .r.selected .b:not(:
   // display:none while empty enters the accessibility tree together with its
   // first text, which screen readers often skip (task 3d).
   {
-    const empty = /\.save-status:empty \{([^}]*)\}/.exec(libraryCss)?.[1] || "";
-    check(/position:\s*absolute/.test(empty) && /margin:\s*0/.test(empty) && /clip-path:\s*inset\(50%\)/.test(empty) && !/display:\s*none/.test(empty) &&
-      !/\.save-status:empty\s*\{[^}]*display:\s*none/.test(libraryCss) && !/\.xp-dict-ai-status:empty\s*\{[^}]*display:\s*none/.test(libraryCss),
+    const empty = declarationValueMap(libraryCss, ".save-status:empty");
+    const hasEmptyDisplayNone = parseStyleRules(libraryCss).some((r) =>
+      r.selectors.some((s) => s === ".save-status:empty" || s === ".xp-dict-ai-status:empty") &&
+      parseDeclarations(r.body).some((d) => d.property === "display" && d.value === "none"));
+    check(empty.get("position") === "absolute" && empty.get("margin") === "0" &&
+      empty.get("clip-path") === "inset(50%)" && empty.get("display") !== "none" && !hasEmptyDisplayNone,
       "library.css: an empty .save-status (or lookup status line) must collapse out of flow without display:none — it takes no room and stays in the accessibility tree, so its first text is announced");
   }
   // The count text takes the slack so Select all lands on the right edge.
@@ -3094,17 +3330,16 @@ check(focusShapeOffenders("@media (forced-colors: active) { .r.selected .b:not(:
 // and its result renders in #vocab-ref-result beside it -- a control belongs where its
 // output appears, and beside the search box it read as a second search box.
 {
-  const paneStart = libraryHtml.indexOf('id="vocab-detail-pane"');
-  const paneEnd = libraryHtml.indexOf("</aside>", paneStart);
-  const pane = paneStart < 0 ? "" : libraryHtml.slice(paneStart, paneEnd);
-  check(pane.includes('id="vocab-lookup-bar"') && pane.includes('id="vocab-detail-back"'),
+  const detailPane = parseHtmlDoc(libraryHtml).byId("vocab-detail-pane");
+  const detailIds = new Set(detailPane ? htmlDescendants(detailPane).map((n) => n.id).filter(Boolean) : []);
+  check(detailIds.has("vocab-lookup-bar") && detailIds.has("vocab-detail-back"),
     "library.html: the lookup row and/or the back button left the detail pane — the lookup row must live where its result renders, and the back button must exist in EVERY pane state (empty included)");
   // De-islanded. These declarations sat on an ID selector, which is why the
   // mockup's class-level override was silently outranked twice; the fix is
   // that they are gone from the ID rule, not fought from a class.
-  const bar = /#vocab-lookup-bar \{([^}]*)\}/.exec(libraryCss);
-  check(!!bar && !/background:/.test(bar[1]) && !/border-radius:/.test(bar[1]) &&
-    !/\bborder:/.test(bar[1]) && !/padding:\s/.test(bar[1]),
+  const barRules = parseStyleRules(libraryCss).filter((r) => r.selectors.includes("#vocab-lookup-bar"));
+  const barDecls = barRules.flatMap((r) => parseDeclarations(r.body));
+  check(barRules.length > 0 && !barDecls.some((d) => ["background", "border-radius", "border", "padding"].includes(d.property)),
     "library.css: #vocab-lookup-bar grew its island back (background / border / radius / padding) — on the panel that is a box inside a box, and its right edge misses the reading column by its own padding and border");
   // The pane is a grid whose default justify-items is stretch, so a direct
   // child button spans the whole 66ch reading column without this.
@@ -3157,17 +3392,18 @@ check(focusShapeOffenders("@media (forced-colors: active) { .r.selected .b:not(:
 {
   const en = JSON.parse(read("_locales/en/messages.json"));
   const msg = (key) => (en[key] || {}).message;
-  const keysOf = (re) => {
-    const matches = [...optionsHtml.matchAll(re)];
-    check(matches.length > 0, `options.html: capitalisation pattern ${re} matched zero elements`);
-    return [...new Set(matches.map((m) => m[1]))];
+  const optNodes = parseHtmlDoc(optionsHtml).nodes;
+  const harvestKeys = (label, pred, getKey = (el) => el.attrs["data-i18n"]) => {
+    const keys = optNodes.filter(pred).map(getKey).filter(Boolean);
+    check(keys.length > 0, `options.html: capitalisation category "${label}" matched zero elements`);
+    return [...new Set(keys)];
   };
   const titleKeys = [
-    ...keysOf(/<h2\b[^>]*class="[^"]*\bsection-title\b[^"]*"[^>]*data-i18n="([^"]+)"/g),
-    ...keysOf(/<summary\b(?![^>]*context-help-toggle)[^>]*data-i18n="([^"]+)"/g),
-    ...keysOf(/<summary\b(?![^>]*context-help-toggle)[^>]*>\s*<span\b[^>]*data-i18n="([^"]+)"/g),
+    ...harvestKeys("h2.section-title", (el) => el.tag === "h2" && el.classes.includes("section-title") && el.attrs["data-i18n"]),
+    ...harvestKeys("summary[data-i18n]", (el) => el.tag === "summary" && !el.classes.includes("context-help-toggle") && el.attrs["data-i18n"]),
+    ...harvestKeys("summary > span[data-i18n]", (el) => el.tag === "summary" && !el.classes.includes("context-help-toggle") && el.children[0]?.tag === "span" && el.children[0]?.attrs["data-i18n"], (el) => el.children[0].attrs["data-i18n"]),
   ];
-  const labelKeys = keysOf(/<(?:label|div)\b[^>]*class="bl(?: subhead)?"[^>]*data-i18n="([^"]+)"/g);
+  const labelKeys = harvestKeys(".bl / .bl.subhead", (el) => (el.tag === "label" || el.tag === "div") && (el.attrs.class === "bl" || el.attrs.class === "bl subhead") && el.attrs["data-i18n"]);
   check(titleKeys.length >= 35 && labelKeys.length >= 60,
     `options.html: the English capitalisation gate stopped finding headings (${titleKeys.length}) or labels (${labelKeys.length})`);
   const SMALL = new Set("a an and as at but by for from in into of on or per the to vs via with".split(" "));
@@ -3194,8 +3430,9 @@ check(focusShapeOffenders("@media (forced-colors: active) { .r.selected .b:not(:
 // Asserted statically because the render oracle has no display/visibility
 // vocabulary, and the defect is precisely a display value.
 {
-  const rule = /\.vocab-note-save\[hidden\]\s*\{([^}]*)\}/.exec(libraryCss);
-  check(!!rule && /visibility:\s*hidden/.test(rule[1]) && !/display:\s*none/.test(rule[1]),
+  const saveHiddenRules = parseStyleRules(libraryCss).filter((r) => r.selectors.includes(".vocab-note-save[hidden]"));
+  const saveHidden = declarationValueMap(libraryCss, ".vocab-note-save[hidden]");
+  check(saveHiddenRules.length > 0 && saveHidden.get("visibility") === "hidden" && saveHidden.get("display") !== "none",
     "library.css: .vocab-note-save[hidden] is back on display:none (or lost visibility:hidden) — revealing the save button then reflows the note row and the textarea jumps under the cursor");
   // .btn's author-origin `display: inline-flex` already outranks the UA
   // `[hidden] { display: none }` rule, so this rule must NOT be nested under
@@ -3253,27 +3490,7 @@ check(focusShapeOffenders("@media (forced-colors: active) { .r.selected .b:not(:
 // popup-tags.js; html[data-section], set by popup-theme-early.js; neither in
 // the markup) from a static one the node simply lacks.
 function htmlNodes(html) {
-  const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
-  const root = { tag: "#root", attrs: {}, classes: [], parent: null, children: [], staticClasses: new Set(), staticAttrs: new Set(), staticIds: new Set() };
-  const nodes = [];
-  let cur = root;
-  for (const m of html.replace(/<!--[\s\S]*?-->/g, "").matchAll(/<(\/?)([a-zA-Z][\w-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g)) {
-    const tag = m[2].toLowerCase();
-    if (m[1]) {
-      for (let n = cur; n !== root; n = n.parent) if (n.tag === tag) { cur = n.parent; break; }
-      continue;
-    }
-    const attrs = {};
-    for (const a of m[3].matchAll(/([\w:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g)) attrs[a[1].toLowerCase()] = a[2] ?? a[3] ?? a[4] ?? "";
-    const node = { tag, attrs, classes: (attrs.class || "").split(/\s+/).filter(Boolean), parent: cur, children: [] };
-    for (const cls of node.classes) root.staticClasses.add(cls);
-    for (const name of Object.keys(attrs)) root.staticAttrs.add(name);
-    if (attrs.id) root.staticIds.add(attrs.id);
-    cur.children.push(node);
-    nodes.push(node);
-    if (!VOID.has(tag) && !/\/\s*$/.test(m[3])) cur = node;
-  }
-  return nodes;
+  return parseHtmlDoc(html, { fresh: true }).nodes;
 }
 // The scan-mode scope of a tree (what its static markup names), for
 // selectorReaches' third argument; without one, matching is strict.
@@ -4388,27 +4605,13 @@ check(popupCss.includes("html[data-theme] .confirm-popover .confirm-no:hover { b
 }
 
 {
-  // optionsTabs used to stop at the FIRST nested </div> -- inside .tabs
-  // that's the close of .tab-group-label (158 chars, 0 .tab-btn), so
-  // !optionsTabs.includes('id="reset-panel-btn"') was vacuously true no
-  // matter what optionsHtml contained. Walk div depth to the real matching
-  // close instead (HTML comments blanked first so a `<!-- <div> -->` aside
-  // can't perturb the count) -- the balanced extent is 2816 chars / 13
-  // .tab-btn today, with reset-panel-btn sitting just outside it.
-  const tabsStart = optionsHtml.indexOf('<div class="tabs"');
-  const commentless = optionsHtml.replace(/<!--[\s\S]*?-->/g, (c) => " ".repeat(c.length));
-  const divRe = /<div\b|<\/div>/g;
-  divRe.lastIndex = tabsStart;
-  let depth = 0, tabsEnd = -1, dm;
-  while ((dm = divRe.exec(commentless))) {
-    depth += dm[0] === "</div>" ? -1 : 1;
-    if (depth === 0) { tabsEnd = dm.index + dm[0].length; break; }
-  }
-  const optionsTabs = tabsEnd === -1 ? "" : optionsHtml.slice(tabsStart, tabsEnd);
-  const tabBtnCount = (optionsTabs.match(/class="tab-btn/g) || []).length;
+  const optDoc = parseHtmlDoc(optionsHtml);
+  const tabsEl = optDoc.nodes.find((n) => n.tag === "div" && n.classes.includes("tabs"));
+  const tabElChildren = tabsEl ? htmlDescendants(tabsEl) : [];
+  const tabBtnCount = tabElChildren.filter((n) => n.classes.includes("tab-btn")).length;
   check(tabBtnCount >= 13,
     `options.html: balanced .tabs extent only has ${tabBtnCount} .tab-btn (expected >= 13) -- the extent may be truncated again`);
-  check(!optionsTabs.includes('id="reset-panel-btn"') && /id="mobile-tab-select"/.test(optionsHtml),
+  check(!!tabsEl && !tabElChildren.some((n) => n.id === "reset-panel-btn") && !!optDoc.byId("mobile-tab-select"),
     "options.html: reset action remains inside tablist or mobile category select is missing");
 }
 check(/mobileTabSelect\.value = btn\.dataset\.panel/.test(optionsJs) &&
@@ -4427,12 +4630,13 @@ check(/mobileTabSelect\.value = btn\.dataset\.panel/.test(optionsJs) &&
 check(/<div class="tabs" role="tablist" aria-orientation="vertical">/.test(optionsHtml),
   "options.html: .tabs lost role=tablist or aria-orientation=vertical");
 {
-  const tabBtnTags = [...optionsHtml.matchAll(/<button class="tab-btn[^>]*>/g)].map((m) => m[0]);
-  check(tabBtnTags.length > 0, "options.html: found no .tab-btn buttons");
-  const offenders = tabBtnTags.filter((tag) => {
-    const controls = (tag.match(/aria-controls="([^"]+)"/) || [])[1];
-    return !/role="tab"/.test(tag) || !controls || !optionsHtml.includes(`id="${controls}"`);
-  });
+  const optDoc = parseHtmlDoc(optionsHtml);
+  const tabBtns = optDoc.byTag("button").filter((n) => n.classes.includes("tab-btn"));
+  check(tabBtns.length > 0, "options.html: found no .tab-btn buttons");
+  const offenders = tabBtns.filter((btn) => {
+    const controls = btn.attrs["aria-controls"];
+    return btn.attrs.role !== "tab" || !controls || !optDoc.byId(controls);
+  }).map((btn) => btn.id || btn.attrs["data-panel"] || "<tab-btn>");
   check(offenders.length === 0,
     "options.html: a .tab-btn lost role=tab or points aria-controls at a panel id that doesn't exist -> " + offenders.join(", "));
 }
@@ -4471,10 +4675,13 @@ check(/btn\.tabIndex = btn\.classList\.contains\("active"\) \? 0 : -1;/.test(opt
 // break both. 乙 -- the chip groups are one Tab stop each, held by the
 // CONTAINER: pinning the stop to a chip would drop the whole group out of the
 // keyboard order the moment the user adopts that chip (the #88 root cause).
-for (const [id, keys] of [["private-check", "Alt+P"], ["readlater-check", "Alt+R"], ["archive-check", "Alt+A"]]) {
-  const tag = (popupHtml.match(new RegExp(`<input[^>]*id="${id}"[^>]*>`)) || [])[0] || "";
-  check(tag.includes(`aria-keyshortcuts="${keys}"`),
-    `popup.html: #${id} no longer announces ${keys} via aria-keyshortcuts`);
+{
+  const popDocK72 = parseHtmlDoc(popupHtml);
+  for (const [id, keys] of [["private-check", "Alt+P"], ["readlater-check", "Alt+R"], ["archive-check", "Alt+A"]]) {
+    const el = popDocK72.byId(id);
+    check(el?.tag === "input" && el.attrs["aria-keyshortcuts"] === keys,
+      `popup.html: #${id} no longer announces ${keys} via aria-keyshortcuts`);
+  }
 }
 check(/const PBP_ALT_CHECKBOX_CODES = \{ KeyP: "private-check", KeyR: "readlater-check", KeyA: "archive-check" \};/.test(popupJs) &&
   /PBP_ALT_CHECKBOX_LETTERS\[String\(e\.key\)\.toLowerCase\(\)\]/.test(popupJs),
@@ -4531,10 +4738,13 @@ check(/const PBP_ROVING_EXTRA_ITEMS = "\.add-all-link, \.regen-link";/.test(popu
 }
 check(/^\s*syncSuggestTagStates\(\);/m.test(popupTagsJs.slice(popupTagsJs.indexOf("function pbpAssignAltNumBadges()"))),
   "popup-tags.js: pbpAssignAltNumBadges no longer opens with syncSuggestTagStates() -- the second rebuild single point would stop re-applying the roving state");
-for (const id of ["tag-presets", "ai-suggest-tags", "pinboard-suggest-tags"]) {
-  const tag = (popupHtml.match(new RegExp(`<div id="${id}"[^>]*>`)) || [])[0] || "";
-  check(/data-i18n-aria="/.test(tag),
-    `popup.html: #${id} lost its localized accessible name -- role=toolbar with no name announces as an unlabelled group`);
+{
+  const popDocRov = parseHtmlDoc(popupHtml);
+  for (const id of ["tag-presets", "ai-suggest-tags", "pinboard-suggest-tags"]) {
+    const el = popDocRov.byId(id);
+    check(el?.tag === "div" && Boolean(el.attrs["data-i18n-aria"]),
+      `popup.html: #${id} lost its localized accessible name -- role=toolbar with no name announces as an unlabelled group`);
+  }
 }
 
 check(/result && typeof result\.catch === "function"\) result\.catch\(reportConfirmError\)/.test(sharedJs),
@@ -4700,8 +4910,11 @@ check(manifest.optional_host_permissions.join(",") ===
   "manifest.json: optional host ceiling must be https + literal-loopback http");
 
 for (const [name, html] of [["popup.html", popupHtml], ["options.html", optionsHtml], ["md-preview.html", mdHtml]]) {
-  const links = html.matchAll(/<a\b[^>]*target="_blank"[^>]*>/g);
-  for (const [tag] of links) check(/\brel="[^"]*\bnoopener\b[^"]*"/.test(tag), `${name}: target=_blank missing rel=noopener -> ${tag}`);
+  for (const a of parseHtmlDoc(html).byTag("a")) {
+    if (a.attrs.target !== "_blank") continue;
+    const relTokens = (a.attrs.rel || "").split(/\s+/).filter(Boolean);
+    check(relTokens.includes("noopener"), `${name}: target=_blank missing rel=noopener -> ${a.attrs.href || a.id || "<a>"}`);
+  }
 }
 
 // One collapsible-section primitive (2026-09-05): every collapsible section is
@@ -4712,8 +4925,9 @@ for (const [file, text] of [["options.html", optionsHtml], ["options.css", optio
   check(!/accordion-(?:section|header|body|arrow)|\.accordion|class="accordion/.test(text),
     `${file}: the retired custom accordion idiom is back (use details.disclosure)`);
 }
-for (const m of optionsHtml.matchAll(/<details class="disclosure"[^>]*>\s*<(\w+)/g)) {
-  check(m[1] === "summary", `options.html: a .disclosure does not start with its <summary> (found <${m[1]}>)`);
+for (const det of parseHtmlDoc(optionsHtml).byTag("details").filter((n) => n.classes.includes("disclosure"))) {
+  const firstTag = det.children[0]?.tag || "none";
+  check(firstTag === "summary", `options.html: a .disclosure does not start with its <summary> (found <${firstTag}>)`);
 }
 // Destination primitive/variant checks run on the actual builder below,
 // rather than requiring an exact className assignment in its source.
@@ -4731,8 +4945,11 @@ check(/enableLabel\.className = "switch";[\s\S]{0,200}cb\.type = "checkbox";[\s\
   "options.js: Send-to enable toggle is not rendered as label.switch > input + span.switch-text + span.switch-track");
 // Options critique 5 (2026-10-21): a .switch is announced as a switch, not a
 // checkbox -- every static one and the Send-to builder's.
-for (const m of optionsHtml.matchAll(/<label class="switch">\s*<input\b[^>]*>/g)) {
-  check(/\brole="switch"/.test(m[0]), `options.html: a .switch checkbox lacks role="switch" -> ${m[0]}`);
+for (const lbl of parseHtmlDoc(optionsHtml).byTag("label").filter((n) => n.attrs.class === "switch")) {
+  const inp = lbl.children[0];
+  if (inp?.tag === "input") {
+    check(inp.attrs.role === "switch", `options.html: a .switch checkbox lacks role="switch" -> #${inp.id || "<input>"}`);
+  }
 }
 check(/cb\.type = "checkbox";\s*cb\.setAttribute\("role", "switch"\);/.test(optionsJs),
   'options.js: the Send-to enable toggle lacks role="switch"');
@@ -6429,12 +6646,16 @@ for (const boot of [runPopupEarly, runOptionsEarly]) {
     "md-preview-theme-early.js: explicit synced defaults did not override stale legacy local values and mirrors");
 }
 
-const optionsHead = optionsHtml.slice(optionsHtml.indexOf("<head>"), optionsHtml.indexOf("</head>"));
-const optionsEarlyTag = '<script src="options-theme-early.js"></script>';
-check(optionsHead.indexOf(optionsEarlyTag) >= 0 &&
-  optionsHead.indexOf(optionsEarlyTag) < optionsHead.indexOf('<link rel="stylesheet" href="options.css">') &&
-  (optionsHtml.match(/options-theme-early\.js/g) || []).length === 1,
-  "options.html: theme bootstrap is not one synchronous head script before options.css");
+{
+  const optDocHead = parseHtmlDoc(optionsHtml);
+  const headEl = optDocHead.byTag("head")[0];
+  const allEarlyScripts = optDocHead.byTag("script").filter((s) => (s.attrs.src || "").includes("options-theme-early.js"));
+  const headEarly = headEl?.children.find((c) => c.tag === "script" && c.attrs.src === "options-theme-early.js" &&
+    !Object.hasOwn(c.attrs, "defer") && !Object.hasOwn(c.attrs, "async") && (c.attrs.type || "").toLowerCase() !== "module");
+  const headCss = headEl?.children.find((c) => c.tag === "link" && c.attrs.rel === "stylesheet" && c.attrs.href === "options.css");
+  check(!!headEarly && !!headCss && headEarly.order < headCss.order && allEarlyScripts.length === 1,
+    "options.html: theme bootstrap is not one synchronous head script before options.css");
+}
 check(/\.container\s*{[\s\S]{0,100}visibility:\s*hidden/.test(optionsCss) &&
   /html\[data-options-ready\]\s+\.container\s*{\s*visibility:\s*visible/.test(optionsCss),
   "options.css: stable first-frame gate is missing");
@@ -6748,7 +6969,8 @@ check(!mdReaderJs.includes("function pbpTypoApplyVars") && !mdReaderJs.includes(
   // never the default. Read the real step list, not a typed copy.
   const steps = JSON.parse((mdReaderJs.match(/const PBP_ZEN_WIDTHS = (\[[^\]]*\]);/) || [, "[]"])[1]);
   const dflt = Number((mdReaderJs.match(/const PBP_ZEN_DEFAULT_WIDTH = (\d+);/) || [])[1]);
-  const cssFallback = Number((mdCss.match(/\.doc-body \{ max-width: var\(--pbp-width, (\d+)px\)/) || [])[1]);
+  const docBodyMaxW = declarationValueMap(mdCss, ".doc-body").get("max-width") || "";
+  const cssFallback = Number((/^var\(--pbp-width,\s*(\d+)px\)/.exec(docBodyMaxW) || [])[1]);
   const whitelistLine = (mdPreviewJs.match(/if \(data\.pbp_zen_width === [^{]*\{/) || [""])[0];
   const whitelisted = [...whitelistLine.matchAll(/=== (\d+)/g)].map((m) => Number(m[1])).sort((x, y) => x - y);
   check(steps.includes(dflt) && cssFallback === dflt,
@@ -6778,18 +7000,40 @@ check(!mdReaderJs.includes("function pbpTypoApplyVars") && !mdReaderJs.includes(
   check((mdCss.match(/line-height: var\(--pbp-prose-leading, 1\.75\)/g) || []).length >= 3,
     "md-preview.css: the prose leading var no longer covers container+p+li");
 }
-// (4) Print: the consolidated open-popover hide must sit AFTER every
-// ':popover-open { display: flex }' base rule (equal (1,1,0) specificity --
-// source order decides, media queries add none) and must cover every popover.
+// (4) Print: every base ':popover-open' rule that paints a non-none display
+// must have an equal-specificity @media print 'display: none' rule AFTER it in
+// source order (media queries add no specificity -- source order decides).
 {
-  const lastFlex = mdCss.lastIndexOf(":popover-open { display: flex; }");
-  const hideBlock = mdCss.indexOf("#explain-pop:popover-open, #pb-hl-bar:popover-open");
-  check(hideBlock > lastFlex && hideBlock !== -1,
-    "md-preview.css: consolidated print popover-hide block is missing or precedes a ':popover-open{display:flex}' base rule (open popovers print again)");
-  const popIds = [...mdCss.matchAll(/#([a-z-]+):popover-open \{ display: flex; \}/g)].map((m) => m[1]);
-  const hideRule = mdCss.slice(hideBlock, mdCss.indexOf("}", hideBlock));
-  for (const id of popIds) {
-    check(hideRule.includes(`#${id}:popover-open`), `md-preview.css: popover #${id} missing from the consolidated print hide (prints when open)`);
+  const mdRules = parseStyleRules(mdCss);
+  const openPopDisplay = [];
+  for (const r of mdRules) {
+    if (r.context.some((c) => /^@media\s+(?:screen|print)\b|forced-colors/i.test(c))) continue;
+    const displayDecl = [...parseDeclarations(r.body)].reverse().find((d) => d.property === "display");
+    if (!displayDecl || displayDecl.value === "none") continue;
+    for (const sel of r.selectors) {
+      if (/:popover-open\b/.test(stripPseudoArgs(subjectOf(sel), { keepArgs: true }))) {
+        openPopDisplay.push({ sel, sourceOrder: r.sourceOrder, important: displayDecl.important });
+      }
+    }
+  }
+  const printHideMap = new Map();
+  for (const r of mdRules) {
+    if (r.context.length !== 1 || !/^@media\s+print\s*$/i.test(r.context[0])) continue;
+    const hideDecl = [...parseDeclarations(r.body)].reverse().find((d) => d.property === "display" && d.value === "none");
+    if (!hideDecl) continue;
+    for (const sel of r.selectors) {
+      const prev = printHideMap.get(sel);
+      if (!prev || r.sourceOrder > prev.sourceOrder || (hideDecl.important && !prev.important)) {
+        printHideMap.set(sel, { sourceOrder: r.sourceOrder, important: hideDecl.important || Boolean(prev?.important) });
+      }
+    }
+  }
+  check(openPopDisplay.length >= 14,
+    `md-preview.css: expected >=14 open-popover display rules, found ${openPopDisplay.length}`);
+  for (const { sel, sourceOrder, important } of openPopDisplay) {
+    const hide = printHideMap.get(sel);
+    check(!!hide && hide.sourceOrder > sourceOrder && (!important || hide.important),
+      `md-preview.css: open-popover rule "${sel}" (order ${sourceOrder}, important=${important}) lacks a later unconditional @media print { display: none } rule -- open popovers print on paper`);
   }
 }
 // text-autospace must keep exempting the character grid.
@@ -6844,8 +7088,7 @@ check(mdCss.includes("text-autospace: normal") && /#rendered-view :is\(pre, code
   // busy dot stays visible as a static mark; indicators whose animation is
   // their status channel still restate the base duration. Actual reduced-motion
   // visibility of the busy dot is also exercised in qa-drive's options tour.
-  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const lastMatch = (css, re) => { let m, last = null; while ((m = re.exec(css))) last = m[1]; return last; };
+  const isReducedMotionRule = (r) => r.context.some((c) => c.includes("prefers-reduced-motion: reduce"));
   const statusMotion = [
     ["popup.css", popupCss, ".tag-skel", "the AI tag skeleton"],
     ["popup.css", popupCss, ".offline-queue-retry.loading svg", "the offline retry spinner"],
@@ -6856,24 +7099,46 @@ check(mdCss.includes("text-autospace: normal") && /#rendered-view :is\(pre, code
     ["md-preview.css", mdCss, ".src-seg.loading::after", "the extraction spinner"],
   ];
   for (const [cssName, cssSrc, sel, what, mode] of statusMotion) {
-    const base = lastMatch(cssSrc, new RegExp(`${esc(sel)}\\s*\\{[^}]*animation:\\s*[\\w-]+\\s+([\\d.]+m?s)`, "g"));
-    const override = mode === "static"
-      ? lastMatch(cssSrc, new RegExp(`${esc(sel)}\\s*\\{[^}]*animation:\\s*(none)\\s*!important`, "g"))
-      : lastMatch(cssSrc, new RegExp(`${esc(sel)}\\s*\\{[^}]*animation-duration:\\s*([\\d.]+m?s)\\s*!important`, "g"));
+    const rules = parseStyleRules(cssSrc);
+    let base = null, override = null;
+    for (const r of rules) {
+      if (!r.selectors.includes(sel)) continue;
+      if (!isReducedMotionRule(r)) {
+        for (const d of parseDeclarations(r.body)) {
+          if (d.property === "animation") {
+            const m = /^[\w-]+\s+([\d.]+m?s)\b/.exec(d.value);
+            if (m) base = m[1];
+          }
+        }
+      } else {
+        for (const d of parseDeclarations(r.body)) {
+          if (mode === "static" && d.property === "animation" && d.important && d.value === "none") override = "none";
+          else if (mode !== "static" && d.property === "animation-duration" && d.important) override = d.value;
+        }
+      }
+    }
     check(base !== null, `${cssName}: cannot find the base animation for ${sel} — the status-motion contract has drifted`);
     check(override === (mode === "static" ? "none" : base),
       `${cssName}: reduced motion no longer keeps ${what} ${mode === "static" ? "static" : "running at its own rate"} (base ${base}, override ${override})`);
   }
   // The zen bar's positional half is vestibular; its idle fade is not. Killing
   // both turned the fade into a repeated hard brightness cut.
-  const zenReduce = lastMatch(mdCss, /#zen-bar \{ transition: ([^}]*) \}/g);
-  check(zenReduce !== null && /opacity/.test(zenReduce) && /!important/.test(zenReduce) && !/\bright\b/.test(zenReduce),
+  let zenReduce = null, zenReduceImp = false;
+  for (const r of parseStyleRules(mdCss)) {
+    if (!isReducedMotionRule(r) || !r.selectors.includes("#zen-bar")) continue;
+    for (const d of parseDeclarations(r.body)) {
+      if (d.property === "transition") { zenReduce = d.value; zenReduceImp = d.important; }
+    }
+  }
+  check(zenReduce !== null && zenReduceImp && /opacity/.test(zenReduce) && !/\bright\b/.test(zenReduce),
     `md-preview.css: the reduced-motion zen bar override no longer keeps opacity-only (${zenReduce})`);
   // The dead declaration is what made this bug invisible for so long: it read as
   // though reduced-motion scrolling were handled. It must not come back.
   for (const [name, src] of [["popup.css", popupCss], ["options.css", optionsCss], ["md-preview.css", mdCss]]) {
-    const blocks = src.split("@media (prefers-reduced-motion: reduce)").slice(1);
-    check(!blocks.some((b) => /scroll-behavior:/.test(b.slice(0, b.indexOf("\n}")))),
+    const hasReducedScrollBehavior = parseStyleRules(src).some((r) =>
+      r.context.some((c) => c.includes("prefers-reduced-motion: reduce")) &&
+      parseDeclarations(r.body).some((d) => d.property === "scroll-behavior"));
+    check(!hasReducedScrollBehavior,
       `${name}: a reduced-motion block declares scroll-behavior again — it cannot reach scrollIntoView() and reads as false coverage`);
   }
 }
@@ -6994,8 +7259,11 @@ check(mdCss.includes("text-autospace: normal") && /#rendered-view :is\(pre, code
   // The reader's own markup carries six icons directly. They were the family
   // the JS ones are measured against, so leaving them unpinned would mean the
   // reference itself could drift.
-  const mdPreviewHtml = read("md-preview.html");
-  [...mdPreviewHtml.matchAll(/<svg[^>]*>/g)].forEach((m, i) => classify("md-preview.html", `svg#${i + 1}`, m[0]));
+  const mdPreviewSvgs = parseHtmlDoc(read("md-preview.html")).byTag("svg");
+  mdPreviewSvgs.forEach((el, i) => {
+    const synthTag = `<svg ${Object.entries(el.attrs).map(([k, v]) => `${k === "viewbox" ? "viewBox" : k}="${v}"`).join(" ")}>`;
+    classify("md-preview.html", `svg#${i + 1}`, synthTag);
+  });
   check(offenders.length === 0,
     `inline icons left their family: ${offenders.join(", ")}`);
 }
@@ -7163,9 +7431,15 @@ check(mdCss.includes("text-autospace: normal") && /#rendered-view :is\(pre, code
 // silently borrowed its panel's contrast would keep passing that check too).
 {
   const chipBgLiteralTransparent = (css, ns) => {
-    const re = new RegExp(`--${ns}-chip-bg:\\s*([^;]+);`, "g");
+    const prop = `--${ns}-chip-bg`;
     const offenders = [];
-    for (const m of css.matchAll(re)) if (m[1].trim() === "transparent") offenders.push(m[0].trim());
+    for (const r of parseStyleRules(css)) {
+      for (const d of parseDeclarations(r.body)) {
+        if (d.property === prop && d.value.trim() === "transparent") {
+          offenders.push(`${r.selectorText} { ${prop}: ${d.value} }`);
+        }
+      }
+    }
     return offenders;
   };
   // popup.css joined this scan (Task 4, taste-uplift-batch3, D9): popup-
@@ -7202,50 +7476,73 @@ check(mdCss.includes("text-autospace: normal") && /#rendered-view :is\(pre, code
 // var() call -- that's the legitimate nested-fallback shape, e.g.
 // --opt-fg-hint, var(--opt-fg-muted))) and fails if any --{ns}-X shows up
 // with more than one distinct fallback literal.
+function walkCssVarFallbacks(value, onVar) {
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i];
+    if (ch === '"' || ch === "'") {
+      i++;
+      while (i < value.length && value[i] !== ch) {
+        if (value[i] === "\\") i++;
+        i++;
+      }
+      continue;
+    }
+    if (value.startsWith("var(", i) && (i === 0 || !/[-\w]/.test(value[i - 1]))) {
+      const close = closeOfBracket(value, i + 3);
+      if (close < 0 || value[close] !== ")") break;
+      const inner = value.slice(i + 4, close);
+      let depth = 0, comma = -1;
+      for (let j = 0; j < inner.length; j++) {
+        const ic = inner[j];
+        if (ic === '"' || ic === "'") {
+          j++;
+          while (j < inner.length && inner[j] !== ic) {
+            if (inner[j] === "\\") j++;
+            j++;
+          }
+          continue;
+        }
+        if (ic === "(") depth++;
+        else if (ic === ")" && depth > 0) depth--;
+        else if (ic === "," && depth === 0) { comma = j; break; }
+      }
+      if (comma >= 0) {
+        const token = inner.slice(0, comma).trim();
+        const fallback = inner.slice(comma + 1).trim();
+        if (/^--(?:opt|pp|lib)-[a-zA-Z0-9-]+$/.test(token)) onVar(token, fallback);
+        walkCssVarFallbacks(fallback, onVar);
+      }
+      i = close;
+    }
+  }
+}
 function findInconsistentVarFallbacks(css) {
-  const hand = stripGeneratedRegions(css).replace(/\/\*[\s\S]*?\*\//g, "");
   const byToken = new Map();
-  const re = /var\(\s*(--(?:opt|pp|lib)-[a-zA-Z0-9-]+)\s*,\s*([^()]+(?:\([^()]*\)[^()]*)*?)\)/g;
-  let m;
-  while ((m = re.exec(hand)) !== null) {
-    const token = m[1];
-    const fallback = m[2].trim();
-    if (fallback.startsWith("var(")) continue; // nested var() fallback -- a different, legitimate shape
-    if (!byToken.has(token)) byToken.set(token, new Set());
-    byToken.get(token).add(fallback);
+  const consumed = new Set();
+  for (const rule of parseStyleRules(stripGeneratedRegions(css))) {
+    for (const d of parseDeclarations(rule.body)) {
+      walkCssVarFallbacks(d.value, (token, fallback) => {
+        consumed.add(token);
+        if (fallback.startsWith("var(")) return; // nested var() fallback -- legitimate shape
+        if (!byToken.has(token)) byToken.set(token, new Set());
+        byToken.get(token).add(fallback);
+      });
+    }
   }
   const offenders = [];
   for (const [token, fallbacks] of byToken) {
     if (fallbacks.size > 1) offenders.push(`${token}: ${[...fallbacks].join(" vs ")}`);
   }
 
-  // ---- undefined-token gate (design-uplift final-fix I1): a var(--X,
-  // fallback) consumer is only a safe stand-in for a token that might be
-  // genuinely absent on some theme. If --X has NO definition anywhere in
-  // this file -- hand-maintained :root blocks OR a @generated:ui-themes/
-  // -components region (composer-derived tokens are real defaults, not
-  // dead) -- the fallback isn't a safety net, it's the ONLY value that will
-  // EVER render, on every theme, forever. That's exactly how options.css's
-  // --opt-text-muted (a typo of --opt-fg-muted, never defined anywhere)
-  // shipped a hardcoded #888 invisibly on all 14 themes + default. Scans at
-  // ANY nesting depth, not just the direct/outer var() the loop above walks
-  // (which deliberately skips nested fallbacks as "a different, legitimate
-  // shape") -- a fallback token buried inside another fallback, e.g.
-  // var(--pp-input-bg, var(--pp-bg-soft, #2a2a2a)), is exactly as
-  // undefined-and-silent if --pp-bg-soft was never given a real value; the
-  // outer token (--pp-input-bg) being defined doesn't excuse the inner one.
-  const consumed = new Set();
-  const fbTokenRe = /var\(\s*(--(?:opt|pp|lib)-[a-zA-Z0-9-]+)\s*,/g;
-  let fm;
-  while ((fm = fbTokenRe.exec(hand)) !== null) consumed.add(fm[1]);
+  // ---- undefined-token gate (design-uplift final-fix I1): every var(--X,
+  // fallback) consumer at any nesting depth must have a real definition in
+  // the stylesheet (hand-maintained or generated).
   const defined = new Set();
-  const defRe = /(--(?:opt|pp|lib)-[a-zA-Z0-9-]+)\s*:/g;
-  let dm;
-  // Full file (generated regions included), comments stripped -- a
-  // composer-emitted :root declaration counts as a real definition; a
-  // token name only ever appearing inside a doc comment must not.
-  const cssNoComments = css.replace(/\/\*[\s\S]*?\*\//g, "");
-  while ((dm = defRe.exec(cssNoComments)) !== null) defined.add(dm[1]);
+  for (const rule of parseStyleRules(css)) {
+    for (const d of parseDeclarations(rule.body)) {
+      if (/^--(?:opt|pp|lib)-[a-zA-Z0-9-]+$/.test(d.property)) defined.add(d.property);
+    }
+  }
   for (const token of consumed) {
     if (!defined.has(token)) offenders.push(`${token}: consumed with a var(..., fallback) but never defined anywhere in this file (hand-maintained or generated) -- the fallback is the only value that will ever render`);
   }
@@ -7260,65 +7557,9 @@ for (const [file, css] of [["popup.css", popupCss], ["options.css", optionsCss],
 // COMPONENTS.md §4.2 solid-danger tier, file-wide: the confirm popover's
 // confirm button is the ONE place a full-strength --{ns}-danger fill is
 // allowed, and on all three surfaces its paint is owned by the
-// @generated:ui-components recipe. A hand-written rule that paints
-// .confirm-yes wins the moment it carries a theme prefix -- `html.dark
-// .confirm-popover .confirm-yes` and `html[data-theme] .confirm-popover
-// .confirm-yes` are both (0,2,1) against the recipe's (0,2,0) -- and the
-// failure is SILENT: the recipe still emits, css-region-audit still passes,
-// contrast-audit still greenlights on-danger x danger, and the presets
-// quietly render a different palette family. popup shipped exactly that for
-// 13 presets (`background: var(--pp-warn-fg); color: var(--pp-warn-bg)` --
-// a warn-on-warn confirm button whose contrast measured 4.5-5.2:1 on every
-// theme, so no contrast gate could ever have noticed).
-//
-// Class-level rather than a list of the selectors that once did it: the
-// simplest counter-example to a blacklist is the next hand-written override
-// nobody has written yet.
-//
-// The first version of this gate asked "does the selector TEXT contain
-// .confirm-yes", and independent review found the counter-example it missed
-// in one try: `html[data-theme] .confirm-popover button { background: … }`
-// is (0,2,1), out-ranks the recipe's (0,2,0), repaints the confirm button in
-// any colour you like -- and never spells `.confirm-yes`. Not a paper
-// example either: this file already carries `html[data-theme]
-// .confirm-popover button:focus-visible` rules written exactly that way, so
-// the element-selector shape is the natural one for the next hand override.
-//
-// So the question the gate asks is now "COULD this rule paint the confirm
-// button", answered from the selector's last compound (the part that decides
-// what the rule actually targets):
-//   - names .confirm-yes                       -> yes
-//   - is a bare `button` under .confirm-popover -> yes (matches both buttons)
-//   - is a bare `*` under .confirm-popover      -> yes (same reason)
-//   - names .confirm-no / .confirm-msg, and does
-//     NOT negate it with :not()                 -> no, those two are
-//                                                   hand-written by design on
-//                                                   all three surfaces
-//   - is .confirm-popover itself                -> no, the container's own
-//                                                   colour is legitimate and
-//                                                   loses to the button rule
-//
-// The `:not()` carve-out in that fourth line is the second bypass review
-// found: `.confirm-popover button:not(.confirm-no)` MENTIONS .confirm-no and
-// so collected the exemption, while meaning the exact opposite -- "the button
-// in this popover that is not Cancel" is the confirm button, spelled the way
-// a person naturally writes a themed override, at (0,3,1). A tail that
-// negates the class is not a tail that targets it.
-//
-// KNOWN AND DELIBERATELY OUT OF SCOPE (review-ruled): a tail written as
-// `[class~="confirm-yes"]` evades the class-name test, and `.confirm-popover
-// > *` evades the button/`*` test by targeting children generically. The
-// first is a spelling nobody reaches for by accident; the second repaints
-// .confirm-msg along with the buttons and is obvious on sight. This gate
-// aims at the shapes a person writes while meaning well, not at someone
-// working around it.
-// `border` shorthand counts only when it carries a colour: every surface
-// ships `.confirm-popover button { border: 1px solid }` deliberately
-// colourless (it resolves to currentColor), and flagging that would make the
-// gate unusable on the very code it is meant to protect. :hover's inset
-// `box-shadow` ring stays allowed -- that is how §4.2 specifies the state.
-const SOLID_DANGER_PAINT = /(?:^|;)\s*(background|background-color|color|border-color)\s*:/;
-const SOLID_DANGER_BORDER_COLOUR = /(?:^|;)\s*border\s*:[^;]*(var\(|#[0-9a-fA-F]{3}|rgba?\(|color-mix\()/;
+// @generated:ui-components recipe.
+const SOLID_DANGER_PROPS = new Set(["background", "background-color", "color", "border-color"]);
+const SOLID_DANGER_BORDER_VALUE = /(?:var\(|#[0-9a-fA-F]{3}|rgba?\(|color-mix\()/;
 // Last compound = everything after the final descendant/child/sibling combinator.
 const lastCompound = (sel) => sel.split(/\s*[>+~]\s*|\s+/).filter(Boolean).pop() || "";
 function paintsConfirmYes(selector) {
@@ -7328,14 +7569,14 @@ function paintsConfirmYes(selector) {
   return /\.confirm-yes\b/.test(tail) || /(^|[^-\w.])button\b/.test(tail) || /(^|[^-\w.])\*/.test(tail);
 }
 for (const [file, css] of [["popup.css", popupCss], ["options.css", optionsCss], ["library.css", libraryCss]]) {
-  const hand = stripGeneratedRegions(css).replace(/\/\*[\s\S]*?\*\//g, "");
   const offenders = [];
-  for (const m of hand.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    const selector = m[1].trim().replace(/\s+/g, " ");
+  for (const r of parseStyleRules(stripGeneratedRegions(css))) {
     // A selector list is only as safe as its worst branch.
-    if (!selector.split(",").some(paintsConfirmYes)) continue;
-    const body = ";" + m[2];
-    if (SOLID_DANGER_PAINT.test(body) || SOLID_DANGER_BORDER_COLOUR.test(body)) offenders.push(selector);
+    if (!r.selectors.some(paintsConfirmYes)) continue;
+    const paints = parseDeclarations(r.body).some((d) =>
+      SOLID_DANGER_PROPS.has(d.property) ||
+      (d.property === "border" && SOLID_DANGER_BORDER_VALUE.test(d.value)));
+    if (paints) offenders.push(r.selectorText);
   }
   check(offenders.length === 0,
     `${file}: hand-written rule(s) can paint the confirm popover's confirm button -- the solid-danger tier belongs to the @generated:ui-components recipe (COMPONENTS.md §4.2); an element-selector or themed override outranks it silently. Offenders: ${offenders.join(" | ")}`);
@@ -7880,9 +8121,9 @@ function stripJsComments(input) {
 // unreachable at any width the media query covers. A source check, not a
 // render check: the attribute is the whole defect.
 {
-  const toggleTag = (mdHtml.match(/<button\b[^>]*id="rail-toggle"[^>]*>/) || [])[0] || "";
-  check(!!toggleTag, "md-preview.html: #rail-toggle button markup not found");
-  check(!/\shidden(\s|=|>)/.test(toggleTag),
+  const toggleBtn = parseHtmlDoc(mdHtml).byId("rail-toggle");
+  check(toggleBtn?.tag === "button", "md-preview.html: #rail-toggle button markup not found");
+  check(!!toggleBtn && !Object.hasOwn(toggleBtn.attrs, "hidden"),
     "md-preview.html: #rail-toggle carries a `hidden` attribute again -- the page-wide `[hidden]{display:none!important}` rule outranks the <=1000px `.rail-toggle{display:inline-flex}` reveal, so the off-canvas rail loses its only opener and every rail control (export, TOC, engine switch, Ask, zen) becomes unreachable on a narrow window. Visibility for this button lives in md-preview.css and nowhere else");
 }
 // (1a) Export distill (critique 2026-10-20 #3): the expanded section keeps at
@@ -7891,35 +8132,29 @@ function stripJsComments(input) {
 // a fourth one. Content-scope toggles and Include Q&A configure the export;
 // they are not output exits. Every other resident control still counts.
 {
-  const start = mdHtml.indexOf('id="export-section"');
-  const end = mdHtml.indexOf('<nav id="toc"', start);
-  const sec = start >= 0 && end > start ? mdHtml.slice(start, end) : "";
-  check(!!sec, "md-preview.html: #export-section markup not found");
-  const detailsBlocks = [...sec.matchAll(/<details\b[^>]*>[\s\S]*?<\/details>/g)].map((m) => m[0]);
-  const resident = detailsBlocks.reduce((acc, d) => acc.replace(d, ""), sec);
+  const exportSec = parseHtmlDoc(mdHtml).byId("export-section");
+  check(!!exportSec, "md-preview.html: #export-section markup not found");
+  const exportDesc = exportSec ? htmlDescendants(exportSec) : [];
+  const detailsNodes = exportDesc.filter((n) => n.tag === "details");
   const scopeToggleIds = new Set(["exp-scope-article", "exp-scope-ask"]);
-  const residentActions = htmlNodes(resident).filter((node) => {
+  const residentActions = exportDesc.filter((node) => {
+    if (htmlAncestor(node, (p) => p !== exportSec && p.tag === "details")) return false;
     if (!["button", "select", "input", "textarea"].includes(node.tag) || node.classes.includes("send-caret")) return false;
     if (node.attrs.id === "exp-include-ask") return false;
-    if (scopeToggleIds.has(node.attrs.id)) {
-      for (let parent = node.parent; parent; parent = parent.parent) {
-        if (parent.classes.includes("exp-scope")) return false;
-      }
-    }
+    if (scopeToggleIds.has(node.attrs.id) && htmlAncestor(node, (p) => p !== exportSec && p.classes.includes("exp-scope"))) return false;
     return true;
   });
   check(residentActions.length >= 1 && residentActions.length <= 3,
     `md-preview.html: #export-section shows ${residentActions.length} resident action(s); keep 1-3 (Copy Markdown + Send to) and move the rest into its .rail-disclosure`);
-  const folded = detailsBlocks.filter((d) => /<(button|select|input|textarea)\b/.test(d));
+  const folded = detailsNodes.filter((d) => htmlDescendants(d).some((c) => ["button", "select", "input", "textarea"].includes(c.tag)));
   check(folded.length === 1, `md-preview.html: #export-section should fold its other formats and options into exactly one <details>, found ${folded.length}`);
   for (const d of folded) {
-    const open = (d.match(/^<details\b[^>]*>/) || [""])[0];
-    check(/class="[^"]*\brail-disclosure\b/.test(open), "md-preview.html: the export disclosure must use the .rail-disclosure family");
-    check(!/\sopen(\s|=|>)/.test(open), "md-preview.html: the export disclosure must start closed");
-    const sum = d.slice(open.length).match(/^\s*<summary\b([^>]*)>/);
-    check(!!sum, "md-preview.html: the export disclosure's first child must be its <summary> (native keyboard toggle + expanded state)");
-    check(!!sum && !/tabindex="-1"|\binert\b/.test(sum[1]), "md-preview.html: the export summary must stay keyboard-reachable");
-    const key = sum && (sum[1].match(/data-i18n="([^"]+)"/) || [])[1];
+    check(d.classes.includes("rail-disclosure"), "md-preview.html: the export disclosure must use the .rail-disclosure family");
+    check(!Object.hasOwn(d.attrs, "open"), "md-preview.html: the export disclosure must start closed");
+    const sum = d.children[0];
+    check(sum?.tag === "summary", "md-preview.html: the export disclosure's first child must be its <summary> (native keyboard toggle + expanded state)");
+    check(!!sum && sum.attrs.tabindex !== "-1" && !Object.hasOwn(sum.attrs, "inert"), "md-preview.html: the export summary must stay keyboard-reachable");
+    const key = sum?.attrs["data-i18n"];
     check(!!key, "md-preview.html: the export summary needs a data-i18n label");
     for (const loc of readdirSync(resolve(root, "_locales"))) {
       const msgs = JSON.parse(read(`_locales/${loc}/messages.json`));
@@ -7946,10 +8181,8 @@ function stripJsComments(input) {
 // (2026-10-21). Same for the token pill, written only on the full path.
 {
   const bare = mdCss.replace(/\/\*[\s\S]*?\*\//g, "");
-  const details = mdHtml.slice(mdHtml.indexOf('id="reader-source-details"'), mdHtml.indexOf("</details>", mdHtml.indexOf('id="reader-source-details"')));
-  const depthAt = (html, idx) => (html.slice(0, idx).match(/<(div|span|details)\b/g) || []).length - (html.slice(0, idx).match(/<\/(div|span|details)>/g) || []).length;
-  const toggleAt = details.indexOf('class="view-toggle"');
-  check(toggleAt > 0 && depthAt(details, toggleAt) === 1,
+  const sourceDetails = parseHtmlDoc(mdHtml).byId("reader-source-details");
+  check(!!sourceDetails && sourceDetails.children.some((c) => c.classes.includes("view-toggle")),
     "md-preview.html: the static Raw/Rendered .view-toggle is no longer a direct child of #reader-source-details -- re-point the body.md-shell hide rule at its real parent");
   check(/body\.md-shell #reader-source-details > \.view-toggle[^{]*\{[^}]*display:\s*none/.test(bare),
     "md-preview.css: the extraction shell no longer hides the unwired Raw/Rendered pair (body.md-shell #reader-source-details > .view-toggle)");
@@ -7965,19 +8198,11 @@ function stripJsComments(input) {
   const bare = mdCss.replace(/\/\*[\s\S]*?\*\//g, "");
   check(/#ask-panel\[hidden\]\s*\{[^}]*display:\s*flex\s*!important/.test(bare),
     "md-preview.css: the closed #ask-panel no longer restates `display: flex !important` -- the page-wide `[hidden]{display:none!important}` fallback wins instead, the panel computes display:none while closed, and both 200ms slides (side panel and narrow bottom sheet) collapse into a hard cut");
-  // Brace-depth scan rather than a lazy regex: the file carries several
-  // @media print blocks and the hide has to live inside one of them.
-  const printBlocks = [];
-  for (const m of bare.matchAll(/@media\s+print\s*\{/g)) {
-    let i = m.index + m[0].length, depth = 1;
-    while (i < bare.length && depth > 0) {
-      if (bare[i] === "{") depth++;
-      else if (bare[i] === "}") depth--;
-      i++;
-    }
-    printBlocks.push(bare.slice(m.index, i));
-  }
-  check(printBlocks.some((b) => /#ask-panel\[hidden\]\s*\{[^}]*display:\s*none\s*!important/.test(b)),
+  const hasPrintAskHide = parseStyleRules(mdCss).some((r) =>
+    r.context.some((c) => /^@media\s+print\b/.test(c)) &&
+    r.selectors.includes("#ask-panel[hidden]") &&
+    parseDeclarations(r.body).some((d) => d.property === "display" && d.value === "none" && d.important));
+  check(hasPrintAskHide,
     "md-preview.css: the print hide for a CLOSED #ask-panel lost its !important -- the base rule is important now, so a normal `display: none` here loses and the panel prints as an off-canvas flex column");
 }
 // The reader is the one surface that does not go through the theme factory,
@@ -7987,10 +8212,12 @@ function stripJsComments(input) {
 // measured 2.82:1). Asked as a category, not as a .confirm-yes special case.
 {
   const offenders = [];
-  for (const m of mdCss.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    const body = ";" + m[2];
-    if (!/(?:^|;)\s*background(?:-color)?\s*:[^;]*var\(--danger\)/.test(body)) continue;
-    if (/(?:^|;)\s*color\s*:\s*(#|rgba?\(|hsla?\(|white\b|black\b)/.test(body)) offenders.push(m[1].trim().replace(/\s+/g, " "));
+  for (const r of parseStyleRules(mdCss)) {
+    const decls = parseDeclarations(r.body);
+    if (!decls.some((d) => /^background(?:-color)?$/.test(d.property) && d.value.includes("var(--danger)"))) continue;
+    if (decls.some((d) => d.property === "color" && /^(?:#|rgba?\(|hsla?\(|white\b|black\b)/i.test(d.value))) {
+      offenders.push(r.selectorText);
+    }
   }
   check(offenders.length === 0,
     `md-preview.css: a solid var(--danger) fill pairs with a hardcoded foreground -- pair it with var(--on-danger), the role this file names for exactly that (white is 2.82:1 over the dark branch's --danger). Offenders: ${offenders.join(" | ")}`);
@@ -8004,15 +8231,19 @@ function stripJsComments(input) {
 // done) without ever clearing aria-pressed. Without a disabled state a lit
 // toggle that does nothing is the result, hover tint included.
 {
-  const rules = [...mdCss.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-    .map((m) => [m[1].trim().replace(/\s+/g, " "), m[2]]);
+  const rules = parseStyleRules(mdCss);
   const family = (sel) => /\.pbv-(bar|copy-group)\s*>/.test(sel);
-  const hovers = rules.filter(([sel]) => family(sel) && sel.includes(":hover"));
+  const hovers = rules.flatMap((r) => r.selectors).filter((sel) => family(sel) && sel.includes(":hover"));
   const count = (str, needle) => str.split(needle).length - 1;
-  check(hovers.length > 0 && hovers.every(([sel]) => count(sel, ":not(:disabled)") >= count(sel, ":hover")),
+  check(hovers.length > 0 && hovers.every((sel) => count(sel, ":not(:disabled)") >= count(sel, ":hover")),
     "md-preview.css: a .pbv-bar hover rule no longer excludes :disabled -- a disabled toolbar control lights up under the pointer as if it were live");
-  check(rules.some(([sel, body]) => family(sel) && sel.includes(":disabled") &&
-      /opacity:\s*0?\.\d/.test(body) && /cursor:\s*not-allowed/.test(body)),
+  const hasDisabledState = rules.some((r) =>
+    r.selectors.some((sel) => family(sel) && sel.includes(":disabled")) &&
+    (() => {
+      const m = new Map(parseDeclarations(r.body).map((d) => [d.property, d.value]));
+      return /^0?\.\d/.test(m.get("opacity") || "") && m.get("cursor") === "not-allowed";
+    })());
+  check(hasDisabledState,
     "md-preview.css: the .pbv-bar control family lost its :disabled state (opacity + not-allowed, same recipe as .src-seg:disabled) -- the family's own background/color mask the UA greying, so a disabled control is pixel-identical to a live one");
 }
 
@@ -8088,13 +8319,16 @@ check(/^\.pop-panel \{[\s\S]*?\}/m.test(mdCss) && !/#pb-hl-card \{[^}]*box-shado
 // introduced, iconOnlyButtonInner needs a "does a stripped child still
 // carry non-empty text" branch that treats it as already-named rather than
 // out of scope.
-function iconOnlyButtonInner(inner) {
-  const svgFree = inner.replace(/<svg[\s\S]*?<\/svg>/g, "");
-  const ariaHiddenFree = svgFree.replace(/<([a-zA-Z][\w-]*)\b[^>]*\baria-hidden="true"[^>]*>[\s\S]*?<\/\1>/g, "");
-  const btnIcFree = ariaHiddenFree.replace(/<([a-zA-Z][\w-]*)\b[^>]*\bclass="[^"]*\bbtn-ic\b[^"]*"[^>]*>[\s\S]*?<\/\1>/g, "");
-  const hadIconMarkup = btnIcFree !== inner;
-  if (/<[a-zA-Z]/.test(btnIcFree)) return false; // a non-decorative element remains -- not our concern
-  const text = btnIcFree.replace(/&nbsp;/g, " ").trim();
+function iconOnlyButtonNode(btn) {
+  let hadIconMarkup = false;
+  for (const child of btn.children) {
+    if (child.tag === "svg" || child.attrs["aria-hidden"] === "true" || child.classes.includes("btn-ic")) {
+      hadIconMarkup = true;
+      continue;
+    }
+    return false; // a non-decorative element remains -- not our concern
+  }
+  const text = btn.directText.replace(/\u00a0/g, " ").trim();
   if (!hadIconMarkup && text === "") return false; // nothing renders statically at all -- JS fills it from scratch
   return text.replace(/×/g, "").trim() === ""; // empty (or only the × glyph) once the icon shapes are gone
 }
@@ -8109,33 +8343,29 @@ function iconOnlyButtonInner(inner) {
 // an allowlist entry that stops verifying itself is worse than no entry.
 const ICON_BUTTON_RUNTIME_TITLE_OWNERS = {
   "vocab-remove-group": () => {
-    const fn = /function _pbpVocabSyncSelectionUi\(\) \{[\s\S]*?\n\}/.exec(libraryVocabJs);
-    return !!fn && /\$id\("vocab-remove-group"\)/.test(fn[0]) && /removeBtn\.title\s*=/.test(fn[0]);
+    const fn = fnBodyChecked(libraryVocabJs, "function _pbpVocabSyncSelectionUi() {");
+    return fn.includes('$id("vocab-remove-group")') && /removeBtn\.title\s*=/.test(fn);
   },
 };
 
 // K113: buttons that render statically empty (no <svg>/.btn-ic/aria-hidden
 // shape at all) but are hydrated with an icon by a known JS routine -- not
 // "a JS routine fills it with real text" -- must still be in scope for this
-// gate, not routed to iconOnlyButtonInner's "JS fills with text -> out of
+// gate, not routed to iconOnlyButtonNode's "JS fills with text -> out of
 // scope" branch. Today that's setupSecretToggles() (options.js): the 21
 // `.key-toggle` show/hide buttons across popup.html/options.html ship with
 // no children at all and get an eye/eyeOff SVG injected at runtime by
 // data-target. An entry here forces the button into scope regardless of
-// what iconOnlyButtonInner's static read says.
+// what iconOnlyButtonNode's static read says.
 const JS_ICON_CLASSES = new Set(["key-toggle"]);
 
 for (const [file, html] of [["popup.html", popupHtml], ["options.html", optionsHtml], ["library.html", libraryHtml], ["md-preview.html", mdHtml]]) {
-  const re = /<button\b([^>]*)>([\s\S]*?)<\/button>/g;
-  let m;
-  while ((m = re.exec(html))) {
-    const [, attrs, inner] = m;
-    const classAttr = (/\bclass="([^"]*)"/.exec(attrs) || [])[1] || "";
-    const jsHydratedIcon = classAttr.split(/\s+/).some((c) => JS_ICON_CLASSES.has(c));
-    if (!jsHydratedIcon && !iconOnlyButtonInner(inner)) continue;
-    const id = (/\bid="([^"]*)"/.exec(attrs) || [])[1] || "";
-    const label = id ? `#${id}` : `(${attrs.trim().slice(0, 60)})`;
-    const hasName = /\baria-label="[^"]*"/.test(attrs) || /\bdata-i18n-aria="/.test(attrs) || /\baria-labelledby="/.test(attrs);
+  for (const btn of parseHtmlDoc(html).byTag("button")) {
+    const jsHydratedIcon = btn.classes.some((c) => JS_ICON_CLASSES.has(c));
+    if (!jsHydratedIcon && !iconOnlyButtonNode(btn)) continue;
+    const id = btn.id;
+    const label = id ? `#${id}` : `(${Object.entries(btn.attrs).map(([k, v]) => `${k}="${v}"`).join(" ").slice(0, 60)})`;
+    const hasName = Boolean(btn.attrs["aria-label"]) || Boolean(btn.attrs["data-i18n-aria"]) || Boolean(btn.attrs["aria-labelledby"]);
     check(hasName, `${file}: icon-only button ${label} has no aria-label/data-i18n-aria/aria-labelledby -- icon-only buttons must carry an accessible name (rules/ui-fonts-icons.md icon contract)`);
     const owner = id && ICON_BUTTON_RUNTIME_TITLE_OWNERS[id];
     if (owner) {
@@ -8144,8 +8374,7 @@ for (const [file, html] of [["popup.html", popupHtml], ["options.html", optionsH
     }
     // A literal title="" with no data-i18n-title to hydrate it is not a
     // title -- it is dead weight from a copy-pasted attribute list.
-    const titleAttr = /\btitle="([^"]*)"/.exec(attrs);
-    const hasTitle = (!!titleAttr && titleAttr[1] !== "") || /\bdata-i18n-title="/.test(attrs);
+    const hasTitle = Boolean(btn.attrs.title) || Boolean(btn.attrs["data-i18n-title"]);
     check(hasTitle, `${file}: icon-only button ${label} has no title/data-i18n-title -- icon-only buttons must carry both a title and an aria-label (rules/ui-fonts-icons.md icon contract)`);
   }
 }
@@ -9201,8 +9430,11 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
   //     order. The typed generated hover is (0,4,1) (stage 4).
   // Runs over the whole file (generated fills included), so a composer that
   // starts emitting a stronger input fill is caught the same way.
-  const STATIC_KEY_WRAP_IDS = new Set([...optionsHtml.matchAll(/<span class="key-wrap">\s*<input\b([^>]*)>/g)]
-    .map((m) => (/\bid="([^"]+)"/.exec(m[1]) || [])[1]).filter(Boolean));
+  const STATIC_KEY_WRAP_IDS = new Set(
+    parseHtmlDoc(optionsHtml).byTag("span")
+      .filter((sp) => sp.attrs.class === "key-wrap" && sp.children[0]?.tag === "input" && sp.children[0].id)
+      .map((sp) => sp.children[0].id),
+  );
   check(STATIC_KEY_WRAP_IDS.size >= 19 && STATIC_KEY_WRAP_IDS.has("opt-pinboard-token") && STATIC_KEY_WRAP_IDS.has("dict-anki-key"),
     `ui-contract-tests.mjs: the options.html key-wrap input harvest drifted -- got ${STATIC_KEY_WRAP_IDS.size} ids`);
   // The key-wraps options.js builds at run time (round 3, K): the Send-to
@@ -9609,16 +9841,16 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
   //     strictly higher specificity, or equal and later in the file.
   const VALUE_BOX_ID_KINDS = (() => {
     const kinds = new Map();
-    for (const m of optionsHtml.matchAll(/<(input|textarea|select)\b([^>]*)>/gi)) {
-      const tag = m[1].toLowerCase(), attrs = m[2];
-      const id = (/\bid="([^"]+)"/.exec(attrs) || [])[1];
+    for (const el of parseHtmlDoc(optionsHtml).nodes) {
+      if (el.tag !== "input" && el.tag !== "textarea" && el.tag !== "select") continue;
+      const id = el.id;
       if (!id || !OPTIONS_VALUE_BOX_IDS.ids.has(id)) continue;
-      if (tag === "textarea") kinds.set(id, "fg textarea");
-      else if (tag === "select") {
+      if (el.tag === "textarea") kinds.set(id, "fg textarea");
+      else if (el.tag === "select") {
         kinds.set(id, id === "mobile-tab-select" ? "picker select" : "fg select");
         if (OPTIONS_VALUE_BOX_IDS.ids.has(`${id}-btn`)) kinds.set(`${id}-btn`, "listbox-btn");
       } else {
-        const type = ((/\btype="([^"]+)"/.exec(attrs) || [])[1] || "text").toLowerCase();
+        const type = (el.attrs.type || "text").toLowerCase();
         kinds.set(id, type === "search" ? "search" : `fg ${type}`);
       }
     }
@@ -10301,10 +10533,16 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
   // their own, outside the filter row and its popover, at every width --
   // folded away they took two clicks and hid which status was in force.
   {
-    const statusAt = libraryHtml.indexOf('<span class="vocab-status-toggles" id="vocab-status-toggles"');
-    const rowAt = libraryHtml.indexOf('<div class="vocab-filter-row">');
-    const setBody = (libraryHtml.match(/<div class="vocab-filter-set" id="vocab-filter-set" popover="auto">([\s\S]*?)<\/div>/) || [])[1] || "";
-    check(statusAt > 0 && rowAt > statusAt && !/vocab-stat-|vocab-status-/.test(setBody) &&
+    const libDoc = parseHtmlDoc(libraryHtml);
+    const statusToggles = libDoc.byId("vocab-status-toggles");
+    const filterRow = libDoc.nodes.find((n) => n.tag === "div" && n.attrs.class === "vocab-filter-row");
+    const filterSet = libDoc.byId("vocab-filter-set");
+    const filterSetHasStatus = filterSet
+      ? htmlDescendants(filterSet).some((n) => /^(?:vocab-stat-|vocab-status-)/.test(n.id) || n.classes.some((c) => /^(?:vocab-stat-|vocab-status-)/.test(c)))
+      : true;
+    check(statusToggles?.tag === "span" && statusToggles.classes.includes("vocab-status-toggles") &&
+      !!filterRow && statusToggles.order < filterRow.order &&
+      filterSet?.attrs.popover === "auto" && !filterSetHasStatus &&
       declarationValueMap(hand, ".vocab-list-pane > .vocab-status-toggles").get("display") === "flex",
       "library: the status toggles must sit on their own row ahead of the filter row (a .vocab-list-pane child), never inside the Filter popover");
   }
@@ -10339,10 +10577,11 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
     "library.js: both list panes must be wired to the one header-fit measurement (ResizeObserver on the pane, <=860px always narrow for the vocabulary row)");
   check(declarationValueMap(hand, '.notes-list-pane[data-header-fit="narrow"] .notes-color-filters .lib-toggle-count').get("display") === "none",
     "library.css: a notes colour row too narrow for its numbers must show dots only (user ruling 10-04)");
+  const libScripts = parseHtmlDoc(libraryHtml).byTag("script");
   const at = (src) => {
-    const idx = libraryHtml.indexOf(`<script defer src="${src}"></script>`);
-    check(idx !== -1, `library.html: missing deferred script ${src}`);
-    return idx;
+    const s = libScripts.find((n) => n.attrs.src === src && Object.hasOwn(n.attrs, "defer"));
+    check(!!s, `library.html: missing deferred script ${src}`);
+    return s ? s.order : -1;
   };
   check(at("shared.js") > 0 && at("shared.js") < at("listbox.js") && at("listbox.js") < at("library-notes.js"),
     "library.html: listbox.js must load after shared.js and before library-notes.js (spec §8.1)");
@@ -10391,12 +10630,16 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
   // is the whole accessible name: an aria-label here would replace it, and
   // in four locales the old status word was not part of the old name (WCAG
   // 2.5.3). The full action stays in the title.
-  const batchStatusTag = (id) => (new RegExp(`<button[^>]*id="${id}"[^>]*>`).exec(libraryHtml) || [""])[0];
-  check(/data-i18n="vocabBatchMarkKnown"[^>]*data-i18n-title="vocabMarkKnown"/.test(batchStatusTag("vocab-mark-known")) &&
-    /data-i18n="vocabBatchMarkLearning"[^>]*data-i18n-title="vocabMarkLearning"/.test(batchStatusTag("vocab-mark-learning")) &&
-    ["vocab-mark-known", "vocab-mark-learning"].every((id) => !/aria-label|data-i18n-aria/.test(batchStatusTag(id))) &&
-    /class="btn btn-sm ghost" id="vocab-batch-select-all" data-i18n="vocabSelectAll"/.test(libraryHtml) &&
-    /class="btn btn-sm ghost" id="notes-batch-select-all" data-i18n="vocabSelectAll"/.test(libraryHtml),
+  const libDocBatch = parseHtmlDoc(libraryHtml);
+  const knownBtn = libDocBatch.byId("vocab-mark-known");
+  const learnBtn = libDocBatch.byId("vocab-mark-learning");
+  const vSelAll = libDocBatch.byId("vocab-batch-select-all");
+  const nSelAll = libDocBatch.byId("notes-batch-select-all");
+  check(knownBtn?.tag === "button" && knownBtn.attrs["data-i18n"] === "vocabBatchMarkKnown" && knownBtn.attrs["data-i18n-title"] === "vocabMarkKnown" &&
+    learnBtn?.tag === "button" && learnBtn.attrs["data-i18n"] === "vocabBatchMarkLearning" && learnBtn.attrs["data-i18n-title"] === "vocabMarkLearning" &&
+    [knownBtn, learnBtn].every((b) => !Object.hasOwn(b.attrs, "aria-label") && !Object.hasOwn(b.attrs, "data-i18n-aria")) &&
+    vSelAll?.attrs.class === "btn btn-sm ghost" && vSelAll.attrs["data-i18n"] === "vocabSelectAll" &&
+    nSelAll?.attrs.class === "btn btn-sm ghost" && nSelAll.attrs["data-i18n"] === "vocabSelectAll",
     "library.html: the batch rows' Known / Learning verb buttons (name from the visible label, full action in title) or their Select all are missing (spec §3.9, §11 V28)");
 }
 
@@ -10418,15 +10661,17 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
 // builds is what renders, and a first-frame gate keeps the native control from
 // flashing before that button exists.
 {
-  const groupTag = (/<select\b[^>]*\bid="vocab-group-filter"[^>]*>/.exec(libraryHtml) || [""])[0];
-  check(/\sdata-listbox="float"/.test(groupTag) && !/\sdata-listbox-face=/.test(groupTag) &&
-    /<label class="sr-only" for="vocab-group-filter"/.test(libraryHtml),
+  const libDoc = parseHtmlDoc(libraryHtml);
+  const groupSel = libDoc.byId("vocab-group-filter");
+  check(groupSel?.tag === "select" && groupSel.attrs["data-listbox"] === "float" && !Object.hasOwn(groupSel.attrs, "data-listbox-face") &&
+    libDoc.byTag("label").some((l) => l.classes.includes("sr-only") && l.attrs.for === "vocab-group-filter"),
     "library.html: #vocab-group-filter must be a float listbox (data-listbox=\"float\", the value-box face) named by its sr-only label[for]");
-  const languageTag = (/<select\b[^>]*\bid="vocab-language-filter"[^>]*>/.exec(libraryHtml) || [""])[0];
-  check(/\sdata-listbox="float"/.test(languageTag) && !/\sdata-listbox-face=/.test(languageTag) &&
-    /<label class="sr-only" for="vocab-language-filter"/.test(libraryHtml) &&
-    (libraryHtml.match(/id="vocab-language-filter"/g) || []).length === 1 &&
-    /id="vocab-filter-narrow"[^>]*data-i18n-aria="vocabFiltersAria"/.test(libraryHtml),
+  const langSels = libDoc.byTag("select").filter((s) => s.id === "vocab-language-filter");
+  const languageSel = langSels[0];
+  const narrowFilterBtn = libDoc.byId("vocab-filter-narrow");
+  check(langSels.length === 1 && languageSel?.attrs["data-listbox"] === "float" && !Object.hasOwn(languageSel.attrs, "data-listbox-face") &&
+    libDoc.byTag("label").some((l) => l.classes.includes("sr-only") && l.attrs.for === "vocab-language-filter") &&
+    narrowFilterBtn?.attrs["data-i18n-aria"] === "vocabFiltersAria",
     "library.html: language filtering must reuse one named float listbox and the shared narrow filter door must name both filters");
   check(/filter\.value = groups\.includes\(previous\) \? previous : "";\s*\n(?:\s*\/\/[^\n]*\n)*\s*window\.pbpListboxSync\?\.\(filter\);/.test(libraryVocabJs),
     "library-vocab.js: _pbpVocabRefreshGroupOptions must re-sync the group listbox right after it rewrites the options and the value -- a refresh that drops the chosen group would otherwise leave the button naming it");
@@ -10457,15 +10702,18 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
 // hidden span naming the short word and the full order (WCAG 2.5.3).
 {
   const libraryJs = read("library.js");
-  const sortTag = (/<select\b[^>]*\bid="vocab-sort"[^>]*>/.exec(libraryHtml) || [""])[0];
-  check(/\sdata-listbox="float"/.test(sortTag) && /\sdata-listbox-face="ghost"/.test(sortTag) &&
-    /\saria-labelledby="vocab-sort-label vocab-sort-face"/.test(sortTag) && /\shidden(?=[\s>])/.test(sortTag),
+  const libDoc = parseHtmlDoc(libraryHtml);
+  const sortSel = libDoc.byId("vocab-sort");
+  check(sortSel?.tag === "select" && sortSel.attrs["data-listbox"] === "float" && sortSel.attrs["data-listbox-face"] === "ghost" &&
+    sortSel.attrs["aria-labelledby"] === "vocab-sort-label vocab-sort-face" && Object.hasOwn(sortSel.attrs, "hidden"),
     "library.html: #vocab-sort must be the hidden carrier of a ghost float listbox labelled by \"vocab-sort-label vocab-sort-face\"");
   check(/<label class="sr-only" id="vocab-sort-label" for="vocab-sort" data-i18n="vocabSortAria">/.test(libraryHtml) &&
     /<span class="sr-only" id="vocab-sort-face"><\/span>/.test(libraryHtml),
     "library.html: the sort trigger's name parts are missing (sr-only label#vocab-sort-label, empty span#vocab-sort-face)");
-  const faces = Object.fromEntries([...libraryHtml.matchAll(/<option value="(latest|oldest|az|za)"([^>]*)>/g)]
-    .map((m) => [m[1], { icon: (/\sdata-face-icon="([^"]+)"/.exec(m[2]) || [])[1], label: (/\sdata-face-label="([^"]+)"/.exec(m[2]) || [])[1] }]));
+  const VALID_SORT_VALUES = new Set(["latest", "oldest", "az", "za"]);
+  const faces = Object.fromEntries((sortSel ? sortSel.children : [])
+    .filter((o) => o.tag === "option" && VALID_SORT_VALUES.has(o.attrs.value))
+    .map((o) => [o.attrs.value, { icon: o.attrs["data-face-icon"], label: o.attrs["data-face-label"] }]));
   check(JSON.stringify(Object.fromEntries(Object.entries(faces).map(([k, v]) => [k, v.icon]))) === JSON.stringify({ latest: "arrowDownLine", oldest: "arrowUpLine", az: "arrowUpLine", za: "arrowDownLine" }) &&
     Object.values(faces).every((f) => !!f.label) && faces.latest.label === faces.oldest.label && faces.az.label === faces.za.label && faces.latest.label !== faces.az.label,
     `library.html: the sort options' faces drifted (spec §3.3: ↓ descending, ↑ ascending -- latest / za arrowDownLine, oldest / az arrowUpLine; one English data-face-label per dimension) -- got ${JSON.stringify(faces)}`);
@@ -10490,17 +10738,22 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
 // are one list box (the relookup select is gone); the tail with the
 // destructive action follows it. DOM order is the Tab order.
 {
-  const pane = sliceBetween(libraryHtml, 'id="vocab-detail-pane"', "</aside>", "library.html #vocab-detail-pane");
-  const order = ['class="vocab-sheet"', 'id="vocab-detail-empty"', 'id="vocab-detail"', 'id="vocab-ref"', 'id="vocab-ref-label"',
-    'id="vocab-lookup-bar"', 'id="vocab-ref-result"', 'id="vocab-detail-tail"'].map((needle) => pane.indexOf(needle));
+  const libDoc = parseHtmlDoc(libraryHtml);
+  const paneEl = libDoc.byId("vocab-detail-pane");
+  const paneDesc = paneEl ? htmlDescendants(paneEl) : [];
+  const order = [
+    paneDesc.find((n) => n.classes.includes("vocab-sheet")),
+    ...["vocab-detail-empty", "vocab-detail", "vocab-ref", "vocab-ref-label", "vocab-lookup-bar", "vocab-ref-result", "vocab-detail-tail"]
+      .map((id) => paneDesc.find((n) => n.id === id)),
+  ].map((n) => (n ? n.order : -1));
   check(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])),
     `library.html: the detail pane lost the spec §4.1 order (.vocab-sheet > cover, #vocab-detail, #vocab-ref > label + lookup row + #vocab-ref-result, then #vocab-detail-tail) -- DOM order is the Tab order: ${JSON.stringify(order)}`);
-  const langTag = (/<select\b[^>]*\bid="vocab-lookup-lang"[^>]*>/.exec(libraryHtml) || [""])[0];
-  check(/\sdata-listbox="float"/.test(langTag) && !/\sdata-listbox-face=/.test(langTag) &&
-    /<label class="sr-only" for="vocab-lookup-lang" data-i18n="dictLangAria">/.test(libraryHtml),
+  const langSel = libDoc.byId("vocab-lookup-lang");
+  check(langSel?.tag === "select" && langSel.attrs["data-listbox"] === "float" && !Object.hasOwn(langSel.attrs, "data-listbox-face") &&
+    libDoc.byTag("label").some((l) => l.classes.includes("sr-only") && l.attrs.for === "vocab-lookup-lang" && l.attrs["data-i18n"] === "dictLangAria"),
     "library.html: #vocab-lookup-lang must be a float value-box listbox named by its sr-only label[for] (spec §8.4)");
-  const goTag = (/<button\b[^>]*\bid="vocab-lookup-go"[^>]*>/.exec(libraryHtml) || [""])[0];
-  check(/\bclass="btn"/.test(goTag) && /\bdata-i18n="libraryLookupGo"/.test(goTag),
+  const goBtn = libDoc.byId("vocab-lookup-go");
+  check(goBtn?.tag === "button" && goBtn.attrs.class === "btn" && goBtn.attrs["data-i18n"] === "libraryLookupGo",
     "library.html: #vocab-lookup-go must be the md text button \"Look up\" (spec §4.8), not an sm icon button");
   check(!/className = "xp-dict-(?:lang|head)"/.test(libraryVocabJs) && !/\bslot\.replaceChildren\(/.test(libraryVocabJs),
     "library-vocab.js: the relookup language select / head is built again, or a slot is replaceChildren()'d (rules/dict-pack.md slot invariant)");
@@ -10568,8 +10821,13 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
     "library.css: the vocabulary sheet lost its spec §4.2 tiers (1000: 112 | 840; 1464: 112 | 840 fixed | 64 | 448-720 with rows auto 1fr -- spec appendix 10-05, main column first) or its [hidden] guard");
   // 1464 = hang + main + gap + the dictionary column's minimum: the tier
   // starts exactly where the fixed main column and the column's minimum fit.
-  check(1464 === [hand.match(/--lib-hang-w: (\d+)px/), hand.match(/--lib-main-max: (\d+)px/), hand.match(/--lib-sp-8: (\d+)px/), hand.match(/--lib-ref-min: (\d+)px/)]
-    .reduce((sum, m) => sum + (m ? Number(m[1]) : NaN), 0),
+  const rootVars = declarationValueMap(hand, ":root");
+  const pxToken = (name) => {
+    const m = /^(\d+)px$/.exec(rootVars.get(name) || "");
+    return m ? Number(m[1]) : NaN;
+  };
+  check(1464 === ["--lib-hang-w", "--lib-main-max", "--lib-sp-8", "--lib-ref-min"]
+    .reduce((sum, k) => sum + pxToken(k), 0),
     "library.css: the dictionary column's 1464 tier no longer equals --lib-hang-w + --lib-main-max + --lib-sp-8 + --lib-ref-min -- move the @container threshold with the tokens (spec appendix 10-05)");
   check(tier(1000, ".vocab-ref > #vocab-lookup-bar").get("grid-row") === "1" && tier(1000, ".vocab-ref > #vocab-ref-result").get("grid-row") === "2" &&
     tier(1464, ".vocab-ref > .lib-hang-label").get("grid-row") === "auto" && tier(1464, ".vocab-ref > .lib-hang-label").get("grid-column") === "auto",
@@ -10679,9 +10937,14 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
     /c !== "is-stacked"/.test(fnBody("_pbpNotesDetailFocusSnapshot")) &&
     /\[data-notes-key=/.test(fnBody("_pbpNotesRestoreDetailFocus")),
     "library-notes.js: the page delete lost its identity class in the last position, or the detail focus restore stopped keying excerpt controls on data-notes-key / started keying on the layout-only is-stacked (spec §5.1)");
+  const notesRootVars = declarationValueMap(hand, ":root");
+  const notesPxToken = (name) => {
+    const m = /^(\d+)px$/.exec(notesRootVars.get(name) || "");
+    return m ? Number(m[1]) : NaN;
+  };
   check(/@container lib-detail \(min-width: 1312px\) \{\n  \.notes-sheet \{ grid-template-columns: var\(--lib-hang-w\) var\(--lib-excerpt-max\) var\(--lib-sp-8\) minmax\(var\(--lib-side-min\), var\(--lib-side-max\)\); \}/.test(hand) &&
-    1312 === [hand.match(/--lib-hang-w: (\d+)px/), hand.match(/--lib-excerpt-max: (\d+)px/), hand.match(/--lib-sp-8: (\d+)px/), hand.match(/--lib-side-min: (\d+)px/)]
-      .reduce((sum, m) => sum + (m ? Number(m[1]) : NaN), 0) &&
+    1312 === ["--lib-hang-w", "--lib-excerpt-max", "--lib-sp-8", "--lib-side-min"]
+      .reduce((sum, k) => sum + notesPxToken(k), 0) &&
     hand.includes(".notes-sheet > .notes-page-side { display: block; grid-column: 4; grid-row: 1 / span var(--notes-rows); align-self: start; }") &&
     notesJs.includes('detail.style.setProperty("--notes-rows", String(pageHits.length + 2));'),
     "library.css/library-notes.js: the 'this page' column lost its explicit placement (column 4, rows 1 / span --notes-rows = excerpts + 2) -- left to DOM order it would follow the excerpts (spec §5.2, I12), or its tier stopped being --lib-hang-w + --lib-excerpt-max + --lib-sp-8 + --lib-side-min = 1312 beside a fixed excerpt column (T8f fix round 1)");
@@ -11125,9 +11388,12 @@ check(/\.pick > input\[type="radio"\],\s*\.pick > input\[type="checkbox"\]\s*\{[
     "options.js: pbpOptGatewaySync must show the none / Cloudflare / custom help paragraph for its own type only");
   check(!/-gateway-help"\)\.hidden/.test(optionsJs),
     "options.js: the access-gateway ? must stay visible for every gateway type (a stable anchor for the gateway errors)");
-  const labelled = [...optionsHtml.matchAll(/<label class="bl" for="opt-(\w+)-gw-name-(\d)" data-gw-header="(\d)"/g)];
-  const named = [...optionsHtml.matchAll(/id="opt-(\w+)-gw-value-(\d)"[^>]*data-gw-header-value="(\d)"/g)];
-  check(labelled.length === 8 && named.length === 8 && labelled.every((m) => m[2] === m[3]) && named.every((m) => m[2] === m[3]) &&
+  const optDocGw = parseHtmlDoc(optionsHtml);
+  const labelled = optDocGw.byTag("label").filter((l) => l.attrs.class === "bl" && /^opt-\w+-gw-name-\d$/.test(l.attrs.for || "") && Object.hasOwn(l.attrs, "data-gw-header"));
+  const named = optDocGw.nodes.filter((n) => /^opt-\w+-gw-value-\d$/.test(n.id) && Object.hasOwn(n.attrs, "data-gw-header-value"));
+  check(labelled.length === 8 && named.length === 8 &&
+    labelled.every((l) => l.attrs.for.slice(-1) === l.attrs["data-gw-header"]) &&
+    named.every((n) => n.id.slice(-1) === n.attrs["data-gw-header-value"]) &&
     !optionsHtml.includes("bookmarkGatewayHeaderName"),
     "options.html: each of the eight custom header rows needs a numbered name label and a value box named by its row");
 }
