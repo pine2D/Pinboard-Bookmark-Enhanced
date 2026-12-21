@@ -2,6 +2,15 @@
 // reader's limited model context; reading history never starts an AI request.
 let _libAskOwner = null;
 let _libAskRevision = 0;
+let _libAskAuthFlags = null;
+function _pbpLibAskRefreshAuthFlags() {
+  if (typeof chrome === "undefined" || !chrome.storage?.sync || typeof pbpReadSecretSyncState !== "function") return;
+  const rev = _libAskRevision;
+  pbpReadSecretSyncState({ persistInferredState: false }).then((flags) => {
+    if (rev === _libAskRevision && flags) _libAskAuthFlags = flags;
+  }).catch(() => { /* swallow-ok: null _libAskAuthFlags falls back to conservative both-area invalidation */ });
+}
+_pbpLibAskRefreshAuthFlags();
 let _libAskSessions = [];
 let _libAskSelected = "";
 let _libAskLoad = 0;
@@ -164,10 +173,11 @@ const PBP_LIB_ASK_ROUNDS = ':scope > .ask-library-round, :scope > details[data-a
 function _pbpLibAskRenderDetail() {
   const host = $id("ask-library-detail"), cover = $id("ask-library-cover");
   if (!host || !cover) return;
+  const hadDetailFocus = host.contains(document.activeElement);
   const session = _libAskSessions.find(row => row.id === _libAskSelected);
   const same = host.dataset.session === session?.id;
   const pane = $id("ask-library-detail-pane"), top = same ? pane.scrollTop : 0;
-  const active = same && host.contains(document.activeElement) ? document.activeElement : null;
+  const active = same && hadDetailFocus ? document.activeElement : null;
   const focusedButton = active?.matches("button") ? [...host.querySelectorAll("button")].indexOf(active) : -1;
   const previousVersions = same ? host.querySelector(':scope > details[data-ask-versions="1"]') : null;
   const disclosures = new Map();
@@ -182,7 +192,17 @@ function _pbpLibAskRenderDetail() {
   let focusTarget;
   host.dataset.session = session?.id || "";
   host.replaceChildren(); host.hidden = !session; cover.hidden = !!session;
-  if (!session) return;
+  if (!session) {
+    document.body.classList.remove("lib-narrow-ask");
+    const lost = typeof pbpIsVisibleFocusTarget === "function"
+      ? !pbpIsVisibleFocusTarget(document.activeElement)
+      : (!document.activeElement || document.activeElement === document.body);
+    if (hadDetailFocus && lost) {
+      const fallback = $id("ask-library-list")?.querySelector('[aria-current="true"], [tabindex="0"], button') || $id("ask-library-search");
+      fallback?.focus({ preventScroll: true });
+    }
+    return;
+  }
   const back = _pbpLibAskButton("arrowLeft", "libraryBack", () => {
     document.body.classList.remove("lib-narrow-ask");
     // A wide-screen search can filter out the open session before the pane narrows.
@@ -333,7 +353,10 @@ function _pbpLibAskRenderList(resetLimit) {
   // A selection beyond the cap pulls the cap out to it, or the list would show nothing current.
   if (selectedAt >= _libAskRenderLimit) _libAskRenderLimit = selectedAt + 1;
   const shown = rows.slice(0, _libAskRenderLimit);
-  const focusedId = list.contains(document.activeElement) ? document.activeElement.dataset.session : "";
+  const hadListFocus = list.contains(document.activeElement);
+  const oldButtons = hadListFocus ? [...list.querySelectorAll("button")] : [];
+  const oldFocusedIndex = hadListFocus ? oldButtons.indexOf(document.activeElement) : -1;
+  const focusedId = hadListFocus ? document.activeElement.dataset.session : "";
   // Refreshing an unchanged list after Tab must preserve the browsing
   // position without moving focus back from the next control.
   const browsedId = focusedId || (!resetLimit && list.querySelector('[tabindex="0"]')?.dataset.session);
@@ -359,7 +382,17 @@ function _pbpLibAskRenderList(resetLimit) {
     }
   }
   _pbpLibAskSyncLoadMore(rows.length - shown.length);
-  if (focusedId) [...list.querySelectorAll("button")].find(row => row.dataset.session === focusedId)?.focus({ preventScroll: true });
+  if (hadListFocus) {
+    const btns = [...list.querySelectorAll("button")];
+    const nextFocus = btns.find(row => row.dataset.session === focusedId)
+      || (oldFocusedIndex >= 0 && btns.length ? btns[Math.min(oldFocusedIndex, btns.length - 1)] : btns[0]);
+    if (nextFocus) {
+      for (const row of btns) row.tabIndex = row === nextFocus ? 0 : -1;
+      nextFocus.focus({ preventScroll: true });
+    } else {
+      $id("ask-library-search")?.focus({ preventScroll: true });
+    }
+  }
   const empty = $id("ask-library-empty"); empty.hidden = !!rows.length;
   empty.textContent = t(_libAskSessions.length ? "askHistoryNoResults" : "askHistoryEmpty");
   if (_libAskSessions.length && !rows.length) {
@@ -372,6 +405,7 @@ function _pbpLibAskRenderList(resetLimit) {
 }
 async function pbpLibAskRefresh() {
   if (!$id("view-ask") || $id("view-ask").hidden) return;
+  _pbpLibAskRefreshAuthFlags();
   const run = ++_libAskLoad, revision = _libAskRevision;
   try {
     const owner = await _pbpLibAskCurrentOwner();
@@ -497,12 +531,32 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 });
 if (typeof chrome !== "undefined") {
-  chrome.storage?.onChanged?.addListener(changes => {
-    if (!changes.personalLibraryAccount && !changes.optSyncEnabled && !changes.syncApiKeys) return;
-    _libAskRevision++; _libAskLoad++; _libAskOwner = null; _libAskRestoreOwner = null; _libAskSessions = []; _libAskSelected = "";
+  chrome.storage?.onChanged?.addListener((changes, area) => {
+    if (area && area !== "sync" && area !== "local") return;
+    const relevant = _libAskAuthFlags && area
+      ? [
+          area === "local" ? changes.optSyncEnabled : null,
+          area === (_libAskAuthFlags.optSyncEnabled ? "sync" : "local") ? changes.personalLibraryAccount : null,
+          _libAskAuthFlags.optSyncEnabled && area === "sync" ? changes.syncApiKeys : null,
+        ].filter(Boolean)
+      : [changes.personalLibraryAccount, changes.optSyncEnabled, changes.syncApiKeys].filter(Boolean);
+    if (!relevant.length || relevant.every(c => c.oldValue === c.newValue)) return;
+    _libAskRevision++; _libAskLoad++;
+    if (area === "local" && changes.optSyncEnabled) _libAskAuthFlags = null;
+    _pbpLibAskRefreshAuthFlags();
+    const viewEl = $id("view-ask");
+    const hadFocus = !!(viewEl && !viewEl.hidden && document.activeElement && viewEl.contains(document.activeElement));
+    _libAskOwner = null; _libAskRestoreOwner = null; _libAskSessions = []; _libAskSelected = "";
     document.body.classList.remove("lib-narrow-ask");
-    _pbpLibAskRenderList(true); _pbpLibAskRenderDetail(); pbpLibAskRefresh();
-    if (!$id("view-ask")?.hidden) _pbpLibAskRestore();
+    _pbpLibAskRenderList(true); _pbpLibAskRenderDetail();
+    const lost = typeof pbpIsVisibleFocusTarget === "function"
+      ? !pbpIsVisibleFocusTarget(document.activeElement)
+      : (!document.activeElement || document.activeElement === document.body);
+    if (hadFocus && lost) {
+      $id("ask-library-search")?.focus({ preventScroll: true });
+    }
+    pbpLibAskRefresh();
+    if (!viewEl?.hidden) _pbpLibAskRestore();
   });
   chrome.runtime?.onMessage?.addListener(message => {
     if (["PBP_ASK_ARCHIVE_SYNCED", "PBP_ASK_ARCHIVE_DIRTY"].includes(message?.type) && message.owner === _libAskOwner) pbpLibAskRefresh();

@@ -644,7 +644,17 @@ function _echoOnClick(e) {
 }
 
 // ---- Wiring -------------------------------------------------------------
+let _echoAuthFlags = null;
+function _echoRefreshAuthFlags() {
+  if (typeof chrome === "undefined" || !chrome.storage?.sync || typeof pbpReadSecretSyncState !== "function") return;
+  const seq = _echoReadSeq;
+  pbpReadSecretSyncState({ persistInferredState: false }).then((flags) => {
+    if (seq === _echoReadSeq && flags) _echoAuthFlags = flags;
+  }).catch(() => { /* swallow-ok: null _echoAuthFlags falls back to conservative both-area invalidation */ });
+}
+
 async function _echoReadEnabled() {
+  _echoRefreshAuthFlags();
   const s = await pbpReadSettingsWithSecrets({ dictEchoEnabled: SETTINGS_DEFAULTS.dictEchoEnabled });
   return s.dictEchoEnabled === true;
 }
@@ -725,7 +735,15 @@ if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onMessage)
 if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged) {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "sync" && area !== "local") return;
-    if (!(changes.dictEchoEnabled || changes.optSyncEnabled)) return;
+    const relevant = [changes.dictEchoEnabled, changes.optSyncEnabled].filter(Boolean);
+    if (!relevant.length || relevant.every((c) => c.oldValue === c.newValue)) return;
+    if (_echoAuthFlags) {
+      const mainArea = _echoAuthFlags.optSyncEnabled ? "sync" : "local";
+      const rerouted = area === "local" && !!changes.optSyncEnabled && changes.optSyncEnabled.oldValue !== changes.optSyncEnabled.newValue;
+      const toggled = area === mainArea && !!changes.dictEchoEnabled && changes.dictEchoEnabled.oldValue !== changes.dictEchoEnabled.newValue;
+      if (!rerouted && !toggled) return;
+      if (rerouted) _echoAuthFlags = null;
+    }
     // Re-read the EFFECTIVE value (settings can migrate between areas);
     // never trust a single area's newValue (spec §3). readSeq: a slow read
     // must not clobber the state a newer read/render already set.

@@ -3268,6 +3268,11 @@ function _pbpHlNotebookRender() {
   const rail = document.getElementById("rail");
   if (!rail) return;
   if (!_pbpHlNbEls) _pbpHlNbEls = _pbpHlBuildNotebookDom(rail);
+  const nbSec = _pbpHlNbEls.sec;
+  const nbList = _pbpHlNbEls.list;
+  const focusedBeforeHide = document.activeElement;
+  const focusedInNb = !!(focusedBeforeHide && nbSec && nbSec.contains(focusedBeforeHide));
+  const focusedLi = (focusedBeforeHide && nbList.contains(focusedBeforeHide)) ? focusedBeforeHide.closest("li") : null;
   const pending = !_pbpHlState;
   const items = _pbpHlState ? _pbpHlState.items : [];
   const empty = items.length === 0;
@@ -3306,20 +3311,23 @@ function _pbpHlNotebookRender() {
   // hands focus back to the x, then the whole row is replaced). Note where it
   // was, and only if it was inside the list: a passive re-render must not
   // take focus from anywhere else.
-  const nbList = _pbpHlNbEls.list;
   const current = nbList.querySelector("li[aria-current]");
-  const focused = document.activeElement;
-  const focusedLi = (focused && nbList.contains(focused)) ? focused.closest("li") : null;
   const focusSpec = focusedLi ? {
     id: focusedLi.dataset.hlId,
     legacy: focusedLi.pbpLegacySnapshot,
-    cls: focused.classList.contains("hl-item-del") ? "hl-item-del" : "hl-item-main",
+    cls: focusedBeforeHide.classList.contains("hl-item-del")
+      ? "hl-item-del"
+      : (focusedBeforeHide.classList.contains("hl-item-edit") ? "hl-item-edit" : "hl-item-main"),
     index: Array.prototype.indexOf.call(nbList.children, focusedLi),
   } : null;
   const rows = model.map(_pbpHlBuildItemEl);
   nbList.replaceChildren(...rows);
   if (current) _pbpHlNbFindRow(rows, current.dataset.hlId, current.pbpLegacySnapshot)?.setAttribute("aria-current", "true");
   if (focusSpec) _pbpHlNbFocusRow(focusSpec);
+  else if (focusedInNb && (!document.activeElement || document.activeElement === document.body || focusedBeforeHide.closest("[hidden]"))) {
+    const head = nbSec.querySelector(".rail-sec-head");
+    if (head) { try { head.focus({ preventScroll: true }); } catch (_) { /* swallow-ok: focus call on detached or non-focusable element is best-effort */ } }
+  }
   _pbpHlNbEls.emptyHint.hidden = !(items.length > 0 && model.length === 0);
   // Orphan note (anchoring round): count-gated like Hypothesis's Orphans
   // tab -- present exactly while orphans exist, gone when healthy, never a

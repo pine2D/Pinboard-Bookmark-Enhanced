@@ -2685,7 +2685,15 @@ function _pbpVocabApplyView(resetLimit) {
   // keeping a word the filters have just ruled out (critique round 5). The
   // single-pane layout is left alone -- there the open word is the whole
   // screen and the search box is not on it.
-  if (!_vocabViewRows.length && _vocabRows.length && _pbpVocabDetailWordId && !_pbpVocabNarrowMode()) _pbpVocabRenderDetail(null, false, true);
+  if (!_vocabViewRows.length && _vocabRows.length && _pbpVocabDetailWordId && !_pbpVocabNarrowMode()) {
+    const pane = $id("vocab-detail-pane");
+    const hadDetailFocus = !!(document.activeElement && pane && pane.contains(document.activeElement));
+    _pbpVocabRenderDetail(null, false, true);
+    const lost = typeof pbpIsVisibleFocusTarget === "function"
+      ? !pbpIsVisibleFocusTarget(document.activeElement)
+      : (!document.activeElement || document.activeElement === document.body);
+    if (hadDetailFocus && lost) _pbpVocabFocusStable();
+  }
   _pbpVocabRenderList();
   _pbpVocabRenderCover();
 }
@@ -2835,7 +2843,8 @@ function _pbpVocabReconcileDetail() {
   // Every list-side mutation in this file already restores focus (see
   // _pbpVocabFocusStable's callers); the detail pane's four were the gap.
   const wasFocused = document.activeElement;
-  const focusTargets = inPane(wasFocused)
+  const hadPaneFocus = inPane(wasFocused);
+  const focusTargets = hadPaneFocus
     ? _pbpVocabDetailFocusTargets(wasFocused) : [];
   const liveNote = detail.querySelector(".vocab-note-input");
   const liveGroup = detail.querySelector(".vocab-group-unit input");
@@ -2853,7 +2862,20 @@ function _pbpVocabReconcileDetail() {
   // word from there reset the pane the button was clicked in.
   const fresh = _vocabRows.find((row) => row.id === _pbpVocabDetailWordId);
   _pbpVocabRenderDetail(fresh || null, false, true);
-  if (!fresh) return;
+  if (!fresh) {
+    const hadClosedPaneFocus = hadPaneFocus || !!($id("vocab-detail-pane")?.contains(wasFocused));
+    const isFocusLost = () => (typeof pbpIsVisibleFocusTarget === "function"
+      ? !pbpIsVisibleFocusTarget(document.activeElement)
+      : (!document.activeElement || document.activeElement === document.body));
+    if (hadClosedPaneFocus && isFocusLost()) {
+      const head = document.querySelector('#vocab-list .vocab-card .notes-card-head[tabindex="0"], #vocab-list .vocab-card .notes-card-head');
+      if (head && head.getClientRects().length) {
+        try { head.focus({ preventScroll: true }); } catch (_) { /* swallow-ok: fallback for environments rejecting focus options */ head.focus(); }
+      }
+      if (isFocusLost()) _pbpVocabFocusStable();
+    }
+    return;
+  }
   // No-op when the fresh row is outside the current view (filtered out, or
   // past the load-more depth) -- the pane still reads it, the list just has
   // no row to mark.
@@ -2971,9 +2993,20 @@ async function _pbpVocabReloadAfterMutation(expectedOwner, requestedGen, broadca
 // guard -- same convention renderNotesPanel uses). _vocabRenderGen guards a
 // slow fetch that's still in flight when the account changes again (or the
 // user leaves and re-enters the view) from clobbering a newer render.
+let _vocabAuthFlags = null;
+function _pbpVocabRefreshAuthFlags() {
+  if (typeof chrome === "undefined" || !chrome.storage?.sync || typeof pbpReadSecretSyncState !== "function") return;
+  const rev = _vocabRenderGen;
+  pbpReadSecretSyncState({ persistInferredState: false }).then((flags) => {
+    if (rev === _vocabRenderGen && flags) _vocabAuthFlags = flags;
+  }).catch(() => { /* swallow-ok: null _vocabAuthFlags falls back to conservative both-area invalidation */ });
+}
+_pbpVocabRefreshAuthFlags();
+
 async function renderVocabPanel() {
   if (!$id("vocab-list")) return;
   const gen = ++_vocabRenderGen;
+  _pbpVocabRefreshAuthFlags();
   const previousOwner = _vocabCurrentOwner;
   const previousLanguage = ($id("vocab-language-filter") || {}).value || "";
   // Clear first, before any await: an account-change render must never leave
@@ -3946,17 +3979,34 @@ function _pbpVocabOnSyncedMessage(message) {
 if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged) {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "sync" && area !== "local") return;
-    const relevant = [changes.personalLibraryAccount, changes.optSyncEnabled, changes.syncApiKeys].filter(Boolean);
+    let relevant;
+    if (_vocabAuthFlags) {
+      const mainArea = _vocabAuthFlags.optSyncEnabled ? "sync" : "local";
+      relevant = [
+        area === "local" ? changes.optSyncEnabled : null,
+        area === mainArea ? changes.personalLibraryAccount : null,
+        _vocabAuthFlags.optSyncEnabled && area === "sync" ? changes.syncApiKeys : null,
+      ].filter(Boolean);
+    } else {
+      relevant = [changes.personalLibraryAccount, changes.optSyncEnabled, changes.syncApiKeys].filter(Boolean);
+    }
     // An identical rewrite (settings saved with the same token, a toggle set
     // to the value it already had) names no new account. Tearing the whole
     // view down for it would drop selection, render depth and the open
     // detail for nothing.
     if (!relevant.length || relevant.every((change) => change.oldValue === change.newValue)) return;
+    if (area === "local" && changes.optSyncEnabled) _vocabAuthFlags = null;
+    const viewEl = $id("view-vocab");
+    const hadFocus = !!(viewEl && !viewEl.hidden && document.activeElement && viewEl.contains(document.activeElement));
     _pbpVocabClearVisibleState();
     // I1: same owner-isolation gap as _pbpVocabReloadAfterMutation's
     // ownerNow-mismatch branch above -- the list clear never touched the
     // detail pane, so the previous owner's word stayed on screen.
     _pbpVocabRenderDetail(null);
+    const lost = typeof pbpIsVisibleFocusTarget === "function"
+      ? !pbpIsVisibleFocusTarget(document.activeElement)
+      : (!document.activeElement || document.activeElement === document.body);
+    if (hadFocus && lost) _pbpVocabFocusStable();
     renderVocabPanel();
   });
 }

@@ -1128,31 +1128,34 @@ function _pbpAskArchiveStatus() {
   if (key) host.textContent = t(key);
   if (pending.length || st.archiveError || st.archiveStale) {
     const retry = document.createElement("button"); retry.type = "button"; retry.className = "action-btn";
-    retry.textContent = t(st.archiveStale || st.archiveError ? "askHistoryRefresh" : "askSaveRetry");
+    retry.textContent = t(pending.length ? "askSaveRetry" : "askHistoryRefresh");
     retry.addEventListener("click", async (event) => {
       const keyboard = event.detail === 0;
       retry.disabled = true;
-      if (st.archiveStale) {
+      if (pending.length) {
+        for (const item of pending) await _pbpAskPersistArchive(item).catch(() => { /* swallow-ok: failed item stays in _pbpAskUnpersisted so _pbpAskArchiveStatus keeps the error banner and retry button active */ });
+        if (st.archiveStale && !st.archiveMissing && !_pbpAskUnpersisted.some(item => item.account === st.account && item.sessionId === st.sessionId)) {
+          await _pbpAskRefreshArchivedView(st);
+        }
+      } else if (st.archiveStale) {
         await _pbpAskRefreshArchivedView(st);
       } else if (st.archiveError) {
         _pbpAskHistRestored = false;
         await _pbpAskHistRestore().catch(() => { /* swallow-ok: callee manages its own UI error state and owner fences; suppress duplicate unhandled rejection */ });
-      } else {
-        for (const item of pending) await _pbpAskPersistArchive(item).catch(() => { /* swallow-ok: failed item stays in _pbpAskUnpersisted so _pbpAskArchiveStatus keeps the error banner and retry button active */ });
       }
       _pbpAskArchiveStatus();
       if (keyboard && (!document.activeElement || document.activeElement === document.body || document.activeElement === retry)) {
-        (host.querySelector("button") || document.querySelector("#ask-input:not(:disabled)") || document.getElementById("ask-history"))?.focus({ preventScroll: true });
+        (host.querySelector("button") || document.querySelector("#ask-input:not(:disabled)") || document.querySelector("#ask-new:not(:disabled)") || document.getElementById("ask-history"))?.focus({ preventScroll: true });
       }
     });
     host.appendChild(retry);
-  } else if (st.records?.length && !st.temporary && !st.archiveLoading) {
+  } else if (st.records?.length && !st.temporary && !st.archiveLoading && !st.archiveMissing) {
     const account = st.account, revision = st.archiveRev || 0, sessionId = st.sessionId;
     Promise.all([
       pbpAskArchiveRead({ owner: _pbpAskArchiveOwnerOf(account), sessionId }),
       chrome.runtime.sendMessage({ type: "vocabDriveStatus" }).catch(() => /* swallow-ok: optional Drive status badge query defaults to disconnected when SW is unreachable */ null)
     ]).then(([sessions, status]) => {
-      if (!_pbpAskArchiveStateCurrent(st, account, revision) || st.sessionId !== sessionId || host.querySelector("button")) return;
+      if (!_pbpAskArchiveStateCurrent(st, account, revision) || st.sessionId !== sessionId || st.archiveMissing || st.archiveError || host.querySelector("button")) return;
       const connected = status?.connected === true || status?.status?.connected === true;
       host.textContent = t(connected ? sessions[0]?.hasPending ? "askSyncPending" : "askSynced" : "askSavedLocal");
     }).catch(error => console.warn("[pbp-ask] archive status failed:", error?.name));
@@ -1189,10 +1192,24 @@ async function _pbpAskPersistArchive(pending) {
   const st = _pbpAskState;
   if (!st || pending.account !== st.account || pending.sessionId !== st.sessionId) return;
   const revision = st.archiveRev || 0;
-  const saved = await pbpAskArchiveAppend({ owner: _pbpAskArchiveOwnerOf(pending.account),
-    url: pending.url, title: pending.title, sessionId: pending.sessionId,
-    record: pending.record, replacesId: pending.replacesId || "",
-    isCurrent: () => _pbpAskArchiveStateCurrent(st, pending.account, revision) && st.sessionId === pending.sessionId });
+  let saved;
+  try {
+    saved = await pbpAskArchiveAppend({ owner: _pbpAskArchiveOwnerOf(pending.account),
+      url: pending.url, title: pending.title, sessionId: pending.sessionId,
+      record: pending.record, replacesId: pending.replacesId || "",
+      isCurrent: () => _pbpAskArchiveStateCurrent(st, pending.account, revision) && st.sessionId === pending.sessionId });
+  } catch (error) {
+    if (error?.code === "session_deleted") {
+      _pbpAskUnpersisted = _pbpAskUnpersisted.filter(item => !(item.account === pending.account && item.sessionId === pending.sessionId));
+      if (_pbpAskArchiveStateCurrent(st, pending.account, revision) && st.sessionId === pending.sessionId) {
+        st.archiveStale = false;
+        st.archiveMissing = true;
+        _pbpAskHistoryChanged();
+        _pbpAskArchiveStatus();
+      }
+    }
+    throw error;
+  }
   if (!_pbpAskArchiveStateCurrent(st, pending.account, revision)) return;
   Object.assign(pending.record, { id: saved.id, replacesId: saved.replacesId });
   st.archiveAllRecords = (st.archiveAllRecords || []).filter(record => record.id !== saved.id).concat(saved);
@@ -3641,7 +3658,7 @@ function _pbpAskSyncRegenerate() {
     const unsaved = _pbpAskUnpersisted.some(item => item.record === aEl?._askExportRecord);
     const missingImage = !!(aEl && aEl.dataset.askImageRound === "1" && !aEl._askVisionAttachment);
     const visionBlocked = !!(aEl && aEl._askVisionAttachment && !visionOk);
-    btn.disabled = !latest || !_pbpAskState || !pbpAiAvailable(_pbpAskState.s) || (_pbpAskArchiveEnabled() && unsaved) || visionBlocked || missingImage;
+    btn.disabled = !latest || !_pbpAskState || !pbpAiAvailable(_pbpAskState.s) || !!_pbpAskState.archiveMissing || !!_pbpAskState.archiveError || (_pbpAskArchiveEnabled() && unsaved) || visionBlocked || missingImage;
     if (missingImage) btn.title = t("visionRegenerateReattach");
     else if (visionBlocked) btn.title = t("visionModelUnsupported");
     else btn.removeAttribute("title");
@@ -5520,7 +5537,15 @@ function _pbpExplainFocusReadingFallback(cap = _pbpExplainCap) {
   const n = Number(cap && cap.n);
   const original = n > 0 && typeof pbpAiBlockEl === "function" ? pbpAiBlockEl(n) : null;
   const translated = n > 0 ? view.querySelector('.pb-tr[data-pb-tr="' + n + '"]') : null;
-  const target = [original, translated, view.querySelector("[data-pb]"), view.querySelector("[data-pb-tr]"), view]
+  const videoRoot = document.querySelector(".pbv-workspace, .pbv-panel");
+  const videoTarget = videoRoot && (
+    videoRoot.querySelector(".pbv-row--current > .pbv-time")
+    || videoRoot.querySelector('.pbv-list .pbv-time[tabindex="0"]')
+    || videoRoot.querySelector(".pbv-list .pbv-time")
+    || videoRoot.querySelector("button:not([hidden]):not([disabled])")
+    || videoRoot
+  );
+  const target = [original, translated, view.querySelector("[data-pb]"), view.querySelector("[data-pb-tr]"), view, videoTarget]
     .find(_pbpExplainVisibleFocusTarget);
   if (!target) return false;
   const borrowed = !target.hasAttribute("tabindex");
@@ -6966,7 +6991,7 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
       : { owner: _pbpAskArchiveOwnerOf(account), sessionId };
     pbpAskArchiveRead(query).then(sessions => {
       if (!_pbpAskArchiveStateCurrent(st, account, revision) || st.sessionId !== sessionId) return;
-      if (!sessions.length && st.records?.length && !_pbpAskUnpersisted.some(item => item.sessionId === sessionId)) {
+      if (!st.archiveMissing && !sessions.length && st.records?.length && !_pbpAskUnpersisted.some(item => item.sessionId === sessionId)) {
         if (st.ctrl) st.ctrl.abort();
         st.running = false;
         _pbpAskNewConversation();

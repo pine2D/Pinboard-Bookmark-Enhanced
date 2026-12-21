@@ -524,15 +524,40 @@
     });
   }
 
+  function editorFocusCandidates() {
+    return [
+      editorSource,
+      id("edit"),
+      id("save"),
+      id("footer-edit"),
+      id("footer-save"),
+      document.getElementById("rail-toggle"),
+      document.getElementById("rendered-view"),
+    ];
+  }
+
+  function restoreEditorSurfaceFocus(force = false) {
+    if (typeof pbpRestoreSurfaceFocus === "function") {
+      return pbpRestoreSurfaceFocus(editorFocusCandidates(), force ? null : editor);
+    }
+    if (editorSource?.isConnected && !editorSource.closest?.("[hidden]")) {
+      editorSource.focus({ preventScroll: true });
+      return true;
+    }
+    return false;
+  }
+
   function closeEditor() {
     editorBase = organization = null;
     if (editor) id("manual-lists").replaceChildren();
     if (typeof pbpDismissActiveConfirm === "function" && id("delete")) pbpDismissActiveConfirm(id("delete"));
     if (editor?.matches(":popover-open")) {
-      const restore = editor.contains(document.activeElement) || document.activeElement === document.body;
+      const restore = editor.contains(document.activeElement) || !document.activeElement || document.activeElement === document.body;
       editor.hidePopover();
-      if (restore && editorSource?.isConnected) editorSource.focus({ preventScroll: true });
+      if (restore) restoreEditorSurfaceFocus();
+      return restore;
     }
+    return false;
   }
 
   function ensureEditor() {
@@ -629,8 +654,10 @@
     editor.addEventListener("toggle", event => {
       paint();
       if (event.newState === "closed" && typeof pbpDismissActiveConfirm === "function") pbpDismissActiveConfirm(remove);
-      if (event.newState === "closed" && editor.contains(document.activeElement) && editorSource?.isConnected) editorSource.focus({ preventScroll: true });
     });
+    if (typeof pbpBindPopoverFocusReturn === "function") {
+      pbpBindPopoverFocusReturn(editor, editorFocusCandidates, { captureOpener: false });
+    }
   }
 
   // What each editor field shows for a bookmark's values.
@@ -724,6 +751,7 @@
 
   async function editImpl(focusTarget) {
     if (inflight || !context?.bookmarkAccount) return;
+    const opener = document.activeElement;
     inflight = true; paint(); const gen = generation;
     const known = await refresh(gen);
     if (gen !== generation) return;
@@ -757,7 +785,7 @@
     // draft never shares a bookmark the reader creates.
     sharedExplicit = false;
     sharingChoice = id("private").checked;
-    editorSource = document.activeElement;
+    editorSource = opener && opener !== document.body && opener !== document.documentElement ? opener : document.activeElement;
     if (!editor.matches(":popover-open")) editor.showPopover();
     id(tagFix || focusTarget === "tags" ? "tags" : "title").focus();
   }
@@ -788,12 +816,13 @@
     const result = await request({ type: "mdReaderBookmarkDelete" });
     if (gen !== generation) return;
     inflight = false; deleting = false;
+    let closedWithFocus = false;
     if (result?.status === "deleted" && result.account === context.bookmarkAccount) {
       // The successful delete is authoritative; a second lookup could fail
       // or return stale data and must not paint the removed bookmark as saved.
       state = { known: true, bookmarked: false, account: context.bookmarkAccount };
       editorStatusKey = ""; statusKey = "readerBookmarkDeleted"; tagFix = null;
-      closeEditor();
+      closedWithFocus = closeEditor();
       publishState();
       document.dispatchEvent(new CustomEvent("pbp:bookmark-changed", { detail: changedDetail() }));
     } else {
@@ -803,6 +832,9 @@
       statusKey = editorStatusKey;
     }
     paint();
+    if (closedWithFocus && (typeof pbpIsVisibleFocusTarget !== "function" || !pbpIsVisibleFocusTarget(document.activeElement))) {
+      restoreEditorSurfaceFocus(true);
+    }
   }
 
   async function save(action, draft) {
@@ -853,9 +885,10 @@
     if (result?.account && result.account !== context.bookmarkAccount) {
       inflight = false; showStatus("readerBookmarkAccountChanged"); return;
     }
+    let closedWithFocus = false;
     if (["saved", "skipped", "queued"].includes(result?.status)) tagFix = null;
     if (result?.status === "saved" || result?.status === "skipped") {
-      closeEditor();
+      closedWithFocus = closeEditor();
       await refresh(gen);
       if (gen !== generation) return;
       statusKey = result.mutation === "merged" ? "saveMergedExisting"
@@ -863,7 +896,7 @@
           : result.mutation === "updated" || wasBookmarked ? "readerBookmarkUpdated" : "readerBookmarkSaved";
       document.dispatchEvent(new CustomEvent("pbp:bookmark-changed", { detail: changedDetail() }));
     } else if (result?.status === "queued") {
-      closeEditor(); statusKey = "readerBookmarkQueued";
+      closedWithFocus = closeEditor(); statusKey = "readerBookmarkQueued";
     } else if (result?.reason === "changed_elsewhere" || result?.reason === "deleted_elsewhere"
         || (result?.reason === "conflict" && (action === "edit" || action === "archive"))
         || (action === "archive" && result?.reason === "remote" && result.httpStatus === 404)) {
@@ -936,6 +969,9 @@
     } else statusKey = failureKey(result) || (result?.reason === "account_changed" || result?.reason === "not_logged_in" ? "readerBookmarkAccountChanged" : "readerBookmarkFailed");
     if (action === "edit" && editorBase && !editorStatusKey) editorStatusKey = statusKey;
     inflight = false; paint();
+    if (closedWithFocus && !reopen && (typeof pbpIsVisibleFocusTarget !== "function" || !pbpIsVisibleFocusTarget(document.activeElement))) {
+      restoreEditorSurfaceFocus(true);
+    }
     if (reopen) return edit();
   }
 

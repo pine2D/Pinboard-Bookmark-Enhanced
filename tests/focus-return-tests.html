@@ -2,7 +2,7 @@
 <html>
 <head>
   <meta charset="utf-8" />
-  <meta name="pbp-expected-count" content="15" />
+  <meta name="pbp-expected-count" content="23" />
   <title>Cross-surface focus-return regression tests</title>
 </head>
 <body>
@@ -217,6 +217,70 @@
       }
     });
 
+    // 2b. Popup: #batch-permission Escape containment & focus return to #batch-bookmark-btn
+    await test("popup: #batch-permission Escape dismisses the preflight card and restores focus to #batch-bookmark-btn without calling window.close", async () => {
+      const realm = await pbpSwRealm.bootPopup({
+        withStyles: true,
+        mock: {
+          storage: {
+            local: {
+              pinboardToken: obfuscateKey("alice:0123456789ABCDEF"),
+            },
+          },
+        },
+      });
+      styleHost();
+      sizeIframe(realm, 420, 620);
+      try {
+        const { win, doc } = realm;
+        doc.getElementById("main-section").classList.remove("hidden");
+        let closedCalls = 0;
+        win.close = () => { closedCalls++; };
+        win.setupTabSet();
+        win.setupSubmit("alice:0123456789ABCDEF");
+        const batchBtn = doc.getElementById("batch-bookmark-btn");
+        const panel = doc.getElementById("batch-permission");
+        const grantBtn = doc.getElementById("batch-permission-grant");
+        assert(batchBtn && panel && grantBtn, "missing batch permission controls");
+
+        batchBtn.focus();
+        win.showBatchPreflight({
+          title: "Batch save tabs",
+          rows: ["example.com (2)"],
+          detail: "Grant access to extract content",
+          grantText: "Allow and save",
+        });
+        await waitFor(() => !panel.classList.contains("hidden") && doc.activeElement === grantBtn, "#batch-permission open and focused");
+
+        // IME Escape must not dismiss #batch-permission or close popup
+        for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
+          const imeEv = new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...ime });
+          grantBtn.dispatchEvent(imeEv);
+          assert(!panel.classList.contains("hidden") && closedCalls === 0, "IME Escape must not dismiss #batch-permission");
+        }
+
+        // Escape inside #tags-input while #tags-autocomplete is open must let autocomplete handle Escape first
+        const tagsInput = doc.getElementById("tags-input");
+        const tagAuto = doc.getElementById("tags-autocomplete");
+        if (tagsInput && tagAuto) {
+          tagAuto.classList.remove("hidden");
+          tagsInput.focus();
+          tagsInput.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+          assert(!panel.classList.contains("hidden") && !panel.classList.contains("dismissing") && closedCalls === 0,
+            "Escape closing #tag-autocomplete must not dismiss #batch-permission");
+          tagAuto.classList.add("hidden");
+          grantBtn.focus();
+        }
+
+        dispatchEscapeKey(win, doc);
+        await waitFor(() => panel.classList.contains("hidden"), "#batch-permission hidden on Escape");
+        assert(closedCalls === 0, "Escape inside #batch-permission must not call window.close()");
+        assertValidActiveFocus(doc, "popup #batch-permission Escape", batchBtn);
+      } finally {
+        realm.dispose({ removeIframe: true });
+      }
+    });
+
     // 3. Popup: showConfirmPopover (Escape + Cancel + hidden opener fallback)
     await test("popup: showConfirmPopover returns focus on Escape, Cancel, and hidden-opener fallback", async () => {
       const realm = await pbpSwRealm.bootPopup({ withStyles: true });
@@ -350,6 +414,53 @@
         await waitFor(() => doc.activeElement === resetBtn, "options reset confirm Cancel");
         assertValidActiveFocus(doc, "options reset confirm Cancel", resetBtn);
       });
+
+      // 6b. Options: Save-as-theme popover outsideClick cleanup under reduced motion & IME Escape guard
+      await test("options: Save-as-theme popover cleans up outsideClick under prefers-reduced-motion and ignores IME Escape", async () => {
+        const { win, doc } = optionsRealm;
+        doc.getElementById("tab-appearance").click();
+        await waitFor(() => !doc.querySelector(".theme-name-popover"), "previous .theme-name-popover exit animation finished");
+        const cssBox = doc.getElementById("opt-custom-css");
+        const saveThemeBtn = doc.getElementById("save-custom-theme");
+        await waitFor(() => cssBox && saveThemeBtn && saveThemeBtn.getClientRects().length > 0, "options appearance controls visible");
+        cssBox.value = "body { letter-spacing: 0.01em; }";
+        cssBox.dispatchEvent(new win.Event("input", { bubbles: true }));
+        await waitFor(() => !saveThemeBtn.disabled, "#save-custom-theme enabled");
+
+        const origMatchMedia = win.matchMedia.bind(win);
+        win.matchMedia = (q) => q === "(prefers-reduced-motion: reduce)"
+          ? { matches: true, media: q, addEventListener() {}, removeEventListener() {} }
+          : origMatchMedia(q);
+        try {
+          saveThemeBtn.focus();
+          saveThemeBtn.click();
+          const pop = await waitFor(() => {
+            const el = doc.querySelector(".theme-name-popover");
+            return el && el.contains(doc.activeElement) ? el : null;
+          }, "Save-as-theme open and focused under reduced motion");
+          const inp = pop.querySelector("#theme-name-input");
+          assert(inp && doc.activeElement === inp, "expected focus inside #theme-name-input");
+
+          for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
+            const imeEv = new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...ime });
+            inp.dispatchEvent(imeEv);
+            assert(doc.querySelector(".theme-name-popover") === pop, "IME Escape must not dismiss .theme-name-popover");
+          }
+
+          dispatchEscapeKey(win, doc);
+          await waitFor(() => !doc.querySelector(".theme-name-popover"), "Save-as-theme removed immediately under reduced motion");
+          assertValidActiveFocus(doc, "options reduced-motion theme-name Escape", saveThemeBtn);
+
+          // Wait past the 0ms setTimeout that armed outsideClick, move focus to #opt-custom-css, and click body
+          await new Promise((r) => win.setTimeout(r, 20));
+          cssBox.focus();
+          assertValidActiveFocus(doc, "focus placed on #opt-custom-css", cssBox);
+          doc.body.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true }));
+          assertValidActiveFocus(doc, "subsequent click must not hijack focus back to #save-custom-theme", cssBox);
+        } finally {
+          win.matchMedia = origMatchMedia;
+        }
+      });
     } finally {
       optionsRealm.dispose({ removeIframe: true });
     }
@@ -366,7 +477,8 @@
           },
         },
       },
-      beforeScripts(_win, mock) {
+      beforeScripts(win, mock) {
+        win.chrome.runtime.getURL = (p) => new URL("../" + String(p || "").replace(/^\/+/, ""), document.baseURI).href;
         mock.onSendMessage(async (msg) => {
           if (msg && msg.type === "vocabDriveStatus") return { ok: true, status: { connected: false } };
           return { ok: true };
@@ -629,6 +741,174 @@
         await waitFor(() => !doc.querySelector(".notes-color-menu"), "notes color menu external-focus resize close");
         assertValidActiveFocus(doc, "notes color menu preserves #notes-filter focus", notesFilter);
       });
+
+      // 10b. Library: inactive sync-area storage.onChanged must not wipe local drafts/selection/detail when optSyncEnabled is false
+      await test("library: foreign sync-area storage.onChanged when optSyncEnabled is false preserves active note draft, vocab selection, and open Ask detail", async () => {
+        const { win, doc, mock } = libraryRealm;
+        sizeIframe(libraryRealm, 1200, 760);
+
+        // (a) Notes view: start editing note draft, then push foreign sync-area personalLibraryAccount change
+        doc.getElementById("lib-tab-notes").click();
+        await waitFor(() => !doc.getElementById("view-notes").hidden, "notes tab active");
+        const hitBtn = await waitFor(() => doc.querySelector("#notes-list .notes-hit-btn"), "notes row present");
+        hitBtn.click();
+        const editNoteBtn = await waitFor(() => doc.querySelector("#notes-detail .notes-note-edit"), "notes edit button present");
+        editNoteBtn.click();
+        const draftArea = await waitFor(() => doc.querySelector("#notes-detail .notes-note-editor textarea"), "notes draft textarea open");
+        draftArea.value = "Unsaved local note draft";
+        draftArea.dispatchEvent(new win.Event("input", { bubbles: true }));
+        await win.chrome.storage.sync.set({ personalLibraryAccount: "remote-other-device" });
+        await settle(6);
+        assert(!doc.getElementById("notes-detail").hidden, "foreign sync-area event must not close #notes-detail when optSyncEnabled is false");
+        const liveArea = doc.querySelector("#notes-detail .notes-note-editor textarea");
+        assert(liveArea && liveArea.value === "Unsaved local note draft", "foreign sync-area event must not wipe unsaved note draft");
+
+        // (b) Vocab view: open word detail & select all, then push foreign sync-area change
+        doc.getElementById("lib-tab-vocab").click();
+        await waitFor(() => !doc.getElementById("view-vocab").hidden, "vocab tab active");
+        const vocabHead = await waitFor(() => doc.querySelector("#vocab-list .vocab-card .notes-card-head"), "vocab card button present");
+        vocabHead.click();
+        await waitFor(() => !doc.getElementById("vocab-detail").hidden, "#vocab-detail open");
+        doc.getElementById("vocab-select-all").click();
+        await waitFor(() => doc.getElementById("vocab-batch-toolbar").classList.contains("selecting"), "vocab batch selection active");
+        await win.chrome.storage.sync.set({ personalLibraryAccount: "remote-other-device-2" });
+        await settle(6);
+        assert(!doc.getElementById("vocab-detail").hidden, "foreign sync-area event must not close #vocab-detail");
+        assert(doc.getElementById("vocab-batch-toolbar").classList.contains("selecting"), "foreign sync-area event must not clear vocab selection");
+
+        // (c) Ask view: seed session, open detail, then push foreign sync-area change
+        const askStore = win._pbpAskArchiveDefaultStore();
+        await askStore.append({
+          owner: vocabOwner,
+          url: "https://example.com/ask-lib",
+          title: "Ask Library Article",
+          sessionId: "lib-ask-s1",
+          record: { q: "First question?", a: "First answer.", ts: Date.now(), model: "gpt-test", blocksHash: "h1", cites: [], evidence: [] },
+        });
+        doc.getElementById("lib-tab-ask").click();
+        const askHit = await waitFor(() => doc.querySelector("#ask-library-list .ask-library-hit"), "Ask library session row rendered");
+        askHit.click();
+        await waitFor(() => !doc.getElementById("ask-library-detail").hidden, "#ask-library-detail open");
+        await win.chrome.storage.sync.set({ personalLibraryAccount: "remote-other-device-3" });
+        await settle(6);
+        assert(!doc.getElementById("ask-library-detail").hidden, "foreign sync-area event must not close #ask-library-detail");
+        await win.chrome.storage.sync.clear();
+      });
+
+      // 10c. Library: cross-tab deletion of focused detail item in vocab, notes, and ask views recovers focus instead of body
+      await test("library: cross-tab deletion of focused detail item in vocab, notes, and ask views recovers focus instead of dropping to document.body", async () => {
+        const { win, doc, mock } = libraryRealm;
+        sizeIframe(libraryRealm, 1200, 760);
+        const itemOwner = vocabOwner && vocabOwner !== "ownerless" ? String(vocabOwner) : "";
+        const askStore = win._pbpAskArchiveDefaultStore();
+
+        // (a) Ask view: seed own session, focus button inside #ask-library-detail, delete session externally, notify PBP_ASK_ARCHIVE_DIRTY
+        await askStore.append({
+          owner: vocabOwner,
+          url: "https://example.com/ask-lib-del",
+          title: "Ask Delete Article",
+          sessionId: "lib-ask-del-1",
+          record: { q: "Delete test question?", a: "Delete test answer.", ts: Date.now(), model: "gpt-test", blocksHash: "hd1", cites: [], evidence: [] },
+        });
+        doc.getElementById("lib-tab-ask").click();
+        const askHit = await waitFor(
+          () => [...doc.querySelectorAll("#ask-library-list .ask-library-hit")].find((b) => b.dataset.session === "lib-ask-del-1"),
+          "Ask row ready for external delete"
+        );
+        askHit.click();
+        const askDelBtn = await waitFor(() => doc.querySelector("#ask-library-detail .ask-library-delete"), "Ask detail delete button ready");
+        askDelBtn.focus();
+        assertValidActiveFocus(doc, "Ask detail button focused before external delete", askDelBtn);
+        await askStore.remove({ owner: vocabOwner, sessionId: "lib-ask-del-1" });
+        mock.chrome.runtime.onMessage.dispatch({ type: "PBP_ASK_ARCHIVE_DIRTY", owner: vocabOwner }, {}, () => {});
+        await waitFor(() => doc.getElementById("ask-library-detail").hidden, "#ask-library-detail hidden after external delete");
+        assertValidActiveFocus(doc, "Ask detail external delete focus recovery");
+
+        // (a2) Narrow viewport (700px) Ask external delete when focus is NOT inside #ask-library-detail must still clear lib-narrow-ask
+        await askStore.append({
+          owner: vocabOwner,
+          url: "https://example.com/ask-lib-narrow-del",
+          title: "Ask Narrow Delete Article",
+          sessionId: "lib-ask-del-narrow",
+          record: { q: "Narrow question?", a: "Narrow answer.", ts: Date.now() + 1, model: "gpt-test", blocksHash: "hd2", cites: [], evidence: [] },
+        });
+        mock.chrome.runtime.onMessage.dispatch({ type: "PBP_ASK_ARCHIVE_DIRTY", owner: vocabOwner }, {}, () => {});
+        const narrowHit = await waitFor(
+          () => [...doc.querySelectorAll("#ask-library-list .ask-library-hit")].find((b) => b.dataset.session === "lib-ask-del-narrow"),
+          "Ask row ready for narrow external delete"
+        );
+        sizeIframe(libraryRealm, 700, 760);
+        try {
+          narrowHit.click();
+          await waitFor(() => doc.body.classList.contains("lib-narrow-ask") && !doc.getElementById("ask-library-detail").hidden, "Ask narrow detail open");
+          doc.activeElement?.blur();
+          await askStore.remove({ owner: vocabOwner, sessionId: "lib-ask-del-narrow" });
+          mock.chrome.runtime.onMessage.dispatch({ type: "PBP_ASK_ARCHIVE_DIRTY", owner: vocabOwner }, {}, () => {});
+          await waitFor(() => doc.getElementById("ask-library-detail").hidden, "#ask-library-detail hidden in narrow mode");
+          assert(!doc.body.classList.contains("lib-narrow-ask"), "external delete in narrow Ask view must clear lib-narrow-ask even when detail lacked focus");
+        } finally {
+          sizeIframe(libraryRealm, 1200, 760);
+        }
+
+        // (b) Notes view: ensure seeded record, focus non-editor control (.notes-excerpt-color) inside #notes-detail, remove record externally
+        await win.chrome.storage.local.set({
+          pbp_hl_focus_notes_del: {
+            url: "https://example.com/notes-focus-del",
+            title: "Notes External Delete Article",
+            items: [{
+              id: "hl-note-del-1",
+              quote: "Excerpt deleted from another tab while detail holds focus.",
+              note: "Some note",
+              color: 3,
+              n: 1,
+              ts: Date.now(),
+              owner: itemOwner,
+            }],
+          },
+        });
+        doc.getElementById("lib-tab-notes").click();
+        await waitFor(() => !doc.getElementById("view-notes").hidden, "Notes view visible");
+        const notesRow = await waitFor(
+          () => [...doc.querySelectorAll("#notes-list .notes-hit")].find((r) => (r.dataset.notesKey || "").includes("pbp_hl_focus_notes_del"))?.querySelector(".notes-hit-btn"),
+          "Notes row ready for external delete"
+        );
+        notesRow.click();
+        const colorBtn = await waitFor(() => doc.querySelector("#notes-detail .notes-excerpt-color"), "Notes detail color button ready");
+        colorBtn.focus();
+        assertValidActiveFocus(doc, "Notes detail color button focused before external delete", colorBtn);
+        await win.chrome.storage.local.remove("pbp_hl_focus_notes_del");
+        await waitFor(() => doc.getElementById("notes-detail").hidden, "#notes-detail hidden after external delete");
+        assertValidActiveFocus(doc, "Notes detail external delete focus recovery");
+
+        // (c) Vocab view: focus .vocab-detail-status inside #vocab-detail, delete word externally and trigger PBP_VOCAB_SYNCED
+        doc.getElementById("lib-tab-vocab").click();
+        await waitFor(() => !doc.getElementById("view-vocab").hidden, "Vocab view visible");
+        const card = await waitFor(() => doc.querySelector("#vocab-list .vocab-card"), "Vocab card ready for external delete");
+        const wordId = card.dataset.vocabId;
+        card.querySelector(".notes-card-head").click();
+        const statusBtn = await waitFor(() => doc.querySelector("#vocab-detail .vocab-detail-status"), "Vocab detail status button ready");
+        statusBtn.focus();
+        assertValidActiveFocus(doc, "Vocab detail status button focused before external delete", statusBtn);
+        await win.pbpVocabDelete(wordId, vocabOwner);
+        mock.chrome.runtime.onMessage.dispatch({ type: "PBP_VOCAB_SYNCED", owner: vocabOwner }, {}, () => {});
+        await waitFor(() => doc.getElementById("vocab-detail").hidden, "#vocab-detail hidden after external delete");
+        assertValidActiveFocus(doc, "Vocab detail external delete focus recovery");
+
+        // (d) Account switch while focus sits on a non-detached static batch-bar button (hidden via CSS class removal) recovers focus instead of falling to body
+        await win.pbpVocabSaveWord(vocabOwner, { term: "batchfocus", language: "en", gloss: "static batch bar focus test", sourceUrl: "https://example.com" });
+        mock.chrome.runtime.onMessage.dispatch({ type: "PBP_VOCAB_SYNCED", owner: vocabOwner }, {}, () => {});
+        await waitFor(() => doc.querySelector("#vocab-list .vocab-card"), "vocab card ready for batch-bar focus test");
+        doc.getElementById("vocab-select-all").click();
+        const clearSelBtn = await waitFor(() => {
+          const b = doc.getElementById("vocab-clear-selection");
+          return doc.getElementById("vocab-batch-toolbar").classList.contains("selecting") && b ? b : null;
+        }, "#vocab-clear-selection visible in selecting batch bar");
+        clearSelBtn.focus();
+        assertValidActiveFocus(doc, "#vocab-clear-selection focused before account switch", clearSelBtn);
+        await win.chrome.storage.local.set({ personalLibraryAccount: "charlie" });
+        await settle(6);
+        assertValidActiveFocus(doc, "Vocab account switch from non-detached static batch button recovers visible focus");
+      });
     } finally {
       libraryRealm.dispose({ removeIframe: true });
     }
@@ -644,7 +924,7 @@
       withStyles: true,
       search: "?k=focus",
       mock: {
-        permissions: { origins: ["https://api.deepseek.com/*"] },
+        permissions: { origins: ["https://api.deepseek.com/*", "https://api.openai.com/*"] },
         storage: {
           local: {
             pinboardToken: obfuscateKey("alice:0123456789ABCDEF"),
@@ -1058,6 +1338,345 @@
         xpClose.click();
         await waitFor(() => !explainPop.matches(":popover-open"), "#explain-pop .xp-close close");
         assertValidActiveFocus(doc, "reader #explain-pop .xp-close");
+      });
+
+      // 16. Reader: cross-generation storage.onChanged preserves same-account credential rotation & ignores inactive sync-area dictEchoEnabled
+      await test("md-preview: cross-generation storage.onChanged preserves same-account credential rotation and ignores inactive sync-area dictEchoEnabled", async () => {
+        const { win, doc } = readerRealm;
+        const tok1 = obfuscateKey("alice:0123456789ABCDEF");
+        const tok2 = obfuscateKey("alice:FEDCBA9876543210");
+        const ver1 = await win.pbpPinboardTokenDigest("alice:0123456789ABCDEF");
+        const ver2 = await win.pbpPinboardTokenDigest("alice:FEDCBA9876543210");
+        await win.chrome.storage.local.set({
+          pinboardToken: tok1,
+          pinboardTokenVerified: ver1,
+          bookmarkServiceActive: "pinboard",
+          personalLibraryAccount: "alice",
+        });
+        await settle(8);
+
+        let connEvents = 0;
+        let acctEvents = 0;
+        const onConn = () => { connEvents++; };
+        const onAcct = () => { acctEvents++; };
+        doc.addEventListener("pbp:bookmark-connection-changed", onConn);
+        doc.addEventListener("pbp:account-changed", onAcct);
+        try {
+          // Fire same-username Pinboard token rotation and a superseding personalLibraryAccount change back-to-back
+          const p1 = win.chrome.storage.local.set({ pinboardToken: tok2, pinboardTokenVerified: ver2 });
+          const p2 = win.chrome.storage.local.set({ personalLibraryAccount: "bob" });
+          await Promise.all([p1, p2]);
+          await waitFor(() => acctEvents >= 1 && connEvents >= 1, "both pbp:account-changed and pbp:bookmark-connection-changed delivered");
+
+          // Restore alice library owner and verify vocab echo ignores foreign sync-area dictEchoEnabled when optSyncEnabled is false
+          doc.getElementById("rendered-view").lang = "en";
+          await win.chrome.storage.local.set({ personalLibraryAccount: "alice", dictEchoEnabled: true });
+          await settle(8);
+          const owner = await win.pbpVocabCurrentOwner();
+          await win.pbpVocabSaveWord(owner, { term: "highlightable", language: "en", gloss: "capable of highlight", sourceUrl: articleUrl });
+          doc.dispatchEvent(new win.CustomEvent("pbp:vocab-changed", { detail: { owner } }));
+          await waitFor(() => win.CSS?.highlights?.get("pbp-vocab-echo")?.size > 0, "vocab echo highlight painted");
+          await win.chrome.storage.sync.set({ dictEchoEnabled: false });
+          await settle(6);
+          assert(win.CSS?.highlights?.get("pbp-vocab-echo")?.size > 0, "foreign sync-area dictEchoEnabled=false must not wipe vocab echo when optSyncEnabled is false");
+        } finally {
+          doc.removeEventListener("pbp:bookmark-connection-changed", onConn);
+          doc.removeEventListener("pbp:account-changed", onAcct);
+          await win.chrome.storage.local.set({ personalLibraryAccount: "alice", pinboardToken: tok1, pinboardTokenVerified: ver1 });
+          await settle(6);
+        }
+      });
+
+      // 17. Reader: #reader-bookmark-editor focus return on Escape light-dismiss, clearing tags via Apply, and when delete hides #reader-bookmark-meta
+      await test("md-preview: #reader-bookmark-editor restores focus on Escape light-dismiss, tag-clearing save, and when delete hides #reader-bookmark-meta", async () => {
+        const { win, doc, mock } = readerRealm;
+        let bookmarked = true;
+        let currentTags = "ux";
+        let stateDelayMs = 0;
+        mock.onSendMessage(async (msg) => {
+          if (msg?.type === "mdReaderBookmarkState") {
+            if (stateDelayMs > 0) await new Promise((r) => setTimeout(r, stateDelayMs));
+            const tagNames = currentTags ? currentTags.split(/\s+/).filter(Boolean) : [];
+            return bookmarked
+              ? {
+                  known: true,
+                  bookmarked: true,
+                  account: "pinboard:alice",
+                  bookmark: { title: "Focus Contract Article", tags: currentTags, tagNames, notes: "", private: false, toread: false },
+                }
+              : { known: true, bookmarked: false, account: "pinboard:alice" };
+          }
+          if (msg?.type === "mdReaderBookmarkSave") {
+            if (msg.draft && typeof msg.draft.tags === "string") currentTags = msg.draft.tags.trim();
+            return { status: "saved", mutation: "updated", account: "pinboard:alice" };
+          }
+          if (msg?.type === "mdReaderBookmarkDelete") {
+            bookmarked = false;
+            return { status: "deleted", account: "pinboard:alice" };
+          }
+          return { ok: true };
+        });
+
+        doc.dispatchEvent(new win.CustomEvent("pbp:bookmark-account-changed", {
+          detail: { url: articleUrl, bookmarkUrl: articleUrl, title: "Focus Contract Article", account: "pinboard:alice" },
+        }));
+        const meta = await waitFor(() => {
+          const el = doc.getElementById("reader-bookmark-meta");
+          return el && !el.hidden && !el.disabled ? el : null;
+        }, "#reader-bookmark-meta visible for saved bookmark");
+
+        // (a) Open from #reader-bookmark-meta -> Escape light-dismiss (UA blurs activeElement before async toggle) -> focus returns to #reader-bookmark-meta
+        meta.focus();
+        meta.click();
+        const editor = await waitFor(() => {
+          const el = doc.getElementById("reader-bookmark-editor");
+          return el && el.matches(":popover-open") && el.contains(doc.activeElement) ? el : null;
+        }, "#reader-bookmark-editor open from meta");
+        // Real Chromium UA light-dismiss blurs popover-internal focus to body as the popover closes, before async toggle runs
+        dismissAutoPopoverEscape(win, doc);
+        if (editor.contains(doc.activeElement)) doc.activeElement.blur();
+        await waitFor(() => !editor.matches(":popover-open"), "#reader-bookmark-editor closed on Escape");
+        await settle(4);
+        assertValidActiveFocus(doc, "reader #reader-bookmark-editor Escape", meta);
+
+        // (a2) Open from #reader-bookmark-meta -> clear tags and click Apply -> #reader-bookmark-meta hides after async refresh -> focus recovers to visible bar control
+        meta.focus();
+        meta.click();
+        await waitFor(() => editor.matches(":popover-open") && editor.contains(doc.activeElement), "#reader-bookmark-editor reopen for tag-clearing save");
+        const tagsField = doc.getElementById("reader-bookmark-tags");
+        tagsField.value = "";
+        tagsField.dispatchEvent(new win.Event("input", { bubbles: true }));
+        stateDelayMs = 25;
+        doc.getElementById("reader-bookmark-apply").click();
+        await waitFor(() => !editor.matches(":popover-open") && meta.hidden, "tags cleared and #reader-bookmark-meta hidden");
+        stateDelayMs = 0;
+        await settle(4);
+        assertValidActiveFocus(doc, "reader #reader-bookmark-editor tag-clearing save after opening from #reader-bookmark-meta");
+
+        // Restore tag so #reader-bookmark-meta is visible again for (b) delete test
+        currentTags = "ux";
+        doc.dispatchEvent(new win.CustomEvent("pbp:bookmark-account-changed", {
+          detail: { url: articleUrl, bookmarkUrl: articleUrl, title: "Focus Contract Article", account: "pinboard:alice" },
+        }));
+        await waitFor(() => !meta.hidden && !meta.disabled, "#reader-bookmark-meta restored for delete test");
+
+        // (b) Reopen from #reader-bookmark-meta -> confirm Delete -> #reader-bookmark-meta becomes hidden -> focus falls back to visible bar control
+        meta.focus();
+        meta.click();
+        await waitFor(() => editor.matches(":popover-open") && editor.contains(doc.activeElement), "#reader-bookmark-editor reopen for delete");
+        doc.getElementById("reader-bookmark-delete").click();
+        const confirmYes = await waitFor(() => editor.querySelector(".confirm-popover .confirm-yes"), "reader bookmark delete confirm");
+        confirmYes.click();
+        await waitFor(() => !editor.matches(":popover-open") && meta.hidden, "bookmark deleted and #reader-bookmark-meta hidden");
+        await settle(4);
+        assertValidActiveFocus(doc, "reader #reader-bookmark-editor delete after opening from #reader-bookmark-meta");
+      });
+
+      // 18. Reader: #hl-list rebuild preserves .hl-item-edit focus and hidden rail filter controls fall back to section header
+      await test("md-preview: #hl-list rebuild preserves .hl-item-edit focus and hidden rail filter controls fall back to section header", async () => {
+        const { win, doc } = readerRealm;
+        const hlKey = win._pbpHlKey(articleUrl);
+        const ownerRaw = await win.pbpVocabCurrentOwner();
+        const owner = ownerRaw && ownerRaw !== "ownerless" ? String(ownerRaw) : "";
+        await win.chrome.storage.local.set({
+          [hlKey]: {
+            v: 1,
+            url: articleUrl,
+            title: "Focus Contract Article",
+            items: [
+              { id: "hl-edit-1", n: 1, quote: "Paragraph with", color: 1, note: "n1", ts: 1000, owner },
+              { id: "hl-edit-2", n: 1, quote: "highlightable text", color: 2, note: "n2", ts: 2000, owner },
+            ],
+          },
+        });
+        const editBtn = await waitFor(() => doc.querySelector('#hl-list li[data-hl-id="hl-edit-1"] .hl-item-edit'), "highlight .hl-item-edit rendered");
+        const filterRow = doc.querySelector("#hl-rail-section .hl-filter-row");
+        assert(filterRow && !filterRow.hidden, "expected .hl-filter-row visible with 2 colors");
+
+        // (a) Rebuild preserves focus on .hl-item-edit instead of hijacking to .hl-item-main
+        editBtn.focus();
+        assertValidActiveFocus(doc, "initial .hl-item-edit focus", editBtn);
+        win._pbpHlNotebookRender();
+        const rebuiltEditBtn = doc.querySelector('#hl-list li[data-hl-id="hl-edit-1"] .hl-item-edit');
+        assertValidActiveFocus(doc, "#hl-list rebuild preserves .hl-item-edit focus", rebuiltEditBtn);
+
+        // (b) Focus color-2 filter button, then external write removes color-2 item so .hl-filter-row hides -> focus recovers to section head
+        const color2Btn = filterRow.querySelector('button[data-color="2"]');
+        assert(color2Btn && !color2Btn.hidden, "expected visible color-2 filter button");
+        color2Btn.focus();
+        assertValidActiveFocus(doc, "color-2 filter button focused", color2Btn);
+        await win.chrome.storage.local.set({
+          [hlKey]: {
+            v: 1,
+            url: articleUrl,
+            title: "Focus Contract Article",
+            items: [
+              { id: "hl-edit-1", n: 1, quote: "Paragraph with", color: 1, note: "n1", ts: 1000, owner },
+            ],
+          },
+        });
+        await waitFor(() => filterRow.hidden, ".hl-filter-row hidden when down to 1 color");
+        const secHead = doc.querySelector("#hl-rail-section .rail-sec-head");
+        assertValidActiveFocus(doc, "hidden .hl-filter-row recovers focus to section header", secHead);
+      });
+
+      // 19. Reader: Ask archive retry unlocks archiveStale+unpersisted deadlock, unlocks tombstoned session_deleted, and video-mode #explain-pop Escape recovers focus
+      await test("md-preview: Ask archive retry unlocks archiveStale+unpersisted deadlock, unlocks tombstoned session_deleted, and video-mode #explain-pop Escape falls back to transcript control", async () => {
+        const { win, doc } = readerRealm;
+        const askOpen = doc.getElementById("ask-open");
+        askOpen.click();
+        const askPanel = await waitFor(() => {
+          const p = doc.getElementById("ask-panel");
+          return p && !p.hidden ? p : null;
+        }, "#ask-panel open for archive deadlock test");
+
+        let streamCount = 0;
+        win.fetch = async (input) => {
+          const href = String(input || "");
+          const m = href.match(/\/(_locales\/[^/]+\/messages\.json)$/);
+          if (m) return fetch("../" + m[1]);
+          streamCount++;
+          const body = `data: ${JSON.stringify({ choices: [{ delta: { content: "Streamed answer #" + streamCount }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`;
+          return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+        };
+
+        // (a) Simulate local IDB failure while archiveStale became true mid-stream -> retry must drain pending first, not no-op on _pbpAskRefreshArchivedView
+        const askStore = win._pbpAskArchiveDefaultStore();
+        const origAppend = askStore.append;
+        let failAppendOnce = true;
+        askStore.append = async (arg) => {
+          if (failAppendOnce) {
+            failAppendOnce = false;
+            throw Object.assign(new Error("local_store"), { code: "local_store" });
+          }
+          return origAppend(arg);
+        };
+        try {
+          const askInput = await waitFor(() => {
+            const el = doc.getElementById("ask-input");
+            return el && !el.disabled ? el : null;
+          }, "#ask-input enabled");
+          askInput.value = "Question hitting stale+unpersisted?";
+          askInput.dispatchEvent(new win.Event("input", { bubbles: true }));
+          doc.getElementById("ask-send").click();
+          await waitFor(() => doc.querySelector("#ask-storage button") && doc.getElementById("ask-new").disabled, "save failed with #ask-new disabled");
+          const owner = await win.pbpVocabCurrentOwner();
+          askStore.append = origAppend;
+          doc.querySelector("#ask-storage button").click();
+          await waitFor(() => !doc.getElementById("ask-new").disabled && !doc.querySelector("#ask-storage button"), "first retry persisted round 1");
+
+          // Now round 1 is in IDB (so session exists!). Start round 2: while round 2 is in flight, peer tab appends a round and broadcasts PBP_ASK_ARCHIVE_SYNCED -> st.archiveStale becomes true BEFORE round 2 fails local append!
+          const sessionsBefore = await askStore.read({ owner, url: articleUrl });
+          assert(sessionsBefore.length === 1, "expected persisted session after round 1");
+          const activeSessionId = sessionsBefore[0].id;
+
+          let releaseStream = null;
+          win.fetch = async (input) => {
+            const href = String(input || "");
+            const m = href.match(/\/(_locales\/[^/]+\/messages\.json)$/);
+            if (m) return fetch("../" + m[1]);
+            await new Promise((r) => { releaseStream = r; });
+            streamCount++;
+            const body = `data: ${JSON.stringify({ choices: [{ delta: { content: "Round 2 answer" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`;
+            return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+          };
+          failAppendOnce = true;
+          askStore.append = async (arg) => {
+            if (failAppendOnce) {
+              failAppendOnce = false;
+              throw Object.assign(new Error("local_store"), { code: "local_store" });
+            }
+            return origAppend(arg);
+          };
+
+          askInput.value = "Round 2 while peer syncs?";
+          askInput.dispatchEvent(new win.Event("input", { bubbles: true }));
+          doc.getElementById("ask-send").click();
+          await waitFor(() => typeof releaseStream === "function", "round 2 stream in flight");
+          await origAppend({
+            owner,
+            url: articleUrl,
+            title: "Focus Contract Article",
+            sessionId: activeSessionId,
+            record: { q: "Peer question", a: "Peer answer", ts: Date.now() + 5, model: "gpt-test", blocksHash: "p1", cites: [], evidence: [] },
+          });
+          readerRealm.mock.chrome.runtime.onMessage.dispatch({ type: "PBP_ASK_ARCHIVE_SYNCED", owner }, {}, () => {});
+          await waitFor(() => doc.querySelector("#ask-storage button"), "archiveStale refresh button mounted while streaming");
+          releaseStream();
+          const deadlockedRetry = await waitFor(() => {
+            const b = doc.querySelector("#ask-storage button");
+            return doc.getElementById("ask-stop")?.hidden && b && !b.disabled && doc.getElementById("ask-new").disabled ? b : null;
+          }, "retry button rendered under archiveStale + unpersisted");
+          const callsBeforeRetry = streamCount;
+          deadlockedRetry.click();
+          await waitFor(() => !doc.getElementById("ask-new").disabled, "clicking retry drains pending and unlocks #ask-new despite archiveStale");
+          assert(streamCount === callsBeforeRetry, "local archive retry must never re-issue paid AI stream");
+
+          // (b) Tombstoned session_deleted: Round 3 fails local append once, then peer tab deletes activeSessionId, then user clicks Retry
+          releaseStream = null;
+          failAppendOnce = true;
+          const latestSessions = await askStore.read({ owner, url: articleUrl });
+          const sessionToDelete = latestSessions[0].id;
+          const liveAskInput = await waitFor(() => {
+            const el = doc.getElementById("ask-input");
+            return el && !el.disabled ? el : null;
+          }, "#ask-input ready for round 3");
+          liveAskInput.value = "Round 3 before tombstone?";
+          liveAskInput.dispatchEvent(new win.Event("input", { bubbles: true }));
+          doc.getElementById("ask-send").click();
+          await waitFor(() => typeof releaseStream === "function", "round 3 stream in flight");
+          releaseStream();
+          const tombRetry = await waitFor(() => {
+            const b = doc.querySelector("#ask-storage button");
+            return b && !b.disabled && doc.getElementById("ask-new").disabled ? b : null;
+          }, "round 3 pending in _pbpAskUnpersisted");
+          await askStore.remove({ owner, sessionId: sessionToDelete });
+          tombRetry.click();
+          await waitFor(() => !doc.getElementById("ask-new").disabled, "session_deleted unlocks #ask-new instead of deadlocking forever");
+          await settle(6);
+          assert(doc.getElementById("ask-input").disabled, "tombstoned session must disable #ask-input to stop further paid requests into dead session");
+          assert(doc.getElementById("ask-storage").textContent === win.t("askHistoryUnavailable"),
+            "tombstoned session must keep #ask-storage on askHistoryUnavailable instead of overwriting with askSavedLocal/askSynced");
+          const regenBtns = [...doc.querySelectorAll("#ask-thread .ask-regenerate")];
+          const latestRegen = regenBtns[regenBtns.length - 1];
+          assert(latestRegen && latestRegen.disabled, "tombstoned session must disable .ask-regenerate");
+          readerRealm.mock.chrome.runtime.onMessage.dispatch({ type: "PBP_ASK_ARCHIVE_SYNCED", owner }, {}, () => {});
+          await settle(6);
+          assert((doc.getElementById("ask-thread").textContent || "").includes("Round 3") || (doc.getElementById("ask-thread").textContent || "").includes("Round 2"),
+            "rendered answer text must survive PBP_ASK_ARCHIVE_SYNCED broadcast for copy before user clicks #ask-new");
+        } finally {
+          askStore.append = origAppend;
+          doc.getElementById("ask-close")?.click();
+          await settle(4);
+        }
+
+        // (c) Video mode #explain-pop Escape when #rendered-view is hidden falls back to visible .pbv-time button
+        const renderedView = doc.getElementById("rendered-view");
+        const videoMock = doc.createElement("div");
+        videoMock.className = "pbv-panel";
+        const cueBtn = doc.createElement("button");
+        cueBtn.type = "button";
+        cueBtn.className = "pbv-time";
+        cueBtn.textContent = "0:12";
+        videoMock.appendChild(cueBtn);
+        renderedView.after(videoMock);
+        renderedView.hidden = true;
+        try {
+          const cueRect = cueBtn.getBoundingClientRect();
+          doc.activeElement?.blur();
+          win.pbpExplainOpenForItem({ text: "video transcript phrase", n: 0, itemId: "vid-focus-1", rect: cueRect, action: "explain", lang: "en" });
+          const explainPop = await waitFor(() => {
+            const p = doc.getElementById("explain-pop");
+            return p && p.matches(":popover-open") ? p : null;
+          }, "video #explain-pop open");
+          explainPop.querySelector(".xp-pin").focus();
+          dismissAutoPopoverEscape(win, doc);
+          await waitFor(() => !explainPop.matches(":popover-open"), "video #explain-pop Escape close");
+          assertValidActiveFocus(doc, "video-mode #explain-pop Escape fallback", cueBtn);
+        } finally {
+          renderedView.hidden = false;
+          videoMock.remove();
+        }
       });
     } finally {
       readerRealm.dispose({ removeIframe: true });

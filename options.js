@@ -6039,9 +6039,21 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     inp.focus();
 
+    let closed = false;
+    const armOutsideTimer = setTimeout(() => {
+      if (!closed) document.addEventListener("click", outsideClick);
+    }, 0);
+
+    function outsideClick() {
+      dismiss();
+    }
+
     function dismiss() {
+      if (closed) return;
+      closed = true;
+      clearTimeout(armOutsideTimer);
       document.removeEventListener("keydown", onEscGlobal);
-      if (pop.classList.contains("is-closing")) return;
+      document.removeEventListener("click", outsideClick);
       if (typeof pbpRestoreSurfaceFocus === "function") {
         pbpRestoreSurfaceFocus([opener, $id("save-custom-theme"), $id("tab-appearance")], pop);
       }
@@ -6058,7 +6070,11 @@ document.addEventListener("DOMContentLoaded", async () => {
       setTimeout(() => pop.remove(), 150);
     }
     // Document-level ESC so focus doesn't have to be inside the input.
-    function onEscGlobal(ev) { if (ev.key === "Escape") dismiss(); }
+    function onEscGlobal(ev) {
+      if (ev.key !== "Escape" || ev.defaultPrevented || ev.isComposing || ev.keyCode === 229) return;
+      ev.preventDefault();
+      dismiss();
+    }
     document.addEventListener("keydown", onEscGlobal);
 
     pop.addEventListener("click", (e) => e.stopPropagation());
@@ -6098,10 +6114,6 @@ document.addEventListener("DOMContentLoaded", async () => {
       overwriteMsg.textContent = "";
       saveBtn.textContent = t("themeNameSave");
     });
-
-    // close on outside click
-    function outsideClick() { dismiss(); document.removeEventListener("click", outsideClick); }
-    setTimeout(() => document.addEventListener("click", outsideClick), 0);
   });
 
   await loadSavedThemes();

@@ -2052,14 +2052,11 @@ const _pbpReaderBoot = (async function () {
   // Reading data uses the personal library owner. The handoff slot's account
   // owns its bookmark tags, notes and draft; switching connections retires
   // those fields together, including in any slot rewritten by this reader.
-  let _bootIdentityChange = null;
+  let _bootIdentityChanges = [];
   const _onBootIdentityChange = (changes, area) => {
     if (area !== "sync" && area !== "local") return;
     if (changes.personalLibraryAccount || pbpBookmarkSettingsChanged(changes) || changes.optSyncEnabled || changes.syncApiKeys) {
-      _bootIdentityChange = {
-        changes: Object.assign({}, _bootIdentityChange?.changes, changes),
-        area,
-      };
+      _bootIdentityChanges.push({ changes: { ...changes }, area });
     }
   };
   chrome.storage.onChanged?.addListener(_onBootIdentityChange);
@@ -2148,9 +2145,34 @@ const _pbpReaderBoot = (async function () {
   let notifiedAccount;
   if (chrome.storage.onChanged) {
     let accountGen = 0;
+    let pendingIdentityChanges = Object.create(null);
     const refreshIdentities = async (changes, area) => {
       if (area !== "sync" && area !== "local") return;
       if (!(changes.personalLibraryAccount || pbpBookmarkSettingsChanged(changes) || changes.optSyncEnabled || changes.syncApiKeys)) return;
+      const flags = typeof pbpReadSecretSyncState === "function" && chrome.storage?.sync
+        ? await pbpReadSecretSyncState({ persistInferredState: false }).catch((error) => {
+            console.warn("[preview] routing state read failed:", error?.name, error?.message);
+            return null;
+          })
+        : null;
+      const filtered = Object.create(null);
+      for (const [key, change] of Object.entries(changes)) {
+        if (!change) continue;
+        if (key !== PBP_BOOKMARK_CONNECT_MARK_KEY && change.oldValue === change.newValue) continue;
+        if (flags) {
+          const mainArea = flags.optSyncEnabled ? "sync" : "local";
+          const secretArea = pbpSecretRoutingActive(flags.optSyncEnabled, flags.syncApiKeys) ? "local" : mainArea;
+          let keep = false;
+          if (key === "optSyncEnabled" || PBP_BOOKMARK_DEVICE_KEYS.includes(key)) keep = area === "local";
+          else if (key === "syncApiKeys") keep = flags.optSyncEnabled && area === "sync";
+          else if (API_KEY_FIELDS.includes(key)) keep = area === secretArea;
+          else if (key === "personalLibraryAccount" || PBP_BOOKMARK_SETTING_KEYS.includes(key)) keep = area === mainArea;
+          if (!keep) continue;
+        }
+        filtered[key] = change;
+      }
+      if (!Object.keys(filtered).length) return;
+      Object.assign(pendingIdentityChanges, filtered);
       const gen = ++accountGen;
       try {
         const [currentLibraryOwner, connection] = await Promise.all([pbpPersonalLibraryAccount(), pbpReadBookmarkConnection()]);
@@ -2160,13 +2182,16 @@ const _pbpReaderBoot = (async function () {
           if (notifiedAccount !== undefined) document.dispatchEvent(new CustomEvent("pbp:account-changed", {detail:Object.freeze({account:libraryOwner})}));
         }
         if (connection.account !== bookmarkAccount || slotPending) await retireBookmarkMetadata(connection.account);
-        if (gen !== accountGen || notifiedAccount === undefined) return;
+        if (gen !== accountGen) return;
+        const mergedChanges = pendingIdentityChanges;
+        pendingIdentityChanges = Object.create(null);
+        if (notifiedAccount === undefined) return;
         // A superseding notification still owes the reader an undelivered
         // account change. Retrying a cache write alone must not close edits.
         if (bookmarkAccount !== notifiedAccount) {
           notifiedAccount = bookmarkAccount;
           document.dispatchEvent(new CustomEvent("pbp:bookmark-account-changed", {detail:{url,bookmarkUrl,title,account:bookmarkAccount}}));
-        } else if (bookmarkAccount && pbpBookmarkConnectionChanged(changes, connection.service)) {
+        } else if (bookmarkAccount && pbpBookmarkConnectionChanged(mergedChanges, connection.service)) {
           // Same account, other connection settings (gateway, rotated token):
           // only the fact is passed on, never a credential. A Connect that
           // stores the same values still writes the local bookmarkConnectMark.
@@ -2178,15 +2203,16 @@ const _pbpReaderBoot = (async function () {
     chrome.storage.onChanged.removeListener?.(_onBootIdentityChange);
     // Replay only when an external identity/routing change fired during the
     // initial read (skipping pbpPersonalLibraryAccount's own first-boot seed).
-    if (_bootIdentityChange) {
-      const bootKeys = Object.keys(_bootIdentityChange.changes);
+    for (const evt of _bootIdentityChanges) {
+      const bootKeys = Object.keys(evt.changes);
       const isSelfSeedOnly = bootKeys.length === 1
         && bootKeys[0] === "personalLibraryAccount"
-        && _bootIdentityChange.changes.personalLibraryAccount?.newValue === libraryOwner;
+        && evt.changes.personalLibraryAccount?.newValue === libraryOwner;
       if (!isSelfSeedOnly) {
-        void refreshIdentities(_bootIdentityChange.changes, _bootIdentityChange.area);
+        void refreshIdentities(evt.changes, evt.area);
       }
     }
+    _bootIdentityChanges = [];
   } else {
     chrome.storage.onChanged?.removeListener?.(_onBootIdentityChange);
   }

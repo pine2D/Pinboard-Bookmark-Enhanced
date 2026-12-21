@@ -234,6 +234,7 @@ function setupTabSet() {
       // A confirm-only card has nothing to request: its sites (if any) were
       // already granted when it opened.
       const granted = pending.mode === "confirm" || await chrome.permissions.request({ origins: pending.origins });
+      if (batchAiPermissionPending !== pending) return;
       if (!granted) {
         showStatus("status-msg", t("batchPermDenied"), "error");
         grantBtn.disabled = false;
@@ -241,6 +242,7 @@ function setupTabSet() {
         return;
       }
       const current = await readBatchAccount();
+      if (batchAiPermissionPending !== pending) return;
       if (!current.account || current.account !== pending.account) {
         batchAiPermissionPending = null;
         hideBatchAiPermission();
@@ -273,6 +275,29 @@ function setupTabSet() {
     restoreBatchButton(batchBtn);
     batchBtn.focus();
   });
+
+  if (!document._pbpBatchPermEscBound) {
+    document._pbpBatchPermEscBound = true;
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Escape" || ev.defaultPrevented || ev.isComposing || ev.keyCode === 229) return;
+      const panel = $id("batch-permission");
+      if (!panel || panel.classList.contains("hidden") || panel.classList.contains("dismissing")) return;
+      if ($id("batch-permission-grant")?.disabled) return;
+      if (document.activeElement === $id("tags-input") && !$id("tags-autocomplete")?.classList.contains("hidden")) return;
+      if (document.querySelector(".confirm-popover:not(.is-closing), :popover-open")) return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      batchAiPermissionPending = null;
+      hideBatchAiPermission();
+      const targetBtn = $id("batch-bookmark-btn") || batchBtn;
+      if (targetBtn) restoreBatchButton(targetBtn);
+      if (typeof pbpRestoreSurfaceFocus === "function") {
+        pbpRestoreSurfaceFocus([targetBtn, $id("submit-btn")], panel);
+      } else {
+        targetBtn?.focus();
+      }
+    }, true);
+  }
 
   batchBtn.addEventListener("click", async () => {
     try {

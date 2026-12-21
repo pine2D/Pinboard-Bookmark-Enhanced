@@ -313,11 +313,32 @@ async function _pbpNotesOwner() {
   _notesOwnerCache = scope;
   return scope;
 }
+let _notesAuthFlags = null;
+function _pbpNotesRefreshAuthFlags() {
+  if (typeof chrome === "undefined" || !chrome.storage?.sync || typeof pbpReadSecretSyncState !== "function") return;
+  const rev = _notesAuthRevision;
+  pbpReadSecretSyncState({ persistInferredState: false }).then((flags) => {
+    if (rev === _notesAuthRevision && flags) _notesAuthFlags = flags;
+  }).catch(() => { /* swallow-ok: null _notesAuthFlags falls back to conservative both-area invalidation */ });
+}
+_pbpNotesRefreshAuthFlags();
+
 if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged) {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local" && area !== "sync") return;
-    if (changes.personalLibraryAccount || changes.optSyncEnabled || changes.syncApiKeys) {
+    const relevant = _notesAuthFlags
+      ? [
+          area === "local" ? changes.optSyncEnabled : null,
+          area === (_notesAuthFlags.optSyncEnabled ? "sync" : "local") ? changes.personalLibraryAccount : null,
+          _notesAuthFlags.optSyncEnabled && area === "sync" ? changes.syncApiKeys : null,
+        ].filter(Boolean)
+      : [changes.personalLibraryAccount, changes.optSyncEnabled, changes.syncApiKeys].filter(Boolean);
+    if (relevant.length && !relevant.every((c) => c.oldValue === c.newValue)) {
       _notesAuthRevision++;
+      if (area === "local" && changes.optSyncEnabled) _notesAuthFlags = null;
+      _pbpNotesRefreshAuthFlags();
+      const viewEl = $id("view-notes");
+      const hadFocus = !!(viewEl && !viewEl.hidden && document.activeElement && viewEl.contains(document.activeElement));
       _notesReaderRequest = null;
       _notesEditSessions.clear();
       _pbpNotesCloseColorMenu(false);
@@ -352,6 +373,12 @@ if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged)
         _notesActiveColors = new Set();
         _pbpNotesRender(true);
         renderNotesPanel().catch((e) => console.warn("[library-notes] panel rerender failed:", e?.name));
+        const lost = typeof pbpIsVisibleFocusTarget === "function"
+          ? !pbpIsVisibleFocusTarget(document.activeElement)
+          : (!document.activeElement || document.activeElement === document.body);
+        if (hadFocus && lost) {
+          _pbpNotesFocus($id("notes-filter"));
+        }
       }
     }
   });
@@ -2571,6 +2598,7 @@ function _pbpNotesFocusAfterDelete(position) {
 async function renderNotesPanel(beforeRender) {
   const list = $id("notes-list");
   if (!list) return false;
+  _pbpNotesRefreshAuthFlags();
   clearTimeout(_notesHlRefreshTimer);
   _notesHlRefreshTimer = 0;
   const gen = ++_notesRenderGen;
@@ -2818,17 +2846,19 @@ function _pbpNotesCaptureView() {
   // last class plus, for an excerpt control, its highlight key -- every jump
   // button shares one class; checked below for data-notes-key).
   const active = document.activeElement;
+  const detailEl = $id("notes-detail");
+  const detailHadFocus = !!(detailEl && active && detailEl.contains(active));
   const focusedRow = active && active.closest ? active.closest("#notes-list .notes-hit") : null;
   const focusedKey = focusedRow ? focusedRow.dataset.notesKey : null;
   const detailFocus = focusedRow ? null : _pbpNotesDetailFocusSnapshot();
   const focusedEditor = _notesEditSessions.get(detailFocus?.key);
-  return { selected, selectedEditor, region, listScroll, focusedKey, detailFocus, focusedEditor };
+  return { selected, selectedEditor, region, listScroll, focusedKey, detailFocus, focusedEditor, detailHadFocus };
 }
 
 async function _pbpNotesRefreshPreservingState() {
   let view;
   if (!await renderNotesPanel(() => { view = _pbpNotesCaptureView(); })) return;
-  const { selected, selectedEditor, region, listScroll, focusedKey, detailFocus, focusedEditor } = view;
+  const { selected, selectedEditor, region, listScroll, focusedKey, detailFocus, focusedEditor, detailHadFocus } = view;
   if (_notesLoadFailed) _notesReaderRequest = null;
   const selectedKey = selectedEditor ? (_notesEditSessions.get(selectedEditor.hit.key) === selectedEditor ? selectedEditor.hit.key : null) : selected;
   const focusedEditorGone = focusedEditor && _notesEditSessions.get(focusedEditor.hit.key) !== focusedEditor;
@@ -2847,6 +2877,10 @@ async function _pbpNotesRefreshPreservingState() {
   if (focusedEditorGone || (selectedEditor && !hit)) {
     _pbpNotesSetStatus(t("vocabSelectionChanged"));
     _pbpNotesFocus($id("notes-filter"));
+  } else if ((focusedKey || detailHadFocus) && (typeof pbpIsVisibleFocusTarget === "function" ? !pbpIsVisibleFocusTarget(document.activeElement) : (!document.activeElement || document.activeElement === document.body))) {
+    if (!_pbpNotesFocus(document.querySelector('#notes-list .notes-hit-btn[tabindex="0"], #notes-list .notes-hit-btn'))) {
+      _pbpNotesFocus($id("notes-filter"));
+    }
   }
   if (region && listScroll) region.scrollTop = listScroll;
   if (_notesReaderRequest) {
