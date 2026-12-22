@@ -3840,12 +3840,11 @@ function _pbpAskShowClearConfirm() {
   yes.addEventListener("click", async () => {
     if (cleared) return;
     cleared = true;
-    if (_pbpAskState && (_pbpAskState.sessionId !== confirmSessionId || _pbpAskState.account !== confirmAccount)) {
-      strip.remove();
-      return;
-    }
     if (input) input.focus();
     strip.remove();
+    if (_pbpAskState && (_pbpAskState.sessionId !== confirmSessionId || _pbpAskState.account !== confirmAccount)) {
+      return;
+    }
     if (clearBtn) clearBtn.hidden = true;
     // Route through Task 12's clear path: it restores the empty-state hint
     // + starter chips AND erases ask_<url> — keeping ONE owner for the
