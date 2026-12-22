@@ -227,8 +227,10 @@ function pbpVocabDriveClassifyMintError(error, interactive) {
 // non-secret; the token is only a Map key and is never logged or returned.
 const PBP_VOCAB_DRIVE_IDENTITY_LIMIT = 2;
 const _pbpVocabDriveIdentities = new Map();
+let _pbpVocabDriveIdentityEpoch = 0;
 
 function pbpVocabDriveForgetIdentity(token) {
+  _pbpVocabDriveIdentityEpoch++;
   if (token === undefined) _pbpVocabDriveIdentities.clear();
   else _pbpVocabDriveIdentities.delete(token);
 }
@@ -299,6 +301,18 @@ function pbpCreateDriveClient({
   const tokenValue = (value) => typeof value === "string" ? value : value && value.token;
 
   /**
+   * @param {PbpDriveRequestGuards | null} [guards]
+   */
+  async function guardsAllow(guards = null) {
+    if (beforeRequest && !await beforeRequest()) return false;
+    // Run the session owner check AFTER the client's asynchronous scope gate.
+    // No asynchronous operation follows the final synchronous epoch check.
+    if (guards?.beforeRequest && !await guards.beforeRequest()) return false;
+    if (guards?.isCurrent && guards.isCurrent() !== true) return false;
+    return true;
+  }
+
+  /**
    * @param {string} token
    * @param {string | URL} url
    * @param {RequestInit} [init]
@@ -308,11 +322,8 @@ function pbpCreateDriveClient({
    */
   async function requestWithToken(token, url, init = {}, fileId, deadlineMs = requestTimeoutMs, guards = null) {
     let response;
-    if (beforeRequest && !await beforeRequest()) return failure("account_changed", false, undefined, fileId);
-    // Run the session owner check AFTER the client's asynchronous scope gate.
-    // No asynchronous operation follows the final synchronous epoch check.
-    if (guards?.beforeRequest && !await guards.beforeRequest()) return failure("account_changed", false, undefined, fileId);
-    if (guards?.isCurrent && guards.isCurrent() !== true) return failure("account_changed", false, undefined, fileId);
+    if (!await guardsAllow(guards)) return failure("account_changed", false, undefined, fileId);
+    const identityEpoch = _pbpVocabDriveIdentityEpoch;
     const timeoutSignal = AbortSignal.timeout(deadlineMs);
     const signal = init.signal
       ? AbortSignal.any([init.signal, timeoutSignal])
@@ -328,7 +339,7 @@ function pbpCreateDriveClient({
       return failure("network", true, undefined, fileId);
     }
     if (response && typeof response === "object") responseSignals.set(response, signal);
-    return { ok: true, response, token };
+    return { ok: true, response, token, identityEpoch };
   }
 
   // Chrome's own wording decides the class (pbpVocabDriveClassifyMintError):
@@ -358,33 +369,49 @@ function pbpCreateDriveClient({
   // `minted` lets about()'s cached path reuse the token it already looked up.
   // Success carries the token actually used -- the renewed one after a 401 --
   // so the identity cache is keyed by the token the response proved.
-  async function request(url, init = {}, interactive = false, fileId, deadlineMs, minted) {
-    let token = minted;
-    if (typeof token !== "string" || !token) {
+  /**
+   * @param {string | URL} url
+   * @param {RequestInit} [init]
+   * @param {boolean} [interactive]
+   * @param {string} [fileId]
+   * @param {number} [deadlineMs]
+   * @param {string} [minted]
+   * @param {PbpDriveRequestGuards | null} [guards]
+   */
+  async function request(url, init = {}, interactive = false, fileId, deadlineMs, minted, guards = null) {
+    let token = typeof minted === "string" ? minted : "";
+    if (!token) {
+      if (!await guardsAllow(guards)) return failure("account_changed", false, undefined, fileId);
       const first = await mint(interactive, fileId);
       if (!first.ok) return first;
       token = first.token;
     }
 
     for (let attempt = 0; attempt < 2; attempt++) {
-      const sent = await requestWithToken(token, url, init, fileId, deadlineMs);
+      const sent = await requestWithToken(token, url, init, fileId, deadlineMs, guards);
       if (!sent.ok) return sent;
       const response = sent.response;
-      if (response.status !== 401) return { ok: true, response, token };
+      if (response.status !== 401) {
+        return { ok: true, response, token, identityEpoch: sent.identityEpoch };
+      }
       pbpVocabDriveForgetIdentity(token);
       if (attempt === 1) return failure("auth", false, 401, fileId);
+      if (!await guardsAllow(guards)) return failure("account_changed", false, undefined, fileId);
+      let renewed;
       try {
         const api = identityApi();
         if (!api) throw new Error("chrome.identity unavailable");
         await api.removeCachedAuthToken({ token });
+        if (!await guardsAllow(guards)) return failure("account_changed", false, undefined, fileId);
         // An explicit Connect renews interactively too: a silent renewal
         // cannot show the consent a lapsed grant needs (A15).
-        token = tokenValue(await api.getAuthToken({ interactive }));
+        renewed = tokenValue(await api.getAuthToken({ interactive }));
       } catch (error) {
         console.warn("[vocab-drive] token renew failed:", error?.name, error?.message);
         return mintFailure(error, interactive, fileId);
       }
-      if (typeof token !== "string" || !token) return mintFailure(undefined, interactive, fileId);
+      if (typeof renewed !== "string" || !renewed) return mintFailure(undefined, interactive, fileId);
+      token = renewed;
     }
     return failure("auth", false, 401, fileId);
   }
@@ -437,21 +464,31 @@ function pbpCreateDriveClient({
   // useCache: only the top-level silent client.about() reads the cache. The
   // session's opening and closing about, the post-401 probe and Connect always
   // go to Drive, so every run still proves the account at least twice.
-  async function about(interactive = false, requestFn = request, useCache = false) {
+  /**
+   * @param {boolean} [interactive]
+   * @param {any} [requestFn]
+   * @param {boolean} [useCache]
+   * @param {PbpDriveRequestGuards | null} [guards]
+   */
+  async function about(interactive = false, requestFn = request, useCache = false, guards = null) {
+    if (!await guardsAllow(guards)) return failure("account_changed", false);
     const url = new URL(`${apiBase}/about`);
     url.searchParams.set("fields", "user(permissionId,emailAddress,displayName)");
     let minted;
+    let startEpoch = _pbpVocabDriveIdentityEpoch;
     if (useCache) {
       const current = await mint(interactive);
       if (!current.ok) return current;
-      const known = _pbpVocabDriveIdentities.get(current.token);
-      if (known) {
-        // Keep the client's scope gate: a cache hit must not answer for a
-        // device that was disconnected since the entry was written.
-        if (beforeRequest && !await beforeRequest()) return failure("account_changed", false);
-        return { ok: true, ...known };
+      // Keep the client's scope gate: a cache hit must not answer for a
+      // device that was disconnected while or after the entry was written.
+      if (!await guardsAllow(guards)) return failure("account_changed", false);
+      if (_pbpVocabDriveIdentityEpoch === startEpoch) {
+        const known = _pbpVocabDriveIdentities.get(current.token);
+        if (known) return { ok: true, ...known };
+        minted = current.token;
+      } else {
+        startEpoch = _pbpVocabDriveIdentityEpoch;
       }
-      minted = current.token;
     }
     const requested = await requestFn(url, { method: "GET" }, interactive, undefined, undefined, minted);
     if (!requested.ok) return requested;
@@ -462,12 +499,16 @@ function pbpCreateDriveClient({
     if (!user || typeof user.permissionId !== "string" || !user.permissionId) {
       return failure("invalid_response", false, requested.response.status);
     }
+    if (!await guardsAllow(guards)) return failure("account_changed", false);
     const identity = {
       permissionId: user.permissionId,
       emailAddress: typeof user.emailAddress === "string" ? user.emailAddress : "",
       displayName: typeof user.displayName === "string" ? user.displayName : ""
     };
-    _pbpVocabDriveRememberIdentity(requested.token, identity);
+    const rememberEpoch = Number.isInteger(requested.identityEpoch) ? requested.identityEpoch : startEpoch;
+    if (rememberEpoch === _pbpVocabDriveIdentityEpoch) {
+      _pbpVocabDriveRememberIdentity(requested.token, identity);
+    }
     return { ok: true, ...identity };
   }
 
@@ -698,22 +739,25 @@ function pbpCreateDriveClient({
   async function openSession(interactive = false, {
     beforeRequest: sessionGuard = null, isCurrent: sessionIsCurrent = null
   } = {}) {
+    const guards = { beforeRequest: sessionGuard, isCurrent: sessionIsCurrent };
+    if (!await guardsAllow(guards)) return failure("account_changed", false);
     const first = await mint(interactive);
     if (!first.ok) return first;
     let token = first.token;
 
     let permissionId = "";
-    const guards = { beforeRequest: sessionGuard, isCurrent: sessionIsCurrent };
     const sessionRequest = async (url, init = {}, _interactive = false, fileId, deadlineMs) => {
       const sent = await requestWithToken(token, url, init, fileId, deadlineMs, guards);
       if (!sent.ok || sent.response.status !== 401) return sent;
 
       pbpVocabDriveForgetIdentity(token);
+      if (!await guardsAllow(guards)) return failure("account_changed", false, undefined, fileId);
       let renewed;
       try {
         const api = identityApi();
         if (!api) throw new Error("chrome.identity unavailable");
         await api.removeCachedAuthToken({ token });
+        if (!await guardsAllow(guards)) return failure("account_changed", false, undefined, fileId);
         renewed = tokenValue(await api.getAuthToken({ interactive: false }));
       } catch (error) {
         console.warn("[vocab-drive] token renew failed:", error?.name, error?.message);
@@ -771,7 +815,14 @@ function pbpCreateDriveClient({
   void now;
   void random;
   return {
-    connect: () => about(true),
+    /** @param {PbpDriveRequestGuards | null} [guards] */
+    connect: (guards = null) => about(
+      true,
+      (url, init, inter, fileId, deadlineMs, minted) =>
+        request(url, init, inter, fileId, deadlineMs, minted, guards),
+      false,
+      guards
+    ),
     about: () => about(false, request, true),
     openSession,
     generateId,
@@ -866,7 +917,8 @@ function _pbpVocabDriveDefaultStore() {
  *   getCurrentPermissionId?: (() => Promise<any>) | null,
  *   onSession?: ((permissionId: string) => void) | null,
  *   getScopeEpoch?: (() => any) | null,
- *   connection?: { get: (ownerHash: string) => Promise<any>, put: (ownerHash: string, state: any) => Promise<boolean> } | null
+ *   connection?: { get: (ownerHash: string) => Promise<any>, put: (ownerHash: string, state: any) => Promise<boolean> } | null,
+ *   clearConnectionOnSuccess?: boolean
  * }} [options]
  */
 function pbpCreateDriveSyncRunner({
@@ -884,7 +936,8 @@ function pbpCreateDriveSyncRunner({
   getScopeEpoch = null,
   // The orchestrator's per-owner record of the shared Google connection:
   // { get(ownerHash) -> state|null, put(ownerHash, state|null) -> boolean }.
-  connection = null
+  connection = null,
+  clearConnectionOnSuccess = true
 } = {}) {
   const accountKey = (permissionId, ownerHash) =>
     `account:${permissionId}:${ownerHash}`;
@@ -1498,8 +1551,11 @@ function pbpCreateDriveSyncRunner({
       }
       preflight = null;
       // Every request of the run went through: the shared connection has no
-      // failure left to report or to wait out.
-      await putConnection(null);
+      // failure left to report or to wait out, unless a multi-dataset
+      // orchestrator owns clearing retryAttempt after all datasets succeed.
+      if (clearConnectionOnSuccess !== false) {
+        await putConnection(null);
+      }
       if (!await isEnabled()) return normalizedFailure({ error: "account_changed" });
       return { ok: true, changed: changedLocal, status: { ...state } };
     } catch (error) {

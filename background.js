@@ -3371,33 +3371,57 @@ const PBP_VOCAB_DRIVE_CAPABLE =
   pbpVocabDriveOAuthActive(chrome.runtime.getManifest());
 // One queue runs every Drive round: vocabulary, notes, dictionary output and Ask history.
 const queueDriveSync = pbpCreateRecoveringTail();
+const queueDriveAlarmReconcile = pbpCreateRecoveringTail();
 // One epoch for the whole Drive connection. It invalidates only jobs in this
 // worker generation; the durable connected flag remains in local storage and
 // is still reread at every asynchronous boundary.
 let driveScopeEpoch = 0;
+let driveDisconnectEpoch = 0;
+let driveAccountSwitchEpoch = 0;
+let driveConnectSeq = 0;
 // Rounds are serial, so at most one dataset session is ever in flight. The
 // slot names the dataset that is running and the Google account it bound;
 // pbpRunDriveDataset sets it per dataset and empties it when that run ends.
-const driveSession = { type: "", permissionId: "", identityVersion: 0, auth: null };
+const driveSession = { type: "", permissionId: "", identityVersion: 0, auth: null, epoch: -1 };
 let driveIdentityVersion = 0;
 let driveVerifiedPermissionId = "";
 function pbpDriveSessionOpened(permissionId) {
+  if (driveSession.epoch !== -1 && driveSession.epoch !== driveScopeEpoch) return;
   driveSession.permissionId = permissionId;
+  if (driveRoundContext) {
+    if (!driveRoundContext.permissionId) {
+      driveRoundContext.permissionId = permissionId;
+    } else if (driveRoundContext.permissionId !== permissionId) {
+      driveScopeEpoch++;
+      driveAccountSwitchEpoch++;
+      return;
+    }
+  }
   if (driveSession.identityVersion !== driveIdentityVersion &&
       permissionId !== driveVerifiedPermissionId) driveScopeEpoch++;
 }
 // exemptInFlight: the caller is refreshing the identity of the session that
 // just finished, which must not cancel itself.
 function pbpObserveDriveIdentity(permissionId, exemptInFlight = false) {
+  const prevVerified = driveVerifiedPermissionId;
   if (permissionId !== driveVerifiedPermissionId) {
     driveVerifiedPermissionId = permissionId; driveIdentityVersion++;
   }
-  if (!exemptInFlight && driveSession.permissionId &&
-      driveSession.permissionId !== permissionId) driveScopeEpoch++;
+  if (!exemptInFlight) {
+    const roundMismatch = Boolean(driveRoundContext?.permissionId && driveRoundContext.permissionId !== permissionId);
+    const sessionMismatch = Boolean(driveSession.permissionId && driveSession.permissionId !== permissionId);
+    const idleMismatch = !driveRoundContext?.permissionId && !driveSession.permissionId &&
+      Boolean(prevVerified && prevVerified !== permissionId);
+    if (roundMismatch || sessionMismatch || idleMismatch) {
+      driveScopeEpoch++;
+      driveAccountSwitchEpoch++;
+    }
+  }
 }
 chrome.permissions.onRemoved?.addListener((removed) => {
   if (removed.permissions?.includes("identity") || removed.origins?.includes(PBP_GOOGLE_API_ORIGIN)) {
     driveScopeEpoch++;
+    driveDisconnectEpoch++;
     try { pbpVocabDriveForgetIdentity(); }
     catch (e) { console.warn("[drive-sync] identity cache reset failed:", e?.name, e?.message); }
   }
@@ -3439,8 +3463,11 @@ const driveConnectClient = PBP_VOCAB_DRIVE_CAPABLE ? pbpCreateDriveClient() : nu
 async function pbpDriveDatasetOwner({ requireDriveAccount = true, dataset = "notes" } = {}) {
   if (!await pbpDriveEnabled()) return "";
   const session = driveSession.type === dataset ? driveSession : null;
+  const expectedEpoch = session ? session.epoch : driveScopeEpoch;
+  if (driveScopeEpoch !== expectedEpoch) return "";
   const libraryAuth = await getCurrentLibraryAuth();
   if (!libraryAuth?.account || !pbpLibraryAuthIsCurrent(libraryAuth) ||
+      driveScopeEpoch !== expectedEpoch ||
       (session?.auth && (!pbpLibraryAuthIsCurrent(session.auth) ||
         libraryAuth.account !== session.auth.account))) return "";
   if (requireDriveAccount && session?.permissionId) {
@@ -3453,7 +3480,9 @@ async function pbpDriveDatasetOwner({ requireDriveAccount = true, dataset = "not
     }
     if (driveIdentity.permissionId !== session.permissionId) return "";
   }
-  if (!await pbpDriveEnabled() || !pbpLibraryAuthIsCurrent(libraryAuth)) return "";
+  if (!await pbpDriveEnabled() || !pbpLibraryAuthIsCurrent(libraryAuth) ||
+      driveScopeEpoch !== expectedEpoch ||
+      (session && driveSession.type !== dataset)) return "";
   return pbpDictOwnerScope(libraryAuth.account);
 }
 
@@ -3527,16 +3556,24 @@ const dictArchiveDriveStore = PBP_VOCAB_DRIVE_CAPABLE
   ? pbpCreateDictArchiveStore({
       getCurrentOwner: options => pbpDriveDatasetOwner({ ...options, dataset: "dictionary" }),
       getWriteGuard: () => {
-        const epoch = driveScopeEpoch, auth = driveSession.auth;
-        return () => driveScopeEpoch === epoch && (!auth || pbpLibraryAuthIsCurrent(auth));
+        const session = driveSession.type === "dictionary" ? driveSession : null;
+        const epoch = session ? session.epoch : driveScopeEpoch;
+        const auth = session ? session.auth : null;
+        return () => driveScopeEpoch === epoch &&
+          (!session || driveSession.type === "dictionary") &&
+          (!auth || pbpLibraryAuthIsCurrent(auth));
       }
     }) : null;
 const askArchiveDriveStore = PBP_VOCAB_DRIVE_CAPABLE
   ? pbpCreateAskArchiveStore({
       getCurrentOwner: options => pbpDriveDatasetOwner({ ...options, dataset: "ask" }),
       getWriteGuard: () => {
-        const epoch = driveScopeEpoch, auth = driveSession.auth;
-        return () => driveScopeEpoch === epoch && (!auth || pbpLibraryAuthIsCurrent(auth));
+        const session = driveSession.type === "ask" ? driveSession : null;
+        const epoch = session ? session.epoch : driveScopeEpoch;
+        const auth = session ? session.auth : null;
+        return () => driveScopeEpoch === epoch &&
+          (!session || driveSession.type === "ask") &&
+          (!auth || pbpLibraryAuthIsCurrent(auth));
       }
     }) : null;
 const runVocabDriveSync = PBP_VOCAB_DRIVE_CAPABLE
@@ -3548,6 +3585,7 @@ const runVocabDriveSync = PBP_VOCAB_DRIVE_CAPABLE
       getScopeEpoch: () => driveScopeEpoch,
       onSession: pbpDriveSessionOpened,
       connection: driveConnectionStore,
+      clearConnectionOnSuccess: false,
       getCurrentPermissionId: async () => {
         return vocabDriveClient.about();
       }
@@ -3561,6 +3599,7 @@ const runNotesDriveSync = PBP_VOCAB_DRIVE_CAPABLE
       getScopeEpoch: () => driveScopeEpoch,
       onSession: pbpDriveSessionOpened,
       connection: driveConnectionStore,
+      clearConnectionOnSuccess: false,
       getCurrentPermissionId: async () => {
         return notesDriveClient.about();
       }
@@ -3572,6 +3611,7 @@ const runDictArchiveDriveSync = PBP_VOCAB_DRIVE_CAPABLE
       getCurrentLibraryAuth, libraryAuthIsCurrent: pbpLibraryAuthIsCurrent,
       isEnabled: pbpDriveEnabled, getScopeEpoch: () => driveScopeEpoch,
       onSession: pbpDriveSessionOpened, connection: driveConnectionStore,
+      clearConnectionOnSuccess: false,
       getCurrentPermissionId: () => dictArchiveDriveClient.about()
     }) : null;
 
@@ -3581,6 +3621,7 @@ const runAskArchiveDriveSync = PBP_VOCAB_DRIVE_CAPABLE
       getCurrentLibraryAuth, libraryAuthIsCurrent: pbpLibraryAuthIsCurrent,
       isEnabled: pbpDriveEnabled, getScopeEpoch: () => driveScopeEpoch,
       onSession: pbpDriveSessionOpened, connection: driveConnectionStore,
+      clearConnectionOnSuccess: false,
       getCurrentPermissionId: () => askArchiveDriveClient.about()
     }) : null;
 
@@ -3681,62 +3722,99 @@ const PBP_DRIVE_OVERDUE_RETRY_MS = 30 * 1000;
 // clears periodic or dirty, so one stuck dataset cannot starve the other.
 async function pbpReconcileDriveAlarms() {
   if (!PBP_VOCAB_DRIVE_CAPABLE) return null;
-  if (!await pbpDriveEnabled()) { await pbpClearDriveAlarms(); return null; }
-  const auth = await getCurrentLibraryAuth().catch((e) => {
-    console.warn("[drive-sync] alarm reconcile owner read failed:", e?.name, e?.message);
+  return queueDriveAlarmReconcile(async () => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const startScopeEpoch = driveScopeEpoch;
+      const startLibraryEpoch = _personalLibraryEpoch;
+      const stillSameScope = () =>
+        driveScopeEpoch === startScopeEpoch &&
+        _personalLibraryEpoch === startLibraryEpoch;
+      if (!await pbpDriveEnabled()) {
+        if (!stillSameScope()) continue;
+        await pbpClearDriveAlarms();
+        return null;
+      }
+      const auth = await getCurrentLibraryAuth().catch((e) => {
+        console.warn("[drive-sync] alarm reconcile owner read failed:", e?.name, e?.message);
+        return null;
+      });
+      if (!stillSameScope()) continue;
+      const ownerHash = auth?.account && pbpLibraryAuthIsCurrent(auth)
+        ? await pbpVocabOwnerHash(pbpDictOwnerScope(auth.account)).catch((e) => {
+          console.warn("[drive-sync] alarm reconcile owner hash failed:", e?.name, e?.message);
+          return "";
+        }) : "";
+      if (!stillSameScope()) continue;
+      if (!ownerHash) {
+        if (!await pbpDriveEnabled()) {
+          if (!stillSameScope()) continue;
+          await pbpClearDriveAlarms();
+          return null;
+        }
+        if (!stillSameScope()) continue;
+        // Without a library owner we cannot check backoff. Retry on the
+        // next periodic alarm.
+        await pbpDriveEnsurePeriodic(chrome.alarms);
+        return null;
+      }
+      const state = await pbpDriveReadRoundState(ownerHash);
+      if (!await pbpDriveEnabled()) {
+        if (!stillSameScope()) continue;
+        await pbpClearDriveAlarms();
+        return null;
+      }
+      const currentAuth = await getCurrentLibraryAuth().catch((e) => {
+        console.warn("[drive-sync] alarm reconcile owner recheck failed:", e?.name, e?.message);
+        return null;
+      });
+      if (!stillSameScope() || !pbpLibraryAuthIsCurrent(auth) ||
+          !currentAuth?.account || currentAuth.account !== auth.account ||
+          !pbpLibraryAuthIsCurrent(currentAuth)) {
+        continue;
+      }
+      const rows = [state.connection, state.vocabulary, state.notes, state.dictionary, state.ask];
+      const connectionBlocked = state.connection.known && state.connection.blocked;
+      const datasetsBlocked = state.vocabulary.known && state.vocabulary.blocked &&
+        state.notes.known && state.notes.blocked && state.dictionary.known && state.dictionary.blocked &&
+        state.ask.known && state.ask.blocked;
+      if (connectionBlocked || datasetsBlocked) await chrome.alarms.clear(PBP_DRIVE_PERIODIC_ALARM);
+      else await pbpDriveEnsurePeriodic(chrome.alarms);
+      if (!stillSameScope()) continue;
+      const now = Date.now();
+      // While the shared connection still backs off, every dataset waits for it,
+      // so an overdue data-layer backoff adds nothing but a round that can only
+      // wait again. An expired connection retryAt is left out: the next round's
+      // openSession clears or renews it.
+      const connectionWaiting = state.connection.known &&
+        Number.isFinite(state.connection.retryAt) && state.connection.retryAt > now;
+      const due = connectionBlocked ? [] : rows
+        .filter((row) => row.known && !row.blocked && Number.isFinite(row.retryAt))
+        .map((row) => row.retryAt > now ? row.retryAt
+          : (row !== state.connection && !connectionWaiting ? now + PBP_DRIVE_OVERDUE_RETRY_MS : null))
+        .filter(Number.isFinite);
+      if (due.length) {
+        const when = Math.min(...due);
+        let keepExisting = false;
+        if (!rows.every((row) => row.known)) {
+          // An unreadable row may be what armed the existing alarm: only ever move
+          // retry earlier, never past a backoff this read could not see.
+          try {
+            const existing = await chrome.alarms.get(PBP_DRIVE_RETRY_ALARM);
+            keepExisting = Number.isFinite(existing?.scheduledTime) && existing.scheduledTime <= when;
+          } catch (e) {
+            console.warn("[drive-sync] retry alarm read failed:", e?.name, e?.message);
+          }
+          if (!stillSameScope()) continue;
+        }
+        if (!keepExisting) await chrome.alarms.create(PBP_DRIVE_RETRY_ALARM, { when });
+      } else if (connectionBlocked || rows.every((row) => row.known)) {
+        // An unreadable row might still hold a backoff: keep its alarm.
+        await chrome.alarms.clear(PBP_DRIVE_RETRY_ALARM);
+      }
+      return { ownerHash, state };
+    }
     return null;
   });
-  const ownerHash = auth?.account && pbpLibraryAuthIsCurrent(auth)
-    ? await pbpVocabOwnerHash(pbpDictOwnerScope(auth.account)).catch((e) => {
-      console.warn("[drive-sync] alarm reconcile owner hash failed:", e?.name, e?.message);
-      return "";
-    }) : "";
-  if (!ownerHash) {
-    // Without a library owner we cannot check backoff. Retry on the
-    // next periodic alarm.
-    await pbpDriveEnsurePeriodic(chrome.alarms);
-    return null;
-  }
-  const state = await pbpDriveReadRoundState(ownerHash);
-  if (!await pbpDriveEnabled()) { await pbpClearDriveAlarms(); return null; }
-  const rows = [state.connection, state.vocabulary, state.notes, state.dictionary, state.ask];
-  const connectionBlocked = state.connection.known && state.connection.blocked;
-  const datasetsBlocked = state.vocabulary.known && state.vocabulary.blocked &&
-    state.notes.known && state.notes.blocked && state.dictionary.known && state.dictionary.blocked &&
-    state.ask.known && state.ask.blocked;
-  if (connectionBlocked || datasetsBlocked) await chrome.alarms.clear(PBP_DRIVE_PERIODIC_ALARM);
-  else await pbpDriveEnsurePeriodic(chrome.alarms);
-  const now = Date.now();
-  // While the shared connection still backs off, every dataset waits for it,
-  // so an overdue data-layer backoff adds nothing but a round that can only
-  // wait again. An expired connection retryAt is left out: the next round's
-  // openSession clears or renews it.
-  const connectionWaiting = state.connection.known &&
-    Number.isFinite(state.connection.retryAt) && state.connection.retryAt > now;
-  const due = connectionBlocked ? [] : rows
-    .filter((row) => row.known && !row.blocked && Number.isFinite(row.retryAt))
-    .map((row) => row.retryAt > now ? row.retryAt
-      : (row !== state.connection && !connectionWaiting ? now + PBP_DRIVE_OVERDUE_RETRY_MS : null))
-    .filter(Number.isFinite);
-  if (due.length) {
-    const when = Math.min(...due);
-    let keepExisting = false;
-    if (!rows.every((row) => row.known)) {
-      // An unreadable row may be what armed the existing alarm: only ever move
-      // retry earlier, never past a backoff this read could not see.
-      try {
-        const existing = await chrome.alarms.get(PBP_DRIVE_RETRY_ALARM);
-        keepExisting = Number.isFinite(existing?.scheduledTime) && existing.scheduledTime <= when;
-      } catch (e) {
-        console.warn("[drive-sync] retry alarm read failed:", e?.name, e?.message);
-      }
-    }
-    if (!keepExisting) await chrome.alarms.create(PBP_DRIVE_RETRY_ALARM, { when });
-  } else if (connectionBlocked || rows.every((row) => row.known)) {
-    // An unreadable row might still hold a backoff: keep its alarm.
-    await chrome.alarms.clear(PBP_DRIVE_RETRY_ALARM);
-  }
-  return { ownerHash, state };
 }
 
 async function pbpRunDriveDataset(type, auth, ownerScope, runOptions) {
@@ -3745,6 +3823,7 @@ async function pbpRunDriveDataset(type, auth, ownerScope, runOptions) {
   driveSession.permissionId = "";
   driveSession.identityVersion = driveIdentityVersion;
   driveSession.auth = auth;
+  driveSession.epoch = scopeEpoch;
   try {
     let result;
     try {
@@ -3774,7 +3853,7 @@ async function pbpRunDriveDataset(type, auth, ownerScope, runOptions) {
     }
     return result;
   } finally {
-    driveSession.type = ""; driveSession.permissionId = ""; driveSession.auth = null;
+    driveSession.type = ""; driveSession.permissionId = ""; driveSession.auth = null; driveSession.epoch = -1;
   }
 }
 
@@ -3875,40 +3954,89 @@ async function pbpQueueDriveRound(options = {}) {
   const force = options.force === true;
   const manual = options.manual === true;
   if (!PBP_VOCAB_DRIVE_CAPABLE) return { ok: false, error: "unavailable", results: {} };
+  const queuedDisconnectEpoch = driveDisconnectEpoch;
+  const queuedLibraryEpoch = _personalLibraryEpoch;
+  const queuedAccountSwitchEpoch = driveAccountSwitchEpoch;
+  const queuedScopeStillValid = () =>
+    driveDisconnectEpoch === queuedDisconnectEpoch &&
+    _personalLibraryEpoch === queuedLibraryEpoch &&
+    driveAccountSwitchEpoch === queuedAccountSwitchEpoch;
   return queueDriveSync(async () => {
+    if (!queuedScopeStillValid()) {
+      const connected = await pbpVocabDriveIsConnected();
+      return { ok: false, error: connected ? "account_changed" : "not_connected", retryable: false, results: {} };
+    }
     if (!await pbpDriveEnabled()) {
       const connected = await pbpVocabDriveIsConnected();
       return { ok: false, error: connected ? "permission" : "not_connected", results: {} };
+    }
+    if (!queuedScopeStillValid()) {
+      const connected = await pbpVocabDriveIsConnected();
+      return { ok: false, error: connected ? "account_changed" : "not_connected", retryable: false, results: {} };
     }
     const roundEpoch = driveScopeEpoch;
     const auth = await getCurrentLibraryAuth().catch((e) => {
       console.warn("[drive-sync] round owner read failed:", e?.name, e?.message);
       return null;
     });
+    if (driveScopeEpoch !== roundEpoch || !queuedScopeStillValid()) {
+      const connected = await pbpVocabDriveIsConnected();
+      return { ok: false, error: connected ? "account_changed" : "not_connected", retryable: false, results: {} };
+    }
     const ownerScope = auth?.account && pbpLibraryAuthIsCurrent(auth) ? pbpDictOwnerScope(auth.account) : "";
     const ownerHash = ownerScope ? await pbpVocabOwnerHash(ownerScope).catch((e) => {
       console.warn("[drive-sync] round owner hash failed:", e?.name, e?.message);
       return "";
     }) : "";
+    if (driveScopeEpoch !== roundEpoch || !queuedScopeStillValid()) {
+      const connected = await pbpVocabDriveIsConnected();
+      return { ok: false, error: connected ? "account_changed" : "not_connected", retryable: false, results: {} };
+    }
     const runOptions = { interactive, force };
     const results = {};
     let before = null;
-    driveRoundContext = ownerHash ? { auth, ownerHash, epoch: roundEpoch } : null;
+    driveRoundContext = ownerHash ? { auth, ownerHash, epoch: roundEpoch, permissionId: "" } : null;
     try {
       if (force && ownerHash) await pbpDriveForceClear(auth, ownerHash, roundEpoch);
-      if (ownerHash) before = await pbpDriveReadRoundState(ownerHash);
+      if (ownerHash && driveScopeEpoch === roundEpoch) before = await pbpDriveReadRoundState(ownerHash);
+      // Pre-arm periodic before dataset transfers so a 30s MV3 worker eviction mid-round
+      // (while _vocabBootSyncTs suppresses cold-start wakes) still wakes the next generation.
+      if (driveScopeEpoch === roundEpoch) {
+        const connectionBlocked = before?.connection?.known && before.connection.blocked;
+        const datasetsBlocked = before?.vocabulary?.known && before.vocabulary.blocked &&
+          before?.notes?.known && before.notes.blocked &&
+          before?.dictionary?.known && before.dictionary.blocked &&
+          before?.ask?.known && before.ask.blocked;
+        if (!connectionBlocked && !datasetsBlocked) {
+          try { await pbpDriveEnsurePeriodic(chrome.alarms); }
+          catch (e) { console.warn("[drive-sync] periodic pre-arm failed:", e?.name, e?.message); }
+        }
+      }
       if (options.dictionaryOnly !== true && options.askOnly !== true) {
-        results.vocabulary = await pbpRunDriveDataset("vocabulary", auth, ownerScope, runOptions);
+        results.vocabulary = driveScopeEpoch !== roundEpoch
+          ? { ok: false, error: "account_changed", retryable: false }
+          : await pbpRunDriveDataset("vocabulary", auth, ownerScope, runOptions);
         results.notes = pbpDriveRoundSkip(results.vocabulary, roundEpoch) ||
           await pbpRunDriveDataset("notes", auth, ownerScope, runOptions);
       }
       if (options.askOnly !== true) {
         results.dictionary = (results.notes && pbpDriveRoundSkip(results.notes, roundEpoch)) ||
-          await pbpRunDriveDataset("dictionary", auth, ownerScope, runOptions);
+          (driveScopeEpoch !== roundEpoch
+            ? { ok: false, error: "account_changed", retryable: false, skipped: Boolean(results.notes) }
+            : await pbpRunDriveDataset("dictionary", auth, ownerScope, runOptions));
       }
       if (options.dictionaryOnly !== true) {
         results.ask = (results.dictionary && pbpDriveRoundSkip(results.dictionary, roundEpoch)) ||
-          await pbpRunDriveDataset("ask", auth, ownerScope, runOptions);
+          (driveScopeEpoch !== roundEpoch
+            ? { ok: false, error: "account_changed", retryable: false, skipped: Boolean(results.dictionary) }
+            : await pbpRunDriveDataset("ask", auth, ownerScope, runOptions));
+      }
+      const fullRound = options.dictionaryOnly !== true && options.askOnly !== true;
+      if (fullRound && ownerHash && driveScopeEpoch === roundEpoch) {
+        const allFour = [results.vocabulary, results.notes, results.dictionary, results.ask];
+        if (allFour.every((row) => row?.ok === true && row.status?.waitingForRetry !== true)) {
+          await driveConnectionStore.put(ownerHash, null);
+        }
       }
     } finally {
       driveRoundContext = null;
@@ -3935,13 +4063,31 @@ async function pbpQueueDriveRound(options = {}) {
 }
 
 async function pbpConnectDrive() {
+  const connectSeq = ++driveConnectSeq;
+  const startDisconnectEpoch = driveDisconnectEpoch;
   const auth = await getCurrentLibraryAuth();
   if (!auth?.account || !pbpLibraryAuthIsCurrent(auth)) return { ok: false, error: "pinboard_auth" };
+  const connectSyncValid = () =>
+    connectSeq === driveConnectSeq &&
+    driveDisconnectEpoch === startDisconnectEpoch &&
+    pbpLibraryAuthIsCurrent(auth);
+  const connectStillCurrent = async () => {
+    if (!connectSyncValid()) return false;
+    const currentAuth = await getCurrentLibraryAuth();
+    return connectSyncValid() &&
+      currentAuth?.account === auth.account &&
+      pbpLibraryAuthIsCurrent(currentAuth);
+  };
   if (!await chrome.permissions.contains({ permissions: ["identity"], origins: [PBP_GOOGLE_API_ORIGIN] })) {
     // Spec §10.8: the grant this device needs is gone, so it is not connected
     // any more (the handler did this before A4 moved the flag in here).
-    await chrome.storage.local.set({ [PBP_VOCAB_DRIVE_CONNECTED_KEY]: false });
+    if (connectSyncValid()) {
+      await chrome.storage.local.set({ [PBP_VOCAB_DRIVE_CONNECTED_KEY]: false });
+    }
     return { ok: false, error: "permission" };
+  }
+  if (!await connectStillCurrent()) {
+    return { ok: false, error: (await pbpVocabDriveIsConnected()) ? "account_changed" : "not_connected" };
   }
   // Re-authorizing after the grant itself failed (spec §3.5, §5.3, §10.6):
   // without this Chrome hands back the cached token it already refused and the
@@ -3953,6 +4099,9 @@ async function pbpConnectDrive() {
   try { ownerHash = await pbpVocabOwnerHash(pbpDictOwnerScope(auth.account)); }
   catch (error) { console.warn("[vocab-drive] connect: owner hash failed:", error?.name, error?.message); }
   const record = ownerHash ? await driveConnectionStore.get(ownerHash) : null;
+  if (!await connectStillCurrent()) {
+    return { ok: false, error: (await pbpVocabDriveIsConnected()) ? "account_changed" : "not_connected" };
+  }
   if ((record?.lastError === "auth" && record.blocked === true) || record?.lastError === "permission") {
     try { await chrome.identity.clearAllCachedAuthTokens(); }
     catch (error) {
@@ -3960,23 +4109,43 @@ async function pbpConnectDrive() {
     }
     pbpVocabDriveForgetIdentity();
   }
+  if (!await connectStillCurrent()) {
+    return { ok: false, error: (await pbpVocabDriveIsConnected()) ? "account_changed" : "not_connected" };
+  }
   // Authorization runs outside queueDriveSync: an in-flight round must not hold
   // the Google prompt behind it, and a Connect to another account has to be able
   // to cancel that round (pbpObserveDriveIdentity below).
-  const account = await driveConnectClient.connect();
+  const account = await driveConnectClient.connect({ isCurrent: connectSyncValid });
   if (!account.ok) {
+    if (connectSeq !== driveConnectSeq || driveDisconnectEpoch !== startDisconnectEpoch) {
+      return { ok: false, error: (await pbpVocabDriveIsConnected()) ? "account_changed" : "not_connected" };
+    }
     // Only a refusal of the grant itself proves this device is no longer
     // authorized -- Cancel in the Google window included. A retryable mint
     // failure is a network or server condition: dropping the flag would turn
     // the retry alarm into a no-op. Round results never clear it (A4).
     if (account.retryable !== true && (account.error === "auth" || account.error === "permission")) {
-      await chrome.storage.local.set({ [PBP_VOCAB_DRIVE_CONNECTED_KEY]: false });
+      if (await connectStillCurrent()) {
+        await chrome.storage.local.set({ [PBP_VOCAB_DRIVE_CONNECTED_KEY]: false });
+      }
     }
     return account;
   }
-  const currentAuth = await getCurrentLibraryAuth();
-  if (currentAuth?.account !== auth.account || !pbpLibraryAuthIsCurrent(auth) ||
-      !pbpLibraryAuthIsCurrent(currentAuth)) return { ok: false, error: "account_changed" };
+  if (!await connectStillCurrent()) {
+    if (driveDisconnectEpoch !== startDisconnectEpoch) pbpVocabDriveForgetIdentity();
+    return { ok: false, error: (await pbpVocabDriveIsConnected()) ? "account_changed" : "not_connected" };
+  }
+  if (!await chrome.permissions.contains({ permissions: ["identity"], origins: [PBP_GOOGLE_API_ORIGIN] })) {
+    pbpVocabDriveForgetIdentity();
+    if (connectSeq === driveConnectSeq && driveDisconnectEpoch === startDisconnectEpoch) {
+      await chrome.storage.local.set({ [PBP_VOCAB_DRIVE_CONNECTED_KEY]: false });
+    }
+    return { ok: false, error: "permission" };
+  }
+  if (!await connectStillCurrent()) {
+    if (driveDisconnectEpoch !== startDisconnectEpoch) pbpVocabDriveForgetIdentity();
+    return { ok: false, error: (await pbpVocabDriveIsConnected()) ? "account_changed" : "not_connected" };
+  }
   pbpObserveDriveIdentity(account.permissionId);
   await chrome.storage.local.set({
     [PBP_VOCAB_DRIVE_CONNECTED_KEY]: true,
@@ -3985,6 +4154,9 @@ async function pbpConnectDrive() {
       emailAddress: account.emailAddress || "", displayName: account.displayName || ""
     }
   });
+  if (!await connectStillCurrent()) {
+    return { ok: false, error: (await pbpVocabDriveIsConnected()) ? "account_changed" : "not_connected" };
+  }
   // Ends the page's "waiting for Google" phase now; the response itself only
   // arrives after the whole round. Owner scope only, no account details.
   try {
@@ -4209,6 +4381,7 @@ async function pbpDisconnectVocabDrive() {
   }
   // Invalidate running jobs before any further await.
   driveScopeEpoch++;
+  driveDisconnectEpoch++;
   await chrome.storage.local.set({ [PBP_VOCAB_DRIVE_CONNECTED_KEY]: false });
   await chrome.storage.local.remove(PBP_DRIVE_CONNECTION_ACCOUNT_KEY);
   await pbpClearDriveAlarms();
@@ -4476,6 +4649,10 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if ((area === "sync" || area === "local") && (changes.personalLibraryAccount || changes.optSyncEnabled)) {
     _personalLibraryEpoch++;
     driveScopeEpoch++;
+    driveDisconnectEpoch++;
+    pbpReconcileDriveAlarms().catch((e) => {
+      console.warn("[drive-sync] alarm reconcile failed:", e?.name, e?.message);
+    });
   }
   if ((area === "local" && changes.optSyncEnabled?.newValue === true) ||
       (area === "sync" && (changes.syncApiKeys || changes.exportTargets ||
@@ -4488,6 +4665,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes.vocabDriveConnected &&
       changes.vocabDriveConnected.newValue !== true) {
     driveScopeEpoch++;
+    driveDisconnectEpoch++;
     pbpClearDriveAlarms().catch((e) => {
       console.warn("[drive-sync] alarm cleanup failed:", e?.name, e?.message);
     });
@@ -5129,13 +5307,21 @@ function handleRuntimeMessage(message, sender, sendResponse) {
       sendResponse({ ok: false, error: "unavailable" });
       return true;
     }
+    const callerDisconnectEpoch = driveDisconnectEpoch;
+    const callerLibraryEpoch = _personalLibraryEpoch;
     pbpVocabDriveIsConnected()
       .then(async (connected) => {
         // Not an authorization problem: this device simply has not connected.
         if (!connected) return { ok: false, error: "not_connected" };
+        if (driveDisconnectEpoch !== callerDisconnectEpoch || _personalLibraryEpoch !== callerLibraryEpoch) {
+          return { ok: false, error: (await pbpVocabDriveIsConnected()) ? "account_changed" : "not_connected" };
+        }
         // The round reconciles drive-sync-retry when it ends (§3.4); clearing
         // it first only keeps a stale retry from firing in the middle of it.
         if (message.force === true) await chrome.alarms.clear(PBP_DRIVE_RETRY_ALARM);
+        if (driveDisconnectEpoch !== callerDisconnectEpoch || _personalLibraryEpoch !== callerLibraryEpoch) {
+          return { ok: false, error: (await pbpVocabDriveIsConnected()) ? "account_changed" : "not_connected" };
+        }
         // manual: the page shows this round's outcome, so no system notification.
         return pbpQueueDriveRound({
           interactive: false,

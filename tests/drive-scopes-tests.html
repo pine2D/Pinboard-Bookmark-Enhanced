@@ -1,4 +1,4 @@
-<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="108"><title>Drive Round Orchestration Tests</title>
+<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="116"><title>Drive Round Orchestration Tests</title>
 <style>body{font-family:monospace;padding:16px}.case{padding:6px}.pass{color:green}.fail{color:red}</style>
 </head><body><h1>Drive Round Orchestration Tests</h1><div id="summary"></div><div id="results"></div>
 <script src="../shared.js"></script>
@@ -34,7 +34,7 @@ const vocabOutbox = (term) => ({ key: "outbox:acct_alice:en|" + term, owner: "ac
 const batchRow = (permissionId, fileId) => ({ key: "batch:" + permissionId + ":" + OWNER_HASH + ":" + fileId, drivePermissionId: permissionId, ownerHash: OWNER_HASH, driveFileId: fileId });
 
 let driveSw = null, realSwFns = null, activeCtx = null;
-const clientSlotConfigs = [], runnerConfigs = {};
+const clientSlotConfigs = [], runnerConfigs = {}, storeConfigs = {};
 
 async function ensureDriveSw() {
   if (driveSw) return driveSw;
@@ -55,12 +55,15 @@ async function ensureDriveSw() {
         };
       };
       for (const [fnName, type] of [["pbpCreateNotesSyncStore", "notes"], ["pbpCreateDictArchiveStore", "dictionary"], ["pbpCreateAskArchiveStore", "ask"]]) {
-        win[fnName] = () => ({
-          getPreflightState: (...a) => activeCtx.stores[type].getPreflightState(...a),
-          deletePreflightState: (...a) => activeCtx.stores[type].deletePreflightState(...a),
-          putAccountState: (...a) => activeCtx.stores[type].putAccountState(...a),
-          snapshot: (...a) => activeCtx.stores[type].snapshot(...a),
-        });
+        win[fnName] = (storeOpts = {}) => {
+          storeConfigs[type] = storeOpts;
+          return {
+            getPreflightState: (...a) => activeCtx.stores[type].getPreflightState(...a),
+            deletePreflightState: (...a) => activeCtx.stores[type].deletePreflightState(...a),
+            putAccountState: (...a) => activeCtx.stores[type].putAccountState(...a),
+            snapshot: (...a) => activeCtx.stores[type].snapshot(...a),
+          };
+        };
       }
       for (const [fnName, type] of [["pbpCreateDriveSyncRunner", "vocabulary"], ["pbpCreateNotesDriveSyncRunner", "notes"], ["pbpCreateDictArchiveDriveSyncRunner", "dictionary"], ["pbpCreateAskArchiveDriveSyncRunner", "ask"]]) {
         win[fnName] = (opts) => { runnerConfigs[type] = opts; return (runOpts) => activeCtx.runners[type](runOpts); };
@@ -198,6 +201,9 @@ function harness(seed = {}, results = {}) {
       mock.chrome.storage.local.set = async (values) => { Object.assign(local, structuredClone(values)); results.afterSet?.(values); };
       mock.chrome.storage.local.remove = async (keys) => { for (const key of [].concat(keys)) delete local[key]; };
       mock.chrome.permissions.contains = async () => results.permissionGranted !== false;
+      if (results.allowPermissionRemove) {
+        mock.chrome.permissions.remove = async () => { results.permissionGranted = false; return true; };
+      }
       mock.chrome.alarms.get = async (name) => alarmMap.has(name) ? { name, ...structuredClone(alarmMap.get(name)) } : undefined;
       mock.chrome.alarms.create = async (name, info) => { alarmMap.set(name, structuredClone(info)); };
       mock.chrome.alarms.clear = async (name) => { alarms.push(name); return alarmMap.delete(name); };
@@ -208,10 +214,15 @@ function harness(seed = {}, results = {}) {
       win.pbpVocabListAccountStates = async () => structuredClone(results.vocabAccountRows || []);
       win.pbpVocabPutAccountState = async (row) => { accountPuts.push({ type: "vocabulary", row: structuredClone(row), runsBefore: runs.length }); return true; };
       win.pbpVocabDriveForgetIdentity = () => { forgets.push(true); realSwFns.pbpVocabDriveForgetIdentity(); };
-      win.getCurrentLibraryAuth = async () => ({ account: results.account || "alice", epoch: 1 });
-      win.pbpLibraryAuthIsCurrent = () => true;
+      win.getCurrentLibraryAuth = async () => {
+        if (results.onGetLibraryAuth) await results.onGetLibraryAuth();
+        const account = typeof results.getAccount === "function" ? results.getAccount() : (results.account || "alice");
+        const epoch = typeof results.getAccountEpoch === "function" ? results.getAccountEpoch() : 1;
+        return { account, epoch };
+      };
+      win.pbpLibraryAuthIsCurrent = (a) => typeof results.isAuthCurrent === "function" ? results.isAuthCurrent(a) : true;
       win.pbpDictOwnerScope = (account) => "acct_" + account;
-      win.pbpVocabOwnerHash = async () => HASH;
+      win.pbpVocabOwnerHash = async (scope) => typeof results.hashForScope === "function" ? results.hashForScope(scope) : HASH;
       win.showNotification = async (...args) => { notifications.push(args); };
       win.t = (key) => key;
     },
@@ -219,6 +230,7 @@ function harness(seed = {}, results = {}) {
   return {
     queue: (opts) => withCtx(ctx, () => realSwFns.pbpQueueDriveRound(opts)),
     connect: () => withCtx(ctx, () => realSwFns.pbpConnectDrive()),
+    disconnect: () => withCtx(ctx, () => realSwFns.pbpDisconnectVocabDrive()),
     status: () => withCtx(ctx, () => realSwFns.pbpGetVocabDriveStatus()),
     reconcile: () => withCtx(ctx, () => realSwFns.pbpReconcileDriveAlarms()),
     connection: {
@@ -982,6 +994,488 @@ async function archiveMessage(opts = {}) {
   const askPartial = await archiveMessage({ type: "PBP_ASK_ARCHIVE_RESTORE", connected: true,
     result: { ok: true, results: { ask: { status: { bootstrapComplete: false } } } } });
   check("Ask restore success requires a complete cloud bootstrap", askReady.answer.ok && askReady.answer.connected && !askPartial.answer.ok);
+
+  // Batch 3 regressions: Connect race fences, pre-switch queued round cancellation,
+  // alarm reconciliation owner fences, multi-dataset retryAttempt preservation, and pre-run periodic arming.
+  {
+    let resolveFirstAuth, resolveSecondAuth, firstEntered, secondEntered;
+    const firstPromptEntered = new Promise((r) => { firstEntered = r; });
+    const secondPromptEntered = new Promise((r) => { secondEntered = r; });
+    let authCall = 0;
+    const hOverlap = harness({ vocabDriveConnected: false }, {
+      createClient: () => ({
+        connect: () => new Promise((resolve) => {
+          if (++authCall === 1) { resolveFirstAuth = resolve; firstEntered(); }
+          else { resolveSecondAuth = resolve; secondEntered(); }
+        }),
+        about: async () => ({ ok: true, permissionId: "google-b", emailAddress: "b@example.test", displayName: "B" }),
+        openSession: async () => ({ ok: true, permissionId: "google-b" }),
+      })
+    });
+    const firstConnect = hOverlap.connect();
+    await firstPromptEntered;
+    const secondConnect = hOverlap.connect();
+    await secondPromptEntered;
+    resolveSecondAuth({ ok: true, permissionId: "google-b", emailAddress: "b@example.test", displayName: "B" });
+    const secondOut = await secondConnect;
+    resolveFirstAuth({ ok: false, error: "permission", retryable: false });
+    const firstOut = await firstConnect;
+
+    let resolveLateDisconnectAuth;
+    const hDisc = harness({ vocabDriveConnected: true }, {
+      allowPermissionRemove: true,
+      createClient: () => ({
+        connect: () => new Promise((resolve) => { resolveLateDisconnectAuth = resolve; }),
+        about: async () => ({ ok: true, permissionId: "google-late" }),
+        openSession: async () => ({ ok: true, permissionId: "google-late" }),
+      })
+    });
+    const pendingConnect = hDisc.connect();
+    await new Promise((r) => setTimeout(r, 10));
+    await hDisc.disconnect();
+    resolveLateDisconnectAuth({ ok: true, permissionId: "google-late", emailAddress: "late@example.test", displayName: "Late" });
+    const lateOut = await pendingConnect;
+
+    let releaseNotesStart, notesEntered, vocabCalls = 0, currentGoogle = "google-old";
+    const notesStartEntered = new Promise((r) => { notesEntered = r; });
+    const notesStartGate = new Promise((r) => { releaseNotesStart = r; });
+    const hBetween = harness({}, {
+      vocabularyRun: async () => {
+        const id = ++vocabCalls === 1 ? "google-old" : "google-a";
+        return { ok: true, status: { drivePermissionId: id } };
+      },
+      notesRun: async (opts) => {
+        if (notesEntered) {
+          const startEpoch = opts.getScopeEpoch();
+          const notify = notesEntered;
+          notesEntered = null;
+          notify();
+          await notesStartGate;
+          if (opts.getScopeEpoch() !== startEpoch) {
+            return { ok: false, error: "account_changed", retryable: false };
+          }
+        }
+        return { ok: true, status: { drivePermissionId: "google-a" } };
+      },
+      createClient: () => ({
+        async connect() {
+          currentGoogle = "google-a";
+          return { ok: true, permissionId: "google-a", emailAddress: "a@example.test", displayName: "A" };
+        },
+        async about() {
+          return { ok: true, permissionId: currentGoogle, emailAddress: currentGoogle + "@example.test", displayName: currentGoogle };
+        },
+        async openSession() { return { ok: true, permissionId: currentGoogle }; },
+      })
+    });
+    const round1 = hBetween.queue({});
+    await notesStartEntered;
+    const reconnectBetween = hBetween.connect();
+    await new Promise((r) => setTimeout(r, 15));
+    releaseNotesStart();
+    const [r1Out, r2Out] = await Promise.all([round1, reconnectBetween]);
+    check("Connect fences out superseded prompts, mid-prompt Disconnect, and between-dataset Google switches",
+      secondOut.ok === true && firstOut.ok === false &&
+      hOverlap.local.vocabDriveConnected === true &&
+      hOverlap.local.driveConnectionAccount?.permissionId === "google-b" &&
+      hOverlap.runs.length === 4 &&
+      lateOut.ok === false && hDisc.local.vocabDriveConnected === false &&
+      !("driveConnectionAccount" in hDisc.local) && hDisc.runs.length === 0 &&
+      r1Out.ok === false && r1Out.error === "account_changed" && r1Out.results?.dictionary?.skipped === true &&
+      r2Out.ok === true);
+  }
+
+  {
+    const BOB_HASH = "b".repeat(64);
+    let releaseRound1, seenRound1;
+    const round1Started = new Promise((r) => { seenRound1 = r; });
+    const round1Gate = new Promise((r) => { releaseRound1 = r; });
+    let currentAccount = "alice";
+    let currentEpoch = 1;
+    let guardAfterBump = true, ownerAfterBump = "non-empty";
+    const hSwitch = harness({
+      optSyncEnabled: false,
+      personalLibraryAccount: "alice",
+      ["driveConnState:" + BOB_HASH]: connRow({ lastError: "auth", authAttempts: 5, retryAttempt: 0, blocked: true })
+    }, {
+      getAccount: () => currentAccount,
+      getAccountEpoch: () => currentEpoch,
+      isAuthCurrent: (a) => a?.account === currentAccount && a?.epoch === currentEpoch,
+      hashForScope: (scope) => scope === "acct_bob" ? BOB_HASH : HASH,
+      notesPreflight: blockedRow("corrupt"),
+      createVocabRunner: (opts) => pbpCreateDriveSyncRunner({
+        ...opts,
+        getCurrentLibraryAuth: async () => ({ account: currentAccount, epoch: currentEpoch }),
+        libraryAuthIsCurrent: (a) => a?.account === currentAccount && a?.epoch === currentEpoch,
+        client: {
+          async openSession() {
+            return {
+              ok: true, permissionId: "google-a",
+              about: async () => ({ ok: true, permissionId: "google-a" }),
+              listChanges: async () => ({ ok: true, changes: [], nextPageToken: null, newStartPageToken: "11" })
+            };
+          }
+        },
+        store: {
+          async getPreflightState() { return null; },
+          async putPreflightState() { return true; },
+          async deletePreflightState() { return true; },
+          async getAccountState(permissionId, ownerHash) {
+            return { key: "account:" + permissionId + ":" + ownerHash, drivePermissionId: permissionId, ownerHash,
+              protocolSchema: 2, bootstrapComplete: true, pageToken: "10" };
+          },
+          async putAccountState() { return true; },
+          async getMeta() { return { deviceId: "device-a", counter: 1 }; },
+          async applyRemotePage() { return { ok: true, applied: 0, merged: 0, ignored: 0 }; },
+          async listPendingBatches() { return []; },
+          async listOutbox() { return []; }
+        },
+        hashOwner: async (scope) => scope === "acct_bob" ? BOB_HASH : HASH
+      }),
+      notesRun: async () => {
+        if (seenRound1) { const fn = seenRound1; seenRound1 = null; fn(); await round1Gate; }
+        return { ok: true };
+      }
+    });
+    const origQueue = hSwitch.queue;
+    const r1 = origQueue({});
+    await round1Started;
+    const r2Forced = origQueue({ force: true, manual: true });
+    currentAccount = "bob";
+    currentEpoch = 2;
+    driveSw.mock.chrome.storage.onChanged.dispatch({
+      personalLibraryAccount: { oldValue: "alice", newValue: "bob" }
+    }, "local");
+    releaseRound1();
+    const [, r2Out] = await Promise.all([r1, r2Forced]);
+    const bobBlockedRound = await origQueue({});
+
+    const hEpochGuard = harness({}, {
+      dictionaryRun: async () => {
+        const preGuard = storeConfigs.dictionary.getWriteGuard();
+        driveSw.set("driveScopeEpoch", driveSw.get("driveScopeEpoch") + 1);
+        const postGuard = storeConfigs.dictionary.getWriteGuard();
+        guardAfterBump = preGuard() === false && postGuard() === false;
+        ownerAfterBump = await storeConfigs.dictionary.getCurrentOwner({ requireDriveAccount: false });
+        return { ok: false, error: "account_changed", retryable: false };
+      }
+    });
+    await hEpochGuard.queue({});
+    check("a pre-switch queued forced round aborts before touching the new library and store guards bind driveSession.epoch",
+      r2Out.ok === false && r2Out.error === "account_changed" &&
+      hSwitch.deletes.length === 0 &&
+      hSwitch.local["driveConnState:" + BOB_HASH]?.blocked === true &&
+      bobBlockedRound.ok === false && bobBlockedRound.error === "auth" &&
+      hSwitch.runs.filter((r) => r.force === true).length === 0 &&
+      guardAfterBump === true && ownerAfterBump === "");
+  }
+
+  {
+    const BOB_HASH = "b".repeat(64);
+    let currentOwner = "alice";
+    let releaseAliceState, aliceStateEntered;
+    const entered = new Promise((r) => { aliceStateEntered = r; });
+    const gateAlice = new Promise((r) => { releaseAliceState = r; });
+    const hAlarm = harness({
+      [CONN_KEY]: connRow({ lastError: "auth", authAttempts: 5, retryAttempt: 0, blocked: true })
+    }, {
+      alarmSeed: { "drive-sync-periodic": { periodInMinutes: 15, scheduledTime: 555 } }
+    });
+    const origInstall = realSwFns.getCurrentLibraryAuth;
+    let firstRead = true;
+    const runReconcileRace = await withCtx({
+      epoch: 0, identityVersion: 0, verifiedPermissionId: "",
+      clientForSlot: () => ({}),
+      stores: {
+        notes: { getPreflightState: async () => null },
+        dictionary: { getPreflightState: async () => null },
+        ask: { getPreflightState: async () => null },
+      },
+      runners: {},
+      install(win, mock) {
+        hAlarm.local.vocabDriveConnected = true;
+        mock.chrome.storage.local.get = async (query) => {
+          const keys = typeof query === "string" ? [query] : Object.keys(query);
+          if (firstRead && keys.includes(CONN_KEY)) {
+            firstRead = false;
+            aliceStateEntered();
+            await gateAlice;
+          }
+          if (typeof query === "string") return query in hAlarm.local ? { [query]: structuredClone(hAlarm.local[query]) } : {};
+          const out = {};
+          for (const [k, fb] of Object.entries(query)) out[k] = k in hAlarm.local ? structuredClone(hAlarm.local[k]) : fb;
+          return out;
+        };
+        mock.chrome.permissions.contains = async () => true;
+        mock.chrome.alarms.get = async (name) => hAlarm.alarmMap.has(name) ? { name, ...structuredClone(hAlarm.alarmMap.get(name)) } : undefined;
+        mock.chrome.alarms.create = async (name, info) => { hAlarm.alarmMap.set(name, structuredClone(info)); };
+        mock.chrome.alarms.clear = async (name) => { hAlarm.alarms.push(name); return hAlarm.alarmMap.delete(name); };
+        win.pbpVocabGetPreflightState = async () => null;
+        win.getCurrentLibraryAuth = async () => ({ account: currentOwner, epoch: currentOwner === "alice" ? 1 : 2 });
+        win.pbpLibraryAuthIsCurrent = (a) => a?.account === currentOwner;
+        win.pbpDictOwnerScope = (a) => "acct_" + a;
+        win.pbpVocabOwnerHash = async (scope) => scope === "acct_bob" ? BOB_HASH : HASH;
+      }
+    }, async () => {
+      const reconciling = realSwFns.pbpReconcileDriveAlarms();
+      await entered;
+      currentOwner = "bob";
+      driveSw.mock.chrome.storage.onChanged.dispatch({
+        personalLibraryAccount: { oldValue: "alice", newValue: "bob" }
+      }, "local");
+      releaseAliceState();
+      await reconciling;
+      const keptBobPeriodic = hAlarm.alarmMap.has("drive-sync-periodic") && !hAlarm.alarms.includes("drive-sync-periodic");
+      // Also verify storage.onChanged on personalLibraryAccount re-arms periodic when switching from blocked Alice to healthy Bob.
+      hAlarm.alarmMap.clear();
+      currentOwner = "bob";
+      driveSw.mock.chrome.storage.onChanged.dispatch({
+        personalLibraryAccount: { oldValue: "alice", newValue: "bob" }
+      }, "local");
+      await new Promise((r) => setTimeout(r, 25));
+      const rearmedOnSwitch = hAlarm.alarmMap.get("drive-sync-periodic")?.periodInMinutes === 15;
+      return { keptBobPeriodic, rearmedOnSwitch };
+    });
+    void origInstall;
+    check("alarm reconciliation fences out stale blocked owners across await and reconciles on library account switch",
+      runReconcileRace.keptBobPeriodic === true && runReconcileRace.rearmedOnSwitch === true);
+  }
+
+  {
+    let notesShouldFail = true;
+    const emptyStore = () => ({
+      async getPreflightState() { return null; },
+      async putPreflightState() { return true; },
+      async deletePreflightState() { return true; },
+      async getAccountState(permissionId, ownerHash) {
+        return { key: "account:" + permissionId + ":" + ownerHash, drivePermissionId: permissionId, ownerHash,
+          protocolSchema: 2, bootstrapComplete: true, pageToken: "10" };
+      },
+      async putAccountState() { return true; },
+      async getMeta() { return { deviceId: "device-a", counter: 1 }; },
+      async applyRemotePage() { return { ok: true, applied: 0, merged: 0, ignored: 0 }; },
+      async listPendingBatches() { return []; },
+      async listOutbox() { return []; }
+    });
+    const okClient = () => ({
+      async openSession() {
+        return {
+          ok: true, permissionId: "google-a",
+          about: async () => ({ ok: true, permissionId: "google-a" }),
+          listChanges: async () => ({ ok: true, changes: [], nextPageToken: null, newStartPageToken: "11" })
+        };
+      }
+    });
+    let notesRunner = null, dictRunner = null, askRunner = null;
+    const hRetry = harness({
+      [CONN_KEY]: connRow({ lastError: "network", authAttempts: 0, retryAttempt: 2, retryAt: Date.now() - 1000, blocked: false })
+    }, {
+      createVocabRunner: (opts) => pbpCreateDriveSyncRunner({ ...opts, client: okClient(), store: emptyStore(), hashOwner: async () => HASH }),
+      notesRun: async (opts, runOpts) => {
+        if (!notesRunner) {
+          notesRunner = pbpCreateDriveSyncRunner({
+            ...opts,
+            protocol: { ...PBP_VOCAB_DRIVE_PROTOCOL, schema: 1, readSchemas: [1] },
+            client: {
+              async openSession() {
+                if (notesShouldFail) return { ok: false, error: "network", retryable: true };
+                return okClient().openSession();
+              }
+            },
+            store: emptyStore(),
+            hashOwner: async () => HASH
+          });
+        }
+        return notesRunner(runOpts);
+      },
+      dictionaryRun: async (opts, runOpts) => {
+        if (!dictRunner) dictRunner = pbpCreateDriveSyncRunner({ ...opts, client: okClient(), store: emptyStore(), hashOwner: async () => HASH });
+        return dictRunner(runOpts);
+      },
+      askRun: async (opts, runOpts) => {
+        if (!askRunner) askRunner = pbpCreateDriveSyncRunner({ ...opts, client: okClient(), store: emptyStore(), hashOwner: async () => HASH });
+        return askRunner(runOpts);
+      }
+    });
+    const dictOnly = await hRetry.queue({ dictionaryOnly: true, manual: true });
+    const afterDictOnly = structuredClone(hRetry.local[CONN_KEY] || null);
+    const halfFailed = await hRetry.queue({});
+    const afterHalfFailed = structuredClone(hRetry.local[CONN_KEY] || null);
+    hRetry.local[CONN_KEY] = { ...afterHalfFailed, retryAt: Date.now() - 1000 };
+    notesShouldFail = false;
+    const fullSuccess = await hRetry.queue({});
+    check("shared connection retryAttempt survives partial archive pulls and half-round failures, clearing only after all four datasets succeed",
+      dictOnly.ok === true && afterDictOnly?.retryAttempt === 2 &&
+      halfFailed.ok === false && halfFailed.error === "network" && afterHalfFailed?.retryAttempt === 3 &&
+      fullSuccess.ok === true && !(CONN_KEY in hRetry.local));
+  }
+
+  {
+    let periodicDuringFirstDataset = false;
+    const hPreArm = harness({}, {
+      vocabularyRun: async () => {
+        periodicDuringFirstDataset = hPreArm.alarmMap.get("drive-sync-periodic")?.periodInMinutes === 15;
+        return { ok: true };
+      }
+    });
+    await hPreArm.queue({});
+    let blockedArmedMidRun = false;
+    const hBlocked = harness({
+      [CONN_KEY]: connRow({ lastError: "auth", authAttempts: 5, retryAttempt: 0, blocked: true })
+    }, {
+      vocabularyRun: async () => {
+        blockedArmedMidRun = hBlocked.alarmMap.has("drive-sync-periodic");
+        return { ok: false, error: "auth", retryable: false };
+      }
+    });
+    await hBlocked.queue({});
+    check("drive-sync-periodic is armed before dataset transfers start on healthy rounds and stays absent when already blocked",
+      periodicDuringFirstDataset === true && blockedArmedMidRun === false);
+  }
+
+  // B1 (b3-skeptic R1): Disconnect landing while pbpConnectDrive is parked inside
+  // its post-permissions.contains getCurrentLibraryAuth() read must never rewrite
+  // vocabDriveConnected:true, driveConnectionAccount, PBP_DRIVE_CONNECT_AUTHORIZED, or queue a forced round.
+  {
+    let sawAuthorized = false, postPermCheckCount = 0;
+    let enteredFinalAuthRead, releaseFinalAuthRead;
+    const finalAuthEntered = new Promise((r) => { enteredFinalAuthRead = r; });
+    const finalAuthGate = new Promise((r) => { releaseFinalAuthRead = r; });
+    const hPostPermDisc = harness({ vocabDriveConnected: true }, {
+      allowPermissionRemove: true,
+      createClient: () => ({
+        async connect() {
+          sawAuthorized = true;
+          return { ok: true, permissionId: "google-late-postperm", emailAddress: "late@example.test", displayName: "Late" };
+        },
+        async about() { return { ok: true, permissionId: "google-late-postperm" }; },
+        async openSession() { return { ok: true, permissionId: "google-late-postperm" }; }
+      }),
+      onGetLibraryAuth: async () => {
+        if (sawAuthorized && ++postPermCheckCount === 2) {
+          enteredFinalAuthRead();
+          await finalAuthGate;
+        }
+      }
+    });
+    const pendingConnect = hPostPermDisc.connect();
+    await finalAuthEntered;
+    await hPostPermDisc.disconnect();
+    releaseFinalAuthRead();
+    const out = await pendingConnect;
+    check("Disconnect during Connect's post-permission library-auth recheck never writes connected state or broadcasts authorization",
+      out.ok === false &&
+      hPostPermDisc.local.vocabDriveConnected === false &&
+      !("driveConnectionAccount" in hPostPermDisc.local) &&
+      hPostPermDisc.messages.filter((m) => m.type === "PBP_DRIVE_CONNECT_AUTHORIZED").length === 0 &&
+      hPostPermDisc.runs.length === 0);
+  }
+
+  // B2 (b3-skeptic R1): If a later dataset in the same round opens a session with a
+  // different Google permissionId (before or without Connect observing it), the round
+  // immediately invalidates itself before the second dataset can commit cursors or clear shared retryAttempt.
+  {
+    let notesCursorCommits = 0, activeGoogle = "google-a";
+    const datasetStore = (onApply) => ({
+      async getPreflightState() { return null; },
+      async putPreflightState() { return true; },
+      async deletePreflightState() { return true; },
+      async getAccountState(permissionId, ownerHash) {
+        return { key: "account:" + permissionId + ":" + ownerHash, drivePermissionId: permissionId, ownerHash,
+          protocolSchema: 2, bootstrapComplete: true, pageToken: "20" };
+      },
+      async putAccountState() { if (onApply) onApply(); return true; },
+      async getMeta() { return { deviceId: "device-a", counter: 1 }; },
+      async applyRemotePage() { if (onApply) onApply(); return { ok: true, applied: 0, merged: 0, ignored: 0 }; },
+      async listPendingBatches() { return []; },
+      async listOutbox() { return []; }
+    });
+    const makeSessionClient = () => ({
+      async about() { return { ok: true, permissionId: activeGoogle, emailAddress: activeGoogle + "@example.test", displayName: activeGoogle }; },
+      async openSession() {
+        const bound = activeGoogle;
+        return {
+          ok: true, permissionId: bound,
+          about: async () => ({ ok: true, permissionId: bound }),
+          listChanges: async () => ({ ok: true, changes: [], nextPageToken: null, newStartPageToken: "21" })
+        };
+      }
+    });
+    let notesRealRunner = null;
+    const hMixed = harness({
+      [CONN_KEY]: connRow({ lastError: "network", authAttempts: 0, retryAttempt: 2, retryAt: Date.now() - 1000, blocked: false })
+    }, {
+      createClient: () => makeSessionClient(),
+      createVocabRunner: (opts) => pbpCreateDriveSyncRunner({
+        ...opts, client: makeSessionClient(), store: datasetStore(), hashOwner: async () => HASH
+      }),
+      notesRun: async (opts, runOpts) => {
+        activeGoogle = "google-b";
+        if (!notesRealRunner) {
+          notesRealRunner = pbpCreateDriveSyncRunner({
+            ...opts,
+            protocol: { ...PBP_VOCAB_DRIVE_PROTOCOL, schema: 1, readSchemas: [1] },
+            client: makeSessionClient(),
+            store: datasetStore(() => { notesCursorCommits++; }),
+            hashOwner: async () => HASH
+          });
+        }
+        return notesRealRunner(runOpts);
+      }
+    });
+    const mixedOut = await hMixed.queue({});
+    check("a mid-round Google identity switch detected when a later dataset opens its session aborts the round without committing cursors or clearing retryAttempt",
+      mixedOut.ok === false &&
+      mixedOut.error === "account_changed" &&
+      notesCursorCommits === 0 &&
+      mixedOut.results?.dictionary?.skipped === true &&
+      mixedOut.results?.ask?.skipped === true &&
+      hMixed.local[CONN_KEY]?.retryAttempt === 2);
+
+    // A4 (b3-skeptic R2): If Connect(google-b) already cancelled Round 1 while notes' opening
+    // session for google-b was still in flight, notes' late onSession("google-b") must NOT
+    // double-bump driveAccountSwitchEpoch and cancel Connect(google-b)'s newly queued forced round.
+    let releaseNotesOpen, notesOpenEntered, roundCount = 0;
+    const notesOpening = new Promise((r) => { notesOpenEntered = r; });
+    const notesOpenGate = new Promise((r) => { releaseNotesOpen = r; });
+    const hLateOpen = harness({}, {
+      vocabularyRun: async () => {
+        const id = ++roundCount === 1 ? "google-a" : "google-b";
+        return { ok: true, status: { drivePermissionId: id } };
+      },
+      notesRun: async (opts) => {
+        if (roundCount === 1 && notesOpenEntered) {
+          const startEpoch = opts.getScopeEpoch();
+          const fn = notesOpenEntered;
+          notesOpenEntered = null;
+          fn();
+          await notesOpenGate;
+          opts.onSession?.("google-b");
+          return opts.getScopeEpoch() === startEpoch
+            ? { ok: true, status: { drivePermissionId: "google-b" } }
+            : { ok: false, error: "account_changed", retryable: false };
+        }
+        return { ok: true, status: { drivePermissionId: "google-b" } };
+      },
+      createClient: () => ({
+        async connect() { return { ok: true, permissionId: "google-b", emailAddress: "b@example.test", displayName: "B" }; },
+        async about() {
+          const id = roundCount <= 1 && notesOpenEntered ? "google-a" : "google-b";
+          return { ok: true, permissionId: id, emailAddress: id + "@example.test", displayName: id };
+        },
+        async openSession() { return { ok: true, permissionId: "google-b" }; }
+      })
+    });
+    const r1Late = hLateOpen.queue({});
+    await notesOpening;
+    const connectB = hLateOpen.connect();
+    await new Promise((r) => setTimeout(r, 15));
+    releaseNotesOpen();
+    const [r1LateOut, connectBOut] = await Promise.all([r1Late, connectB]);
+    check("a cancelled round's late session-open callback never cancels the newly queued Connect round",
+      r1LateOut.ok === false && r1LateOut.error === "account_changed" && connectBOut.ok === true);
+  }
+
   driveSw.dispose();
   document.getElementById("summary").textContent = `pass=${pass} fail=${fail}`;
 })();

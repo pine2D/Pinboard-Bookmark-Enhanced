@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="18"><title>Vocabulary Background Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="19"><title>Vocabulary Background Tests</title>
 <style>body{font-family:monospace;padding:16px}.case{padding:6px}.pass{color:#0a0}.fail{color:#c00}</style>
 </head><body><h1>Vocabulary Background Tests</h1><div id="summary"></div><div id="results"></div>
 <script src="fixtures/chrome-mock.js"></script>
@@ -468,6 +468,226 @@ async function bootDriveWorker({
       bootRes?.ok === true && offWorker.events.runnerCalls.length === 0 &&
       replies.every((r) => r?.ok === false && r.error === "unavailable"));
     offWorker.dispose();
+  }
+
+  // 18. Multi-generation MV3 SW 30s termination mid-round: periodic alarm is pre-armed before
+  // dataset completion (while _vocabBootSyncTs suppresses cold-start wakes), and Generation 2
+  // recovers frozen uploaded batch via HTTP 409 + opaque-parent files.get with zero duplicate writes.
+  {
+    const evictAccount = "sw_evict_" + Date.now();
+    const ownerScope = "acct_" + evictAccount;
+    const ownerHash = await base.win.pbpVocabOwnerHash(ownerScope);
+    await base.win.pbpVocabSaveWord(ownerScope, {
+      term: "Resilience", language: "en", gloss: "survives worker termination"
+    });
+    const permissionId = "09988776655443322110";
+    const opaqueParentId = "0AD_appdata_opaque_folder_v3";
+    const remoteFileId = "1RemoteVocabSeedBatch0000000001";
+    const generatedUploadId = "1FrozenVocabOutboxBatch0000002";
+    const remoteEntry = {
+      recordKey: "en|idempotency",
+      vector: { "remote-device-1": 1 },
+      dot: { deviceId: "remote-device-1", counter: 1 },
+      deleted: false,
+      value: {
+        term: "Idempotency", lemma: "idempotency", language: "en", gloss: "safe replay",
+        ipa: null, sourceUrl: null, license: null, contexts: [], groups: [],
+        note: "", status: "new", createdAt: 10, updatedAt: 20
+      }
+    };
+    const remoteBody = JSON.stringify({
+      schema: 2, ownerHash, deviceId: "remote-device-1", createdAt: 100, entries: [remoteEntry]
+    });
+    // Handwritten Drive v3 server storage: files.get / files.list return opaque parents[], never "appDataFolder".
+    const driveFiles = new Map([
+      [remoteFileId, {
+        meta: {
+          id: remoteFileId,
+          name: `pbp-vocab-${remoteFileId}.json`,
+          parents: [opaqueParentId],
+          mimeType: "application/json",
+          appProperties: { pbpKind: "vocab-batch", schema: "2", owner: ownerHash, device: "remote-device-1" }
+        },
+        body: remoteBody
+      }]
+    ]);
+    let uploadAttempts = 0;
+    let generateIdCalls = 0;
+    const uploadedIds = [];
+    let metadata409Checks = 0;
+    let killGen1OnUpload = null;
+    const gen1UploadReached = new Promise((resolve) => { killGen1OnUpload = resolve; });
+
+    const makeDriveFetch = (generation, getWin) => async (input, init = {}) => {
+      const ResponseCtor = getWin()?.Response || Response;
+      const url = new URL(String(input));
+      const path = url.pathname;
+      const jsonResp = (obj, status = 200) => new ResponseCtor(JSON.stringify(obj), {
+        status, headers: { "Content-Type": "application/json; charset=UTF-8" }
+      });
+      if (path === "/drive/v3/about") {
+        return jsonResp({ user: { displayName: "Alice", permissionId, emailAddress: "alice@example.test" } });
+      }
+      if (path === "/drive/v3/changes/startPageToken") {
+        return jsonResp({ kind: "drive#startPageToken", startPageToken: "501" });
+      }
+      if (path === "/drive/v3/files") {
+        const q = url.searchParams.get("q") || "";
+        const matching = [...driveFiles.values()]
+          .map((f) => f.meta)
+          .filter((m) => q.includes(`value='${m.appProperties.pbpKind}'`) && m.appProperties.owner === ownerHash);
+        return jsonResp({ files: matching });
+      }
+      if (path === "/drive/v3/changes") {
+        return jsonResp({ changes: [], newStartPageToken: "502" });
+      }
+      if (path === "/drive/v3/files/generateIds") {
+        const id = ++generateIdCalls === 1 ? generatedUploadId : `1UnexpectedFreshUploadId000000${generateIdCalls}`;
+        return jsonResp({ kind: "drive#generatedIds", space: "appDataFolder", ids: [id] });
+      }
+      if (path === "/upload/drive/v3/files") {
+        uploadAttempts++;
+        const raw = String(init.body || "");
+        const parts = raw.split(/\r\n--pbp-[^\r\n]+/);
+        const firstJsonStart = raw.indexOf("{");
+        const firstJsonEnd = raw.indexOf("\r\n--pbp-", firstJsonStart);
+        const uploadedMeta = JSON.parse(raw.slice(firstJsonStart, firstJsonEnd));
+        uploadedIds.push(uploadedMeta.id);
+        const bodyPart = parts[1] || "";
+        const uploadedBody = bodyPart.slice(bodyPart.indexOf("\r\n\r\n") + 4);
+        if (driveFiles.has(uploadedMeta.id)) {
+          return jsonResp({
+            error: { code: 409, message: "File already exists.", errors: [{ domain: "global", reason: "conflict" }] }
+          }, 409);
+        }
+        driveFiles.set(uploadedMeta.id, {
+          meta: {
+            id: uploadedMeta.id,
+            name: uploadedMeta.name,
+            parents: [opaqueParentId],
+            mimeType: uploadedMeta.mimeType,
+            appProperties: { ...uploadedMeta.appProperties }
+          },
+          body: uploadedBody
+        });
+        if (generation === 1 && killGen1OnUpload) {
+          const notify = killGen1OnUpload;
+          killGen1OnUpload = null;
+          notify();
+          // Simulate MV3 worker termination at 30s before upload HTTP response reaches deletePendingBatch.
+          return new Promise(() => {});
+        }
+        return jsonResp({
+          kind: "drive#file",
+          id: uploadedMeta.id,
+          name: uploadedMeta.name,
+          mimeType: uploadedMeta.mimeType
+        }, 200);
+      }
+      if (path.startsWith("/drive/v3/files/")) {
+        const fileId = decodeURIComponent(path.slice("/drive/v3/files/".length));
+        const stored = driveFiles.get(fileId);
+        if (!stored) return jsonResp({ error: { code: 404, message: "File not found." } }, 404);
+        if (url.searchParams.get("alt") === "media") {
+          return new ResponseCtor(stored.body, { status: 200, headers: { "Content-Type": "application/json" } });
+        }
+        metadata409Checks++;
+        return jsonResp(stored.meta, 200);
+      }
+      throw new Error("unexpected Drive endpoint: " + path);
+    };
+
+    const installIdentity = (mock) => {
+      mock.chrome.identity = {
+        getAuthToken: async () => ({ token: "ya29.sw-gen-token" }),
+        removeCachedAuthToken: async () => {},
+        clearAllCachedAuthTokens: async () => {},
+      };
+    };
+
+    let gen1Win = null;
+    const gen1 = await pbpSwRealm.boot({
+      mock: {
+        id: EXT_ID,
+        manifest: CAPABLE_MANIFEST,
+        storage: {
+          local: {
+            personalLibraryAccount: evictAccount,
+            bookmarkServiceActive: "pinboard",
+            vocabDriveConnected: true,
+            _legacyWildcardCleanupV1: true,
+            _driveScopeKeysRetiredDone: true,
+            _webhookSyncScrubDone: true
+          }
+        },
+        permissions: { permissions: ["identity"], origins: ["https://www.googleapis.com/*"] },
+      },
+      fetch: makeDriveFetch(1, () => gen1Win),
+      beforeBackground(w, m) { gen1Win = w; installIdentity(m); }
+    });
+
+    await Promise.race([gen1UploadReached, tick(2000)]);
+    const gen1Storage = gen1.mock.storageData("local");
+    const gen1Alarms = await gen1.mock.chrome.alarms.getAll();
+    const periodicPreArmed = gen1Alarms.find((a) => a.name === "drive-sync-periodic");
+    const frozenBeforeKill = await base.win.pbpVocabListPendingBatches(permissionId, ownerHash);
+    gen1.dispose();
+
+    // Boot Generation 2 with Gen 1's persisted storage (including _vocabBootSyncTs!) and alarms.
+    let gen2Done = null;
+    let gen2Win = null;
+    const gen2Synced = new Promise((resolve) => { gen2Done = resolve; });
+    const gen2 = await pbpSwRealm.boot({
+      mock: {
+        id: EXT_ID,
+        manifest: CAPABLE_MANIFEST,
+        storage: { local: gen1Storage },
+        permissions: { permissions: ["identity"], origins: ["https://www.googleapis.com/*"] },
+      },
+      fetch: makeDriveFetch(2, () => gen2Win),
+      beforeBackground(w, m) {
+        gen2Win = w;
+        installIdentity(m);
+        for (const a of gen1Alarms) {
+          m.chrome.alarms.create(a.name, a.periodInMinutes ? { periodInMinutes: a.periodInMinutes } : { when: a.scheduledTime });
+        }
+      },
+    });
+    await tick(30);
+    // Cold-start on Gen 2 was throttled by Gen 1's _vocabBootSyncTs, so frozen batch is still pending until alarm fires!
+    const stillPendingAfterColdThrottle = await base.win.pbpVocabListPendingBatches(permissionId, ownerHash);
+    const origReconcile = gen2.win.pbpReconcileDriveAlarms;
+    gen2.win.pbpReconcileDriveAlarms = async (...args) => {
+      const out = await origReconcile(...args);
+      if (gen2Done) { const fn = gen2Done; gen2Done = null; fn(out); }
+      return out;
+    };
+    if (periodicPreArmed) {
+      gen2.mock.fireAlarm("drive-sync-periodic");
+      await Promise.race([gen2Synced, tick(1500)]);
+      await tick(30);
+    }
+    const pendingAfterGen2 = await base.win.pbpVocabListPendingBatches(permissionId, ownerHash);
+    const wordsAfterGen2 = await base.win.pbpVocabAll(ownerScope);
+    const terms = wordsAfterGen2.map((w) => w.term).sort();
+    const finalStatus = await gen2.mock.dispatchMessage({ type: "vocabDriveStatus" }, EXT_SENDER);
+    gen2.dispose();
+
+    check("SW termination mid-upload recovers on pre-armed periodic alarm via 409 metadata verification without duplicate batches",
+      Number(gen1Storage._vocabBootSyncTs) > 0 &&
+      periodicPreArmed?.periodInMinutes === 15 &&
+      frozenBeforeKill.length === 1 &&
+      stillPendingAfterColdThrottle.length === 1 &&
+      generateIdCalls === 1 &&
+      uploadAttempts === 2 &&
+      JSON.stringify(uploadedIds) === JSON.stringify([generatedUploadId, generatedUploadId]) &&
+      metadata409Checks === 1 &&
+      driveFiles.size === 2 &&
+      pendingAfterGen2.length === 0 &&
+      JSON.stringify(terms) === JSON.stringify(["Idempotency", "Resilience"]) &&
+      finalStatus?.ok === true &&
+      finalStatus.status?.hasPending === false &&
+      Number.isFinite(finalStatus.status?.lastSuccessAt));
   }
 
   base.dispose();
