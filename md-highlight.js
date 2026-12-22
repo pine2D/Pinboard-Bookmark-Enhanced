@@ -1316,11 +1316,12 @@ function pbpHlReanchorTr(n) {
   if (!_pbpHlState) return;
   try {
     _pbpHlReanchorTrBlock(n);
-    // ponytail: pbpHlSyncMirror/_pbpHlNotebookRender per filled block is
-    // O(blocks) across a run; both are cheap DOM writes and only run during
-    // active translation. Batch only if a profiler ever flags it.
     if (typeof pbpHlSyncMirror === "function") pbpHlSyncMirror(n);
-    _pbpHlNotebookRender();
+    // Only rows attached to this block can change their dimmed state.
+    // Originals may have relocated; translated highlights use their saved n.
+    const affected = _pbpHlState.items.some(item =>
+      Number(item.side === "tr" ? item.n : _pbpHlEffN(item)) === n);
+    if (affected) _pbpHlNotebookRender();
   } catch (_) { /* swallow-ok: optional cross-module UI sync or DOM restore guard during article/view transitions */ }
 }
 window.pbpHlReanchorTr = pbpHlReanchorTr; // explicit window attach: md-translate calls it by name.

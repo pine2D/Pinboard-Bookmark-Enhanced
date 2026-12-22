@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="300"><title>md-highlight commit tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="307"><title>md-highlight commit tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1100px; }
 h2 { margin-top: 24px; font-size: 15px; }
@@ -1672,6 +1672,60 @@ function selectionRange(n, start, end) {
     _pbpHlNotebookRender();
     check("a re-render with nothing focused focuses nothing", document.activeElement === document.body);
     outside.remove();
+
+    // Only Beta is present, with a stale stored n. No second item can
+    // accidentally trigger the rebuild for the relocated paragraph.
+    const rec = baseRecord();
+    rec.items = [{ ...rec.items[1], n: 1, quote: "Beta paragraph text", suffix: " for highlighting." }];
+    const dim = id => rowBtn(id, "hl-item-main").closest("li").classList.contains("hl-item-dim");
+    const original = pbpAiBlockEl(2);
+    const priorMode = document.body.classList.contains("tr-only");
+    const tr = document.createElement("div");
+    const selection = window.getSelection();
+    try {
+      document.body.classList.add("tr-only");
+      await boot(rec); pbpHlRestore(); _pbpHlNotebookRender();
+      check("fixture: Beta relocated from 1 to 2", _pbpHlState.resolvedN["h-beta"] === 2 && !dim("h-beta"));
+      const focused = rowBtn("h-beta", "hl-item-main");
+      focused.focus();
+      const range = document.createRange();
+      range.selectNodeContents(focused.querySelector(".hl-item-quote").firstChild);
+      selection.removeAllRanges(); selection.addRange(range);
+      const selected = selection.toString();
+      pbpHlReanchorTr(1);
+      check("filling the old block leaves the focused row and its selection intact",
+        selected && document.activeElement === focused && focused.isConnected && selection.toString() === selected);
+      selection.removeAllRanges();
+      original.dataset.pbTrDone = "1";
+      pbpHlReanchorTr(2);
+      check("filling the relocated block dims the original row and restores focus",
+        dim("h-beta") && document.activeElement === rowBtn("h-beta", "hl-item-main"));
+      delete original.dataset.pbTrDone;
+      pbpHlReanchorTr(2);
+      check("rollback restores a relocated original row immediately", !dim("h-beta"));
+
+      // No original highlight can trigger a redraw for this translated note.
+      rec.items = [{ id: "h-tr", n: 1, quote: "译文", prefix: "", suffix: "段落",
+        color: 4, note: "", ts: 4000, side: "tr", lang: "zh-CN" }];
+      await boot(rec); pbpHlRestore(); _pbpHlNotebookRender();
+      tr.className = "pb-tr"; tr.dataset.pbTr = "1"; tr.textContent = "译文段落";
+      tr.dataset.pbTrLang = "ja";
+      pbpAiBlockEl(1).after(tr);
+      pbpHlReanchorTr(1);
+      check("a different language leaves the translated row dim", dim("h-tr") && !_pbpHlState.ranges["h-tr"]);
+      tr.dataset.pbTrLang = "zh-CN";
+      pbpHlReanchorTr(1);
+      check("a matching translation activates its row immediately",
+        !dim("h-tr") && _pbpHlState.ranges["h-tr"]?.range.toString() === "译文");
+      tr.remove();
+      pbpHlReanchorTr(1);
+      check("rollback dims a translated row and drops the stale range", dim("h-tr") && !_pbpHlState.ranges["h-tr"]);
+    } finally {
+      selection.removeAllRanges();
+      tr.remove();
+      delete original.dataset.pbTrDone;
+      document.body.classList.toggle("tr-only", priorMode);
+    }
   }
 
   section("(13) delete confirm hands focus back to the same row after a cross-tab rebuild");
