@@ -47,19 +47,22 @@ export async function installDictEntryFixture(page) {
     window._auditDictEntry = { entered: false, release: null, fail: false, calls: 0, reads: 0, cache };
     // Exercise the production archive against a fresh, isolated database. A
     // scenario reset discards only its fixture store, never the user's archive.
-    window._auditDictEntry.resetArchive = async () => {
+    window._auditDictEntry.resetArchive = async ({ legacy = false } = {}) => {
       if (_pbpDictArchiveStore) await _pbpDictArchiveStore.close();
       const dbName = "dict-render-" + crypto.randomUUID();
       _pbpDictArchiveStore = pbpCreateDictArchiveStore({ dbName, readLegacy: async () => [] });
       // A fresh archive holds no entry for the remembered paid state.
       window._auditDictEntry.paidNegative = false;
       const store = _pbpDictArchiveStore, read = store.read;
+      // The settings rerun and the explicit lookup can overlap. Both
+      // must wait for every supplement in this database to be committed.
+      let seed;
       store.read = async input => {
         window._auditDictEntry.reads++;
-        if (window._auditDictEntry.legacySeed) {
-          window._auditDictEntry.legacySeed = false;
+        if (legacy) {
+          seed ??= seedLegacy(dbName, input);
           // A seed the archive refuses is a broken fixture, never a silent miss.
-          try { await seedLegacy(dbName, input); window._auditDictEntry.legacySeeded = true; }
+          try { await seed; window._auditDictEntry.legacySeeded = true; }
           catch (error) { window._auditDictEntry.legacySeedError = (error?.code || error?.name || 'error') + ': ' + error?.message; }
         }
         return read(input);
@@ -572,8 +575,8 @@ export async function openDictEntryState(page, state) {
         Object.assign(_pbpExplainSettings, { aiProvider: 'openai', openaiApiKey: 'render-fixture-key', previewAiEnabled: true });
       }
       window._auditDictEntry.cache.clear();
-      await window._auditDictEntry.resetArchive();
-      Object.assign(window._auditDictEntry, { legacySeed: true, legacySeeded: false, legacySeedError: '' });
+      Object.assign(window._auditDictEntry, { legacySeeded: false, legacySeedError: '' });
+      await window._auditDictEntry.resetArchive({ legacy: true });
     });
     // The open lookup reruns on the settings change; rerun once more so the
     // checked view is the one built with the key.
