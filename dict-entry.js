@@ -32,6 +32,7 @@ function _pbpDictGenerateStream(request, prompt, responseSchema, onStage) {
     ...PBP_DICT_GENERATION_OPTIONS, deadlineMs: PBP_DICT_STREAM_DEADLINE_MS,
     model: request.model.override, signal: request.signal, responseSchema,
     beforeRequest: () => _pbpDictEntryGuard(request),
+    afterPermissionCheck: () => _pbpDictEntryGuard(request),
     onProgress: _pbpDictStreamProgress(onStage)
   }, null);
 }
@@ -312,7 +313,7 @@ function pbpDictEntryParse(text, request, options = {}) {
     // Fixed validation label only, never the model's text.
     console.warn(label, error.reason || error.code);
     try { if (typeof options.onDrop === "function") options.onDrop(error); }
-    catch (reportError) { console.warn("[dict-entry] drop report failed:", reportError?.name); }
+    catch (reportError) { console.warn("[dict-entry] drop report failed:", pbpSafeErrorName(reportError)); }
   };
   const drop = error => { dropped.push(error); report("[dict-entry] meaning dropped:", error); };
   const value = _pbpDictResponseJson(text, PBP_DICT_ENTRY_MAX_RESPONSE, "entry");
@@ -710,7 +711,7 @@ async function _pbpDictEntryGenerate(request, updateId = "", onDrop = null, onSt
     const error = _pbpDictEntryError("invalid_response", "AI returned an invalid dictionary entry", "internal_term");
     console.warn("[dict-entry] learning item dropped:", error.reason);
     try { if (typeof onDrop === "function") onDrop(error); }
-    catch (reportError) { console.warn("[dict-entry] drop report failed:", reportError?.name); }
+    catch (reportError) { console.warn("[dict-entry] drop report failed:", pbpSafeErrorName(reportError)); }
   };
   if (_pbpDictInternalTermLeak(entry.learning.formation, leakContext)) { entry.learning.formation = ""; dropLearning(); }
   // A related note may name its own related word (a "Note…" compound, say).
@@ -956,7 +957,7 @@ function pbpDictSupplementParse(response, request, category, sources, entry, rep
     const error = _pbpDictEntryError("invalid_response", "Incomplete or unverified learning content", "supplement_summary_term");
     console.warn("[dict-entry] supplement summary dropped:", error.reason);
     try { if (typeof options.onDrop === "function") options.onDrop(error); }
-    catch (reportError) { console.warn("[dict-entry] drop report failed:", reportError?.name); }
+    catch (reportError) { console.warn("[dict-entry] drop report failed:", pbpSafeErrorName(reportError)); }
   }
   const omittedItems = kept.length - items.length;
   return { version: 2, language: request.target, summary, items, replacesId,

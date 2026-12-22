@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="185"><title>AI completion and required-thinking tests</title>
+<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="202"><title>AI completion and required-thinking tests</title>
 <div id="results"></div><div id="summary"></div>
 <script src="../i18n.js"></script><script src="../shared.js"></script><script src="../ai.js"></script>
 <script>
@@ -1214,6 +1214,198 @@ await test('abort priority: caller abort > budget stop > deadline',async()=>{
     const st2=track(callAIStream(settings,'x',{...DEADLINE_OPTS,signal:caller2.signal,beforeRequest:async()=>{if(++guards===2)await new Promise(()=>{});}},()=>{}));
     await clock.flush();answerFirst();await clock.flush();caller2.abort();clock.fireAll();await clock.flush();
     assert(st2.error?.name==='AbortError'&&calls.length===1,'Caller abort during a guard lost to the deadline');
+  });
+});
+await test('budget counts the actual answer or thought, never a possible split opening tag',async()=>{
+  for(let cut=1;cut<7;cut++){
+    const tag='<think>abcd</think>A';
+    const opts={...BUDGET_OPTS,maxTokens:2};
+    finished(await budgetRun(oaThink('abcd')+oaText(tag.slice(0,cut))+oaText(tag.slice(cut))+OA_STOP,COMPAT.settings,opts),'split '+cut,'A');
+    stopped(await budgetRun(oaThink('abcd')+oaText('<thin')+OA_STOP,COMPAT.settings,opts),'literal incomplete tag');
+  }
+});
+await test('updating the oldest of 128 fresh v3 capabilities merges both memo records without eviction',async()=>{
+  const rows=Object.fromEntries(Array.from({length:127},(_,i)=>['other-'+i,fresh()]));
+  const oldest={...fresh(2),expiresAt:Date.now()+60000};
+  reset([],{pbpThinkReject:{...rows,[key]:oldest},pbpAiParamFix:{...rows,[key]:{expiresAt:oldest.expiresAt,omitTemperature:true}}});
+  await Promise.all([_aiThinkStepLearn(key,1,2),_aiParamFixLearn(key,{tokenField:'max_completion_tokens'})]);
+  const params=stored.pbpAiParamFix[key];
+  assert(stored.pbpThinkReject[key].step===2&&params.omitTemperature&&params.tokenField==='max_completion_tokens','previous evidence lost');
+  for(const map of [stored.pbpThinkReject,stored.pbpAiParamFix])assert(Object.keys(map).length===128&&Object.keys(rows).every(k=>map[k]),'unrelated eviction');
+});
+await test('onProgress never logs a user-controlled exception name or message',async()=>{
+  const warnings=[],warn=console.warn;
+  try{
+    console.warn=(...args)=>warnings.push(args.join(' '));
+    reset([S(oaThink(PRIVATE)+oaText('ready')+OA_STOP)]);
+    assert(await stream({...REQ,onProgress:()=>{throw Object.assign(new Error(PRIVATE),{name:PRIVATE});}},COMPAT.settings)==='ready');
+    assert(warnings.length&&!warnings.join('').includes(PRIVATE),'private callback error in logs');
+  }finally{console.warn=warn;}
+});
+
+await test('split leading surrogate in a late mirrored thought costs the same as the whole character',async()=>{
+  const pair='\ud83d\ude00', opts={...BUDGET_OPTS,maxTokens:3};
+  const visible=oaText('<think>'+pair+'abcd</think>A');
+  finished(await budgetRun(visible+oaThink(pair+'abcd')+OA_STOP,COMPAT.settings,opts),'whole mirror','A');
+  finished(await budgetRun(visible+oaThink(pair[0])+oaThink(pair[1]+'abcd')+OA_STOP,COMPAT.settings,opts),'split mirror','A');
+  for(const other of ['',pair[1]+'abce']){
+    stopped(await budgetRun(visible+oaThink(pair[0])+oaThink(other)+OA_STOP,COMPAT.settings,opts),'distinct or unfinished late thought');
+  }
+});
+await test('a final unpaired high surrogate costs replacement bytes, including before a buffered answer',async()=>{
+  const edge='x'.repeat(32760)+'\ud800';
+  for(const [p,raw] of [
+    [COMPAT,oaThink(edge)+oaText('ready')+OA_STOP],
+    [COMPAT,oaText('<think>'+edge+'</think>ready')+OA_STOP],
+    [GEMINI,gm([{thought:true,text:edge},{text:'ready'}],'STOP')],
+    [CLAUDE,CL_START+clBlock(0,'thinking',[{type:'thinking_delta',thinking:edge}])+CL_TEXT+clEnd('end_turn')],
+    [OLLAMA,ol('',{message:{thinking:edge}})+ol('ready')+olDone()]
+  ]){
+    const r=await budgetRun(raw,p.settings);
+    stopped(r,p.name);
+    assert(!r.deltas.length&&!r.usage.length,p.name+' forwarded an over-budget answer');
+  }
+  stopped(await budgetRun(oaThink('x'.repeat(32768)+'\ud800')),'EOF with no answer');
+});
+await test('an inline thought stops as soon as it crosses the cap even if the closing tag never arrives',async()=>{
+  await withClock(async clock=>{
+    reset([]);const live=liveFetch([silent]);
+    const st=track(stream(DEADLINE_OPTS,COMPAT.settings));
+    await clock.flush();
+    live.bodies[0].push(oaText('<think>'+'x'.repeat(32769)));
+    await clock.flush();
+    if(!st.settled) { clock.fireAll(); await clock.flush(); }
+    assert(st.error?.code==='output_budget_exceeded'&&calls.length===1,'waited for more bytes: '+st.error?.name);
+  });
+});
+await test('cancelling inside a delta stops buffered frames on every wire format',async()=>{
+  for(const [p,raw] of [
+    [COMPAT,oaText('one')+oaText('two')+OA_STOP],
+    [GEMINI,gm([{text:'one'}])+gm([{text:'two'}],'STOP')],
+    [CLAUDE,CL_START+clBlock(0,'text',[{type:'text_delta',text:'one'},{type:'text_delta',text:'two'}])+clEnd('end_turn')],
+    [OLLAMA,ol('one')+ol('two')+olDone()]
+  ]){
+    reset([S(raw)]);const caller=new AbortController(),received=[];
+    let error;
+    try{await callAIStream(p.settings,'x',{signal:caller.signal,onFinish:()=>received.push('finish')},
+      d=>{received.push(d);caller.abort();});}catch(e){error=e;}
+    assert(error?.name==='AbortError'&&received.join(',')==='one'&&calls.length===1,p.name+' '+received.join(',')+' '+error?.name);
+  }
+});
+await test('abort settles pending guards without waiting for a deadline or dispatching after release',async()=>{
+  await withClock(async clock=>{
+    for(const later of [false,true]){
+      reset([reply(OFF_REFUSED,400)]);
+      const caller=new AbortController();let release,guards=0;
+      const blocked=new Promise(r=>{release=r;});
+      const st=track(stream({...DEADLINE_OPTS,signal:caller.signal,beforeRequest:()=>++guards===(later?2:1)?blocked:undefined}));
+      await clock.flush();
+      caller.abort();await clock.flush();
+      const prompt=st.settled&&st.error?.name==='AbortError';
+      release();await clock.flush();
+      assert(prompt&&clock.timers.size===0&&calls.length===Number(later),'cancel delayed during guard '+guards);
+    }
+  });
+});
+await test('a declared 2xx error envelope cannot turn into a successful JSON answer',async()=>{
+  for(const p of PROTOCOLS){
+    reset([reply({...p.complete,error:{message:PRIVATE}})]);
+    const e=await rejected(()=>run({requireComplete:true},p.settings),'invalid_response');
+    assert(calls.length===1&&e.status===200&&!e.message.includes(PRIVATE),p.name);
+  }
+});
+await test('a non-HTTP consumer exception cannot trigger dialect negotiation after a paid response',async()=>{
+  reset([S(oaText('one')+OA_STOP),S(oaText('two')+OA_STOP)]);
+  const consumer=Object.assign(new Error('local'),{status:400,paramHint:'thinking',paramRefusalKind:'field'});
+  let err;
+  try{await callAIStream(settings,'x',{noThinking:true},()=>{throw consumer;});}catch(e){err=e;}
+  assert(err===consumer&&calls.length===1&&!stored.pbpThinkReject,'local failure retried or learned: '+calls.length);
+});
+await test('real v3 lock does not serialize simultaneous compatible completion and stream dispatch',async()=>{
+  reset([reply(OK),S(oaText('ready')+OA_STOP)]);
+  const real=globalThis.fetch;let release;
+  const gate=new Promise(r=>{release=r;});
+  globalThis.fetch=async(url,init)=>{
+    const response=real(url,init);
+    if(calls.length===1)await gate;
+    return response;
+  };
+  await withClock(async clock=>{
+    const first=track(run());await clock.flush();
+    const other=track(stream());await clock.flush();
+    const independent=!first.settled&&other.value==='ready'&&calls.length===2;
+    release();await clock.flush();
+    assert(independent&&first.settled&&!first.error,'network ran inside the capability lock');
+  });
+});
+await test('caller cancellation while remembering an accepted dialect wins in both transports',async()=>{
+  for(const invoke of [run,stream]){
+    const caller=new AbortController();
+    reset([reply(OFF_REFUSED,400),invoke===stream?S(oaText('ready')+OA_STOP):reply(OK)]);
+    chrome.storage.local.set=async()=>{if(calls.length===2)caller.abort();};
+    let error;
+    try{await invoke({signal:caller.signal});}catch(e){error=e;}
+    assert(calls.length===2&&caller.signal.aborted&&error?.name==='AbortError','successful capability write masked cancellation');
+  }
+});
+await test('an inline thought split across string and array frames cannot lose its opening context',async()=>{
+  const mixed=oaText('<think>')+oa({content:[{type:'text',text:PRIVATE+'</thi'}]})+oaText('nk>ready')+OA_STOP;
+  const r=await budgetRun(mixed);
+  assert(!r.error&&r.out==='ready'&&r.deltas.join('')==='ready'&&calls.length===1,'inline thought leaked after representation changed');
+  const closed=oaText('<think>first')+oa({content:[{type:'text',text:'</think>\n'}]});
+  const next=await budgetRun(closed+oaText('<think>'+PRIVATE+'</think>ready')+OA_STOP);
+  assert(!next.error&&next.out==='ready'&&next.deltas.join('')==='ready'&&calls.length===1,'a text array exposed a second thought');
+});
+await test('cancel in the dispatch notification prevents fetch in both transports',async()=>{
+  for(const p of PROTOCOLS)for(const invoke of [run,stream]){
+    reset([]);const caller=new AbortController();let error;
+    try{await invoke({signal:caller.signal,onDispatch:()=>caller.abort()},p.settings);}catch(e){error=e;}
+    assert(error?.name==='AbortError'&&calls.length===0,p.name+' dispatched after cancellation');
+  }
+});
+await test('a completion with no caller signal can time out on its first response body on all four protocols',async()=>{
+  await withClock(async clock=>{
+    const failures=[];
+    for(const p of PROTOCOLS){
+      reset([]);let finish;
+      const live=liveFetch([()=>({ok:true,status:200,json:()=>new Promise(r=>{finish=()=>r(p.complete);})})]);
+      const st=track(run({deadlineMs:1000},p.settings));await clock.flush();
+      assert(calls.length===1&&finish,p.name+' failed to reach the body');
+      await clock.advance(1000);
+      if(st.error?.name!=='TimeoutError'||!live.signals[0].aborted)failures.push(p.name);
+      finish();await clock.flush();
+      assert(calls.length===1&&!clock.timers.size,p.name+' retried or left a timer');
+    }
+    assert(!failures.length,'first body outlived its deadline: '+failures.join(', '));
+  });
+});
+await test('cancelling in a terminal notification suppresses subsequent notifications including usage',async()=>{
+  for(const stopAt of ['truncated','finish']){
+    const seen=[],ctrl=new AbortController();
+    const note=what=>{seen.push(what);if(stopAt===what)ctrl.abort();};
+    reset([S(oaText('partial')+sse({choices:[{index:0,delta:{},finish_reason:'length'}],
+      usage:{prompt_tokens:12,completion_tokens:2,total_tokens:14}}))]);
+    let error;
+    try{await stream({signal:ctrl.signal,onTruncated:()=>note('truncated'),onFinish:()=>note('finish'),onUsage:()=>note('usage')},COMPAT.settings);}catch(e){error=e;}
+    const expected=stopAt==='finish'?'truncated,finish':'truncated';
+    assert(error?.name==='AbortError'&&seen.join(',')===expected&&calls.length===1,stopAt+': '+seen.join(','));
+  }
+});
+await test('an explicit completion deadline spans both the 400 negotiation and a stalled 2xx body',async()=>{
+  await withClock(async clock=>{
+    reset([]);let answerFirst,finish,lastSignal;
+    globalThis.fetch=async(url,init)=>{
+      calls.push(JSON.parse(init.body));lastSignal=init.signal;
+      if(calls.length===1)return new Promise(r=>{answerFirst=()=>r(new Response(JSON.stringify(OFF_REFUSED),{status:400}));});
+      return {ok:true,status:200,json:()=>new Promise(r=>{finish=()=>r(OK);})};
+    };
+    const st=track(run({deadlineMs:5000}));await clock.flush();
+    await clock.advance(4000);answerFirst();await clock.flush();
+    assert(calls.length===2&&!st.settled,'did not negotiate');
+    await clock.advance(1000);
+    const timed=st.error?.name==='TimeoutError'&&lastSignal.aborted;
+    finish();await clock.flush();
+    assert(timed&&calls.length===2,'completion restarted or ignored its deadline');
   });
 });
 // ---- Gateways with a format setting (OpenCode Zen, Command Code) and Ark regions ----

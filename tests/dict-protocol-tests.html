@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="18"><title>Dictionary protocol integration tests</title>
+<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="19"><title>Dictionary protocol integration tests</title>
 <div id="results"></div><div id="summary"></div>
 <script src="../i18n.js"></script><script src="../shared.js"></script><script src="../ai.js"></script>
 <script src="../vocab-store.js"></script><script src="../dict-archive.js"></script><script src="../dict-entry.js"></script>
@@ -139,6 +139,15 @@ async function test(name, protocol, run) {
   document.getElementById('results').append(row);
 }
 (async () => {
+  await test('owner switch during the dispatch permission check prevents even the first generation', PROTOCOLS[0], async req => {
+    let checks = 0;
+    chrome.permissions.contains = async () => {
+      if (++checks === 2) pbpVocabCurrentOwner = async () => 'different_owner';
+      return true;
+    };
+    await reject(() => pbpDictEntryRun(req), 'owner_changed');
+    assert(checks >= 2 && calls.length === 0, 'stale generation reached HTTP');
+  });
   for (const fixture of PBP_DICT_LIVE_MALFORMED) {
     // A broken sense (1A.3, Q6=B) is dropped, never repaired. This capture also
     // carries an unrequested learning block with the same stray keys; that
@@ -151,7 +160,17 @@ async function test(name, protocol, run) {
         const content = JSON.parse(fixture.body.choices[0].message.content), raw = content.meanings;
         const wellFormed = raw.filter(m => Object.keys(m).sort().join() === 'definition,examples,partOfSpeech');
         queueCaptured(fixture);
-        const entry = await pbpDictEntryRun({ ...input, onDrop: e => drops.push(e.reason) });
+        const warnings = [], warn = console.warn;
+        let entry;
+        try {
+          console.warn = (...args) => warnings.push(args.join(" "));
+          entry = await pbpDictEntryRun({ ...input, onDrop: e => {
+            drops.push(e.reason);
+            if (drops.length === 1) throw { name: "PRIVATE_THOUGHT" };
+            throw { get name() { throw new Error("PRIVATE_THOUGHT"); } };
+          } });
+        } finally { console.warn = warn; }
+        assert(warnings.length && !warnings.join().includes("PRIVATE_THOUGHT"), "drop reporter disclosed error details");
         const reread = await pbpDictEntryRead(input);
         const expectedDrops = [...raw.filter(m => !wellFormed.includes(m)).map(() => 'entry_meaning'), 'entry_learning'];
         assert(wellFormed.length > 0 && wellFormed.length < raw.length && entry.archiveSaved && calls.length === 1 &&

@@ -224,6 +224,7 @@ function fetchWithTimeout(url, options = {}, timeoutMs = 30000) {
   const signal = options.signal
     ? AbortSignal.any([options.signal, timeoutSignal])
     : timeoutSignal;
+  if (options.signal?.aborted) throw _pbpAbortError();
   return fetch(url, { ...options, redirect: "error", signal });
 }
 
@@ -825,6 +826,10 @@ function _aiClassifyVisionError(status, detail, errCode = "") {
   return null;
 }
 
+// Only an actual HTTP parameter refusal can authorize another request.
+// A guard, response reader or consumer can also throw an error with status.
+const _AI_HTTP_REFUSAL = Symbol("aiHttpRefusal");
+
 /**
  * @param {Response} res
  * @param {string} provider
@@ -968,6 +973,7 @@ async function handleAIError(res, provider, ctx = null) {
   const err = /** @type {PbpCodedError} */ (new Error(msg));
   if (errorType) err.code = errorType;
   if (rawErrCode) err.providerCode = rawErrCode;
+  if (res.status === 400 || res.status === 422) Object.defineProperty(err, _AI_HTTP_REFUSAL, { value: true });
   if (paramHint) err.paramHint = paramHint;
   if (paramRefusalKind) err.paramRefusalKind = paramRefusalKind;
   if (maxTokensHint) err.maxTokensHint = maxTokensHint;
@@ -1410,10 +1416,14 @@ function _aiCapabilityFresh(record) {
   return record && Number.isSafeInteger(record.expiresAt) && record.expiresAt > Date.now() &&
     record.expiresAt <= Date.now() + _AI_CAPABILITY_TTL;
 }
-function _aiCapabilityRows(rows) {
-  return Object.fromEntries(Object.entries(rows || {})
-    .filter(([k, value]) => !k.startsWith("[2,") && _aiCapabilityFresh(value))
+function _aiCapabilityRows(rows, memoKey) {
+  // Keep the row being merged even when it would be the first evicted.
+  const current = rows?.[memoKey];
+  const rest = Object.fromEntries(Object.entries(rows || {})
+    .filter(([k, value]) => k !== memoKey && !k.startsWith("[2,") && _aiCapabilityFresh(value))
     .sort((a, b) => b[1].expiresAt - a[1].expiresAt).slice(0, 127));
+  if (_aiCapabilityFresh(current)) rest[memoKey] = current;
+  return rest;
 }
 // Serialize read-modify-write updates to the local capability memo maps across
 // tabs/workers so concurrent calls do not clobber each other's learned entries.
@@ -1446,7 +1456,7 @@ async function _aiThinkStepLearn(memoKey, step, maxStep) {
     if (typeof chrome === "undefined" || !chrome.storage || !chrome.storage.local) return;
     await _aiWithMemoLock(async () => {
       const o = await chrome.storage.local.get(_PBP_THINK_REJECT_KEY);
-      const m = _aiCapabilityRows(o?.[_PBP_THINK_REJECT_KEY]);
+      const m = _aiCapabilityRows(o?.[_PBP_THINK_REJECT_KEY], memoKey);
       const prev = m[memoKey];
       const prevValid = prev && Number.isInteger(prev.step) && prev.step >= 0
         && (!Number.isInteger(maxStep) || prev.step <= maxStep);
@@ -1558,7 +1568,7 @@ async function _aiParamFixLearn(memoKey, repair) {
     if (typeof chrome === "undefined" || !chrome.storage || !chrome.storage.local) return;
     await _aiWithMemoLock(async () => {
       const o = await chrome.storage.local.get(_PBP_PARAM_FIX_KEY);
-      const m = _aiCapabilityRows(o?.[_PBP_PARAM_FIX_KEY]);
+      const m = _aiCapabilityRows(o?.[_PBP_PARAM_FIX_KEY], memoKey);
       m[memoKey] = { ...(m[memoKey] || {}), ...repair, expiresAt: Date.now() + _AI_CAPABILITY_TTL };
       await chrome.storage.local.set({ [_PBP_PARAM_FIX_KEY]: m });
     });
@@ -1574,13 +1584,13 @@ const _AI_DIALECT_MAX_ATTEMPTS = 6;
 
 // makeCall(extraBody, dialect) — bespoke callers (Gemini / Claude / Ollama)
 // receive { omitTemperature, maxTokensCap } in dialect when applicable.
-// control — optional call-level stream deadline (_pbpStreamControl).
+// control — optional call-level cancellation and deadline (_pbpStreamControl).
 /**
  * @param {string} provider
  * @param {string} model
  * @param {any} cfg
  * @param {(extraBody: any, dialect: any) => Promise<any>} makeCall
- * @param {{ race: <T>(p: Promise<T>) => Promise<T>, settle: <T>(p: Promise<T>) => Promise<T> } | null} [control]
+ * @param {ReturnType<typeof _pbpStreamControl> | null} [control]
  */
 async function _aiWithDialectFallback(provider, model, cfg, makeCall, control = null) {
   const wait = control ? promise => control.race(promise) : promise => promise;
@@ -1615,7 +1625,10 @@ async function _aiWithDialectFallback(provider, model, cfg, makeCall, control = 
     ]);
     seenBodies.add(bodySig);
     try {
-      const out = await makeCall(extraBody, dialect);
+      control?.check();
+      const result = makeCall(extraBody, dialect);
+      // Streams handle the race inside their read loop (budget beats timeout).
+      const out = await (control?.completion ? wait(result) : result);
       await keep(rememberAccepted());
       return out;
     } catch (e) {
@@ -1630,7 +1643,7 @@ async function _aiWithDialectFallback(provider, model, cfg, makeCall, control = 
         throw e;
       }
       if (attempt >= _AI_DIALECT_MAX_ATTEMPTS) throw e;
-      if (status !== 400 && status !== 422) throw e;
+      if ((status !== 400 && status !== 422) || !e[_AI_HTTP_REFUSAL]) throw e;
       const repair = _aiParamRepair(e, dialect, cfg, triedTokenFields, usedTokenCapFallback);
       if (repair) {
         const nextDialect = { ...dialect, ...repair };
@@ -2125,11 +2138,27 @@ function _aiWrapBeforeRequestWithPerm(opts, checkPerm) {
 async function callAI(s, prompt, opts = {}) {
   const normalizedImgs = _aiRequireNormalizedImages(opts);
   const checkPerm = () => _ensureAIHostPermission(s);
-  const callOpts = _aiWrapBeforeRequestWithPerm(
-    { ...opts, images: normalizedImgs || undefined },
-    checkPerm
-  );
-  await checkPerm();
+  const callOpts = _aiWrapBeforeRequestWithPerm({ ...opts, images: normalizedImgs || undefined }, checkPerm);
+  const deadlineMs = _pbpStreamDeadlineMs(opts);
+  if (!deadlineMs && !opts.signal) return _aiCompletionDispatch(s, prompt, callOpts);
+  const control = _pbpStreamControl(deadlineMs, opts.signal, true);
+  try {
+    const before = callOpts.beforeRequest;
+    return await _aiCompletionDispatch(s, prompt, {
+      ...callOpts, signal: control.signal, [_PBP_STREAM_CONTROL]: control,
+      beforeRequest: async () => {
+        await control.race(before());
+        control.check();
+        control.start();
+      }
+    });
+  } finally { control.dispose(); }
+}
+
+async function _aiCompletionDispatch(s, prompt, callOpts) {
+  const control = callOpts[_PBP_STREAM_CONTROL];
+  if (control) await control.race(_ensureAIHostPermission(s));
+  else await _ensureAIHostPermission(s);
   const target = pbpAiResolveTarget(s);
   if (target.error) throw _aiTargetErrorFor(target, s);
   const p = target.provider;
@@ -2139,7 +2168,7 @@ async function callAI(s, prompt, opts = {}) {
   const cfg = _aiCompatCfg(s, p, callOpts, target);
   const model = callOpts.model || target.model;
   return _aiWithDialectFallback(p, model, cfg, (extraBody, dialect) =>
-    callOpenAICompat(cfg.endpoint, target.apiKey, model, prompt, { ...callOpts, extraBody, ...dialect }));
+    callOpenAICompat(cfg.endpoint, target.apiKey, model, prompt, { ...callOpts, extraBody, ...dialect }), control);
 }
 
 // Non-streaming protocols have different envelopes, but the same answer
@@ -2242,7 +2271,7 @@ function _pbpStripLeadingThink(text) {
 // Streaming counterpart to _pbpStripLeadingThink: cross-chunk state machine
 // ("lead" -> "in_think" -> "lead" ... -> "pass"). Buffers only while matching
 // leading `<think>` block(s); inside a leading block streams thinking chars
-// live to onThinking (feeding phase + output budget) while keeping a 7-char
+// live to onThinking (feeding phase + output budget) while keeping a possible
 // tail to catch a split `</think>`. Returns to "lead" after each `</think>` so
 // consecutive leading `<think>` blocks are all stripped. Once real answer text
 // begins (or a structured Mistral `type:"text"` delta arrives via
@@ -2266,9 +2295,13 @@ function _pbpCreateLeadingThinkFilter({ onThinking, onAnswer, onLeadChunk, onLea
       }
       return;
     }
-    if (leadBuf.length > leadCounted) {
-      const added = leadBuf.slice(leadCounted);
-      leadCounted = leadBuf.length;
+    // processLead only buffers whitespace and a possible opening tag.
+    // Charge a literal prefix when resolved (or flushed at EOF).
+    const pending = leadBuf.indexOf("<");
+    const length = pending < 0 ? leadBuf.length : pending;
+    if (length > leadCounted) {
+      const added = leadBuf.slice(leadCounted, length);
+      leadCounted = length;
       if (typeof onLeadChunk === "function") onLeadChunk(added);
     }
   };
@@ -2288,11 +2321,12 @@ function _pbpCreateLeadingThinkFilter({ onThinking, onAnswer, onLeadChunk, onLea
       }
       return;
     }
-    if (thinkBuf.length > 7) {
-      const safe = thinkBuf.slice(0, thinkBuf.length - 7);
-      thinkBuf = thinkBuf.slice(thinkBuf.length - 7);
-      if (safe) onThinking(safe);
-    }
+    // Only a possible split delimiter may wait for the next read.
+    const tail = thinkBuf.lastIndexOf("<");
+    const end = tail >= 0 && "</think>".startsWith(thinkBuf.slice(tail).toLowerCase()) ? tail : thinkBuf.length;
+    const safe = thinkBuf.slice(0, end);
+    thinkBuf = thinkBuf.slice(end);
+    if (safe) onThinking(safe);
   };
   const processLead = () => {
     const trimmed = leadBuf.replace(/^\s+/, "");
@@ -2331,23 +2365,14 @@ function _pbpCreateLeadingThinkFilter({ onThinking, onAnswer, onLeadChunk, onLea
     },
     pushStructured(chunk) {
       if (!chunk) return;
-      if (mode === "lead" && leadBuf) {
-        const trimmed = leadBuf.replace(/^\s+/, "");
-        const wsLen = sawClosedThink ? (leadBuf.length - trimmed.length) : 0;
-        const ws = wsLen ? leadBuf.slice(0, wsLen) : "";
-        const out = sawClosedThink ? trimmed : leadBuf;
-        clearLead();
-        if (ws && typeof onLeadWhitespace === "function") onLeadWhitespace(ws);
-        mode = "pass";
-        if (out) onAnswer(out);
-      } else if (mode === "in_think") {
-        const tail = thinkBuf;
-        thinkBuf = "";
-        if (tail) onThinking(tail);
-        mode = "pass";
-      } else {
-        mode = "pass";
+      // A string delta already opened (or started) an inline tag.
+      // Changing wire representations must not expose its contents.
+      if (mode === "in_think" || (mode === "lead" && leadBuf.trim())) {
+        this.push(chunk);
+        return;
       }
+      if (mode === "lead" && leadBuf) this.flush();
+      mode = "pass";
       onAnswer(chunk);
     },
     flush() {
@@ -2382,7 +2407,7 @@ function _aiCompletionEnvelope(data, protocol) {
     if (value === null) invalid();
     return value;
   };
-  if (!record(data)) invalid();
+  if (!record(data) || data.error != null || data.type === "error") invalid();
   if (protocol === "openai") {
     // Supports standard string|null content and Mistral's structured content
     // arrays ({type:"text"} answer blocks, {type:"thinking"} ignored).
@@ -2488,7 +2513,7 @@ async function callGemini(s, prompt, opts = {}) {
   const model = opts.model || s.geminiModel || _AI_BESPOKE_PROVIDERS.gemini.defaultModel;
   const cfg = _aiGeminiCfg(opts);
   return _aiWithDialectFallback("gemini", model, cfg, (extraBody, dialect) =>
-    _callGeminiOnce(s, model, prompt, { ...opts, ...(dialect || {}) }, extraBody));
+    _callGeminiOnce(s, model, prompt, { ...opts, ...(dialect || {}) }, extraBody), opts[_PBP_STREAM_CONTROL]);
 }
 
 async function _callGeminiOnce(s, model, prompt, opts, extraBody) {
@@ -2525,12 +2550,13 @@ async function _callGeminiOnce(s, model, prompt, opts, extraBody) {
 
 async function callAnthropicMessages(target, prompt, opts = {}) {
   if (!_aiAnthropicShouldNegotiate(target, opts, false)) {
-    return _callAnthropicOnce(target, prompt, opts, null);
+    const result = _callAnthropicOnce(target, prompt, opts, null);
+    return opts[_PBP_STREAM_CONTROL]?.race(result) || result;
   }
   const model = opts.model || target.model;
   const cfg = _aiAnthropicCfg(target, opts, false);
   return _aiWithDialectFallback(target.provider, model, cfg, (extraBody, dialect) =>
-    _callAnthropicOnce(target, prompt, { ...opts, ...(dialect || {}) }, extraBody));
+    _callAnthropicOnce(target, prompt, { ...opts, ...(dialect || {}) }, extraBody), opts[_PBP_STREAM_CONTROL]);
 }
 
 async function _callAnthropicOnce(target, prompt, opts, extraBody) {
@@ -2593,7 +2619,7 @@ async function callOllama(s, prompt, opts = {}) {
   const model = opts.model || s.ollamaModel || _AI_BESPOKE_PROVIDERS.ollama.defaultModel;
   const cfg = _aiOllamaCfg(s, opts);
   return _aiWithDialectFallback("ollama", model, cfg, (extraBody, dialect) =>
-    _callOllamaOnce(s, model, prompt, { ...opts, ...(dialect || {}) }, extraBody));
+    _callOllamaOnce(s, model, prompt, { ...opts, ...(dialect || {}) }, extraBody), opts[_PBP_STREAM_CONTROL]);
 }
 
 async function _callOllamaOnce(s, model, prompt, opts, extraBody) {
@@ -2627,6 +2653,7 @@ async function _callOllamaOnce(s, model, prompt, opts, extraBody) {
 // The ceiling admits the dictionary's 180 s deadline; anything outside the
 // range falls back to the 30 s default rather than waiting without bound.
 function _aiCompletionTimeout(opts) {
+  if (_pbpStreamDeadlineMs(opts)) return _pbpStreamDeadlineMs(opts);
   return Number.isSafeInteger(opts.timeoutMs) && opts.timeoutMs >= 1000 && opts.timeoutMs <= 180000 ? opts.timeoutMs : 30000;
 }
 
@@ -2804,7 +2831,7 @@ function _pbpStreamProgress(onProgress) {
   return next => {
     if (typeof onProgress !== "function" || phase === next || phase === "streaming") return;
     phase = next;
-    const warn = error => console.warn("[ai] onProgress callback failed:", error?.name || "Error");
+    const warn = error => console.warn("[ai] onProgress callback failed:", _pbpAiSafeErrName(error));
     try {
       const out = onProgress({ phase: next });
       if (out && typeof out.then === "function") out.then(null, warn);
@@ -2854,8 +2881,11 @@ function _pbpOutputBudget(opts) {
   const ws = { bytes: 0, highSurrogate: false, pendingHigh: 0, hash: 0, cpIdx: 0, cps: /** @type {number[] | null} */ (null) };
   let leadChars = 0;
   let answerChars = 0;
-  const isMirrored = () => {
-    if (!structured.bytes || !inline.bytes) return false;
+  const isMirrored = (settle) => {
+    // A channel starting with half a surrogate has no hash yet. Count
+    // the larger channel until the pair resolves, an answer arrives or
+    // EOF makes the unpaired character chargeable separately.
+    if (!structured.bytes || !inline.bytes) return !settle;
     if (structured.bytes === inline.bytes && structured.hash !== inline.hash) return false;
     const shared = Math.min(structured.cps.length, inline.cps.length);
     for (let i = 0; i < shared; i++) {
@@ -2863,14 +2893,16 @@ function _pbpOutputBudget(opts) {
     }
     return shared > 0;
   };
-  const check = () => {
+  const check = (settle = false, status = 200) => {
     if (!limit) return;
-    const thinkBody = isMirrored()
-      ? Math.max(structured.bytes, inline.bytes)
-      : (structured.bytes + inline.bytes);
+    // A trailing high surrogate already costs at least the three bytes of
+    // U+FFFD. A low surrogate in the next frame turns that into four total.
+    const outer = structured.bytes + (structured.highSurrogate ? 3 : 0);
+    const inner = inline.bytes + (inline.highSurrogate ? 3 : 0);
+    const thinkBody = isMirrored(settle) ? Math.max(outer, inner) : outer + inner;
     const thinkBytes = thinkBody + ws.bytes;
     if (Math.ceil(thinkBytes / 4) + Math.ceil((answerChars + leadChars) / 4) <= limit) return;
-    throw Object.assign(_aiCompletionError("output_budget_exceeded", null, 200), { [_PBP_BUDGET_STOP]: true });
+    throw Object.assign(_aiCompletionError("output_budget_exceeded", null, status), { [_PBP_BUDGET_STOP]: true });
   };
   const pushByte = (slot, b) => {
     slot.bytes += 1;
@@ -2932,8 +2964,9 @@ function _pbpOutputBudget(opts) {
     answer(text) {
       if (!limit || typeof text !== "string" || !text) return;
       answerChars += text.length;
-      check();
-    }
+      check(true);
+    },
+    finish(status) { check(true, status); }
   };
 }
 
@@ -3080,6 +3113,7 @@ function _pbpStreamContract(protocol, opts) {
   const budget = _pbpOutputBudget(opts);
   return {
     onRaw(obj) {
+      opts?.[_PBP_STREAM_CONTROL]?.check();
       let thought = "";
       try {
         thought = _pbpStreamThinking(protocol, obj);
@@ -3088,6 +3122,7 @@ function _pbpStreamContract(protocol, opts) {
         else if (trackFinish) collectFinishOnly(obj);
       } catch (_) { /* swallow-ok: malformed provider thinking delta; strict mode marks badShape */ if (strict) badShape(); }
       budget.thinking(thought);        // may throw the budget stop
+      opts?.[_PBP_STREAM_CONTROL]?.check();
     },
     // Visible reasoning parsed out of a leading `<think>` block on raw-format
     // compatible streams: feeds phase + inline thinking budget (deduplicated
@@ -3096,6 +3131,7 @@ function _pbpStreamContract(protocol, opts) {
       if (typeof thought !== "string" || !thought) return;
       phase("thinking");
       budget.inlineThinking(thought);
+      opts?.[_PBP_STREAM_CONTROL]?.check();
     },
     // Leading whitespace buffered or discarded before `<think>`: counts
     // against totalOutputBudget without triggering phase("thinking").
@@ -3104,13 +3140,18 @@ function _pbpStreamContract(protocol, opts) {
     onLeadWhitespace(ws) { budget.leadWhitespace(ws); },
     // Counted before the text is forwarded: a delta that crosses the budget
     // never reaches onDelta.
-    onText(text) { budget.answer(text); phase("streaming"); },
+    onText(text) {
+      budget.answer(text);
+      phase("streaming");
+      opts?.[_PBP_STREAM_CONTROL]?.check();
+    },
     onParseError() {
       if (strict && !invalid) invalid = "response_json";
       else if (trackFinish) parseError = true;
     },
     // Throws the contract error, or returns normally when the stream may be used.
     finish(full, status) {
+      budget.finish(status);
       if (!strict) {
         if (!trackFinish) return;
         let finalState = state;
@@ -3127,6 +3168,7 @@ function _pbpStreamContract(protocol, opts) {
           : "";
         if (trackTruncated && isTruncated) {
           try { opts.onTruncated(); } catch (e) { console.warn("[pbp-ai] onTruncated callback failed:", _pbpAiSafeErrName(e)); }
+          opts[_PBP_STREAM_CONTROL]?.check();
         }
         if (typeof opts?.onFinish === "function") {
           try {
@@ -3140,6 +3182,7 @@ function _pbpStreamContract(protocol, opts) {
               status
             });
           } catch (e) { console.warn("[pbp-ai] onFinish callback failed:", _pbpAiSafeErrName(e)); }
+          opts[_PBP_STREAM_CONTROL]?.check();
         }
         return;
       }
@@ -3178,8 +3221,8 @@ function _pbpAbortError() {
   return new DOMException("The operation was aborted.", "AbortError");
 }
 
-// Call-level absolute deadline for a stream that declares deadlineMs (1-180 s;
-// the dictionary passes 180000). callAIStream creates it, but deadlineAt is
+// Shared cancellation and absolute deadline for calls declaring deadlineMs (1-180 s;
+// the dictionary passes 180000). Both transports share this logic. The clock is
 // set only once the FIRST transport dispatch guard has passed: permission
 // checks, the first capability read and the first guard wait are not counted.
 // From then on every attempt, guard, capability read/write and error-body read
@@ -3194,7 +3237,7 @@ function _pbpStreamDeadlineMs(opts) {
   const ms = opts?.deadlineMs;
   return Number.isSafeInteger(ms) && ms >= 1000 && ms <= 180000 ? ms : 0;
 }
-function _pbpStreamControl(deadlineMs, callerSignal) {
+function _pbpStreamControl(deadlineMs, callerSignal, completion = false) {
   const internal = new AbortController();
   let deadlineAt = 0, timer = null, expired = false, rejectExpiry = null;
   const expiry = new Promise((_, reject) => { rejectExpiry = reject; });
@@ -3209,37 +3252,47 @@ function _pbpStreamControl(deadlineMs, callerSignal) {
     expired = true;
     clearTimeout(timer);
     internal.abort();
-    rejectExpiry(timeoutError());
+    rejectExpiry(callerSignal?.aborted ? _pbpAbortError() : timeoutError());
   };
+  // A cancellation also wakes permission, owner and capability waits, even
+  // before the first dispatch has armed the timer.
+  if (callerSignal?.aborted) fire();
+  else callerSignal?.addEventListener("abort", fire, { once: true });
   // A throttled timer may run late; the clock still decides.
   const overdue = () => { if (deadlineAt && !expired && Date.now() >= deadlineAt) fire(); };
   const failure = () => (callerSignal && callerSignal.aborted ? _pbpAbortError() : timeoutError());
   return {
-    signal: internal.signal,
+    signal: internal.signal, completion,
     get expired() { overdue(); return expired; },
     failure,
     start() {
-      if (deadlineAt) return;
+      if (!deadlineMs || deadlineAt || expired) return;
       deadlineAt = Date.now() + deadlineMs;
       timer = setTimeout(fire, deadlineMs);
     },
     // Throws failure() once the deadline has passed; a no-op before start().
     check() { overdue(); if (expired) throw failure(); },
     // Settles like `promise`, or rejects with failure() when the deadline
-    // passes first. Before start() it is `promise` itself.
+    // passes first. Only the caller can cancel before start().
     race(promise) {
-      if (!deadlineAt) return promise;
+      // The first completion may enter here before its async dispatch
+      // guard arms the timer. Subscribe now, even without a caller signal.
       overdue();
-      return Promise.race([expiry, promise]).catch(error => { throw expired ? failure() : error; });
+      return Promise.race([expiry, promise]).then(value => {
+        overdue();
+        if (expired) throw failure();
+        return value;
+      }, error => { overdue(); throw expired ? failure() : error; });
     },
-    // For a wait whose outcome is already decided: stop waiting at the
-    // deadline, but never turn that outcome into a failure.
-    settle(promise) {
-      if (!deadlineAt) return promise;
+    // Recording an accepted body cannot turn a result into a timeout.
+    // Explicit caller cancellation still owns the final handoff.
+    async settle(promise) {
+      if (!deadlineAt && !callerSignal) return promise;
       overdue();
-      return Promise.race([expiry, promise]).catch(() => { /* swallow-ok: stream cleanup settle waits up to deadline without failing */ });
+      await Promise.race([expiry, promise]).catch(() => { /* swallow-ok: memo failures and deadlines leave the paid result intact */ });
+      if (callerSignal?.aborted) throw _pbpAbortError();
     },
-    dispose() { clearTimeout(timer); }
+    dispose() { clearTimeout(timer); callerSignal?.removeEventListener("abort", fire); }
   };
 }
 
@@ -3252,7 +3305,7 @@ function _pbpStreamControl(deadlineMs, callerSignal) {
 // on every received network chunk — covers time-to-first-byte AND
 // mid-stream stalls. (Byte-level, not delta-level: an SSE keep-alive
 // comment also resets it, which is the desired liveness semantics.)
-// With a call deadline (opts[_PBP_STREAM_CONTROL]) the idle timer is off: a
+// With a valid deadlineMs the idle timer is off: a
 // slow model may stay silent for longer than 30 s, and the guard, fetch,
 // error-body read and every read are raced against the shared deadline.
 // Rejections, in priority order when several apply: the CALLER's AbortError >
@@ -3269,14 +3322,14 @@ function _pbpStreamControl(deadlineMs, callerSignal) {
  * @param {{ hasImages?: boolean, imagePayloads?: string[] } | null} [errCtx]
  */
 async function _pbpStreamRead(url, init, opts, providerName, consume, errCtx = null) {
-  const ctrl = _pbpChainAbort(opts.signal);
   const control = opts[_PBP_STREAM_CONTROL] || null;
+  const ctrl = _pbpChainAbort(control ? null : opts.signal);
   const wait = control ? promise => control.race(promise) : promise => promise;
   let timedOut = false;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let idleTimer = undefined;
   let status = 0;
-  const resetIdle = control ? () => {} : () => {
+  const resetIdle = _pbpStreamDeadlineMs(opts) ? () => {} : () => {
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => { timedOut = true; ctrl.abort(); }, PBP_STREAM_IDLE_MS);
   };
@@ -3293,6 +3346,7 @@ async function _pbpStreamRead(url, init, opts, providerName, consume, errCtx = n
   try {
     resetIdle();
     if (typeof opts.onDispatch === "function") opts.onDispatch();
+    ctrl.signal.throwIfAborted();
     const res = await wait(fetch(url, { ...init, redirect: "error", signal: ctrl.signal }));
     status = res.status;
     // Headers received: start a fresh idle window for time-to-first-byte.
@@ -3320,6 +3374,7 @@ async function _pbpStreamRead(url, init, opts, providerName, consume, errCtx = n
     }
     buf += decoder.decode();
     consume(buf, true);
+    control?.check();
     return res.status;
   } catch (e) {
     const callerAborted = !!(opts.signal && opts.signal.aborted);
@@ -3387,6 +3442,7 @@ function _pbpSseConsumer(extractDelta, onText, onRaw, onParseError, onFlush) {
       let obj;
       try { obj = JSON.parse(ev); } catch (_) { /* swallow-ok: non-JSON SSE frame reported via onParseError */ if (onParseError) onParseError(); continue; }
       if (onRaw) onRaw(obj);            // T4: opportunistic usage side-channel (per parsed chunk)
+      if (obj?.error != null || obj?.type === "error") continue;
       const d = extractDelta(obj);
       if (d) onText(d);
     }
@@ -3454,7 +3510,7 @@ async function _streamOpenAICompat(baseUrl, apiKey, model, prompt, opts, onDelta
     onAnswer: (d) => { contract.onText(d); full += d; onDelta(d, full); }
   });
   let lastDeltaStructured = false;
-  let sawStructuredContentArray = false;
+  let sawStructuredThinking = false;
   const status = await _pbpStreamRead(
     `${baseUrl.replace(/\/+$/, "")}/chat/completions`,
     {
@@ -3477,13 +3533,15 @@ async function _streamOpenAICompat(baseUrl, apiKey, model, prompt, opts, onDelta
     },
     opts, "API",
     _pbpSseConsumer(_pbpOpenAIDelta,
-      (d) => ((lastDeltaStructured || sawStructuredContentArray) ? thinkFilter.pushStructured(d) : thinkFilter.push(d)),
+      (d) => ((lastDeltaStructured || sawStructuredThinking) ? thinkFilter.pushStructured(d) : thinkFilter.push(d)),
       (obj) => {
         const content = obj?.choices?.[0]?.delta?.content;
         const isArr = Array.isArray(content);
         lastDeltaStructured = isArr;
-        if (isArr && content.some(item => item && (item.type === "thinking" || item.type === "text"))) {
-          sawStructuredContentArray = true;
+        // An array can just continue a string <think> tag. Only an
+        // explicit structured thinking block changes later string semantics.
+        if (isArr && content.some(item => item?.type === "thinking")) {
+          sawStructuredThinking = true;
         }
         usage.onRaw(obj);
         contract.onRaw(obj);
@@ -3624,6 +3682,7 @@ async function _streamOllama(s, prompt, opts, onDelta) {
       try { obj = JSON.parse(trimmed); } catch (_) { /* swallow-ok: malformed NDJSON line reported to stream contract */ contract.onParseError(); continue; }
       usage.onRaw(obj);                 // T4: final done:true chunk carries the counts
       contract.onRaw(obj);
+      if (obj?.error != null) continue;
       const d = _pbpOllamaDelta(obj);
       if (d) thinkFilter.push(d);
     }
@@ -3687,7 +3746,7 @@ async function callAIStream(s, prompt, opts = {}, onDelta) {
   if (typeof opts.onProgress === "function") opts = { ...opts, [_PBP_STREAM_PHASE]: _pbpStreamProgress(opts.onProgress) };
   // The call-level deadline travels like the phase reporter, on a private key.
   const deadlineMs = _pbpStreamDeadlineMs(opts);
-  const control = deadlineMs ? _pbpStreamControl(deadlineMs, opts.signal) : null;
+  const control = deadlineMs || opts.signal ? _pbpStreamControl(deadlineMs, opts.signal) : null;
   if (control) opts = { ...opts, [_PBP_STREAM_CONTROL]: control };
   try {
     return await _aiStreamDispatch(s, prompt, opts, cb, control);
@@ -3697,7 +3756,8 @@ async function callAIStream(s, prompt, opts = {}, onDelta) {
 }
 
 async function _aiStreamDispatch(s, prompt, opts, cb, control) {
-  await _ensureAIHostPermission(s);
+  if (control) await control.race(_ensureAIHostPermission(s));
+  else await _ensureAIHostPermission(s);
   const target = pbpAiResolveTarget(s);
   if (target.error) throw _aiTargetErrorFor(target, s);
   const p = target.provider;

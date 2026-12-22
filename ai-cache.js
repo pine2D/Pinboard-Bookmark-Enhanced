@@ -160,9 +160,10 @@ async function pbpAiCacheGet(key) {
 // keys the account name and page URL -- exactly what the leave-a-trace rule
 // bars.
 function _pbpAiWarn(op, key, error) {
-  try { console.warn("[pbp-ai-cache] " + op + " failed pool=" + _pbpAiPoolForKey(key) + ":", (error && error.name) || "", (error && error.message) || ""); } catch (_) { /* swallow-ok: diagnostic logger itself must never throw */ }
+  const errorName = typeof pbpSafeErrorName === "function" ? pbpSafeErrorName(error) : "Error";
+  try { console.warn("[pbp-ai-cache] " + op + " failed pool=" + _pbpAiPoolForKey(key) + ":", errorName); } catch (_) { /* swallow-ok: diagnostic logger itself must never throw */ }
   if (typeof pbpRecordDiagError === "function") {
-    pbpRecordDiagError({ surface: "ai", op: "ai_cache", code: "idb", errorName: error && error.name });
+    pbpRecordDiagError({ surface: "ai", op: "ai_cache", code: "idb", errorName });
   }
 }
 
@@ -503,7 +504,7 @@ async function pbpAiCacheStats() {
       };
     });
   } catch (e) {
-    console.warn("[ai-cache] stats failed:", (e && e.name) || "", (e && e.message) || "");
+    console.warn("[ai-cache] stats failed:", typeof pbpSafeErrorName === "function" ? pbpSafeErrorName(e) : "Error");
     return null;
   }
 }
@@ -605,7 +606,7 @@ async function pbpAiLoadSummaryOwnership(account, url, notes) {
   catch (e) {
     // The receipt stays: a failed hash proves no mismatch. Only the platform
     // error is logged, never the account, page or notes.
-    console.warn("[pbp-ai-cache] summary receipt hash failed:", (e && e.name) || "", (e && e.message) || "");
+    console.warn("[pbp-ai-cache] summary receipt hash failed:", typeof pbpSafeErrorName === "function" ? pbpSafeErrorName(e) : "Error");
     return null;
   }
   if (notesHash !== receipt.notesHash) {
@@ -656,7 +657,7 @@ async function pbpAiClaimSummaryOwnership(queueId, account, url, notes) {
   let notesHash;
   try { notesHash = await pbpAiSummaryTextHash(notes); }
   catch (e) {
-    console.warn("[pbp-ai-cache] summary hold hash failed:", (e && e.name) || "", (e && e.message) || "");
+    console.warn("[pbp-ai-cache] summary hold hash failed:", typeof pbpSafeErrorName === "function" ? pbpSafeErrorName(e) : "Error");
     return false;
   }
   if (notesHash !== hold.notesHash) return false;

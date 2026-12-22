@@ -2,6 +2,8 @@
 <html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="37"><title>ai-cache Tests</title>
 <style>body{font-family:monospace;padding:16px}.case{padding:5px;border-bottom:1px solid #ddd}.pass{color:#176}.fail{color:#b00}</style>
 </head><body><div id="results"></div>
+<script src="fixtures/chrome-mock.js"></script>
+<script src="../shared.js"></script>
 <script src="../ai-cache.js"></script>
 <script>
 let pass = 0, fail = 0;
@@ -645,7 +647,7 @@ async function cursorSteps(run) {
     const notes = "Private notes\n\n<blockquote>Private summary</blockquote>";
     const range = { start: "Private notes\n\n".length, end: notes.length };
     const key = pbpAiSummaryOwnershipKey(account, url);
-    const failure = () => Object.assign(new Error("synthetic platform failure"), { name: "UnknownError" });
+    const failure = () => Object.assign(new Error("synthetic platform failure " + notes), { name: "UnknownError" });
     const originalWarn = console.warn;
     const originalOpen = window._pbpAiOpenDB;
     const originalHash = window.pbpAiSummaryTextHash;
@@ -670,7 +672,7 @@ async function cursorSteps(run) {
         finally { window._pbpAiOpenDB = originalOpen; window.pbpAiSummaryTextHash = originalHash; }
         assert(expected(value), label + ": resolved " + JSON.stringify(value));
         const logged = warnings.slice(before);
-        assert(logged.some((line) => line.includes("UnknownError") && line.includes("synthetic platform failure")),
+        assert(logged.some((line) => line.includes("UnknownError")),
           label + ": no trace of the failure in " + JSON.stringify(logged));
         for (const secret of [account, "secret.example", "private-article", "Private notes", "Private summary"]) {
           assert(!logged.some((line) => line.includes(secret)), label + ": the trace leaked " + secret);
