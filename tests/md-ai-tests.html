@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1321"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1326"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -607,7 +607,6 @@ suite("pbpAiEstimateTokensText", () => {
     assert(!fb.includes("pbpAiEstimateTokens("), "fallback must not keep the numeric entry point");
     const start = _pbpTrStart.toString();
     assert(start.includes("_pbpTrUsageFallback(st, u.got, sentText, full)"), "batch site must pass text");
-    assert(start.includes("_pbpTrUsageFallback(st, u.got, seg.text, full)"), "single site must pass text");
   });
 
   test("skim usage fallback is fed the prompt text", () => {
@@ -2111,7 +2110,7 @@ suiteIf("_pbpTrIs429 / _pbpTrMissingIds", "_pbpTrIs429", () => {
     ok(r.done === 1 && r.failed.length === 0 && singles === 0, JSON.stringify(r));
   });
 
-  await atest("missing id from stream -> single downgrade fills it", async () => {
+  await atest("a missing id stays failed until the reader retries", async () => {
     const r = await pbpTrRunQueue({
       batches: [segs([1, 2, 3])],
       requestBatch: async (segments, onItem) => {
@@ -2121,10 +2120,10 @@ suiteIf("_pbpTrIs429 / _pbpTrMissingIds", "_pbpTrIs429", () => {
       requestSingle: async (seg) => "single:" + seg.text,
       onFill: () => {}, onBlockFail: () => { throw new Error("no fail"); }, onProgress: () => {}
     });
-    ok(r.done === 3 && r.failed.length === 0, "downgrade filled: " + JSON.stringify(r));
+    ok(r.done === 2 && r.failed.length === 1 && r.failed[0].id === 2, "missing item silently retried: " + JSON.stringify(r));
   });
 
-  await atestNetSerial("K95: missing id logs one scalar info downgrade observation, never console.warn or source text", async () => {
+  await atestNetSerial("K95: missing id logs one scalar info observation, never console.warn or source text", async () => {
     // Deliberately digit-free source words (unlike segs()'s "block " + id) so a
     // stray numeral in the line (missing=1, chars=NN) can't false-positive
     // the leak check below.
@@ -2150,12 +2149,12 @@ suiteIf("_pbpTrIs429 / _pbpTrMissingIds", "_pbpTrIs429", () => {
         requestSingle: async (seg) => "single:" + seg.text,
         onFill: () => {}, onBlockFail: () => { throw new Error("no fail"); }, onProgress: () => {}
       });
-      ok(r.done === 3 && r.failed.length === 0, "downgrade still fills: " + JSON.stringify(r));
-      ok(warnCalls.length === 0, "must not call console.warn on handled downgrade, saw " + warnCalls.length);
+      ok(r.done === 2 && r.failed.length === 1, "incomplete batch was retried: " + JSON.stringify(r));
+      ok(warnCalls.length === 0, "must not call console.warn on incomplete batch, saw " + warnCalls.length);
       ok(infoCalls.length === 1, "exactly one console.info call for the whole batch, saw " + infoCalls.length);
       ok(infoCalls[0].length === 1 && typeof infoCalls[0][0] === "string", "single formatted string arg, got " + JSON.stringify(infoCalls[0]));
       const line = infoCalls[0][0];
-      ok(line.startsWith("[pbp-tr] batch downgrade: "), "info prefix: " + line);
+      ok(line.startsWith("[pbp-tr] batch incomplete: "), "info prefix: " + line);
       ok(!line.includes("[object Object]"), "no [object Object]: " + line);
       ok(/chars=[1-9]\d*/.test(line), "positive chars in line: " + line);
       ok(/cjkShare=0(?:\.0+)?\b/.test(line), "cjkShare in line: " + line);
@@ -2168,7 +2167,7 @@ suiteIf("_pbpTrIs429 / _pbpTrMissingIds", "_pbpTrIs429", () => {
     }
   }, report);
 
-  await atestNetSerial("K95: batch downgrade distinguishes omitted, placeholder, ratio, truncation, and redacts custom targets", async () => {
+  await atestNetSerial("K95: batch incomplete distinguishes omitted, placeholder, ratio, truncation, and redacts custom targets", async () => {
     const batch = [
       { id: 1, text: "keep link [site](⟦L1⟧) intact here" },
       { id: 2, text: "short source segment" },
@@ -2193,7 +2192,7 @@ suiteIf("_pbpTrIs429 / _pbpTrMissingIds", "_pbpTrIs429", () => {
         requestSingle: async (seg) => seg.id === 1 ? "保留 [站点](⟦L1⟧) 完整" : "T:" + seg.text,
         onFill: () => {}, onBlockFail: () => { throw new Error("no fail"); }, onProgress: () => {}
       });
-      ok(r.done === 3 && r.failed.length === 0, "all three recovered by single downgrade: " + JSON.stringify(r));
+      ok(!r.done && r.failed.length === 3, "gate failures triggered paid retries: " + JSON.stringify(r));
       ok(warnCalls.length === 0, "must not call console.warn");
       ok(infoCalls.length === 1, "one console.info line, saw " + infoCalls.length);
       const line = infoCalls[0][0];
@@ -2205,7 +2204,7 @@ suiteIf("_pbpTrIs429 / _pbpTrMissingIds", "_pbpTrIs429", () => {
     }
   }, report);
 
-  await atest("ratio-failed item goes to downgrade; failed single -> onBlockFail", async () => {
+  await atest("ratio-failed item reaches onBlockFail without an automatic single", async () => {
     const failedIds = [];
     const r = await pbpTrRunQueue({
       batches: [segs([1, 2])],
@@ -2214,10 +2213,26 @@ suiteIf("_pbpTrIs429 / _pbpTrMissingIds", "_pbpTrIs429", () => {
         onItem({ id: 2, text: "x".repeat(160) }); // runaway expansion (t > o*4+20) -> rejected fill
         return { seenIds: new Set([1, 2]) };
       },
-      requestSingle: async () => null, // downgrade also unusable
+      requestSingle: async () => "unexpected",
       onFill: () => {}, onBlockFail: (id) => failedIds.push(id), onProgress: () => {}
     });
     ok(r.done === 1 && r.failed.length === 1 && failedIds.join(",") === "2", JSON.stringify(r));
+  });
+
+  await atest("a late rate-limit error cannot retry a batch that already returned even an invalid item", async () => {
+    for (const id of [1, 999]) {
+      let calls = 0, sleeps = 0;
+      const r = await pbpTrRunQueue({
+        batches: [segs([1])], backoffMs: [1], sleep: async () => { sleeps++; },
+        requestBatch: async (segments, onItem) => {
+          calls++;
+          onItem({ id, text: "T:" + segments[0].text });
+          throw Object.assign(new Error("HTTP 429"), { status: 429 });
+        },
+        onFill() {}, onBlockFail() {}, onProgress() {}
+      });
+      ok(!sleeps && calls === 1 && !r.done && r.failed.length === 1, "late 429 for id " + id + " retried " + sleeps);
+    }
   });
 
   await atest("429 backs off then succeeds; pool drains to 1 worker", async () => {
@@ -5245,7 +5260,7 @@ suite("translation view shortcuts and anchors", () => {
     const realScrollBy = window.scrollBy;
     const scrollDesc = Object.getOwnPropertyDescriptor(window, "scrollY");
     window.matchMedia = () => ({ matches: true });
-    window.scrollBy = (x, y) => { by = { x, y }; };
+    window.scrollBy = opts => { by = opts; };
     Object.defineProperty(window, "scrollY", { configurable: true, value: 100 });
     document.body.classList.add("tr-bilingual");
     focus.focus();
@@ -5256,7 +5271,8 @@ suite("translation view shortcuts and anchors", () => {
       assert(document.body.classList.contains("tr-only"), "translated class set");
       assert(!document.body.classList.contains("tr-bilingual"), "bilingual class cleared");
       assertEq(scrolled && scrolled.behavior, "instant", "instant scroll");
-      assertEq(Math.round(by.y), 20, "translated-side fraction restored");
+      assertEq(by.behavior, "instant", "fraction restored instantly");
+      assertEq(Math.round(by.top), 20, "translated-side fraction restored");
       assertEq(document.activeElement, focus, "focus retained");
     } finally {
       window.matchMedia = realMatch;
@@ -13776,6 +13792,88 @@ window._t4AsyncDone = (async function () {
     host.appendChild(div); SKIP++; return;
   }
 
+  await atest("cache restored after a language or article switch cannot enter the current layer", async () => {
+    const saved = _pbpTrState, get = window.pbpTrCacheGet, getView = window.pbpTrViewGet;
+    const view = _t4View("<p>alpha</p>");
+    window.pbpTrViewGet = async () => null;
+    try {
+      for (const change of ["lang", "article", "model", "owner"]) {
+        const st = _pbpTrState = _t4TrState();
+        st.work = [_t4Work(1, "alpha", 0)];
+        let finish;
+        window.pbpTrCacheGet = () => new Promise(resolve => { finish = resolve; });
+        const read = _pbpTrProbeCache(st);
+        if (change === "lang") st.target = { code: "de", name: "German" };
+        if (change === "article") { st.rev++; st.work = [{ ...st.work[0], rev: st.rev }]; }
+        if (change === "model") st.modelKey = "other";
+        if (change === "owner") st.account = "other";
+        finish({ blocks: { h1_0: "旧译文" }, meta: { pg: 1 } });
+        await read;
+        assert(!st.trMd[1] && !st.cacheMeta && !view.querySelector(".pb-tr"), "stale restoration after " + change);
+      }
+    } finally {
+      _pbpTrState = saved; window.pbpTrCacheGet = get; window.pbpTrViewGet = getView; view.remove();
+    }
+  });
+  await atest("late view preference cannot undo a manual switch", async () => {
+    const saved = _pbpTrState, get = window.pbpTrCacheGet, getView = window.pbpTrViewGet;
+    const view = _t4View("<p>alpha</p>"), st = _pbpTrState = _t4TrState();
+    st.work = [_t4Work(1, "alpha", 0)];
+    const section = document.createElement("div"); section.id = "tr-section"; document.body.prepend(section);
+    const before = document.body.className, hook = window.pbpViewMarkdown;
+    window.pbpTrCacheGet = async () => ({ blocks: { h1_0: "译文" } });
+    let finish;
+    window.pbpTrViewGet = () => new Promise(resolve => { finish = resolve; });
+    try {
+      const read = _pbpTrProbeCache(st); await Promise.resolve();
+      assert(typeof finish === "function", "remembered view read started");
+      _pbpTrSetMode(st, "translated", false);
+      finish({ lang: st.target.code, mode: "bilingual" });
+      await read;
+      assertEq(st.mode, "translated", "newer choice wins");
+    } finally {
+      section.remove(); document.body.className = before; window.pbpViewMarkdown = hook;
+      _pbpTrState = saved; window.pbpTrCacheGet = get; window.pbpTrViewGet = getView; view.remove();
+    }
+  });
+  await atest("pending transition to original cannot restore an old anchor across replacement", async () => {
+    const saved = _pbpTrState, savedVT = document.startViewTransition, reduce = window.pbpPrefersReducedMotion;
+    const setView = window.pbpTrViewSet, before = document.body.className, hook = window.pbpViewMarkdown;
+    const st = _pbpTrState = _t4TrState(), view = _t4View("<p>old paragraph</p>");
+    let apply, settled = 0;
+    window.pbpTrViewSet = async () => {};
+    window.pbpPrefersReducedMotion = () => false;
+    document.startViewTransition = fn => { apply = fn; return { finished: Promise.resolve() }; };
+    view.firstChild.getBoundingClientRect = () => ({ top: -10, bottom: 90, height: 100 });
+    try {
+      _pbpTrSetMode(st, "translated", false);
+      _pbpTrSetMode(st, "original", true);
+      assert(typeof apply === "function" && document.body.classList.contains("tr-only"), "pending original transition");
+      _pbpTrOnArticleWillReplace({ revision: 1 });
+      const cleared = !document.body.classList.contains("tr-only");
+      view.innerHTML = "<p>new paragraph</p>"; pbpAiIndexBlocks(view);
+      view.firstChild.scrollIntoView = () => { settled++; };
+      apply();
+      assert(cleared && !settled && !window.pbpViewMarkdown, "old transition reached a new document");
+    } finally {
+      _pbpTrState = saved; document.startViewTransition = savedVT; window.pbpPrefersReducedMotion = reduce;
+      window.pbpTrViewSet = setView; document.body.className = before; window.pbpViewMarkdown = hook; view.remove();
+    }
+  });
+  await atest("a paid stream followed by a rate-limit-shaped error rolls back without a fresh request", async () => {
+    let sent = 0, rollbacks = 0, completed = 0;
+    const r = await pbpTrRunQueue({
+      batches: [[{ id: 1, text: "source sentence" }]], sleep: async () => {},
+      requestBatch: async (_segments, onItem) => {
+        sent++;
+        onItem({ id: 1, text: "translated sentence" });
+        throw Object.assign(new Error("rate limit"), { status: 200 });
+      },
+      onFill() {}, onProgress() {}, onBlockFail() {}, onRollback() { rollbacks++; }, onBatchComplete() { completed++; }
+    });
+    assert(sent === 1 && rollbacks === 1 && !completed && r.failed.length === 1 && !r.done, "replayed a paid partial stream");
+  });
+
   await atest("a translate run parked on the work build issues no request after a replacement", async () => {
     const saved = _pbpTrState;
     const savedStream = window.callAIStream;
@@ -13807,7 +13905,7 @@ window._t4AsyncDone = (async function () {
     }
   });
 
-  await atest("_pbpTrStart wires callAIStream opts.onTruncated into the batch downgrade info log", async () => {
+  await atest("_pbpTrStart wires callAIStream opts.onTruncated into the batch incomplete info log", async () => {
     const saved = _pbpTrState;
     const savedStream = window.callAIStream;
     const savedSummary = window.getAICache;
@@ -13844,13 +13942,14 @@ window._t4AsyncDone = (async function () {
     console.warn = (...args) => { warnCalls.push(args); };
     try {
       await _pbpTrStart(st);
-      assertEq(callIdx, 2, "batch plus one single-block downgrade retry");
-      assertEq(warnCalls.length, 0, "no console.warn emitted on truncated batch downgrade: " + JSON.stringify(warnCalls));
-      const trInfo = infoCalls.map((a) => String(a[0] || "")).filter((s) => s.startsWith("[pbp-tr] batch downgrade:"));
-      assertEq(trInfo.length, 1, "one batch downgrade info log: " + JSON.stringify(trInfo));
+      assertEq(callIdx, 1, "no second request after truncation");
+      assertEq(st.usage.inTok, pbpAiEstimateTokensText("first alpha block\nsecond beta block"), "only sent batch text counted");
+      assertEq(warnCalls.length, 0, "no console.warn emitted on truncated batch incomplete: " + JSON.stringify(warnCalls));
+      const trInfo = infoCalls.map((a) => String(a[0] || "")).filter((s) => s.startsWith("[pbp-tr] batch incomplete:"));
+      assertEq(trInfo.length, 1, "one batch incomplete info log: " + JSON.stringify(trInfo));
       assert(trInfo[0].includes("missing=1 omitted=1 placeholder=0 ratio=0 truncated=1"), "truncated=1 reported: " + trInfo[0]);
       assertEq(st.trMd[1], "第一段译文", "first block filled from batch");
-      assertEq(st.trMd[2], "第二段译文", "second block recovered via downgrade");
+      assert(!(2 in st.trMd) && view.querySelector(".pb-tr-err .pb-tr-err-retry"), "missing translation has a manual retry");
     } finally {
       console.info = realInfo;
       console.warn = realWarn;
@@ -18173,6 +18272,35 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       assertEq(ta.value, "Fresh session draft", "F3 new session draft preserved");
       assertEq(document.querySelectorAll("#ask-thread .ask-q").length, 0, "F3 no old bubble leaked into new session");
 
+      // A text-only request must revalidate the provider after a permission
+      // check too, even when no storage change notification reached this tab.
+      storedSettings = hostA;
+      pbpAiInvalidateSettingsCache();
+      pbpAskRefreshSettings(hostA);
+      toasts.length = 0;
+      _pbpAskSetAttachedImage(null);
+      let guards = 0;
+      window.callAIStream = async (settings, _prompt, opts) => {
+        await opts.beforeRequest();
+        guards++;
+        storedSettings = hostB;
+        assert(!opts.images, "plain text cannot carry an attachment");
+        await opts.afterPermissionCheck();
+        sentTo.push(pbpAiResolveTarget(settings).endpoint);
+        return "late reply";
+      };
+      ta.value = "Plain text with a changed destination";
+      await _pbpAskSend();
+      assertEq(guards, 1, "text Ask reached the permission boundary");
+      assertEq(sentTo.length, 0, "changed destination must not dispatch plain text");
+      assert(toasts.includes(t("aiErrorTargetChanged")), "plain text needs the non-image target change message");
+
+      assertEq(_pbpAskState.s.aiProvider, hostB.aiProvider, "a later user retry sees the new text destination");
+      document.querySelector("#ask-thread .ask-retry").click();
+      for (let i = 0; i < 100 && (!sentTo.length || _pbpAskState.running); i++) await new Promise(r => setTimeout(r, 10));
+      assertEq(sentTo.join(), pbpAiResolveTarget(hostB).endpoint, "one explicit retry succeeds on B without an onChanged event");
+      sentTo.length = 0;
+
       // F6: target switch AFTER beforeRequest passed (image already submitted to A) shows visionTargetChangedAfterSend (not "not sent")
       storedSettings = hostA;
       pbpAiInvalidateSettingsCache();
@@ -18267,6 +18395,39 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       await new Promise((r) => setTimeout(r, 35));
       assertEq(sentTo.length, 0, "F2-c Explain permission retry sent 0 requests to B");
       assert(!pop.matches(":popover-open"), "F2-c Explain popover closed on target change");
+
+      // Text calls do not carry an image draft. A retry must be able to use
+      // the settings observed at the permission boundary without a reload.
+      const textCap = { text: "Telemetry", range: document.createRange() };
+      const textCtx = { sentence: "Telemetry metrics.", blockText: "Telemetry metrics.", prevText: "", nextText: "" };
+      _pbpExplainAction = "explain";
+      _pbpExplainCap = textCap;
+      _pbpExplainCtx = textCtx;
+      pop.showPopover();
+      pbpExplainRefreshSettings(hostA);
+      storedSettings = hostA;
+      let next = hostB;
+      window.callAIStream = async (settings, _prompt, opts) => {
+        await opts.beforeRequest();
+        storedSettings = next;
+        await opts.afterPermissionCheck();
+        sentTo.push(pbpAiResolveTarget(settings).endpoint);
+        return "ok";
+      };
+      await _pbpExplainRun(textCap, textCtx, pop);
+      assertEq(sentTo.length, 0, "no text Explanation dispatched to a changed destination");
+      assert(!pop.matches(":popover-open"), "changing provider dismisses the prior Explanation");
+      pop.showPopover();
+      await _pbpExplainRun(textCap, textCtx, pop);
+      assertEq(sentTo.join(), pbpAiResolveTarget(hostB).endpoint, "next explicit Explanation uses B");
+      next = { ...hostB, previewAiEnabled: false };
+      _pbpExplainAction = "translate";
+      await _pbpExplainRun(textCap, textCtx, pop);
+      assertEq(sentTo.length, 1, "switching off AI stops translation");
+      assert(pop.matches(":popover-open"), "AI disabled message remains visible");
+      assert(pop.querySelector(".xp-ask").hidden, "follow-up unavailable when AI was disabled at the permission check");
+      assertEq(pop.querySelector(".xp-dict-msg")?.textContent, t("explainTranslateAiNotConfigured"),
+        "disabling text translation at the permission boundary shows the existing off state");
     } finally {
       if (_pbpExplainPopEl) { _pbpExplainClose(_pbpExplainPopEl); _pbpExplainPopEl.remove(); _pbpExplainPopEl = null; }
       _pbpExplainCap = null; _pbpExplainCtx = null;
@@ -18601,6 +18762,43 @@ suite("Reader Vision pure helpers (P1-C)", () => {
           headers: { "Content-Type": "text/event-stream" }
         });
       };
+      // The real stream control races the permission guard against abort.
+      // Exercise both orders of storage notification and fresh settings read.
+      for (const notify of [false, true]) {
+        storedSettings = hostA;
+        pbpAiInvalidateSettingsCache();
+        pbpAskRefreshSettings(hostA);
+        _pbpAskSetAttachedImage(null);
+        document.getElementById("ask-thread").replaceChildren();
+        fetchedUrls.length = 0;
+        let checks = 0;
+        chrome.permissions = { contains: async () => {
+          if (++checks === 2) {
+            storedSettings = { ...hostA, previewAiEnabled: false };
+            if (notify) pbpAskRefreshSettings(storedSettings);
+          }
+          return true;
+        } };
+        ta.value = "Keep this text question for an explicit retry";
+        await _pbpAskSend();
+        assert(checks >= 2 && !fetchedUrls.length && !pbpAiAvailable(_pbpAskState.s), "AI disabled before dispatch");
+        const retry = document.querySelector("#ask-thread .ask-retry");
+        assert(!!retry && !document.querySelector("#ask-thread .ask-stopped"),
+          "disabling AI must preserve text Retry, notify=" + notify);
+        assert(document.querySelector("#ask-thread .ask-err").textContent.includes(t("trAiDisabled")),
+          "AI disabled message missing");
+        retry.click();
+        assert(!fetchedUrls.length && retry.isConnected, "disabled Retry never dispatches");
+        storedSettings = hostA;
+        pbpAiInvalidateSettingsCache();
+        pbpAskRefreshSettings(hostA);
+        chrome.permissions = { contains: async () => true };
+        retry.click();
+        await waitForPhase(() => fetchedUrls.length && !_pbpAskState.running, "text retry after re-enabling AI");
+        assert(fetchedUrls.length === 1 && !document.querySelector("#ask-thread .ask-retry"),
+          "explicit Retry after re-enabling AI must succeed exactly once");
+      }
+      fetchedUrls.length = 0;
       // R3-1: switching A -> B (without onChanged) DURING final chrome.permissions.contains sends 0 fetches to A and keeps draft/image
       storedSettings = hostA;
       pbpAiInvalidateSettingsCache();
@@ -21088,6 +21286,17 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       await new Promise((r) => setTimeout(r, 30));
       assert(copied.length === 1 && copied[0].includes("Incomplete Partial B") && !copied[0].includes("Complete Answer A"),
         "Copy on incomplete Regenerate must copy visible Partial B, got: " + JSON.stringify(copied));
+      const rev = _pbpAskArticleRev;
+      try {
+        _pbpAskOnArticleWillReplace({ revision: rev + 1 });
+        view.innerHTML = "<p>Unrelated paragraph one.</p>"; pbpAiIndexBlocks(view);
+        _pbpAskOnArticleReplaced({ revision: rev + 1 });
+        _pbpAskRestoreFailedRegens();
+        const chip = bubble.querySelector(".ask-chip");
+        assert(chip && chip.disabled && chip.classList.contains("stale"), "detached Answer A can still jump to the new P1");
+        assert(!_pbpAskState.rounds[0].a.includes("[P1]") && _pbpAskState.records[0].a.includes("Answer A"),
+          "old citation in prompt or overwritten archive");
+      } finally { _pbpAskArticleRev = rev; }
     } finally {
       if (_pbpAskIsOpen()) _pbpAskSetOpen(false);
       if (_pbpReaderPanel) { _pbpReaderPanel.remove(); _pbpReaderPanel = null; }
@@ -21364,7 +21573,9 @@ suite("Reader Vision pure helpers (P1-C)", () => {
 
   await atest("Batch 1 R3 (B3b): real ReadableStream mid-stream network disconnect rolls back block, writes 0 cache, and does not mark done", async () => {
     const savedTr = _pbpTrState;
-    const savedFetch = window.fetch;
+    const savedFetch = window.fetch, savedReanchor = window.pbpHlReanchorTr;
+    const paints = [];
+    window.pbpHlReanchorTr = n => paints.push([n, !!view.querySelector(".pb-tr")]);
     const enc = new TextEncoder();
     const view = document.createElement("article");
     view.id = "rendered-view";
@@ -21410,11 +21621,12 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       assert(st.status !== "done", "mid-stream network disconnect must not mark translation done");
       assert(!(1 in st.trMd), "mid-stream network disconnect must roll back block 1 from trMd");
       assertEq(view.querySelectorAll(".pb-tr").length, 0, "mid-stream network disconnect must remove .pb-tr DOM");
+      assert(paints.some(([, shown]) => shown) && paints.at(-1)?.[1] === false, "rollback did not resync translated ranges");
       const cached = await pbpTrCacheGet(testUrl, "zh-Hans", "openai:gpt-5.4-nano", "acct");
       assert(!cached || !cached.blocks || !cached.blocks.h1, "mid-stream network disconnect must not persist h1 in IDB cache");
     } finally {
       _pbpTrState = savedTr;
-      window.fetch = savedFetch;
+      window.fetch = savedFetch; window.pbpHlReanchorTr = savedReanchor;
       view.remove();
       rail.remove();
     }
@@ -22071,7 +22283,7 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       if (segs.length === 1 && segs[0].text.includes("Short sibling paragraph.") && failSmall) {
         throw Object.assign(new Error("transient network error"), { status: 503 });
       }
-      // If Part B and smallText share a batch while failSmall is true, translate Part B and omit smallText so smallText downgrades to single-segment failure
+      // If Part B and smallText share a batch while failSmall is true, translate Part B and omit smallText so smallText remains failed
       const lines = [];
       for (const s of segs) {
         if (s.text.includes("Short sibling paragraph.") && failSmall) continue;

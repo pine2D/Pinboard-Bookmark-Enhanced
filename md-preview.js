@@ -4770,6 +4770,9 @@ const _pbpReaderBoot = (async function () {
     // with a half-rendered article and live subscribers beats one with dead
     // subscribers. The throw still propagates for traceability.
     try {
+      // A failed render or TOC rebuild must not expose detached blocks
+      // to the replacement listeners in finally.
+      if (typeof pbpAiIndexBlocks === "function") pbpAiIndexBlocks(null);
       canonicalMarkdown = markdown;
       renderArticleContent(canonicalMarkdown);
       rebuildToc();

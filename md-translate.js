@@ -509,12 +509,10 @@ function _pbpTrIsQuotaExhausted(err) {
   return /insufficient[_ ]?(?:quota|balance|credit)|exceeded your current quota|billing|account.*balance|out of credits/i.test(msg);
 }
 
-// 429 detection. handleAIError does NOT set err.status -- it bakes the HTTP
-// status into the message ("<provider> failed (HTTP 429)") or passes the
-// provider's own wording through; match both, plus err.status for safety.
+// A numeric status, when present, wins over incidental rate-limit text.
 function _pbpTrIs429(err) {
   if (!err || _pbpTrIsQuotaExhausted(err)) return false;
-  if (err.status === 429) return true;
+  if (typeof err.status === "number") return err.status === 429;
   return /HTTP 429|rate.?limit|too many requests|resource.*exhausted/i.test(String(err.message || ""));
 }
 
@@ -640,8 +638,6 @@ function pbpTrWait(ms, signal, sleep) {
 //                   (streams; calls onItem({id,text}) per closed item; resolves
 //                    with the finish() diff set; rejects with handleAIError /
 //                    timeout / AbortError semantics)
-//     requestSingle:async (segment) -> string|null  (downgrade path: one block,
-//                    one attempt; null = model returned nothing usable)
 //     targetCode?:  BCP-47-ish target code used by the length quality gate
 //     onFill(id, text), onBlockFail(id, message), onProgress(done, total)
 //     onPhase?("translating"|"waiting", {done,total,delayMs?})
@@ -672,7 +668,6 @@ async function pbpTrRunQueue(plan) {
   const filled = new Set();
   const failed = [];
   let done = 0;
-  const downgrade = [];   // [{id, text}] -> single-block retry phase
   let slow = false;       // any 429 seen -> drain pool to 1 worker
   // ZH-2: workers claim from this shared index pool. plan.claim (optional)
   // picks WHICH batch goes next -- reordering only; a claim returning a
@@ -732,7 +727,9 @@ async function pbpTrRunQueue(plan) {
     const byId = new Map(batch.map((s) => [s.id, s]));
     const rejectedReason = new Map();
     const batchFilledIds = [];
+    let hadOutput = false;
     const onItem = (item) => {
+      hadOutput = true; // an invalid or out-of-batch item is still a paid response
       const seg = byId.get(item.id);
       if (!seg || filled.has(item.id)) return;            // out-of-batch / dup id: skip
       if (!pbpTrPlaceholdersConserved(seg.text, item.text)) { rejectedReason.set(item.id, "placeholder"); return; }
@@ -772,7 +769,7 @@ async function pbpTrRunQueue(plan) {
           try { plan.onProgress(done, total); } catch (_) { /* swallow-ok: translation queue consumer callback error must not stall worker loop */ }
         }
         if (e && e.code === "host_permission") { permissionError = e; return; }
-        if (_pbpTrIs429(e) && attempt < backoff.length && rateLimitRetries < maxRateLimitRetries) {
+        if (!hadOutput && _pbpTrIs429(e) && attempt < backoff.length && rateLimitRetries < maxRateLimitRetries) {
           rateLimitRetries += 1;
           slow = true;                                     // 2 -> 1 worker
           phase(batch, "waiting", { delayMs: backoff[attempt] });
@@ -794,15 +791,10 @@ async function pbpTrRunQueue(plan) {
         return;
       }
     }
-    // stream OK: ids missing from the answer (or gate-rejected) -> downgrade
+    // Closed, validated items stand on their own. A missing or rejected
+    // item is retryable by the reader, never a second automatic purchase.
     const missingIds = _pbpTrMissingIds(batch, filled);
-    // K95 observation: downgrade is an expected, handled recovery step (each
-    // unfilled segment is retried individually below), so log via console.info
-    // with a plain scalar string -- console.warn surfaces in chrome://extensions
-    // Errors as a false alarm, and passing an object renders as "[object Object]"
-    // there. Distinguishes provider stream truncation from model id omission,
-    // placeholder-conservation rejection, and length-ratio rejection. No source
-    // or translated text in the line.
+    // K95: scalar counts only. No source text, provider output or custom target.
     if (missingIds.length) {
       try {
         const chars = batch.reduce((n, s) => n + String((s && s.text) || "").length, 0);
@@ -819,7 +811,7 @@ async function pbpTrRunQueue(plan) {
           ? String(targetCode).trim()
           : (targetCode ? "custom" : "");
         console.info(
-          "[pbp-tr] batch downgrade: chars=" + chars
+          "[pbp-tr] batch incomplete: chars=" + chars
           + " cjkShare=" + cjkShare
           + " missing=" + missingIds.length
           + " omitted=" + omitted
@@ -830,7 +822,8 @@ async function pbpTrRunQueue(plan) {
         );
       } catch (_) { /* swallow-ok: console.info guard in restricted test contexts */ }
     }
-    for (const id of missingIds) downgrade.push(byId.get(id));
+    const error = batchRes?.missingError;
+    for (const id of missingIds) fail(id, error?.message || "incomplete translation", error);
   }
 
   async function worker(index) {
@@ -847,27 +840,6 @@ async function pbpTrRunQueue(plan) {
   const workers = [];
   for (let w = 0; w < Math.min(conc, Math.max(batches.length, 1)); w++) workers.push(Promise.resolve(worker(w)).catch(function (e) { void e; }));
   await Promise.all(workers);
-
-  // Downgrade phase: sequential single-block re-request, ONE attempt each
-  // (spec: retry once, don't grind the same prompt repeatedly).
-  while (downgrade.length) {
-    if (halted()) break;
-    const seg = downgrade.shift();
-    if (!seg || filled.has(seg.id)) continue;
-    phase(seg, "translating");
-    try {
-      const text = await plan.requestSingle(seg);
-      if (typeof text === "string" && pbpTrPlaceholdersConserved(seg.text, text) && pbpTrLengthRatioOk(seg.text, text, targetCode)) {
-        fill(seg.id, text);
-        try { plan.onBatchComplete?.([seg.id]); } catch (_) { /* swallow-ok: translation queue consumer callback error must not stall worker loop */ }
-      } else fail(seg.id, "invalid single-block translation");
-    } catch (e) {
-      if (aborted()) break;
-      if (e && e.code === "host_permission") { permissionError = e; break; }
-      fail(seg.id, describe(e), e);
-      if (_pbpTrIsPermanentBatchError(e)) { fatalError = e; break; }
-    } finally { phases.delete(seg); reportPhase(); }
-  }
 
   return { done, total, failed, stopped: aborted(), permissionError, fatalError };
 }
@@ -1287,7 +1259,7 @@ async function pbpTrInit(detail) {
   if (_pbpTrShouldHideEntry(_pbpTrViewLang(view), target.code)) return;
   if (!pbpAiBlocks().length) pbpAiIndexBlocks(view);
 
-  const st = _pbpTrState = {
+  const st = {
     s,
     _liveSettings: true,
     _aiDisabled: false,
@@ -1330,6 +1302,7 @@ async function pbpTrInit(detail) {
   // first-paint critical path below (audit #2), so nothing here blocks the first frame.
   const cand = pbpAiBlocks().filter((b) => b.tag !== "pre" && (b.el.textContent || "").trim());
   if (!cand.length) return;
+  _pbpTrState = st;
   // T3 cost-estimate pre-gate: a cheap heuristic on raw textContent (no Turndown/
   // shield yet -- st.work isn't built here) so the pre-run cost estimate already
   // reflects blocks the queue-build skip (_pbpTrApplySkips, below) will exclude.
@@ -1447,11 +1420,13 @@ async function pbpTrInit(detail) {
   // across rAF so the article paints first. The load-time cache probe HARD-depends on
   // every block's hash (pbpAiHash(pbpAiMdOf(n))), so it can't move to first-Translate-
   // click without losing no-network cache restore (finding #5); hence idle chunking here.
+  const initialRev = st.rev;
   st.workReady = _pbpTrBuildWork(st, cand).then(() => {
+    if (st.rev !== initialRev) return;
     if (!st.work.length) { const sec = document.getElementById("tr-section"); if (sec) sec.remove(); return; }
     return _pbpTrProbeCache(st);
   }).then(() => {
-    _pbpTrApplySkips(st);
+    if (st.rev === initialRev) _pbpTrApplySkips(st);
   }).catch(() => { /* swallow-ok: callee manages its own UI error state and owner fences; suppress duplicate unhandled rejection */ });
 }
 
@@ -1498,7 +1473,14 @@ function _pbpTrItemCurrent(st, w) {
 // view; partial hit -> fill what we have, button says Continue. Runs after st.work built.
 async function _pbpTrProbeCache(st) {
   try {
-    const cached = await pbpTrCacheGet(st.url, st.target.code, st.modelKey, st.account);
+    // A language/owner change need not advance the article revision. A
+    // reset also replaces trMd, including a switch away and back.
+    const { rev, work, trMd, url, modelKey, account, viewSeq } = st;
+    const lang = st.target.code;
+    const current = () => st.rev === rev && st.work === work && st.trMd === trMd &&
+      st.url === url && st.account === account && st.target.code === lang && st.modelKey === modelKey;
+    const cached = await pbpTrCacheGet(url, lang, modelKey, account);
+    if (!current()) return;
     if (cached) {
       st.cacheMeta = cached.meta;   // may be undefined (legacy entry); consumed by _pbpTrEnsureGlossary (ag)
       let hits = 0;
@@ -1558,7 +1540,8 @@ async function _pbpTrProbeCache(st) {
       if (hits > 0 && st.work.every((w) => w.n in st.trMd)) {
         _pbpTrSetStatus(st, "done");
         _pbpTrShowViewToggle(st);
-        const v = await pbpTrViewGet(st.url, st.account);
+        const v = await pbpTrViewGet(url, account);
+        if (!current() || st.viewSeq !== viewSeq) return;
         if (v && v.lang === st.target.code && (v.mode === "bilingual" || v.mode === "translated")) {
           _pbpTrSetMode(st, v.mode, false);
           if (st.railHandle) st.railHandle.expand(true); // restored to bilingual/translated -> auto-expand (temp)
@@ -2199,6 +2182,7 @@ function _pbpTrStaleRetranslateClick(st) {
 // tr layer, and the view mode. Shared by the target-language switch and the
 // ZH-1b retranslate path.
 function _pbpTrResetTranslations(st, opts) {
+  st.usage = null;
   st.glossary = null;
   st.glossaryAuto = null;
   st.trMd = Object.create(null);
@@ -2231,7 +2215,15 @@ function _pbpTrResetTranslations(st, opts) {
   // [data-pb-tr-done] blocks) and refill progressively like a first run. The
   // language switch does NOT keep it: the whole translated layer is gone for
   // good there, so original is the only honest view.
-  if (!(opts && opts.keepMode) && st.mode !== "original") _pbpTrSetMode(st, "original", false);
+  if (!opts?.keepMode) {
+    if (st.mode !== "original") _pbpTrSetMode(st, "original", false);
+    else if (st.viewTransition) {
+      // The pending transition already changed st.mode but may still hold
+      // the previous article's anchor and focus source.
+      st.viewSeq = (st.viewSeq || 0) + 1;
+      _pbpTrApplyMode(st, "original", null, null);
+    }
+  }
 }
 
 // A target-language setting change. Don't swap target mid-run (mixes
@@ -2556,6 +2548,7 @@ async function _pbpTrExtractGlossary(st, signal = st.ctrl && st.ctrl.signal) {
         system, model, temperature: 0.1, noThinking: true,
         signal, maxTokens: 4096, deadlineMs: 120000,
         beforeRequest: () => _pbpTrBeforeRequestGuard(st, runSettings),
+        afterPermissionCheck: () => _pbpTrBeforeRequestGuard(st, runSettings),
         onTruncated: () => { truncated = true; },
         onFinish: (info) => {
           if (info && info.truncated) truncated = true;
@@ -2815,7 +2808,7 @@ async function _pbpTrStart(st) {
     const sentText = segments.map((x) => x.text).join("\n");
     const opts = streamOpts(sentText);
     opts.system = system;
-    opts.beforeRequest = () => _pbpTrBeforeRequestGuard(st, runSettings);
+    opts.beforeRequest = opts.afterPermissionCheck = () => _pbpTrBeforeRequestGuard(st, runSettings);
     const u = { got: false };            // T4: did the provider report real usage for this batch?
     opts.onUsage = (usage) => { if (st.rev !== runRev) return; u.got = true; st.usage.inTok += usage.inTok; st.usage.outTok += usage.outTok; };
     let streamTruncated = false;
@@ -2825,7 +2818,7 @@ async function _pbpTrStart(st) {
       finishInfo = info;
       if (info && info.truncated) streamTruncated = true;
     };
-    const key = "tr:" + st.modelKey + ":" + st.target.code + ":" + runRev + ":" + segments.map((x) => x.id).join(",");
+    const key = "tr:" + _pbpTrOwnerScope(st.account) + ":" + st.modelKey + ":" + st.target.code + ":" + runRev + ":" + segments.map((x) => x.id).join(",");
     return getOrCreateInflight(key, () =>
       callAIStream(runSettings, prompt, opts, (d, acc) => parser.push(acc))
         .then((full) => ({ full, truncated: streamTruncated, finishInfo }))
@@ -2842,45 +2835,11 @@ async function _pbpTrStart(st) {
       if (st.rev !== runRev) return;
       _pbpTrUsageFallback(st, u.got, sentText, full);
       const fin = parser.finish(full);
-      return { seenIds: fin.seenIds, truncated };
+      const missingError = truncated ? _pbpTrIncompleteError("output_truncated")
+        : { code: "incomplete_batch", message: t("trBlockFailed") };
+      return { seenIds: fin.seenIds, truncated, missingError };
     });
   };
-  const requestSingle = async (seg) => {
-    const glossary = pbpTrMatchGlossary(st.glossary, [seg]);
-    _pbpTrAddGlossaryHits(st, glossary);
-    const { system, prompt } = pbpTrBuildPrompt({ ...baseArgs, glossary, segments: [seg] });
-    let got = null;
-    const parser = pbpAiMakeStreamJsonParser((it) => { if (it.id === seg.id) got = it.text; });
-    const opts = streamOpts(seg.text);
-    opts.system = system;
-    opts.beforeRequest = () => _pbpTrBeforeRequestGuard(st, runSettings);
-    const u = { got: false };            // T4
-    opts.onUsage = (usage) => { if (st.rev !== runRev) return; u.got = true; st.usage.inTok += usage.inTok; st.usage.outTok += usage.outTok; };
-    let streamTruncated = false;
-    let finishInfo = null;
-    opts.onTruncated = () => { streamTruncated = true; };
-    opts.onFinish = (info) => {
-      finishInfo = info;
-      if (info && info.truncated) streamTruncated = true;
-    };
-    let full;
-    try {
-      full = await callAIStream(runSettings, prompt, opts, (d, acc) => parser.push(acc));
-    } catch (e) {
-      if (finishInfo && finishInfo.incomplete && e && /empty response/i.test(e.message || "")) {
-        throw _pbpTrIncompleteError(finishInfo.incomplete);
-      }
-      throw e;
-    }
-    if (st.rev !== runRev) return null;
-    _pbpTrUsageFallback(st, u.got, seg.text, full);
-    if (streamTruncated || (finishInfo && finishInfo.incomplete)) {
-      throw _pbpTrIncompleteError((finishInfo && finishInfo.incomplete) || "output_truncated");
-    }
-    parser.finish(full);
-    return got;
-  };
-
   const byId = new Map(st.work.map((w) => [w.n, w]));
   // Sub-split oversize blocks into parts so no single request truncates at the
   // output cap. Each part is its own queued segment (part 0 reuses the block id
@@ -2946,7 +2905,7 @@ async function _pbpTrStart(st) {
     batches: batchesPacked,
     claim: (remaining) => pbpTrPickBatch(remaining, batchBlockNs,
       pbpTrRunAnchor(pendingNs, st.work.length, st.skippedCount || 0, st.viewTopBlock)),
-    requestBatch, requestSingle, signal,
+    requestBatch, signal,
     onFill: (id, text) => {
       const m = segMap.get(id);
       if (!m) return;
@@ -3012,6 +2971,7 @@ async function _pbpTrStart(st) {
             delete el.dataset.pbTrDone;
             if (el.nextElementSibling && el.nextElementSibling.classList && el.nextElementSibling.classList.contains("pb-tr")) {
               el.nextElementSibling.remove();
+              window.pbpHlReanchorTr?.(w.n);
             }
           }
         }
@@ -3036,6 +2996,7 @@ async function _pbpTrStart(st) {
             el.nextElementSibling.remove();
           }
         }
+        window.pbpHlReanchorTr?.(w.n);
         _pbpTrSyncRetryAll();
       }
     },
@@ -3321,6 +3282,7 @@ function _pbpTrFill(st, w, shieldedTranslation) {
   if (/\$/.test(div.textContent)
       && (typeof renderMathInElement === "function" || document.querySelector("#rendered-view .katex"))) {
     ensureKatex().then(() => {
+      if (!div.isConnected || !_pbpTrItemCurrent(st, w)) return;
       if (typeof renderMathInElement !== "function") return;
       try {
         renderMathInElement(div, {
@@ -3484,9 +3446,7 @@ function _pbpTrPartDone(pb) {
 // place that can say it.
 function _pbpTrMarkPartial(st, w, failedParts, errLink = null) {
   // Third write path of _pbpTrCommitAssembled, fenced like its two siblings
-  // (review F2). Without it a partial batch that settled after a replacement --
-  // pbpTrRunQueue's downgrade phase calls fill/fail after an await with no
-  // post-await abort recheck -- plants a "retry this block" pill anchored to a
+  // (review F2). A delayed partial batch could plant a retry pill on a
   // block of the NEW article, and clicking it spends tokens re-translating the
   // OLD article's text.
   if (!_pbpTrItemCurrent(st, w)) return;
@@ -3516,6 +3476,7 @@ function _pbpTrMarkPartial(st, w, failedParts, errLink = null) {
 // the later chunks back in a DIFFERENT language than the first. Callers that
 // pass nothing keep today's read-from-state behavior.
 async function _pbpTrTranslateBlock(st, w, signal, lang = st.target.code, langName = st.target.name) {
+  const runRev = st.rev;
   const runSettings = st.s;
   const glossary = st.glossary || pbpTrParseGlossary(runSettings.translateGlossary);
   const split = w.shielded.text.length <= PBP_TR_PART_LIMIT
@@ -3558,8 +3519,10 @@ async function _pbpTrTranslateBlock(st, w, signal, lang = st.target.code, langNa
     let got = null;
     const parser = pbpAiMakeStreamJsonParser((it) => { if (it.id === w.n) got = it.text; });
     const opts = _pbpTrStreamOpts(sendText, model, signal);
+    let usage = null;
+    opts.onUsage = u => { usage = u; };
     opts.system = system;
-    opts.beforeRequest = () => _pbpTrBeforeRequestGuard(st, runSettings);
+    opts.beforeRequest = opts.afterPermissionCheck = () => _pbpTrBeforeRequestGuard(st, runSettings);
     let streamTruncated = false;
     let finishInfo = null;
     opts.onTruncated = () => { streamTruncated = true; };
@@ -3575,6 +3538,17 @@ async function _pbpTrTranslateBlock(st, w, signal, lang = st.target.code, langNa
         throw _pbpTrIncompleteError(finishInfo.incomplete);
       }
       throw e;
+    } finally {
+      // A failed retry can still be billed. Count each part once, including
+      // truncated replies, but never carry a late bill to the next article.
+      if (st.rev === runRev && st.target.code === lang && !signal?.aborted && (usage || full)) {
+        if (!st.usage) st.usage = { inTok: 0, outTok: 0, approx: false };
+        if (usage) {
+          st.usage.inTok += usage.inTok;
+          st.usage.outTok += usage.outTok;
+        } else _pbpTrUsageFallback(st, false, sendText, full);
+        _pbpTrRenderUsage(st);
+      }
     }
     if (streamTruncated || (finishInfo && finishInfo.incomplete)) {
       throw _pbpTrIncompleteError((finishInfo && finishInfo.incomplete) || "output_truncated");
@@ -4239,7 +4213,7 @@ function _pbpTrSettleViewAnchor(anchor, mode) {
   const frac = Math.min(Math.max(Number(anchor.frac) || 0, 0), 1);
   if (frac > 0) {
     const h = target.getBoundingClientRect().height;
-    if (h > 0) window.scrollBy(0, frac * h);
+    if (h > 0) window.scrollBy({ top: frac * h, behavior: "instant" });
   }
 }
 

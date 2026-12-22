@@ -2722,25 +2722,22 @@ check(mdTranslateJs.includes('scrollIntoView({ block: "start", behavior: "instan
 check(/orig\.dataset\.pbTrDone = "1";[\s\S]{0,380}_pbpTrSyncToc\(st, "translated"\)/.test(mdTranslateJs),
   "md-translate.js: progressively filled translated headings do not update the live TOC");
 {
-  // Same intent as before item #39: the target language code must reach all
-  // three length-ratio gates. The manual-retry gate no longer reads
-  // st.target.code inline -- #39 pinned it at initiation instead (D8 snapshot
-  // discipline), so the chain is now three links and all three are asserted:
-  //   md-translate.js:2390  const lang = st.target.code;            (snapshot in _pbpTrRetryBlock)
-  //   md-translate.js:2407  _pbpTrTranslateBlock(st, w, ctrl.signal, lang, langName)
-  //   md-translate.js:2316  lang = st.target.code                   (default keeps 3-arg callers honest)
-  //   md-translate.js:2358  pbpTrLengthRatioOk(sendText, got, lang) (the gate itself)
-  // Anything that drops the code from the retry path breaks one of these.
+  // Both quality gates use the language captured when the request started.
+  // Only an explicit user action may retry an incomplete segment.
+  const queue = jsDeclNode(mdTranslateJs, "pbpTrRunQueue");
+  const usesPlan = name => astFirst(queue, n => n.type === "MemberExpression" &&
+    n.object?.name === "plan" && memberPropAst(n) === name);
+  check(queue && usesPlan("requestBatch") && !usesPlan("requestSingle"),
+    "md-translate.js: the translation queue must not automatically repurchase missing items");
   const retryBlock = jsDeclCode(mdTranslateJs, "_pbpTrRetryBlock", "md-translate.js _pbpTrRetryBlock");
   check(mdTranslateJs.includes('const targetCode = plan.targetCode || ""') &&
     mdTranslateJs.includes("pbpTrLengthRatioOk(seg.text, item.text, targetCode)") &&
-    mdTranslateJs.includes("pbpTrLengthRatioOk(seg.text, text, targetCode)") &&
     mdTranslateJs.includes("lang = st.target.code, langName = st.target.name") &&
     retryBlock.includes("const lang = st.target.code;") &&
     retryBlock.includes("_pbpTrTranslateBlock(st, w, ctrl.signal, lang, langName)") &&
     mdTranslateJs.includes("pbpTrLengthRatioOk(sendText, got, lang)") &&
     /pbpTrRunQueue\(\{[\s\S]{0,140}targetCode:\s*st\.target\.code/.test(mdTranslateJs),
-    "md-translate.js: target language code does not reach batch, downgrade and manual retry quality gates");
+    "md-translate.js: target language code does not reach batch and manual retry quality gates");
 }
 {
   const waybackLogNode = jsDeclNode(optionsJs, "renderWaybackLog");
@@ -8372,14 +8369,14 @@ function stripJsComments(input) {
     "md-video.js: a rescue-tier trace line reports at warn (it lands in the chrome://extensions Errors list); expected info");
 }
 
-// Handled translation batch-to-single downgrades are recovery breadcrumbs, not
+// Incomplete batches leave a diagnostic for manual retry. They are not
 // unhandled faults: chrome://extensions collects console.warn into its Errors
 // panel and stringifies object arguments to "[object Object]".
 {
-  check(mdTranslateJs.includes('"[pbp-tr] batch downgrade: chars="') &&
-    /console\.info\(\s*"\[pbp-tr\] batch downgrade:/.test(mdTranslateJs) &&
+  check(mdTranslateJs.includes('"[pbp-tr] batch incomplete: chars="') &&
+    /console\.info\(\s*"\[pbp-tr\] batch incomplete:/.test(mdTranslateJs) &&
     !/console\.warn\([^\n]*\[pbp-tr\]\s*batch/.test(mdTranslateJs),
-    "md-translate.js: batch downgrade breadcrumb must log via console.info with a scalar string, never console.warn");
+    "md-translate.js: batch incomplete breadcrumb must log via console.info with a scalar string, never console.warn");
 }
 
 // The reader's page-wide `[hidden] { display: none !important; }` fallback is

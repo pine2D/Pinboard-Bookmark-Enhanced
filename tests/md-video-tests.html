@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="642"><title>md-video Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="648"><title>md-video Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -269,6 +269,8 @@ section("pbpYtPickCaptureTab");
   assertEq(pbpYtPickCaptureTab(tabs, null, ""), 11, "no video id: first eligible tab");
   assertEq(pbpYtPickCaptureTab([{ id: 14, url: "https://m.youtube.com/watch?v=BBB" }], 14, "BBB"), null, "m.youtube.com only: nothing eligible");
   assertEq(pbpYtPickCaptureTab([], 12, "BBB"), null, "no tabs -> null");
+  assertEq(pbpYtPickCaptureTab([{ id: 18, url: "https://www.youtube.com/shorts/AAA?v=BBB" },
+    { id: 19, url: "https://www.youtube.com/watch?v=BBB" }], 18, "BBB"), 19, "shorts path beats unrelated v parameter");
   assertEq(pbpYtPickCaptureTab([{ id: 20, url: "https://www.youtube.com/shorts/BBB" }, { id: 21, url: "https://www.youtube.com/watch?v=BBB" }], null, "BBB"), 20, "shorts path counts as on-video");
   assertEq(pbpYtPickCaptureTab([{ url: "https://www.youtube.com/watch?v=BBB" }, { id: "x", url: "https://www.youtube.com/watch?v=BBB" }], null, "BBB"), null, "tabs without a numeric id are skipped");
   // Readiness (device 2026-08-26): the scraper injected into a tab that had
@@ -355,6 +357,58 @@ await (async () => {
     assertEq(r.kind, "dom", "page fn: a watch page that hydrates AFTER the old 3.2s button poll is still scraped");
     assertEq(r.segs.map((s) => s.from + ":" + s.content).join(","), "0:zero,5:five,9:nine", "page fn: rows read after late hydration -- timestamps parsed, accepted on duration coverage");
     assert(window.fetch.__pbpTap === undefined && window.__pbpTapLease === undefined, "page fn: taps and the tab lease are released after the scrape");
+    // A watch page may already show the new video while retaining a
+    // previous transcript, even after the panel becomes visible again.
+    for (const visibility of ["HIDDEN", "EXPANDED"]) {
+      reset(okPR([{ languageCode: "en" }]));
+      const item = hydrate();
+      item.innerHTML = '<div id="movie_player"></div>' +
+        '<ytd-video-description-transcript-section-renderer><button>Show</button></ytd-video-description-transcript-section-renderer>' +
+        '<ytd-engagement-panel-section-list-renderer target-id="engagement-panel-searchable-transcript"></ytd-engagement-panel-section-list-renderer>';
+      const player = item.querySelector("#movie_player");
+      player.getVideoData = () => ({ video_id: VID });
+      player.getDuration = () => 10;
+      const panel = item.querySelector("ytd-engagement-panel-section-list-renderer");
+      const row = text => '<ytd-transcript-segment-renderer><div class="segment-timestamp">0:09</div>' +
+        '<div class="segment-text">' + text + '</div></ytd-transcript-segment-renderer>';
+      panel.setAttribute("visibility", "ENGAGEMENT_PANEL_VISIBILITY_" + visibility);
+      if (visibility === "EXPANDED") panel.data = { getTranscriptEndpoint: { params: btoa("OTHERVIDEO0") } };
+      panel.innerHTML = row("foreign");
+      let clicks = 0;
+      item.querySelector("button").onclick = () => {
+        clicks++;
+        panel.setAttribute("visibility", "ENGAGEMENT_PANEL_VISIBILITY_EXPANDED");
+        panel.data = { getTranscriptEndpoint: { params: btoa(VID) } };
+        panel.insertAdjacentHTML("beforeend", row("current"));
+      };
+      const result = await pbpYtDomTranscriptInPage(VID, { hydrateMs: 1000 });
+      assert(clicks === 1 && result.kind === "dom" && result.segs.map(s => s.content).join() === "current",
+        visibility + " previous transcript must not be read before or after opening the new one");
+    }
+    // Switch videos after expanding but before pressing the transcript button.
+    for (const at of ["hydrate", "expand", "panel"]) {
+      goTo("?v=" + VID);
+      reset(okPR([{ languageCode: "en" }]));
+      let clicks = 0;
+      const mount = () => {
+        const item = hydrate();
+        item.innerHTML = '<tp-yt-paper-button id="expand"></tp-yt-paper-button>' +
+          '<ytd-video-description-transcript-section-renderer><button>Show</button></ytd-video-description-transcript-section-renderer>' +
+          '<ytd-engagement-panel-section-list-renderer target-id="transcript" visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"></ytd-engagement-panel-section-list-renderer>';
+        const leave = () => goTo("?v=OTHERVID002");
+        if (at === "hydrate") leave();
+        item.querySelector("#expand").onclick = () => { if (at === "expand") leave(); };
+        item.querySelector("button").onclick = () => {
+          clicks++; leave();
+          item.insertAdjacentHTML("beforeend", '<ytd-transcript-segment-renderer><div class="segment-timestamp">0:00</div><div class="segment-text">foreign</div></ytd-transcript-segment-renderer>');
+        };
+      };
+      if (at === "hydrate") setTimeout(mount, 0); else mount();
+      const result = await pbpYtDomTranscriptInPage(VID, { hydrateMs: 1000 });
+      const panel = stage.querySelector("ytd-engagement-panel-section-list-renderer");
+      assert(clicks === Number(at === "panel") && !result.segs?.length && !window.__pbpTapLease && !window.fetch.__pbpTap &&
+        panel.getAttribute("visibility") === "ENGAGEMENT_PANEL_VISIBILITY_EXPANDED", "SPA during " + at + " must not drive or close another video's panel");
+    }
   } finally { reset(); stage.remove(); history.replaceState(null, "", savedUrl); }
 })();
 
@@ -2008,8 +2062,8 @@ window.chrome = {
     "partial copy: a rate-limited or timed-out batch -> the rate-limited line, not 'failed the check'");
   assertEq(pTwoTransient.statusText.split(":")[0], "mdVideoAiPunctRateLimited",
     "partial copy: a mixed pass prefers the rate-limited line -- it is the actionable half");
-  assert(r3.seenCallOpts.length === 3 && r3.seenCallOpts.every((o) => o.requireComplete === true && o.timeoutMs === 90000 && typeof o.beforeRequest === "function"),
-    "Batch 1/2: mounted video punctuation passes requireComplete:true, timeoutMs:90000, and beforeRequest live guard");
+  assert(r3.seenCallOpts.length === 3 && r3.seenCallOpts.every((o) => o.requireComplete === true && o.timeoutMs === 90000 && typeof o.beforeRequest === "function" && o.afterPermissionCheck === o.beforeRequest),
+    "Batch 1/2: mounted video punctuation passes requireComplete:true, timeoutMs:90000, and live guards on both sides of permission check");
 
   // Batch 1: disabling Reader AI after .pbv-ai-punct appeared hides the button and makes 0 callAI calls.
   {

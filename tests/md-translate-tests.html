@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="pbp-expected-count" content="10"><title>md-translate Runtime Tests</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="pbp-expected-count" content="11"><title>md-translate Runtime Tests</title>
 <link rel="stylesheet" href="../md-preview.css">
 <style>
 #results { font-family: monospace; padding: 16px; }
@@ -178,6 +178,16 @@ function makeOpenAiSseResponse(opts = {}) {
         "parenthesized Wikipedia link inside table diverges from v1 and receives s2 structural salt");
     });
 
+    await test("a code-only article does not claim initialization before the first usable transcript", async () => {
+      const view = document.getElementById("rendered-view");
+      view.innerHTML = "<pre>const x = 42</pre>";
+      pbpAiIndexBlocks(view);
+      try {
+        await pbpTrInit({ url: "https://consensus.example/raft", title: "Code", account: "tr_alpha" });
+        assert(!_pbpTrState && !document.getElementById("tr-section"), "empty work claimed reader initialization");
+      } finally { _pbpTrState = null; }
+    });
+
     await test("pbpTrExportTargetLang reflects uninitialized state and initialized non-auto target language", async () => {
       assert(window.pbpTrExportTargetLang() === "", "empty before pbpTrInit");
 
@@ -301,38 +311,46 @@ function makeOpenAiSseResponse(opts = {}) {
       await settle(() => window.pbpTrExportTargetLang() === "zh-CN", "restored zh-CN before main batch test");
     });
 
-    await test("batch stream truncation downgrades incomplete items to single-block stream, and handles single-block failure + retry", async () => {
+    await test("batch truncation waits for explicit retries and never issues automatic single calls", async () => {
       // Call 1: auto-glossary extraction (article > 1500 chars triggers _pbpTrExtractGlossary; cached in IDB)
       fetchQueue.push(() => makeOpenAiSseResponse({
         content: JSON.stringify({ terms: [{ term: "quorums", translation: "法定多数" }] }),
         usage: { prompt_tokens: 60, completion_tokens: 20, total_tokens: 80 },
       }));
-      // Call 2: packed batch truncates mid-item (finishReason: "length" -> onTruncated -> all 3 blocks downgrade to requestSingle)
+      const before = fetchBodies.length;
+      // Call 2 truncates mid-item. Later requests require a click.
       fetchQueue.push(() => makeOpenAiSseResponse({
         content: '{"translations":[{"id":1,"text":"筏式',
         finishReason: "length",
       }));
-      // Call 3: requestSingle for block 1 succeeds
+      // Explicit Retry All, block 1 succeeds
       fetchQueue.push(() => makeOpenAiSseResponse({
         content: JSON.stringify({ translations: [{ id: 1, text: "筏式共识导论" }] }),
       }));
-      // Call 4: requestSingle for block 2 succeeds (conserves length ratio)
+      // Block 2 succeeds (conserves length ratio)
       const tr2 = "领导者选举可靠地协调集群节点。" + "筏式共识复制安全不变量确保跨法定多数的单调领导者完备性。".repeat(16);
       fetchQueue.push(() => makeOpenAiSseResponse({
         content: JSON.stringify({ translations: [{ id: 2, text: tr2 }] }),
       }));
-      // Call 5: requestSingle for block 3 truncates -> plants .pb-tr-err failure card!
+      // Block 3 is still truncated after explicit retry
       fetchQueue.push(() => makeOpenAiSseResponse({
         content: '{"translations":[{"id":3,"text":"日志复制"}',
         finishReason: "length",
       }));
 
       document.getElementById("btn-translate").click();
-      await settle(() => !_pbpTrState.running && document.querySelectorAll("#rendered-view .pb-tr-err").length === 1,
+      await settle(() => !_pbpTrState.running && fetchBodies.length >= before + 2, "batch settled");
+      assert(fetchBodies.length === before + 2 && fetchQueue.length === 3, "automatic paid retry after truncation");
+      assert(document.querySelectorAll("#rendered-view .pb-tr-err").length === 3, "each unresolved block is retryable");
+      assert(document.querySelector("#rendered-view .pb-tr-err .pb-tr-err-reason")?.textContent.includes("aiErrorOutputTruncated"),
+        "batch truncation reason missing");
+      document.getElementById("tr-retry-all").click();
+      await settle(() => !_pbpTrState._retryAllToken && document.querySelectorAll("#rendered-view .pb-tr-err").length === 1,
         "run settled with 2 translated blocks and 1 failed block");
 
       assert(_pbpTrState.status === "partial", "status is partial when 1 block failed");
-      assert(_pbpTrState.usage.inTok > 0 && _pbpTrState.usage.outTok > 0, "real SSE usage accumulated across glossary + blocks");
+      assert(_pbpTrState.usage.inTok === 252 && _pbpTrState.usage.outTok === 148 && !_pbpTrState.usage.approx,
+        "glossary + initial batch + 3 explicit retries (including truncations) counted exactly once");
       assert(document.querySelectorAll("#rendered-view .pb-tr").length === 2, "blocks 1 and 2 rendered .pb-tr");
       assert(document.querySelector("#rendered-view .pb-tr-err .pb-tr-err-reason")?.textContent.includes("aiErrorOutputTruncated"),
         "error card reason reports output truncation");
@@ -357,6 +375,8 @@ function makeOpenAiSseResponse(opts = {}) {
       document.getElementById("tr-retry-all").click();
       await settle(() => _pbpTrState.status === "done", "retry-all completes remaining block");
       assert(document.querySelectorAll("#rendered-view .pb-tr").length === 3, "all 3 blocks translated");
+      assert(fetchBodies.length === before + 7 && _pbpTrState.usage.inTok === 348 && _pbpTrState.usage.outTok === 212,
+        "final usage also includes the truncated inline retry and last retry-all");
     });
 
     await test("view toggle buttons, startViewTransition, TOC sync, and pbpViewMarkdown export strip UI nodes across flat and forum DOMs", async () => {

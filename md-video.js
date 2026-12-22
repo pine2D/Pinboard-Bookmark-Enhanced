@@ -73,7 +73,7 @@ function pbpYtPickCaptureTab(tabs, preferredId, videoId) {
     if (!videoId) return false;
     try {
       const u = new URL(tb.url);
-      return u.searchParams.get("v") === videoId || u.pathname === "/shorts/" + videoId;
+      return u.pathname.startsWith("/shorts/") ? u.pathname === "/shorts/" + videoId : u.searchParams.get("v") === videoId;
     } catch (_) { /* swallow-ok: untrusted or relative URL string fails URL parse cleanly */  return false; }
   };
   const same = list.filter(onVideo);
@@ -1837,7 +1837,12 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
   // Exact identity (G8b-02): a Mix URL v=B&list=RD<A> CONTAINS A's id. Defined
   // inside because the injected page function must have zero closure refs.
   const onVid = () => {
-    try { const u = new URL(location.href); return u.searchParams.get("v") === vid || u.pathname === "/shorts/" + vid; } catch (_) { /* swallow-ok: injected page-world YouTube probe degrades locally without outer closure refs */  return false; }
+    try {
+      const u = new URL(location.href);
+      const live = document.querySelector("#movie_player")?.getVideoData?.()?.video_id;
+      if (live && live !== vid) return false;
+      return u.pathname.startsWith("/shorts/") ? u.pathname === "/shorts/" + vid : u.searchParams.get("v") === vid;
+    } catch (_) { /* swallow-ok: the page player is unavailable during navigation */ return false; }
   };
   if (vid && !onVid()) {
     out.trace = "tab no longer on target video";
@@ -1880,6 +1885,7 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
     if (waited >= hydrateMs) { out.trace = "page not hydrated within " + hydrateMs + "ms"; return out; }
     await sleep(400);
   }
+  if (vid && !onVid()) { out.trace = "tab navigated away during hydration"; return out; }
   // Same cross-page tap lease as the player capture (audit A3): this
   // scraper installs the same fetch/XHR wrappers.
   const myLease = { exp: Date.now() + 90000 };
@@ -1918,9 +1924,27 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
   // where the light-DOM q(ROW_SEL) never finds them (audit A2: row0
   // null skipped the scroll accumulation and first-screen rows were
   // returned as the "complete" transcript).
+  // SPA navigation can update the player before the previous panel is
+  // removed. Opening a panel may merely unhide its existing nodes.
+  const staleRows = new WeakSet();
+  const panelCurrent = panel => {
+    const visibility = panel.getAttribute("visibility");
+    if (visibility && visibility !== "ENGAGEMENT_PANEL_VISIBILITY_EXPANDED") return false;
+    if (!vid || !panel.data) return true;
+    try {
+      const m = JSON.stringify(panel.data).match(/"getTranscriptEndpoint":\{"params":"([^"]+)"/);
+      return !m || atob(m[1].replace(/-/g, "+").replace(/_/g, "/")).includes(vid);
+    } catch (_) { /* swallow-ok: cannot establish the video for this panel */ return false; }
+  };
   const rowNodes = () => {
-    let rows = qa(ROW_SEL);
-    if (!rows.length) for (const p of panels()) { rows = deepQA(ROW_SEL, p); if (rows.length) break; }
+    const active = [];
+    for (const panel of panels()) {
+      if (panelCurrent(panel)) active.push(panel);
+      else for (const row of deepQA(ROW_SEL, panel)) staleRows.add(row);
+    }
+    const current = row => !staleRows.has(row);
+    let rows = qa(ROW_SEL).filter(current);
+    if (!rows.length) for (const p of active) { rows = deepQA(ROW_SEL, p).filter(current); if (rows.length) break; }
     return rows;
   };
   const readRows = () => {
@@ -1990,6 +2014,7 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
       if (expand) { try { expand.click(); } catch (_) { /* swallow-ok: injected page-world YouTube probe degrades locally without outer closure refs */ } await sleep(400); }
       let btn = q("ytd-video-description-transcript-section-renderer button");
       for (let i = 0; i < 8 && !btn; i++) { await sleep(400); btn = q("ytd-video-description-transcript-section-renderer button"); }
+      if (vid && !onVid()) { out.trace = "tab navigated away before opening transcript"; return out; }
       if (btn) { btn.click(); opened = true; }
       else {
         const panel = qa('ytd-engagement-panel-section-list-renderer[target-id*="transcript"]')[0];
@@ -1999,6 +2024,7 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
       // wait for the page's own request or for rows, whichever first
       for (let i = 0; i < 36 && !captured; i++) {
         await sleep(400);
+        if (vid && !onVid()) { out.trace = "tab navigated away mid-scrape"; return out; }
         segs = readRows();
         if (segs.length) break;
       }
@@ -2041,12 +2067,13 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
       if (scroller && scroller !== document.body) {
         let stable = 0, lastCount = seen.size;
         for (let i = 0; i < 80 && stable < 3; i++) {
+          if (vid && !onVid()) { out.trace = "tab navigated away mid-scrape"; return out; }
           scroller.scrollTop += Math.max(120, scroller.clientHeight * 0.9);
           await sleep(240);
           keep(await readStable());
           if (seen.size === lastCount) stable++; else { stable = 0; lastCount = seen.size; }
         }
-        scroller.scrollTop = 0;
+        if (!vid || onVid()) scroller.scrollTop = 0;
       } else {
         // No scroller found (closing review H4): row COUNT proves
         // nothing about completeness on a long video. Accept only
@@ -2087,7 +2114,7 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
     if (XMLHttpRequest.prototype.send.__pbpTap === myLease) XMLHttpRequest.prototype.send = origSend;
     if (window.__pbpTapLease === myLease) delete window.__pbpTapLease;
     // leave the page as we found it -- close only what we opened
-    if (opened) {
+    if (opened && (!vid || onVid())) {
       try {
         const p = qa('ytd-engagement-panel-section-list-renderer[target-id*="transcript"]')
           .find((x) => x.getAttribute("visibility") === "ENGAGEMENT_PANEL_VISIBILITY_EXPANDED");
@@ -2948,12 +2975,18 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
           // capture another video's captions.
           // Exact identity (Codex retro A): a playlist or query param can
           // CONTAIN the id while the player shows another video.
-          if (vid) {
-            let onVideo = false;
-            try { const u = new URL(location.href); onVideo = u.searchParams.get("v") === vid || u.pathname === "/shorts/" + vid; } catch (_) { /* swallow-ok: injected page-world YouTube probe degrades locally without outer closure refs */ }
-            if (!onVideo) return { body: "", trace: "tab no longer on the target video" };
-          }
           const player = document.querySelector("#movie_player");
+          const onVideo = () => {
+            if (document.querySelector("#movie_player") !== player) return false;
+            if (!vid) return true;
+            try {
+              const u = new URL(location.href);
+              const live = player?.getVideoData?.()?.video_id;
+              if (live && live !== vid) return false;
+              return u.pathname.startsWith("/shorts/") ? u.pathname === "/shorts/" + vid : u.searchParams.get("v") === vid;
+            } catch (_) { /* swallow-ok: player unavailable during SPA navigation */ return false; }
+          };
+          if (!onVideo()) return { body: "", trace: "tab no longer on the target video" };
           if (!player || typeof player.setOption !== "function") return { body: "", trace: "no player api" };
           // Cross-page tap lease (audit A3): queueTabInjection serializes
           // taps within ONE preview page, but a duplicated/second preview
@@ -2997,9 +3030,10 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
           const wants = (u) => {
             const s = String(u || "");
             if (!/timedtext/.test(s)) return false;
-            if (!lang) return true;
             try {
               const q = new URL(s, location.href).searchParams;
+              if (vid && q.has("v") && q.get("v") !== vid) return false;
+              if (!lang) return true;
               if (q.get("lang") !== lang) return false;
               // Auto-generated tracks carry kind=asr on their timedtext URL;
               // a manual request must not be satisfied by one (or vice versa).
@@ -3069,6 +3103,7 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
             if (!captured) {
               // a track the player already holds re-fetches only after a
               // module bounce
+              if (!onVideo()) return { body: "", trace: "tab navigated away mid-capture" };
               try { player.unloadModule("captions"); } catch (_) { /* swallow-ok: injected page-world YouTube probe degrades locally without outer closure refs */ }
               drive();
               await Promise.race([capReady, backstop(12000)]);
@@ -3076,9 +3111,7 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
             // Return-time identity recheck (closing review H2): the tab can
             // SPA-navigate to another video DURING the capture window; a body
             // captured after that may belong to the new video.
-            let stillOnVideo = false;
-            try { const u2 = new URL(location.href); stillOnVideo = u2.searchParams.get("v") === vid || u2.pathname === "/shorts/" + vid; } catch (_) { /* swallow-ok: injected page-world YouTube probe degrades locally without outer closure refs */ }
-            if (vid && !stillOnVideo) {
+            if (!onVideo()) {
               return { body: "", trace: "tab navigated away mid-capture" };
             }
             return { body: captured, trace: captured ? "" : "no timedtext round-trip" };
@@ -3098,7 +3131,7 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
               // means they picked their own -- both are theirs to keep. With
               // no lang requested this run set nothing, so restore freely.
               const ours = !lang || !!(cur && cur.languageCode === lang);
-              if (ours) {
+              if (ours && onVideo()) {
                 if (prior && prior.languageCode) player.setOption("captions", "track", prior);
                 else player.unloadModule("captions");
               }
@@ -6188,26 +6221,29 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
             // within every built-in provider's cap and is a ceiling, not a charge.
             let text;
             try {
+              const checkPunctRequest = async () => {
+                if (_aiCancelRequested || superseded()) throw Object.assign(new Error("cancelled"), { name: "AbortError" });
+                if (typeof pbpAiGetSettings !== "function" || typeof pbpAiAvailable !== "function") return;
+                const live = await pbpAiGetSettings({ fresh: true });
+                if (_aiCancelRequested || superseded()) throw Object.assign(new Error("cancelled"), { name: "AbortError" });
+                if (!pbpAiAvailable(live)) {
+                  _aiOk = false;
+                  _aiSettingsSnap = live;
+                  refreshAiOffer();
+                  throw Object.assign(new Error(t("trAiDisabled")), { code: "ai_disabled" });
+                }
+                if (typeof pbpAiSameEffectiveTarget === "function" && !pbpAiSameEffectiveTarget(sa, live)) {
+                  throw Object.assign(new Error(t("aiErrorTargetChanged")), { code: "target_changed" });
+                }
+              };
               text = await callAI(sa, prompt, {
                 maxTokens: 4096,
                 timeoutMs: 90000,
                 requireComplete: true,
                 signal: _aiAbort ? _aiAbort.signal : undefined,
                 model: punctModelOverride(sa), // same override the cache key hashes
-                beforeRequest: async () => {
-                  if (_aiCancelRequested || superseded()) throw Object.assign(new Error("cancelled"), { name: "AbortError" });
-                  if (typeof pbpAiGetSettings !== "function" || typeof pbpAiAvailable !== "function") return;
-                  const live = await pbpAiGetSettings({ fresh: true });
-                  if (!pbpAiAvailable(live)) {
-                    _aiOk = false;
-                    _aiSettingsSnap = live;
-                    refreshAiOffer();
-                    throw Object.assign(new Error(t("trAiDisabled")), { code: "ai_disabled" });
-                  }
-                  if (typeof pbpAiSameEffectiveTarget === "function" && !pbpAiSameEffectiveTarget(sa, live)) {
-                    throw Object.assign(new Error(t("aiErrorTargetChanged")), { code: "target_changed" });
-                  }
-                }
+                beforeRequest: checkPunctRequest,
+                afterPermissionCheck: checkPunctRequest
               });
             } catch (e) {
               // A track switch beat the answer back: the pass is abandoned on

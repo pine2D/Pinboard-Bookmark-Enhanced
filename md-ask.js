@@ -337,6 +337,8 @@ function pbpAskRefreshSettings(settings) {
     st._targetChangedAbort = true;
     st.ctrl.abort();
   } else if (!pbpAiAvailable(settings) && st.ctrl) {
+    // An off switch arriving during a permission wait is not a user Stop.
+    if (!st.ctrl.signal?.aborted) st._targetChangedAbort = true;
     st.ctrl.abort();
   }
   if (st.attachedImage && (typeof pbpAiSupportsVision !== "function"
@@ -2202,6 +2204,7 @@ async function _pbpAskRun(question, aEl, opts) {
   let answerTruncated = false;
   let answerIncomplete = "";
   let dispatched = false;
+  let nextTextSettings = null;
   const stopPhaseTimer = () => {
     if (thinkTimer) { clearInterval(thinkTimer); thinkTimer = null; }
   };
@@ -2300,6 +2303,27 @@ async function _pbpAskRun(question, aEl, opts) {
     const targetKey = typeof pbpAiCacheModelKey === "function" ? pbpAiCacheModelKey(runSettings) : String(runSettings?.aiProvider || "");
     const inflightKey = "ask_" + _pbpTrOwnerScope(runAccount) + "_" + st.url + "_" + (runSession || "")
       + "_" + targetKey + (runThinking ? "_think:on" : "_think:off") + "_" + question + imgKey;
+    const checkRequest = async () => {
+      if (runCtrl.signal.aborted) {
+        const error = new Error("aborted");
+        error.name = "AbortError";
+        if (st._targetChangedAbort) error.code = "target_changed";
+        throw error;
+      }
+      const live = await pbpPersonalLibraryAccount();
+      const fresh = await pbpAiGetSettings({ fresh: true });
+      const freshAccount = typeof fresh?.personalLibraryAccount === "string" ? fresh.personalLibraryAccount : "";
+      if (runCtrl.signal.aborted || st !== _pbpAskState || st.account !== runAccount ||
+          live !== runAccount || (freshAccount && freshAccount !== runAccount) ||
+          (st.archiveRev || 0) !== runArchiveRev || st.sessionId !== runSession) {
+        throw Object.assign(new Error("request cancelled"), { name: "AbortError" });
+      }
+      if (reqAtt
+        ? (!_pbpAiVisionTargetStillValid(frozenTarget, fresh) || !_pbpAiVisionTargetStillValid(frozenTarget, st.s))
+        : (!pbpAiAvailable(fresh) || !pbpAiSameEffectiveTarget(runSettings, fresh))) {
+        throw Object.assign(new Error("target changed"), { name: "AbortError", code: "target_changed", freshSettings: fresh });
+      }
+    };
     const full = await getOrCreateInflight(inflightKey, () =>
       callAIStream(runSettings, built.prompt, {
         maxTokens: runThinking ? 16384 : 4096,
@@ -2325,41 +2349,8 @@ async function _pbpAskRun(question, aEl, opts) {
           if (info && info.truncated) answerTruncated = true;
           if (info && info.incomplete) answerIncomplete = info.incomplete;
         },
-        beforeRequest: async () => {
-          const live = await pbpPersonalLibraryAccount();
-          const fresh = await pbpAiGetSettings({ fresh: true });
-          const freshAccount = typeof fresh?.personalLibraryAccount === "string" ? fresh.personalLibraryAccount : "";
-          if (reqAtt && (!_pbpAiVisionTargetStillValid(frozenTarget, fresh)
-              || !_pbpAiVisionTargetStillValid(frozenTarget, st.s))) {
-            throw Object.assign(new Error("target changed"), { name: "AbortError", code: "target_changed", freshSettings: fresh });
-          }
-          if (runCtrl.signal.aborted || !pbpAiAvailable(fresh) || st.account !== runAccount ||
-              live !== runAccount || (freshAccount && freshAccount !== runAccount) ||
-              (st.archiveRev || 0) !== runArchiveRev || st.sessionId !== runSession) {
-            throw Object.assign(new Error("request cancelled"), { name: "AbortError" });
-          }
-        },
-        ...(imgPayload ? {
-          afterPermissionCheck: async () => {
-            if (runCtrl.signal.aborted) {
-              const abortedErr = new Error("aborted");
-              abortedErr.name = "AbortError";
-              if (st._targetChangedAbort) abortedErr.code = "target_changed";
-              throw abortedErr;
-            }
-            const fresh = await pbpAiGetSettings({ fresh: true });
-            const freshAccount = typeof fresh?.personalLibraryAccount === "string" ? fresh.personalLibraryAccount : "";
-            if (!_pbpAiVisionTargetStillValid(frozenTarget, fresh)
-                || !_pbpAiVisionTargetStillValid(frozenTarget, st.s)) {
-              throw Object.assign(new Error("target changed"), { name: "AbortError", code: "target_changed", freshSettings: fresh });
-            }
-            if (runCtrl.signal.aborted || !pbpAiAvailable(fresh) || st.account !== runAccount ||
-                (freshAccount && freshAccount !== runAccount) ||
-                (st.archiveRev || 0) !== runArchiveRev || st.sessionId !== runSession) {
-              throw Object.assign(new Error("request cancelled"), { name: "AbortError" });
-            }
-          }
-        } : {}),
+        beforeRequest: checkRequest,
+        afterPermissionCheck: checkRequest,
         onDispatch: () => { dispatched = true; }
       }, (d, accText) => {
         dispatched = true;
@@ -2558,7 +2549,10 @@ async function _pbpAskRun(question, aEl, opts) {
     }
     const targetChanged = !!((e && e.code === "target_changed") || (e && e.name === "AbortError" && st._targetChangedAbort));
     if (targetChanged) {
-      const msgKey = dispatched ? "visionTargetChangedAfterSend" : "visionTargetChanged";
+      if (!opts.visionAttachment) nextTextSettings = e?.freshSettings;
+      const msgKey = opts.visionAttachment
+        ? (dispatched ? "visionTargetChangedAfterSend" : "visionTargetChanged")
+        : pbpAiAvailable(nextTextSettings || st.s) ? "aiErrorTargetChanged" : "trAiDisabled";
       if (!dispatched) {
         const checkSettings = (e && e.freshSettings) || st.s;
         const ta = document.getElementById("ask-input");
@@ -2624,6 +2618,13 @@ async function _pbpAskRun(question, aEl, opts) {
     st._targetChangedAbort = false;
     st.running = false;
     st.ctrl = null;
+    // Refresh only after the guard has settled. Refreshing while the stream
+    // owns ctrl could abort its own guard and erase the retryable reason.
+    if (nextTextSettings && st === _pbpAskState && st.s === runSettings
+        && !runCtrl.signal.aborted && _pbpAskArticleRev === runRev) {
+      pbpAiInvalidateSettingsCache();
+      pbpAskRefreshSettings(nextTextSettings);
+    }
     const stopHadFocus = document.activeElement === stopBtn;
     if (stopBtn) stopBtn.hidden = true;
     if (sendBtn) { sendBtn.disabled = false; sendBtn.hidden = false; }
@@ -6588,7 +6589,8 @@ async function _pbpExplainRun(cap, ctx, pop, runOpts = null) {
   let explainDispatched = false;
   // dict P1: explain/translate need AI; render a not-configured message
   // instead of attempting a request when the master switch/key gate fails.
-  if (!_pbpExplainAiOk) {
+  const showUnavailable = () => {
+    if (askBtn) askBtn.hidden = true;
     const msg = document.createElement("div");
     msg.className = "xp-dict-msg";
     msg.textContent = t(_pbpExplainAction === "translate"
@@ -6596,8 +6598,8 @@ async function _pbpExplainRun(cap, ctx, pop, runOpts = null) {
       : "explainAiNotConfigured");
     body.replaceChildren(msg);
     body.removeAttribute("aria-busy");
-    return;
-  }
+  };
+  if (!_pbpExplainAiOk) return showUnavailable();
   // Action switch (spec 2.1): the prompt pair comes from the same builder the
   // footer estimate reads (_pbpExplainBuildRequest). Both actions share the
   // 4096 output ceiling so mandatory-thinking models do not exhaust budget
@@ -6636,6 +6638,21 @@ async function _pbpExplainRun(cap, ctx, pop, runOpts = null) {
     // temperature intentionally omitted: callAIStream defaults to 0.3 (the
     // existing ask/explain default). 4096 output ceiling leaves headroom for
     // mandatory-thinking models; built-in bespoke providers negotiate OFF.
+    const checkRequest = async () => {
+      const fresh = await pbpAiGetSettings({ fresh: true });
+      if (ctrl.signal.aborted || _pbpExplainAbort !== ctrl) {
+        throw Object.assign(new Error("aborted"), { name: "AbortError" });
+      }
+      if (imgPayload
+        ? (!_pbpAiVisionTargetStillValid(frozenTarget, _pbpExplainSettings) || !_pbpAiVisionTargetStillValid(frozenTarget, fresh))
+        : (!pbpAiAvailable(fresh) || !pbpAiSameEffectiveTarget(s, fresh))) {
+        if (!imgPayload && _pbpExplainSettings === s) {
+          pbpAiInvalidateSettingsCache();
+          pbpExplainRefreshSettings(fresh);
+        }
+        throw Object.assign(new Error("target changed"), { name: "AbortError", code: "target_changed" });
+      }
+    };
     const full = await callAIStream(s, prompt, {
       maxTokens: 4096,
       deadlineMs: 120000,
@@ -6644,36 +6661,10 @@ async function _pbpExplainRun(cap, ctx, pop, runOpts = null) {
       signal: ctrl.signal,
       ...(typeof pbpAiShouldStreamNoThinking === "function" && pbpAiShouldStreamNoThinking(s) ? { noThinking: true } : {}),
       onFinish: (info) => { if (info && info.incomplete) explainIncomplete = info.incomplete; },
-      ...(imgPayload ? {
-        images: [imgPayload],
-        beforeRequest: async () => {
-          if (ctrl.signal.aborted || _pbpExplainAbort !== ctrl) {
-            throw Object.assign(new Error("aborted"), { name: "AbortError" });
-          }
-          const fresh = await pbpAiGetSettings({ fresh: true });
-          if (ctrl.signal.aborted || _pbpExplainAbort !== ctrl) {
-            throw Object.assign(new Error("aborted"), { name: "AbortError" });
-          }
-          if (!_pbpAiVisionTargetStillValid(frozenTarget, _pbpExplainSettings)
-              || !_pbpAiVisionTargetStillValid(frozenTarget, fresh)) {
-            throw Object.assign(new Error("target changed"), { name: "AbortError", code: "target_changed" });
-          }
-        },
-        afterPermissionCheck: async () => {
-          if (ctrl.signal.aborted || _pbpExplainAbort !== ctrl) {
-            throw Object.assign(new Error("aborted"), { name: "AbortError" });
-          }
-          const fresh = await pbpAiGetSettings({ fresh: true });
-          if (ctrl.signal.aborted || _pbpExplainAbort !== ctrl) {
-            throw Object.assign(new Error("aborted"), { name: "AbortError" });
-          }
-          if (!_pbpAiVisionTargetStillValid(frozenTarget, _pbpExplainSettings)
-              || !_pbpAiVisionTargetStillValid(frozenTarget, fresh)) {
-            throw Object.assign(new Error("target changed"), { name: "AbortError", code: "target_changed" });
-          }
-        },
-        onDispatch: () => { explainDispatched = true; }
-      } : {})
+      ...(imgPayload ? { images: [imgPayload] } : {}),
+      beforeRequest: checkRequest,
+      afterPermissionCheck: checkRequest,
+      onDispatch: () => { explainDispatched = true; }
     }, (delta, acc) => {
       if (ctrl.signal.aborted || _pbpExplainAbort !== ctrl) return;
       explainDispatched = true;
@@ -6714,8 +6705,10 @@ async function _pbpExplainRun(cap, ctx, pop, runOpts = null) {
     if (rafId) cancelAnimationFrame(rafId);
     if (_pbpExplainAbort !== ctrl) return; // superseded by a newer run: exit silently
     if (e && e.code === "target_changed") {
+      if (!cap.image && !_pbpExplainAiOk) return showUnavailable();
       if (_pbpExplainPopEl === pop) _pbpExplainClose(pop);
-      if (typeof _pbpHlToast === "function") _pbpHlToast(t(explainDispatched ? "visionTargetChangedAfterSend" : "visionTargetChanged"));
+      const key = cap.image ? (explainDispatched ? "visionTargetChangedAfterSend" : "visionTargetChanged") : "aiErrorTargetChanged";
+      if (typeof _pbpHlToast === "function") _pbpHlToast(t(key));
       return;
     }
     if ((e && e.name === "AbortError") || ctrl.signal.aborted) return; // closed or aborted: silent
@@ -6918,10 +6911,19 @@ window.pbpExplainOpenForItem = function (opts) {
 function _pbpAskMarkCitesStale(root) {
   const scope = root || document.getElementById("ask-thread");
   if (!scope) return;
-  scope.querySelectorAll(".ask-chip").forEach((chip) => {
+  const disable = chip => {
     chip.classList.add("stale");
     chip.disabled = true;
-  });
+  };
+  scope.querySelectorAll(".ask-chip").forEach(disable);
+  // An unsuccessful regeneration can leave the previous answer detached
+  // until the next question. Its old P numbers must never target new text.
+  for (const answer of scope.querySelectorAll(".ask-a")) {
+    for (const node of answer._askPendingRestore || []) {
+      if (node.matches?.(".ask-chip")) disable(node);
+      node.querySelectorAll?.(".ask-chip").forEach(disable);
+    }
+  }
 }
 
 function _pbpAskOnArticleWillReplace(detail) {
