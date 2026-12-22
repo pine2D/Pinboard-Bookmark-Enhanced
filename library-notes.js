@@ -907,6 +907,55 @@ function _pbpNotesReaderHit(hits, request) {
   return legacy.find(h => h.key === request.recordKey + "#" + request.itemId) || legacy[0] || article[0];
 }
 
+function _pbpNotesIdlessSnapshotMap(rows) {
+  const byKey = new Map();
+  for (const entry of rows || []) {
+    const rowKey = entry?.row?.key;
+    const items = Array.isArray(entry?.rec?.items) ? entry.rec.items : [];
+    if (!rowKey || !items.length) continue;
+    const counts = new Map();
+    const snaps = items.map((it) => {
+      if (!it || typeof it !== "object" || it.id != null) return null;
+      const s = JSON.stringify(it);
+      counts.set(s, (counts.get(s) || 0) + 1);
+      return s;
+    });
+    for (let idx = 0; idx < items.length; idx++) {
+      const s = snaps[idx];
+      if (s === null) continue;
+      byKey.set(_pbpNotesHitKey(rowKey, items[idx], idx), {
+        rowKey,
+        snap: s,
+        unique: counts.get(s) === 1,
+      });
+    }
+  }
+  return byKey;
+}
+
+function _pbpNotesCommitRows(rows) {
+  let selectionDrifted = false;
+  if (_notesSelected.size > 0 && rows !== _notesAllRows) {
+    const prevIdless = _pbpNotesIdlessSnapshotMap(_notesAllRows);
+    const nextIdless = _pbpNotesIdlessSnapshotMap(rows);
+    for (const key of _notesSelected) {
+      const prev = prevIdless.get(key);
+      const next = nextIdless.get(key);
+      if (!prev && !next) continue;
+      if (!prev || !next || !prev.unique || !next.unique || prev.snap !== next.snap) {
+        selectionDrifted = true;
+        break;
+      }
+    }
+    if (selectionDrifted) {
+      _notesSelected.clear();
+      _notesLastSelectedKey = null;
+    }
+  }
+  _notesAllRows = rows;
+  return selectionDrifted;
+}
+
 async function _pbpNotesShowReaderNote(request, rows, gen, expires = Infinity) {
   if (!rows || gen !== _notesRenderGen || Date.now() >= expires || !_pbpNotesCanAcceptReader(request)) return false;
   try {
@@ -919,9 +968,10 @@ async function _pbpNotesShowReaderNote(request, rows, gen, expires = Infinity) {
   if (!hit || Date.now() >= expires || (_pbpNotesSelectedKey && _pbpNotesSelectedKey !== hit.key)) return false;
   const limit = Math.max(_notesRenderLimit, hits.indexOf(hit) + 1);
   if (rows !== _notesAllRows || limit !== _notesRenderLimit) {
-    _notesAllRows = rows;
+    const selectionDrifted = _pbpNotesCommitRows(rows);
     _notesRenderLimit = limit;
     _pbpNotesRenderList(hits, all);
+    if (selectionDrifted) _pbpNotesSetStatus(t("vocabSelectionChanged"));
   }
   _pbpNotesSelectRow(hit.key);
   if (!_pbpNotesNarrowMode()) {
@@ -2397,6 +2447,37 @@ function _pbpNotesDelete(row, anchor) {
   });
 }
 
+// Resolve selected highlight items against a freshly read record's unfiltered
+// items[]. Explicit IDs match 1-to-1 among visible items; legacy id-less items
+// require a unique full-item JSON snapshot (matching _pbpNotesWriteItem above)
+// so foreign-account siblings or concurrent insertions never shift indices onto
+// the wrong highlight. Returns a Set of indices to drop, or null on ambiguity.
+function _pbpNotesMatchDeleteIndices(items, targets, ownerAtOpen) {
+  const dropIndices = new Set();
+  for (const target of targets) {
+    if (!target || typeof target !== "object") return null;
+    const hasId = target.id != null;
+    const snap = hasId ? "" : JSON.stringify(target);
+    const matches = [];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (!it || !_pbpNotesItemVisible(it, ownerAtOpen)) continue;
+      if (hasId ? (it.id != null && String(it.id) === String(target.id))
+        : (it.id == null && JSON.stringify(it) === snap)) {
+        matches.push(i);
+      }
+    }
+    if (hasId) {
+      if (matches.length > 1) return null;
+      if (matches.length === 1) dropIndices.add(matches[0]);
+    } else {
+      if (matches.length !== 1 || dropIndices.has(matches[0])) return null;
+      dropIndices.add(matches[0]);
+    }
+  }
+  return dropIndices;
+}
+
 // One highlight, from the excerpt being read (the current one only). Same
 // shape as the batch delete below with a set of one -- read and rewrite inside
 // the record's lock, owner rechecked around the read, the key dropped only
@@ -2425,8 +2506,10 @@ function _pbpNotesDeleteOne(hit, anchor) {
           if (!fresh) return;
           if (!_pbpNotesSameArticle(hit.row, fresh)) return "changed";
           const items = Array.isArray(fresh.items) ? fresh.items : [];
-          const keep = items.filter((it, idx) => !_pbpNotesItemVisible(it, ownerAtOpen) || _pbpNotesHitKey(hit.row.key, it, idx) !== hit.key);
-          if (keep.length === items.length) return;
+          const dropIndices = _pbpNotesMatchDeleteIndices(items, [hit.item], ownerAtOpen);
+          if (!dropIndices) return "changed";
+          if (!dropIndices.size) return;
+          const keep = items.filter((_, idx) => !dropIndices.has(idx));
           return _pbpNotesStoreRecord(hit.row.key, { ...fresh, items: keep }, ownerAtOpen, revision);
         });
       } catch (e) {
@@ -2499,22 +2582,42 @@ function _pbpNotesBatchDelete() {
         _pbpNotesSetStatus(t("vocabSelectionChanged"));
         return;
       }
+      const drop = new Set(snapshot);
+      const targetsByRow = [];
+      let matchedCount = 0;
+      let precheckAmbiguous = false;
+      for (const { row, rec } of rowsAtOpen) {
+        const prefix = row.key + "#";
+        const wantedKeys = snapshot.filter((k) => k.startsWith(prefix));
+        if (!wantedKeys.length) continue;
+        const recItems = Array.isArray(rec?.items) ? rec.items : [];
+        const targets = [];
+        for (let idx = 0; idx < recItems.length; idx++) {
+          const it = recItems[idx];
+          if (it && drop.has(_pbpNotesHitKey(row.key, it, idx))) targets.push(it);
+        }
+        if (targets.length !== wantedKeys.length || !_pbpNotesMatchDeleteIndices(recItems, targets, ownerAtOpen)) {
+          precheckAmbiguous = true;
+          break;
+        }
+        matchedCount += targets.length;
+        targetsByRow.push({ row, targets });
+      }
+      if (precheckAmbiguous || matchedCount !== snapshot.length) {
+        _pbpNotesClearSelection();
+        _notesOwnerCache = null;
+        await _pbpNotesRefreshPreservingState();
+        _pbpNotesSetStatus(t("vocabSelectionChanged"));
+        return;
+      }
       _notesBatchBusy = true;
       _pbpNotesSyncSelectionUi();
-      const drop = new Set(snapshot);
       let failed = 0;
       let changed = false;
       try {
         // A restore point before the first write; see pbpLibRestorePointBeforeDelete.
         await pbpLibRestorePointBeforeDelete();
-        for (const { row } of rowsAtOpen) {
-          // Pages this batch does not touch cost nothing: hit keys are
-          // `${row.key}#${id}`, so the selection already says which records
-          // will change. Reading (and locking) every other record just to
-          // filter it unchanged is work taken for nothing -- and a lock held
-          // for nothing is a reader tab blocked for nothing.
-          const prefix = row.key + "#";
-          if (!snapshot.some((k) => k.startsWith(prefix))) continue;
+        for (const { row, targets } of targetsByRow) {
           try {
             // Read AND rewrite inside the record's lock. The re-read alone
             // (the scan snapshot `rec` can be seconds old by the time a
@@ -2533,13 +2636,10 @@ function _pbpNotesBatchDelete() {
               if (!fresh) return;
               if (!_pbpNotesSameArticle(row, fresh)) return "changed";
               const items = Array.isArray(fresh.items) ? fresh.items : [];
-              // ponytail: _pbpNotesHitKey falls back to the array index for
-              // legacy items with no `id`, so on such a record a concurrent
-              // insertion could shift which item a key names. Every item the
-              // reader writes carries an id; upgrade path is an id backfill in
-              // md-highlight.js, not more logic here.
-              const keep = items.filter((it, idx) => !_pbpNotesItemVisible(it, ownerAtOpen) || !drop.has(_pbpNotesHitKey(row.key, it, idx)));
-              if (keep.length === items.length) return;
+              const dropIndices = _pbpNotesMatchDeleteIndices(items, targets, ownerAtOpen);
+              if (!dropIndices) return "changed";
+              if (!dropIndices.size) return;
+              const keep = items.filter((_, idx) => !dropIndices.has(idx));
               return _pbpNotesStoreRecord(row.key,{...fresh,items:keep},ownerAtOpen,revision);
             });
             if (result === "changed") { changed = true; break; }
@@ -2642,12 +2742,13 @@ async function renderNotesPanel(beforeRender) {
   // reader is never told the failure is over. Only ours -- see _notesLoadFailed.
   if (_notesLoadFailed) _pbpNotesSetStatus("");
   _notesScanDone = true;
-  _notesAllRows = rows;
+  const selectionDrifted = _pbpNotesCommitRows(rows);
   _pbpNotesReconcileEditors();
   // No limit reset: a rescan is a refresh, not a filter change, and the 250ms
   // pbp_hl_ debounce fires one behind every write the reader makes in another
   // tab -- collapsing an expanded list under the user each time.
   _pbpNotesRender();
+  if (selectionDrifted) _pbpNotesSetStatus(t("vocabSelectionChanged"));
   return true;
 }
 
@@ -2828,9 +2929,19 @@ if (typeof $id === "function") {
 // highlight (and the scroll position that put it on screen) would otherwise
 // be lost on a plain alt-tab back to this page. No `enterNarrow` on the
 // re-render: a refresh must never swap a narrow reader's pane.
+function _pbpNotesResolveCapturedHitKey(capturedKey, capturedHit) {
+  if (!capturedKey) return null;
+  if (!capturedHit || capturedHit.item?.id != null) return capturedKey;
+  const snap = JSON.stringify(capturedHit.item);
+  const matches = _pbpNotesHits().filter((h) => h.row.key === capturedHit.row.key &&
+    h.item?.id == null && JSON.stringify(h.item) === snap);
+  return matches.length === 1 ? matches[0].key : null;
+}
+
 function _pbpNotesCaptureView() {
   const selected = _pbpNotesSelectedKey;
   const selectedEditor = _notesEditSessions.get(selected);
+  const selectedHit = selected ? _pbpNotesFindHit(selected) : null;
   // The list region is this view's scroll container (library redesign §2.5
   // #2); the rebuild below replaces every row, so its offset is the place to
   // keep. The page itself never scrolls.
@@ -2850,34 +2961,51 @@ function _pbpNotesCaptureView() {
   const detailHadFocus = !!(detailEl && active && detailEl.contains(active));
   const focusedRow = active && active.closest ? active.closest("#notes-list .notes-hit") : null;
   const focusedKey = focusedRow ? focusedRow.dataset.notesKey : null;
+  const focusedHit = focusedKey === selected ? selectedHit : (focusedKey ? _pbpNotesFindHit(focusedKey) : null);
   const detailFocus = focusedRow ? null : _pbpNotesDetailFocusSnapshot();
   const focusedEditor = _notesEditSessions.get(detailFocus?.key);
-  return { selected, selectedEditor, region, listScroll, focusedKey, detailFocus, focusedEditor, detailHadFocus };
+  return { selected, selectedEditor, selectedHit, region, listScroll, focusedKey, focusedHit, detailFocus, focusedEditor, detailHadFocus };
 }
 
 async function _pbpNotesRefreshPreservingState() {
   let view;
   if (!await renderNotesPanel(() => { view = _pbpNotesCaptureView(); })) return;
-  const { selected, selectedEditor, region, listScroll, focusedKey, detailFocus, focusedEditor, detailHadFocus } = view;
+  const { selected, selectedEditor, selectedHit, region, listScroll, focusedKey, focusedHit, detailFocus, focusedEditor, detailHadFocus } = view;
   if (_notesLoadFailed) _notesReaderRequest = null;
-  const selectedKey = selectedEditor ? (_notesEditSessions.get(selectedEditor.hit.key) === selectedEditor ? selectedEditor.hit.key : null) : selected;
+  const selectedKey = selectedEditor
+    ? (_notesEditSessions.get(selectedEditor.hit.key) === selectedEditor ? selectedEditor.hit.key : null)
+    : _pbpNotesResolveCapturedHitKey(selected, selectedHit);
+  if (!selectedEditor && detailFocus && detailFocus.key === selected) detailFocus.key = selectedKey;
+  const nextFocusedKey = focusedKey === selected && !selectedEditor
+    ? selectedKey
+    : _pbpNotesResolveCapturedHitKey(focusedKey, focusedHit);
+  const focusedIdlessDrifted = Boolean(focusedKey && focusedHit?.item?.id == null && (!nextFocusedKey || !_pbpNotesRowEl(nextFocusedKey)));
   const focusedEditorGone = focusedEditor && _notesEditSessions.get(focusedEditor.hit.key) !== focusedEditor;
   if (focusedEditor && detailFocus && !focusedEditorGone) detailFocus.key = focusedEditor.hit.key;
   const hit = _pbpNotesFindHit(selectedKey);
   if (hit) {
     _pbpNotesSelectedKey = selectedKey;
     _pbpNotesMarkCurrentRow();
+    const curBtn = _pbpNotesRowEl(selectedKey)?.querySelector(".notes-hit-btn");
+    if (curBtn) _pbpNotesSetRowTabStop(curBtn);
     _pbpNotesRenderDetail(hit);
   } else {
     _pbpNotesRenderDetail(null);
   }
-  const refocus = focusedKey && _pbpNotesRowEl(focusedKey);
-  if (refocus) _pbpNotesFocus(refocus.querySelector(".notes-hit-btn"));
-  else if (!focusedEditorGone) _pbpNotesRestoreDetailFocus(detailFocus);
+  const refocus = nextFocusedKey && _pbpNotesRowEl(nextFocusedKey);
+  if (refocus) {
+    const btn = refocus.querySelector(".notes-hit-btn");
+    _pbpNotesSetRowTabStop(btn);
+    _pbpNotesFocus(btn);
+  } else if (focusedIdlessDrifted) {
+    _pbpNotesFocus($id("notes-filter"));
+  } else if (!focusedEditorGone) {
+    _pbpNotesRestoreDetailFocus(detailFocus);
+  }
   if (focusedEditorGone || (selectedEditor && !hit)) {
     _pbpNotesSetStatus(t("vocabSelectionChanged"));
     _pbpNotesFocus($id("notes-filter"));
-  } else if ((focusedKey || detailHadFocus) && (typeof pbpIsVisibleFocusTarget === "function" ? !pbpIsVisibleFocusTarget(document.activeElement) : (!document.activeElement || document.activeElement === document.body))) {
+  } else if (!focusedIdlessDrifted && (focusedKey || detailHadFocus) && (typeof pbpIsVisibleFocusTarget === "function" ? !pbpIsVisibleFocusTarget(document.activeElement) : (!document.activeElement || document.activeElement === document.body))) {
     if (!_pbpNotesFocus(document.querySelector('#notes-list .notes-hit-btn[tabindex="0"], #notes-list .notes-hit-btn'))) {
       _pbpNotesFocus($id("notes-filter"));
     }

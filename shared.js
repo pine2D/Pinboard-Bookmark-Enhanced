@@ -2184,8 +2184,10 @@ function pbpPreflightBackupLibrary(data) {
   if (Object.prototype.hasOwnProperty.call(data, "_highlights") && !pbpIsPlainRecord(data._highlights)) {
     throw pbpBackupValueError("_highlights");
   }
-  if (Object.prototype.hasOwnProperty.call(data, "_highlightsOwner") && typeof data._highlightsOwner !== "string") {
-    throw pbpBackupValueError("_highlightsOwner");
+  if (Object.prototype.hasOwnProperty.call(data, "_highlightsOwner")) {
+    if (typeof data._highlightsOwner !== "string") throw pbpBackupValueError("_highlightsOwner");
+    const hlOwner = pbpCanonicalBackupOwner(data._highlightsOwner);
+    if (hlOwner && !pbpIsValidPersonalLibraryOwner(hlOwner)) throw pbpBackupValueError("_highlightsOwner");
   }
   const vocabulary = schemaVersion === 3 && Object.prototype.hasOwnProperty.call(data, "_vocabulary")
     ? pbpSanitizeBackupVocabulary(data._vocabulary)
@@ -2235,7 +2237,7 @@ function pbpSanitizeBackupVocabulary(value) {
   const owner = pbpCanonicalBackupOwner(value && value.owner);
   if (!pbpIsPlainRecord(value) ||
       Object.keys(value).some((key) => !["owner", "records"].includes(key)) ||
-      !owner || !Array.isArray(value.records) ||
+      !pbpIsValidPersonalLibraryOwner(owner) || !Array.isArray(value.records) ||
       !_pbpVocabDenseArray(value.records)) {
     throw pbpBackupValueError("_vocabulary");
   }
@@ -3882,8 +3884,8 @@ async function pbpOpenBookmarkView(account, view, value, active = true) {
 
 function pbpIsValidPersonalLibraryOwner(val) {
   return typeof val === "string" && val.length > 0
-    && encodeURIComponent(val).length <= 200
-    && !/[\p{Cc}\p{Cf}]/u.test(val);
+    && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(val)
+    && encodeURIComponent(val).length <= 200;
 }
 
 // Adopt the active legacy library once; switching bookmark credentials never
@@ -4898,7 +4900,13 @@ function pbpParamListClamp(list, maxBytes = PBP_PARAM_LIST_BYTE_BUDGET) {
 // syncSetLarge (chunked, local-fallback on quota) so a single >8KB key can't
 // reject the whole sync batch. The remaining keys go in one guarded set().
 // Returns {ok, fellBackToLocal, error?} — never throws on quota.
-async function persistSettings(data, { previewModelChanges, previewModelReset = false, expectedConnection } = {}) {
+async function persistSettings(data, {
+  previewModelChanges,
+  previewModelReset = false,
+  expectedConnection,
+  mergeExportTargets = false,
+  exportTargetsSecretsOnly = false,
+} = {}) {
   let batch = { ...data };
   let fellBackToLocal = false;
   // Test seam: allow stubbing storage + syncSetLarge from the harness.
@@ -4922,7 +4930,11 @@ async function persistSettings(data, { previewModelChanges, previewModelReset = 
       // (which may be chrome.storage.sync). Production fails closed if the
       // local routing flags cannot be read: an unknown state must never fall
       // through to an unfiltered write against a cached sync area.
+      const wantsExportTargetsMerge = Boolean(
+        mergeExportTargets && batch.exportTargets && typeof batch.exportTargets === "object" && !Array.isArray(batch.exportTargets)
+      );
       let flags = null;
+      let mergedTargetsRead = null;
       try {
         if (testStorage) {
           // Direct-open harness seam: production always uses the account-wide
@@ -4931,6 +4943,13 @@ async function persistSettings(data, { previewModelChanges, previewModelReset = 
           if (typeof chrome !== "undefined" && chrome.storage?.local) {
             flags = await chrome.storage.local.get(flags);
           }
+          if (wantsExportTargetsMerge) {
+            mergedTargetsRead = await pbpReadSettingsUnlocked({ exportTargets: {} });
+          }
+        } else if (wantsExportTargetsMerge) {
+          const snapshot = await _pbpReadSettingsUnlockedWithState({ exportTargets: {} });
+          flags = snapshot.state;
+          mergedTargetsRead = snapshot.settings;
         } else {
           flags = await pbpReadSecretSyncStateUnlocked();
         }
@@ -4943,6 +4962,15 @@ async function persistSettings(data, { previewModelChanges, previewModelReset = 
         : await getSettingsStorage());
       if (!testStorage && flags) _settingsStorageCache = storage;
       const routingActive = !!flags && pbpSecretRoutingActive(flags.optSyncEnabled, flags.syncApiKeys);
+      if (wantsExportTargetsMerge) {
+        const current = mergedTargetsRead?.exportTargets && typeof mergedTargetsRead.exportTargets === "object" && !Array.isArray(mergedTargetsRead.exportTargets)
+          ? mergedTargetsRead.exportTargets : {};
+        const merged = Object.assign({}, current);
+        for (const [tid, cfg] of Object.entries(batch.exportTargets)) {
+          merged[tid] = Object.assign({}, merged[tid], cfg);
+        }
+        batch.exportTargets = merged;
+      }
       // Form writers send only provider entries actually edited. Re-read and
       // merge under the same cross-document lock as the write. Ordinary
       // backup/import callers omit this option and retain replacement semantics.
@@ -4999,6 +5027,7 @@ async function persistSettings(data, { previewModelChanges, previewModelReset = 
       }
       if (routingActive) {
         const { main, secrets } = pbpSplitSecretBatch(batch);
+        if (exportTargetsSecretsOnly) delete main.exportTargets;
         batch = main;
         if (Object.keys(secrets).length) await chrome.storage.local.set(secrets);
       }

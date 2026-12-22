@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="115"><title>Restore Point Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="122"><title>Restore Point Tests</title>
 <!-- The real options stylesheet, so computed display checks on the Data tab
      see what the page sees (the global [hidden] rule included). -->
 <link rel="stylesheet" href="../options.css">
@@ -1458,6 +1458,408 @@ async function run() {
     check("distinct explicit highlight IDs never falsely trigger id-less twin ambiguity against another explicit ID with the same quote",
       explicitCounts?.highlights === 2 && explicitMerged?.items?.map((it) => it.id).join(",") === "hl-z,hl-x,hl-y",
       JSON.stringify({ explicitCounts, mergedIds: explicitMerged?.items?.map((it) => it.id) }));
+  }
+
+  // ---------- Batch 2: restore-point promotion/ordering/readInTime & Data-tab owner/adoption binding ----------
+  {
+    await resetAll();
+    account = "alice";
+    await seedWord("alice", "monotonic-word");
+    const realManifest = chrome.runtime.getManifest;
+    let fakeVer = "2.0.0";
+    chrome.runtime.getManifest = () => ({ version: fakeVer });
+    let updPt, promotedPt, promotedPayload, skewPayload;
+    try {
+      updPt = await pbpRestorePointCreate("update");
+      await tick(15);
+      fakeVer = "2.0.1";
+      promotedPt = await pbpRestorePointCreate("delete");
+      promotedPayload = await pbpRestorePointRead(promotedPt.id, "alice");
+      // Clock rollback during promotion: update point has newer ISO timestamp than user action's payload.
+      await resetAll();
+      await seedWord("alice", "skew-word");
+      fakeVer = "2.0.0";
+      const realBuild = pbpBuildBackupSnapshot;
+      let forcedIso = "2026-12-22T10:00:00.000Z";
+      pbpBuildBackupSnapshot = (s, opts) => {
+        const snap = realBuild(s, opts);
+        snap._backup.createdAt = forcedIso;
+        return snap;
+      };
+      try {
+        await pbpRestorePointCreate("update");
+        forcedIso = "2026-12-22T09:59:00.000Z";
+        fakeVer = "2.0.2";
+        const skewPt = await pbpRestorePointCreate("delete");
+        skewPayload = { meta: (await pbpRestorePointList("alice"))[0], payload: await pbpRestorePointRead(skewPt.id, "alice") };
+      } finally {
+        pbpBuildBackupSnapshot = realBuild;
+      }
+    } finally {
+      chrome.runtime.getManifest = realManifest;
+    }
+    check("Batch 2 G2-B(b): update->user promotion syncs meta and stored payload _backup (createdAt & extensionVersion) monotonically",
+      updPt && promotedPt && updPt.id === promotedPt.id &&
+      promotedPt.reason === "delete" && promotedPt.extensionVersion === "2.0.1" &&
+      promotedPayload?._backup?.createdAt === promotedPt.createdAt &&
+      promotedPayload?._backup?.extensionVersion === "2.0.1" &&
+      skewPayload?.meta?.createdAt === "2026-12-22T10:00:00.000Z" &&
+      skewPayload?.payload?._backup?.createdAt === "2026-12-22T10:00:00.000Z",
+      JSON.stringify({ promotedPt, backup: promotedPayload?._backup, skewMeta: skewPayload?.meta, skewBackup: skewPayload?.payload?._backup }));
+
+    // Out-of-order digest completion: stale update must not clobber newer update, and stale T0 must not evict T1..T5.
+    await resetAll();
+    account = "alice";
+    const realDigest = crypto.subtle.digest.bind(crypto.subtle);
+    let gateOldUpdate = null, enteredOldDigest = null;
+    const oldUpdateWait = new Promise((r) => { gateOldUpdate = r; });
+    const oldDigestReached = new Promise((r) => { enteredOldDigest = r; });
+    let interceptNext = true;
+    crypto.subtle.digest = async (...args) => {
+      if (interceptNext) {
+        interceptNext = false;
+        enteredOldDigest();
+        await oldUpdateWait;
+      }
+      return realDigest(...args);
+    };
+    let staleUpdDone, newerUpd, listAfterStaleUpdate, listAfterStaleUser;
+    try {
+      await seedWord("alice", "upd-v1");
+      const staleUpdPromise = pbpRestorePointCreate("update");
+      await oldDigestReached;
+      await seedWord("alice", "upd-v2");
+      newerUpd = await pbpRestorePointCreate("update");
+      gateOldUpdate();
+      staleUpdDone = await staleUpdPromise;
+      listAfterStaleUpdate = await pbpRestorePointList("alice");
+
+      // Now fill 5 user slots T1..T5 while holding an older T0 user snapshot at digest.
+      await resetAll();
+      let releaseT0 = null, enteredT0Digest = null;
+      const t0Wait = new Promise((r) => { releaseT0 = r; });
+      const t0DigestReached = new Promise((r) => { enteredT0Digest = r; });
+      interceptNext = true;
+      crypto.subtle.digest = async (...args) => {
+        if (interceptNext) {
+          interceptNext = false;
+          enteredT0Digest();
+          await t0Wait;
+        }
+        return realDigest(...args);
+      };
+      await seedWord("alice", "w0");
+      const t0Promise = pbpRestorePointCreate("delete");
+      await t0DigestReached;
+      const newerIds = [];
+      for (let i = 1; i <= 5; i++) {
+        await seedWord("alice", "w" + i);
+        const pt = await pbpRestorePointCreate("delete");
+        newerIds.push(pt.id);
+      }
+      releaseT0();
+      await t0Promise;
+      listAfterStaleUser = { kept: (await pbpRestorePointList("alice")).map((r) => r.id), expected: newerIds.slice().reverse() };
+    } finally {
+      crypto.subtle.digest = realDigest;
+    }
+    check("Batch 2 G2-B(b): out-of-order digest completion keeps newer update point and never evicts newer user points for a stale snapshot",
+      listAfterStaleUpdate.length === 1 && listAfterStaleUpdate[0].id === newerUpd.id &&
+      JSON.stringify(listAfterStaleUser.kept) === JSON.stringify(listAfterStaleUser.expected),
+      JSON.stringify({ staleUpdDone, listAfterStaleUpdate, listAfterStaleUser }));
+
+    // B5: readInTime sampled right when _pbpRestorePointReadPayload finishes (intercept bound timer so zero wall-clock race under load).
+    await resetAll();
+    account = "alice";
+    await seedWord("alice", "timely-read");
+    const realReadSettings = pbpReadSettingsWithSecrets;
+    const realCreate = pbpRestorePointCreate;
+    const realSetTimeout = globalThis.setTimeout;
+    const BOUND_TEST_MS = 4321;
+    let capturedBoundFire = null;
+    globalThis.setTimeout = (fn, ms, ...rest) => {
+      if (ms === BOUND_TEST_MS) {
+        capturedBoundFire = fn;
+        return realSetTimeout(() => {}, 60000);
+      }
+      return realSetTimeout(fn, ms, ...rest);
+    };
+    let lastCreateWork = null;
+    pbpRestorePointCreate = (...args) => { lastCreateWork = realCreate(...args); return lastCreateWork; };
+    let ownerCheckCalls = 0, enteredPostReadOwner = null, releasePostReadOwner = null;
+    const postReadReached = new Promise((r) => { enteredPostReadOwner = r; });
+    const postReadGate = new Promise((r) => { releasePostReadOwner = r; });
+    pbpReadSettingsWithSecrets = async (...args) => {
+      ownerCheckCalls++;
+      if (ownerCheckCalls === 2) {
+        enteredPostReadOwner();
+        await postReadGate;
+      }
+      return realReadSettings(...args);
+    };
+    let fastReadTimedOutResult, listAfterFastReadCommit, slowReadList;
+    try {
+      const fastPromise = quietly(() => {
+        const p = pbpRestorePointCreateBounded("delete", BOUND_TEST_MS);
+        return postReadReached.then(() => { capturedBoundFire?.(); return p; });
+      });
+      fastReadTimedOutResult = await fastPromise;
+      releasePostReadOwner();
+      await lastCreateWork;
+      listAfterFastReadCommit = await pbpRestorePointList("alice");
+
+      await resetAll();
+      await seedWord("alice", "slow-read");
+      ownerCheckCalls = 10;
+      capturedBoundFire = null;
+      let enteredSlowVocab = null, releaseSlowVocab = null;
+      const slowVocabReached = new Promise((r) => { enteredSlowVocab = r; });
+      const slowVocabGate = new Promise((r) => { releaseSlowVocab = r; });
+      const realVocabAll = pbpVocabAll;
+      pbpVocabAll = async (...args) => { enteredSlowVocab(); await slowVocabGate; return realVocabAll(...args); };
+      try {
+        await quietly(() => {
+          const p = pbpRestorePointCreateBounded("delete", BOUND_TEST_MS);
+          return slowVocabReached.then(() => { capturedBoundFire?.(); return p; });
+        });
+        releaseSlowVocab();
+        await lastCreateWork;
+      } finally {
+        pbpVocabAll = realVocabAll;
+      }
+      slowReadList = await pbpRestorePointList("alice");
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+      pbpRestorePointCreate = realCreate;
+      pbpReadSettingsWithSecrets = realReadSettings;
+    }
+    check("Batch 2 B5: pbpRestorePointCreateBounded commits snapshot whose reads finished before waitMs and drops snapshot still reading past waitMs",
+      fastReadTimedOutResult.value === null && listAfterFastReadCommit.length === 1 && slowReadList.length === 0,
+      JSON.stringify({ fastVal: fastReadTimedOutResult.value, fastCommitted: listAfterFastReadCommit.length, slowCommitted: slowReadList.length }));
+
+    // B1 (part 1): restore-point-clear binds rendered owner, and restore points never invoke pbpBackupLibraryIdentity.
+    await resetAll();
+    account = "alice";
+    await seedWord("alice", "alice-keep");
+    const alicePt = await pbpRestorePointCreate("delete");
+    const alicePayload = await pbpRestorePointRead(alicePt.id, "alice");
+    account = "bob";
+    await seedWord("bob", "bob-keep");
+    const bobPt = await pbpRestorePointCreate("delete");
+    account = "alice";
+    document.dispatchEvent(new Event("visibilitychange"));
+    await tick(80);
+    document.getElementById("restore-point-clear").click();
+    const clearPop = document.querySelector(".confirm-popover");
+    const clearConfirmBtn = clearPop?.querySelector(".confirm-yes");
+    account = "bob";
+    clearConfirmBtn?.click();
+    await tick(80);
+    const bobRemainingAfterStaleClear = await pbpRestorePointList("bob");
+    const aliceRemainingAfterStaleClear = await pbpRestorePointList("alice");
+
+    // Restore-point apply on empty personal:default must never adopt "alice".
+    await deleteDb("pbp-vocab");
+    for (const k of Object.keys(localArea)) delete localArea[k];
+    account = "personal:default";
+    let identityCallsOnRestorePoint = 0;
+    const realIdentity = pbpBackupLibraryIdentity;
+    pbpBackupLibraryIdentity = async (...args) => { identityCallsOnRestorePoint++; return realIdentity(...args); };
+    let rpOnDefaultRes;
+    try {
+      rpOnDefaultRes = await quietly(() => pbpApplyBackupPayload(alicePayload, applyOptions({ restorePoint: true })));
+    } finally {
+      pbpBackupLibraryIdentity = realIdentity;
+    }
+    check("Batch 2 B1: restore-point-clear refuses to clear switched library's points and restore-point flow never runs pbpBackupLibraryIdentity",
+      !!clearConfirmBtn && bobRemainingAfterStaleClear.length === 1 && bobRemainingAfterStaleClear[0].id === bobPt.id &&
+      aliceRemainingAfterStaleClear.length === 1 && identityCallsOnRestorePoint === 0 &&
+      rpOnDefaultRes.value?.libraryAdopted !== true && rpOnDefaultRes.value?.vocabulary === "failed",
+      JSON.stringify({ hasClearBtn: !!clearConfirmBtn, bobLen: bobRemainingAfterStaleClear.length, aliceLen: aliceRemainingAfterStaleClear.length, identityCallsOnRestorePoint, rpVal: rpOnDefaultRes.value }));
+
+    // B1 (part 2): Data-tab file preview binds preview owner & adoption target across Apply.
+    await resetAll();
+    account = "alice";
+    const ownerlessUrl = "https://example.test/ownerless-drift";
+    const ownerlessKey = pbpNotesArticleKey(ownerlessUrl);
+    const ownerlessBackup = {
+      _schemaVersion: 3,
+      _backup: { createdAt: "2026-12-22T01:00:00.000Z", extensionVersion: "2.0.0", source: "manual" },
+      _highlightsOwner: "",
+      _highlights: { [ownerlessKey]: { v: 1, url: ownerlessUrl, title: "Drift", items: [{ id: "od-1", n: 1, quote: "drift", color: 1, ts: 1 }] } },
+    };
+    const fileInput = document.getElementById("import-settings-file");
+    const previewHost = document.getElementById("backup-import-preview");
+    const resultHost = document.getElementById("backup-import-result");
+    const waitUi = async (pred, rounds = 60) => { for (let i = 0; i < rounds && !pred(); i++) await tick(25); return pred(); };
+    let dt = new DataTransfer();
+    dt.items.add(new File([JSON.stringify(ownerlessBackup)], "ownerless.json"));
+    previewHost.hidden = true; resultHost.hidden = true;
+    fileInput.files = dt.files;
+    fileInput.dispatchEvent(new Event("change"));
+    await waitUi(() => !previewHost.hidden);
+    account = "bob";
+    await seedWord("bob", "bob-untouched");
+    await quietly(async () => {
+      document.getElementById("backup-import-apply").click();
+      await waitUi(() => !resultHost.hidden);
+    });
+    const bobGotNoHighlight = !(ownerlessKey in localArea);
+    const bobGotNoRestorePoint = (await pbpRestorePointList("bob")).length === 0;
+    const driftHighlightFailed = document.getElementById("backup-result-highlights")?.textContent === "backupStatusFailed";
+
+    // Now test preview on empty personal:default promising adoption of "alice", then personal:default becomes non-empty before Apply!
+    await resetAll();
+    account = "personal:default";
+    await seedWord("alice", "alice-adopt-seed");
+    const aliceWordsForExport = await pbpVocabAll(pbpDictOwnerScope("alice"));
+    await resetAll();
+    account = "personal:default";
+    const adoptAndOwnerlessBackup = {
+      _schemaVersion: 3,
+      _backup: { createdAt: "2026-12-22T02:00:00.000Z", extensionVersion: "2.0.0", source: "manual" },
+      _highlightsOwner: "",
+      _highlights: { [ownerlessKey]: { v: 1, url: ownerlessUrl, title: "AdoptDrift", items: [{ id: "ad-1", n: 1, quote: "adopt drift", color: 1, ts: 2 }] } },
+      _vocabulary: { owner: "alice", records: aliceWordsForExport },
+    };
+    dt = new DataTransfer();
+    dt.items.add(new File([JSON.stringify(adoptAndOwnerlessBackup)], "adopt.json"));
+    previewHost.hidden = true; resultHost.hidden = true;
+    fileInput.files = dt.files;
+    fileInput.dispatchEvent(new Event("change"));
+    await waitUi(() => !previewHost.hidden);
+    const previewPromisedAdopt = document.getElementById("backup-preview-warning")?.textContent.includes("backupAdoptLibrary");
+    // Another tab populates personal:default while preview is open!
+    await seedWord("personal:default", "default-populated");
+    await quietly(async () => {
+      document.getElementById("backup-import-apply").click();
+      await waitUi(() => !resultHost.hidden);
+    });
+    const defaultNotPollutedWithOwnerlessHl = !(ownerlessKey in localArea);
+    const adoptDriftHlFailed = document.getElementById("backup-result-highlights")?.textContent === "backupStatusFailed";
+    check("Batch 2 B1: Data-tab Apply fails closed without writing highlights or restore points when owner or adoption state drifted after preview",
+      bobGotNoHighlight && bobGotNoRestorePoint && driftHighlightFailed &&
+      previewPromisedAdopt && defaultNotPollutedWithOwnerlessHl && adoptDriftHlFailed,
+      JSON.stringify({ bobGotNoHighlight, bobGotNoRestorePoint, driftHighlightFailed, previewPromisedAdopt, defaultNotPollutedWithOwnerlessHl, adoptDriftHlFailed }));
+
+    // B1 (part 3 — R1 skeptic findings):
+    // (a) Unchecking vocabulary after an adoption preview must NOT dump ownerless highlights into personal:default or create a restore point on personal:default.
+    // (b) If personal:default gets a prior same-article highlight after an adoption preview (with vocabulary kept OR unchecked), neither restore point nor prior deletion may happen.
+    await resetAll();
+    account = "personal:default";
+    dt = new DataTransfer();
+    dt.items.add(new File([JSON.stringify(adoptAndOwnerlessBackup)], "adopt-uncheck.json"));
+    previewHost.hidden = true; resultHost.hidden = true;
+    fileInput.files = dt.files;
+    fileInput.dispatchEvent(new Event("change"));
+    await waitUi(() => !previewHost.hidden);
+    document.getElementById("backup-section-vocabulary").checked = false;
+    await quietly(async () => {
+      document.getElementById("backup-import-apply").click();
+      await waitUi(() => !resultHost.hidden);
+    });
+    const uncheckNoDefaultHl = !(ownerlessKey in localArea);
+    const uncheckNoDefaultRp = (await pbpRestorePointList("personal:default")).length === 0;
+    const uncheckHlFailed = document.getElementById("backup-result-highlights")?.textContent === "backupStatusFailed";
+
+    // Now test prior highlight added to personal:default after adoption preview (both with vocabulary checked and unchecked):
+    let priorKeptBothChecked = false, priorNoRpBothChecked = false, priorKeptUnchecked = false, priorNoRpUnchecked = false;
+    const defScope = pbpDictOwnerScope("personal:default");
+    for (const keepVocab of [true, false]) {
+      await resetAll();
+      account = "personal:default";
+      dt = new DataTransfer();
+      dt.items.add(new File([JSON.stringify(adoptAndOwnerlessBackup)], "adopt-prior.json"));
+      previewHost.hidden = true; resultHost.hidden = true;
+      fileInput.files = dt.files;
+      fileInput.dispatchEvent(new Event("change"));
+      await waitUi(() => !previewHost.hidden);
+      await pbpNotesWriteRecord(ownerlessKey, {
+        v: 1, url: ownerlessUrl, title: "PriorDefault",
+        items: [{ id: "prior-def", n: 1, quote: "prior default", color: 2, ts: 99, owner: defScope }],
+      }, defScope, { getCurrentOwner: async () => defScope });
+      document.getElementById("backup-section-vocabulary").checked = keepVocab;
+      await quietly(async () => {
+        document.getElementById("backup-import-apply").click();
+        await waitUi(() => !resultHost.hidden);
+      });
+      const rec = localArea[ownerlessKey];
+      const intact = rec?.items?.length === 1 && rec.items[0].id === "prior-def" &&
+        !rec?.notesSync?.owners?.[defScope]?.events?.["prior-def"]?.deleted;
+      const noRp = (await pbpRestorePointList("personal:default")).length === 0;
+      if (keepVocab) { priorKeptBothChecked = intact; priorNoRpBothChecked = noRp; }
+      else { priorKeptUnchecked = intact; priorNoRpUnchecked = noRp; }
+    }
+    check("Batch 2 B1 (R1): adoption-bound preview never takes restore points on personal:default and blocks ownerless highlights even when vocabulary is unchecked or prior records appear",
+      uncheckNoDefaultHl && uncheckNoDefaultRp && uncheckHlFailed &&
+      priorKeptBothChecked && priorNoRpBothChecked && priorKeptUnchecked && priorNoRpUnchecked,
+      JSON.stringify({ uncheckNoDefaultHl, uncheckNoDefaultRp, uncheckHlFailed, priorKeptBothChecked, priorNoRpBothChecked, priorKeptUnchecked, priorNoRpUnchecked }));
+
+    // B1 (part 4 — R1 narrow switch windows: switch right before restore-point creation, right before highlight scope read, and reverse switch to empty personal:default):
+    await resetAll();
+    account = "alice";
+    await seedWord("alice", "alice-pre");
+    await seedWord("bob", "bob-pre");
+    const bobScope = pbpDictOwnerScope("bob");
+    await pbpNotesWriteRecord(ownerlessKey, {
+      v: 1, url: ownerlessUrl, title: "BobPrior",
+      items: [{ id: "bob-prior", n: 1, quote: "bob keep", color: 3, ts: 50, owner: bobScope }],
+    }, bobScope, { getCurrentOwner: async () => bobScope });
+    // Switch account from alice -> bob right when restore-point read starts (after initial pre-apply owner check!)
+    // AND in a second run right when the highlights section reads getOwner() (after pre-adopt check!):
+    let ownerReadsInWindow1 = 0;
+    const window1Res = await quietly(() => pbpApplyBackupPayload(ownerlessBackup, applyOptions({
+      expectedOwner: "alice",
+      expectedAdoptOwner: "",
+      readCurrentOwner: async () => {
+        ownerReadsInWindow1++;
+        const cur = account;
+        if (ownerReadsInWindow1 === 1) account = "bob"; // flips right BEFORE pbpRestorePointCreateBounded!
+        return cur;
+      },
+    })));
+    const bobRpAfterWindow1 = (await pbpRestorePointList("bob")).length;
+    account = "alice";
+    let ownerReadsInWindow2 = 0;
+    const window2Res = await quietly(() => pbpApplyBackupPayload(ownerlessBackup, applyOptions({
+      expectedOwner: "alice",
+      expectedAdoptOwner: "",
+      takeRestorePoint: async () => null,
+      readCurrentOwner: async () => {
+        ownerReadsInWindow2++;
+        // Reads 1 (initialOwner) and 2 (liveBeforeAdopt) return "alice"; Read 3 (highlights currentOwner) flips to "bob"!
+        if (ownerReadsInWindow2 >= 3) account = "bob";
+        return account;
+      },
+    })));
+    const bobPriorIntactAfterWindow1 = window2Res.value?.highlights === "failed" &&
+      localArea[ownerlessKey]?.items?.length === 1 &&
+      localArea[ownerlessKey].items[0].id === "bob-prior" &&
+      !localArea[ownerlessKey]?.notesSync?.owners?.[bobScope]?.events?.["bob-prior"]?.deleted;
+
+    // Reverse race: previewed on "alice" (expectedAdoptOwner = ""), then switched to empty "personal:default" before pbpBackupLibraryIdentity!
+    await resetAll();
+    account = "personal:default";
+    let adoptedCalls = 0;
+    const realPersist = persistSettings;
+    persistSettings = async (patch) => { if (patch?.personalLibraryAccount) adoptedCalls++; return { ok: true }; };
+    let reverseAdoptRes;
+    try {
+      let reverseReads = 0;
+      reverseAdoptRes = await quietly(() => pbpApplyBackupPayload(adoptAndOwnerlessBackup, applyOptions({
+        expectedOwner: "alice",
+        expectedAdoptOwner: "",
+        takeRestorePoint: async () => null,
+        readCurrentOwner: async () => (++reverseReads <= 2 ? "alice" : "personal:default"),
+      })));
+    } finally {
+      persistSettings = realPersist;
+    }
+    check("Batch 2 B1 (R1): mid-apply owner switch cannot take restore points on bob, clobber bob's highlights, or reverse-adopt an unpreviewed library",
+      window1Res.value?.highlights === "failed" && bobRpAfterWindow1 === 0 && bobPriorIntactAfterWindow1 &&
+      adoptedCalls === 0 && reverseAdoptRes.value?.libraryAdopted === false &&
+      reverseAdoptRes.value?.highlights === "failed" && reverseAdoptRes.value?.vocabulary === "failed",
+      JSON.stringify({ w1Hl: window1Res.value?.highlights, bobRpAfterWindow1, bobPriorIntactAfterWindow1, adoptedCalls, rev: reverseAdoptRes.value }));
   }
 }
 

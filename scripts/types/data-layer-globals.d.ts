@@ -284,7 +284,13 @@ declare function deobfuscateKey(val: unknown): string;
 declare function deobfuscateSettings<T extends Record<string, any>>(s: T): T;
 declare function persistSettings(
   data: Record<string, any>,
-  opts?: { previewModelChanges?: Record<string, string>; previewModelReset?: boolean },
+  opts?: {
+    previewModelChanges?: Record<string, string | null>;
+    previewModelReset?: boolean;
+    expectedConnection?: { service: string; account: string; token: string };
+    mergeExportTargets?: boolean;
+    exportTargetsSecretsOnly?: boolean;
+  },
 ): Promise<{ ok: boolean; fellBackToLocal?: boolean; error?: Error }>;
 declare function syncSetLarge(key: string, value: any, opts?: { mergeBase?: unknown }): Promise<any>;
 declare function syncGetLarge<T = any>(key: string, defaultValue: T, opts?: { withBasis?: false }): Promise<T>;
@@ -295,6 +301,7 @@ declare function pbpDetectLargeLocalFallbacks(snapshot: Record<string, any>): st
 declare function pbpLargeFallbackFieldLabel(key: string): string;
 
 declare function pbpVocabCurrentOwner(): Promise<string>;
+declare function pbpIsValidPersonalLibraryOwner(val: unknown): boolean;
 declare function pbpPersonalLibraryAccount(opts?: { initialize?: boolean }): Promise<string>;
 declare function pbpPinboardAccountFromToken(token: unknown): string;
 

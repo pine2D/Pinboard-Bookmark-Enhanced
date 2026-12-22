@@ -219,24 +219,66 @@ function _pbpRestorePointCommit(record) {
           // Same content as the newest point: keep that one. If it is the
           // update point and this is a user action, it now stands for the
           // action, so the next update point must not replace it. It also
-          // takes the action's time: the user looks for "the one from before
-          // today's delete". It is the newest either way, so order holds.
+          // takes the action's time (clamped monotonic against clock skew)
+          // and syncs the stored payload's _backup metadata so the list and
+          // preview never disagree.
           if (newest.reason === "update" && record.reason !== "update") {
-            const relabelled = { ...newest, reason: record.reason, createdAt: record.createdAt };
+            const promotedAt = record.createdAt >= newest.createdAt ? record.createdAt : newest.createdAt;
+            const relabelled = {
+              ...newest,
+              reason: record.reason,
+              createdAt: promotedAt,
+              extensionVersion: record.extensionVersion,
+            };
             metaStore.put(relabelled);
-            done(_pbpRestorePointMeta(relabelled));
+            const pointReq = pointStore.get(newest.id);
+            pointReq.onsuccess = () => {
+              const stored = pointReq.result;
+              if (stored && stored.payload && typeof stored.payload._backup === "object" && stored.payload._backup) {
+                pointStore.put({
+                  ...stored,
+                  payload: {
+                    ...stored.payload,
+                    _backup: {
+                      ...stored.payload._backup,
+                      createdAt: promotedAt,
+                      extensionVersion: record.extensionVersion,
+                    },
+                  },
+                });
+              }
+              done(_pbpRestorePointMeta(relabelled));
+            };
           } else done(_pbpRestorePointMeta(newest));
           return;
         }
         // One update point per owner: a reload of an unpacked extension is an
         // "update" too, and a run of them must not push out the points the
-        // user's own actions took.
+        // user's own actions took. A stale update snapshot whose digest finished
+        // after a newer update snapshot must not overwrite the newer one.
+        if (record.reason === "update") {
+          const newerUpdate = existing.filter((row) => row.reason === "update" && row.createdAt > record.createdAt).pop();
+          if (newerUpdate) {
+            done(_pbpRestorePointMeta(newerUpdate));
+            return;
+          }
+        }
         const replaced = record.reason === "update" ? existing.filter((row) => row.reason === "update") : [];
         const kept = existing.filter((row) => !replaced.includes(row));
-        const surplus = Math.max(0, kept.length + 1 - PBP_RESTORE_POINT_KEEP);
+        const ordered = [...kept, meta].sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
+        const surplus = Math.max(0, ordered.length - PBP_RESTORE_POINT_KEEP);
+        const evicted = ordered.slice(0, surplus);
+        if (evicted.includes(meta)) {
+          replaced.forEach((row) => {
+            metaStore.delete(row.id);
+            pointStore.delete(row.id);
+          });
+          done(_pbpRestorePointMeta(ordered[ordered.length - 1]));
+          return;
+        }
         metaStore.add(meta);
         pointStore.add({ id: record.id, owner: record.owner, payload: record.payload });
-        [...replaced, ...kept.slice(0, surplus)].forEach((row) => {
+        [...replaced, ...evicted].forEach((row) => {
           metaStore.delete(row.id);
           pointStore.delete(row.id);
         });
@@ -258,16 +300,21 @@ function _pbpRestorePointPreflight(payload) {
   }
 }
 
+/**
+ * @param {string} reason
+ * @param {{ shouldWrite?: () => boolean, expectedOwner?: string }} [options]
+ */
 async function _pbpRestorePointCreate(reason, options) {
   if (!PBP_RESTORE_POINT_REASONS.includes(reason)) throw new TypeError("restore_point_reason");
   const owner = await _pbpRestorePointOwner();
   if (!owner) return null;
+  if (options?.expectedOwner !== undefined && owner !== pbpCanonicalBackupOwner(options.expectedOwner)) return null;
   const payload = await _pbpRestorePointReadPayload(owner);
-  if (!payload) return null;
+  const readInTime = typeof options?.shouldWrite !== "function" || options.shouldWrite();
+  if (!payload || !readInTime) return null;
   // The reads took real round trips. If the library was switched meanwhile,
   // the data may belong to either owner, so nothing is written.
   if (await _pbpRestorePointOwner() !== owner) return null;
-  if (typeof options?.shouldWrite === "function" && !options.shouldWrite()) return null;
   _pbpRestorePointPreflight(payload);
   const createdAt = payload._backup.createdAt;
   return _pbpRestorePointCommit({
@@ -286,6 +333,10 @@ async function _pbpRestorePointCreate(reason, options) {
 // point's metadata (the existing newest point when nothing changed since it),
 // or null when there was nothing to keep or the point could not be taken.
 // Never rejects: the user's action goes ahead either way.
+/**
+ * @param {string} reason
+ * @param {{ shouldWrite?: () => boolean, expectedOwner?: string }} [options]
+ */
 async function pbpRestorePointCreate(reason, options = {}) {
   try {
     return await _pbpRestorePointCreate(reason, options);
@@ -297,7 +348,12 @@ async function pbpRestorePointCreate(reason, options = {}) {
 }
 
 // pbpRestorePointCreate with the wait bound user actions use.
-function pbpRestorePointCreateBounded(reason, waitMs = PBP_RESTORE_POINT_WAIT_MS) {
+/**
+ * @param {string} reason
+ * @param {number} [waitMs]
+ * @param {{ shouldWrite?: () => boolean, expectedOwner?: string }} [options]
+ */
+function pbpRestorePointCreateBounded(reason, waitMs = PBP_RESTORE_POINT_WAIT_MS, options = {}) {
   let expired = false;
   let timer = null;
   const bound = new Promise((resolve) => {
@@ -307,8 +363,10 @@ function pbpRestorePointCreateBounded(reason, waitMs = PBP_RESTORE_POINT_WAIT_MS
       resolve(null);
     }, waitMs);
   });
-  const work = pbpRestorePointCreate(reason, { shouldWrite: () => !expired })
-    .finally(() => clearTimeout(timer));
+  const work = pbpRestorePointCreate(reason, {
+    ...options,
+    shouldWrite: () => !expired && (typeof options?.shouldWrite !== "function" || options.shouldWrite()),
+  }).finally(() => clearTimeout(timer));
   return Promise.race([work, bound]);
 }
 

@@ -432,14 +432,26 @@ async function pbpBackupWriteHighlights(cleaned, ownerScope, verifyOwner, { addM
 async function pbpBackupPersonalLibraryEmpty() {
   const local = await chrome.storage.local.get(null);
   if (local.vocabDriveConnected || Object.entries(local).some(([key, row]) => {
-    const record = /** @type {{ items?: any[] } | null | undefined} */ (row);
-    return key.startsWith("pbp_hl_") && Array.isArray(record?.items) && record.items.length > 0;
+    if (!key.startsWith("pbp_hl_") || key === "pbp_hl_last_color") return false;
+    const record = /** @type {{ items?: any[], notesSync?: { owners?: Record<string, { events?: Record<string, unknown> }> } } | null | undefined} */ (row);
+    if (Array.isArray(record?.items) && record.items.length > 0) return true;
+    const owners = record?.notesSync?.owners;
+    return !!owners && typeof owners === "object" && Object.values(owners).some(
+      (st) => !!st?.events && typeof st.events === "object" && Object.keys(st.events).length > 0
+    );
   })) return false;
   if (typeof indexedDB.databases !== "function") return false;
   const databases = await indexedDB.databases();
-  for (const [name, store] of [["pbp-vocab","words"],["pbp-dict-archive","records"],["pbp-ask-archive","records"]]) {
-    if (!databases.some(db=>db.name===name)) continue;
-    const empty = await new Promise((resolve,reject) => {
+  const probes = /** @type {Array<[string, string, IDBKeyRange | undefined]>} */ ([
+    ["pbp-vocab", "words", undefined],
+    ["pbp-vocab", "sync", IDBKeyRange.bound("record:", "record:\uffff")],
+    ["pbp-restore-points", "meta", undefined],
+    ["pbp-dict-archive", "records", undefined],
+    ["pbp-ask-archive", "records", undefined],
+  ]);
+  for (const [name, store, range] of probes) {
+    if (!databases.some((db) => db.name === name)) continue;
+    const empty = await new Promise((resolve, reject) => {
       const request = indexedDB.open(name);
       request.onupgradeneeded = () => request.transaction?.abort();
       request.onerror = () => reject(new Error("library_probe"));
@@ -447,8 +459,8 @@ async function pbpBackupPersonalLibraryEmpty() {
       request.onsuccess = () => {
         const db = request.result;
         if (!db.objectStoreNames.contains(store)) { db.close(); resolve(false); return; }
-        const transaction = db.transaction(store,"readonly");
-        const count = transaction.objectStore(store).count();
+        const transaction = db.transaction(store, "readonly");
+        const count = range ? transaction.objectStore(store).count(range) : transaction.objectStore(store).count();
         transaction.oncomplete = () => { db.close(); resolve(count.result === 0); };
         transaction.onabort = () => { db.close(); reject(new Error("library_probe")); };
       };
@@ -456,6 +468,18 @@ async function pbpBackupPersonalLibraryEmpty() {
     if (!empty) return false;
   }
   return true;
+}
+
+function _pbpBackupAdoptionTarget(prepared, selected) {
+  const owners = [];
+  if (selected?.vocabulary && prepared.vocabulary) owners.push(pbpCanonicalBackupOwner(prepared.vocabulary.owner));
+  if (selected?.highlights && prepared.highlights && prepared.highlightsOwner) owners.push(pbpCanonicalBackupOwner(prepared.highlightsOwner));
+  for (const key of ["askArchive", "dictArchive"]) {
+    if (selected?.[key] === true && prepared[key]) owners.push(pbpCanonicalBackupOwner(prepared[key].owner));
+  }
+  const target = owners[0];
+  if (!target || !pbpIsValidPersonalLibraryOwner(target) || owners.some((owner) => owner !== target)) return "";
+  return target;
 }
 
 // Preview is read-only. Applying explicitly selected library sections may
@@ -469,14 +493,11 @@ async function pbpBackupLibraryIdentity(prepared, selected, {
   isEmpty = pbpBackupPersonalLibraryEmpty,
   persist = persistSettings,
 } = {}) {
-  const owners = [];
-  if (selected?.vocabulary && prepared.vocabulary) owners.push(pbpCanonicalBackupOwner(prepared.vocabulary.owner));
-  if (selected?.highlights && prepared.highlights && prepared.highlightsOwner) owners.push(pbpCanonicalBackupOwner(prepared.highlightsOwner));
-  const hasOtherData = owners.length > 0;
-  const archives = ["askArchive", "dictArchive"].filter(key => selected?.[key] === true && prepared[key]);
-  for (const key of archives) owners.push(prepared[key].owner);
-  const target = owners[0];
-  if (!target || owners.some(owner=>owner!==target)) return "";
+  const hasOtherData = Boolean((selected?.vocabulary && prepared.vocabulary) ||
+    (selected?.highlights && prepared.highlights && prepared.highlightsOwner));
+  const archives = ["askArchive", "dictArchive"].filter((key) => selected?.[key] === true && prepared[key]);
+  const target = _pbpBackupAdoptionTarget(prepared, selected);
+  if (!target) return "";
   const run = async () => {
     if (target === "personal:default" || await readOwner() !== "personal:default") return "";
     if (apply && !hasOtherData) {
@@ -555,7 +576,9 @@ async function pbpBackupDropUnboundCustomKeys(batch, listDropped) {
  *   importVocabulary?: (scope: string, batch: any[], limit: number, opts?: { onlyMissing?: boolean }) => Promise<{ ok?: boolean, processed?: number, written?: number }>,
  *   onVocabularyProgress?: (done: number, total: number) => void,
  *   takeRestorePoint?: (reason: string) => Promise<{ id?: string } | null>,
- *   restorePoint?: boolean
+ *   restorePoint?: boolean,
+ *   expectedOwner?: string,
+ *   expectedAdoptOwner?: string
  * }} options
  */
 async function pbpApplyBackupPayload(data, {
@@ -568,6 +591,8 @@ async function pbpApplyBackupPayload(data, {
   onVocabularyProgress,
   takeRestorePoint,
   restorePoint = false,
+  expectedOwner,
+  expectedAdoptOwner,
 }) {
   const prepared = pbpPreflightBackupPayload(data, exportableKeys);
   const { schemaVersion, safeData, customCSS, customOverlayCSS, importedThemes } = prepared;
@@ -603,22 +628,38 @@ async function pbpApplyBackupPayload(data, {
     vocabularyApplied: 0,
     vocabularyProcessed: 0,
     fromRestorePoint,
+    libraryAdopted: false,
   };
   const getOwner = readCurrentOwner || (async () => {
     return pbpPersonalLibraryAccount({initialize:false});
   });
+
+  const hasPreviewBinding = expectedOwner !== undefined;
+  const previewAdopts = hasPreviewBinding && typeof expectedAdoptOwner === "string" && expectedAdoptOwner !== "";
+  const pinnedLibraryOwner = hasPreviewBinding ? (previewAdopts ? expectedAdoptOwner : expectedOwner) : "";
+  let libraryOwnerBlocked = false;
+  if (hasPreviewBinding) {
+    let initialOwner = "";
+    try { initialOwner = pbpCanonicalBackupOwner(await getOwner()); }
+    catch (error) { console.warn("[backup] pre-apply owner read failed:", error?.name, error?.message); }
+    if (!expectedOwner || initialOwner !== expectedOwner) libraryOwnerBlocked = true;
+  }
 
   // An import keeps a restore point of the library as it is now, before the
   // first write of any section, whenever it can change highlights or
   // vocabulary. Bounded and never throws (pbpRestorePointCreateBounded); a
   // failed point does not stop the import. Restoring from a point takes none:
   // it only adds back what is missing, so a point could not undo it and would
-  // only use up one of the kept slots (2026-11-10 ruling).
-  if (!fromRestorePoint &&
+  // only use up one of the kept slots (2026-11-10 ruling). Adoption-bound
+  // imports target an empty personal:default library and skip taking a point.
+  if (!fromRestorePoint && !libraryOwnerBlocked && !previewAdopts &&
       ((selected.highlights && prepared.highlights !== undefined) || (selected.vocabulary && prepared.vocabulary))) {
-    const takePoint = takeRestorePoint ||
-      (typeof pbpRestorePointCreateBounded === "function" ? pbpRestorePointCreateBounded : null);
-    const point = takePoint ? await takePoint("import") : null;
+    let point = null;
+    if (takeRestorePoint) {
+      point = await takeRestorePoint("import");
+    } else if (typeof pbpRestorePointCreateBounded === "function") {
+      point = await pbpRestorePointCreateBounded("import", undefined, hasPreviewBinding ? { expectedOwner } : undefined);
+    }
     result.restorePointId = point?.id || "";
   }
 
@@ -640,16 +681,9 @@ async function pbpApplyBackupPayload(data, {
       if (schemaVersion < 2 || customOverlayCSS !== undefined) requireOverlayWriter();
       // A v1 restore needs the preset registry before its first write.
       if (schemaVersion < 2 && loadThemes) await loadThemes();
-      if (safeData.exportTargets) {
-        const curRead = await pbpReadSettingsWithSecrets({ exportTargets: {} });
-        const current = curRead.exportTargets || {};
-        const merged = Object.assign({}, current);
-        for (const [tid, cfg] of Object.entries(safeData.exportTargets)) {
-          merged[tid] = Object.assign({}, merged[tid], cfg);
-        }
-        safeData.exportTargets = merged;
-      }
-      const importRes = await persistSettings(safeData);
+      const importRes = await persistSettings(safeData, {
+        mergeExportTargets: Boolean(safeData.exportTargets),
+      });
       if (!importRes.ok) throw importRes.error || new Error("settings import failed");
       let localOnly = !!importRes.fellBackToLocal;
       if (schemaVersion >= 2) {
@@ -702,15 +736,13 @@ async function pbpApplyBackupPayload(data, {
       result.secretsSkipped = keptLocal.length;
       const targetIds = Object.keys(prepared.secretData.exportTargets);
       if (targetIds.length) {
-        const curRead = await pbpReadSettingsWithSecrets({ exportTargets: {} });
-        const merged = Object.assign({}, curRead.exportTargets || {});
-        for (const tid of targetIds) {
-          merged[tid] = Object.assign({}, merged[tid], prepared.secretData.exportTargets[tid]);
-        }
-        batch.exportTargets = merged;
+        batch.exportTargets = prepared.secretData.exportTargets;
       }
       if (Object.keys(batch).length) {
-        const secretRes = await persistSettings(batch);
+        const secretRes = await persistSettings(batch, {
+          mergeExportTargets: targetIds.length > 0,
+          exportTargetsSecretsOnly: targetIds.length > 0,
+        });
         if (!secretRes.ok) throw secretRes.error || new Error("credential import failed");
         result.secrets = "applied";
       } else if (keptLocal.length) {
@@ -755,18 +787,60 @@ async function pbpApplyBackupPayload(data, {
     }
   }
 
-  try {
-    result.libraryAdopted = !!await pbpBackupLibraryIdentity(prepared, {
-      ...selected, askArchive: !fromRestorePoint && sections?.askArchive === true,
-      dictArchive: !fromRestorePoint && sections?.dictArchive === true,
-    }, {apply:true});
-  } catch (error) { console.warn("[backup] library adoption failed:", error?.name, error?.message); }
+  const adoptionSelection = {
+    ...selected,
+    askArchive: !fromRestorePoint && sections?.askArchive === true,
+    dictArchive: !fromRestorePoint && sections?.dictArchive === true,
+  };
+  const wantedAdoptionTarget = fromRestorePoint ? "" : _pbpBackupAdoptionTarget(prepared, adoptionSelection);
+  if (!fromRestorePoint && !libraryOwnerBlocked) {
+    if (hasPreviewBinding) {
+      let liveBeforeAdopt = "";
+      try { liveBeforeAdopt = pbpCanonicalBackupOwner(await getOwner()); }
+      catch (error) { console.warn("[backup] pre-adopt owner read failed:", error?.name, error?.message); }
+      if (!expectedOwner || liveBeforeAdopt !== expectedOwner) {
+        libraryOwnerBlocked = true;
+      } else if (previewAdopts) {
+        if (wantedAdoptionTarget !== expectedAdoptOwner) {
+          libraryOwnerBlocked = true;
+        } else {
+          try {
+            result.libraryAdopted = !!await pbpBackupLibraryIdentity(prepared, adoptionSelection, { apply: true });
+          } catch (error) {
+            console.warn("[backup] library adoption failed:", error?.name, error?.message);
+            libraryOwnerBlocked = true;
+          }
+          if (!result.libraryAdopted) libraryOwnerBlocked = true;
+        }
+      }
+    } else {
+      try {
+        result.libraryAdopted = !!await pbpBackupLibraryIdentity(prepared, adoptionSelection, { apply: true });
+      } catch (error) {
+        console.warn("[backup] library adoption failed:", error?.name, error?.message);
+        libraryOwnerBlocked = true;
+      }
+      if (!libraryOwnerBlocked && !result.libraryAdopted && wantedAdoptionTarget &&
+          wantedAdoptionTarget !== "personal:default" &&
+          selected.highlights && prepared.highlights !== undefined &&
+          !pbpCanonicalBackupOwner(prepared.highlightsOwner)) {
+        let liveAfterAdopt = "";
+        try { liveAfterAdopt = pbpCanonicalBackupOwner(await getOwner()); }
+        catch (error) { console.warn("[backup] post-adopt owner read failed:", error?.name, error?.message); }
+        if (liveAfterAdopt !== wantedAdoptionTarget) libraryOwnerBlocked = true;
+      }
+    }
+  }
 
   let highlightsSkipped = false;
   if (selected.highlights && prepared.highlights !== undefined) {
-    try {
+    if (libraryOwnerBlocked) {
+      highlightsSkipped = true;
+      result.highlights = "failed";
+    } else try {
       const currentOwner = await getOwner();
-      if (!pbpHighlightBackupOwnerAllowed(prepared.highlightsOwner, currentOwner, true)) {
+      if ((hasPreviewBinding && pbpCanonicalBackupOwner(currentOwner) !== pinnedLibraryOwner) ||
+          !pbpHighlightBackupOwnerAllowed(prepared.highlightsOwner, currentOwner, true)) {
         highlightsSkipped = true;
         result.highlights = "failed";
       } else {
@@ -796,52 +870,62 @@ async function pbpApplyBackupPayload(data, {
   }
 
   if (selected.vocabulary && prepared.vocabulary) {
-    const scope = pbpBackupOwnerScope(prepared.vocabulary.owner);
-    const importer = importVocabulary || pbpVocabImportRecords;
-    try {
-      if (!scope || pbpBackupOwnerScope(await getOwner()) !== scope) throw new Error("vocabulary owner mismatch");
-      for (let offset = 0; offset < prepared.vocabulary.records.length; offset += 100) {
-        if (pbpBackupOwnerScope(await getOwner()) !== scope) throw new Error("vocabulary owner mismatch");
-        const batch = prepared.vocabulary.records.slice(offset, offset + 100);
-        // A restore point never changes or merges into a word that exists now.
-        const imported = await importer(scope, batch, 100, fromRestorePoint ? { onlyMissing: true } : undefined);
-        if (!imported || !imported.ok) throw new Error("vocabulary import failed");
-        // Two different numbers, and the UI wants them in two different places.
-        // The importer skips a record whose stored copy already matches the
-        // file's, so a restore can legitimately write nothing. Progress counts
-        // toward the file's record total and therefore uses the examined count
-        // -- otherwise "restore a backup this device already has" would sit at
-        // "0 of 1234" to the end. vocabularyApplied stays literal: the records
-        // this import actually wrote.
-        result.vocabularyProcessed += Number(imported.processed) || 0;
-        result.vocabularyApplied += Number(imported.written) || 0;
-        if (onVocabularyProgress) onVocabularyProgress(result.vocabularyProcessed, prepared.vocabulary.records.length);
-        if (pbpBackupOwnerScope(await getOwner()) !== scope) throw new Error("vocabulary owner mismatch");
-      }
-      // Writing nothing is still a successful restore: every record in the file
-      // is present on this device with that content. The section reports
-      // "applied" on written === 0, exactly as the highlight sibling above
-      // reports it for an empty set.
-      result.vocabulary = "applied";
-    } catch (error) {
-      // Same reason as the highlight sibling above: an IndexedDB failure and
-      // a mid-import account switch both surface as "failed". Name and
-      // message only -- never the words themselves or the owner scope.
-      console.warn("[backup] vocabulary import failed:", error && error.name, error && error.message);
+    if (libraryOwnerBlocked) {
       result.vocabulary = "failed";
-    }
-    if (result.vocabularyProcessed || result.vocabulary === "applied") {
-      try { await pbpVocabAll(scope); }
-      catch (error) { console.warn("[backup] post-import vocabulary warm read failed:", error?.name, error?.message); }
+    } else {
+      const scope = pbpBackupOwnerScope(prepared.vocabulary.owner);
+      const importer = importVocabulary || pbpVocabImportRecords;
+      try {
+        if (!scope || (hasPreviewBinding && pbpBackupOwnerScope(pinnedLibraryOwner) !== scope) ||
+            pbpBackupOwnerScope(await getOwner()) !== scope) throw new Error("vocabulary owner mismatch");
+        for (let offset = 0; offset < prepared.vocabulary.records.length; offset += 100) {
+          if (pbpBackupOwnerScope(await getOwner()) !== scope) throw new Error("vocabulary owner mismatch");
+          const batch = prepared.vocabulary.records.slice(offset, offset + 100);
+          // A restore point never changes or merges into a word that exists now.
+          const imported = await importer(scope, batch, 100, fromRestorePoint ? { onlyMissing: true } : undefined);
+          if (!imported || !imported.ok) throw new Error("vocabulary import failed");
+          // Two different numbers, and the UI wants them in two different places.
+          // The importer skips a record whose stored copy already matches the
+          // file's, so a restore can legitimately write nothing. Progress counts
+          // toward the file's record total and therefore uses the examined count
+          // -- otherwise "restore a backup this device already has" would sit at
+          // "0 of 1234" to the end. vocabularyApplied stays literal: the records
+          // this import actually wrote.
+          result.vocabularyProcessed += Number(imported.processed) || 0;
+          result.vocabularyApplied += Number(imported.written) || 0;
+          if (onVocabularyProgress) onVocabularyProgress(result.vocabularyProcessed, prepared.vocabulary.records.length);
+          if (pbpBackupOwnerScope(await getOwner()) !== scope) throw new Error("vocabulary owner mismatch");
+        }
+        // Writing nothing is still a successful restore: every record in the file
+        // is present on this device with that content. The section reports
+        // "applied" on written === 0, exactly as the highlight sibling above
+        // reports it for an empty set.
+        result.vocabulary = "applied";
+      } catch (error) {
+        // Same reason as the highlight sibling above: an IndexedDB failure and
+        // a mid-import account switch both surface as "failed". Name and
+        // message only -- never the words themselves or the owner scope.
+        console.warn("[backup] vocabulary import failed:", error && error.name, error && error.message);
+        result.vocabulary = "failed";
+      }
+      if (result.vocabularyProcessed || result.vocabulary === "applied") {
+        try { await pbpVocabAll(scope); }
+        catch (error) { console.warn("[backup] post-import vocabulary warm read failed:", error?.name, error?.message); }
+      }
     }
   }
 
   for (const key of ["askArchive", "dictArchive"]) {
     const archive = prepared[key];
     if (!selected[key] || !archive) continue;
+    if (libraryOwnerBlocked) {
+      result[key] = "failed";
+      continue;
+    }
     try {
       const scope = pbpBackupOwnerScope(archive.owner);
-      if (!scope || pbpBackupOwnerScope(await getOwner()) !== scope) throw new Error("archive owner mismatch");
+      if (!scope || (hasPreviewBinding && pbpBackupOwnerScope(pinnedLibraryOwner) !== scope) ||
+          pbpBackupOwnerScope(await getOwner()) !== scope) throw new Error("archive owner mismatch");
       const imported = key === "askArchive" ? await pbpAskArchiveImport(scope, archive.records)
         : await pbpDictArchiveImport(scope, archive.records);
       if (!imported.ok || pbpBackupOwnerScope(await getOwner()) !== scope) throw new Error("archive import failed");
@@ -952,6 +1036,8 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
   // True only while the selection came from pbpRestorePointRead (the Data
   // tab's list), never from what a payload says about itself.
   let selectionIsRestorePoint = false;
+  let selectionPreviewOwner = "";
+  let selectionAdoptOwner = "";
   let busyToken = null;
   const secretsToggle = $id("opt-backup-include-secrets");
   const secretsWarning = $id("backup-secrets-warning");
@@ -1157,6 +1243,7 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
   // an apply, and whenever the page comes back into view (a delete in the
   // library tab takes a point while this page sits in the background).
   let historyRun = 0;
+  let historyOwner = "";
   const renderBackupHistory = async () => {
     const lastExportEl = $id("backup-last-export");
     const list = $id("restore-point-list");
@@ -1173,12 +1260,15 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
       console.warn("[backup] last-export read failed:", error?.name, error?.message);
     }
     let points = null;
+    let renderedOwner = "";
     try {
-      points = typeof pbpRestorePointList === "function" ? await pbpRestorePointList(await readLibraryOwner()) : [];
+      renderedOwner = pbpCanonicalBackupOwner(await readLibraryOwner());
+      points = typeof pbpRestorePointList === "function" ? await pbpRestorePointList(renderedOwner) : [];
     } catch (error) {
       console.warn("[backup] restore point list failed:", error?.name, error?.message);
     }
     if (run !== historyRun) return;
+    historyOwner = renderedOwner;
     lastExportEl.textContent = lastExport ? pbpBackupCreatedLabel(lastExport) : t("backupLastExportNever");
     const rows = (points || []).map((point) => {
       const when = pbpBackupCreatedLabel(point.createdAt);
@@ -1216,6 +1306,7 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
   // the confirm every destructive Settings action uses.
   const clearButton = $id("restore-point-clear");
   clearButton?.addEventListener("click", () => {
+    const ownerAtOpen = historyOwner;
     showConfirmPopover(clearButton, {
       msg: t("restorePointsClearConfirm"),
       detail: t("restorePointsClearDetail"),
@@ -1223,7 +1314,12 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
       noText: t("cancel"),
       onConfirm: async () => {
         try {
-          await pbpRestorePointClear(await readLibraryOwner());
+          const liveOwner = pbpCanonicalBackupOwner(await readLibraryOwner());
+          if (!ownerAtOpen || liveOwner !== ownerAtOpen) {
+            refreshBackupHistory();
+            return;
+          }
+          await pbpRestorePointClear(ownerAtOpen);
         } catch (error) {
           console.warn("[backup] restore point clear failed:", error?.name, error?.message);
           setStatusIcon($id("import-status"), false, t("restorePointsClearFailed"));
@@ -1234,7 +1330,7 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
   });
   refreshBackupHistory();
 
-  const runExport = async () => {
+  const runExport = async (secretsConfirmed = false) => {
     const exportNote = $id("backup-export-note");
     if (exportNote) exportNote.textContent = "";
     try {
@@ -1242,10 +1338,11 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
       // clicking Export immediately after an edit cannot create a stale backup.
       if (beforeExport && (await beforeExport()) === false) return;
       // Opt-in per export, never remembered: reading the secret fields at all
-      // is gated on the checkbox being ticked right now. Re-read here rather
-      // than trusting what the click handler saw, so a box unticked while the
-      // confirmation was open still produces a credential-free file.
-      const includeSecrets = $id("opt-backup-include-secrets")?.checked === true;
+      // is gated on BOTH an explicit confirmation popover answer and the
+      // checkbox still being ticked right now, so a box unticked while the
+      // confirmation was open (or ticked after clicking Export while
+      // beforeExport was flushing) still produces a credential-free file.
+      const includeSecrets = secretsConfirmed === true && $id("opt-backup-include-secrets")?.checked === true;
       const backupSettings = await pbpReadSettingsWithSecrets(
         includeSecrets ? Object.keys(SETTINGS_DEFAULTS) : exportableKeys,
         { useChosenBookmarkService: true });
@@ -1424,7 +1521,7 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
       detail: t("backupSecretsExportConfirm"),
       yesText: t("backupSecretsExportYes"),
       noText: t("cancel"),
-      onConfirm: runExport,
+      onConfirm: () => runExport(true),
     });
   });
 
@@ -1434,6 +1531,8 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
     const token = ++selectionToken;
     selectionText = "";
     selectionIsRestorePoint = false;
+    selectionPreviewOwner = "";
+    selectionAdoptOwner = "";
     resetBusyForSelection();
     const previewHost = $id("backup-import-preview");
     if (previewHost) previewHost.hidden = true;
@@ -1460,12 +1559,15 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
           }),
       ]);
       if (token !== selectionToken) return;
+      const canonicalOwner = pbpCanonicalBackupOwner(currentOwner);
       selectionText = text;
       selectionIsRestorePoint = fromRestorePoint === true;
-      const adoptOwner = await pbpBackupLibraryIdentity(prepared, {
-        vocabulary: true, highlights: true, askArchive: !fromRestorePoint, dictArchive: !fromRestorePoint,
+      const adoptOwner = selectionIsRestorePoint ? "" : await pbpBackupLibraryIdentity(prepared, {
+        vocabulary: true, highlights: true, askArchive: true, dictArchive: true,
       });
       if (token !== selectionToken) return;
+      selectionPreviewOwner = canonicalOwner;
+      selectionAdoptOwner = adoptOwner;
       const preview = pbpBuildBackupPreview(prepared, adoptOwner || currentOwner, {
         enabled: local.optSyncEnabled === true,
         localFallbackKeys: pbpDetectLargeLocalFallbacks(local),
@@ -1551,6 +1653,8 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
     ++selectionToken;
     selectionText = "";
     selectionIsRestorePoint = false;
+    selectionPreviewOwner = "";
+    selectionAdoptOwner = "";
     const previewHost = $id("backup-import-preview");
     if (previewHost) previewHost.hidden = true;
     const status = $id("import-status");
@@ -1562,6 +1666,8 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
     const token = selectionToken;
     const text = selectionText;
     const restorePoint = selectionIsRestorePoint;
+    const expectedOwner = selectionPreviewOwner;
+    const expectedAdoptOwner = selectionAdoptOwner;
     if (!text) return;
     let applyPaused = false;
     setApplyBusy(token, true);
@@ -1582,6 +1688,8 @@ function setupBackup({ exportableKeys, saveOverlayWithFallback, loadThemes, befo
         loadThemes,
         sections: selected,
         restorePoint,
+        expectedOwner,
+        expectedAdoptOwner,
         onVocabularyProgress: (done, total) => {
           setPreviewText("backup-import-progress", t(
             "backupImportProgress",

@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="386"><title>library-notes Tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="390"><title>library-notes Tests</title>
 <link rel="stylesheet" href="../library.css">
 <style>
 body{font-family:monospace;padding:16px}.case{padding:5px;border-bottom:1px solid #ddd}.pass{color:#176}.fail{color:#b00}
@@ -3115,6 +3115,204 @@ const fireStorageChange = (changes, area) => { for (const fn of onChangedListene
       window.renderNotesPanel = origRenderNotes;
       check("account-switch storage.onChanged catches async renderNotesPanel rejection after synchronous clear",
         caughtRerender && _notesAllRows.length === 0);
+
+      // 6) Batch 2 N1: id-less single and batch delete on shared pbp_hl_* records with foreign-account items + ambiguous twin fail-closed
+      window.pbpVocabCurrentOwner = async () => activeOwner;
+      _notesOwnerCache = null;
+      const n1Key = "pbp_hl_n1_foreign_idless";
+      const realConfirmN1 = window.showConfirmPopover;
+      let n1Confirm = null;
+      window.showConfirmPopover = (_anchor, opts) => { n1Confirm = opts.onConfirm; return true; };
+      const realBoundedPoint = globalThis.pbpRestorePointCreateBounded;
+      globalThis.pbpRestorePointCreateBounded = async () => null;
+      try {
+        store[n1Key] = {
+          v: 1, url: "https://n1.example/shared", title: "N1 Shared",
+          items: [
+            { n: 1, quote: "foreign leading", color: 3, note: "theirs", ts: 900, owner: "acct_foreign" },
+            { n: 2, quote: "mine first", color: 1, note: "first note", ts: 950 },
+            { n: 3, quote: "mine second", color: 2, note: "second note", ts: 960 },
+          ],
+        };
+        await renderNotesPanel();
+        const secondHit = _pbpNotesHits().find((h) => h.key === n1Key + "#i1");
+        _pbpNotesDeleteOne(secondHit, document.createElement("button"));
+        await n1Confirm();
+        check("Batch 2 N1: single delete on second id-less highlight behind a foreign item deletes only that highlight",
+          store[n1Key]?.items?.map((it) => it.quote).join("|") === "foreign leading|mine first",
+          JSON.stringify(store[n1Key]?.items));
+
+        // Batch delete of #i0 behind foreign leading item while keeping #i1!
+        store[n1Key] = {
+          v: 1, url: "https://n1.example/shared", title: "N1 Shared",
+          items: [
+            { n: 1, quote: "foreign leading", color: 3, note: "theirs", ts: 900, owner: "acct_foreign" },
+            { n: 2, quote: "mine first", color: 1, note: "first note", ts: 950 },
+            { n: 3, quote: "mine second", color: 2, note: "second note", ts: 960 },
+          ],
+        };
+        await renderNotesPanel();
+        _notesSelected = new Set([n1Key + "#i0"]);
+        _pbpNotesSyncSelectionUi();
+        _pbpNotesBatchDelete();
+        await n1Confirm();
+        check("Batch 2 N1: batch delete on first id-less highlight behind a foreign item deletes only that highlight",
+          store[n1Key]?.items?.map((it) => it.quote).join("|") === "foreign leading|mine second",
+          JSON.stringify(store[n1Key]?.items));
+
+        // Ambiguous byte-identical id-less twins: single and batch delete of one twin fail closed with vocabSelectionChanged.
+        const twinItem = { n: 4, quote: "exact twin", color: 1, note: "same", ts: 970 };
+        store[n1Key] = {
+          v: 1, url: "https://n1.example/shared", title: "N1 Shared",
+          items: [
+            { n: 1, quote: "foreign leading", color: 3, note: "theirs", ts: 900, owner: "acct_foreign" },
+            { ...twinItem },
+            { ...twinItem },
+          ],
+        };
+        await renderNotesPanel();
+        const twinHit0 = _pbpNotesHits().find((h) => h.key === n1Key + "#i0");
+        _pbpNotesDeleteOne(twinHit0, document.createElement("button"));
+        await n1Confirm();
+        const singleTwinStatus = _pbpNotesStatusEl()?.textContent || "";
+        const afterSingleTwinCount = store[n1Key]?.items?.length;
+        _notesSelected = new Set([n1Key + "#i0"]);
+        _pbpNotesSyncSelectionUi();
+        _pbpNotesBatchDelete();
+        await n1Confirm();
+        const batchTwinStatus = _pbpNotesStatusEl()?.textContent || "";
+        check("Batch 2 N1: byte-identical id-less twins fail closed on single and batch delete without removing the wrong highlight",
+          afterSingleTwinCount === 3 && store[n1Key]?.items?.length === 3 &&
+          singleTwinStatus.includes("vocabSelectionChanged") && batchTwinStatus.includes("vocabSelectionChanged"),
+          JSON.stringify({ afterSingleTwinCount, finalLen: store[n1Key]?.items?.length, singleTwinStatus, batchTwinStatus }));
+
+        // R1 N1 drift: page has [foreign_F, idless_A (#i0), idless_B (#i1), idless_C (#i2)].
+        // Select A in detail pane, batch-select B (#i1), single-delete A -> rescan must NOT let _notesSelected drift from B onto C (#i1)!
+        store[n1Key] = {
+          v: 1, url: "https://n1.example/shared", title: "N1 Drift",
+          items: [
+            { n: 1, quote: "foreign leading", color: 3, note: "theirs", ts: 900, owner: "acct_foreign" },
+            { n: 2, quote: "item A", color: 1, note: "note A", ts: 950 },
+            { n: 3, quote: "item B", color: 2, note: "note B", ts: 960 },
+            { n: 4, quote: "item C", color: 4, note: "note C", ts: 970 },
+          ],
+        };
+        await renderNotesPanel();
+        _pbpNotesSelectRow(n1Key + "#i0");
+        _notesSelected = new Set([n1Key + "#i1"]);
+        _pbpNotesSyncSelectionUi();
+        const hitA = _pbpNotesHits().find((h) => h.key === n1Key + "#i0");
+        n1Confirm = null;
+        _pbpNotesDeleteOne(hitA, document.createElement("button"));
+        await n1Confirm();
+        const selectionAfterDeletingA = [..._notesSelected];
+        const driftStatus1 = _pbpNotesStatusEl()?.textContent || "";
+        n1Confirm = null;
+        _pbpNotesBatchDelete();
+        if (n1Confirm) await n1Confirm();
+        const quotesAfterSeq = store[n1Key]?.items?.map((it) => it.quote).join("|");
+
+        // External rescan (_pbpNotesRefreshPreservingState) after external deletion of item B (#i0) while item C (then #i1? no, re-seed A,B,C, batch-select B #i1, externally remove A, refresh!)
+        store[n1Key] = {
+          v: 1, url: "https://n1.example/shared", title: "N1 Drift",
+          items: [
+            { n: 1, quote: "foreign leading", color: 3, note: "theirs", ts: 900, owner: "acct_foreign" },
+            { n: 2, quote: "item A", color: 1, note: "note A", ts: 950 },
+            { n: 3, quote: "item B", color: 2, note: "note B", ts: 960 },
+            { n: 4, quote: "item C", color: 4, note: "note C", ts: 970 },
+          ],
+        };
+        await renderNotesPanel();
+        _pbpNotesSelectRow(n1Key + "#i1");
+        _notesSelected = new Set([n1Key + "#i1"]);
+        _pbpNotesSyncSelectionUi();
+        // External reader removes item A in storage, then refresh runs:
+        store[n1Key] = {
+          ...store[n1Key],
+          items: store[n1Key].items.filter((it) => it.quote !== "item A"),
+        };
+        await _pbpNotesRefreshPreservingState();
+        const selectionAfterExternalDelete = [..._notesSelected];
+        const driftStatus2 = _pbpNotesStatusEl()?.textContent || "";
+        const activeDetailHit = _pbpNotesFindHit(_pbpNotesSelectedKey);
+
+        // R2 R1 regression check: open AND focus id-less B (#i1) in #notes-list (no batch selection),
+        // externally delete A (#i0), run _pbpNotesRefreshPreservingState(), then press keyboard Delete and confirm:
+        // focus & tabindex=0 must move with B to #i0 so Delete removes B (never C!), and if B itself was externally
+        // deleted while focused, focus falls back to #notes-filter instead of landing on C.
+        store[n1Key] = {
+          v: 1, url: "https://n1.example/shared", title: "N1 Focus Drift",
+          items: [
+            { n: 1, quote: "foreign leading", color: 3, note: "theirs", ts: 900, owner: "acct_foreign" },
+            { n: 2, quote: "item A", color: 1, note: "note A", ts: 950 },
+            { n: 3, quote: "item B", color: 2, note: "note B", ts: 960 },
+            { n: 4, quote: "item C", color: 4, note: "note C", ts: 970 },
+          ],
+        };
+        _notesSelected.clear();
+        await renderNotesPanel();
+        _pbpNotesSelectRow(n1Key + "#i1");
+        const rowBBtnBefore = rowEl(n1Key + "#i1")?.querySelector(".notes-hit-btn");
+        rowBBtnBefore?.focus();
+        store[n1Key] = {
+          ...store[n1Key],
+          items: store[n1Key].items.filter((it) => it.quote !== "item A"),
+        };
+        await _pbpNotesRefreshPreservingState();
+        const focusedAfterShift = document.activeElement;
+        const shiftedBBtn = rowEl(n1Key + "#i0")?.querySelector(".notes-hit-btn");
+        const focusMovedToB = focusedAfterShift === shiftedBBtn && shiftedBBtn?.tabIndex === 0;
+        let kbdConfirmAnchor = null;
+        n1Confirm = null;
+        window.showConfirmPopover = (anchor, opts) => { kbdConfirmAnchor = anchor; n1Confirm = opts.onConfirm; return true; };
+        focusedAfterShift?.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }));
+        if (n1Confirm) await n1Confirm();
+        const quotesAfterKbdDelete = store[n1Key]?.items?.map((it) => it.quote).join("|");
+
+        // Also test when focused id-less B (#i0) itself disappears externally -> focus retreats to #notes-filter (not C!).
+        await renderNotesPanel();
+        _pbpNotesSelectRow(n1Key + "#i0");
+        rowEl(n1Key + "#i0")?.querySelector(".notes-hit-btn")?.focus();
+        store[n1Key] = {
+          ...store[n1Key],
+          items: [
+            { n: 1, quote: "foreign leading", color: 3, note: "theirs", ts: 900, owner: "acct_foreign" },
+            { n: 4, quote: "item C", color: 4, note: "note C", ts: 970 },
+          ],
+        };
+        // Wait: above store had foreign + C; before removal seed foreign + B + C so B (#i0) was focused and C (#i1) shifts to #i0!
+        store[n1Key] = {
+          v: 1, url: "https://n1.example/shared", title: "N1 Focus Gone",
+          items: [
+            { n: 1, quote: "foreign leading", color: 3, note: "theirs", ts: 900, owner: "acct_foreign" },
+            { n: 3, quote: "item B", color: 2, note: "note B", ts: 960 },
+            { n: 4, quote: "item C", color: 4, note: "note C", ts: 970 },
+          ],
+        };
+        await renderNotesPanel();
+        _pbpNotesSelectRow(n1Key + "#i0");
+        rowEl(n1Key + "#i0")?.querySelector(".notes-hit-btn")?.focus();
+        store[n1Key] = {
+          ...store[n1Key],
+          items: store[n1Key].items.filter((it) => it.quote !== "item B"),
+        };
+        await _pbpNotesRefreshPreservingState();
+        const focusRetreatedToFilter = document.activeElement === $id("notes-filter");
+
+        check("Batch 2 N1 (R1): deleting an earlier id-less highlight clears shifted batch selection with vocabSelectionChanged and keeps keyboard row focus aligned with B so C is never deleted",
+          selectionAfterDeletingA.length === 0 && driftStatus1.includes("vocabSelectionChanged") &&
+          quotesAfterSeq === "foreign leading|item B|item C" &&
+          selectionAfterExternalDelete.length === 0 && driftStatus2.includes("vocabSelectionChanged") &&
+          activeDetailHit?.item?.quote === "item B" &&
+          focusMovedToB && kbdConfirmAnchor === shiftedBBtn &&
+          quotesAfterKbdDelete === "foreign leading|item C" && focusRetreatedToFilter,
+          JSON.stringify({ selectionAfterDeletingA, driftStatus1, quotesAfterSeq, selectionAfterExternalDelete, driftStatus2, activeQuote: activeDetailHit?.item?.quote, focusMovedToB, quotesAfterKbdDelete, focusRetreatedToFilter }));
+      } finally {
+        window.showConfirmPopover = realConfirmN1;
+        if (realBoundedPoint === undefined) delete globalThis.pbpRestorePointCreateBounded;
+        else globalThis.pbpRestorePointCreateBounded = realBoundedPoint;
+        delete store[n1Key];
+      }
     } finally {
       window.renderNotesPanel = origRenderNotes;
       delete chrome.storage.local.getKeys;

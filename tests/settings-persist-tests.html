@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="657"><title>Settings Persistence Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="663"><title>Settings Persistence Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 900px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -8733,6 +8733,334 @@ async function run() {
       _settingsStorageCache = priorCache;
       if (priorStorage === undefined) delete globalThis.__pbpTestStorage;
       else globalThis.__pbpTestStorage = priorStorage;
+    }
+  }
+
+  // ---------- Batch 2: B2 owner validation, G2-D adoption fail-closed & empty probe, B3 export secretsConfirmed, B4 locked exportTargets merge ----------
+  {
+    let loneSurrogateNoThrow = false;
+    try { loneSurrogateNoThrow = pbpIsValidPersonalLibraryOwner("bad\uD800owner") === false; } catch (_) { loneSurrogateNoThrow = false; }
+    const formatRejected = pbpIsValidPersonalLibraryOwner("bad\u200Bowner") === false;
+    const overlongRejected = pbpIsValidPersonalLibraryOwner("中".repeat(23)) === false;
+    const validAccepted = pbpIsValidPersonalLibraryOwner("alice@example.com") === true;
+    const hdr = { createdAt: "2026-12-22T00:00:00.000Z", extensionVersion: "2.0.0", source: "manual" };
+    let badHlOwnerRejected = false, badVocabOwnerRejected = false, emptyHlOwnerAllowed = false;
+    try {
+      pbpPreflightBackupPayload({ _schemaVersion: 3, _backup: hdr, _highlightsOwner: "中".repeat(23), _highlights: {} }, []);
+    } catch (e) { badHlOwnerRejected = pbpBackupErrorField(e) === "_highlightsOwner"; }
+    try {
+      pbpPreflightBackupPayload({ _schemaVersion: 3, _backup: hdr, _vocabulary: { owner: "bad\uD800", records: [] } }, []);
+    } catch (e) { badVocabOwnerRejected = pbpBackupErrorField(e) === "_vocabulary"; }
+    try {
+      const ok = pbpPreflightBackupPayload({ _schemaVersion: 3, _backup: hdr, _highlightsOwner: "", _highlights: {} }, []);
+      emptyHlOwnerAllowed = ok.highlightsOwner === "";
+    } catch (_) {}
+    const adoptRejectsOverlong = (await pbpBackupLibraryIdentity(
+      { highlightsOwner: "x".repeat(201), highlights: {} },
+      { highlights: true },
+      { readOwner: async () => "personal:default", isEmpty: async () => true, persist: async () => ({ ok: true }), apply: true }
+    )) === "";
+    check("Batch 2 B2: pbpIsValidPersonalLibraryOwner and backup preflight/adoption reject lone surrogates, format controls, and >200-byte owners without URIError",
+      loneSurrogateNoThrow && formatRejected && overlongRejected && validAccepted &&
+      badHlOwnerRejected && badVocabOwnerRejected && emptyHlOwnerAllowed && adoptRejectsOverlong,
+      JSON.stringify({ loneSurrogateNoThrow, formatRejected, overlongRejected, validAccepted, badHlOwnerRejected, badVocabOwnerRejected, emptyHlOwnerAllowed, adoptRejectsOverlong }));
+
+    // G2-D(a) & (b): adoption failure blocks ownerless highlights from stamping into personal:default, and pbpBackupPersonalLibraryEmpty checks notesSync/restore-points/vocab-sync tombstones.
+    const prevChrome = globalThis.chrome, prevCache = _settingsStorageCache, prevTestStorage = globalThis.__pbpTestStorage;
+    delete globalThis.__pbpTestStorage;
+    const mock = pbpChromeMock.install({ storage: { local: { optSyncEnabled: false } } });
+    _settingsStorageCache = null;
+    const deleteNamedDb = (name) => new Promise((resolve) => {
+      const req = indexedDB.deleteDatabase(name);
+      req.onsuccess = () => resolve(); req.onerror = () => resolve(); req.onblocked = () => resolve();
+    });
+    try {
+      if (typeof _pbpVocabDbPromise !== "undefined" && _pbpVocabDbPromise) {
+        try { (await _pbpVocabDbPromise).close(); } catch (_) {}
+        _pbpVocabDbPromise = null;
+      }
+      for (const dbName of ["pbp-vocab", "pbp-restore-points", "pbp-dict-archive", "pbp-ask-archive"]) await deleteNamedDb(dbName);
+      const emptyFresh = await pbpBackupPersonalLibraryEmpty();
+      // 1) pbp_hl_* with items: [] but notesSync tombstones -> not empty!
+      await chrome.storage.local.set({
+        pbp_hl_tomb: {
+          v: 1, url: "https://tomb.test/", title: "Tomb", items: [],
+          notesSync: { v: 1, owners: { [pbpDictOwnerScope("personal:default")]: { events: { "h1": { deleted: true } }, pending: [] } } },
+        },
+      });
+      const nonEmptyHlTomb = (await pbpBackupPersonalLibraryEmpty()) === false;
+      await chrome.storage.local.remove("pbp_hl_tomb");
+      // 2) pbp-restore-points meta row -> not empty!
+      await new Promise((resolve, reject) => {
+        const req = indexedDB.open("pbp-restore-points", 2);
+        req.onupgradeneeded = () => {
+          if (!req.result.objectStoreNames.contains("points")) req.result.createObjectStore("points", { keyPath: "id" });
+          if (!req.result.objectStoreNames.contains("meta")) req.result.createObjectStore("meta", { keyPath: "id" });
+        };
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction("meta", "readwrite");
+          tx.objectStore("meta").put({ id: "rp-1", owner: "personal:default", createdAt: "2026-12-22T00:00:00.000Z" });
+          tx.oncomplete = () => { db.close(); resolve(); };
+          tx.onerror = () => { db.close(); reject(tx.error); };
+        };
+      });
+      const nonEmptyRestoreMeta = (await pbpBackupPersonalLibraryEmpty()) === false;
+      await deleteNamedDb("pbp-restore-points");
+      // 3) pbp-vocab with empty words store but sync record: tombstone -> not empty!
+      const defScope = pbpDictOwnerScope("personal:default");
+      const savedWord = await pbpVocabSaveWord(defScope, { term: "ephemeral", language: "en", gloss: "short-lived",
+        context: { quote: "ephemeral in a sentence", articleUrl: "https://example.test/a", articleTitle: "A", highlightId: null, createdAt: 1700000000000 } });
+      await pbpVocabBatchDelete([savedWord.id], defScope);
+      const wordsAfterRemove = await pbpVocabAll(defScope);
+      const nonEmptyVocabTomb = wordsAfterRemove.length === 0 && (await pbpBackupPersonalLibraryEmpty()) === false;
+      if (_pbpVocabDbPromise) { (await _pbpVocabDbPromise).close(); _pbpVocabDbPromise = null; }
+      await deleteNamedDb("pbp-vocab");
+      const emptyAgain = await pbpBackupPersonalLibraryEmpty();
+      check("Batch 2 G2-D(b): pbpBackupPersonalLibraryEmpty detects notesSync tombstones, restore-point meta rows, and pbp-vocab sync record tombstones",
+        emptyFresh && nonEmptyHlTomb && nonEmptyRestoreMeta && nonEmptyVocabTomb && emptyAgain,
+        JSON.stringify({ emptyFresh, nonEmptyHlTomb, nonEmptyRestoreMeta, nonEmptyVocabTomb, emptyAgain }));
+
+      // G2-D(a): adoption persist failure blocks ownerless highlights from landing in personal:default.
+      const aliceScope = pbpDictOwnerScope("alice");
+      await chrome.storage.local.set({ personalLibraryAccount: "alice" });
+      await pbpVocabSaveWord(aliceScope, { term: "adoptme", language: "en", gloss: "g",
+        context: { quote: "adoptme in a sentence", articleUrl: "https://example.test/b", articleTitle: "B", highlightId: null, createdAt: 1700000000000 } });
+      const aliceRecords = await pbpVocabAll(aliceScope);
+      if (_pbpVocabDbPromise) { (await _pbpVocabDbPromise).close(); _pbpVocabDbPromise = null; }
+      await deleteNamedDb("pbp-vocab");
+      await chrome.storage.local.remove("personalLibraryAccount");
+      mock.failNext("storage.local.set", "Simulated personalLibraryAccount write failure");
+      const savedWarn = console.warn; console.warn = () => {};
+      let failedAdoptApply;
+      try {
+        failedAdoptApply = await pbpApplyBackupPayload({
+          _schemaVersion: 3,
+          _backup: hdr,
+          _highlightsOwner: "",
+          _highlights: { pbp_hl_leak: { v: 1, url: "https://leak.test/", title: "Leak", items: [{ id: "l1", n: 1, quote: "q", color: 1, ts: 1 }] } },
+          _vocabulary: { owner: "alice", records: aliceRecords },
+        }, {
+          exportableKeys: [],
+          sections: { settings: false, themes: false, secrets: false, highlights: true, vocabulary: true, askArchive: false, dictArchive: false },
+          takeRestorePoint: async () => null,
+        });
+      } finally { console.warn = savedWarn; }
+      check("Batch 2 G2-D(a): failed library adoption fails closed on ownerless highlights instead of writing them into personal:default",
+        failedAdoptApply.libraryAdopted === false &&
+        failedAdoptApply.highlights === "failed" &&
+        failedAdoptApply.vocabulary === "failed" &&
+        !("pbp_hl_leak" in mock.storageData("local")),
+        JSON.stringify({ failedAdoptApply, hasLeak: "pbp_hl_leak" in mock.storageData("local") }));
+
+      // B3: runExport gates credentials on explicit secretsConfirmed even if checkbox flips during beforeExport.
+      const wrap = document.createElement("div");
+      wrap.innerHTML = '<button id="export-settings" type="button"></button><span id="import-status"></span><span id="backup-export-note"></span>' +
+        ["highlights", "vocabulary", "ask", "dict", "secrets"].map((n) => `<input type="checkbox" id="opt-backup-include-${n}">`).join("");
+      document.body.appendChild(wrap);
+      ["export-settings", "import-status", "backup-export-note", "opt-backup-include-highlights", "opt-backup-include-vocabulary",
+        "opt-backup-include-ask", "opt-backup-include-dict", "opt-backup-include-secrets"].forEach((id) => { delete _domRefs[id]; });
+      const prevCreateUrl = URL.createObjectURL, prevRevokeUrl = URL.revokeObjectURL, prevConfirm = globalThis.showConfirmPopover, prevT = globalThis.t, prevAnchorClick = HTMLAnchorElement.prototype.click;
+      let exportedBlob = null, confirmOpts = null;
+      URL.createObjectURL = (b) => { exportedBlob = b; return "blob:b3-test"; };
+      URL.revokeObjectURL = () => {};
+      HTMLAnchorElement.prototype.click = function () {};
+      globalThis.t = (k) => k;
+      globalThis.showConfirmPopover = (_anchor, opts) => { confirmOpts = opts; return true; };
+      try {
+        await chrome.storage.local.set({ optSyncEnabled: false, geminiApiKey: obfuscateKey("SECRET-GEMINI-B3"), personalLibraryAccount: "alice" });
+        _settingsStorageCache = null;
+        const exportableKeys = Object.keys(SETTINGS_DEFAULTS).filter((k) => !API_KEY_FIELDS.includes(k));
+        let flipDuringBeforeExport = true;
+        setupBackup({
+          exportableKeys,
+          saveOverlayWithFallback: async () => ({}),
+          beforeExport: async () => {
+            if (flipDuringBeforeExport) document.getElementById("opt-backup-include-secrets").checked = true;
+            return true;
+          },
+        });
+        document.getElementById("opt-backup-include-secrets").checked = false;
+        document.getElementById("opt-backup-include-highlights").checked = false;
+        document.getElementById("opt-backup-include-vocabulary").checked = false;
+        document.getElementById("opt-backup-include-ask").checked = false;
+        document.getElementById("opt-backup-include-dict").checked = false;
+        document.getElementById("export-settings").click();
+        for (let i = 0; i < 60 && !exportedBlob; i++) await new Promise((r) => setTimeout(r, 10));
+        const unconfirmedJson = JSON.parse(await exportedBlob.text());
+
+        // Now click with secrets checked -> confirm popover opens -> confirm exports secrets!
+        exportedBlob = null; confirmOpts = null; flipDuringBeforeExport = false;
+        document.getElementById("opt-backup-include-secrets").checked = true;
+        document.getElementById("export-settings").click();
+        await confirmOpts?.onConfirm?.();
+        for (let i = 0; i < 60 && !exportedBlob; i++) await new Promise((r) => setTimeout(r, 10));
+        const confirmedJson = JSON.parse(await exportedBlob.text());
+        check("Batch 2 B3: export omits credentials unless explicitly confirmed via the plaintext-risk popover even if checkbox flips during beforeExport",
+          confirmOpts !== null && !("geminiApiKey" in unconfirmedJson) && unconfirmedJson._backup?.includesSecrets === undefined &&
+          typeof confirmedJson.geminiApiKey === "string" && confirmedJson._backup?.includesSecrets === true,
+          JSON.stringify({ unconfirmedHasKey: "geminiApiKey" in unconfirmedJson, confirmedHasKey: "geminiApiKey" in confirmedJson }));
+      } finally {
+        URL.createObjectURL = prevCreateUrl; URL.revokeObjectURL = prevRevokeUrl;
+        HTMLAnchorElement.prototype.click = prevAnchorClick;
+        globalThis.showConfirmPopover = prevConfirm; globalThis.t = prevT;
+        wrap.remove();
+        ["export-settings", "import-status", "backup-export-note", "opt-backup-include-highlights", "opt-backup-include-vocabulary",
+          "opt-backup-include-ask", "opt-backup-include-dict", "opt-backup-include-secrets"].forEach((id) => { delete _domRefs[id]; });
+      }
+
+      // B4: atomic exportTargets merge inside persistSettings lock + secrets-only import does not write exportTargets to sync when routingActive.
+      const raceMock = pbpChromeMock.install({
+        storage: {
+          local: {
+            optSyncEnabled: true,
+            geminiApiKey: "",
+            exportTargets: { github: { token: obfuscateKey("gh-live-secret") } },
+          },
+          sync: {
+            syncApiKeys: false,
+            personalLibraryAccount: "alice",
+            exportTargets: { github: { enabled: true, repo: "me/notes" } },
+          },
+        },
+      });
+      _settingsStorageCache = null;
+      const exportableKeys = Object.keys(SETTINGS_DEFAULTS).filter((k) => !API_KEY_FIELDS.includes(k));
+      // Trigger a concurrent merged exportTargets write at the exact moment backupApply reads exportTargets:
+      // under a split read-then-write lock (TOCTOU), concurrentWriter runs between lock #1 and lock #2 and gets clobbered;
+      // under a single atomic persistSettings lock, concurrentWriter waits until backupApply commits and preserves both!
+      let obsidianPromise = null;
+      const origSyncGet = chrome.storage.sync.get.bind(chrome.storage.sync);
+      let hookedExportTargetsRead = false;
+      chrome.storage.sync.get = async (keys) => {
+        const res = await origSyncGet(keys);
+        const asksTargets = keys == null || keys === "exportTargets" ||
+          (Array.isArray(keys) ? keys.includes("exportTargets") : typeof keys === "object" && "exportTargets" in keys);
+        if (!hookedExportTargetsRead && asksTargets) {
+          hookedExportTargetsRead = true;
+          obsidianPromise = persistSettings(
+            { exportTargets: { obsidian: { enabled: true, vault: "VaultA", folder: "Clips" } } },
+            { mergeExportTargets: true }
+          );
+        }
+        return res;
+      };
+      let applySettingsRes, obsidianRes;
+      try {
+        applySettingsRes = await pbpApplyBackupPayload({
+          _schemaVersion: 3,
+          _backup: hdr,
+          exportTargets: { webhook: { enabled: true } },
+        }, {
+          exportableKeys,
+          saveOverlayWithFallback: async () => ({}),
+          sections: { settings: true, themes: false, highlights: false, vocabulary: false, askArchive: false, dictArchive: false, secrets: false },
+        });
+        obsidianRes = await obsidianPromise;
+      } finally {
+        chrome.storage.sync.get = origSyncGet;
+      }
+      const mergedAfterRace = await pbpReadSettingsWithSecrets({ exportTargets: {} });
+
+      // Secrets-only import while chrome.storage.sync.set is failing on quota: must NOT touch sync!
+      raceMock.failNext("storage.sync.set", "QUOTA_BYTES quota exceeded");
+      const secretsOnlyRes = await pbpApplyBackupPayload({
+        _schemaVersion: 3,
+        _backup: { ...hdr, includesSecrets: true },
+        geminiApiKey: obfuscateKey("restored-gemini"),
+        exportTargets: { webhook: { enabled: true, url: "https://hook.example/secret", token: obfuscateKey("hook-tok") } },
+      }, {
+        exportableKeys,
+        saveOverlayWithFallback: async () => ({}),
+        sections: { settings: false, themes: false, highlights: false, vocabulary: false, askArchive: false, dictArchive: false, secrets: true },
+      });
+      const finalRead = await pbpReadSettingsWithSecrets({ geminiApiKey: "", exportTargets: {} });
+      check("Batch 2 B4: exportTargets merge executes atomically inside persistSettings lock and secrets-only import avoids sync writes under routingActive",
+        obsidianRes.ok && applySettingsRes.settings === "applied" &&
+        mergedAfterRace.exportTargets?.obsidian?.vault === "VaultA" &&
+        mergedAfterRace.exportTargets?.webhook?.enabled === true &&
+        mergedAfterRace.exportTargets?.github?.token === obfuscateKey("gh-live-secret") &&
+        secretsOnlyRes.secrets === "applied" &&
+        finalRead.geminiApiKey === obfuscateKey("restored-gemini") &&
+        finalRead.exportTargets?.webhook?.token === obfuscateKey("hook-tok"),
+        JSON.stringify({ applySettings: applySettingsRes.settings, targets: mergedAfterRace.exportTargets, secretsOnly: secretsOnlyRes.secrets }));
+
+      // B4 (R1): cross-device syncApiKeys=false arriving right after first flag probe must NEVER leak local webhook URL into chrome.storage.sync.set!
+      const SECRET_LOCAL_HOOK = "https://local-only-webhook.example/secret-capability";
+      const flipMock = pbpChromeMock.install({
+        storage: {
+          local: {
+            optSyncEnabled: true,
+            exportTargets: { webhook: { enabled: true, url: SECRET_LOCAL_HOOK } },
+          },
+          sync: {
+            syncApiKeys: true,
+            personalLibraryAccount: "alice",
+            exportTargets: { webhook: { enabled: true } },
+          },
+        },
+      });
+      _settingsStorageCache = null;
+      const syncSetPayloads = [];
+      const origFlipSyncSet = chrome.storage.sync.set.bind(chrome.storage.sync);
+      const origFlipSyncGet = chrome.storage.sync.get.bind(chrome.storage.sync);
+      let flippedToKeysOff = false;
+      chrome.storage.sync.set = async (obj) => {
+        syncSetPayloads.push(structuredClone(obj));
+        return origFlipSyncSet(obj);
+      };
+      chrome.storage.sync.get = async (keys) => {
+        const onlySyncFlag = keys === "syncApiKeys" ||
+          (Array.isArray(keys) && keys.length === 1 && keys[0] === "syncApiKeys") ||
+          (keys && typeof keys === "object" && !Array.isArray(keys) && Object.keys(keys).length === 1 && "syncApiKeys" in keys);
+        const jointTargetsAndFlag = Array.isArray(keys) && keys.includes("exportTargets") && keys.includes("syncApiKeys");
+        if (!flippedToKeysOff && jointTargetsAndFlag) {
+          // Single-snapshot path: deliver cross-device syncApiKeys=false right as the unified snapshot is read.
+          flippedToKeysOff = true;
+          await origFlipSyncSet({ syncApiKeys: false, exportTargets: { webhook: { enabled: true } } });
+          syncSetPayloads.length = 0;
+        }
+        const res = await origFlipSyncGet(keys);
+        if (!flippedToKeysOff && onlySyncFlag) {
+          // Split-read path: deliver cross-device syncApiKeys=false between flag read #1 and exportTargets read #2.
+          flippedToKeysOff = true;
+          await origFlipSyncSet({ syncApiKeys: false, exportTargets: { webhook: { enabled: true } } });
+          syncSetPayloads.length = 0;
+        }
+        return res;
+      };
+      let flipApplyRes;
+      try {
+        flipApplyRes = await pbpApplyBackupPayload({
+          _schemaVersion: 3,
+          _backup: hdr,
+          exportTargets: { obsidian: { enabled: true, vault: "CloudVault", folder: "Notes" } },
+        }, {
+          exportableKeys,
+          saveOverlayWithFallback: async () => ({}),
+          sections: { settings: true, themes: false, highlights: false, vocabulary: false, askArchive: false, dictArchive: false, secrets: false },
+        });
+      } finally {
+        chrome.storage.sync.set = origFlipSyncSet;
+        chrome.storage.sync.get = origFlipSyncGet;
+      }
+      const leakedHookToSync = syncSetPayloads.some((p) => JSON.stringify(p).includes(SECRET_LOCAL_HOOK)) ||
+        JSON.stringify(flipMock.storageData("sync")).includes(SECRET_LOCAL_HOOK);
+      check("Batch 2 B4 (R1): cross-device syncApiKeys=false transition never leaks local webhook URL into chrome.storage.sync",
+        flippedToKeysOff && flipMock.storageData("sync").syncApiKeys === false &&
+        !leakedHookToSync && flipMock.storageData("local").exportTargets?.webhook?.url === SECRET_LOCAL_HOOK &&
+        flipApplyRes.settings === "applied",
+        JSON.stringify({ flippedToKeysOff, leakedHookToSync, syncPayloads: syncSetPayloads, settingsStatus: flipApplyRes.settings }));
+    } finally {
+      if (typeof _pbpVocabDbPromise !== "undefined" && _pbpVocabDbPromise) {
+        try { (await _pbpVocabDbPromise).close(); } catch (_) {}
+        _pbpVocabDbPromise = null;
+      }
+      for (const dbName of ["pbp-vocab", "pbp-restore-points"]) await deleteNamedDb(dbName);
+      globalThis.chrome = prevChrome;
+      _settingsStorageCache = prevCache;
+      if (prevTestStorage === undefined) delete globalThis.__pbpTestStorage;
+      else globalThis.__pbpTestStorage = prevTestStorage;
     }
   }
 
