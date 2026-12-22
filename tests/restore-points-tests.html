@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="108"><title>Restore Point Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="115"><title>Restore Point Tests</title>
 <!-- The real options stylesheet, so computed display checks on the Data tab
      see what the page sees (the global [hidden] rule included). -->
 <link rel="stylesheet" href="../options.css">
@@ -1229,6 +1229,235 @@ async function run() {
       await askStore.close(); await dictStore.close();
       for (const name of dbNames) indexedDB.deleteDatabase(name);
     }
+  }
+
+  // ---------- Batch 1: restore-point addMissing preserves sibling concurrent frontier & cross-account isolation ----------
+  {
+    await resetAll();
+    account = "alice";
+    const aliceScope = pbpDictOwnerScope("alice");
+    const aliceHash = await _pbpNotesOwnerHash(aliceScope);
+    const url = "https://example.test/frontier-restore";
+    const key = pbpNotesArticleKey(url);
+    const zItem = { id: "hl-z", n: 0, quote: "missing quote z", prefix: "", suffix: "", note: "z note", color: 1, ts: 1700000000010, owner: aliceScope, fp: "fpz" };
+    await pbpNotesWriteRecord(key, { v: 1, url, title: "Old Title", items: [zItem] }, aliceScope, { getCurrentOwner: async () => aliceScope });
+    const point = await pbpRestorePointCreate("delete");
+    const pointPayload = await pbpRestorePointRead(point.id, "alice");
+    await pbpNotesWriteRecord(key, { v: 1, url, title: "Old Title", items: [] }, aliceScope, { getCurrentOwner: async () => aliceScope });
+
+    const notesStore = pbpCreateNotesSyncStore({ getCurrentOwner: async () => aliceScope });
+    const zDelOutbox = await notesStore.listOutbox(aliceScope);
+    const zDelBody = JSON.stringify({ schema: 1, ownerHash: aliceHash, deviceId: "local-dev", createdAt: 199, entries: zDelOutbox.map((r) => r.event) });
+    await notesStore.freezeOutbox(aliceScope, "perm-a", aliceHash, "frozen-z-del", { body: zDelBody, bytes: zDelBody.length });
+    const peerLeaf = (dev, note, counter = 1, id = "hl-x", title = "Old Title") => ({
+      recordKey: key + "|" + id, vector: { [dev]: counter }, dot: { deviceId: dev, counter }, deleted: false,
+      value: { url, title, item: { id, n: 1, quote: "quote " + id, prefix: "", suffix: "", color: 2, note, ts: 1700000000020, fp: "fpx" } }
+    });
+    const peerBatch = (dev, entries) => ({ schema: 1, ownerHash: aliceHash, deviceId: dev, createdAt: 200, entries });
+    await notesStore.applyRemotePage(aliceScope, aliceHash, [peerBatch("peer-a", [peerLeaf("peer-a", "A1"), peerLeaf("peer-b", "B1")])], null);
+    const xOutbox = await notesStore.listOutbox(aliceScope);
+    const xBody = JSON.stringify({ schema: 1, ownerHash: aliceHash, deviceId: "local-dev", createdAt: 201, entries: xOutbox.map((r) => r.event) });
+    await notesStore.freezeOutbox(aliceScope, "perm-a", aliceHash, "frozen-x", { body: xBody, bytes: xBody.length });
+    await notesStore.deletePendingBatch("perm-a", aliceHash, "frozen-x");
+    await notesStore.applyRemotePage(aliceScope, aliceHash, [peerBatch("peer-c", [peerLeaf("peer-c", "Y1", 1, "hl-y", "New Title")])], null);
+
+    const applied = await pbpApplyBackupPayload(pointPayload, applyOptions({
+      restorePoint: true, sections: { highlights: true, vocabulary: false }
+    }));
+    await notesStore.deletePendingBatch("perm-a", aliceHash, "frozen-z-del");
+    const xStateAfterRestore = structuredClone(localArea[key]?.notesSync?.owners?.[aliceScope]?.events?.["hl-x"]);
+    const xPendingAfterRestore = localArea[key]?.notesSync?.owners?.[aliceScope]?.pending?.["hl-x"];
+    const zPendingAfterRestore = localArea[key]?.notesSync?.owners?.[aliceScope]?.pending?.["hl-z"];
+    const secondApply = await pbpApplyBackupPayload(pointPayload, applyOptions({
+      restorePoint: true, sections: { highlights: true, vocabulary: false }
+    }));
+    await notesStore.applyRemotePage(aliceScope, aliceHash, [peerBatch("peer-a", [peerLeaf("peer-a", "A2", 2)])], null);
+    const xAfterA2 = localArea[key]?.items?.find((it) => it.id === "hl-x");
+    check("add-missing restore of z under drifted article title keeps sibling x concurrent frontier and avoids resurrecting A1",
+      applied.highlights === "applied" && secondApply.highlights === "applied" &&
+      zPendingAfterRestore === true && !xPendingAfterRestore &&
+      xStateAfterRestore?.versions?.length === 2 && xAfterA2?.note === "A2\n\nB1",
+      JSON.stringify({ xStateAfterRestore, xPendingAfterRestore, zPendingAfterRestore, xNote: xAfterA2?.note }));
+  }
+  {
+    await resetAll();
+    account = "alice";
+    const aliceScope = pbpDictOwnerScope("alice");
+    const bobScope = pbpDictOwnerScope("bob");
+    const sharedUrl = "https://example.test/shared-legacy-page";
+    const sharedKey = pbpNotesArticleKey(sharedUrl);
+    localArea[sharedKey] = {
+      v: 1, url: sharedUrl, title: "Shared",
+      items: [{ n: 0, quote: "shared passage", prefix: "pre ", suffix: " post", note: "alice note", color: 1, ts: 1700000000555, owner: aliceScope }]
+    };
+    const alicePoint = await pbpRestorePointCreate("delete");
+    const alicePayload = await pbpRestorePointRead(alicePoint.id, "alice");
+    await pbpNotesWriteRecord(sharedKey, { v: 1, url: sharedUrl, title: "Shared", items: [] }, aliceScope, { getCurrentOwner: async () => aliceScope });
+    localArea[sharedKey].items = [
+      { n: 0, quote: "shared passage", prefix: "pre ", suffix: " post", note: "bob note", color: 3, ts: 1700000000555, owner: bobScope }
+    ];
+    await pbpNotesWriteRecord(sharedKey, localArea[sharedKey], bobScope, { getCurrentOwner: async () => bobScope });
+    const missingCounts = await pbpRestorePointMissingCounts(alicePayload, "alice");
+    const restoredShared = await pbpApplyBackupPayload(alicePayload, applyOptions({
+      restorePoint: true, sections: { highlights: true, vocabulary: false }
+    }));
+    const ownersAfter = (localArea[sharedKey]?.items || []).map((it) => it.owner).sort().join(",");
+    const manualAliceExport = pbpBuildBackupSnapshot({}, {
+      highlights: pbpBuildHighlightBackup(localArea, aliceScope),
+      highlightsOwner: "alice"
+    });
+    const reimportedShared = await pbpApplyBackupPayload(manualAliceExport, applyOptions({
+      sections: { settings: false, themes: false, highlights: true, vocabulary: false }
+    }));
+    const editedAliceHighlights = pbpBuildHighlightBackup(localArea, aliceScope);
+    editedAliceHighlights[sharedKey].items[0].note = "alice edited note";
+    const editedAliceExport = pbpBuildBackupSnapshot({}, {
+      highlights: editedAliceHighlights,
+      highlightsOwner: "alice"
+    });
+    const editedReimport = await pbpApplyBackupPayload(editedAliceExport, applyOptions({
+      sections: { settings: false, themes: false, highlights: true, vocabulary: false }
+    }));
+    const ownersAfterManual = (localArea[sharedKey]?.items || []).map((it) => it.owner).sort().join(",");
+    const aliceAfterManual = (localArea[sharedKey]?.items || []).find((it) => it.owner === aliceScope);
+    const bobAfterManual = (localArea[sharedKey]?.items || []).find((it) => it.owner === bobScope);
+    check("another owner's matching highlight on the same article never masks missing counts, restore-point recovery, or ordinary re-import",
+      missingCounts?.highlights === 1 && restoredShared.highlights === "applied" &&
+      reimportedShared.highlights === "applied" && editedReimport.highlights === "applied" &&
+      ownersAfter === [aliceScope, bobScope].sort().join(",") &&
+      ownersAfterManual === [aliceScope, bobScope].sort().join(",") &&
+      aliceAfterManual?.note === "alice edited note" && bobAfterManual?.note === "bob note",
+      JSON.stringify({ missingCounts, restoredShared, reimportedShared, editedReimport, items: localArea[sharedKey]?.items }));
+  }
+  {
+    for (const deleteIndex of [0, 1]) {
+      await resetAll();
+      account = "alice";
+      const aliceScope = pbpDictOwnerScope("alice");
+      const twinUrl = "https://example.test/idless-twins-" + deleteIndex;
+      const twinKey = pbpNotesArticleKey(twinUrl);
+      const makeTwin = (note) => ({ n: 0, quote: "identical quote", prefix: "p ", suffix: " s", note, color: 1, ts: 1700000000777, owner: aliceScope });
+      localArea[twinKey] = { v: 1, url: twinUrl, title: "Twins", items: [makeTwin("first"), makeTwin("second")] };
+      const twinPoint = await pbpRestorePointCreate("delete");
+      const twinPayload = await pbpRestorePointRead(twinPoint.id, "alice");
+      // First write ever on this un-normalized record IS the batch delete (no prior full-record normalize write).
+      const remaining = [localArea[twinKey].items[deleteIndex === 0 ? 1 : 0]];
+      await pbpNotesWriteRecord(twinKey, { v: 1, url: twinUrl, title: "Twins", items: remaining }, aliceScope, { getCurrentOwner: async () => aliceScope });
+      const survivorBeforeRestore = structuredClone(localArea[twinKey].items[0]);
+      const tombId = Object.entries(localArea[twinKey]?.notesSync?.owners?.[aliceScope]?.events || {}).find(([, ev]) => ev.deleted)?.[0];
+      const missingBefore = await pbpRestorePointMissingCounts(twinPayload, "alice");
+      const appliedTwin = await pbpApplyBackupPayload(twinPayload, applyOptions({
+        restorePoint: true, sections: { highlights: true, vocabulary: false }
+      }));
+      const missingAfter = await pbpRestorePointMissingCounts(twinPayload, "alice");
+      const notesAfter = (localArea[twinKey]?.items || []).map((it) => it.note).sort().join(",");
+      const restoredTwin = (localArea[twinKey]?.items || []).find((it) => it.id === tombId);
+      const pendingDeleted = tombId ? localArea[twinKey]?.notesSync?.owners?.[aliceScope]?.pending?.[tombId] : false;
+      if (deleteIndex === 0) {
+        check("restoring id-less duplicate highlights after first-write deletion of index 0 restores 'first' onto the deleted slot and settles missing count to 0",
+          missingBefore?.highlights === 1 && appliedTwin.highlights === "applied" && missingAfter?.highlights === 0 &&
+          survivorBeforeRestore?.note === "second" && notesAfter === "first,second" &&
+          restoredTwin?.note === "first" && pendingDeleted === true,
+          JSON.stringify({ missingBefore, missingAfter, notesAfter, restoredTwin, tombId, pendingDeleted }));
+      } else {
+        const storedOne = { v: 1, url: twinUrl, title: "Twins", items: [{ id: "hl-explicit", n: 0, quote: "identical quote", prefix: "p ", suffix: " s", note: "explicit", color: 1, ts: 1700000000777, owner: aliceScope }] };
+        const idItem = structuredClone(storedOne.items[0]);
+        const idlessExtra = makeTwin("extra");
+        const mixA = pbpAddMissingHighlightBackupRecord(storedOne, { ...storedOne, items: [idItem, idlessExtra] }, aliceScope);
+        const mixB = pbpAddMissingHighlightBackupRecord(storedOne, { ...storedOne, items: [idlessExtra, idItem] }, aliceScope);
+        check("restoring id-less duplicate highlights after first-write deletion of index 1 and mixed id+idless pairs consumes each stored slot at most once",
+          missingBefore?.highlights === 1 && appliedTwin.highlights === "applied" && missingAfter?.highlights === 0 &&
+          survivorBeforeRestore?.note === "first" && notesAfter === "first,second" &&
+          restoredTwin?.note === "second" && pendingDeleted === true &&
+          mixA?.items?.length === 2 && mixB?.items?.length === 2 &&
+          mixA.items[1].note === "extra" && mixB.items[1].note === "extra",
+          JSON.stringify({ missingBefore, missingAfter, notesAfter, restoredTwin, mixALen: mixA?.items?.length, mixBLen: mixB?.items?.length }));
+      }
+    }
+    // Ownerless un-normalized twins + unresolvable edited-note ambiguity fail-closed check.
+    const ownerlessUrl = "https://example.test/ownerless-twins";
+    const makeOwnerless = (note) => ({ n: 0, quote: "ownerless quote", prefix: "", suffix: "", note, color: 1, ts: 1700000000888 });
+    const ownerlessOut = pbpAddMissingHighlightBackupRecord(
+      { v: 1, url: ownerlessUrl, title: "O", items: [makeOwnerless("second")] },
+      { v: 1, url: ownerlessUrl, title: "O", items: [makeOwnerless("first"), makeOwnerless("second")] },
+      pbpDictOwnerScope("alice")
+    );
+    let ambiguousThrew = false;
+    try {
+      pbpAddMissingHighlightBackupRecord(
+        { v: 1, url: ownerlessUrl, title: "O", items: [makeOwnerless("edited-third")] },
+        { v: 1, url: ownerlessUrl, title: "O", items: [makeOwnerless("first"), makeOwnerless("second")] },
+        pbpDictOwnerScope("alice")
+      );
+    } catch (_) { ambiguousThrew = true; }
+    check("ownerless id-less twin restore matches exact note before fallback and fails closed when edited twin note is genuinely ambiguous",
+      ownerlessOut?.items?.map((it) => it.note).sort().join(",") === "first,second" && ambiguousThrew === true,
+      JSON.stringify({ ownerlessNotes: ownerlessOut?.items?.map((it) => it.note), ambiguousThrew }));
+
+    // Empty-note id-less twins differing only in paragraph n (3 vs 11) or color (1 vs 4), plus explicit-ID non-pairable distinct notes (A3).
+    await resetAll();
+    account = "alice";
+    const aliceScope = pbpDictOwnerScope("alice");
+    const posUrl = "https://example.test/idless-positions";
+    const posKey = pbpNotesArticleKey(posUrl);
+    const makePos = (n, color = 1, owner = aliceScope) => {
+      const it = { n, quote: "repeated refrain", prefix: "", suffix: "", note: "", color, ts: 1700000000900 };
+      if (owner) it.owner = owner;
+      return it;
+    };
+    localArea[posKey] = { v: 1, url: posUrl, title: "Positions", items: [makePos(3), makePos(11)] };
+    const posPoint = await pbpRestorePointCreate("delete");
+    const posPayload = await pbpRestorePointRead(posPoint.id, "alice");
+    await pbpNotesWriteRecord(posKey, { v: 1, url: posUrl, title: "Positions", items: [localArea[posKey].items[1]] }, aliceScope, { getCurrentOwner: async () => aliceScope });
+    const posSurvivorAfterDelete = structuredClone(localArea[posKey].items[0]);
+    const posEventsAfterDelete = structuredClone(localArea[posKey]?.notesSync?.owners?.[aliceScope]?.events || {});
+    const posTombEntry = Object.entries(posEventsAfterDelete).find(([, ev]) => ev.deleted);
+    const posLiveEntry = Object.entries(posEventsAfterDelete).find(([, ev]) => !ev.deleted);
+    const posMissingBefore = await pbpRestorePointMissingCounts(posPayload, "alice");
+    const posApplied = await pbpApplyBackupPayload(posPayload, applyOptions({
+      restorePoint: true, sections: { highlights: true, vocabulary: false }
+    }));
+    const posMissingAfter = await pbpRestorePointMissingCounts(posPayload, "alice");
+    const posNsAfter = (localArea[posKey]?.items || []).map((it) => it.n).sort((a, b) => a - b).join(",");
+    const posOutbox = await pbpCreateNotesSyncStore({ getCurrentOwner: async () => aliceScope }).listOutbox(aliceScope);
+    const ownerlessPosOut = pbpAddMissingHighlightBackupRecord(
+      { v: 1, url: posUrl, title: "Positions", items: [makePos(11, 1, "")] },
+      { v: 1, url: posUrl, title: "Positions", items: [makePos(3, 1, ""), makePos(11, 1, "")] },
+      aliceScope
+    );
+    const colorOut = pbpAddMissingHighlightBackupRecord(
+      { v: 1, url: posUrl, title: "Positions", items: [makePos(3, 4, "")] },
+      { v: 1, url: posUrl, title: "Positions", items: [makePos(3, 1, ""), makePos(3, 4, "")] },
+      aliceScope
+    );
+    const posOutboxNs = posOutbox.map((r) => r.event.value?.item?.n).sort((a, b) => a - b).join(",");
+    const posSurvivorOutbox = posOutbox.find((r) => r.event.recordKey.endsWith("-1"));
+    check("empty-note id-less twins differing in paragraph n or color preserve -1/-0 slots and restore [3,11] and [1,4] instead of duplicating survivor",
+      posSurvivorAfterDelete?.n === 11 && posLiveEntry?.[0]?.endsWith("-1") && posTombEntry?.[0]?.endsWith("-0") &&
+      posMissingBefore?.highlights === 1 && posApplied.highlights === "applied" && posMissingAfter?.highlights === 0 &&
+      posNsAfter === "3,11" && posOutbox.length === 2 && posOutboxNs === "3,11" && posSurvivorOutbox?.event?.dot?.counter === 1 &&
+      ownerlessPosOut?.items?.map((it) => it.n).sort((a, b) => a - b).join(",") === "3,11" &&
+      colorOut?.items?.map((it) => it.color).sort((a, b) => a - b).join(",") === "1,4",
+      JSON.stringify({ posSurvivorAfterDelete, posLiveId: posLiveEntry?.[0], posTombId: posTombEntry?.[0], posNsAfter, posOutboxNs }));
+
+    const explicitStored = {
+      v: 1, url: posUrl, title: "Explicit",
+      items: [{ id: "hl-z", n: 0, quote: "repeated refrain", prefix: "", suffix: "", note: "z-note", color: 1, ts: 1700000000900, owner: aliceScope }]
+    };
+    const explicitIncoming = {
+      v: 1, url: posUrl, title: "Explicit",
+      items: [
+        { id: "hl-x", n: 0, quote: "repeated refrain", prefix: "", suffix: "", note: "x-note", color: 1, ts: 1700000000900, owner: aliceScope },
+        { id: "hl-y", n: 1, quote: "repeated refrain", prefix: "", suffix: "", note: "y-note", color: 1, ts: 1700000000900, owner: aliceScope },
+      ]
+    };
+    localArea[posKey] = structuredClone(explicitStored);
+    const explicitPayload = pbpBuildBackupSnapshot({}, { libraryOnly: true, highlights: { [posKey]: explicitIncoming }, highlightsOwner: "alice" });
+    const explicitCounts = await pbpRestorePointMissingCounts(explicitPayload, "alice");
+    const explicitMerged = pbpAddMissingHighlightBackupRecord(explicitStored, explicitIncoming, aliceScope);
+    check("distinct explicit highlight IDs never falsely trigger id-less twin ambiguity against another explicit ID with the same quote",
+      explicitCounts?.highlights === 2 && explicitMerged?.items?.map((it) => it.id).join(",") === "hl-z,hl-x,hl-y",
+      JSON.stringify({ explicitCounts, mergedIds: explicitMerged?.items?.map((it) => it.id) }));
   }
 }
 

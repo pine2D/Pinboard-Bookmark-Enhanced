@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="60"><title>Notes Sync Tests</title></head><body>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="64"><title>Notes Sync Tests</title></head><body>
 <h1>Notes Sync Tests</h1><div id="summary"></div><div id="results"></div>
 <script src="../shared.js"></script><script src="../options-backup.js"></script>
 <script src="../vocab-store.js"></script><script src="../notes-sync.js"></script>
@@ -356,6 +356,99 @@ test("missing storage fails closed with local_store instead of raw TypeError",as
  let writeErr=null;
  try { await broken.writeRecord(KEY,{v:1,url:URL_,title:"T",items:[item("n","hl-1")]},OWNER); } catch (err) { writeErr=err; }
  assert(writeErr&&writeErr.code==="local_store","expected local_store on writeRecord, got "+(writeErr&&writeErr.message));
+});
+test("event validation requires dot device coordinate in vector for live, deleted, and frontier leaves",()=>{
+ const badLive=event("peer-a","note",1);badLive.vector={"other-dev":2};
+ assert(!pbpNotesValidateEvent(badLive),"live event missing dot coordinate must fail validation");
+ const badDel={recordKey:KEY+"|highlight-a",vector:{"local-a":2},dot:{deviceId:"peer-b",counter:1},deleted:true};
+ assert(!pbpNotesValidateEvent(badDel),"deleted event missing dot coordinate must fail validation");
+ const goodDel={recordKey:KEY+"|highlight-a",vector:{"local-a":2,"peer-b":1},dot:{deviceId:"peer-b",counter:1},deleted:true};
+ assert(pbpNotesValidateEvent(goodDel),"valid deleted event with dot coordinate must pass validation");
+ const merged=pbpNotesMergeEvents(event("peer-a","A"),event("peer-b","B")).event;
+ const badFrontier=clone(merged);badFrontier.versions[0].dot={deviceId:"peer-0",counter:1};
+ assert(!pbpNotesValidateEvent(badFrontier),"frontier leaf missing dot coordinate must fail validation");
+});
+test("re-importing an unchanged highlight backup preserves concurrent note frontier and emits zero writes",async()=>{
+ const f=fixture();
+ await f.store().applyRemotePage(OWNER,HASH,[batch([event("peer-a","A1"),event("peer-b","B1")])],null);
+ const rows=await f.store().listOutbox(OWNER);
+ const body=JSON.stringify({schema:1,ownerHash:HASH,deviceId:"local-a",createdAt:123,entries:rows.map(r=>r.event)});
+ await f.store().freezeOutbox(OWNER,"google",HASH,"upload-frontier",{body,bytes:body.length});
+ await f.store().deletePendingBatch("google",HASH,"upload-frontier");
+ const yEvent={recordKey:KEY+"|highlight-y",vector:{"peer-c":1},dot:{deviceId:"peer-c",counter:1},deleted:false,
+  value:{url:URL_,title:"Updated By Sibling",item:{id:"highlight-y",n:1,quote:"Second passage",prefix:"",suffix:"",color:2,note:"Y1",ts:200,fp:"article-fingerprint"}}};
+ await f.store().applyRemotePage(OWNER,HASH,[batch([yEvent])],null);
+ assert((await f.store().listOutbox(OWNER)).length===0,"fixture outbox must start empty");
+ const exported=pbpBuildHighlightBackup(f.data,OWNER);
+ const cleaned=pbpScopeHighlightBackupImport(pbpCleanHighlightBackup(exported),OWNER);
+ let articleWrites=0,dirtyMessages=0;
+ const realSet=f.storage.set;
+ f.storage.set=async(values)=>{if(Object.hasOwn(values,KEY))articleWrites++;return realSet(values);};
+ const prior=globalThis.chrome;
+ try {
+  globalThis.chrome={storage:{local:f.storage},runtime:{sendMessage:(msg)=>{if(msg?.type==="PBP_NOTES_DIRTY")dirtyMessages++;return Promise.resolve();}}};
+  await pbpBackupWriteHighlights(cleaned,OWNER,async()=>{});
+ } finally { f.storage.set=realSet; globalThis.chrome=prior; }
+ assert(articleWrites===0&&dirtyMessages===0,"unchanged backup re-import must not write storage or fire PBP_NOTES_DIRTY: writes="+articleWrites+" dirty="+dirtyMessages);
+ assert((await f.store().listOutbox(OWNER)).length===0,"unchanged backup re-import must emit zero outbox events");
+ assert(f.data[KEY].notesSync.owners[OWNER].events["highlight-a"].versions?.length===2,"concurrent frontier must remain intact despite sibling title drift");
+ assert(JSON.stringify(f.data[KEY].items.find(it=>it.id==="highlight-a")?.noteVariants)==='["A1","B1"]',"noteVariants must remain intact");
+ const mutatedExport=pbpBuildHighlightBackup(f.data,OWNER);
+ mutatedExport[KEY].items.find(it=>it.id==="highlight-y").note="Y2";
+ const mutatedCleaned=pbpScopeHighlightBackupImport(pbpCleanHighlightBackup(mutatedExport),OWNER);
+ const prior2=globalThis.chrome;
+ try {
+  globalThis.chrome={storage:{local:f.storage}};
+  await pbpBackupWriteHighlights(mutatedCleaned,OWNER,async()=>{});
+ } finally { globalThis.chrome=prior2; }
+ const outAfterY2=await f.store().listOutbox(OWNER);
+ assert(outAfterY2.length===1&&outAfterY2[0].event.recordKey===KEY+"|highlight-y","only mutated sibling y should queue an outbox event");
+ assert(f.data[KEY].notesSync.owners[OWNER].events["highlight-a"].versions?.length===2,"untouched sibling concurrent frontier must survive writeRecord when article title stays unchanged");
+ await f.store().applyRemotePage(OWNER,HASH,[batch([event("peer-a","A2",2)])],null);
+ assert(f.data[KEY].items.find(it=>it.id==="highlight-a")?.note==="A2\n\nB1","superseded A1 must not resurrect: "+f.data[KEY].items.find(it=>it.id==="highlight-a")?.note);
+});
+test("re-freezing an already frozen batch writes no duplicate article updates and deletePendingBatch serializes on batch lock",async()=>{
+ const f=fixture();
+ await write(f,record([item("one","hl-1"),item("two","hl-2")]));
+ const rows=await f.store().listOutbox(OWNER);
+ const body=JSON.stringify({schema:1,ownerHash:HASH,deviceId:"local-a",createdAt:123,entries:rows.map(r=>r.event)});
+ let firstArticleWrites=0,firstBatchWrites=0,secondArticleWrites=0,secondBatchWrites=0;
+ const realSet=f.storage.set;
+ let phase=1;
+ f.storage.set=async(values)=>{
+  const hasArt=Object.hasOwn(values,KEY);
+  const hasBatch=Object.keys(values).some(k=>k.startsWith("pbp_notes_sync_batch_"));
+  if(phase===1){if(hasArt)firstArticleWrites++;if(hasBatch)firstBatchWrites++;}
+  else{if(hasArt)secondArticleWrites++;if(hasBatch)secondBatchWrites++;}
+  return realSet(values);
+ };
+ try {
+  assert(await f.store().freezeOutbox(OWNER,"google",HASH,"upload-1",{body,bytes:body.length}));
+  phase=2;
+  assert(await f.store().freezeOutbox(OWNER,"google",HASH,"upload-1",{body,bytes:body.length}));
+ } finally { f.storage.set=realSet; }
+ assert(firstArticleWrites===1&&firstBatchWrites===1,"initial freeze of 2 same-article items must coalesce into 1 article write + 1 batch write, got art="+firstArticleWrites+" batch="+firstBatchWrites);
+ assert(secondArticleWrites===0&&secondBatchWrites===0,"idempotent re-freeze must emit 0 writes, got art="+secondArticleWrites+" batch="+secondBatchWrites);
+ const order=[];let releaseLock;const held=new Promise(r=>{releaseLock=r;});
+ const lockPromise=f.options.locks.request("pbp-notes-batches",async()=>{order.push("lock-held");await held;order.push("lock-released");});
+ await Promise.resolve();
+ const delPromise=f.store().deletePendingBatch("google",HASH,"upload-1").then(ok=>{order.push("deleted:"+ok);return ok;});
+ await new Promise(r=>setTimeout(r,10));
+ assert(order.join(",")==="lock-held","deletePendingBatch bypassed pbp-notes-batches lock: "+order.join(","));
+ releaseLock();
+ await Promise.all([lockPromise,delPromise]);
+ assert(order.join(",")==="lock-held,lock-released,deleted:true"&&(await f.store().listPendingBatches("google",HASH)).length===0);
+});
+test("legacy normalization skips an already occupied legacy index when a deleted twin is re-added without id",async()=>{
+ const f=fixture();
+ const makeTwin=(note)=>{const it=item(note);delete it.id;return it;};
+ await write(f,record([makeTwin("first"),makeTwin("second")]));
+ const [kept0,removed1]=clone(f.data[KEY].items);
+ assert(kept0.id.endsWith("-0")&&removed1.id.endsWith("-1"),"expected -0 and -1 legacy ids");
+ await write(f,record([kept0]));
+ await write(f,record([kept0,makeTwin("second")]));
+ const ids=f.data[KEY].items.map(it=>it.id).sort();
+ assert(ids.length===2&&ids[0]===kept0.id&&ids[1]===removed1.id,"expected twin to reclaim -1 without colliding with -0: "+JSON.stringify(ids));
 });
 (async()=>{let pass=0,fail=0;for(const c of cases){const row=document.createElement("div");try{await c.run();row.className="pass";pass++;row.textContent=c.name;}catch(error){row.className="fail";fail++;row.textContent=c.name+": "+error.message;}document.getElementById("results").appendChild(row);}document.getElementById("summary").textContent=`${pass} passed, ${fail} failed`;})();
 </script></body></html>

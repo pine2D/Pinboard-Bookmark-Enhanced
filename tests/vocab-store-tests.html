@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="100"><title>Vocabulary Store Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="102"><title>Vocabulary Store Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -1230,6 +1230,43 @@ async function runLemmaChecks() {
       const confirmed = await pbpVocabSaveWord(owner, input, { replaceDefinition: true, expectExisting: false });
       assert(confirmed?.gloss === "selected meaning", "an explicit follow-up Save could not create");
     });
+    await test("reviving a deleted word whose remote tombstone carries a higher local-device counter strictly dominates the tombstone", async () => {
+      const seeded = await seed();
+      const meta = await pbpVocabGetSyncMeta();
+      const tomb = {
+        recordKey: "fr|cafés",
+        vector: { [meta.deviceId]: meta.counter + 4, "peer-b": 1 },
+        dot: { deviceId: "peer-b", counter: 1 },
+        deleted: true
+      };
+      const page = { schema: 2, ownerHash, deviceId: "peer-b", createdAt: 10, entries: [tomb] };
+      assert((await pbpVocabApplyRemotePage(owner, ownerHash, [page], null)).ok, "remote tombstone apply failed");
+      assert(await pbpVocabGet(seeded.id) === null, "tombstone did not delete local word");
+      const imported = await pbpVocabImportRecords(owner, [seeded], 100, { onlyMissing: true });
+      assert(imported.ok && imported.written === 1, "onlyMissing import failed");
+      const revived = (await pbpVocabListOutbox(owner)).find((r) => r.recordKey === "fr|cafés")?.event;
+      assert(revived && pbpVocabVectorRelation(revived.vector, tomb.vector) === "left" &&
+        pbpVocabMergeEvents(tomb, revived).kind === "apply",
+        "revived vector did not strictly dominate tombstone: " + JSON.stringify(revived?.vector));
+    });
+    await test("freezing a different batch body under an existing pending driveFileId fails closed without overwriting the frozen batch", async () => {
+      const first = await seed();
+      const meta = await pbpVocabGetSyncMeta();
+      const out1 = await pbpVocabListOutbox(owner);
+      const body1 = JSON.stringify({ schema: 2, ownerHash, deviceId: meta.deviceId, createdAt: 100, entries: out1.map((r) => r.event) });
+      const frozen1 = await pbpVocabFreezeOutbox(owner, "perm-1", ownerHash, "file-collision", body1);
+      assert(frozen1 && (await pbpVocabListOutbox(owner)).length === 0, "initial freeze failed");
+      const again1 = await pbpVocabFreezeOutbox(owner, "perm-1", ownerHash, "file-collision", body1);
+      assert(again1 && (await pbpVocabListPendingBatches("perm-1", ownerHash)).length === 1, "identical re-freeze must stay idempotent");
+      await pbpVocabSaveWord(owner, { term: "Thé", language: "fr", gloss: "tea" });
+      const out2 = await pbpVocabListOutbox(owner);
+      const body2 = JSON.stringify({ schema: 2, ownerHash, deviceId: meta.deviceId, createdAt: 101, entries: out2.map((r) => r.event) });
+      const collided = await pbpVocabFreezeOutbox(owner, "perm-1", ownerHash, "file-collision", body2);
+      const pending = await pbpVocabListPendingBatches("perm-1", ownerHash);
+      assert(collided === null && pending.length === 1 && pending[0].body === body1 &&
+        (await pbpVocabListOutbox(owner)).length === 1 && first.id,
+        "colliding driveFileId overwrote existing frozen batch or dropped new outbox row");
+    });
     await reset();
   } finally {
     if (previousChrome === undefined) delete globalThis.chrome;
@@ -1243,7 +1280,7 @@ async function runLemmaChecks() {
     await runIdbChecks();
     await runLemmaChecks();
   } catch (error) {
-    while (pass + fail < 100) check("IDB harness completed", false, error && (error.stack || error.message));
+    while (pass + fail < 102) check("IDB harness completed", false, error && (error.stack || error.message));
   }
   document.getElementById("summary").textContent = `pass=${pass} fail=${fail}`;
 })();

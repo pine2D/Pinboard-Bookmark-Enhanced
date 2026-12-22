@@ -46,6 +46,7 @@ function pbpNotesValidateEvent(event, expectedRecordKey, leaf = false) {
       typeof event.deleted !== "boolean") return false;
   try {
     if (pbpVocabDotCompare(event.dot,event.dot) !== 0 ||
+        !_pbpVocabPositiveInteger(_pbpVocabOwnValue(event.vector,event.dot.deviceId)) ||
         _pbpVocabOwnValue(event.vector,event.dot.deviceId) < event.dot.counter) return false;
   } catch (_) { /* swallow-ok: pbpVocabDotCompare throws TypeError on invalid untrusted dot */ return false; }
   if (event.versions !== undefined) {
@@ -222,20 +223,49 @@ function pbpCreateNotesSyncStore({
     }
     return {deviceId};
   });
-  const normalizeLegacy = async(rec,owner) => {
+  const normalizeLegacy = async(rec,owner,priorItems=/** @type {any[] | null} */ (null)) => {
+    const usedIds=new Set((rec.items || []).filter(it=>it.owner===owner && it.id).map(it=>it.id));
+    const priorPool=Array.isArray(priorItems)
+      ? priorItems.filter(it=>it.owner===owner && it.id && !usedIds.has(it.id)).map(it=>({it,used:false}))
+      : [];
+    const sameContent=(left,right)=>{
+      const a=_pbpNotesItemValue(left), b=_pbpNotesItemValue(right);
+      delete a.id; delete b.id;
+      return pbpVocabEventContentEqual(a,b);
+    };
+    const prematched=new Map();
+    if (priorPool.length) {
+      (rec.items || []).forEach((item,idx)=>{
+        if (item.owner !== owner || item.id) return;
+        const hit=priorPool.find(p=>!p.used && sameContent(p.it,item));
+        if (!hit) return;
+        hit.used=true; usedIds.add(hit.it.id); prematched.set(idx,hit.it.id);
+      });
+    }
     const occurrences=new Map();
     const items=[];
-    for (const item of rec.items || []) {
+    for (let idx=0; idx<(rec.items || []).length; idx++) {
+      const item=rec.items[idx];
       if (item.owner !== owner || item.id) { items.push(item); continue; }
+      const keptId=prematched.get(idx);
       const identity=_pbpVocabCanonicalJson([rec.url,item.quote,item.prefix || "",item.suffix || "",item.ts,item.side || "orig",item.lang || ""]);
-      const index=occurrences.get(identity) || 0; occurrences.set(identity,index+1);
+      if (keptId) {
+        const m=/^legacy-[0-9a-f]{64}-(\d+)$/.exec(keptId);
+        if (m) occurrences.set(identity,Math.max(occurrences.get(identity) || 0,Number(m[1])+1));
+        items.push({...item,id:keptId});
+        continue;
+      }
+      let index=occurrences.get(identity) || 0;
       const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(identity));
       const hash=Array.from(new Uint8Array(bytes),byte=>byte.toString(16).padStart(2,"0")).join("");
-      items.push({...item,id:"legacy-"+hash+"-"+index});
+      while (usedIds.has("legacy-"+hash+"-"+index)) index++;
+      const id="legacy-"+hash+"-"+index;
+      occurrences.set(identity,index+1); usedIds.add(id);
+      items.push({...item,id});
     }
     return {...rec,items};
   };
-  async function writeRecord(key,next,owner,{locked=false}={}) {
+  async function writeRecord(key,next,owner,{locked=false,addMissing=false}={}) {
     const work=async()=>{
       await checkOwner(owner);
       const previous=(await read(key)) || {v:1,url:next?.url || "",title:next?.title || "",items:[]};
@@ -253,7 +283,7 @@ function pbpCreateNotesSyncStore({
         typeof updated.url === "string" && !!updated.url && pbpDictSafeUrl(updated.url) === updated.url;
       if (enrol) {
         const old=await normalizeLegacy(previous,owner);
-        updated=await normalizeLegacy(updated,owner);
+        updated=await normalizeLegacy(updated,owner,old.items);
         const state=ownerState(previous,owner);
         const deviceId=(await getMeta()).deviceId;
         const before=new Map(old.items.filter(it=>it.owner===owner).map(it=>[it.id,it]));
@@ -266,9 +296,16 @@ function pbpCreateNotesSyncStore({
           if (b?.noteVariants && a && b.note !== a.note) {
             const clean={...b}; delete clean.noteVariants; after.set(id,clean);
             updated.items=updated.items.map(it=>it===b ? clean : it);
+          } else if (a?.noteVariants && b && !b.noteVariants && b.note === a.note) {
+            const clean={...b, noteVariants:a.noteVariants.slice()}; after.set(id,clean);
+            updated.items=updated.items.map(it=>it===b ? clean : it);
           }
           const current=after.get(id);
-          if (prior && (prior.deleted || (prior.url===updated.url && prior.title===(updated.title || ""))) &&
+          if (addMissing && a && current && prior && !prior.deleted &&
+              pbpVocabEventContentEqual(_pbpNotesItemValue(a),_pbpNotesItemValue(current))) continue;
+          const priorMetaMatches = prior && (prior.deleted || (prior.url===updated.url &&
+            (prior.title===(updated.title || "") || (previous.title || "")===(updated.title || ""))));
+          if (priorMetaMatches &&
               pbpVocabEventContentEqual(a && _pbpNotesItemValue(a),current && _pbpNotesItemValue(current))) continue;
           const vector=Object.assign(Object.create(null),prior?.vector);
           const counter=(_pbpVocabOwnValue(vector,deviceId) || 0)+1;
@@ -488,28 +525,39 @@ function pbpCreateNotesSyncStore({
       const frozen={key,drivePermissionId:permissionId,ownerHash,driveFileId:fileId,body:batch.body,bytes:batch.bytes};
       const old=await read(key);
       if (old && old.body!==frozen.body) throw _pbpNotesSyncError("local_store");
-      await checkOwner(owner); await store().set({[key]:frozen});
+      if (!old) { await checkOwner(owner); await store().set({[key]:frozen}); }
+      const grouped=new Map();
       for (const event of body.entries) {
         const ident=_pbpNotesIdentity(event.recordKey);
         if (!ident) throw _pbpNotesSyncError("local_store");
-        const {key:articleKey,id}=ident;
+        if (!grouped.has(ident.key)) grouped.set(ident.key,[]);
+        grouped.get(ident.key).push({id:ident.id,event});
+      }
+      for (const [articleKey,entries] of grouped) {
         await withLock(PBP_NOTES_SYNC_RECORD_LOCK_PREFIX+articleKey,async()=>{
           await checkOwner(owner);
           const rec=await read(articleKey); if (!rec) return;
           const state=ownerState(rec,owner);
-          const current=eventOf(rec,owner,id,state.events[id]);
-          if (!current || !pbpVocabEventContentEqual(current,event)) return;
-          delete state.pending[id];
+          let changed=false;
+          for (const {id,event} of entries) {
+            if (state.pending[id] !== true) continue;
+            const current=eventOf(rec,owner,id,state.events[id]);
+            if (!current || !pbpVocabEventContentEqual(current,event)) continue;
+            delete state.pending[id]; changed=true;
+          }
+          if (!changed) return;
           await checkOwner(owner);await store().set({[articleKey]:saveOwnerState(rec,owner,state)});
         });
       }
-      return frozen;
+      return old || frozen;
     });
   }
   async function deletePendingBatch(permissionId,ownerHash,fileId) {
     try {
-      const owner=await getCurrentOwner();await checkHash(owner,ownerHash);
-      await store().remove(stateKey("batch",batchId(permissionId,ownerHash,fileId)));return true;
+      return await withLock("pbp-notes-batches",async()=>{
+        const owner=await getCurrentOwner();await checkHash(owner,ownerHash);
+        await store().remove(stateKey("batch",batchId(permissionId,ownerHash,fileId)));return true;
+      });
     } catch (error) { return stateFailure(error); }
   }
   async function snapshot(owner,ownerHash) {

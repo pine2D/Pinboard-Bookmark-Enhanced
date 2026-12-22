@@ -1,4 +1,4 @@
-<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="17"><title>Notes Google Drive Tests</title>
+<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="18"><title>Notes Google Drive Tests</title>
 <style>body{font-family:monospace;padding:16px}.case{padding:6px}.pass{color:green}.fail{color:red}</style>
 </head><body><h1>Notes Google Drive Tests</h1><div id="summary"></div><div id="results"></div>
 <script src="../vocab-store.js"></script><script src="../vocab-gdrive.js"></script>
@@ -320,6 +320,60 @@ function fixture(ownerHash, options = {}) {
     const results = await Promise.all(mutations.map(run));
     return exact.ok && exact.idempotent === true && mutations.length === 5 &&
       results.every((r) => !r.ok && r.error === "id_collision" && r.retryable === false);
+  });
+  await test("malformed remote deletion missing dot device coordinate fails closed without deleting highlight or advancing cursor", async () => {
+    pbpVocabDriveForgetIdentity();
+    const f = fixture(hash);
+    await f.addLocal();
+    await f.store.putAccountState({ key: "account:google-a:" + hash, drivePermissionId: "google-a", ownerHash: hash,
+      bootstrapComplete: true, pageToken: "1" });
+    const badMeta = {
+      id: "remote-bad-del",
+      name: "pbp-notes-remote-bad-del.json",
+      parents: ["1opaque-real-appdata-folder"],
+      mimeType: "application/json",
+      appProperties: { pbpKind: "notes-batch", schema: "1", owner: hash, device: "peer-b" }
+    };
+    const badBody = JSON.stringify({
+      schema: 1, ownerHash: hash, deviceId: "peer-b", createdAt: 42,
+      entries: [{ recordKey: ARTICLE + "|highlight-a", vector: { "local-a": 2 }, dot: { deviceId: "peer-b", counter: 1 }, deleted: true }]
+    });
+    const identity = { async getAuthToken() { return { token: "google-token:google-a" }; }, async removeCachedAuthToken() {} };
+    const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { "Content-Type": "application/json" } });
+    const uploads = [];
+    const customClient = pbpCreateDriveClient({
+      identity, protocol: PBP_NOTES_DRIVE_PROTOCOL, beforeRequest: async () => true,
+      fetchImpl: async (input) => {
+        const url = new URL(input);
+        if (url.pathname === "/drive/v3/about") {
+          return json({ user: { displayName: "Alice", permissionId: "google-a", emailAddress: "alice@example.test" } });
+        }
+        if (url.pathname === "/drive/v3/changes") {
+          return json({ kind: "drive#changeList", newStartPageToken: "2", changes: [{ fileId: "remote-bad-del", removed: false, file: badMeta }] });
+        }
+        if (url.pathname === "/drive/v3/files/remote-bad-del") {
+          return new Response(badBody, { status: 200, headers: { "Content-Type": "application/json" } });
+        }
+        if (url.pathname === "/upload/drive/v3/files") { uploads.push(1); }
+        throw new Error("unexpected request after corrupt batch: " + url.pathname);
+      }
+    });
+    let activePerm = "";
+    const result = await pbpCreateNotesDriveSyncRunner({
+      client: customClient, store: f.store,
+      connection: { async get() { return null; }, async put() { return true; } },
+      getCurrentLibraryAuth: async () => ({ account: "alice" }),
+      libraryAuthIsCurrent: (a) => a.account === "alice",
+      isEnabled: async () => true,
+      getCurrentPermissionId: () => customClient.about(),
+      onSession: (perm) => { activePerm = perm; },
+      now: () => 100000, random: () => 0.5
+    })();
+    const state = await f.store.getAccountState("google-a", hash);
+    const outbox = await f.store.listOutbox(OWNER);
+    return activePerm === "google-a" && !result.ok && result.error === "corrupt" && result.retryable === false &&
+      f.data[ARTICLE]?.items?.length === 1 && f.data[ARTICLE].items[0].note === "Local note" &&
+      outbox.length === 1 && state?.pageToken === "1" && uploads.length === 0;
   });
   document.getElementById("summary").textContent = `pass=${pass} fail=${fail}`;
 })();

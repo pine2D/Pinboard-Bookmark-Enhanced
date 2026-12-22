@@ -694,8 +694,12 @@ async function _pbpVocabLocalMutation(owner, itemsOrLoad, mutate, requireExistin
       if (metadata && !_pbpVocabStoredEvent(metadata, metadata.deleted ? null : previousWord)) {
         throw new Error("corrupt record metadata");
       }
-      if (meta.counter >= Number.MAX_SAFE_INTEGER) throw new Error("counter exhausted");
-      meta.counter++;
+      const priorOwn = metadata && _pbpVocabValidVector(metadata.vector)
+        ? (_pbpVocabOwnValue(metadata.vector, meta.deviceId) || 0)
+        : 0;
+      const nextCounter = Math.max(meta.counter, priorOwn) + 1;
+      if (!Number.isSafeInteger(nextCounter)) throw new Error("counter exhausted");
+      meta.counter = nextCounter;
       const vector = metadata && _pbpVocabValidVector(metadata.vector)
         ? _pbpVocabMergedVector(metadata.vector, { [meta.deviceId]: meta.counter })
         : { [meta.deviceId]: meta.counter };
@@ -1138,17 +1142,24 @@ async function pbpVocabFreezeOutbox(owner, drivePermissionId, ownerHash, driveFi
     const tx = db.transaction("sync", "readwrite");
     const done = _pbpVocabTransactionDone(tx);
     const sync = tx.objectStore("sync");
+    const key = _pbpVocabBatchKey(drivePermissionId, ownerHash, driveFileId);
+    const existing = await _pbpVocabRequest(sync.get(key));
+    if (existing && existing.body !== body) {
+      tx.abort();
+      await done.catch(() => { /* swallow-ok: wait for aborted transaction settle after batch id collision */ });
+      console.warn("[vocab-store] outbox freeze rejected: batch id collision");
+      return null;
+    }
     const current = await Promise.all(entries.map((event) =>
       _pbpVocabRequest(sync.get(`outbox:${scope}:${event.recordKey}`))));
     for (let i = 0; i < entries.length; i++) {
       if (current[i] && current[i].owner === scope &&
           pbpVocabEventContentEqual(current[i].event, entries[i])) sync.delete(current[i].key);
     }
-    const pending = {
-      key: _pbpVocabBatchKey(drivePermissionId, ownerHash, driveFileId),
-      drivePermissionId, ownerHash, driveFileId, body, createdAt: Date.now()
+    const pending = existing || {
+      key, drivePermissionId, ownerHash, driveFileId, body, createdAt: Date.now()
     };
-    sync.put(pending);
+    if (!existing) sync.put(pending);
     await done;
     return pending;
   } catch (error) {

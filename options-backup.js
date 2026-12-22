@@ -395,12 +395,23 @@ async function pbpBackupWriteHighlights(cleaned, ownerScope, verifyOwner, { addM
       await verifyOwner();
       const stored = await chrome.storage.local.get(key);
       await verifyOwner();
+      const existing = /** @type {Record<string, any> | undefined} */ (stored[key]);
       const record = addMissing
-        ? pbpAddMissingHighlightBackupRecord(stored[key], value, ownerScope)
-        : pbpMergeHighlightBackupRecord(stored[key], value, ownerScope);
+        ? pbpAddMissingHighlightBackupRecord(existing, value, ownerScope)
+        : pbpMergeHighlightBackupRecord(existing, value, ownerScope);
       if (!record) return;
+      if (!addMissing && existing && typeof pbpBuildHighlightBackup === "function") {
+        const syncedEvents = existing.notesSync?.owners?.[ownerScope]?.events;
+        const enrolled = !ownerScope.startsWith("acct_") ||
+          (Array.isArray(existing.items) && existing.items
+            .filter((it) => !it?.owner || it.owner === ownerScope)
+            .every((it) => it?.id && syncedEvents && Object.prototype.hasOwnProperty.call(syncedEvents, it.id) && !syncedEvents[it.id]?.deleted));
+        const prevSnap = pbpBuildHighlightBackup({ [key]: existing }, ownerScope);
+        const nextSnap = pbpBuildHighlightBackup({ [key]: record }, ownerScope);
+        if (enrolled && JSON.stringify(prevSnap) === JSON.stringify(nextSnap)) return;
+      }
       if (typeof pbpNotesWriteRecord === "function") {
-        await pbpNotesWriteRecord(key,record,ownerScope,{locked:true,getCurrentOwner:async()=>{
+        await pbpNotesWriteRecord(key,record,ownerScope,{locked:true,addMissing,getCurrentOwner:async()=>{
           await verifyOwner(); return ownerScope;
         }});
       } else await chrome.storage.local.set({ [key]: record });

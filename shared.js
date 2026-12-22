@@ -1948,12 +1948,7 @@ function pbpMergeHighlightBackupRecord(stored, incoming, ownerScope) {
   incoming = pbpRestoreHighlightArticle(stored, incoming);
   if (!stored || typeof stored !== "object" || Array.isArray(stored) || !Array.isArray(stored.items)) return incoming;
   const incomingItems = (incoming && Array.isArray(incoming.items)) ? incoming.items : [];
-  const incomingIds = new Set(incomingItems
-    .map((item) => (item && typeof item.id === "string") ? item.id : null)
-    .filter((id) => id));
-  const foreign = stored.items.filter((item) =>
-    !pbpHighlightBackupItemInScope(item, ownerScope) &&
-    !(item && typeof item.id === "string" && incomingIds.has(item.id)));
+  const foreign = stored.items.filter((item) => !pbpHighlightBackupItemInScope(item, ownerScope));
   if (!foreign.length) return incoming;
   return Object.assign({}, incoming, { items: incomingItems.concat(foreign) });
 }
@@ -1961,13 +1956,12 @@ function pbpMergeHighlightBackupRecord(stored, incoming, ownerScope) {
 // The restore point counterpart (options-backup.js, restoring a point read
 // with pbpRestorePointRead): only items missing now are added back. Every
 // stored item stays exactly as it is, whoever owns it, and nothing is
-// removed. An incoming item with an id is present when a stored item has that
-// id. One without an id is present when a stored item has the same text
-// identity, with or without an id: the first ordinary write to an article
-// gives its id-less items "legacy-" ids (notes-sync.js normalizeLegacy), so an
-// id-less item in an older point must still match its now-identified copy.
-// The text identity is the one normalizeLegacy hashes. Returns null when
-// nothing is missing, so the caller writes nothing. Pure.
+// removed. An incoming item with an id is present when a stored item in scope
+// has that id (or an un-normalized id-less stored item in scope matches its
+// text identity). One without an id matches its normalizeLegacy ordinal slot
+// first, then any remaining in-scope slot with the same text identity, with
+// each stored item consumed at most once. Returns null when nothing is
+// missing, so the caller writes nothing. Pure.
 function pbpAddMissingHighlightBackupRecord(stored, incoming, ownerScope) {
   incoming = pbpRestoreHighlightArticle(stored, incoming);
   const incomingItems = (incoming && Array.isArray(incoming.items)) ? incoming.items : [];
@@ -1977,18 +1971,97 @@ function pbpAddMissingHighlightBackupRecord(stored, incoming, ownerScope) {
   const hasId = (item) => !!(item && typeof item.id === "string" && item.id);
   const textIdentity = (item) => "text:" + JSON.stringify([item?.quote, item?.prefix || "", item?.suffix || "",
     item?.ts, item?.side || "orig", item?.lang || ""]);
-  // An incoming item with an id that no stored id matches is also present
-  // when a stored item WITHOUT an id has its text identity: that stored copy
-  // has simply not been written through notes-sync since.
-  const present = new Set();
-  const idlessText = new Set();
+  const contentSig = (item) => JSON.stringify([item?.note || "", Number(item?.color) || 1, Number(item?.n) || 0, item?.fp || ""]);
+  const parseLegacyIdx = (id) => {
+    const m = typeof id === "string" ? /^legacy-[0-9a-f]{64}-(\d+)$/.exec(id) : null;
+    return m ? Number(m[1]) : -1;
+  };
+  const slots = [];
   stored.items.forEach((item) => {
-    if (hasId(item)) present.add("id:" + item.id);
-    else idlessText.add(textIdentity(item));
-    present.add(textIdentity(item));
+    if (!pbpHighlightBackupItemInScope(item, ownerScope)) return;
+    const id = hasId(item) ? item.id : "";
+    slots.push({
+      item, id, tk: textIdentity(item), note: item?.note || "",
+      sig: contentSig(item), legacyIdx: parseLegacyIdx(id), used: false
+    });
   });
-  const missing = incomingItems.filter((item) => pbpHighlightBackupItemInScope(item, ownerScope) &&
-    !(hasId(item) ? present.has("id:" + item.id) || idlessText.has(textIdentity(item)) : present.has(textIdentity(item))));
+  const candidates = [];
+  const occByTk = new Map();
+  incomingItems.forEach((item) => {
+    if (!pbpHighlightBackupItemInScope(item, ownerScope)) return;
+    const id = hasId(item) ? item.id : "";
+    const tk = textIdentity(item);
+    const occ = id ? -1 : (occByTk.get(tk) || 0);
+    if (!id) occByTk.set(tk, occ + 1);
+    candidates.push({ item, id, tk, note: item?.note || "", sig: contentSig(item), occ, matched: false });
+  });
+  const seenIncomingIds = new Set();
+  // Step 1: exact ID matches consume their stored slot first.
+  candidates.forEach((c) => {
+    if (!c.id) return;
+    if (seenIncomingIds.has(c.id)) { c.matched = true; return; }
+    const slot = slots.find((s) => !s.used && s.id === c.id);
+    if (slot) {
+      slot.used = true;
+      c.matched = true;
+      seenIncomingIds.add(c.id);
+    }
+  });
+  // Step 2a: exact unchanged item signature claims its slot across all candidates
+  // before any looser note-only match can consume another position/color slot.
+  const claimSlot = (c, slot) => {
+    slot.used = true;
+    c.matched = true;
+    if (c.id) seenIncomingIds.add(c.id);
+  };
+  const sameAnchor = (a, b) => (Number(a?.n) || 0) === (Number(b?.n) || 0) && (a?.fp || "") === (b?.fp || "");
+  candidates.forEach((c) => {
+    if (c.matched) return;
+    const eligible = (s) => !s.used && s.tk === c.tk && (!c.id || !s.id) && s.sig === c.sig;
+    const slot = slots.find((s) => eligible(s) && s.legacyIdx === c.occ) || slots.find(eligible);
+    if (slot) claimSlot(c, slot);
+  });
+  // Step 2b: unchanged note + anchor (e.g. only color changed), then unique unchanged note.
+  candidates.forEach((c) => {
+    if (c.matched) return;
+    const eligible = (s) => !s.used && s.tk === c.tk && (!c.id || !s.id) && s.note === c.note && sameAnchor(s.item, c.item);
+    const slot = slots.find((s) => eligible(s) && s.legacyIdx === c.occ) || slots.find(eligible);
+    if (slot) claimSlot(c, slot);
+  });
+  candidates.forEach((c) => {
+    if (c.matched) return;
+    const sameNotePeers = candidates.filter((p) => !p.matched && p.tk === c.tk && p.note === c.note && (!p.id || slots.some((s) => !s.used && !s.id && s.tk === c.tk)));
+    if (new Set(sameNotePeers.map((p) => p.sig)).size > 1) return;
+    const eligible = (s) => !s.used && s.tk === c.tk && (!c.id || !s.id) && s.note === c.note;
+    const slot = slots.find((s) => eligible(s) && s.legacyIdx === c.occ) || slots.find(eligible);
+    if (slot) claimSlot(c, slot);
+  });
+  // Step 3: remaining edited-note slots match unambiguously only among actually
+  // pairable candidate-slot pairs; distinct twin signatures facing an edited slot fail closed.
+  const unmatchedTks = new Set(candidates.filter((c) => !c.matched).map((c) => c.tk));
+  unmatchedTks.forEach((tk) => {
+    const remSlots = slots.filter((s) => !s.used && s.tk === tk);
+    const pairableCands = candidates.filter((c) => !c.matched && c.tk === tk && remSlots.some((s) => !c.id || !s.id));
+    const pairableSlots = remSlots.filter((s) => pairableCands.some((c) => !c.id || !s.id));
+    if (!pairableCands.length || !pairableSlots.length) return;
+    if (new Set(pairableCands.map((c) => c.sig)).size > 1) {
+      throw new Error("Ambiguous highlight restore");
+    }
+    pairableCands.forEach((c) => {
+      const slot = pairableSlots.find((s) => !s.used && (!c.id || !s.id) && s.legacyIdx === c.occ) ||
+        pairableSlots.find((s) => !s.used && (!c.id || !s.id));
+      if (slot) claimSlot(c, slot);
+    });
+  });
+  const missing = [];
+  candidates.forEach((c) => {
+    if (c.matched) return;
+    if (c.id) {
+      if (seenIncomingIds.has(c.id)) return;
+      seenIncomingIds.add(c.id);
+    }
+    missing.push(c.item);
+  });
   if (!missing.length) return null;
   return Object.assign({}, stored, incoming.url && !stored.url ? { url: incoming.url } : {}, { items: stored.items.concat(missing) });
 }
