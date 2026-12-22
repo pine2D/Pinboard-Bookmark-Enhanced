@@ -771,7 +771,11 @@ function _pbpAskBuildPanel() {
   });
   panel.querySelector("#ask-temporary").addEventListener("change", (event) => {
     const st = _pbpAskState;
-    if (!st || st.running || st.records.length) return;
+    if (!st || st.running || st._sendPending || st.archiveLoading || st.archiveError || st.archiveMissing ||
+        _pbpAskHasCommittedHistory(st)) {
+      if (st) event.target.checked = !!st.temporary;
+      return;
+    }
     st.temporary = event.target.checked;
     if (st.temporary) st.archiveStale = false;
     _pbpAskArchiveStatus();
@@ -1044,6 +1048,9 @@ function _pbpAskCurrentVersions(records) {
 function _pbpAskArchiveStateCurrent(st, account, revision) {
   return _pbpAskState === st && st.account === account && (st.archiveRev || 0) === revision;
 }
+function _pbpAskHasCommittedHistory(st) {
+  return Boolean(st && (st.records?.length || st.archiveSession || st.archiveAllRecords?.length));
+}
 function _pbpAskVoiceActive() {
   const voiceState = document.getElementById("ask-mic")?.dataset?.voiceState;
   if (voiceState === "recording" || voiceState === "transcribing") return true;
@@ -1144,6 +1151,7 @@ async function _pbpAskLoadArchive(st) {
     if (selected) {
       st.sessionId = selected.id;
       st.autoSessionId = "";
+      st.temporary = false;
     } else if (explicitSession) {
       st.autoSessionId = "";
     } else {
@@ -1230,9 +1238,13 @@ function _pbpAskArchiveStatus() {
       host.textContent = t(connected ? sessions[0]?.hasPending ? "askSyncPending" : "askSynced" : "askSavedLocal");
     }).catch(error => console.warn("[pbp-ask] archive status failed:", error?.name));
   }
+  const hasHistory = _pbpAskHasCommittedHistory(st);
   const temporary = document.getElementById("ask-temporary"), label = document.getElementById("ask-temporary-label");
-  if (temporary) { temporary.checked = !!st.temporary; temporary.disabled = st.running || st.archiveLoading || !!st.records?.length; }
-  if (label) label.hidden = !!st.records?.length;
+  if (temporary) {
+    temporary.checked = !!st.temporary;
+    temporary.disabled = st.running || !!st._sendPending || st.archiveLoading || !!st.archiveError || !!st.archiveMissing || hasHistory;
+  }
+  if (label) label.hidden = hasHistory;
   const create = document.getElementById("ask-new");
   if (create) create.disabled = st.running || (st.archiveLoading && !st.archiveCloudLoading) || !!pending.length;
   const input = document.getElementById("ask-input"), send = document.getElementById("ask-send"), mic = document.getElementById("ask-mic");
@@ -1254,7 +1266,8 @@ async function _pbpAskRefreshArchivedView(st) {
   if (_pbpAskState !== st || st.running || _pbpAskUnpersisted.some(item => item.sessionId === st.sessionId)) return;
   st.archiveRev = (st.archiveRev || 0) + 1;
   st.archiveCloudLoading = false;
-  st.archiveReady = null; st.archiveStale = false; st.records = []; st.rounds = []; st._histPromptRounds = null;
+  st.archiveReady = null; st.archiveStale = false; st.archiveSession = null; st.archiveAllRecords = [];
+  st.records = []; st.rounds = []; st._histPromptRounds = null;
   _pbpAskHistRestored = false;
   _pbpAskResetThreadView();
   for (const id of ["ask-clear-confirm", "ask-clear-error"]) document.getElementById(id)?.remove();
@@ -3930,7 +3943,16 @@ async function _pbpAskHistRestore() {
       const session = await _pbpAskLoadArchive(_pbpAskState);
       hist = session ? _pbpAskCurrentVersions(session.records) : [];
     } else hist = await pbpAskHistGet(_pbpAskHistUrl, _pbpAskHistAccount);
-  } catch (_diagErr) { console.warn("[md-ask] history restore read failed:", typeof pbpSafeErrorName === "function" ? pbpSafeErrorName(_diagErr) : "Error");  _pbpAskHistRestored = false; return; }
+  } catch (_diagErr) {
+    const sameOwnerAndRev = (_pbpAskState?.archiveRev || 0) === archiveRevision && _pbpAskHistAccount === acct;
+    if (sameOwnerAndRev && _pbpAskArticleRev === rev) {
+      console.warn("[md-ask] history restore read failed:", typeof pbpSafeErrorName === "function" ? pbpSafeErrorName(_diagErr) : "Error");
+      _pbpAskHistRestored = false;
+    } else if (sameOwnerAndRev) {
+      superseded();
+    }
+    return;
+  }
   if ((_pbpAskState?.archiveRev || 0) !== archiveRevision) return;
   // Re-check after the await: a Clear that landed while the IDB read was
   // in flight dropped the flag synchronously - this stale result must not

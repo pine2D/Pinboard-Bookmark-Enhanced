@@ -2659,10 +2659,34 @@ function _pbpNotesBatchDelete() {
         _pbpNotesSetStatus(t("vocabSelectionChanged"));
         return;
       }
-      // The detail may have been reading one of the highlights just removed.
-      const stillThere = _pbpNotesSelectedKey && drop.has(_pbpNotesSelectedKey);
-      await renderNotesPanel();
-      if (stillThere || !_pbpNotesFindHit(_pbpNotesSelectedKey)) _pbpNotesRenderDetail(null);
+      // The detail may have been reading one of the highlights just removed, or
+      // an earlier id-less sibling whose removal shifts the surviving item's #i<N> key.
+      const deletedSelected = Boolean(_pbpNotesSelectedKey && drop.has(_pbpNotesSelectedKey));
+      let preservedSelected = null;
+      let preservedEditor = null;
+      await renderNotesPanel(() => {
+        if (!deletedSelected && _pbpNotesSelectedKey) {
+          preservedEditor = _notesEditSessions.get(_pbpNotesSelectedKey) || null;
+          preservedSelected = preservedEditor ? null : _pbpNotesFindHit(_pbpNotesSelectedKey);
+        }
+      });
+      if (deletedSelected) {
+        _pbpNotesRenderDetail(null);
+      } else if (_pbpNotesSelectedKey) {
+        const nextSelectedKey = preservedEditor
+          ? (_notesEditSessions.get(preservedEditor.hit.key) === preservedEditor ? preservedEditor.hit.key : null)
+          : _pbpNotesResolveCapturedHitKey(_pbpNotesSelectedKey, preservedSelected);
+        const survivingHit = nextSelectedKey ? _pbpNotesFindHit(nextSelectedKey) : null;
+        if (survivingHit) {
+          _pbpNotesSelectedKey = nextSelectedKey;
+          _pbpNotesMarkCurrentRow();
+          const curBtn = _pbpNotesRowEl(nextSelectedKey)?.querySelector(".notes-hit-btn");
+          if (curBtn) _pbpNotesSetRowTabStop(curBtn);
+          _pbpNotesRenderDetail(survivingHit);
+        } else {
+          _pbpNotesRenderDetail(null);
+        }
+      }
       // A swallowed failure looks exactly like success (popover closed, rows
       // still there, no feedback). The mark still goes on the button that was
       // pressed, but it cannot be the only signal: _pbpNotesClearSelection()

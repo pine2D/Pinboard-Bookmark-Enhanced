@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="390"><title>library-notes Tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="391"><title>library-notes Tests</title>
 <link rel="stylesheet" href="../library.css">
 <style>
 body{font-family:monospace;padding:16px}.case{padding:5px;border-bottom:1px solid #ddd}.pass{color:#176}.fail{color:#b00}
@@ -3307,6 +3307,52 @@ const fireStorageChange = (changes, area) => { for (const fn of onChangedListene
           focusMovedToB && kbdConfirmAnchor === shiftedBBtn &&
           quotesAfterKbdDelete === "foreign leading|item C" && focusRetreatedToFilter,
           JSON.stringify({ selectionAfterDeletingA, driftStatus1, quotesAfterSeq, selectionAfterExternalDelete, driftStatus2, activeQuote: activeDetailHit?.item?.quote, focusMovedToB, quotesAfterKbdDelete, focusRetreatedToFilter }));
+
+        // NF1 (follow-up optimization): batch-deleting an earlier id-less highlight A (#i0) while id-less B (#i1)
+        // is open in #notes-detail keeps B open at its shifted #i0 key (both when C #i2 exists and when B was the last item)
+        // and refreshes #notes-detail excerpts so deleted A disappears immediately.
+        store[n1Key] = {
+          v: 1, url: "https://n1.example/shared", title: "NF1 Batch Detail Keep",
+          items: [
+            { n: 1, quote: "foreign leading", color: 3, note: "theirs", ts: 900, owner: "acct_foreign" },
+            { n: 2, quote: "item A", color: 1, note: "note A", ts: 950 },
+            { n: 3, quote: "item B", color: 2, note: "note B", ts: 960 },
+            { n: 4, quote: "item C", color: 4, note: "note C", ts: 970 },
+          ],
+        };
+        _notesSelected.clear();
+        await renderNotesPanel();
+        _pbpNotesSelectRow(n1Key + "#i1");
+        _notesSelected = new Set([n1Key + "#i0"]);
+        _pbpNotesSyncSelectionUi();
+        n1Confirm = null;
+        window.showConfirmPopover = (_anchor, opts) => { n1Confirm = opts.onConfirm; return true; };
+        _pbpNotesBatchDelete();
+        if (n1Confirm) await n1Confirm();
+        const nf1ThreeSelectedKey = _pbpNotesSelectedKey;
+        const nf1ThreeDetailHidden = $id("notes-detail")?.hidden;
+        const nf1ThreeCurrentQuote = $id("notes-detail")?.querySelector('.notes-excerpt[aria-current="true"] .notes-excerpt-quote')?.textContent || "";
+        const nf1ThreeExcerptQuotes = [...($id("notes-detail")?.querySelectorAll(".notes-excerpt-quote") || [])].map((el) => el.textContent).join("|");
+        const nf1ThreeListCurrent = rowEl(n1Key + "#i0")?.getAttribute("aria-current") === "true" && !rowEl(n1Key + "#i1")?.hasAttribute("aria-current");
+
+        // Now only [foreign, item B (#i0), item C (#i1)] remain; open C (#i1) in detail and batch-delete B (#i0):
+        _pbpNotesSelectRow(n1Key + "#i1");
+        _notesSelected = new Set([n1Key + "#i0"]);
+        _pbpNotesSyncSelectionUi();
+        n1Confirm = null;
+        _pbpNotesBatchDelete();
+        if (n1Confirm) await n1Confirm();
+        const nf1TwoSelectedKey = _pbpNotesSelectedKey;
+        const nf1TwoDetailHidden = $id("notes-detail")?.hidden;
+        const nf1TwoCurrentQuote = $id("notes-detail")?.querySelector('.notes-excerpt[aria-current="true"] .notes-excerpt-quote')?.textContent || "";
+        const nf1TwoExcerptQuotes = [...($id("notes-detail")?.querySelectorAll(".notes-excerpt-quote") || [])].map((el) => el.textContent).join("|");
+
+        check("NF1: batch-deleting an earlier id-less highlight preserves the open surviving id-less detail highlight at its shifted key and refreshes detail excerpts",
+          nf1ThreeSelectedKey === n1Key + "#i0" && !nf1ThreeDetailHidden &&
+          nf1ThreeCurrentQuote === "item B" && nf1ThreeExcerptQuotes === "item B|item C" && nf1ThreeListCurrent &&
+          nf1TwoSelectedKey === n1Key + "#i0" && !nf1TwoDetailHidden &&
+          nf1TwoCurrentQuote === "item C" && nf1TwoExcerptQuotes === "item C",
+          JSON.stringify({ nf1ThreeSelectedKey, nf1ThreeDetailHidden, nf1ThreeCurrentQuote, nf1ThreeExcerptQuotes, nf1ThreeListCurrent, nf1TwoSelectedKey, nf1TwoDetailHidden, nf1TwoCurrentQuote, nf1TwoExcerptQuotes }));
       } finally {
         window.showConfirmPopover = realConfirmN1;
         if (realBoundedPoint === undefined) delete globalThis.pbpRestorePointCreateBounded;

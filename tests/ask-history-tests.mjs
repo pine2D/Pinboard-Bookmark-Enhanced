@@ -928,6 +928,102 @@ try{
  check('explicit missing askSession receiving account_changed finishes as archiveMissing without archiveError and leaves #ask-new enabled',
    explicitAcctChanged.missing&&!explicitAcctChanged.err&&explicitAcctChanged.sendDisabled&&!explicitAcctChanged.newDisabled,
    explicitAcctChanged);
+
+ // Follow-up N1: obsolete Account A read throwing after pbp:account-changed switched to Account B must NOT reset _pbpAskHistRestored or cancel Account B's bubble render.
+ await sw.evaluate(payload=>chrome.storage.local.set({personalLibraryAccount:'personal:acct-b',md_preview_data_askcrossacct:{...payload,url:'https://example.com/ask-cross-acct-race',ts:Date.now()}}),previewFixture);
+ await page.goto(base+'/md-preview.html?k=askcrossacct');await page.waitForFunction(()=>typeof _pbpAskState!=='undefined'&&!!_pbpAskState&&_pbpAskState.account==='personal:acct-b');
+ await page.evaluate(async()=>{
+   await pbpAskArchiveAppend({
+     owner:pbpDictOwnerScope('personal:acct-b'),
+     sessionId:'acct-b-saved-session',
+     url:_pbpAskState.url,
+     title:'Reading',
+     record:{q:'Account B question',a:'Account B answer [P1].\n\nCITES:\nP1: "The surface of the table is scratched."',cites:[{p:1,quote:'The surface of the table is scratched.'}],ts:Date.now(),model:'b-model',blocksHash:'',evidence:[]}
+   });
+ });
+ await sw.evaluate(payload=>chrome.storage.local.set({personalLibraryAccount:'ask-fixture',md_preview_data_askcrossacct:{...payload,url:'https://example.com/ask-cross-acct-race',ts:Date.now()}}),previewFixture);
+ await page.goto(base+'/md-preview.html?k=askcrossacct');await page.waitForFunction(()=>typeof _pbpAskState!=='undefined'&&!!_pbpAskState&&_pbpAskState.account==='ask-fixture');
+ await page.evaluate(()=>{
+   const store=_pbpAskArchiveDefaultStore();
+   const origRead=store.read.bind(store);
+   window._origCrossAcctRead=origRead;
+   window._rejectAcctARead=null;
+   window._releaseAcctBRead=null;
+   window._acctAReadEntered=false;
+   window._acctBReadEntered=false;
+   const acctAOwner=pbpDictOwnerScope('ask-fixture');
+   const acctBOwner=pbpDictOwnerScope('personal:acct-b');
+   store.read=async(q)=>{
+     if(q?.owner===acctAOwner&&!window._acctAReadEntered){
+       window._acctAReadEntered=true;
+       return new Promise((_res,rej)=>{window._rejectAcctARead=rej;});
+     }
+     if(q?.owner===acctBOwner&&!window._acctBReadEntered){
+       window._acctBReadEntered=true;
+       await new Promise(r=>{window._releaseAcctBRead=r;});
+     }
+     return origRead(q);
+   };
+   pbpAskOpenPanel();
+ });
+ await page.waitForFunction(()=>!!window._acctAReadEntered,null,{timeout:3000});
+ await sw.evaluate(()=>chrome.storage.local.set({personalLibraryAccount:'personal:acct-b'}));
+ await page.waitForFunction(()=>!!window._acctBReadEntered,null,{timeout:3000});
+ await page.evaluate(async()=>{
+   window._rejectAcctARead(Object.assign(new Error('account_changed'),{code:'account_changed'}));
+   await new Promise(r=>setTimeout(r,20));
+   _pbpAskArchiveDefaultStore().read=window._origCrossAcctRead;
+   window._releaseAcctBRead();
+ });
+ await page.waitForFunction(()=>document.querySelectorAll('#ask-thread .ask-a').length===1,null,{timeout:3000});
+ const crossAcctResult=await page.evaluate(()=>({
+   account:_pbpAskState.account,
+   sessionId:_pbpAskState.sessionId,
+   err:!!_pbpAskState.archiveError,
+   bubbles:document.querySelectorAll('#ask-thread .ask-a').length,
+   text:document.querySelector('#ask-thread .ask-a')?.textContent||''
+ }));
+ await sw.evaluate(()=>chrome.storage.local.set({personalLibraryAccount:'ask-fixture'}));
+ check('N1: obsolete previous-account read rejection never cancels the new account history render',
+   crossAcctResult.account==='personal:acct-b'&&crossAcctResult.sessionId==='acct-b-saved-session'&&
+   !crossAcctResult.err&&crossAcctResult.bubbles===1&&crossAcctResult.text.includes('Account B answer'),
+   crossAcctResult);
+
+ // Follow-up N2: between archiveLoading finishing (st.archiveSession selected) and rAF bubble commit (st.records populated), #ask-temporary is already hidden and disabled and ignores synthetic toggles.
+ await sw.evaluate(payload=>chrome.storage.local.set({md_preview_data_askrafwin:{...payload,url:'https://example.com/ask-raf-temp-window',ts:Date.now()}}),previewFixture);
+ await page.goto(base+'/md-preview.html?k=askrafwin');await page.waitForFunction(()=>typeof _pbpAskState!=='undefined'&&!!_pbpAskState);
+ await page.evaluate(async()=>{
+   await pbpAskArchiveAppend({
+     owner:pbpDictOwnerScope('ask-fixture'),
+     sessionId:'raf-existing-session',
+     url:_pbpAskState.url,
+     title:'Reading',
+     record:{q:'Existing saved q',a:'Existing saved a.',cites:[],ts:Date.now(),model:'m',blocksHash:'',evidence:[]}
+   });
+   window._n2HeldRafs=[];
+   window._n2OrigRaf=window.requestAnimationFrame;
+   window.requestAnimationFrame=(fn)=>{window._n2HeldRafs.push(fn);return window._n2HeldRafs.length;};
+   pbpAskOpenPanel();
+ });
+ await page.waitForFunction(()=>!_pbpAskState.archiveLoading&&!!_pbpAskState.archiveSession,null,{timeout:3000});
+ const duringRafWindow=await page.evaluate(()=>{
+   const cb=document.getElementById('ask-temporary');
+   const lbl=document.getElementById('ask-temporary-label');
+   const recordsLen=_pbpAskState.records.length;
+   const disabledBefore=cb.disabled;
+   const hiddenBefore=lbl.hidden;
+   cb.checked=true;
+   cb.dispatchEvent(new Event('change',{bubbles:true}));
+   const tempAfterToggle=!!_pbpAskState.temporary;
+   const checkedAfterToggle=cb.checked;
+   window.requestAnimationFrame=window._n2OrigRaf;
+   for(const fn of window._n2HeldRafs)fn(performance.now());
+   return {recordsLen,disabledBefore,hiddenBefore,tempAfterToggle,checkedAfterToggle};
+ });
+ check('N2: #ask-temporary is hidden, disabled, and rejects toggles as soon as an archived session is selected before rAF bubble painting completes',
+   duringRafWindow.recordsLen===0&&duringRafWindow.disabledBefore&&duringRafWindow.hiddenBefore&&
+   !duringRafWindow.tempAfterToggle&&!duringRafWindow.checkedAfterToggle,
+   duringRafWindow);
  await sw.evaluate(()=>chrome.storage.local.set({vocabDriveConnected:false}));
  await checkLibrarySearch(base);
  check('no browser exceptions',errors.length===0,errors);console.log(JSON.stringify({checks:checks.length,ok:true,out}));
