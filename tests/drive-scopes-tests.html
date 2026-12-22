@@ -1,4 +1,4 @@
-<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="116"><title>Drive Round Orchestration Tests</title>
+<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="117"><title>Drive Round Orchestration Tests</title>
 <style>body{font-family:monospace;padding:16px}.case{padding:6px}.pass{color:green}.fail{color:red}</style>
 </head><body><h1>Drive Round Orchestration Tests</h1><div id="summary"></div><div id="results"></div>
 <script src="../shared.js"></script>
@@ -480,14 +480,41 @@ function refreshHarness(opts = {}) {
 
 async function archiveMessage(opts = {}) {
   let requests = 0;
+  let current = opts.current !== false;
+  let connected = opts.connected === true;
+  let duringConnectedCheck = opts.duringConnectedCheck || null;
+  let duringQueue = opts.duringQueue || null;
   const ctx = {
     epoch: 0, clientForSlot: () => ({}), stores: {}, runners: {},
     install(win) {
       win.getCurrentLibraryAuth = async () => ({ account: opts.account === undefined ? "alice" : opts.account });
-      win.pbpLibraryAuthIsCurrent = () => opts.current !== false;
+      win.pbpLibraryAuthIsCurrent = () => current;
       win.pbpDictOwnerScope = (account) => "acct_" + account;
-      win.pbpVocabDriveIsConnected = async () => opts.connected === true;
-      win.pbpQueueDriveRound = async () => { requests++; return opts.result; };
+      win.pbpVocabDriveIsConnected = async () => {
+        const snap = connected;
+        if (duringConnectedCheck) {
+          const fn = duringConnectedCheck;
+          duringConnectedCheck = null;
+          fn({
+            invalidateAuth() { current = false; },
+            setConnected(next) { connected = Boolean(next); },
+            bumpDisconnectEpoch() { driveSw.set("driveDisconnectEpoch", driveSw.get("driveDisconnectEpoch") + 1); }
+          });
+        }
+        return snap;
+      };
+      win.pbpQueueDriveRound = async () => {
+        requests++;
+        if (duringQueue) {
+          const fn = duringQueue;
+          duringQueue = null;
+          fn({
+            invalidateAuth() { current = false; },
+            setConnected(next) { connected = Boolean(next); }
+          });
+        }
+        return opts.result;
+      };
     },
   };
   const answer = await withCtx(ctx, () => driveSw.mock.dispatchMessage(
@@ -1474,6 +1501,65 @@ async function archiveMessage(opts = {}) {
     const [r1LateOut, connectBOut] = await Promise.all([r1Late, connectB]);
     check("a cancelled round's late session-open callback never cancels the newly queued Connect round",
       r1LateOut.ok === false && r1LateOut.error === "account_changed" && connectBOut.ok === true);
+  }
+
+  // Batch 4 regressions: mid-flight Disconnect in PBP_DICT_ARCHIVE_SYNC / PBP_ASK_ARCHIVE_RESTORE
+  // answers { ok: true, connected: false }, permission loss while still connected fails closed as permission,
+  // and disconnectEpoch / library switches during pbpVocabDriveIsConnected() never queue a round.
+  {
+    const dictMidDisconnect = await archiveMessage({
+      type: "PBP_DICT_ARCHIVE_SYNC", connected: true,
+      duringQueue: (ctl) => ctl.setConnected(false),
+      result: { ok: false, error: "not_connected", retryable: false, results: {} }
+    });
+    const askMidDisconnect = await archiveMessage({
+      type: "PBP_ASK_ARCHIVE_RESTORE", connected: true,
+      duringQueue: (ctl) => ctl.setConnected(false),
+      result: { ok: false, error: "not_connected", retryable: false, results: {} }
+    });
+    const dictPermRevokedStillConnected = await archiveMessage({
+      type: "PBP_DICT_ARCHIVE_SYNC", connected: true,
+      result: { ok: false, error: "not_connected", retryable: false, results: {} }
+    });
+    const askPermRevokedStillConnected = await archiveMessage({
+      type: "PBP_ASK_ARCHIVE_RESTORE", connected: true,
+      result: { ok: false, error: "not_connected", retryable: false, results: {} }
+    });
+    const dictDisconnectedDuringCheck = await archiveMessage({
+      type: "PBP_DICT_ARCHIVE_SYNC", connected: true,
+      duringConnectedCheck: (ctl) => { ctl.bumpDisconnectEpoch(); ctl.setConnected(false); },
+      result: { ok: true, results: { dictionary: { status: { bootstrapComplete: true } } } }
+    });
+    const askReconnectedDuringCheck = await archiveMessage({
+      type: "PBP_ASK_ARCHIVE_RESTORE", connected: true,
+      duringConnectedCheck: (ctl) => { ctl.bumpDisconnectEpoch(); ctl.setConnected(true); },
+      result: { ok: true, results: { ask: { status: { bootstrapComplete: true } } } }
+    });
+    const dictSwitchedBeforeQueue = await archiveMessage({
+      type: "PBP_DICT_ARCHIVE_SYNC", connected: true,
+      duringConnectedCheck: (ctl) => ctl.invalidateAuth(),
+      result: { ok: true, results: { dictionary: { status: { bootstrapComplete: true } } } }
+    });
+    const askSwitchedBeforeQueue = await archiveMessage({
+      type: "PBP_ASK_ARCHIVE_RESTORE", connected: true,
+      duringConnectedCheck: (ctl) => ctl.invalidateAuth(),
+      result: { ok: true, results: { ask: { status: { bootstrapComplete: true } } } }
+    });
+    check("archive sync and Ask restore distinguish mid-flight Disconnect from permission loss and guard pre-queue disconnect/auth epochs",
+      dictMidDisconnect.answer.ok === true && dictMidDisconnect.answer.connected === false &&
+      askMidDisconnect.answer.ok === true && askMidDisconnect.answer.connected === false &&
+      dictPermRevokedStillConnected.answer.ok === false && dictPermRevokedStillConnected.answer.connected === true &&
+      dictPermRevokedStillConnected.answer.code === "permission" &&
+      askPermRevokedStillConnected.answer.ok === false && askPermRevokedStillConnected.answer.connected === true &&
+      askPermRevokedStillConnected.answer.code === "permission" &&
+      dictDisconnectedDuringCheck.answer.ok === true && dictDisconnectedDuringCheck.answer.connected === false &&
+      dictDisconnectedDuringCheck.requests === 0 &&
+      askReconnectedDuringCheck.answer.ok === false && askReconnectedDuringCheck.answer.connected === true &&
+      askReconnectedDuringCheck.answer.code === "account_changed" && askReconnectedDuringCheck.requests === 0 &&
+      dictSwitchedBeforeQueue.answer.ok === false && dictSwitchedBeforeQueue.answer.code === "account_changed" &&
+      dictSwitchedBeforeQueue.requests === 0 &&
+      askSwitchedBeforeQueue.answer.ok === false && askSwitchedBeforeQueue.answer.code === "account_changed" &&
+      askSwitchedBeforeQueue.requests === 0);
   }
 
   driveSw.dispose();

@@ -606,6 +606,328 @@ try{
  await page.evaluate(()=>{const orig=chrome.runtime.sendMessage.bind(chrome.runtime);chrome.runtime.sendMessage=(msg,...rest)=>msg?.type==='PBP_ASK_ARCHIVE_RESTORE'?Promise.resolve({ok:false,connected:true,code:'waiting_for_retry'}):orig(msg,...rest);pbpAskOpenPanel();});
  await page.waitForFunction(()=>!_pbpAskState.archiveLoading);
  check('explicit missing askSession still sets archiveMissing during Drive backoff',await page.evaluate(()=>_pbpAskState.archiveMissing&&!_pbpAskState.archiveError&&document.getElementById('ask-input').disabled));
+ // Batch 4 regressions: non-blocking cloud prefetch on empty local articles, draft preservation on late sync,
+ // account_changed non-poisoning of healthy local IDB, and #ask-new escape hatch during slow explicit-session restore.
+ await sw.evaluate(payload=>chrome.storage.local.set({md_preview_data_asknb1:{...payload,url:'https://example.com/ask-nonblocking-prefetch',ts:Date.now()}}),previewFixture);
+ await page.goto(base+'/md-preview.html?k=asknb1');await page.waitForFunction(()=>typeof _pbpAskState!=='undefined'&&!!_pbpAskState);
+ await page.evaluate(()=>{
+   window._askRestoreCalls=0;
+   window._resolveAskRestore=null;
+   const orig=chrome.runtime.sendMessage.bind(chrome.runtime);
+   chrome.runtime.sendMessage=(msg,...rest)=>{
+     if(msg?.type==='PBP_ASK_ARCHIVE_RESTORE'){
+       window._askRestoreCalls++;
+       return new Promise(r=>{window._resolveAskRestore=r;});
+     }
+     return orig(msg,...rest);
+   };
+   pbpAskOpenPanel();
+ });
+ await page.waitForFunction(()=>!_pbpAskState.archiveLoading,null,{timeout:3000});
+ const whileHeld=await page.evaluate(()=>({
+   loading:!!_pbpAskState.archiveLoading,
+   err:!!_pbpAskState.archiveError,
+   inputDisabled:document.getElementById('ask-input').disabled,
+   sendDisabled:document.getElementById('ask-send').disabled,
+   newDisabled:document.getElementById('ask-new').disabled,
+   tempDisabled:document.getElementById('ask-temporary').disabled,
+   calls:window._askRestoreCalls
+ }));
+ check('empty local article unlocks Ask controls immediately while cloud prefetch is still in flight',
+   !whileHeld.loading&&!whileHeld.err&&!whileHeld.inputDisabled&&!whileHeld.sendDisabled&&!whileHeld.newDisabled&&!whileHeld.tempDisabled&&whileHeld.calls===1,whileHeld);
+ await page.locator('#ask-clear').evaluate(btn => { btn.hidden = false; btn.click(); });
+ check('clear confirm opened before cloud prefetch resolves', await page.evaluate(() => !!document.getElementById('ask-clear-confirm')));
+ await page.evaluate(async()=>{
+   await pbpAskArchiveAppend({
+     owner:pbpDictOwnerScope('ask-fixture'),
+     sessionId:'cloud-pulled-session-1',
+     url:_pbpAskState.url,
+     title:'Reading',
+     record:{q:'Cloud question',a:'Cloud answer [P1].\n\nCITES:\nP1: "The surface of the table is scratched."',cites:[{p:1,quote:'The surface of the table is scratched.'}],ts:Date.now(),model:'cloud-model',blocksHash:'',evidence:[]}
+   });
+   window._resolveAskRestore({ok:true,connected:true});
+ });
+ await page.waitForFunction(()=>document.querySelectorAll('#ask-thread .ask-a').length===1,null,{timeout:3000});
+ const hydrated=await page.evaluate(()=>({sessionId:_pbpAskState.sessionId,calls:window._askRestoreCalls,err:!!_pbpAskState.archiveError,clearConfirm:!!document.getElementById('ask-clear-confirm')}));
+ check('late cloud prefetch auto-hydrates an untouched blank Ask panel once, drops stale clear confirm, and never re-triggers prefetch',
+   hydrated.sessionId==='cloud-pulled-session-1'&&hydrated.calls===1&&!hydrated.err&&!hydrated.clearConfirm,hydrated);
+
+ // B1 (b4-skeptic R1): active voice recording/transcribing on #ask-mic counts as unsent draft activity so neither RESTORE nor SYNCED cancels dictation.
+ await sw.evaluate(payload=>chrome.storage.local.set({md_preview_data_askvoice:{...payload,url:'https://example.com/ask-voice-dictation',ts:Date.now()}}),previewFixture);
+ await page.goto(base+'/md-preview.html?k=askvoice');await page.waitForFunction(()=>typeof _pbpAskState!=='undefined'&&!!_pbpAskState);
+ await page.evaluate(()=>{
+   window._resolveVoiceRestore=null;
+   window._voiceCancels=0;
+   const origCancel=window.pbpSpeechCancelTarget;
+   window.pbpSpeechCancelTarget=(id)=>{if(id==='ask')window._voiceCancels++;return origCancel?.(id);};
+   const orig=chrome.runtime.sendMessage.bind(chrome.runtime);
+   chrome.runtime.sendMessage=(msg,...rest)=>msg?.type==='PBP_ASK_ARCHIVE_RESTORE'
+     ?new Promise(r=>{window._resolveVoiceRestore=r;})
+     :orig(msg,...rest);
+   pbpAskOpenPanel();
+ });
+ await page.waitForFunction(()=>!_pbpAskState.archiveLoading,null,{timeout:3000});
+ const voiceProtected=await page.evaluate(async()=>{
+   const startSid=_pbpAskState.sessionId;
+   const mic=document.getElementById('ask-mic');
+   mic.hidden=false;
+   window._voiceCancels=0;
+   mic.dataset.voiceState='recording';
+   await pbpAskArchiveAppend({
+     owner:pbpDictOwnerScope('ask-fixture'),
+     sessionId:'cloud-voice-session',
+     url:_pbpAskState.url,
+     title:'Reading',
+     record:{q:'Remote question',a:'Remote answer.',cites:[],ts:Date.now(),model:'cloud-model',blocksHash:'',evidence:[]}
+   });
+   window._resolveVoiceRestore({ok:true,connected:true});
+   return startSid;
+ });
+ await page.waitForFunction(()=>!!_pbpAskState.archiveStale&&!!document.querySelector('#ask-storage button'),null,{timeout:3000});
+ const afterVoiceRestore=await page.evaluate(()=>{
+   const mic=document.getElementById('ask-mic');
+   const snap={cancels:window._voiceCancels,voiceState:mic.dataset.voiceState,sid:_pbpAskState.sessionId,stale:!!_pbpAskState.archiveStale};
+   _pbpAskState.archiveStale=false;
+   _pbpAskArchiveStatus();
+   mic.dataset.voiceState='transcribing';
+   return snap;
+ });
+ await sw.evaluate(owner=>chrome.runtime.sendMessage({type:'PBP_ASK_ARCHIVE_SYNCED',owner}).catch(()=>{}),await page.evaluate(()=>pbpDictOwnerScope('ask-fixture')));
+ await page.waitForFunction(()=>!!_pbpAskState.archiveStale&&!!document.querySelector('#ask-storage button'),null,{timeout:3000});
+ const afterVoiceSynced=await page.evaluate(()=>({
+   cancels:window._voiceCancels,
+   voiceState:document.getElementById('ask-mic').dataset.voiceState,
+   sid:_pbpAskState.sessionId,
+   stale:!!_pbpAskState.archiveStale,
+   hasRefreshBtn:!!document.querySelector('#ask-storage button')
+ }));
+ check('active voice recording or transcribing prevents late RESTORE and SYNCED from cancelling dictation or switching session',
+   !!voiceProtected&&afterVoiceRestore.cancels===0&&afterVoiceRestore.voiceState==='recording'&&
+   afterVoiceRestore.sid===voiceProtected&&afterVoiceRestore.stale&&
+   afterVoiceSynced.cancels===0&&afterVoiceSynced.voiceState==='transcribing'&&
+   afterVoiceSynced.sid===voiceProtected&&afterVoiceSynced.stale&&afterVoiceSynced.hasRefreshBtn,
+   {voiceProtected,afterVoiceRestore,afterVoiceSynced});
+
+ // B2 (b4-skeptic R1): PBP_ASK_ARCHIVE_SYNCED starting a URL read while blank must re-verify temporary and autoBlank promotion after pbpAskArchiveRead resolves.
+ const ownerScope=await page.evaluate(()=>pbpDictOwnerScope('ask-fixture'));
+ await sw.evaluate(payload=>chrome.storage.local.set({md_preview_data_asksyncedtemp:{...payload,url:'https://example.com/ask-synced-temp',ts:Date.now()}}),previewFixture);
+ await page.goto(base+'/md-preview.html?k=asksyncedtemp');await page.waitForFunction(()=>typeof _pbpAskState!=='undefined'&&!!_pbpAskState);
+ await page.evaluate(()=>{
+   const orig=chrome.runtime.sendMessage.bind(chrome.runtime);
+   chrome.runtime.sendMessage=(msg,...rest)=>msg?.type==='PBP_ASK_ARCHIVE_RESTORE'
+     ?Promise.resolve({ok:true,connected:false})
+     :orig(msg,...rest);
+   pbpAskOpenPanel();
+ });
+ await page.waitForFunction(()=>!_pbpAskState.archiveLoading,null,{timeout:3000});
+ const tempLocalSid=await page.evaluate(async()=>{
+   await pbpAskArchiveAppend({
+     owner:pbpDictOwnerScope('ask-fixture'),
+     sessionId:'cloud-synced-temp-session',
+     url:_pbpAskState.url,
+     title:'Reading',
+     record:{q:'Remote synced q',a:'Remote synced a.',cites:[],ts:Date.now(),model:'cloud-model',blocksHash:'',evidence:[]}
+   });
+   const store=_pbpAskArchiveDefaultStore();
+   const origRead=store.read.bind(store);
+   window._origAskReadTemp=origRead;
+   window._holdNextUrlRead=true;
+   window._resolveTempReadGate=null;
+   window._tempReadEntered=false;
+   const gate=new Promise(r=>{window._resolveTempReadGate=r;});
+   store.read=async(q)=>{
+     const res=await origRead(q);
+     if(window._holdNextUrlRead&&q&&q.url){
+       window._holdNextUrlRead=false;
+       window._tempReadEntered=true;
+       await gate;
+     }
+     return res;
+   };
+   return _pbpAskState.sessionId;
+ });
+ await sw.evaluate(owner=>chrome.runtime.sendMessage({type:'PBP_ASK_ARCHIVE_SYNCED',owner}).catch(()=>{}),ownerScope);
+ await page.waitForFunction(()=>!!window._tempReadEntered,null,{timeout:3000});
+ await page.locator('#ask-temporary').click();
+ await page.evaluate(()=>{
+   _pbpAskArchiveDefaultStore().read=window._origAskReadTemp;
+   window._resolveTempReadGate();
+ });
+ await page.waitForTimeout(50);
+ const afterTempSynced=await page.evaluate(()=>({
+   temporary:!!_pbpAskState.temporary,
+   sid:_pbpAskState.sessionId,
+   stale:!!_pbpAskState.archiveStale,
+   histRounds:_pbpAskState._histPromptRounds
+ }));
+ await sw.evaluate(payload=>chrome.storage.local.set({md_preview_data_asksyncedsend:{...payload,url:'https://example.com/ask-synced-send',ts:Date.now()}}),previewFixture);
+ await page.goto(base+'/md-preview.html?k=asksyncedsend');await page.waitForFunction(()=>typeof _pbpAskState!=='undefined'&&!!_pbpAskState);
+ await page.evaluate(()=>{
+   window._syncedSendRestores=0;
+   getOrCreateInflight=(_k,fn)=>fn();
+   callAIStream=async(_s,_p,opts)=>{await opts.beforeRequest?.();throw new Error('fixture 429');};
+   const orig=chrome.runtime.sendMessage.bind(chrome.runtime);
+   chrome.runtime.sendMessage=(msg,...rest)=>{
+     if(msg?.type==='PBP_ASK_ARCHIVE_RESTORE'){window._syncedSendRestores++;return Promise.resolve({ok:true,connected:false});}
+     return orig(msg,...rest);
+   };
+   pbpAskOpenPanel();
+ });
+ await page.waitForFunction(()=>!_pbpAskState.archiveLoading,null,{timeout:3000});
+ const sendLocalSid=await page.evaluate(async()=>{
+   await pbpAskArchiveAppend({
+     owner:pbpDictOwnerScope('ask-fixture'),
+     sessionId:'cloud-synced-send-session',
+     url:_pbpAskState.url,
+     title:'Reading',
+     record:{q:'Remote synced q2',a:'Remote synced a2.',cites:[],ts:Date.now(),model:'cloud-model',blocksHash:'',evidence:[]}
+   });
+   const store=_pbpAskArchiveDefaultStore();
+   const origRead=store.read.bind(store);
+   window._origAskReadSend=origRead;
+   window._holdSendUrlRead=true;
+   window._resolveSendReadGate=null;
+   window._sendReadEntered=false;
+   const gate=new Promise(r=>{window._resolveSendReadGate=r;});
+   store.read=async(q)=>{
+     const res=await origRead(q);
+     if(window._holdSendUrlRead&&q&&q.url){
+       window._holdSendUrlRead=false;
+       window._sendReadEntered=true;
+       await gate;
+     }
+     return res;
+   };
+   return _pbpAskState.sessionId;
+ });
+ await sw.evaluate(owner=>chrome.runtime.sendMessage({type:'PBP_ASK_ARCHIVE_SYNCED',owner}).catch(()=>{}),ownerScope);
+ await page.waitForFunction(()=>!!window._sendReadEntered,null,{timeout:3000});
+ await page.locator('#ask-input').fill('First question fails before save');
+ await page.locator('#ask-send').click();
+ await page.waitForSelector('#ask-thread .ask-retry');
+ await page.evaluate(()=>{
+   _pbpAskArchiveDefaultStore().read=window._origAskReadSend;
+   window._resolveSendReadGate();
+ });
+ await page.waitForTimeout(50);
+ const afterSendSynced=await page.evaluate(()=>({
+   sid:_pbpAskState.sessionId,
+   stale:!!_pbpAskState.archiveStale,
+   qCount:document.querySelectorAll('#ask-thread .ask-q').length,
+   restores:window._syncedSendRestores
+ }));
+ check('in-flight SYNCED URL read discards stale autoBlank verdict if user toggled temporary or started first question meanwhile',
+   afterTempSynced.temporary&&afterTempSynced.sid===tempLocalSid&&!afterTempSynced.stale&&afterTempSynced.histRounds===null&&
+   afterSendSynced.sid===sendLocalSid&&!afterSendSynced.stale&&afterSendSynced.qCount===1&&afterSendSynced.restores===1,
+   {afterTempSynced,afterSendSynced});
+
+
+ await sw.evaluate(payload=>chrome.storage.local.set({md_preview_data_asknb2:{...payload,url:'https://example.com/ask-nonblocking-draft',ts:Date.now()}}),previewFixture);
+ await page.goto(base+'/md-preview.html?k=asknb2');await page.waitForFunction(()=>typeof _pbpAskState!=='undefined'&&!!_pbpAskState);
+ await page.evaluate(()=>{
+   window._resolveDraftRestore=null;
+   getOrCreateInflight=(_key,fn)=>fn();
+   callAIStream=async(_s,_prompt,opts,stream)=>{await opts.beforeRequest?.();const text='Draft reply [P1].\n\nCITES:\nP1: "The surface of the table is scratched."';stream(text,text);return text;};
+   const orig=chrome.runtime.sendMessage.bind(chrome.runtime);
+   chrome.runtime.sendMessage=(msg,...rest)=>msg?.type==='PBP_ASK_ARCHIVE_RESTORE'
+     ?new Promise(r=>{window._resolveDraftRestore=r;})
+     :orig(msg,...rest);
+   pbpAskOpenPanel();
+ });
+ await page.waitForFunction(()=>!_pbpAskState.archiveLoading,null,{timeout:3000});
+ await page.locator('#ask-input').fill('Unsent reader draft');
+ await page.evaluate(async()=>{
+   await pbpAskArchiveAppend({
+     owner:pbpDictOwnerScope('ask-fixture'),
+     sessionId:'cloud-pulled-session-2',
+     url:_pbpAskState.url,
+     title:'Reading',
+     record:{q:'Other device question',a:'Other device answer.',cites:[],ts:Date.now(),model:'cloud-model',blocksHash:'',evidence:[]}
+   });
+   window._resolveDraftRestore({ok:true,connected:true});
+ });
+ await page.waitForFunction(()=>!!_pbpAskState.archiveStale,null,{timeout:3000});
+ const draftKept=await page.evaluate(()=>({
+   draft:document.getElementById('ask-input').value,
+   stale:!!_pbpAskState.archiveStale,
+   err:!!_pbpAskState.archiveError,
+   hasRefreshBtn:!!document.querySelector('#ask-storage button')
+ }));
+ await page.locator('#ask-send').click();
+ await page.waitForFunction(()=>!_pbpAskState.running&&_pbpAskState.records.length===1,null,{timeout:3000});
+ const afterDraftSend=await page.evaluate(async()=>({
+   stale:!!_pbpAskState.archiveStale,
+   autoSessionId:_pbpAskState.autoSessionId,
+   hasRefreshBtn:!!document.querySelector('#ask-storage button'),
+   urlSessions:(await pbpAskArchiveRead({owner:pbpDictOwnerScope('ask-fixture'),url:_pbpAskState.url})).map(s=>s.id).sort()
+ }));
+ check('late cloud prefetch preserves an unsent draft in #ask-input, offers manual refresh, and commits cleanly as a separate conversation if sent',
+   draftKept.draft==='Unsent reader draft'&&draftKept.stale&&!draftKept.err&&draftKept.hasRefreshBtn&&
+   !afterDraftSend.stale&&afterDraftSend.autoSessionId===''&&!afterDraftSend.hasRefreshBtn&&
+   afterDraftSend.urlSessions.length===2&&afterDraftSend.urlSessions.includes('cloud-pulled-session-2'),
+   {draftKept,afterDraftSend});
+
+ await sw.evaluate(payload=>chrome.storage.local.set({md_preview_data_asknb3:{...payload,url:'https://example.com/ask-epoch-bump',ts:Date.now()}}),previewFixture);
+ await page.goto(base+'/md-preview.html?k=asknb3');await page.waitForFunction(()=>typeof _pbpAskState!=='undefined'&&!!_pbpAskState);
+ await page.evaluate(()=>{
+   const orig=chrome.runtime.sendMessage.bind(chrome.runtime);
+   chrome.runtime.sendMessage=(msg,...rest)=>msg?.type==='PBP_ASK_ARCHIVE_RESTORE'
+     ?Promise.resolve({ok:false,connected:true,code:'account_changed'})
+     :orig(msg,...rest);
+   pbpAskOpenPanel();
+ });
+ await page.waitForFunction(()=>!_pbpAskState.archiveLoading,null,{timeout:3000});
+ await page.waitForTimeout(40);
+ const acctChangedBlank=await page.evaluate(()=>({err:!!_pbpAskState.archiveError,inputDisabled:document.getElementById('ask-input').disabled}));
+ await sw.evaluate(payload=>chrome.storage.local.set({md_preview_data_asknb4:{...payload,url:'https://example.com/ask-slow-explicit',ts:Date.now()}}),previewFixture);
+ await page.goto(base+'/md-preview.html?k=asknb4&askSession=missing-behind-slow-queue');await page.waitForFunction(()=>typeof _pbpAskState!=='undefined'&&!!_pbpAskState);
+ await page.evaluate(()=>{
+   window._resolveExplicitRestore=null;
+   const orig=chrome.runtime.sendMessage.bind(chrome.runtime);
+   chrome.runtime.sendMessage=(msg,...rest)=>msg?.type==='PBP_ASK_ARCHIVE_RESTORE'
+     ?new Promise(r=>{window._resolveExplicitRestore=r;})
+     :orig(msg,...rest);
+   pbpAskOpenPanel();
+ });
+ await page.waitForFunction(()=>!!window._resolveExplicitRestore,null,{timeout:3000});
+ const explicitPending=await page.evaluate(()=>({
+   loading:!!_pbpAskState.archiveLoading,
+   inputDisabled:document.getElementById('ask-input').disabled,
+   newDisabled:document.getElementById('ask-new').disabled
+ }));
+ await page.locator('#ask-new').click();
+ await page.evaluate(()=>window._resolveExplicitRestore({ok:false,connected:true,code:'account_changed'}));
+ await page.waitForTimeout(40);
+ const afterEscapeNew=await page.evaluate(()=>({
+   loading:!!_pbpAskState.archiveLoading,
+   missing:!!_pbpAskState.archiveMissing,
+   err:!!_pbpAskState.archiveError,
+   inputDisabled:document.getElementById('ask-input').disabled
+ }));
+ check('cloud account_changed never poisons healthy local Ask state and #ask-new escapes a pending explicit-session restore',
+   !acctChangedBlank.err&&!acctChangedBlank.inputDisabled&&
+   explicitPending.loading&&explicitPending.inputDisabled&&!explicitPending.newDisabled&&
+   !afterEscapeNew.loading&&!afterEscapeNew.missing&&!afterEscapeNew.err&&!afterEscapeNew.inputDisabled,
+   {acctChangedBlank,explicitPending,afterEscapeNew});
+ await sw.evaluate(payload=>chrome.storage.local.set({md_preview_data_asknb5:{...payload,url:'https://example.com/ask-explicit-acct-changed',ts:Date.now()}}),previewFixture);
+ await page.goto(base+'/md-preview.html?k=asknb5&askSession=missing-explicit-acct-changed');await page.waitForFunction(()=>typeof _pbpAskState!=='undefined'&&!!_pbpAskState);
+ await page.evaluate(()=>{
+   const orig=chrome.runtime.sendMessage.bind(chrome.runtime);
+   chrome.runtime.sendMessage=(msg,...rest)=>msg?.type==='PBP_ASK_ARCHIVE_RESTORE'
+     ?Promise.resolve({ok:false,connected:true,code:'account_changed'})
+     :orig(msg,...rest);
+   pbpAskOpenPanel();
+ });
+ await page.waitForFunction(()=>!_pbpAskState.archiveLoading,null,{timeout:3000});
+ const explicitAcctChanged=await page.evaluate(()=>({
+   missing:!!_pbpAskState.archiveMissing,
+   err:!!_pbpAskState.archiveError,
+   sendDisabled:document.getElementById('ask-send').disabled,
+   newDisabled:document.getElementById('ask-new').disabled
+ }));
+ check('explicit missing askSession receiving account_changed finishes as archiveMissing without archiveError and leaves #ask-new enabled',
+   explicitAcctChanged.missing&&!explicitAcctChanged.err&&explicitAcctChanged.sendDisabled&&!explicitAcctChanged.newDisabled,
+   explicitAcctChanged);
  await sw.evaluate(()=>chrome.storage.local.set({vocabDriveConnected:false}));
  await checkLibrarySearch(base);
  check('no browser exceptions',errors.length===0,errors);console.log(JSON.stringify({checks:checks.length,ok:true,out}));

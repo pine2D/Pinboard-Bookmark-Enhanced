@@ -5212,15 +5212,32 @@ function handleRuntimeMessage(message, sender, sendResponse) {
   }
 
   if (message.type === "PBP_DICT_ARCHIVE_SYNC") {
+    const callerDisconnectEpoch = driveDisconnectEpoch;
     (async () => {
       const auth = await getCurrentLibraryAuth();
       if (!auth?.account && !message.owner) return { ok: true, connected: false };
       if (!auth?.account || !pbpLibraryAuthIsCurrent(auth) || pbpDictOwnerScope(auth.account) !== message.owner) {
         return { ok: false, code: "account_changed" };
       }
-      if (!await pbpVocabDriveIsConnected()) return { ok: true, connected: false };
+      const connected = await pbpVocabDriveIsConnected();
+      if (!pbpLibraryAuthIsCurrent(auth)) return { ok: false, code: "account_changed" };
+      if (!connected) return { ok: true, connected: false };
+      if (driveDisconnectEpoch !== callerDisconnectEpoch) {
+        const stillConnected = await pbpVocabDriveIsConnected();
+        if (!pbpLibraryAuthIsCurrent(auth)) return { ok: false, code: "account_changed" };
+        return stillConnected
+          ? { ok: false, connected: true, code: "account_changed" }
+          : { ok: true, connected: false };
+      }
       const result = await pbpQueueDriveRound({ dictionaryOnly: true, manual: true });
       if (!pbpLibraryAuthIsCurrent(auth)) return { ok: false, code: "account_changed" };
+      if (!result?.ok && result?.error === "not_connected") {
+        const stillConnected = await pbpVocabDriveIsConnected();
+        if (!pbpLibraryAuthIsCurrent(auth)) return { ok: false, code: "account_changed" };
+        return stillConnected
+          ? { ok: false, connected: true, code: "permission" }
+          : { ok: true, connected: false };
+      }
       const dataset = result.results?.dictionary;
       return { ok: result.ok === true && dataset?.status?.bootstrapComplete === true,
         connected: true, code: result.ok && dataset?.status?.bootstrapComplete === true ? null : result.error || "unexpected" };
@@ -5232,15 +5249,32 @@ function handleRuntimeMessage(message, sender, sendResponse) {
   }
 
   if (message.type === "PBP_ASK_ARCHIVE_RESTORE") {
+    const callerDisconnectEpoch = driveDisconnectEpoch;
     (async () => {
       const auth = await getCurrentLibraryAuth();
       if (!auth?.account && (!message.owner || message.owner === "ownerless")) return { ok: true, connected: false };
       if (!auth?.account || !pbpLibraryAuthIsCurrent(auth) || pbpDictOwnerScope(auth.account) !== message.owner) {
         return { ok: false, code: "account_changed" };
       }
-      if (!await pbpVocabDriveIsConnected()) return { ok: true, connected: false };
+      const connected = await pbpVocabDriveIsConnected();
+      if (!pbpLibraryAuthIsCurrent(auth)) return { ok: false, code: "account_changed" };
+      if (!connected) return { ok: true, connected: false };
+      if (driveDisconnectEpoch !== callerDisconnectEpoch) {
+        const stillConnected = await pbpVocabDriveIsConnected();
+        if (!pbpLibraryAuthIsCurrent(auth)) return { ok: false, code: "account_changed" };
+        return stillConnected
+          ? { ok: false, connected: true, code: "account_changed" }
+          : { ok: true, connected: false };
+      }
       const result = await pbpQueueDriveRound({ askOnly: true, manual: true });
       if (!pbpLibraryAuthIsCurrent(auth)) return { ok: false, code: "account_changed" };
+      if (!result?.ok && result?.error === "not_connected") {
+        const stillConnected = await pbpVocabDriveIsConnected();
+        if (!pbpLibraryAuthIsCurrent(auth)) return { ok: false, code: "account_changed" };
+        return stillConnected
+          ? { ok: false, connected: true, code: "permission" }
+          : { ok: true, connected: false };
+      }
       const dataset = result.results?.ask;
       return { ok: result.ok === true && dataset?.status?.bootstrapComplete === true,
         connected: true, code: result.ok && dataset?.status?.bootstrapComplete === true ? null : result.error || "unexpected" };

@@ -773,6 +773,7 @@ function _pbpAskBuildPanel() {
     const st = _pbpAskState;
     if (!st || st.running || st.records.length) return;
     st.temporary = event.target.checked;
+    if (st.temporary) st.archiveStale = false;
     _pbpAskArchiveStatus();
   });
   // #ask-thread now exists in the live document — restore history straight
@@ -814,7 +815,8 @@ function _pbpAskBuildPanel() {
   panel.querySelectorAll(".ask-chip").forEach((chip) => {
     chip.addEventListener("click", () => {
       const ta = document.getElementById("ask-input");
-      if (ta) ta.value = chip.textContent;
+      if (!ta || ta.disabled || _pbpAskState?.running || _pbpAskState?.archiveLoading) return;
+      ta.value = chip.textContent;
       _pbpAskOnSubmit();
     });
   });
@@ -1042,6 +1044,62 @@ function _pbpAskCurrentVersions(records) {
 function _pbpAskArchiveStateCurrent(st, account, revision) {
   return _pbpAskState === st && st.account === account && (st.archiveRev || 0) === revision;
 }
+function _pbpAskVoiceActive() {
+  const voiceState = document.getElementById("ask-mic")?.dataset?.voiceState;
+  if (voiceState === "recording" || voiceState === "transcribing") return true;
+  return typeof _pbpSpeechSession !== "undefined" && !!_pbpSpeechSession &&
+    _pbpSpeechSession.targetId === "ask" && !_pbpSpeechSession.cancelled;
+}
+function _pbpAskIsAutoBlank(st, account, sessionId) {
+  return !!st && !!sessionId &&
+    !st.temporary &&
+    st.autoSessionId === sessionId &&
+    st.sessionId === sessionId &&
+    !st.records?.length &&
+    !st.rounds?.length &&
+    !st.running &&
+    !document.querySelector("#ask-thread .ask-q") &&
+    !_pbpAskUnpersisted.some(item => item.account === account && item.sessionId === sessionId);
+}
+function _pbpAskCanAutoHydrate(st) {
+  const input = document.getElementById("ask-input"), thread = document.getElementById("ask-thread");
+  return !!st && !st.running && !st._sendPending && !input?.value && !st.attachedImage &&
+    !_pbpAskVoiceActive() && !thread?.contains(document.activeElement);
+}
+function _pbpAskPrefetchCloudArchive(st, account, revision, owner, url, autoSessionId) {
+  (async () => {
+    let result = null;
+    try {
+      result = await chrome.runtime.sendMessage({ type: "PBP_ASK_ARCHIVE_RESTORE", owner });
+    } catch (error) {
+      console.warn("[pbp-ask] cloud restore skipped:", error?.name, error?.message);
+      return;
+    }
+    if (!_pbpAskArchiveStateCurrent(st, account, revision) || st.temporary || st.url !== url) return;
+    if (!result?.ok || !result.connected) return;
+    let pulled = [];
+    try {
+      pulled = await pbpAskArchiveRead({ owner, url });
+    } catch (error) {
+      console.warn("[pbp-ask] cloud prefetch read failed:", error?.name, error?.message);
+      return;
+    }
+    if (!_pbpAskArchiveStateCurrent(st, account, revision) || st.temporary || st.url !== url || !pulled.length) return;
+    if (!_pbpAskIsAutoBlank(st, account, autoSessionId)) {
+      _pbpAskHistoryChanged();
+      return;
+    }
+    st.archiveStale = true;
+    if (_pbpAskCanAutoHydrate(st)) {
+      await _pbpAskRefreshArchivedView(st);
+      return;
+    }
+    _pbpAskHistoryChanged();
+    _pbpAskArchiveStatus();
+  })().catch(error => {
+    console.warn("[pbp-ask] cloud prefetch failed:", error?.name, error?.message);
+  });
+}
 async function _pbpAskLoadArchive(st) {
   if (!_pbpAskArchiveEnabled()) return null;
   if (st.archiveReady) return st.archiveReady;
@@ -1058,19 +1116,24 @@ async function _pbpAskLoadArchive(st) {
     if (!current()) return null;
     const explicitSession = !!st.sessionId && (st.sessionId !== st.autoSessionId || !!st.records?.length ||
       _pbpAskUnpersisted.some(item => item.account === account && item.sessionId === st.sessionId));
-    if ((!sessions.length || (explicitSession && !sessions.some(session => session.id === st.sessionId))) && owner !== "ownerless" && globalThis.chrome?.runtime?.sendMessage) {
+    const prefetchKey = owner + "\n" + String(st.url || "") + "\n" + (explicitSession ? String(st.sessionId || "") : "");
+    if (explicitSession && !sessions.some(session => session.id === st.sessionId) &&
+        owner !== "ownerless" && globalThis.chrome?.runtime?.sendMessage && st._cloudPrefetchKey !== prefetchKey) {
+      st._cloudPrefetchKey = prefetchKey;
+      st.archiveCloudLoading = true;
+      _pbpAskArchiveStatus();
       let result = null;
       try {
         result = await chrome.runtime.sendMessage({ type: "PBP_ASK_ARCHIVE_RESTORE", owner });
       } catch (error) {
         console.warn("[pbp-ask] cloud restore skipped:", error?.name, error?.message);
+      } finally {
+        if (current()) st.archiveCloudLoading = false;
       }
       if (!current()) return null;
-      if (result?.code === "account_changed") throw Object.assign(new Error("account_changed"), { code: "account_changed" });
-      // Connection/backoff outcomes (e.g. waiting_for_retry, network, auth)
-      // belong to the shared Drive sync status and retry alarm; a healthy
-      // local archive stays readable and writable while the queue retries
-      // (matching library-ask.js _pbpLibAskRestore).
+      // Connection/backoff and background Drive account_changed outcomes belong
+      // to the shared Drive sync status; a healthy local archive never turns
+      // into askHistoryLoadFailed because cloud restore could not run.
       if (result?.ok && result.connected) {
         sessions = await pbpAskArchiveRead({ owner, url: st.url });
         if (!current()) return null;
@@ -1087,6 +1150,11 @@ async function _pbpAskLoadArchive(st) {
       const nextId = st.sessionId || crypto.randomUUID();
       st.sessionId = nextId;
       st.autoSessionId = nextId;
+      if (!sessions.length && !st.temporary && owner !== "ownerless" &&
+          globalThis.chrome?.runtime?.sendMessage && st._cloudPrefetchKey !== prefetchKey) {
+        st._cloudPrefetchKey = prefetchKey;
+        _pbpAskPrefetchCloudArchive(st, account, revision, owner, st.url, nextId);
+      }
     }
     st.archiveSession = selected || null;
     st.archiveAllRecords = selected ? selected.records : [];
@@ -1104,6 +1172,7 @@ async function _pbpAskLoadArchive(st) {
     throw error;
   }).finally(() => {
     if (current()) {
+      st.archiveCloudLoading = false;
       st.archiveLoading = false;
       _pbpAskArchiveStatus();
       if (_pbpAskIsOpen() && _pbpReaderPanelView === "ask" && document.activeElement === document.getElementById("ask-title")) {
@@ -1140,6 +1209,7 @@ function _pbpAskArchiveStatus() {
       } else if (st.archiveStale) {
         await _pbpAskRefreshArchivedView(st);
       } else if (st.archiveError) {
+        st._cloudPrefetchKey = "";
         _pbpAskHistRestored = false;
         await _pbpAskHistRestore().catch(() => { /* swallow-ok: callee manages its own UI error state and owner fences; suppress duplicate unhandled rejection */ });
       }
@@ -1164,7 +1234,7 @@ function _pbpAskArchiveStatus() {
   if (temporary) { temporary.checked = !!st.temporary; temporary.disabled = st.running || st.archiveLoading || !!st.records?.length; }
   if (label) label.hidden = !!st.records?.length;
   const create = document.getElementById("ask-new");
-  if (create) create.disabled = st.running || st.archiveLoading || !!pending.length;
+  if (create) create.disabled = st.running || (st.archiveLoading && !st.archiveCloudLoading) || !!pending.length;
   const input = document.getElementById("ask-input"), send = document.getElementById("ask-send"), mic = document.getElementById("ask-mic");
   const unavailable = !pbpAiAvailable(st.s);
   const inputDisabled = unavailable || !!st.archiveError || !!st.archiveMissing || st.archiveLoading;
@@ -1183,9 +1253,11 @@ function _pbpAskArchiveStatus() {
 async function _pbpAskRefreshArchivedView(st) {
   if (_pbpAskState !== st || st.running || _pbpAskUnpersisted.some(item => item.sessionId === st.sessionId)) return;
   st.archiveRev = (st.archiveRev || 0) + 1;
+  st.archiveCloudLoading = false;
   st.archiveReady = null; st.archiveStale = false; st.records = []; st.rounds = []; st._histPromptRounds = null;
   _pbpAskHistRestored = false;
   _pbpAskResetThreadView();
+  for (const id of ["ask-clear-confirm", "ask-clear-error"]) document.getElementById(id)?.remove();
   await _pbpAskHistRestore();
 }
 async function _pbpAskPersistArchive(pending) {
@@ -1225,7 +1297,7 @@ function _pbpAskNewConversation() {
   st._sendSeq = (st._sendSeq || 0) + 1;
   st._sendPending = false;
   st.sessionId = crypto.randomUUID(); st.autoSessionId = ""; st.archiveSession = null; st.archiveAllRecords = [];
-  st.archiveReady = Promise.resolve(null); st.archiveStale = false; st.archiveLoading = false; st.archiveError = false; st.archiveMissing = false; st.temporary = false;
+  st.archiveReady = Promise.resolve(null); st.archiveStale = false; st.archiveLoading = false; st.archiveCloudLoading = false; st.archiveError = false; st.archiveMissing = false; st.temporary = false;
   st.rounds = []; st.records = []; st._histPromptRounds = null; st.ctrl = null;
   if (st.attachedImage) _pbpAskSetAttachedImage(null);
   const stop = document.getElementById("ask-stop"), send = document.getElementById("ask-send");
@@ -2622,6 +2694,10 @@ async function _pbpAskSend() {
   _pbpAskUpdateMeta(); // refresh the transparency line BEFORE the request
   const aEl = _pbpAskAppendRound(question);
   if (!aEl) return;
+  if (st.autoSessionId && st.sessionId === st.autoSessionId) {
+    st.autoSessionId = "";
+    st.archiveStale = false;
+  }
   if (ta) ta.value = "";
   if (att && st.attachedImage === att) _pbpAskSetAttachedImage(null);
   await _pbpAskRun(question, aEl, {
@@ -3758,10 +3834,16 @@ function _pbpAskShowClearConfirm() {
   thread.parentNode.insertBefore(strip, thread);
   const clearBtn = document.getElementById("ask-clear");
   const input = document.getElementById("ask-input");
+  const confirmSessionId = _pbpAskState?.sessionId || "";
+  const confirmAccount = _pbpAskState ? _pbpAskState.account : _pbpAskHistAccount;
   let cleared = false;
   yes.addEventListener("click", async () => {
     if (cleared) return;
     cleared = true;
+    if (_pbpAskState && (_pbpAskState.sessionId !== confirmSessionId || _pbpAskState.account !== confirmAccount)) {
+      strip.remove();
+      return;
+    }
     if (input) input.focus();
     strip.remove();
     if (clearBtn) clearBtn.hidden = true;
@@ -6939,7 +7021,11 @@ function _pbpAskOnAccountChanged(account) {
   if (st) {
     st.account = acct;
     st.archiveRev = (st.archiveRev || 0) + 1;
+    st._sendSeq = (st._sendSeq || 0) + 1;
+    st._sendPending = false;
+    st._cloudPrefetchKey = "";
     st.sessionId = ""; st.autoSessionId = ""; st.archiveReady = null; st.archiveSession = null; st.archiveAllRecords = [];
+    st.archiveStale = false; st.archiveLoading = false; st.archiveCloudLoading = false;
     st.archiveError = false; st.archiveMissing = false; st.temporary = false;
     // Same order Clear uses: memory first, then the DOM. An in-flight answer
     // takes the AbortError branch, which never pushes to rounds/records and
@@ -6984,13 +7070,16 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
     if (!st || !st.sessionId || st.temporary || !_pbpAskArchiveEnabled() ||
         (message.owner && message.owner !== _pbpAskArchiveOwnerOf(st.account))) return;
     const account = st.account, revision = st.archiveRev || 0, sessionId = st.sessionId;
-    const autoBlank = sessionId === st.autoSessionId && !st.records?.length &&
-      !_pbpAskUnpersisted.some(item => item.account === account && item.sessionId === sessionId);
+    const autoBlank = _pbpAskIsAutoBlank(st, account, sessionId);
     const query = autoBlank
       ? { owner: _pbpAskArchiveOwnerOf(account), url: st.url }
       : { owner: _pbpAskArchiveOwnerOf(account), sessionId };
     pbpAskArchiveRead(query).then(sessions => {
-      if (!_pbpAskArchiveStateCurrent(st, account, revision) || st.sessionId !== sessionId) return;
+      if (!_pbpAskArchiveStateCurrent(st, account, revision) || st.sessionId !== sessionId || st.temporary) return;
+      if (autoBlank && !_pbpAskIsAutoBlank(st, account, sessionId)) {
+        _pbpAskHistoryChanged();
+        return;
+      }
       if (!st.archiveMissing && !sessions.length && st.records?.length && !_pbpAskUnpersisted.some(item => item.sessionId === sessionId)) {
         if (st.ctrl) st.ctrl.abort();
         st.running = false;
@@ -7002,8 +7091,7 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
         const pending = _pbpAskUnpersisted.some(item => item.sessionId === sessionId);
         if (changed && !pending) {
           st.archiveStale = true;
-          const input = document.getElementById("ask-input"), thread = document.getElementById("ask-thread");
-          if (!st.running && !input?.value && !thread?.contains(document.activeElement)) {
+          if (_pbpAskCanAutoHydrate(st)) {
             _pbpAskRefreshArchivedView(st).catch(error => console.warn("[pbp-ask] archive refresh failed:", error?.name));
           }
         }
