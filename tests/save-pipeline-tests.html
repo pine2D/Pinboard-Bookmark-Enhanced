@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="132"><title>Save Pipeline Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="135"><title>Save Pipeline Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -354,7 +354,7 @@ async function createBatchSaveHarness(options) {
     _removeBatchRecordIfOwned: async (key) => { removed.push(key); return true; },
     _writeBatchProgress: async (value) => progress.push({ ...value }),
     loadSettings: opts.loadSettings || (async () => settings),
-    getCurrentBookmarkAuth: async () => ({ token: settings.pinboardToken, account: "alice", epoch: 0, service: settings.bookmarkService || "pinboard", baseUrl: "https://bookmarks.example/" }),
+    getCurrentBookmarkAuth: opts.getCurrentBookmarkAuth || (async () => ({ token: settings.pinboardToken, account: "alice", epoch: 0, service: settings.bookmarkService || "pinboard", baseUrl: "https://bookmarks.example/" })),
     showNotification: (...args) => notifications.push(args),
     t: (key, ...args) => args.length ? `${key}:${args.join(":")}` : key,
     hasAIKey: () => opts.hasAIKey === true,
@@ -362,14 +362,14 @@ async function createBatchSaveHarness(options) {
     pbpNotesDescription: (info) => info.metaDescription || "",
     pbpPageInfoReadable: info => !!info && info._pbpUnavailable !== true && ["", "text/html", "application/xhtml+xml"].includes(String(info.contentType || "").split(";")[0].trim()),
     getAICache: async (_url, kind) => opts.cached?.[kind] ?? null,
-    setAICache: async (...args) => { cacheWrites.push(args); },
+    setAICache: opts.setAICache || (async (...args) => { cacheWrites.push(args); }),
     callAI: opts.callAI || (async () => "AI summary"),
     buildCombinedPrompt: opts.buildCombinedPrompt || (() => "combined"),
-    parseAICombined: () => ({ tags: ["ai-tag"], summary: "  Combined\n summary  " }),
+    parseAICombined: opts.parseAICombined || (() => ({ tags: ["ai-tag"], summary: "  Combined\n summary  " })),
     buildSummaryPrompt: () => "summary",
     buildTagPrompt: opts.buildTagPrompt || (() => "tags"),
-    parseAITags: () => ["ai-tag"],
-    refineTags: (tags) => tags,
+    parseAITags: opts.parseAITags || (() => ["ai-tag"]),
+    refineTags: opts.refineTags || ((tags) => tags),
     chrome: {
       ...sw.mock.chrome,
       permissions: { contains: async () => true },
@@ -2486,7 +2486,63 @@ await suite("unified save pipeline", async () => {
     }
   });
 
-  await test("Batch 1 R2: Quick Save and Batch Save stop non-parse combined failures at 1 call, requireComplete:true, and never cache prose-refusal tags", async () => {
+  await test("Batch distinguishes account cancellation from generated content failures", async () => {
+    for (const mode of ["combined", "tags", "summary", "dispatch"]) {
+      let account = "alice", calls = 0;
+      const batch = await createBatchSaveHarness({
+        settings: { batchAiTags: mode !== "summary", batchAiSummary: mode !== "tags" },
+        hasAIKey: true, pageInfo: { pageText: "article" },
+        getCurrentBookmarkAuth: async () => ({ account, token: account + ":token", epoch: 0, service: "pinboard" }),
+        callAI: async (_s, _prompt, opts) => {
+          calls++;
+          account = "bob";
+          if (mode === "dispatch") await opts.afterPermissionCheck();
+          return "reply";
+        },
+      });
+      await batch.handleBatchSave(batchTabs(1));
+      const final = batch.progress.at(-1);
+      assert(calls === 1 && !batch.cacheWrites.length && !batch.intents.length, mode + " wrote a disowned result");
+      assert(final.error === "account_changed" && final.aiFailed === 0, mode + " was counted as AI failure");
+    }
+  });
+
+  await test("Batch never sends a queued prompt when the default provider or model changes", async () => {
+    for (const change of [{ aiProvider: "gemini" }, { openaiModel: "gpt-4o" }]) {
+      const settings = { batchAiTags: true, aiProvider: "openai", openaiModel: "gpt-4o-mini", openaiApiKey: "fixture" };
+      const snapshot = { ...settings };
+      let attempted = 0, dispatched = 0;
+      const batch = await createBatchSaveHarness({
+        loadSettings: async opts => opts?.fresh ? { ...settings } : snapshot,
+        hasAIKey: true, pageInfo: { pageText: "article" },
+        callAI: async (_s, _prompt, opts) => {
+          attempted++;
+          Object.assign(settings, change);
+          await opts.afterPermissionCheck();
+          dispatched++;
+          return "reply";
+        },
+      });
+      await batch.handleBatchSave(batchTabs(1));
+      assert(attempted === 1 && !dispatched && !batch.cacheWrites.length, "stale default AI destination used");
+    }
+  });
+
+  await test("Batch single jobs count malformed tags, refusal and empty summaries once", async () => {
+    for (const [kind, reply] of [["tags", '{"tags": ['], ["tags", '[]'], ["tags", '["I cannot help with this request."]'], ["summary", "   "]]) {
+      let calls = 0;
+      const batch = await createBatchSaveHarness({
+        settings: { batchAiTags: kind === "tags", batchAiSummary: kind === "summary" },
+        hasAIKey: true, pageInfo: { pageText: "article" }, parseAITags, refineTags,
+        callAI: async () => { calls++; return reply; },
+      });
+      await batch.handleBatchSave(batchTabs(1));
+      assert(calls === 1 && !batch.cacheWrites.length && batch.progress.at(-1).aiFailed === 1,
+        "single " + kind + " failed to record unusable output");
+    }
+  });
+
+  await test("Quick and Batch Save retain valid combined halves and never pay again for missing or broken ones", async () => {
     const prompts = { buildCombinedPrompt: () => "COMBINED", buildTagPrompt: () => "TAGS", buildSummaryPrompt: () => "SUMMARY" };
     // 1) Quick Save: combined prose refusal ("I'm sorry, I can't help") -> real parseAICombined throws invalid_response -> 1 callAI, 0 cache writes
     {
@@ -2508,8 +2564,7 @@ await suite("unified save pipeline", async () => {
       equal(calls[0].opts && calls[0].opts.requireComplete, true, "Quick Save combined passes requireComplete:true");
       equal(cacheWrites.length, 0, "Quick Save prose refusal writes 0 cache entries");
     }
-    // 2) Quick Save: broken combined JSON ("{\"tags\": [") -> combined_parse_failed -> falls back to single calls;
-    //    if single tags returns prose refusal, default requireJson drops it to [] and writes 0 tag cache!
+    // Broken combined JSON cannot justify two more paid calls.
     {
       const calls = [], cacheWrites = [];
       const quick = await createBackgroundSaveHarness({
@@ -2530,10 +2585,24 @@ await suite("unified save pipeline", async () => {
         },
       });
       await runBackgroundSave(quick);
-      equal(calls.length, 3, "Quick Save broken JSON falls back to tags + summary");
-      assert(calls.every((c) => c.opts && c.opts.requireComplete === true), "all Quick Save callAI calls pass requireComplete:true");
-      equal(cacheWrites.length, 1, "only non-empty summary is cached, prose-refusal tags are never cached");
-      equal(cacheWrites[0][1], "summary", "cached half is summary");
+      equal(calls.length, 1, "Quick Save broken JSON must not amplify");
+      assert(calls[0].opts.requireComplete && typeof calls[0].opts.afterPermissionCheck === "function", "unguarded Quick Save");
+      equal(cacheWrites.length, 0, "broken output entered cache");
+    }
+    for (const [body, good] of [['{"tags":[', ""], ['{"tags":["valid"],"summary":""}', "tags"], ['{"summary":"S","tags":[]}', "summary"]]) {
+      const calls = [], cacheWrites = [];
+      const batch = await createBatchSaveHarness({
+        settings: { batchAiTags: true, batchAiSummary: true, aiTagSeparator: "-" },
+        hasAIKey: true, pageInfo: { pageText: "article body" },
+        callAI: async (_s, prompt, opts) => { calls.push({ prompt, opts }); return body; },
+        setAICache: async (...args) => { cacheWrites.push(args); },
+        parseAICombined, parseAITags, refineTags, ...prompts,
+      });
+      await batch.handleBatchSave(batchTabs(1));
+      equal(calls.length, 1, "Batch paid for a missing half");
+      assert(calls[0].opts.requireComplete && typeof calls[0].opts.afterPermissionCheck === "function", "unguarded Batch");
+      equal(cacheWrites.map(row => row[1]).join(), good, "wrong cache writes");
+      equal(batch.progress.at(-1).aiFailed, good ? 1 : 2, "wrong missing count");
     }
     // 3) Batch Save: combined output_truncated -> 1 callAI, 0 single-call amplification, 0 cache writes, aiFailed=2
     {
@@ -2557,6 +2626,7 @@ await suite("unified save pipeline", async () => {
       equal(calls.length, 1, "Batch Save output_truncated must stop at 1 combined call");
       equal(calls[0].opts && calls[0].opts.requireComplete, true, "Batch Save combined passes requireComplete:true");
       equal(cacheWrites.length, 0, "Batch Save output_truncated writes 0 cache entries");
+      equal(batch.progress.at(-1).aiFailed, 2, "Batch truncation lost unresolved count");
     }
   });
 

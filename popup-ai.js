@@ -600,7 +600,8 @@ function showAIError(op, err, opSettings) {
       : err?.code === "output_truncated" ? t("aiErrorOutputTruncated")
       : err?.code === "output_refused" ? t("aiErrorOutputRefused")
       : err?.code === "stream_error" ? t("aiErrorStreamFailed")
-      : err?.code === "invalid_response" ? t("aiErrRequestFailed")
+      : err?.code === "empty_response" ? t("aiEmptyResult")
+      : err?.code === "invalid_response" || err?.code === "combined_parse_failed" ? t("aiErrRequestFailed")
       : short;
     msgEl.textContent = `[${provLabel}] ${displayMsg}`;
     // The service itself may be down: point at its status page, inline after
@@ -1197,15 +1198,9 @@ const PBP_AI_LOCALIZED_WORKER_CODES = Object.freeze({
   provider_missing: "aiErrorProviderMissing",
   target_changed: "aiErrorTargetChanged",
   invalid_response: "aiErrRequestFailed",
+  empty_response: "aiEmptyResult",
+  combined_parse_failed: "aiErrRequestFailed",
 });
-
-// Only a combined-JSON parse/format failure falls back to dedicated single
-// calls. Auth, quota, timeout, permission, target-drift and completion-contract
-// failures (output_truncated, output_refused, empty_response, stream_error)
-// surface immediately instead of sending a duplicate request on one click.
-function pbpAiCombinedShouldFallback(err) {
-  return Boolean(err && err.code === "combined_parse_failed");
-}
 
 // Rebuild an Error from the worker's wire envelope: structured clone drops the
 // Error prototype and every non-enumerable field, so the failure arrives as a
@@ -1269,7 +1264,7 @@ async function pbpAiCallViaSW({ s, mode, kind, prompt, url, source, account, inf
     // string ("Could not establish connection...") instead of an AI envelope.
     // That text is neither localized nor attributable to the provider, so it
     // must never reach showAIError. Never log the prompt or settings here.
-    console.warn("[pbp] AI bus call failed:", e && e.name, e && e.message);
+    console.warn("[pbp] AI bus call failed:", pbpSafeErrorName(e));
     throw pbpAiErrorFromEnvelope(null);
   }
   if (!res || res.ok !== true) throw pbpAiErrorFromEnvelope(res && res.error);
@@ -1281,7 +1276,7 @@ async function pbpAiCallViaSW({ s, mode, kind, prompt, url, source, account, inf
 // Fetch one AI artifact ("summary" | "tags") for the current page (cache-miss path only).
 // If the OTHER artifact is also missing, issue ONE combined call and cache the other
 // half so its later click is an instant, zero-extra-body-token cache hit. forceRefresh
-// (regenerate) always does a single dedicated call. Combined failure -> single fallback.
+// (regenerate) always does a single dedicated call. A paid combined failure is final for this click.
 // `s` = the caller's immutable settings snapshot (audit A4): every read
 // below sees one consistent provider/model/lang for the op's whole life.
 async function fetchAIArtifacts(kind, forceRefresh, account, s, source, resultMeta) {
@@ -1300,12 +1295,18 @@ async function fetchAIArtifacts(kind, forceRefresh, account, s, source, resultMe
   const combinedKey = `${account}|${aiCacheFingerprint(s, "combined")}|combined|${url}|${source}`;
   if (!pbpPopupAiAccountIsCurrent(account)) return null;
 
+  const localOptions = {
+    requireComplete: true,
+    afterPermissionCheck() {
+      if (!pbpPopupAiAccountIsCurrent(account)) throw pbpAiErrorFromEnvelope({ code: "account_changed" });
+    }
+  };
   const callSingle = () => {
     if (kind === "summary") {
       const summaryKey = `${account}|${aiCacheFingerprint(s, "summary")}|summary|${url}|${source}`;
       return getOrCreateInflight(summaryKey, async () => {
         const prompt = buildSummaryPrompt(s, $id("title-input").value, pageInfo.url, pageInfo.pageText, $id("description-input").value);
-        if (!PBP_AI_VIA_SW) return callAI(s, prompt, { requireComplete: true });
+        if (!PBP_AI_VIA_SW) return callAI(s, prompt, localOptions);
         const both = await pbpAiCallViaSW({ s, mode: "single", kind: "summary", prompt, url, source, account, inflightKey: summaryKey });
         return both.summary;
       });
@@ -1314,7 +1315,7 @@ async function fetchAIArtifacts(kind, forceRefresh, account, s, source, resultMe
     return getOrCreateInflight(tagsKey, async () => {
       const prompt = buildTagPrompt(s, $id("title-input").value, pageInfo.url, pageInfo.pageText, $id("description-input").value, pbpRelevantTagsFirst(allUserTags, $id("title-input").value, pageInfo.url));
       if (!PBP_AI_VIA_SW) {
-        const resp = await callAI(s, prompt, { requireComplete: true });
+        const resp = await callAI(s, prompt, localOptions);
         return refineTags(parseAITags(resp, s.aiTagSeparator, { requireJson: !s.customTagPrompt?.trim() }), { cap: AI_TAG_CAP, separator: s.aiTagSeparator });
       }
       // The worker already parsed and refined this half. Keep it raw here so
@@ -1353,29 +1354,12 @@ async function fetchAIArtifacts(kind, forceRefresh, account, s, source, resultMe
     ? (both.tags && both.tags.length ? both.tags : null)
     : (both.summary ? both.summary : null);
 
-  // Ride an in-flight combined call if one is already running. If that call
-  // rejects with a combined parse failure or came back empty for OUR half, fall
-  // through to this call's own single path. Any other error (auth, quota,
-  // truncation, timeout, target drift, disownment) propagates without firing a
-  // second request.
+  // One paid result for both clicks. An empty half follows the same UI
+  // path as an empty single reply. Only a new click may request it again.
+  const requestedHalf = both => halfOf(both, kind) ?? (kind === "tags" ? [] : "");
   if (_inflightAI.has(combinedKey)) {
-    try {
-      const both = await _inflightAI.get(combinedKey);
-      if (!pbpPopupAiAccountIsCurrent(account)) return null;
-      if (both) {
-        const mine = halfOf(both, kind);
-        if (mine != null) return mine;
-      }
-    } catch (e) {
-      if (!pbpAiCombinedShouldFallback(e)) throw e;
-    }
-    // Codex r2 M4: the combined attempt already ran - whatever its
-    // outcome, falling through re-entered the opportunistic branch and
-    // fired a SECOND combined call (reproduced: 2x combined + 1x single
-    // for one half-empty reply). Go straight to the dedicated single
-    // call for our half.
-    if (!pbpPopupAiAccountIsCurrent(account)) return null;
-    return callSingle();
+    const both = await _inflightAI.get(combinedKey);
+    return pbpPopupAiAccountIsCurrent(account) ? requestedHalf(both) : null;
   }
 
   // If the other half is already cached, only the requested half is missing.
@@ -1383,26 +1367,15 @@ async function fetchAIArtifacts(kind, forceRefresh, account, s, source, resultMe
   if (!pbpPopupAiAccountIsCurrent(account)) return null;
   if (otherCached != null) return callSingle();
 
-  // Opportunistic combined call.
-  let both = null;
-  try {
-    both = await getOrCreateInflight(combinedKey, async () => {
-      const prompt = buildCombinedPrompt(s, $id("title-input").value, pageInfo.url, pageInfo.pageText, $id("description-input").value, pbpRelevantTagsFirst(allUserTags, $id("title-input").value, pageInfo.url));
-      if (!PBP_AI_VIA_SW) {
-        const resp = await callAI(s, prompt, { requireComplete: true });
-        return parseAICombined(resp, s.aiTagSeparator);
-      }
-      return pbpAiCallViaSW({ s, mode: "combined", kind, prompt, url, source, account, inflightKey: combinedKey });
-    });
-  } catch (e) {
-    // Only a combined format/parse failure falls back to a dedicated single
-    // call. Disownment, auth, quota, timeout, target drift and completion-
-    // contract failures surface directly without paying for a second request.
-    if (!pbpAiCombinedShouldFallback(e)) throw e;
-    both = null;
-  }
+  const both = await getOrCreateInflight(combinedKey, async () => {
+    const prompt = buildCombinedPrompt(s, $id("title-input").value, pageInfo.url, pageInfo.pageText, $id("description-input").value, pbpRelevantTagsFirst(allUserTags, $id("title-input").value, pageInfo.url));
+    if (!PBP_AI_VIA_SW) {
+      const resp = await callAI(s, prompt, localOptions);
+      return parseAICombined(resp, s.aiTagSeparator);
+    }
+    return pbpAiCallViaSW({ s, mode: "combined", kind, prompt, url, source, account, inflightKey: combinedKey });
+  });
   if (!pbpPopupAiAccountIsCurrent(account)) return null;
-  if (!both) return callSingle();
 
   // Cache the OTHER half so its later click is instant + free - but only
   // when that half has content: caching a combined-parse empty would turn
@@ -1412,9 +1385,7 @@ async function fetchAIArtifacts(kind, forceRefresh, account, s, source, resultMe
     await setAICache(url, otherKind, otherVal, s.aiCacheDuration, source, account, s);
   }
   if (!pbpPopupAiAccountIsCurrent(account)) return null;
-  // Empty requested half = miss -> dedicated single call (A8).
-  const mine = halfOf(both, kind);
-  return mine != null ? mine : callSingle();
+  return requestedHalf(both);
 }
 
 // ---- AI Summary core logic ----

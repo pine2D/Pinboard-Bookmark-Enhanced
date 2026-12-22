@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="71"><title>Popup AI in the Service Worker Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="74"><title>Popup AI in the Service Worker Tests</title>
 <style>body{font-family:monospace;padding:16px}.case{padding:6px}.pass{color:#0a0}.fail{color:#c00}</style>
 </head><body><h1>Popup AI in the Service Worker Tests</h1><div id="summary"></div><div id="results"></div>
 <!--
@@ -667,11 +667,11 @@ function buildRouterHarness(_unused, opts) {
   await testCase("a failure leaves a trace before it is folded into a product code", async () => {
     const h = buildAiHarness(source, {
       settings: { openaiApiKey: "sk-live-REAL" },
-      callAI: async () => { const e = new Error("upstream 502"); e.code = "network"; throw e; },
+      callAI: async () => { const e = new Error("upstream 502 SECRET PROMPT BODY"); e.code = "network"; throw e; },
     });
     await h.pbpRunPopupAiCall(baseMessage({ prompt: "SECRET PROMPT BODY" }));
     const logged = h.calls.warn.map((a) => a.join(" ")).join("\n");
-    return logged.includes("upstream 502") && !logged.includes("sk-live-REAL") && !logged.includes("SECRET PROMPT BODY");
+    return logged.includes("popup AI call failed") && !logged.includes("sk-live-REAL") && !logged.includes("SECRET PROMPT BODY");
   });
 
   // ======================================================================
@@ -794,6 +794,59 @@ function buildRouterHarness(_unused, opts) {
     await h.pbpRunPopupAiCall(baseMessage({ aiOverrides: { aiProvider: "openai", openaiApiKey: "sk-POISON" } }));
     const used = h.calls.callAI[0].s;
     return used.openaiApiKey === "sk-live-REAL" && !JSON.stringify(used).includes("sk-POISON");
+  });
+
+  await testCase("REAL callAI: switching owner before dispatch or after a parameter refusal stops the next HTTP call", async () => {
+    const original = window.fetch;
+    try {
+      for (const retry of [false, true]) {
+        let count = 0;
+        window.fetch = async () => {
+          count++;
+          if (retry && count === 1) return jsonResponse(400, { error: {
+            type: "invalid_request_error", code: "unsupported_parameter", param: "temperature",
+            message: "Unsupported parameter: temperature" } });
+          return jsonResponse(200, openaiChatReply('{"summary":"Wrong","tags":["wrong"]}'));
+        };
+        const h = buildAiHarness(source, {
+          accounts: retry ? ["alice", "alice", "bob"] : ["alice", "bob"],
+          settings: { aiProvider: "openai", openaiApiKey: "fixture", openaiModel: "gpt-4o-mini" },
+          callAI: (s, prompt, opts) => callAI(s, prompt, opts),
+        });
+        const r = await h.pbpRunPopupAiCall(baseMessage());
+        if (r.ok || r.error?.code !== "account_changed" || count !== Number(retry) || h.calls.setAICache.length) return false;
+      }
+      return true;
+    } finally { window.fetch = original; }
+  });
+
+  await testCase("REAL callAI: clearing the key while the popup is open prevents dispatch", async () => {
+    const realFetch = window.fetch;
+    let count = 0;
+    window.fetch = async () => { count++; return jsonResponse(200, openaiChatReply("wrong")); };
+    try {
+      const h = buildAiHarness(source, {
+        settings: { aiProvider: "openai", openaiApiKey: "", openaiModel: "gpt-4o-mini" },
+        callAI: (s, prompt, opts) => callAI(s, prompt, opts),
+      });
+      const result = await h.pbpRunPopupAiCall(baseMessage());
+      return count === 0 && result.error?.code === "target_changed" && !h.calls.setAICache.length;
+    } finally { window.fetch = realFetch; }
+  });
+
+  await testCase("REAL callAI: a new endpoint during setup cannot receive the old request", async () => {
+    let count = 0;
+    const realFetch = window.fetch;
+    const settings = { aiProvider: "custom", customApiKey: "fixture", customBaseUrl: "https://a.example/v1", customModel: "unit" };
+    window.fetch = async () => { count++; return jsonResponse(200, openaiChatReply('{"summary":"Wrong","tags":["wrong"]}')); };
+    try {
+      const h = buildAiHarness(source, { settings, callAI: (s, prompt, opts) => {
+        settings.customBaseUrl = "https://b.example/v1";
+        return callAI(s, prompt, opts);
+      } });
+      const result = await h.pbpRunPopupAiCall(baseMessage());
+      return count === 0 && !result.ok && result.error?.code === "target_changed" && !h.calls.setAICache.length;
+    } finally { window.fetch = realFetch; }
   });
 
   await testCase("REAL callAI: the poisoned key never reaches the wire — headers, body or url", async () => {
@@ -1038,7 +1091,7 @@ function buildRouterHarness(_unused, opts) {
     });
     const r = await h.pbpRunPopupAiCall(baseMessage());
     const logged = h.calls.warn.map((a) => a.join(" ")).join("\n");
-    return r.ok === false && r.error.message === "IDB unavailable" && logged.includes("IDB unavailable");
+    return r.ok === false && r.error.message === "IDB unavailable" && logged.includes("InvalidStateError") && !logged.includes("IDB unavailable");
   });
 
   await testCase("settings are re-read per message, never captured once at worker top level", async () => {
@@ -1048,10 +1101,13 @@ function buildRouterHarness(_unused, opts) {
     return h.calls.loadSettings === 2;
   });
 
-  await testCase("auth is re-read at BOTH gates for one call, not once for the pair", async () => {
-    const h = buildAiHarness(source, { settings: { aiTagSeparator: "-" }, reply: '{"summary":"S","tags":["t"]}' });
-    await h.pbpRunPopupAiCall(baseMessage());
-    return h.authReads === 2;
+  await testCase("a switch between the two cache writes drops the second half and the reply", async () => {
+    const writes = [];
+    const accounts = ["alice"];
+    const h = buildAiHarness(source, { settings: { aiTagSeparator: "-" }, accounts, reply: '{"summary":"S","tags":["t"]}',
+      setAICache: async (_url, kind) => { writes.push(kind); accounts[0] = "bob"; } });
+    const result = await h.pbpRunPopupAiCall(baseMessage());
+    return result.error?.code === "account_changed" && writes.join() === "tags";
   });
 
   // ======================================================================
@@ -1194,7 +1250,8 @@ function buildRouterHarness(_unused, opts) {
         aiOverrides: pbpSanitizeAiOverrides(swStorage),
       }));
       const rebuilt = pop.pbpAiErrorFromEnvelope(res.error);
-      return res.ok === false
+      const empty = pop.pbpAiErrorFromEnvelope({ code: "empty_response", message: "API returned no answer text" });
+      return empty.message !== "API returned no answer text" && res.ok === false
         && res.error.code === "invalid_response"
         && rebuilt.code === "invalid_response"
         && !/combined:\s*no json object/i.test(rebuilt.message)

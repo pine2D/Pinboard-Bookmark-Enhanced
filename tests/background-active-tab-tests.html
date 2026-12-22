@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="57"><title>Background Active Tab Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="58"><title>Background Active Tab Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 4px 8px; margin: 4px 0; }
@@ -242,6 +242,7 @@ function buildBackgroundSaveHarness(_source, callAI, cached = {}, settingsPatch 
     _aiTags: true, _aiSummary: true, _autoNotes: false, _blockquote: false,
     customTagPrompt: "", customSummaryPrompt: "", ...settingsPatch,
   };
+  sw.set("_bookmarkAuthEpoch", 1);
   w.getCurrentBookmarkAuth = async () => ({ token: "alice:token", account: "alice", epoch: 1 });
   w.loadSettings = async () => settings;
   w.pbpLoadTagVocab = async (account) => ({ account, timestamp: undefined, counts: null, index: null });
@@ -735,7 +736,25 @@ async function run() {
     assert(h.notifications[0]?.[2] === "bgTitleSavedAiSkipped:Article", "saved-without-AI notification missing");
   });
 
-  await test("background save keeps the existing combined_parse_failed AI fallback", async () => {
+  await test("Quick Save drops AI cache writes after a switch during the reply or between halves", async () => {
+    for (const timing of ["combined", "tags", "summary", "between"]) {
+      let account = "alice";
+      const writes = [];
+      let calls = 0;
+      const h = buildBackgroundSaveHarness(source, async (_settings, prompt) => {
+        calls++;
+        if (timing !== "between") account = "bob";
+        return prompt === "tags" ? ["valid"] : "valid";
+      }, {}, { _aiTags: timing !== "summary", _aiSummary: timing !== "tags" }, true, {
+        getCurrentBookmarkAuth: async () => ({ token: account + ":token", account, epoch: 1 }),
+        setAICache: async (_url, kind) => { writes.push(kind); account = "bob"; },
+      });
+      await h.save({ url, title: "Article", tab: { id: 7 }, notifyId: "qs", notifyCategory: "quickSave" });
+      assert(calls === 1 && writes.join() === (timing === "between" ? "tags" : ""), timing + ": stale cache writes " + writes);
+    }
+  });
+
+  await test("background save completes without AI after broken combined JSON", async () => {
     let calls = 0;
     const h = buildBackgroundSaveHarness(source, async (_settings, prompt) => {
       calls++;
@@ -746,8 +765,8 @@ async function run() {
       url, title: "Article", tab: { id: 7 }, settingsOverrides: {},
       toread: false, notifyId: "qs", notifyTitle: "Saved", notifyCategory: "quickSave",
     });
-    assert(result.status === "saved" && calls === 3, "combined_parse_failed no longer falls back to two calls");
-    assert(h.intents[0].tags === "ai-tag" && h.intents[0].notes.includes("AI summary"), "fallback AI results were not saved");
+    assert(result.status === "saved" && calls === 1, "combined_parse_failed paid for another request");
+    assert(!h.intents[0].tags.includes("ai-tag") && !h.intents[0].notes.includes("AI summary"), "invalid artifacts saved");
     assert(h.notifications[0]?.[2] === "bgTitleSaved:Article", "ordinary success notification changed");
   });
 

@@ -329,6 +329,7 @@ declare function pbpGetLoopbackLnaHint(failure: PbpLnaFailure): Promise<PbpLnaHi
 declare function pbpFormatLoopbackLnaHint(baseMessage: string, hintKind: PbpLnaHint): string;
 declare function pbpAiCacheMeasureReclaimable(): Promise<{ count: number; bytes: number; failed: boolean }>;
 declare function pbpAiCacheClearReclaimable(): Promise<{ count: number; freed: number; failed: boolean }>;
+declare function pbpBookmarkSettingsChanged(changes: Record<string, chrome.storage.StorageChange>): boolean;
 declare function pbpBookmarkServiceId(settings?: Record<string, any> | null): string;
 declare function pbpBookmarkServiceLabel(settings?: Record<string, any> | null): string;
 declare function pbpBookmarkConnection(settings?: Record<string, any> | null): {

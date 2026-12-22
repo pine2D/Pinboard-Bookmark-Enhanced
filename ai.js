@@ -2099,6 +2099,7 @@ function _aiWrapBeforeRequestWithPerm(opts, checkPerm) {
       }
       const isRelevantStorageMutation = (changes) => {
         if (!changes || typeof changes !== "object") return true;
+        if (typeof pbpBookmarkSettingsChanged === "function" && pbpBookmarkSettingsChanged(changes)) return true;
         const keys = Object.keys(changes);
         if (!keys.length) return true;
         return keys.some((k) =>
@@ -3975,10 +3976,8 @@ function _aiReplyLooksLikeRefusal(raw) {
   return /^(?:i['’]?m\s+sorry\b|i\s+am\s+sorry\b|sorry[\s,]+(?:i\b|but\b|this\b|that\b|we\b|unable\b|cannot\b|can['’]?t\b|no\b)|apologies[\s,]+(?:i\b|but\b|we\b|unable\b|cannot\b)|i\s+(?:can(?:not|['’]?t)|am\s+unable\s+to|won['’]?t)\b|unable\s+to\s+(?:process|analyze|access|read|generate|suggest|provide|summarize|help)\b|as\s+an\s+ai\b|unfortunately[\s,]+i\b|抱歉|对不起|很抱歉|无法(?:处理|回答|访问|提供|生成|提取|总结|分析)|不能(?:处理|回答|访问|提供|生成|提取|总结|分析)|作为\s*(?:ai|人工智能))/i.test(s);
 }
 
-// Parse a combined {"summary","tags"} reply. Throws a coded
-// `combined_parse_failed` error on no-object / bad-JSON / empty result so
-// callers fall back to separate calls ONLY for format failures, never for
-// transport/auth/quota/truncation failures.
+// Keep parse failures distinct from provider refusals. Both are final
+// for this request, including when another consumer shares its result.
 function _aiCombinedParseError(message, code = "combined_parse_failed") {
   const err = /** @type {PbpCodedError} */ (new Error(message));
   err.code = code;
@@ -3993,10 +3992,7 @@ function parseAICombined(resp, separator) {
   // or triggering a duplicate single-call round.
   if (_aiReplyLooksLikeRefusal(resp)) throw _aiCombinedParseError("combined: refusal response", "invalid_response");
   const m = resp.match(/\{[\s\S]*\}/);
-  // Pure prose / refusal replies with no JSON object attempt at all fail closed
-  // with invalid_response instead of triggering a duplicate single-call round;
-  // only an attempted JSON object that failed parsing or missed fields gets
-  // combined_parse_failed for single-call recovery.
+  // Reserve combined_parse_failed for an attempted JSON object.
   if (!m) {
     const hasBrace = resp.includes("{");
     throw _aiCombinedParseError("combined: no JSON object", hasBrace ? "combined_parse_failed" : "invalid_response");
@@ -4005,7 +4001,7 @@ function parseAICombined(resp, separator) {
   try {
     obj = JSON.parse(m[0]);
   } catch (_) {
-    /* swallow-ok: malformed combined JSON folded into stable combined_parse_failed code for single-call fallback */
+    /* swallow-ok: malformed combined JSON folded into stable combined_parse_failed code */
     throw _aiCombinedParseError("combined: invalid JSON");
   }
   if (!obj || typeof obj !== "object" || Array.isArray(obj)) {

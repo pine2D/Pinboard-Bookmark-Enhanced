@@ -390,7 +390,8 @@ function _dedupedBookmarkCheck(url, capturedAuth = null, priority = 0, onNetwork
 let _settingsCache = null;
 let _settingsCacheGeneration = 0;
 let _settingsCachePending = null;
-async function loadSettings() {
+async function loadSettings(options) {
+  if (options?.fresh) invalidateSettingsCache();
   while (true) {
     if (_settingsCache) return _settingsCache;
     const generation = _settingsCacheGeneration;
@@ -2374,14 +2375,11 @@ async function saveFromBackground({ url, pageUrl, title, tab, settingsOverrides,
   let aiHostPermissionMissing = false;
   let combinedCachedTags = null;
   let combinedCachedSummary = null;
-  // Per-artifact resolution state (audit A8): null = still needed. A
-  // combined reply may legally come back half-empty ({"summary":"ok",
-  // "tags":[]}) - the produced half is applied, the EMPTY half falls
-  // through to its own dedicated single call below instead of being
-  // silently treated as a produced result.
+  // Keep either valid half. A paid combined response, including malformed
+  // output, consumes this action's single opportunity to generate both.
   let aiTagsResolved = null;
   let summaryResolved = null;
-  let aiCombinedFatal = false;
+  let skipSingles = false;
   const linkding = startAuth.service === "linkding";
   let linkdingSummary = "";
 
@@ -2401,17 +2399,18 @@ async function saveFromBackground({ url, pageUrl, title, tab, settingsOverrides,
       if (tCached) aiTagsResolved = tCached;
       if (sCached) summaryResolved = sCached;
       if (aiTagsResolved === null && summaryResolved === null) {
-        const resp = await callAI(s, buildCombinedPrompt(s, title, url, pageInfo.pageText, notes, pbpRelevantTagsFirst(userTagsTop, title, url)), { requireComplete: true });
+        skipSingles = true;
+        const resp = await callAI(s, buildCombinedPrompt(s, title, url, pageInfo.pageText, notes, pbpRelevantTagsFirst(userTagsTop, title, url)), pbpBookmarkAiOptions(s, startAuth.account));
         const parsed = parseAICombined(resp, s.aiTagSeparator);
         // Cache each half only when it has content: a cached empty would
         // turn the malformed half into a sticky fake success (A8).
         if (parsed.tags.length) {
           aiTagsResolved = parsed.tags;
-          await setAICache(url, "tags", parsed.tags, s.aiCacheDuration, aiCacheSource, startAuth.account, s);
+          await pbpSetBookmarkAiCache(url, "tags", parsed.tags, s.aiCacheDuration, aiCacheSource, startAuth.account, s);
         }
         if (parsed.summary) {
           summaryResolved = parsed.summary;
-          await setAICache(url, "summary", parsed.summary, s.aiCacheDuration, aiCacheSource, startAuth.account, s);
+          await pbpSetBookmarkAiCache(url, "summary", parsed.summary, s.aiCacheDuration, aiCacheSource, startAuth.account, s);
         }
       }
     } catch (e) {
@@ -2419,19 +2418,17 @@ async function saveFromBackground({ url, pageUrl, title, tab, settingsOverrides,
         aiHostPermissionMissing = true;
         if (combinedCachedTags) aiTagsResolved = combinedCachedTags;
         if (combinedCachedSummary) summaryResolved = combinedCachedSummary;
-        console.warn(`${notifyCategory} AI skipped:`, e.message);
-      } else if (e?.code === "combined_parse_failed") {
-        console.warn(`${notifyCategory} AI combined parse failed, falling back to separate calls:`, e.message);
+        console.warn(`${notifyCategory} AI skipped:`, pbpSafeErrorName(e));
       } else {
-        aiCombinedFatal = true;
+        skipSingles = true;
         if (combinedCachedTags) aiTagsResolved = combinedCachedTags;
         if (combinedCachedSummary) summaryResolved = combinedCachedSummary;
-        console.warn(`${notifyCategory} AI combined failed, skipping separate calls:`, e.message);
+        console.warn(`${notifyCategory} AI combined failed, skipping separate calls:`, pbpSafeErrorName(e));
       }
     }
   }
 
-  if (!aiHostPermissionMissing && !aiCombinedFatal && pageInfo?.pageText && hasAIKey(s)) {
+  if (!aiHostPermissionMissing && !skipSingles && pageInfo?.pageText && hasAIKey(s)) {
     if (s._aiTags && aiTagsResolved === null) {
       aiPromises.push(
         (async () => {
@@ -2439,13 +2436,13 @@ async function saveFromBackground({ url, pageUrl, title, tab, settingsOverrides,
             const cached = await getAICache(url, "tags", s.aiCacheDuration, aiCacheSource, startAuth.account, s);
             if (cached) return { type: "tags", result: cached };
             const prompt = buildTagPrompt(s, title, url, pageInfo.pageText, notes, pbpRelevantTagsFirst(userTagsTop, title, url));
-            const resp = await callAI(s, prompt, { requireComplete: true });
+            const resp = await callAI(s, prompt, pbpBookmarkAiOptions(s, startAuth.account));
             const aiTags = refineTags(parseAITags(resp, s.aiTagSeparator, { requireJson: !s.customTagPrompt?.trim() }), { cap: AI_TAG_CAP, separator: s.aiTagSeparator });
-            if (aiTags.length) await setAICache(url, "tags", aiTags, s.aiCacheDuration, aiCacheSource, startAuth.account, s);
+            if (aiTags.length) await pbpSetBookmarkAiCache(url, "tags", aiTags, s.aiCacheDuration, aiCacheSource, startAuth.account, s);
             return aiTags.length ? { type: "tags", result: aiTags } : null;
           } catch (e) {
             if (e?.code === "host_permission") aiHostPermissionMissing = true;
-            console.warn(`${notifyCategory} AI tags failed:`, e.message);
+            console.warn(`${notifyCategory} AI tags failed:`, pbpSafeErrorName(e));
             return null;
           }
         })()
@@ -2458,12 +2455,12 @@ async function saveFromBackground({ url, pageUrl, title, tab, settingsOverrides,
             const cached = await getAICache(url, "summary", s.aiCacheDuration, aiCacheSource, startAuth.account, s);
             if (cached) return { type: "summary", result: cached };
             const prompt = buildSummaryPrompt(s, title, url, pageInfo.pageText, notes);
-            const summary = await callAI(s, prompt, { requireComplete: true });
-            if (summary) await setAICache(url, "summary", summary, s.aiCacheDuration, aiCacheSource, startAuth.account, s);
+            const summary = await callAI(s, prompt, pbpBookmarkAiOptions(s, startAuth.account));
+            if (summary) await pbpSetBookmarkAiCache(url, "summary", summary, s.aiCacheDuration, aiCacheSource, startAuth.account, s);
             return summary ? { type: "summary", result: summary } : null;
           } catch (e) {
             if (e?.code === "host_permission") aiHostPermissionMissing = true;
-            console.warn(`${notifyCategory} AI summary failed:`, e.message);
+            console.warn(`${notifyCategory} AI summary failed:`, pbpSafeErrorName(e));
             return null;
           }
         })()
@@ -4877,6 +4874,47 @@ function pbpAiErrorEnvelope(err) {
   return envelope;
 }
 
+// A popup may have explicitly picked an alternate provider. Compare that
+// provider against its live entry, even during a dialect retry.
+function pbpBookmarkAiTargetError(target, current) {
+  const live = pbpAiResolveTarget(current, target.provider);
+  if (live.error === "provider_missing") return { message: t("aiErrorProviderMissing"), code: "provider_missing" };
+  const endpoint = value => String(value || "").trim().replace(/\/+$/, "");
+  if (live.protocol !== target.protocol || endpoint(live.endpoint) !== endpoint(target.endpoint) || live.apiKey !== target.apiKey) {
+    return { message: t("aiErrorTargetChanged"), code: "target_changed" };
+  }
+  return null;
+}
+
+// A request may outlive its owner, even between the two writes of a
+// combined reply. Check each write, leaving token rotation to the auth layer.
+async function pbpSetBookmarkAiCache(url, kind, value, duration, source, account, settings) {
+  if (!await pbpReadFreshBookmarkAuthForAccount(account)) {
+    throw Object.assign(new Error("account_changed"), { code: "account_changed" });
+  }
+  await setAICache(url, kind, value, duration, source, account, settings);
+}
+
+function pbpBookmarkAiOptions(settings, account, { allowOverride = false } = {}) {
+  return {
+    requireComplete: true,
+    async afterPermissionCheck() {
+      // The storage change event may still be queued in this worker.
+      const [current, auth] = await Promise.all([loadSettings({ fresh: true }), getCurrentBookmarkAuth()]);
+      if (!pbpBookmarkAuthIsCurrent(auth) || auth.account !== account) {
+        throw Object.assign(new Error("account_changed"), { code: "account_changed" });
+      }
+      const target = pbpAiResolveTarget(settings);
+      const error = pbpBookmarkAiTargetError(target, current);
+      if (error) throw Object.assign(new Error(error.message), { code: error.code });
+      const selected = pbpAiResolveTarget(current);
+      if (!hasAIKey(settings) || (!allowOverride && (selected.provider !== target.provider || selected.model !== target.model))) {
+        throw Object.assign(new Error(t("aiErrorTargetChanged")), { code: "target_changed" });
+      }
+    }
+  };
+}
+
 // Run one popup-originated AI call to completion inside the worker. Always
 // resolves to the wire envelope and never rejects — everything after the shape
 // check, storage reads and cache writes included, runs inside the one try, so
@@ -4926,14 +4964,8 @@ async function pbpRunPopupAiCall(message) {
     // to a stale endpoint or protocol that the popup froze before Settings changed.
     // Try-with fallback providers and same-endpoint model/prompt/key updates still
     // resolve to the same live endpoint and protocol for target.provider.
-    const liveTarget = pbpAiResolveTarget(liveSettings, target.provider);
-    if (liveTarget.error === "provider_missing") {
-      return { ok: false, error: { message: t("aiErrorProviderMissing"), code: "provider_missing" } };
-    }
-    const normEndpoint = (v) => String(v || "").trim().replace(/\/+$/, "");
-    if (liveTarget.protocol !== target.protocol || normEndpoint(liveTarget.endpoint) !== normEndpoint(target.endpoint)) {
-      return { ok: false, error: { message: t("aiErrorTargetChanged"), code: "target_changed" } };
-    }
+    const targetError = pbpBookmarkAiTargetError(target, liveSettings);
+    if (targetError) return { ok: false, error: targetError };
 
     // Same dedup shape and the same key string the popup builds, on the
     // worker's single Map: a second click — or a reopened popup — rides the
@@ -4941,7 +4973,7 @@ async function pbpRunPopupAiCall(message) {
     // here by design; it carries the popup's account|fingerprint|type|url and
     // must not be recomputed from a settings snapshot the worker doesn't own.
     const produced = await getOrCreateInflight(inflightKey, async () => {
-      const resp = await callAI(s, prompt, { requireComplete: true });
+      const resp = await callAI(s, prompt, pbpBookmarkAiOptions(s, account, { allowOverride: true }));
       if (mode === "combined") {
         const parsed = parseAICombined(resp, s.aiTagSeparator);
         return { tags: parsed.tags, summary: parsed.summary };
@@ -4953,28 +4985,26 @@ async function pbpRunPopupAiCall(message) {
       return { tags: [], summary: typeof resp === "string" ? resp : "" };
     });
 
-    // Account gate 2: the result belongs to whoever paid for it. A switch during
-    // the call discards it rather than filing it under the new owner.
-    const after = await getCurrentBookmarkAuth();
-    if (after.account !== account) {
-      return { ok: false, error: { message: "account changed", code: "account_changed" } };
-    }
-
     // A8: cache — and hand back — only the half that has content. A cached empty
     // half turns a malformed reply into a sticky fake success; a null half is a
-    // miss, which is exactly what the popup's own logic already falls through on.
+    // miss. Only an explicit later request can fill it.
     const tags = (produced && produced.tags && produced.tags.length) ? produced.tags : null;
     const summary = (produced && produced.summary) ? produced.summary : null;
-    if (tags) await setAICache(url, "tags", tags, cacheDuration, source, account, s);
-    if (summary) await setAICache(url, "summary", summary, cacheDuration, source, account, s);
+    if (tags) await pbpSetBookmarkAiCache(url, "tags", tags, cacheDuration, source, account, s);
+    if (summary) await pbpSetBookmarkAiCache(url, "summary", summary, cacheDuration, source, account, s);
+    // Revalidate the handoff too, including empty replies and changes
+    // while a cache transaction was pending.
+    if (!await pbpReadFreshBookmarkAuthForAccount(account)) {
+      return { ok: false, error: { message: "account changed", code: "account_changed" } };
+    }
     return { ok: true, tags, summary };
   } catch (e) {
-    // AGENTS.md: log the raw shape before folding it into a product code. The
+    // Log only a safe category before folding the failure into a product code. The
     // classification itself is handleAIError's, inside callAI — not re-done here.
     // A cache-write failure lands here too and yields ok:false, which matches
     // what the popup already does today (its own setAICache is awaited inside
     // the same try as its render).
-    console.warn("[pbp-ai] popup AI call failed:", e && e.name, e && e.code, e && e.message);
+    console.warn("[pbp-ai] popup AI call failed:", pbpSafeErrorName(e));
     return { ok: false, error: pbpAiErrorEnvelope(e) };
   }
 }
@@ -6349,14 +6379,10 @@ async function _runBatchSave(tabs, expectedAccount, resumeState = null) {
         if (!settled && (useAiTags || useAiSummary)) {
           await requireAccount();
           if (pageInfo?.pageText) {
-            // Per-artifact resolution (audit A8, mirrors the quick-save
-            // path): a half-empty combined reply keeps its good half and
-            // sends ONLY the empty half to a dedicated single call - the
-            // old boolean gate treated any parsed reply as fully handled,
-            // silently dropping the missing artifact without counting it.
+            // Count unfulfilled halves without paying to regenerate them.
             let aiTagsResolved = null;
             let summaryResolved = null;
-            let combinedFatal = false;
+            let skipSingles = false;
             if (useAiTags && useAiSummary && !s.customTagPrompt?.trim() && !s.customSummaryPrompt?.trim()) {
               try {
                 const tCached = await getAICache(bookmarkUrl, "tags", s.aiCacheDuration, aiCacheSource, account, s);
@@ -6365,49 +6391,59 @@ async function _runBatchSave(tabs, expectedAccount, resumeState = null) {
                 if (tCached) aiTagsResolved = tCached;
                 if (sCached) summaryResolved = sCached;
                 if (aiTagsResolved === null && summaryResolved === null) {
-                  const resp = await callAI(s, buildCombinedPrompt(s, tab.title || tab.url, bookmarkUrl, pageInfo.pageText, "", pbpRelevantTagsFirst(userTagsTop, tab.title || "", bookmarkUrl)), { requireComplete: true });
+                  skipSingles = true;
+                  const resp = await callAI(s, buildCombinedPrompt(s, tab.title || tab.url, bookmarkUrl, pageInfo.pageText, "", pbpRelevantTagsFirst(userTagsTop, tab.title || "", bookmarkUrl)), pbpBookmarkAiOptions(s, account));
                   const parsed = parseAICombined(resp, s.aiTagSeparator);
                   if (parsed.tags.length) {
                     aiTagsResolved = parsed.tags;
-                    await setAICache(bookmarkUrl, "tags", aiTagsResolved, s.aiCacheDuration, aiCacheSource, account, s);
+                    await pbpSetBookmarkAiCache(bookmarkUrl, "tags", aiTagsResolved, s.aiCacheDuration, aiCacheSource, account, s);
                   }
                   if (parsed.summary) {
                     summaryResolved = parsed.summary;
-                    await setAICache(bookmarkUrl, "summary", parsed.summary, s.aiCacheDuration, aiCacheSource, account, s);
+                    await pbpSetBookmarkAiCache(bookmarkUrl, "summary", parsed.summary, s.aiCacheDuration, aiCacheSource, account, s);
                   }
                 }
               } catch (e) {
-                if (e?.code === "combined_parse_failed") {
-                  console.warn("batch AI combined parse failed, falling back:", bookmarkUrl, e.message);
-                } else {
-                  combinedFatal = true;
-                  aiFailed += (useAiTags && aiTagsResolved === null ? 1 : 0) + (useAiSummary && summaryResolved === null ? 1 : 0);
-                  console.warn("batch AI combined failed, skipping separate calls:", bookmarkUrl, e.message);
-                }
+                if (e?.code === "account_changed") throw e;
+                skipSingles = true;
+                console.warn("batch AI combined failed:", pbpSafeErrorName(e));
               }
+              if (skipSingles) aiFailed += Number(aiTagsResolved === null) + Number(summaryResolved === null);
             }
             {
               const aiJobs = [];
-              if (!combinedFatal && useAiTags && aiTagsResolved === null) aiJobs.push((async () => {
+              if (!skipSingles && useAiTags && aiTagsResolved === null) aiJobs.push((async () => {
                 try {
                   const cached = await getAICache(bookmarkUrl, "tags", s.aiCacheDuration, aiCacheSource, account, s);
                   if (cached) return { type: "tags", result: cached };
                   const prompt = buildTagPrompt(s, tab.title || tab.url, bookmarkUrl, pageInfo.pageText, "", pbpRelevantTagsFirst(userTagsTop, tab.title || "", bookmarkUrl));
-                  const resp = await callAI(s, prompt, { requireComplete: true });
+                  const resp = await callAI(s, prompt, pbpBookmarkAiOptions(s, account));
                   const rawTags = refineTags(parseAITags(resp, s.aiTagSeparator, { requireJson: !s.customTagPrompt?.trim() }), { cap: AI_TAG_CAP, separator: s.aiTagSeparator });
-                  if (rawTags.length) await setAICache(bookmarkUrl, "tags", rawTags, s.aiCacheDuration, aiCacheSource, account, s);
-                  return rawTags.length ? { type: "tags", result: rawTags } : null;
-                } catch (e) { console.warn("batch AI tags failed:", bookmarkUrl, e.message); aiFailed++; return null; }
+                  if (!rawTags.length) { aiFailed++; return null; }
+                  await pbpSetBookmarkAiCache(bookmarkUrl, "tags", rawTags, s.aiCacheDuration, aiCacheSource, account, s);
+                  return { type: "tags", result: rawTags };
+                } catch (e) {
+                  if (e?.code === "account_changed") throw e;
+                  console.warn("batch AI tags failed:", pbpSafeErrorName(e));
+                  aiFailed++;
+                  return null;
+                }
               })());
-              if (!combinedFatal && useAiSummary && summaryResolved === null) aiJobs.push((async () => {
+              if (!skipSingles && useAiSummary && summaryResolved === null) aiJobs.push((async () => {
                 try {
                   const cached = await getAICache(bookmarkUrl, "summary", s.aiCacheDuration, aiCacheSource, account, s);
                   if (cached) return { type: "summary", result: cached };
                   const prompt = buildSummaryPrompt(s, tab.title || tab.url, bookmarkUrl, pageInfo.pageText, "");
-                  const summary = await callAI(s, prompt, { requireComplete: true });
-                  if (summary) await setAICache(bookmarkUrl, "summary", summary, s.aiCacheDuration, aiCacheSource, account, s);
-                  return summary ? { type: "summary", result: summary } : null;
-                } catch (e) { console.warn("batch AI summary failed:", bookmarkUrl, e.message); aiFailed++; return null; }
+                  const summary = await callAI(s, prompt, pbpBookmarkAiOptions(s, account));
+                  if (!summary?.trim()) { aiFailed++; return null; }
+                  await pbpSetBookmarkAiCache(bookmarkUrl, "summary", summary, s.aiCacheDuration, aiCacheSource, account, s);
+                  return { type: "summary", result: summary };
+                } catch (e) {
+                  if (e?.code === "account_changed") throw e;
+                  console.warn("batch AI summary failed:", pbpSafeErrorName(e));
+                  aiFailed++;
+                  return null;
+                }
               })());
               if (aiTagsResolved) tags = [...tags, ...aiTagsResolved];
               if (summaryResolved) {

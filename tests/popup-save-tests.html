@@ -2717,24 +2717,23 @@ async function withPopupSubmitFixture(options, check) {
       assert(combinedCalls === 1, "leader did not start combined request");
       const rider = win.fetchAIArtifacts("summary", false, account, s, "local");
       await flushMicrotasks();
-      // Combined returns tags only (summary half empty), forcing rider to fall back to callSingle() without re-entering combined.
       resolveCombined({ tags: ["t1"], summary: "" });
       const [tagsOut, summaryOut] = await Promise.all([leader, rider]);
-      assert(JSON.stringify(tagsOut) === JSON.stringify(["t1"]) && summaryOut === "Single summary",
-        "unexpected leader/rider outputs");
-      assert(combinedCalls === 1 && singleSummaryCalls === 1,
-        "rider re-entered combined branch instead of exiting via callSingle(): combined=" + combinedCalls + ", single=" + singleSummaryCalls);
+      assert(tagsOut.join() === "t1" && summaryOut === "", "lost tags or accepted a made-up summary");
+      assert(combinedCalls === 1 && singleSummaryCalls === 0, "rider paid twice");
     });
 
-    test("combined half-empty replies fall back per artifact, never cache the empty half (A8)", () => {
-      assert(popupAiSource.includes("const halfOf = (both, which)"), "popup half extractor missing");
-      assert(popupAiSource.includes("mine != null ? mine : callSingle()"), "popup empty-requested-half must single-call");
-      assert(popupAiSource.includes("otherVal != null && pbpPopupAiAccountIsCurrent(account)"), "popup other-half cache must require content");
-      const tagGates = (backgroundSource.match(/aiTagsResolved === null/g) || []).length;
-      const sumGates = (backgroundSource.match(/summaryResolved === null/g) || []).length;
-      assert(tagGates >= 2 && sumGates >= 2, "SW quick-save AND batch must gate singles per artifact, got " + tagGates + "/" + sumGates);
-      assert((backgroundSource.match(/if \(parsed\.tags\.length\) \{/g) || []).length >= 2, "SW combined must cache tags only when non-empty");
-      assert((backgroundSource.match(/if \(parsed\.summary\) \{/g) || []).length >= 2, "SW combined must cache summary only when non-empty");
+    await testAsync("combined tags requester keeps the valid half without filing a missing summary", async () => {
+      const { slot, win } = acquirePopupUnitSlot();
+      const s = { pinboardToken: "alice:token", bookmarkService: "pinboard", aiProvider: "openai", aiCacheDuration: 60 };
+      slot.set("settings", s);
+      slot.set("pageInfo", { url: URL, pageText: "Body text" });
+      const writes = [], requests = [];
+      win.getAICache = async () => null;
+      win.setAICache = async (...args) => writes.push(args);
+      win.pbpAiCallViaSW = async ({ mode }) => { requests.push(mode); return { tags: ["ok"], summary: "" }; };
+      const tags = await win.fetchAIArtifacts("tags", false, win.pbpPopupAiAccount(), s, "local");
+      assert(tags.join() === "ok" && !writes.length && requests.join() === "combined", "empty summary was billed or cached");
     });
 
     await testAsync("op commits re-check URL equivalence after every await (H1 round 2)", async () => {
@@ -4848,19 +4847,18 @@ async function withPopupSubmitFixture(options, check) {
         "the free half was not filed for its later click");
     });
 
-    await testAsync("a combined parse failure (combined_parse_failed) falls back to the single call", async () => {
-      const h = makePopupAi({
-        settings: noTemplates,
-        respond: async (msg) => (msg.mode === "combined"
-          ? { ok: false, error: { code: "combined_parse_failed", message: "AI returned unparseable output" } }
-          : { ok: true, tags: ["fallback"], summary: null }),
-      });
-      const out = await h.fetchAIArtifacts("tags", false, h.account, h.snapshot, "local");
-      assert(h.calls.sent.length === 2, "expected combined then single, got " + h.calls.sent.length + " message(s)");
-      assert(h.calls.sent[0].mode === "combined" && h.calls.sent[1].mode === "single" && h.calls.sent[1].kind === "tags",
-        "the fallback was not a dedicated single call for this half");
-      assert(out.join(",") === "fallback", "the single fallback result did not surface: " + JSON.stringify(out));
-      assert(h.calls.cache.length === 0, "a failed combined call must not file anything");
+    await testAsync("leader and rider share a malformed combined failure with no paid fallback", async () => {
+      let finish;
+      const h = makePopupAi({ settings: noTemplates, respond: msg => msg.mode === "combined"
+        ? new Promise(resolve => { finish = resolve; }) : { ok: true, tags: ["fallback"], summary: "unexpected" } });
+      const first = h.fetchAIArtifacts("tags", false, h.account, h.snapshot, "local");
+      await flushMicrotasks();
+      const rider = h.fetchAIArtifacts("summary", false, h.account, h.snapshot, "local");
+      await flushMicrotasks();
+      finish({ ok: false, error: { code: "combined_parse_failed", message: "Invalid JSON" } });
+      const results = await Promise.allSettled([first, rider]);
+      assert(results.every(r => r.status === "rejected" && r.reason.code === "combined_parse_failed"), "failure lost");
+      assert(h.calls.sent.length === 1 && !h.calls.cache.length, "malformed combined response re-billed or cached");
     });
 
     await testAsync("Batch 1: non-parse combined failures never amplify into a second single call", async () => {
@@ -4916,19 +4914,17 @@ async function withPopupSubmitFixture(options, check) {
         "showAIError must localize output_refused");
     });
 
-    test("Batch 1: SW Quick Save and Batch Save guard combined fallback, requireComplete, and non-empty tag cache", () => {
-      assert(backgroundSource.includes("let aiCombinedFatal = false;"), "Quick Save must track fatal combined failure");
-      assert(backgroundSource.includes("let combinedFatal = false;"), "Batch Save must track fatal combined failure");
-      assert((backgroundSource.match(/e\?\.code === "combined_parse_failed"/g) || []).length >= 2,
-        "Quick Save and Batch Save must restrict combined single fallback to combined_parse_failed");
-      assert((backgroundSource.match(/callAI\([^;\n]*\{\s*requireComplete:\s*true\s*\}/g) || []).length >= 7,
-        "SW popup/quick-save/batch callAI sites must pass requireComplete:true");
-      assert(backgroundSource.includes("if (aiTags.length) await setAICache(")
-        && backgroundSource.includes("if (rawTags.length) await setAICache("),
-        "Quick Save and Batch Save must never cache empty tag arrays");
+    await testAsync("a cached companion still permits one explicit request for the missing half", async () => {
+      for (const kind of ["summary", "tags"]) {
+        const cached = kind === "tags" ? { summary: "owned" } : { tags: ["owned"] };
+        const h = makePopupAi({ settings: noTemplates, cached, respond: async () => ({ ok: true, summary: "new", tags: ["new"] }) });
+        const value = await h.fetchAIArtifacts(kind, false, h.account, h.snapshot, "local");
+        assert(String(value) === "new" && h.calls.sent.length === 1 && h.calls.sent[0].mode === "single" &&
+          h.calls.sent[0].kind === kind && !h.calls.cache.length, "regenerated a cached companion");
+      }
     });
 
-    await testAsync("a half-empty combined reply still falls through to the single call for that half", async () => {
+    await testAsync("a half-empty combined reply keeps only its good half without a second request", async () => {
       const h = makePopupAi({
         settings: noTemplates,
         respond: async (msg) => (msg.mode === "combined"
@@ -4936,9 +4932,7 @@ async function withPopupSubmitFixture(options, check) {
           : { ok: true, tags: ["late"], summary: null }),
       });
       const out = await h.fetchAIArtifacts("tags", false, h.account, h.snapshot, "local");
-      assert(out.join(",") === "late", "the empty half was treated as a result: " + JSON.stringify(out));
-      assert(h.calls.sent.length === 2 && h.calls.sent[1].mode === "single",
-        "an empty requested half must fall through to its own call");
+      assert(Array.isArray(out) && !out.length && h.calls.sent.length === 1, "empty half retried");
       const filed = h.calls.cache.map((args) => args[1]);
       assert(filed.join(",") === "summary", "only the half with content may be filed, filed: " + filed.join(","));
     });
