@@ -14,6 +14,7 @@ export const SITE_FIXTURES = Object.freeze([
   'import-layout', 'toc-layout', 'profile-layout', 'widget', 'blog-sidebar',
 ]);
 export const SITE_WIDTHS = Object.freeze({
+  bookmarks: [320, 360, 1440],
   'bundle-editor': [390, 768, 1440], 'import-layout': [390, 641, 768, 1024, 1080, 1440],
   'toc-layout': [390, 641, 768, 1024, 1080, 1440], 'profile-layout': [320, 390, 640, 641, 768, 1440],
 });

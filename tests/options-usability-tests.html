@@ -2097,13 +2097,26 @@ function assert(value, message) { if (!value) throw new Error(message || "assert
       assert(![...document.querySelectorAll(".connection-health-row")].some((r) => r.textContent.includes("deepseekToolsConnectionName")),
         "DeepSeek Tools row should stay absent when provider!=deepseek and neither key nor DeepSeek tool toggle is set");
 
+      const drive = () => [...document.querySelectorAll(".connection-health-row")].find(r => r.textContent.includes("Google Drive"));
+      drive().focus();
+      assert(document.activeElement === drive(), "could not focus the Drive row");
       voiceToggle.checked = true;
       await renderConnectionOverview();
+      assert(document.activeElement === drive(), "inserting another service lost the focused Drive row");
       let dsRow = [...document.querySelectorAll(".connection-health-row")].find((r) => r.textContent.includes("deepseekToolsConnectionName"));
       assert(!!dsRow && dsRow.textContent.includes("connectionNotConfigured"),
         "enabling Reader voice input without a DeepSeek key must surface DeepSeek Tools as not configured");
 
+      dsRow.focus();
+      assert(document.activeElement === dsRow, "could not focus the optional service before its removal");
       voiceToggle.checked = false;
+      await renderConnectionOverview();
+      assert(document.activeElement === drive(), "removing the focused service should hand off to the next row");
+      const pending = renderConnectionOverview();
+      voiceToggle.focus();
+      await pending;
+      assert(document.activeElement === voiceToggle, "late health refresh stole focus back into the overview");
+
       toolsInput.value = "sk-ds-tools-only";
       chrome.permissions.contains = async (q) => !!(q.origins?.[0]?.includes("api.deepseek.com") || q.permissions?.includes("identity"));
       await renderConnectionOverview();

@@ -390,6 +390,10 @@ async function renderConnectionOverview() {
     { id: "eudic", name: "Eudic", panel: "vocab", target: "vocab-eudic-test-btn",
       configured: !!$id("dict-eudic-token")?.value.trim(), permission: eudicPermission },
   ];
+  // A late connection test can refresh these rows while the keyboard
+  // is already here. Sample focus after the reads, just before removal.
+  const focused = document.activeElement;
+  const rowIndex = Array.from(host.children).indexOf(focused);
   host.replaceChildren();
   // Rows the user has to act on: a missing grant, a failed last test, a warning
   // tier, plus Pinboard itself while no valid token is set (nothing works
@@ -452,6 +456,7 @@ async function renderConnectionOverview() {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "connection-health-row";
+    button.dataset.healthId = item.id;
     button.addEventListener("click", () => pbpOpenOptionsTarget(item.panel, item.target));
     const name = document.createElement("span");
     name.className = "connection-health-name";
@@ -465,6 +470,10 @@ async function renderConnectionOverview() {
     host.appendChild(button);
     if (stateClass === "bad" || stateClass === "warn") issues++;
     if (stateClass === "ok") okRows++;
+  }
+  if (rowIndex >= 0) {
+    const same = Array.from(host.children).find(row => row.dataset.healthId === focused.dataset.healthId);
+    (same || host.children[rowIndex] || host.lastElementChild)?.focus();
   }
   const tokenMissing = !items[0].configured;
   _pbpConnectionOverviewSummary(issues, { tokenMissing, okRows });

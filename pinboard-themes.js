@@ -281,6 +281,13 @@ a.bundle:hover { color: var(--pinboard-link-hover) !important; }
 .search_button input[type="submit"]:hover { background: var(--pinboard-btn-bg-hover) !important; }
 
 /* ---- Bookmark list ---- */
+/* Native bookmark pages fix the main column at 700px. Keep the count
+   together while allowing long titles and descriptions to wrap. */
+@media (max-width: 760px) {
+  #main_column:has(.bookmark) { max-width: 100% !important; }
+  .bookmark .display { overflow-wrap: anywhere !important; }
+  .bookmark a.url_link { white-space: nowrap !important; }
+}
 .bookmark {
   background: var(--pinboard-bg-surface) !important; border: var(--pinboard-border-width) var(--pinboard-border-style) var(--pinboard-border) !important; border-radius: var(--pinboard-radius-md) !important; padding: 12px 16px !important; margin-bottom: 6px !important;
   display: flex !important;
@@ -1318,6 +1325,13 @@ a.bundle:hover { color: var(--pinboard-link-hover) !important; }
 .search_button input[type="submit"]:hover { background: var(--pinboard-btn-bg-hover) !important; }
 
 /* ---- Bookmark list ---- */
+/* Native bookmark pages fix the main column at 700px. Keep the count
+   together while allowing long titles and descriptions to wrap. */
+@media (max-width: 760px) {
+  #main_column:has(.bookmark) { max-width: 100% !important; }
+  .bookmark .display { overflow-wrap: anywhere !important; }
+  .bookmark a.url_link { white-space: nowrap !important; }
+}
 .bookmark {
   background: var(--pinboard-bg-surface) !important; border: var(--pinboard-border-width) var(--pinboard-border-style) var(--pinboard-border) !important; border-radius: var(--pinboard-radius-md) !important; padding: 12px 16px !important; margin-bottom: 6px !important;
   display: flex !important;
@@ -2312,6 +2326,13 @@ a.bundle:hover { color: var(--pinboard-link-hover) !important; }
 .search_button input[type="submit"]:hover { background: var(--pinboard-btn-bg-hover) !important; }
 
 /* ---- Bookmark list ---- */
+/* Native bookmark pages fix the main column at 700px. Keep the count
+   together while allowing long titles and descriptions to wrap. */
+@media (max-width: 760px) {
+  #main_column:has(.bookmark) { max-width: 100% !important; }
+  .bookmark .display { overflow-wrap: anywhere !important; }
+  .bookmark a.url_link { white-space: nowrap !important; }
+}
 .bookmark {
   background: transparent !important;
   display: flex !important;
@@ -3345,6 +3366,13 @@ a.bundle:hover { color: var(--pinboard-link-hover) !important; }
 .search_button input[type="submit"]:hover { background: var(--pinboard-btn-bg-hover) !important; }
 
 /* ---- Bookmark list ---- */
+/* Native bookmark pages fix the main column at 700px. Keep the count
+   together while allowing long titles and descriptions to wrap. */
+@media (max-width: 760px) {
+  #main_column:has(.bookmark) { max-width: 100% !important; }
+  .bookmark .display { overflow-wrap: anywhere !important; }
+  .bookmark a.url_link { white-space: nowrap !important; }
+}
 .bookmark {
   background: transparent !important;
   display: flex !important;
@@ -4376,6 +4404,13 @@ a.bundle:hover { color: var(--pinboard-link-hover) !important; }
 .search_button input[type="submit"]:hover { background: var(--pinboard-btn-bg-hover) !important; }
 
 /* ---- Bookmark list ---- */
+/* Native bookmark pages fix the main column at 700px. Keep the count
+   together while allowing long titles and descriptions to wrap. */
+@media (max-width: 760px) {
+  #main_column:has(.bookmark) { max-width: 100% !important; }
+  .bookmark .display { overflow-wrap: anywhere !important; }
+  .bookmark a.url_link { white-space: nowrap !important; }
+}
 .bookmark {
   background: transparent !important;
   display: flex !important;
@@ -5394,6 +5429,13 @@ a.bundle:hover { color: var(--pinboard-link-hover) !important; }
 .search_button input[type="submit"]:hover { background: var(--pinboard-btn-bg-hover) !important; }
 
 /* ---- Bookmark list ---- */
+/* Native bookmark pages fix the main column at 700px. Keep the count
+   together while allowing long titles and descriptions to wrap. */
+@media (max-width: 760px) {
+  #main_column:has(.bookmark) { max-width: 100% !important; }
+  .bookmark .display { overflow-wrap: anywhere !important; }
+  .bookmark a.url_link { white-space: nowrap !important; }
+}
 .bookmark {
   background: transparent !important;
   display: flex !important;
@@ -6340,6 +6382,13 @@ html.pbp-dark .search_button input[type="submit"] {
 html.pbp-dark .search_button input[type="submit"]:hover { background: var(--pinboard-btn-bg-hover) !important; }
 
 /* ---- Bookmark list ---- */
+/* Native bookmark pages fix the main column at 700px. Keep the count
+   together while allowing long titles and descriptions to wrap. */
+@media (max-width: 760px) {
+  html.pbp-dark #main_column:has(.bookmark) { max-width: 100% !important; }
+  html.pbp-dark .bookmark .display { overflow-wrap: anywhere !important; }
+  html.pbp-dark .bookmark a.url_link { white-space: nowrap !important; }
+}
 html.pbp-dark .bookmark {
   background: transparent !important;
   display: flex !important;
@@ -7417,6 +7466,13 @@ a.bundle:hover { color: var(--pinboard-link-hover) !important; }
 .search_button input[type="submit"]:hover { background: var(--pinboard-btn-bg-hover) !important; }
 
 /* ---- Bookmark list ---- */
+/* Native bookmark pages fix the main column at 700px. Keep the count
+   together while allowing long titles and descriptions to wrap. */
+@media (max-width: 760px) {
+  #main_column:has(.bookmark) { max-width: 100% !important; }
+  .bookmark .display { overflow-wrap: anywhere !important; }
+  .bookmark a.url_link { white-space: nowrap !important; }
+}
 .bookmark {
   background: var(--pinboard-bg-surface) !important; border: var(--pinboard-border-width) var(--pinboard-border-style) var(--pinboard-border) !important; border-radius: var(--pinboard-radius-md) !important; padding: 12px 16px !important; margin-bottom: 6px !important;
   display: flex !important;
@@ -8396,6 +8452,13 @@ a.bundle:hover { color: var(--pinboard-link-hover) !important; }
 .search_button input[type="submit"]:hover { background: var(--pinboard-btn-bg-hover) !important; }
 
 /* ---- Bookmark list ---- */
+/* Native bookmark pages fix the main column at 700px. Keep the count
+   together while allowing long titles and descriptions to wrap. */
+@media (max-width: 760px) {
+  #main_column:has(.bookmark) { max-width: 100% !important; }
+  .bookmark .display { overflow-wrap: anywhere !important; }
+  .bookmark a.url_link { white-space: nowrap !important; }
+}
 .bookmark {
   background: var(--pinboard-bg-surface) !important; border: var(--pinboard-border-width) var(--pinboard-border-style) var(--pinboard-border) !important; border-radius: var(--pinboard-radius-md) !important; padding: 12px 16px !important; margin-bottom: 6px !important;
   display: flex !important;
@@ -9380,6 +9443,13 @@ a.bundle:hover { color: var(--pinboard-link-hover) !important; }
 .search_button input[type="submit"]:hover { background: var(--pinboard-btn-bg-hover) !important; }
 
 /* ---- Bookmark list ---- */
+/* Native bookmark pages fix the main column at 700px. Keep the count
+   together while allowing long titles and descriptions to wrap. */
+@media (max-width: 760px) {
+  #main_column:has(.bookmark) { max-width: 100% !important; }
+  .bookmark .display { overflow-wrap: anywhere !important; }
+  .bookmark a.url_link { white-space: nowrap !important; }
+}
 .bookmark {
   background: var(--pinboard-bg-surface) !important; border: var(--pinboard-border-width) var(--pinboard-border-style) var(--pinboard-border) !important; border-radius: var(--pinboard-radius-md) !important; padding: 12px 16px !important; margin-bottom: 6px !important;
   display: flex !important;
@@ -10373,6 +10443,13 @@ a.bundle:hover { color: var(--pinboard-link-hover) !important; }
 .search_button input[type="submit"]:hover { background: var(--pinboard-btn-bg-hover) !important; }
 
 /* ---- Bookmark list ---- */
+/* Native bookmark pages fix the main column at 700px. Keep the count
+   together while allowing long titles and descriptions to wrap. */
+@media (max-width: 760px) {
+  #main_column:has(.bookmark) { max-width: 100% !important; }
+  .bookmark .display { overflow-wrap: anywhere !important; }
+  .bookmark a.url_link { white-space: nowrap !important; }
+}
 .bookmark {
   background: var(--pinboard-bg-surface) !important; border: var(--pinboard-border-width) var(--pinboard-border-style) var(--pinboard-border) !important; border-radius: var(--pinboard-radius-md) !important; padding: 12px 16px !important; margin-bottom: 6px !important;
   display: flex !important;
@@ -11379,6 +11456,13 @@ a.bundle:hover { color: var(--pinboard-link-hover) !important; }
 .search_button input[type="submit"]:hover { background: var(--pinboard-btn-bg-hover) !important; }
 
 /* ---- Bookmark list ---- */
+/* Native bookmark pages fix the main column at 700px. Keep the count
+   together while allowing long titles and descriptions to wrap. */
+@media (max-width: 760px) {
+  #main_column:has(.bookmark) { max-width: 100% !important; }
+  .bookmark .display { overflow-wrap: anywhere !important; }
+  .bookmark a.url_link { white-space: nowrap !important; }
+}
 .bookmark {
   background: transparent !important;
   display: flex !important;
@@ -12377,6 +12461,13 @@ a.bundle:hover { color: var(--pinboard-link-hover) !important; }
 .search_button input[type="submit"]:hover { background: var(--pinboard-btn-bg-hover) !important; }
 
 /* ---- Bookmark list ---- */
+/* Native bookmark pages fix the main column at 700px. Keep the count
+   together while allowing long titles and descriptions to wrap. */
+@media (max-width: 760px) {
+  #main_column:has(.bookmark) { max-width: 100% !important; }
+  .bookmark .display { overflow-wrap: anywhere !important; }
+  .bookmark a.url_link { white-space: nowrap !important; }
+}
 .bookmark {
   background: var(--pinboard-bg-surface) !important; border: var(--pinboard-border-width) var(--pinboard-border-style) var(--pinboard-border) !important; border-radius: var(--pinboard-radius-md) !important; padding: 12px 16px !important; margin-bottom: 6px !important;
   display: flex !important;
@@ -13382,6 +13473,13 @@ a.bundle:hover { color: var(--pinboard-link-hover) !important; }
 .search_button input[type="submit"]:hover { background: var(--pinboard-btn-bg-hover) !important; }
 
 /* ---- Bookmark list ---- */
+/* Native bookmark pages fix the main column at 700px. Keep the count
+   together while allowing long titles and descriptions to wrap. */
+@media (max-width: 760px) {
+  #main_column:has(.bookmark) { max-width: 100% !important; }
+  .bookmark .display { overflow-wrap: anywhere !important; }
+  .bookmark a.url_link { white-space: nowrap !important; }
+}
 .bookmark {
   background: var(--pinboard-bg-surface) !important; border: var(--pinboard-border-width) var(--pinboard-border-style) var(--pinboard-border) !important; border-radius: var(--pinboard-radius-md) !important; padding: 12px 16px !important; margin-bottom: 6px !important;
   display: flex !important;

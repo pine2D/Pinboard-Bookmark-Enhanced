@@ -383,7 +383,7 @@ try {
       }
       });
     }
-    await run('bookmarks', async () => {
+    await run('bookmarks', async recordWidth => {
     await fixture('bookmarks');
     await readable(key, '.description, .description blockquote');
     await readable(key, '.star span', 3);
@@ -412,6 +412,31 @@ try {
       if (ptSiteProbe.pillLeaks > 0 || ptSiteProbe.cells.some(c => c.pl < 6 || c.pr < 6 || c.bb < 1) || ptSiteProbe.cells[0].bt < 1) {
         failures.push(`${key} Platinum residual pill or table[cellspacing] padding/border failed: ${JSON.stringify(ptSiteProbe)}`);
       }
+    }
+    await page.evaluate(() => {
+      for (const body of document.querySelectorAll('#bookmarks .bookmark .display')) {
+        const title = document.createElement('a'), count = document.createElement('a');
+        title.href = '#title'; title.className = 'bookmark_title'; title.textContent = 'Leseliste · Öffentlichkeitsarbeitsmaterialien';
+        count.href = '#count'; count.className = 'url_link'; count.textContent = '24 others';
+        body.prepend(title, ' ', count);
+        body.querySelector('.description').prepend('한국어 中文 日本語 Lesezeichen ');
+      }
+    });
+    for (const width of audit.values('site.bookmarks', 'viewport', SITE_WIDTHS.bookmarks)) {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.mouse.move(1, 1);
+      const layout = await page.evaluate(() => {
+        const main = document.getElementById('main_column');
+        const labels = [...main.querySelectorAll('.bookmark_title, .url_link, .description')];
+        const counts = main.querySelectorAll('.bookmark .url_link');
+        return { rows: counts.length, split: [...counts].some(a => a.getClientRects().length > 1), page: document.documentElement.scrollWidth, column: main.offsetWidth,
+          clipped: labels.filter(n => !n.checkVisibility() || n.getBoundingClientRect().right > innerWidth + 1).length };
+      });
+      checks++;
+      if (!layout.rows || (!key.startsWith('platinum-') && layout.split) || layout.page > width + 1 || layout.clipped || (width === 1440 && layout.column !== 700)) {
+        failures.push(`${key} bookmarks at ${width}px: ${JSON.stringify(layout)}`);
+      }
+      recordWidth(width);
     }
     });
     for (const [name, selector] of [['subscriptions', 'a.delete'], ['bundles', 'a.edit, a.destroy']]) {

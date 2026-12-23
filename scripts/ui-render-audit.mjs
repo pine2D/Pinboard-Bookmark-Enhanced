@@ -8043,23 +8043,29 @@ async function runMediaPreferenceChecks(page, cdp, surface, theme, results) {
       // in-between edge colour, which the selected / unselected comparison
       // below would take for a line (final review #6).
       await settleAnimations(page);
-      const probe = await captureMediaProbe(page, scenario, check);
-      const selectorByCheck = {
-        mediaQuery: scenario.query,
-        textVisible: check.text,
-        textContrast: check.text,
-        controlVisible: check.control,
-        focusCue: check.focus,
-        selectedCue: check.selected,
-      };
-      for (const verdict of evaluateMediaProbe(probe, check)) {
-        results.push({
-          surface,
-          theme,
-          selector: selectorByCheck[verdict.check] || check.control,
-          state: `media:${scenario.id}`,
-          ...verdict,
-        });
+      // Save has its own outline. Also exercise a quick action whose
+      // ordinary focus shadow disappears in forced colours.
+      const targets = surface === "popup" && scenario.id === "forced-colors"
+        ? [check, { ...check, focus: "#jina-md-history-btn" }] : [check];
+      for (const target of targets) {
+        const probe = await captureMediaProbe(page, scenario, target);
+        const selectorByCheck = {
+          mediaQuery: scenario.query,
+          textVisible: target.text,
+          textContrast: target.text,
+          controlVisible: target.control,
+          focusCue: target.focus,
+          selectedCue: target.selected,
+        };
+        for (const verdict of evaluateMediaProbe(probe, target)) {
+          results.push({
+            surface,
+            theme,
+            selector: selectorByCheck[verdict.check] || target.control,
+            state: `media:${scenario.id}`,
+            ...verdict,
+          });
+        }
       }
       probes += 1;
     } finally {
@@ -11467,7 +11473,13 @@ async function runChecks(ctx, closeBrowser) {
         const media = mediaIds.filter((id) => renderThemes(audit, id).includes(theme));
         if (media.length) {
           // Media-only selections need their own surface navigation.
-          if (!themeChecks.length && !paint) await page.goto(`${extBase}${SURFACE_PAGES[surface]}`, { waitUntil: "load", timeout: TIMEOUT_MS });
+          if (!themeChecks.length && !paint) {
+            await page.goto(`${extBase}${SURFACE_PAGES[surface]}`, { waitUntil: "load", timeout: TIMEOUT_MS });
+            // A directly loaded popup rejects its own extension URL after
+            // async tab discovery. Wait for that state before the media
+            // fixture reveals the form, or startup can disable Save again.
+            if (surface === "popup") await page.waitForSelector("#main-section.unsupported-url", { state: "attached", timeout: TIMEOUT_MS });
+          }
           mediaProbeCount += await runMediaPreferenceChecks(page, mediaSession, surface, theme, results);
           for (const id of media) audit.complete(id, { theme: theme || "default" });
         }

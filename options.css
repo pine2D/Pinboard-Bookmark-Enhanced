@@ -1231,6 +1231,12 @@ html[data-theme] .opt-error {
   border-color: var(--opt-focus-bd);
   box-shadow: var(--opt-focus-ring);
 }
+@media (forced-colors: active) {
+  .btn:focus-visible {
+    outline: 1px solid Highlight;
+    outline-offset: 2px;
+  }
+}
 .btn:is(:disabled, [aria-busy="true"]:where([aria-disabled="true"])) {
   opacity: 0.45;
   cursor: not-allowed;
@@ -4414,6 +4420,9 @@ html[data-theme="flexoki-dark"] #panel-vocab .disclosure-body > .hint {
    lower specificity; ui-contract checks every value box kind is listed here
    and that no outline-suppressing rule out-ranks this one. */
 @media (forced-colors: active) {
+  .options-search-result:focus-visible,
+  .connection-health-row:focus-visible,
+  .wayback-perm-help:focus-visible,
   .fg :is(input[type="text"], input[type="password"], input[type="number"], select, textarea):focus-visible,
   .mobile-tab-picker select:focus-visible,
   .options-search input[type="search"]:focus-visible {

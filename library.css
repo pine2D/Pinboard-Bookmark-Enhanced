@@ -339,6 +339,12 @@ html[data-theme] { --lib-scrollbar-thumb: var(--lib-fg-muted); }
   border-color: var(--lib-focus-bd);
   box-shadow: var(--lib-focus-ring);
 }
+@media (forced-colors: active) {
+  .btn:focus-visible {
+    outline: 1px solid Highlight;
+    outline-offset: 2px;
+  }
+}
 .btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
@@ -3588,6 +3594,7 @@ select[data-listbox] { height: var(--lib-control-h); box-sizing: border-box; }
    that no outline-suppressing focus rule out-ranks it). The group-unit shell
    keeps its :has() trigger; its text passenger draws nothing (§8 law 2). */
 @media (forced-colors: active) {
+  .vocab-ref .xp-dict-connect:focus-visible,
   .listbox-btn:focus-visible:not(:disabled),
   .vocab-note-input:focus-visible:not(:disabled),
   .vocab-group-unit:has(> input[type="text"]:focus):not(:disabled) {

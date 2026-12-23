@@ -161,7 +161,14 @@ a.bundle:hover { color: ${v("link-hover")} !important; }
 }
 .search_button input[type="submit"]:hover { background: ${v("btn-bg-hover")} !important; }
 
-/* ---- Bookmark list ---- */
+/* ---- Bookmark list ---- */${tokens.patterns?.["window-chrome"] === "platinum" ? "" : `
+/* Native bookmark pages fix the main column at 700px. Keep the count
+   together while allowing long titles and descriptions to wrap. */
+@media (max-width: 760px) {
+  #main_column:has(.bookmark) { max-width: 100% !important; }
+  .bookmark .display { overflow-wrap: anywhere !important; }
+  .bookmark a.url_link { white-space: nowrap !important; }
+}`}
 .bookmark {
   ${bookmarkStyle === "card"
     ? `background: ${v("bg-surface")} !important; border: ${v("border-width")} ${v("border-style")} ${v("border")} !important; border-radius: ${v("radius-md")} !important; padding: 12px 16px !important; margin-bottom: 6px !important;`

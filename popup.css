@@ -342,6 +342,12 @@ button.action-link {
   border-color: var(--pp-focus-bd);
   box-shadow: var(--pp-focus-ring);
 }
+@media (forced-colors: active) {
+  .btn:focus-visible {
+    outline: 1px solid Highlight;
+    outline-offset: 2px;
+  }
+}
 .btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
@@ -645,7 +651,7 @@ html[data-section="login"] .quick-actions { display: none !important; }
 }
 .login-body button { padding: var(--pp-sp-2) var(--pp-sp-6); font-size: 12px; cursor: pointer; transition: background var(--pp-motion-state), border-color var(--pp-motion-state); }
 .login-body button:active:not(:disabled) { transform: scale(0.97); }
-.login-body button:focus-visible { outline: none; border-color: var(--pp-focus-bd); box-shadow: var(--pp-focus-ring); }
+.login-body button:focus-visible { border-color: var(--pp-focus-bd); box-shadow: var(--pp-focus-ring); }
 .error-text { color: var(--pp-danger-quiet-fg); font-size: 11px; margin-top: var(--pp-sp-2); }
 
 /* ===================== Message-surface family =====================
@@ -3962,6 +3968,17 @@ html[data-theme] .md-strip-btn:focus-visible { border-color: var(--pp-focus-bd);
    specificity; ui-contract checks every box is listed here and that no
    outline-suppressing rule out-ranks this one. */
 @media (forced-colors: active) {
+  /* The scrolling history list leaves just the row's 1px border outside
+     its open button. A larger offset would clip three sides. */
+  .pp-rh-open:focus-visible {
+    outline: 1px solid Highlight;
+    outline-offset: 0;
+  }
+  .pp-rh-clear:focus-visible,
+  .pp-rh-remove:focus-visible,
+  .offline-queue-item > .actions button:focus-visible,
+  .md-strip-btn:focus-visible,
+  .qbtn:focus-visible,
   .field > input[type="text"]:focus-visible:not(:disabled),
   .field > textarea:focus-visible:not(:disabled),
   input[type="text"].search-field:focus-visible:not(:disabled),

@@ -181,6 +181,11 @@ function btnRules(ns) {
       ["border-color", `var(--${ns}-focus-bd)`],
       ["box-shadow", `var(--${ns}-focus-ring)`],
     ]),
+    // Windows High Contrast suppresses the normal ring shadow.
+    rule(".btn:focus-visible", [
+      ["outline", "1px solid Highlight"],
+      ["outline-offset", "2px"],
+    ], { media: "(forced-colors: active)" }),
     // :disabled opacity intentionally drops contrast — WCAG 1.4.3 exempts
     // disabled controls; render oracle must skip this state (§3.4).
     rule(`.btn${disabled}`, [["opacity", "0.45"], ["cursor", "not-allowed"]]),

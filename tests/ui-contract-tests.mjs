@@ -4163,6 +4163,69 @@ function forcedOutlineReport(text, { targetsOf, required, outlineSelector = () =
   }
   return { outlines, missing, outranked };
 }
+// Follow the shadow-only focus recipe, including controls built after load.
+// Give runtime buttons their real hosts so theme and ancestor overrides count.
+function buttonForcedReport(sheet, html, mounts, required) {
+  const nodes = htmlNodes(html);
+  const scope = scanScopeOf(nodes);
+  for (const [host, fragment] of mounts) {
+    const parent = nodes.find(n => n.attrs.id === host || n.tag === host);
+    if (!parent) throw new Error("Missing runtime button host: " + host);
+    for (const n of htmlNodes(fragment)) {
+      if (n.parent.tag === "#root") n.parent = parent;
+      n.unplaced = true;
+      nodes.push(n);
+      for (const cls of n.classes) scope.classes.add(cls);
+    }
+  }
+  const selectors = new Set(required);
+  for (const r of parseStyleRules(sheet)) {
+    if (inForcedColors(r) || !r.selectors.some(s => s.includes(":focus-visible"))) continue;
+    const decls = parseDeclarations(r.body);
+    if (!decls.some(d => Object.hasOwn(OUTLINE_OFF, d.property) && OUTLINE_OFF[d.property].test(d.value.trim())) ||
+        !decls.some(d => d.property === "box-shadow" && d.value.includes("-focus-ring"))) continue;
+    for (const sel of r.selectors) {
+      if (sel.includes(":focus-visible") && !acceptsFieldFocusCore(sel)) selectors.add(sel);
+    }
+  }
+  const buttons = nodes.filter(n => n.tag === "button" || n.tag === "a" || n.classes.includes("btn"));
+  const targetsOf = sel => buttons.filter(n => selectorReaches(sel, n, scope));
+  const report = forcedOutlineReport(sheet, {
+    required: [...selectors].map(sel => ({ sel, label: sel })),
+    targetsOf, outlineSelector: sel => selectors.has(sel),
+  });
+  for (const sel of selectors) if (!targetsOf(sel).length) report.missing.push("no target for " + sel);
+  return report;
+}
+for (const [name, html, sheet, mounts] of [
+  ["popup", popupHtml, popupCss, [
+    ["body", '<div id="jina-md-history-pop"><button class="pp-rh-clear"></button><button class="pp-rh-open"></button><button class="pp-rh-remove"></button></div>'],
+    ["offline-queue-list", '<div class="offline-queue-item"><div class="actions"><button class="offline-queue-retry"></button></div></div>'],
+  ]],
+  ["options", optionsHtml, optionsCss, [
+    ["options-search-results", '<button class="options-search-result"></button>'],
+    ["connection-health", '<button class="connection-health-row"></button>'],
+    ["wayback-log", '<button class="wayback-perm-help"></button>'],
+  ]],
+  ["library", libraryHtml, libraryCss, [
+    ["vocab-ref-result", '<button class="xp-dict-connect"></button><a class="xp-dict-connect"></a>'],
+    ["vocab-detail", '<button class="btn btn-sm vocab-detail-status"></button>'],
+  ]],
+]) {
+  const { missing, outranked } = buttonForcedReport(sheet, html, mounts,
+    name === "popup" ? [".btn:focus-visible", ".qbtn:focus-visible"] : [".btn:focus-visible"]);
+  check(!missing.length && !outranked.length, name + " forced-colour button focus: " + [...missing, ...outranked].join(", "));
+}
+{
+  const report = buttonForcedReport(`
+    .dynamic:focus-visible { outline: none; box-shadow: var(--pp-focus-ring); }
+    @media (forced-colors: active) { .qbtn:focus-visible { outline: 1px solid Highlight; outline-offset: 2px; } }
+    html[data-theme] .qbtn:focus-visible { outline: none; }
+  `, '<html><body><button class="qbtn"></button></body></html>',
+  [["body", '<button class="dynamic"></button>']], [".qbtn:focus-visible"]);
+  check(report.missing.join() === ".dynamic:focus-visible" && report.outranked.length === 1,
+    "button focus catches an unprotected runtime control and a theme overriding a static control");
+}
 // (d) F10 (spec §2.2 / §2.3): a small button's ghost chip inside a value box
 //     must stay a visible plane (>= FILL_SEPARATE_MIN, imported from the
 //     deriver) against the fill the box ACTUALLY paints beneath it, on every
