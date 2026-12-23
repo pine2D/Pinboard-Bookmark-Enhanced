@@ -382,6 +382,45 @@ function pbpAnnounce(text) {
   setTimeout(() => { if (el.isConnected) el.textContent = msg; }, 0);
 }
 
+// A visual counterpart to the caller's live region. One quiet message, never
+// another popover (which would participate in focus and shortcut handling).
+let _readerNotice, _readerNoticeFade, _readerNoticeHide;
+function pbpReaderNotice(source, message, tone = "info") {
+  if (!message && _readerNotice?.dataset.readerNotice !== source) return;
+  clearTimeout(_readerNoticeFade);
+  clearTimeout(_readerNoticeHide);
+  if (!message) { _readerNotice.remove(); _readerNotice = null; return; }
+  if (!_readerNotice) {
+    _readerNotice = document.createElement("div");
+    _readerNotice.className = "msg-bar";
+    _readerNotice.setAttribute("aria-hidden", "true");
+    document.body.append(_readerNotice);
+  }
+  const el = _readerNotice;
+  el.dataset.readerNotice = source;
+  el.dataset.state = tone;
+  delete el.dataset.fading;
+  el.style.removeProperty("top");
+  const icon = document.createElement("span");
+  icon.innerHTML = PBP_ICONS[{ok:"check", error:"cross", busy:"clock"}[tone] || "info"];
+  const label = document.createElement("span");
+  label.textContent = message;
+  el.replaceChildren(icon, label);
+  // Sticky translation confirmation and the pinned dictionary can occupy
+  // the same corner. Move below them only when their rectangles intersect.
+  for (const other of document.querySelectorAll("#tr-ask:not([hidden]), #explain-pop:popover-open, #pb-hl-bar:popover-open")) {
+    const a = el.getBoundingClientRect(), b = other.getBoundingClientRect();
+    if (b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top && b.bottom + a.height + 16 < innerHeight) {
+      el.style.top = "calc(" + Math.ceil(b.bottom) + "px + var(--sp-2))";
+    }
+  }
+  if (tone === "busy") return;
+  _readerNoticeFade = setTimeout(() => {
+    el.dataset.fading = "1";
+    _readerNoticeHide = setTimeout(() => pbpReaderNotice(source, ""), 200);
+  }, tone === "ok" ? 2000 : 4200);
+}
+
 function renderLoadingState(message, note) {
   const view = document.getElementById("rendered-view");
   if (view) {

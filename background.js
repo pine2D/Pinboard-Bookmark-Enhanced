@@ -1984,6 +1984,31 @@ async function pbpPrepareReaderSaveIntent(intent, action, draft, settings, auth,
   return { intent: { ...kept, mode: "update", ...(action === "edit" ? draft : { toread: action === "later" }), time: stored.time } };
 }
 
+// Defaults belong to a creation, never to an existing record or an explicit
+// Apply. Preserve the draft's spelling (and Pinboard's literal quotes).
+function pbpReaderInitialTags(context, settings, action) {
+  const service = pbpBookmarkServiceId(settings);
+  const line = typeof context.bookmarkDraft?.tags === "string" ? context.bookmarkDraft.tags
+    : Array.isArray(context.tags) ? pbpSerializeIntentTags(context.tags, service) : "";
+  const defaults = typeof settings.mdDefaultTags === "string" ? settings.mdDefaultTags.trim() : "";
+  if (!defaults || (action !== "save" && action !== "later")) return line;
+  let names;
+  try { names = service === "pinboard" ? line.split(/\s+/).filter(Boolean) : pbpBookmarkParseTags(line); }
+  catch (_) { /* swallow-ok: keep malformed handoff intact for the existing tag validation */ return line; }
+  const seen = new Set(names.map(pbpTagDedupeKey));
+  for (const raw of pbpSplitTagInput(defaults)) {
+    // A self-hosted name may contain spaces. A Pinboard name cannot.
+    const value = raw.trim();
+    const name = service === "pinboard" ? pbpMintTagName(value, {service, separator:settings.aiTagSeparator})
+      : service === "karakeep" ? value.replace(/^[#\s]+/, "") : value;
+    const key = pbpTagDedupeKey(name);
+    if (!name || seen.has(key)) continue;
+    names.push(name);
+    seen.add(key);
+  }
+  return pbpSerializeIntentTags(names, service);
+}
+
 function pbpReaderInitialIntent(context, settings, action) {
   const originalDraft = context.bookmarkDraft;
   const linkding = pbpBookmarkServiceId(settings) === "linkding";
@@ -2001,7 +2026,7 @@ function pbpReaderInitialIntent(context, settings, action) {
       : String(context.title ?? "").trim() || context.bookmarkUrl,
     notes: typeof originalDraft?.notes === "string" ? originalDraft.notes : typeof context.description === "string" ? context.description : "",
     ...(summary !== undefined ? { summary } : {}),
-    tags: typeof originalDraft?.tags === "string" ? originalDraft.tags : Array.isArray(context.tags) ? pbpSerializeIntentTags(context.tags, pbpBookmarkServiceId(settings)) : "",
+    tags: pbpReaderInitialTags(context, settings, action),
     // A linkding bookmark the reader creates starts unshared, whatever the
     // popup's Share box said (user decision 2026-11-01). Only a click on the
     // reader editor's own Share box records a sharing choice (md-bookmark.js).
@@ -2271,7 +2296,12 @@ async function pbpReaderBookmarkRequest(message, sender) {
   // Changed elsewhere: the reader takes the bookmark as the check found it.
   const { latestPost, ...answer } = result || {};
   const latest = result?.reason === "changed_elsewhere" && latestPost ? pbpReaderStateBookmark(context, latestPost) : null;
-  return { ...answer, ...(latest ? { bookmark: latest } : {}), account: context.account };
+  // Return the effective creation flag before the slower metadata refresh.
+  // Settings can change between opening the article and actually saving it.
+  return { ...answer, ...(latest ? { bookmark: latest } : {}),
+    ...(result?.status === "saved" && result.mutation === "created" ? { toread: draft ? draft.toread : intent.toread } : {}),
+    ...(result?.reason === "tag_too_long" && !draft ? { sentTags: intent.tags } : {}),
+    account: context.account };
 }
 
 async function pbpRouteReaderSaveCommand(command, tab) {

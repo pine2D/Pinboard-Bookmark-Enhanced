@@ -1038,6 +1038,7 @@ const SETTINGS_DEFAULTS = {
   dictTtsVoice: "browser",
   mdFontFamily: "sans",
   mdLeadingTier: 0,
+  mdDefaultTags: "",
   mdDefaultZen: false,
   // @generated:settings-schema end (settings-defaults-tail)
 };
@@ -4011,7 +4012,7 @@ async function pbpDrainOfflineQueue(queueIds, { getItem, sendItem, removeItem, o
 //   writes it; a primed [] on a fresh device would win last-writer-wins over
 //   the list the cloud already holds and erase every synced entry.
 // @generated:settings-schema start (prime-excluded-keys)
-const PRIME_EXCLUDED_KEYS = ["bgSaveMode", "dictAiAutoGenerate", "aiCustomProviders", "mdFontFamily", "mdLeadingTier", "mdDefaultZen"];
+const PRIME_EXCLUDED_KEYS = ["bgSaveMode", "dictAiAutoGenerate", "aiCustomProviders", "mdFontFamily", "mdLeadingTier", "mdDefaultZen", "mdDefaultTags"];
 // @generated:settings-schema end (prime-excluded-keys)
 
 function pbpDictDefaultView(settings = {}) {

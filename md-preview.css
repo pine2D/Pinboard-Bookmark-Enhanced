@@ -2197,6 +2197,31 @@ html.motion-ready .send-menu[hidden] {
   border: 1px solid var(--border); border-left: 3px solid var(--link);
   border-radius: var(--radius-md);
 }
+/* Keyboard feedback sits outside the article and the auto-hiding Zen bar. */
+.msg-bar[data-reader-notice] {
+  position: fixed; z-index: 29; top: var(--sp-3); right: var(--sp-3);
+  display: flex; align-items: flex-start; gap: var(--sp-2);
+  width: fit-content; max-width: min(340px, calc(100vw - 2 * var(--sp-3)));
+  box-sizing: border-box; pointer-events: none; user-select: none;
+  background: var(--surface); color: var(--fg); font-size: 13px; line-height: 20px;
+  overflow-wrap: anywhere; box-shadow: var(--pt-window-shadow, 0 4px 16px rgba(28, 27, 26, 0.16));
+}
+.msg-bar[data-reader-notice] > span:first-child {
+  display: grid; place-items: center; height: 20px; flex: none; color: var(--link);
+}
+.msg-bar[data-reader-notice][data-state="ok"] { border-left-color: var(--success); }
+.msg-bar[data-reader-notice][data-state="ok"] > span:first-child { color: var(--success); }
+.msg-bar[data-reader-notice][data-state="error"] > span:first-child { color: var(--danger); }
+body.zen .msg-bar[data-reader-notice] { top: calc(12px + 36px + var(--sp-2)); }
+@media (min-width: 1281px) {
+  body.ask-open .msg-bar[data-reader-notice] { right: calc(480px + var(--sp-3)); }
+}
+@media (max-width: 600px) {
+  .msg-bar[data-reader-notice] {
+    top: calc(12px + 36px + var(--sp-2)); left: var(--sp-3); margin-inline: auto;
+  }
+}
+@media print { .msg-bar[data-reader-notice] { display: none; } }
 .msg-bar[hidden] { display: none; }
 .msg-bar.error, .msg-bar[data-state="error"] { color: var(--danger); border-left-color: var(--danger); }
 .msg-bar[data-fading="1"] { opacity: 0; }

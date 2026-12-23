@@ -9020,6 +9020,10 @@ async function openReaderSurface(name) {
       details.open = true;
       return shown(document.getElementById("btn-dl-epub"));
     }
+    case "reader-notice": {
+      window.pbpReaderNotice("bookmark", t("readerBookmarkRefreshFailed"), "info");
+      return shown(document.querySelector(".msg-bar[data-reader-notice]"));
+    }
     case "reader-bookmark-footer": {
       const footer = document.getElementById(name);
       if (!footer) return "reader save footer did not mount";
@@ -9279,6 +9283,7 @@ async function closeReaderSurface(name) {
   switch (name) {
     case "reader-source-details": { document.getElementById(name).open = false; return; }
     case "export-more": { document.getElementById(name).open = false; return; }
+    case "reader-notice": window.pbpReaderNotice("bookmark", ""); return;
     case "reader-bookmark-footer": { window.scrollTo({ top: 0, behavior: "instant" }); return; }
     case "reader-bookmark-editor":
     case "reader-bookmark-title-error":

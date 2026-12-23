@@ -1644,6 +1644,21 @@ export const SETTINGS_SCHEMA = deepFreeze([
     backupEnumOrder: 17,
   },
   {
+    key: "mdDefaultTags",
+    section: "tail",
+    defaultValue: "",
+    primeExcluded: true,
+    primeExcludedOrder: 7,
+    options: {
+      panel: "reader",
+      domId: "opt-md-default-tags",
+      reset: { mode: "field", order: 15 },
+      load: { map: "fieldMap", section: "tail", order: 27, form: "bare" },
+      collect: { section: "tail", order: 58, kind: "trim" },
+      htmlDefault: { check: "value" },
+    },
+  },
+  {
     key: "mdDefaultZen",
     section: "tail",
     defaultValue: false,

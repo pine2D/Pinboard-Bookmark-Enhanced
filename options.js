@@ -2309,6 +2309,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         "opt-md-video-use-login": true,
         "opt-reader-voice-input": false,
         "opt-md-default-zen": false,
+        "opt-md-default-tags": "",
       },
       after: () => {
         pbpResetPreviewModels(_previewModelReset, _previewModelMap, _previewModelEdits);
@@ -3777,6 +3778,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     "dict-anki-key": s.dictAnkiKey || "",
     "dict-eudic-token": s.dictEudicToken || "",
     "dict-tts-voice": s.dictTtsVoice === "stella" || s.dictTtsVoice === "tide" ? s.dictTtsVoice : "browser",
+    "opt-md-default-tags": s.mdDefaultTags,
     // @generated:settings-schema end (field-map-tail)
   };
   for (const [id, val] of Object.entries(fieldMap)) {
@@ -5086,6 +5088,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       readerVoiceInputEnabled: $id("opt-reader-voice-input").checked,
       dictTtsVoice: $id("dict-tts-voice").value,
       mdDefaultZen: $id("opt-md-default-zen").checked,
+      mdDefaultTags: $id("opt-md-default-tags").value.trim(),
       // @generated:settings-schema end (collect-form-tail)
       // Bespoke / computed setting collectors (AST-verified against SETTINGS_SCHEMA)
       aiCacheDuration: (() => {

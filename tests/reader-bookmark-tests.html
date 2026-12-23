@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="94"><title>Reader Bookmark Tests</title></head><body>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="95"><title>Reader Bookmark Tests</title></head><body>
 <div id="results"></div><script src="../shared.js"></script><script src="../wayback.js"></script><script src="../bookmark-services.js"></script><script src="fixtures/case-filter.js"></script><script src="fixtures/chrome-mock.js"></script><script src="fixtures/sw-realm.js"></script><script>
 function assert(x, msg) { if (!x) throw new Error(msg || "assertion failed"); }
 function equal(a, b) { assert(a === b, JSON.stringify(a) + " !== " + JSON.stringify(b)); }
@@ -317,6 +317,31 @@ await test("later preserves server title notes tags privacy and original bookmar
 await test("mark read only clears toread and repeated read remains idempotent", async () => {
   const h = await harness(); let p = await h.pbpPrepareReaderSaveIntent(base(), "read", null, { pinboardToken: h.env.token }, { account: "alice", epoch: 1 }); equal(p.intent.toread, false); equal(p.intent.tags, "server two");
   h.env.post.toread = "no"; p = await h.pbpPrepareReaderSaveIntent(base(), "read", null, { pinboardToken: h.env.token }, { account: "alice", epoch: 1 }); equal(p.intent.mode, "skip");
+});
+await test("reader tag defaults join the draft for new saves only and can be cleared in the editor", async () => {
+  for (const service of ["pinboard", "linkding", "karakeep"]) {
+    const account = service === "pinboard" ? "alice" : service + ":fixture";
+    const existing = service === "pinboard" ? 'River literal"tag' : 'River "Deep Learning"';
+    const expected = existing + (service === "pinboard" ? " reading 精读" : ' reading 精读 "New York"');
+    const h = await harness({account, service, post:null, slot:{account,bookmarkDraft:{title:"Draft",tags:existing}},
+      settings:{mdDefaultTags:'river,reading READING，精读' + (service === "pinboard" ? "" : ' "New York"')}});
+    const state = await h.pbpReaderBookmarkRequest({type:"mdReaderBookmarkState", account}, SENDER);
+    equal(state.bookmark.tags, expected);
+    for (const action of ["save","later"]) {
+      await h.pbpReaderBookmarkRequest({type:"mdReaderBookmarkSave", account, action}, SENDER);
+      equal(h.env.submitted.intent.tags, expected);
+    }
+    const auth = {account, service, epoch:1};
+    const draft = {title:"Draft", tags:"", notes:"", private:true, toread:false};
+    const cleared = await h.pbpPrepareReaderSaveIntent(state.bookmark, "edit", draft, {}, auth);
+    equal(cleared.intent.tags, "");
+    h.env.post = {...POST};
+    for (const action of ["read","later"]) {
+      h.env.post.toread = action === "read" ? "yes" : "no";
+      const changed = await h.pbpPrepareReaderSaveIntent(state.bookmark, action, null, {}, auth);
+      equal(changed.intent.tags, POST.tags);
+    }
+  }
 });
 await test("plain save uses skip so existing server metadata cannot be overwritten", async () => {
   const h = await harness(); const p = await h.pbpPrepareReaderSaveIntent(base(), "save", null, {}, { account: "alice", epoch: 1 }); equal(p.intent.mode, "skip");
@@ -870,7 +895,7 @@ await test("the reader names a linkding tag the server cannot store, queues noth
     // Once the tags are stored, Save is an ordinary Save again.
     await w.pbpReaderBookmarkAction("save"); await settle(pending);
     assert(!editor.matches(":popover-open"), "a Save after the fix reopened the editor");
-    equal(status.textContent, "readerBookmarkSaved");
+    equal(status.textContent, "bgSkippedTitle");
     await w.pbpReaderBookmarkAction("edit"); await settle(pending);
     equal(tags.value, fits);
   } finally { frame.remove(); }
@@ -1389,7 +1414,8 @@ await test("a reader action that finds the bookmark already in its state finishe
       const writesBefore = server ? server.requests.filter(q => q.method !== "GET").length : 0;
       const cacheBefore = (h.env.cacheWrites || []).length;
       await r.command(action === "later" ? "later" : "save");
-      equal(r.el("status").textContent, "readerBookmarkSaved");
+      equal(r.el("status").textContent, "readerBookmarkRefreshFailed");
+      equal(r.el("save").dataset.saved, "true");
       equal(JSON.stringify(h.env.queue), "[]");
       if (server) equal(server.requests.filter(q => q.method !== "GET").length, writesBefore);
       else assert(!h.env.calls.some(u => u.pathname.endsWith("/add") || u.pathname.endsWith("/delete")), where + ": Pinboard was written");
@@ -1666,7 +1692,7 @@ await test("a reader edit or Read Later on a bookmark deleted elsewhere does not
         const unread = service === "linkding" ? server.row.unread === true : readLater.members.has(server.row.id);
         assert(unread, where + ": the new bookmark is not on Read Later: " + JSON.stringify(sent));
       }
-      equal(r.el("status").textContent, "readerBookmarkSaved");
+      equal(r.el("status").textContent, action === "later" ? "readerBookmarkAddedLater" : "readerBookmarkSaved");
     } finally { r.frame.remove(); }
   }
   const en = await (await fetch("../_locales/en/messages.json")).json();

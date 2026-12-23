@@ -8443,10 +8443,10 @@ async function run() {
     }
   }
   {
-    check("Reader sync/zen schema: PRIME_EXCLUDED_KEYS excludes mdFontFamily, mdLeadingTier, and mdDefaultZen",
+    check("Reader sync/zen schema: PRIME_EXCLUDED_KEYS excludes mdFontFamily, mdLeadingTier, mdDefaultZen, and mdDefaultTags",
       PRIME_EXCLUDED_KEYS.includes("mdFontFamily") &&
       PRIME_EXCLUDED_KEYS.includes("mdLeadingTier") &&
-      PRIME_EXCLUDED_KEYS.includes("mdDefaultZen"));
+      PRIME_EXCLUDED_KEYS.includes("mdDefaultZen") && PRIME_EXCLUDED_KEYS.includes("mdDefaultTags"));
 
     const priorChrome = globalThis.chrome, priorCache = _settingsStorageCache, priorStorage = globalThis.__pbpTestStorage;
     const localData = { optSyncEnabled: true };
@@ -8470,17 +8470,19 @@ async function run() {
         runtime: { lastError: null },
         storage: { local: makeArea(localData), sync: makeArea(syncData), onChanged: { addListener() {} } },
       };
-      const rSync = await persistSettings({ mdFontFamily: "serif", mdLeadingTier: 1, mdDefaultZen: true });
-      check("Reader sync/zen persist: optSyncEnabled=true routes mdFontFamily, mdLeadingTier, mdDefaultZen to sync",
+      const rSync = await persistSettings({ mdFontFamily: "serif", mdLeadingTier: 1, mdDefaultZen: true, mdDefaultTags: "study, 文章" });
+      check("Reader sync/zen persist: optSyncEnabled=true routes mdFontFamily, mdLeadingTier, mdDefaultZen, mdDefaultTags to sync",
         rSync.ok && syncData.mdFontFamily === "serif" && syncData.mdLeadingTier === 1 && syncData.mdDefaultZen === true &&
-        !("mdFontFamily" in localData) && !("mdLeadingTier" in localData) && !("mdDefaultZen" in localData));
+        !("mdFontFamily" in localData) && !("mdLeadingTier" in localData) && !("mdDefaultZen" in localData) &&
+        syncData.mdDefaultTags === "study, 文章" && !("mdDefaultTags" in localData));
 
       localData.optSyncEnabled = false;
       _settingsStorageCache = null;
-      const rLocal = await persistSettings({ mdFontFamily: "sans", mdLeadingTier: -1, mdDefaultZen: false });
-      check("Reader sync/zen persist: optSyncEnabled=false routes mdFontFamily, mdLeadingTier, mdDefaultZen to local",
+      const rLocal = await persistSettings({ mdFontFamily: "sans", mdLeadingTier: -1, mdDefaultZen: false, mdDefaultTags: "local" });
+      check("Reader sync/zen persist: optSyncEnabled=false routes mdFontFamily, mdLeadingTier, mdDefaultZen, mdDefaultTags to local",
         rLocal.ok && localData.mdFontFamily === "sans" && localData.mdLeadingTier === -1 && localData.mdDefaultZen === false &&
-        syncData.mdFontFamily === "serif" && syncData.mdLeadingTier === 1 && syncData.mdDefaultZen === true);
+        syncData.mdFontFamily === "serif" && syncData.mdLeadingTier === 1 && syncData.mdDefaultZen === true &&
+        localData.mdDefaultTags === "local" && syncData.mdDefaultTags === "study, 文章");
     } finally {
       globalThis.chrome = priorChrome;
       _settingsStorageCache = priorCache;
@@ -8495,10 +8497,12 @@ async function run() {
       mdFontFamily: "serif",
       mdLeadingTier: -1,
       mdDefaultZen: true,
+      mdDefaultTags: "river, 文章",
     };
     const pre = pbpPreflightBackupPayload(validBackup, exportableKeys);
-    check("Reader sync/zen backup: JSON v3 preflight accepts valid mdFontFamily, mdLeadingTier, and mdDefaultZen",
-      pre.safeData.mdFontFamily === "serif" && pre.safeData.mdLeadingTier === -1 && pre.safeData.mdDefaultZen === true);
+    check("Reader sync/zen backup: JSON v3 preflight accepts valid mdFontFamily, mdLeadingTier, mdDefaultZen, and mdDefaultTags",
+      pre.safeData.mdFontFamily === "serif" && pre.safeData.mdLeadingTier === -1 && pre.safeData.mdDefaultZen === true &&
+      pre.safeData.mdDefaultTags === "river, 文章");
 
     for (const [label, badPatch] of [
       ["invalid mdFontFamily enum", { mdFontFamily: "comic" }],

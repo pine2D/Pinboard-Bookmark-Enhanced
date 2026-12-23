@@ -5,6 +5,7 @@
   let context = null;
   let generation = 0;
   let inflight = false;
+  let retryAfterCheck = false;
   // A connection change that arrived while a request was in flight: look again once it ends.
   let recheckConnection = false;
   let deleting = false;
@@ -72,7 +73,7 @@
   function bindEditorAction(btn, action, focusTarget) {
     btn.addEventListener("click", event => {
       event.preventDefault();
-      window.pbpReaderBookmarkAction(action, focusTarget);
+      window.pbpReaderBookmarkAction(action, focusTarget, true);
     });
   }
 
@@ -97,13 +98,13 @@
       btn.disabled = !context?.bookmarkAccount;
       btn.setAttribute("aria-busy", String(inflight));
       if (action === "save") {
-        const saved = Boolean(state.known && state.bookmarked);
+        const saved = Boolean(state.confirmed || (state.known && state.bookmarked));
         iconLabel(btn, saved ? (state.bookmark?.toread ? "readerBookmarkMarkRead" : "readerBookmarkSaved") : "readerBookmarkSave", saved ? "check" : "bookmarkPlus");
         btn.dataset.saved = String(saved);
         btn.setAttribute("aria-keyshortcuts", "s");
       } else if (action === "later") {
         iconLabel(btn, "readerBookmarkLater", "clock");
-        btn.setAttribute("aria-pressed", String(state.known && state.bookmarked && state.bookmark?.toread === true));
+        btn.setAttribute("aria-pressed", String((state.confirmed || state.known && state.bookmarked) && state.bookmark?.toread === true));
         btn.setAttribute("aria-keyshortcuts", "l");
       } else if (action === "archive") {
         const saved = state.bookmark;
@@ -176,6 +177,7 @@
       const el = id(name);
       if (el) {
         label(el, message); el.hidden = !message;
+        el.dataset.state = toneFor(message);
         if (message !== statusKey) continue;
         if (statusKey === "saveMergedExisting") {
           el.removeAttribute("data-i18n");
@@ -236,6 +238,43 @@
   }
 
   function showStatus(key) { statusKey = key; paint(); }
+
+  function inView(el) {
+    if (!el || el.hidden || !el.checkVisibility({visibilityProperty:true})) return false;
+    const box = el.getBoundingClientRect();
+    return box.width > 0 && box.height > 0 && box.top >= 0 && box.bottom <= innerHeight
+      && box.left >= 0 && box.right <= innerWidth
+      && el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  }
+
+  const SUCCESS_KEYS = new Set(["readerBookmarkSaved", "readerBookmarkUpdated", "saveMergedExisting",
+    "readerBookmarkAddedLater", "readerBookmarkRead", "readerBookmarkDeleted", "bgSkippedTitle"]);
+  function toneFor(key) {
+    if (SUCCESS_KEYS.has(key)) return "ok";
+    if (["readerBookmarkSaving", "readerBookmarkChecking", "readerBookmarkDeleting"].includes(key)) return "busy";
+    if (!key || ["readerBookmarkQueued", "readerBookmarkRefreshFailed", "readerBookmarkDraft"].includes(key)) return "";
+    return "error";
+  }
+
+  // The existing live node speaks the message. Mirror it visually only for
+  // shortcuts and when the control's own status is outside the viewport.
+  function feedback(viaButton) {
+    const bar = id("status");
+    const local = editor?.matches(":popover-open") && !id("editor-status").hidden;
+    const visible = viaButton && (inView(bar) || inView(id("footer-status")));
+    window.pbpReaderNotice?.("bookmark", local || visible ? "" : bar?.textContent, toneFor(statusKey));
+  }
+
+  function prompt(key) {
+    const message = text(key);
+    if (id("live")) id("live").textContent = message;
+    window.pbpReaderNotice?.("bookmark", message);
+  }
+
+  function resetFeedback() {
+    retryAfterCheck = false;
+    window.pbpReaderNotice?.("bookmark", "");
+  }
 
   function mount() {
     if (id("section")) return;
@@ -348,11 +387,18 @@
     document.dispatchEvent(new CustomEvent("pbp:bookmark-state", { detail }));
   }
 
-  async function refresh(expectedGeneration) {
+  async function refresh(expectedGeneration, afterSave = false) {
     const result = await request({ type: "mdReaderBookmarkState" });
-    if (expectedGeneration !== generation || result?.account !== context?.bookmarkAccount) {
-      if (expectedGeneration === generation && result?.reason === "account_changed") showStatus("readerBookmarkAccountChanged");
+    if (expectedGeneration !== generation) return false;
+    if (result?.reason === "account_changed" || result?.account && result.account !== context?.bookmarkAccount) {
+      showStatus("readerBookmarkAccountChanged");
       return false;
+    }
+    if (!result?.account || !result.known) {
+      // A failed read after a confirmed write cannot turn it into an unsaved
+      // page. Keep only the confirmation, never publish stale export metadata.
+      if (afterSave) { showStatus("readerBookmarkRefreshFailed"); return false; }
+      if (!result?.account) { showStatus("readerBookmarkLookupFailed"); return false; }
     }
     // A failed recheck must not change the tag syntax, sharing or description
     // support of an edit still on screen.
@@ -555,15 +601,18 @@
   }
 
   function editorFocusCandidates() {
-    return [
-      editorSource,
-      id("edit"),
-      id("save"),
-      id("footer-edit"),
-      id("footer-save"),
-      document.getElementById("rail-toggle"),
-      document.getElementById("rendered-view"),
-    ];
+    const article = document.getElementById("rendered-view");
+    // A keyboard opener often has no focusable source. A footer with a
+    // layout box can be thousands of pixels away from the reading position.
+    const controls = [editorSource, id("edit"), id("save"), id("footer-edit"), id("footer-save")];
+    const visible = controls.filter(el => el !== document.body && el !== article && inView(el));
+    // Starting Tab navigation at the article's first link also loses the
+    // reading position. Prefer the current paragraph when there is one.
+    const box = article?.getBoundingClientRect();
+    // beforetoggle runs while the editor is still above the article.
+    const block = box && document.elementsFromPoint(box.left + box.width / 2, innerHeight / 2)
+      .find(el => article.contains(el) && el.matches("[data-pb], .pb-tr, p, li, pre"));
+    return [...visible, block, article, document.getElementById("raw-view"), document.getElementById("rail-toggle")];
   }
 
   function restoreEditorSurfaceFocus(force = false) {
@@ -763,16 +812,31 @@
   // pending check can come from the old settings, while a write result (saved,
   // merged, queued, partial, deleted) is the outcome of that request and stays
   // on screen; the delete result is final, so no second look.
-  const WRITE_OUTCOME_KEYS = new Set(["readerBookmarkSaved", "readerBookmarkUpdated", "saveMergedExisting", "readerBookmarkQueued",
-    "readerBookmarkDeleted", "readerBookmarkDeletedElsewhere", "bookmarkPartialSave", "bookmarkPartialLists", "bookmarkErrTagTooLong"]);
+  const WRITE_OUTCOME_KEYS = new Set([...SUCCESS_KEYS, "readerBookmarkQueued", "readerBookmarkRefreshFailed",
+    "readerBookmarkDeletedElsewhere", "bookmarkPartialSave", "bookmarkPartialLists", "bookmarkErrTagTooLong"]);
   function statusFromOldConnection() { return !WRITE_OUTCOME_KEYS.has(statusKey) && !partialKeys.has(statusKey); }
   function recheckIfPending(idleChange = false) {
     if (!recheckConnection || inflight || !context?.bookmarkAccount) return;
     recheckConnection = false;
     if (!idleChange && !statusFromOldConnection()) return;
+    checkBookmark();
+  }
+
+  function checkBookmark() {
     inflight = true; showStatus("readerBookmarkChecking");
     const gen = generation;
-    refresh(gen).finally(() => { if (gen === generation) { inflight = false; if (state.known) statusKey = ""; paint(); recheckIfPending(); } });
+    refresh(gen).then(known => {
+      if (gen !== generation) return;
+      inflight = false;
+      if (known) statusKey = "";
+      paint();
+      if (retryAfterCheck) {
+        retryAfterCheck = false;
+        if (!known) feedback(false);
+        else prompt(state.bookmarked && state.bookmark?.toread ? "readerBookmarkReadyRead" : "readerBookmarkReady");
+      }
+      recheckIfPending();
+    });
   }
 
   async function edit(focusTarget) {
@@ -783,10 +847,12 @@
     if (inflight || !context?.bookmarkAccount) return;
     const opener = document.activeElement;
     inflight = true; paint(); const gen = generation;
+    window.pbpReaderNotice?.("bookmark", text("readerBookmarkChecking"), "busy");
     const known = await refresh(gen);
     if (gen !== generation) return;
     inflight = false; paint();
-    if (!known) return;
+    if (!known) { feedback(false); return; }
+    resetFeedback();
     // Tags stored elsewhere since the failure fixed it there: open on those,
     // and stop naming the long tag in the rail and footer status.
     if (tagFix && storedTags() !== "" && storedTags() !== tagFix.stored) {
@@ -867,11 +933,19 @@
     }
   }
 
-  async function save(action, draft) {
-    try { return await saveImpl(action, draft); } finally { recheckIfPending(); }
+  async function save(action, draft, viaButton = false) {
+    try { return await saveImpl(action, draft, viaButton); } finally { recheckIfPending(); }
   }
 
-  async function saveImpl(action, draft) {
+  function savedKey(action, result, wasBookmarked) {
+    if (result.mutation === "merged") return "saveMergedExisting";
+    if (action === "later" || result.toread === true) return "readerBookmarkAddedLater";
+    if (action === "read") return "readerBookmarkRead";
+    if (result.status === "skipped") return "bgSkippedTitle";
+    return result.mutation === "updated" || (!result.mutation && wasBookmarked) ? "readerBookmarkUpdated" : "readerBookmarkSaved";
+  }
+
+  async function saveImpl(action, draft, viaButton) {
     if (inflight || !context?.bookmarkAccount) return;
     if (action === "edit" && draft) {
       if (!editorBase || !editor?.matches(":popover-open")) return;
@@ -904,6 +978,7 @@
     const wasBookmarked = action === "edit" ? !!editorBase.bookmarked : Boolean(state.known && state.bookmarked);
     const organize = action === "edit" ? organizeChanges() : undefined;
     inflight = true; showStatus("readerBookmarkSaving");
+    if (action !== "edit") feedback(viaButton);
     // An edit or Read Later changes the bookmark the bar showed. If it has been
     // deleted elsewhere since, the worker stops instead of creating it again.
     const result = await request({ type: "mdReaderBookmarkSave", action, ...(draft ? { draft } : {}),
@@ -913,18 +988,21 @@
       ...(action === "edit" && typeof editorBase?.version === "string" ? { expectedVersion: editorBase.version } : {}) });
     if (gen !== generation) return;
     if (result?.account && result.account !== context.bookmarkAccount) {
-      inflight = false; showStatus("readerBookmarkAccountChanged"); return;
+      inflight = false; showStatus("readerBookmarkAccountChanged"); feedback(viaButton); return;
     }
     let closedWithFocus = false;
     if (["saved", "skipped", "queued"].includes(result?.status)) tagFix = null;
     if (result?.status === "saved" || result?.status === "skipped") {
       closedWithFocus = closeEditor();
-      await refresh(gen);
+      const toread = action === "later" || result.toread === true || (action === "edit" && draft.toread)
+        || (action === "archive" && state.bookmark?.toread === true);
+      state = { known: false, confirmed: true, bookmark: { toread } };
+      showStatus(savedKey(action, result, wasBookmarked));
+      feedback(viaButton);
+      const refreshed = await refresh(gen, true);
       if (gen !== generation) return;
-      statusKey = result.mutation === "merged" ? "saveMergedExisting"
-        : result.status === "skipped" || result.mutation === "created" ? "readerBookmarkSaved"
-          : result.mutation === "updated" || wasBookmarked ? "readerBookmarkUpdated" : "readerBookmarkSaved";
-      document.dispatchEvent(new CustomEvent("pbp:bookmark-changed", { detail: changedDetail() }));
+      if (refreshed) document.dispatchEvent(new CustomEvent("pbp:bookmark-changed", { detail: changedDetail() }));
+      else feedback(viaButton);
     } else if (result?.status === "queued") {
       closedWithFocus = closeEditor(); statusKey = "readerBookmarkQueued";
     } else if (result?.reason === "changed_elsewhere" || result?.reason === "deleted_elsewhere"
@@ -989,7 +1067,7 @@
       if (action === "edit") rebaseEditor();
       statusKey = failureKey(result) || "readerBookmarkFailed";
       if (statusKey === "bookmarkErrTagTooLong") {
-        tagFix = { tags: sentTags, args: argsFor(statusKey), stored: storedTags() };
+        tagFix = { tags: result.sentTags ?? sentTags, args: argsFor(statusKey), stored: storedTags() };
         reopen = action !== "edit";
       }
       if (action === "edit") editorStatusKey = statusKey;
@@ -999,6 +1077,7 @@
     } else statusKey = failureKey(result) || (result?.reason === "account_changed" || result?.reason === "not_logged_in" ? "readerBookmarkAccountChanged" : "readerBookmarkFailed");
     if (action === "edit" && editorBase && !editorStatusKey) editorStatusKey = statusKey;
     inflight = false; paint();
+    if (result?.status !== "saved" && result?.status !== "skipped") feedback(viaButton);
     if (closedWithFocus && !reopen && (typeof pbpIsVisibleFocusTarget !== "function" || !pbpIsVisibleFocusTarget(document.activeElement))) {
       restoreEditorSurfaceFocus(true);
     }
@@ -1007,9 +1086,19 @@
 
   const isLocalDoc = (u) => typeof pbpIsLocalDocUrl === "function" && pbpIsLocalDocUrl(u);
 
-  window.pbpReaderBookmarkAction = function (action, focusTarget) {
+  window.pbpReaderBookmarkAction = function (action, focusTarget, viaButton = false) {
     if (!context || isLocalDoc(context.url) || isLocalDoc(context.bookmarkUrl)) return;
-    if (inflight || !["edit", "save", "later", "archive"].includes(action)) return;
+    if (!["edit", "save", "later", "archive"].includes(action)) return;
+    if (inflight) {
+      if (statusKey === "readerBookmarkChecking") {
+        retryAfterCheck = true;
+        prompt("readerBookmarkWait");
+      } else if (state.confirmed || statusKey === "readerBookmarkSaving") {
+        feedback(viaButton);
+      }
+      return;
+    }
+    if (!context.bookmarkAccount) { prompt("bgSetToken"); return; }
     if (editorDirty() || (editor?.matches(":popover-open") && (action === "edit" || tagFix))) {
       if (!editor.matches(":popover-open")) {
         editorSource = document.activeElement;
@@ -1026,18 +1115,21 @@
     if (action === "archive" && (!state.known || !state.bookmarked || !state.bookmark?.bookmarkId
         || typeof state.bookmark.archived !== "boolean" || state.account !== context.bookmarkAccount
         || editor?.matches(":popover-open"))) return;
-    return save(action === "save" && state.known && state.bookmarked && state.bookmark?.toread ? "read" : action);
+    return save(action === "save" && state.known && state.bookmarked && state.bookmark?.toread ? "read" : action, null, viaButton);
   };
 
   document.addEventListener("keydown", event => {
     if (!event.key || event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229
         || event.ctrlKey || event.metaKey || event.altKey) return;
-    const active = document.activeElement;
-    if (active?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active?.tagName || "")
-        || document.querySelector(":popover-open, dialog[open], .modal.open")) return;
     const key = event.key.toLowerCase();
     const action = key === "s" ? (event.shiftKey ? "edit" : "save") : key === "l" && !event.shiftKey ? "later" : "";
     if (!action) return;
+    const active = document.activeElement;
+    if (active?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active?.tagName || "")
+        || document.querySelector("dialog[open], .modal.open")) return;
+    for (const pop of document.querySelectorAll(":popover-open")) {
+      if (pop.contains(active) || (pop.id !== "pb-hl-bar" && !window.pbpExplainPopoverPinned?.(pop))) return;
+    }
     event.preventDefault(); window.pbpReaderBookmarkAction(action);
   });
 
@@ -1059,6 +1151,7 @@
     // supplied only the bookmark connection there. An empty connection is valid.
     const next = bookmarkContext(event.detail, event.detail?.bookmarkAccount ?? event.detail?.account);
     if (isLocalDoc(next?.url) || isLocalDoc(next?.bookmarkUrl)) {
+      resetFeedback();
       closeEditor();
       generation++; recheckConnection = false; context = null; state = { known: false }; inflight = false; deleting = false; editorStatusKey = ""; tagFix = null;
       if (id("section")) id("section").hidden = true;
@@ -1068,6 +1161,7 @@
     // A second render of the same article must not unlock an in-flight write.
     if (context?.url === next?.url && (context?.bookmarkUrl || context?.url) === (next?.bookmarkUrl || next?.url)
         && context?.bookmarkAccount === next?.bookmarkAccount) return;
+    resetFeedback();
     closeEditor();
     generation++; recheckConnection = false; context = next; state = { known: false }; inflight = true; deleting = false; editorStatusKey = ""; tagFix = null;
     mount();
@@ -1076,8 +1170,7 @@
     // No bookmark connection: nothing to look up. The buttons stay disabled and
     // the bar says where to connect (it is not an account switch).
     if (!context?.bookmarkAccount) { inflight = false; showStatus("bgSetToken"); return; }
-    showStatus("readerBookmarkChecking"); const gen = generation;
-    refresh(gen).finally(() => { if (gen === generation) { inflight = false; if (state.known) statusKey = ""; paint(); recheckIfPending(); } });
+    checkBookmark();
   });
   // The same account with other connection settings (a new gateway, a rotated
   // token; a Connect that stores the same values writes bookmarkConnectMark): look the
@@ -1090,6 +1183,7 @@
     recheckIfPending(true);
   });
   document.addEventListener("pbp:bookmark-account-changed", event => {
+    resetFeedback();
     if (isLocalDoc(event.detail?.url) || isLocalDoc(event.detail?.bookmarkUrl)) {
       generation++; recheckConnection = false; context = null; state = { known: false }; inflight = false; deleting = false; editorStatusKey = ""; tagFix = null;
       closeEditor();
@@ -1101,8 +1195,6 @@
     closeEditor();
     if (editor) for (const input of editor.querySelectorAll("input, textarea")) { input.value = ""; input.checked = false; }
     if (!context?.bookmarkAccount) { inflight = false; showStatus("bgSetToken"); return; }
-    showStatus("readerBookmarkChecking");
-    const gen = generation;
-    refresh(gen).finally(() => { if (gen === generation) { inflight = false; if (state.known) statusKey = ""; paint(); recheckIfPending(); } });
+    checkBookmark();
   });
 })();

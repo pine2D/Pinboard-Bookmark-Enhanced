@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="29"><title>Reader Bookmark Bar Tests</title></head><body>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="33"><title>Reader Bookmark Bar Tests</title></head><body>
 <div id="results"></div><script src="../shared.js"></script><script src="fixtures/case-filter.js"></script><script src="fixtures/chrome-mock.js"></script><script src="fixtures/sw-realm.js"></script><script>
 function assert(x, msg) { if (!x) throw new Error(msg || "assertion failed"); }
 function equal(a, b) { assert(a === b, JSON.stringify(a) + " !== " + JSON.stringify(b)); }
@@ -112,6 +112,87 @@ await test("an editor save stays focused and announces its result only once", as
   } finally { r.frame.remove(); }
 });
 
+await test("a shortcut during the first check asks for a retry and never auto-marks a bookmark read", async () => {
+  let release;
+  const first = new Promise(resolve => { release = resolve; });
+  const r = await barFrame("alice", () => first, {}, {awaitInitial:false});
+  try {
+    const notices = [];
+    r.w.pbpReaderNotice = (source, msg) => notices.push(msg);
+    await r.w.pbpReaderBookmarkAction("save");
+    equal(notices.at(-1), "readerBookmarkWait");
+    release({known:true, account:"alice", bookmarked:true, bookmark:{toread:true}});
+    await r.settle();
+    equal(notices.at(-1), "readerBookmarkReadyRead");
+    equal(r.requests.length, 1);
+    equal(r.node("later").getAttribute("aria-pressed"), "true");
+  } finally { r.frame.remove(); }
+});
+await test("shortcuts work alongside a passive highlight bar or pinned dictionary but never inside them", async () => {
+  const r = await barFrame("alice", msg => msg.action ? {account:"alice", status:"queued"}
+    : {account:"alice", known:true, bookmarked:false});
+  try {
+    const w = r.w, d = w.document;
+    const press = (key, shiftKey = false) => d.activeElement.dispatchEvent(new w.KeyboardEvent("keydown", {key, shiftKey, bubbles:true, cancelable:true}));
+    for (const id of ["pb-hl-bar", "explain-pop"]) {
+      const pop = d.createElement("div");
+      pop.popover = "manual"; pop.id = id; pop.tabIndex = -1;
+      d.body.append(pop); pop.showPopover();
+      const count = r.requests.length;
+      if (id === "explain-pop") {
+        press("s"); equal(r.requests.length, count);
+        w.pbpExplainPopoverPinned = el => el === pop;
+      }
+      pop.focus(); press("s"); equal(r.requests.length, count);
+      pop.blur();
+      press("s"); await r.settle(); equal(r.requests.at(-1).action, "save");
+      press("l"); await r.settle(); equal(r.requests.at(-1).action, "later");
+      press("s", true); await r.settle(); assert(r.node("editor").matches(":popover-open"));
+      const before = r.requests.length;
+      press("l"); equal(r.requests.length, before);
+      r.node("cancel").click(); pop.remove();
+    }
+  } finally { r.frame.remove(); }
+});
+await test("keyboard feedback tracks the confirmed write while refresh is pending or fails", async () => {
+  let reads = 0, finish;
+  const r = await barFrame("alice", m => m.action ? {account:"alice", status:"saved", mutation:"created", toread:true}
+    : ++reads === 1 ? {account:"alice", known:true, bookmarked:false} : new Promise(resolve => { finish = resolve; }));
+  try {
+    const notices = [];
+    r.w.pbpReaderNotice = (source, msg, tone) => notices.push([msg, tone]);
+    const saved = r.w.pbpReaderBookmarkAction("save");
+    equal(notices.at(-1)[0], "readerBookmarkSaving");
+    await until(() => finish, "the post-save lookup");
+    equal(notices.at(-1)[0], "readerBookmarkAddedLater");
+    equal(r.node("live").textContent, "readerBookmarkAddedLater");
+    finish({known:false, account:"alice", reason:"network"});
+    await saved;
+    equal(r.status(), "readerBookmarkRefreshFailed");
+    equal(notices.at(-1)[0], r.status());
+    equal(r.node("save").dataset.saved, "true");
+    equal(r.node("later").getAttribute("aria-pressed"), "true");
+    equal(r.states.length, 1);
+    equal(r.requests.filter(m => m.action).length, 1);
+  } finally { r.frame.remove(); }
+});
+await test("the reader focuses the article instead of an offscreen footer after keyboard editing", async () => {
+  const r = await barFrame("alice", () => ({account:"alice", known:true, bookmarked:false}));
+  try {
+    const d = r.w.document, article = d.getElementById("rendered-view");
+    article.tabIndex = -1; article.style.height = "2000px";
+    const paragraph = d.createElement("p");
+    paragraph.style.height = "210px";
+    paragraph.innerHTML = '<a href="#here">Current paragraph</a>';
+    article.append(paragraph);
+    d.getElementById("action-rail").hidden = true;
+    await r.w.pbpReaderBookmarkAction("edit");
+    r.node("cancel").click();
+    await drainTurn();
+    equal(d.activeElement, paragraph);
+    equal(r.w.scrollY, 0);
+  } finally { r.frame.remove(); }
+});
 await test("runtime script implements guarded shared keyboard and action state", async () => {
   const frame = document.createElement("iframe"); document.body.append(frame); const w = frame.contentWindow;
   w.document.body.innerHTML = '<aside id="action-rail"><div class="rail-badges"></div></aside><div id="rendered-view"></div>';
@@ -168,15 +249,15 @@ await test("reader save results say saved, updated, merged or partial as the wor
   const ld = "linkding:https://ld.example:c1", kk = "karakeep:https://keep.example/:user-1";
   for (const [account, bookmarked, result, action, want] of [
     [ld, false, { status: "saved", mutation: "created" }, "save", "readerBookmarkSaved"],
-    [kk, false, { status: "saved", mutation: "created" }, "later", "readerBookmarkSaved"],
-    [ld, true, { status: "saved", mutation: "updated" }, "later", "readerBookmarkUpdated"],
-    [kk, true, { status: "saved", mutation: "updated" }, "later", "readerBookmarkUpdated"],
-    [ld, false, { status: "skipped" }, "save", "readerBookmarkSaved"],
+    [kk, false, { status: "saved", mutation: "created" }, "later", "readerBookmarkAddedLater"],
+    [ld, true, { status: "saved", mutation: "updated" }, "later", "readerBookmarkAddedLater"],
+    [kk, true, { status: "saved", mutation: "updated" }, "later", "readerBookmarkAddedLater"],
+    [ld, false, { status: "skipped" }, "save", "bgSkippedTitle"],
     [ld, false, { status: "saved", mutation: "merged" }, "save", "saveMergedLinkdingOverwrite"],
     [kk, false, { status: "saved", mutation: "merged" }, "save", "saveMergedExisting saveMergedKarakeepNote"],
     ["alice", false, { status: "saved" }, "save", "readerBookmarkSaved"],
-    ["alice", true, { status: "saved" }, "later", "readerBookmarkUpdated"],
-    ["alice", false, { status: "saved", mutation: "created" }, "later", "readerBookmarkSaved"],
+    ["alice", true, { status: "saved" }, "later", "readerBookmarkAddedLater"],
+    ["alice", false, { status: "saved", mutation: "created" }, "later", "readerBookmarkAddedLater"],
     [kk, true, { status: "failed", reason: "partial", failedStep: "tags", httpStatus: 500 }, "later", "bookmarkPartialSave"],
     [kk, true, { status: "failed", reason: "partial", failedStep: "read_later", error: "read_later_list" }, "later", "bookmarkErrReadLaterList"],
     [kk, true, { status: "failed", reason: "partial", failedStep: "read_later", error: "server", httpStatus: 503 }, "later", "bookmarkPartialSave"],
@@ -711,7 +792,7 @@ await test("a connection change during a write keeps that write's outcome and do
   const cases = [
     ["queued", { status: "queued", account }, "readerBookmarkQueued"],
     ["partial", { status: "failed", reason: "partial", account }, "bookmarkPartialSave"],
-    ["saved", { status: "saved", mutation: "updated", account }, "readerBookmarkUpdated"]];
+    ["saved", { status: "saved", mutation: "updated", account }, "readerBookmarkAddedLater"]];
   for (const [name, reply, key] of cases) {
     let release;
     const r = await barFrame(account, m => m.type === "mdReaderBookmarkState" ? ok : new Promise(res => { release = () => res(reply); }));
@@ -735,7 +816,7 @@ await test("a connection change while idle looks the address up again even after
   const cases = [
     ["queued", { status: "queued", account }, "readerBookmarkQueued"],
     ["partial", { status: "failed", reason: "partial", account }, "bookmarkPartialSave"],
-    ["saved", { status: "saved", mutation: "updated", account }, "readerBookmarkUpdated"]];
+    ["saved", { status: "saved", mutation: "updated", account }, "readerBookmarkAddedLater"]];
   for (const [name, reply, key] of cases) {
     const r = await barFrame(account, m => m.type === "mdReaderBookmarkState" ? ok : reply);
     try {
