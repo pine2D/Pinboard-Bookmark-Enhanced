@@ -2270,6 +2270,7 @@ function _pbpNotesOpenColorMenu(hit, anchor) {
     menu.append(choice);
   }
   menu.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape") { e.preventDefault(); _pbpNotesCloseColorMenu(true); return; }
     if (e.key === "Tab") { _pbpNotesCloseColorMenu(true); return; }
     const buttons = [...menu.querySelectorAll("button")];
@@ -2837,9 +2838,10 @@ if (typeof $id === "function") {
   // passes through).
   const _notesListPane = document.querySelector(".notes-list-pane");
   if (_notesListPane) _notesListPane.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     // Delete / Backspace: the selection when there is one, else the focused
     // row's highlight -- the vocabulary list's rule, behind the same confirm.
-    if ((e.key === "Delete" || e.key === "Backspace") && !e.isComposing && !e.defaultPrevented &&
+    if ((e.key === "Delete" || e.key === "Backspace") &&
         !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
       const target = e.target instanceof Element ? e.target : null;
       if (!target || target.closest("input, textarea") || !target.closest("#notes-list, #notes-batch-toolbar")) return;
@@ -2851,7 +2853,7 @@ if (typeof $id === "function") {
       _pbpNotesDeleteOne(hit, row.querySelector(".notes-hit-btn"));
       return;
     }
-    if (e.key !== "Escape" || e.isComposing || e.defaultPrevented || !_notesSelected.size) return;
+    if (e.key !== "Escape" || !_notesSelected.size) return;
     const el = e.target instanceof Element ? e.target : null;
     if (!el || !el.closest("#notes-list, #notes-batch-toolbar") || el.closest("input, textarea")) return;
     e.preventDefault();
@@ -2871,6 +2873,7 @@ if (typeof $id === "function") {
   // unmodified Space.
   const _notesListEl = $id("notes-list");
   if (_notesListEl) _notesListEl.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     // "/" (back to the search filter) is a page-wide key since 2026-10-22:
     // library.js pbpLibOnPageKey, which this keydown bubbles up to.
     if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;

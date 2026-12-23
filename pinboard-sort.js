@@ -255,6 +255,7 @@
     // default would scroll the page instead of toggling. role="button" promises
     // Space works, so make it work.
     link.addEventListener("keydown", (e) => {
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
       if (e.key !== " " && e.key !== "Spacebar") return;
       e.preventDefault();
       try { onToggle(mc, link); } catch (_) { /* swallow-ok: content script isolates sort UI errors so host pinboard.in page never breaks */  /* never break the host page */ }

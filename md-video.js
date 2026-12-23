@@ -4045,6 +4045,7 @@ async function pbpYtDomTranscriptInPage(vid, opts) {
   function onListTouch() { if (followTakesWheel()) setFollow(false, true); }
   const FOLLOW_PAUSE_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End"]);
   function onListKeydown(e) {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     if (_followOn && FOLLOW_PAUSE_KEYS.has(e.key)) setFollow(false, true);
     // Roving navigation (research T3.4): Up/Down/Home/End move between the
     // rows' time buttons; Enter/Space are the button's own activation.

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="648"><title>md-video Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="649"><title>md-video Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -2496,6 +2496,10 @@ window.pbpVideoFixture = {
   // Otherwise the browser's next Tab skips the article and jumps to its end.
   w.pbpVideoStudyView("timeline");
   d.querySelector(".pbv-time").focus();
+  const imeTime = d.activeElement;
+  check("candidate keys leave subtitle focus and playback shortcuts alone",
+    [{ isComposing: true }, { keyCode: 229 }].every(flags =>
+      ["ArrowDown", "Home", "b"].every(k => !key(k, imeTime, flags).defaultPrevented && d.activeElement === imeTime)));
   key("b", d.activeElement);
   const readingToggle = d.querySelector('[data-view="reading"]');
   const timelineToggle = d.querySelector('[data-view="timeline"]');

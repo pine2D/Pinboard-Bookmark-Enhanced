@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1326"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1327"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -5176,6 +5176,11 @@ suite("translation view shortcuts and anchors", () => {
   test("single-key gate accepts an unmodified key outside editable/raw contexts", () => {
     assertEq(pbpTrSingleKeyAllowed({}, "DIV", false, false), true, "plain article key");
   });
+  test("reader shortcuts leave IME and handled keys alone", () => {
+    for (const flags of [{ isComposing: true }, { keyCode: 229 }, { defaultPrevented: true }]) {
+      assertEq(pbpTrSingleKeyAllowed(flags, "DIV", false, false), false, JSON.stringify(flags));
+    }
+  });
   test("single-key gate rejects Ctrl/Meta/Alt/Shift uniformly", () => {
     for (const key of ["ctrlKey", "metaKey", "altKey", "shiftKey"]) {
       assertEq(pbpTrSingleKeyAllowed({ [key]: true }, "DIV", false, false), false, key);
@@ -6466,6 +6471,12 @@ suiteIf("reader scroll cache identity", "pbpReaderScrollKey", () => {
           });
         }
         const scroll = w.pbpReaderInitScroll(url, article, () => Array.from(article.children, el => ({ el })));
+        let keyError;
+        const onKeyError = e => { keyError = e.message; };
+        w.addEventListener("error", onKeyError);
+        w.document.dispatchEvent(new w.Event("keydown", { bubbles: true }));
+        w.removeEventListener("error", onKeyError);
+        assert(!keyError, "keyless form event threw: " + keyError);
         async function restore(view) {
           const restoring = scroll.restore(view);
           await new Promise(resolve => setTimeout(resolve, 0)); // finish the mock IDB read
@@ -8858,6 +8869,12 @@ suite("skim status line", () => {
     const clampedLeft = parseFloat(pop.style.left);
     assert(clampedLeft <= innerWidth - 228 && parseFloat(pop.style.top) <= innerHeight - 188, "resize did not clamp");
     pin.focus();
+    for (const flags of [{ isComposing: true }, { keyCode: 229 }]) {
+      for (const target of [pin, pop.querySelector(".xp-resize-grip")]) {
+        const event = new KeyboardEvent("keydown", { key: "ArrowLeft", altKey: target === pin, bubbles: true, cancelable: true, ...flags });
+        assert(target.dispatchEvent(event), "IME arrow moved or resized the selection panel");
+      }
+    }
     pin.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", altKey: true, bubbles: true, cancelable: true }));
     assertEq(parseFloat(pop.style.left), clampedLeft - 8, "Alt+ArrowLeft nudge");
     assertEq(pin.getAttribute("aria-pressed"), "true", "keyboard move lost pin state");

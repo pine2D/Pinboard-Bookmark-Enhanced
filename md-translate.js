@@ -1136,7 +1136,8 @@ function pbpTrIsTypingContext(tagName, isContentEditable) {
 // Lock remains compatible because the generated uppercase key has
 // shiftKey=false; an actual Shift chord is rejected with the other modifiers.
 function pbpTrSingleKeyAllowed(event, tagName, isContentEditable, rawActive) {
-  if (!event || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || rawActive) return false;
+  if (!event || event.defaultPrevented || event.isComposing || event.keyCode === 229) return false;
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || rawActive) return false;
   return !pbpTrIsTypingContext(tagName, isContentEditable);
 }
 

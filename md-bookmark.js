@@ -1000,7 +1000,7 @@
   };
 
   document.addEventListener("keydown", event => {
-    if (event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229
+    if (!event.key || event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229
         || event.ctrlKey || event.metaKey || event.altKey) return;
     const active = document.activeElement;
     if (active?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active?.tagName || "")

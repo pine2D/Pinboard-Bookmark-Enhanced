@@ -7823,6 +7823,10 @@ async function withPopupSubmitFixture(options, check) {
       const h = createAltHotkeyHarness();
       try {
         assert(h.boxes["private-check"].checked === false, "setup: private-check should start unchecked");
+        for (const flags of [{ isComposing: true }, { keyCode: 229 }]) {
+          assert(!h.press({ key: "p", code: "KeyP", ...flags }) && !h.changes.length,
+            "IME candidate key toggled the private flag");
+        }
         const prevented = h.press({ key: "p", code: "KeyP" });
         assert(h.boxes["private-check"].checked === true, "Alt+P did not check #private-check");
         assert(h.changes.join(",") === "private-check",
@@ -8099,6 +8103,10 @@ async function withPopupSubmitFixture(options, check) {
         new fx.win.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
       try {
         fx.chips[0].focus();
+        for (const flags of [{ isComposing: true }, { keyCode: 229 }]) {
+          fx.chips[0].dispatchEvent(new fx.win.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true, ...flags }));
+          assert(fx.doc.activeElement === fx.chips[0], "IME input moved to another chip");
+        }
         arrow("ArrowRight");
         assert(fx.doc.activeElement === fx.chips[2],
           "ArrowRight from chip 1 did not skip the disabled chip 2 and land on chip 3");

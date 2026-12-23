@@ -1877,6 +1877,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     btn.tabIndex = btn.classList.contains("active") ? 0 : -1;
     btn.addEventListener("click", () => activateTab(btn));
     btn.addEventListener("keydown", (e) => {
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
       // Step through the visible tabs only: a hidden one cannot take focus.
       const vis = _tabBtns.filter((b) => !b.hidden);
@@ -6102,8 +6103,12 @@ document.addEventListener("DOMContentLoaded", async () => {
       dismiss();
     });
 
-    inp.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") saveBtn.click();
+    pop.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      if (e.target !== inp && e.target !== saveBtn) return;
+      // Holding Enter must never acknowledge the overwrite it just revealed.
+      if (e.repeat) { e.preventDefault(); return; }
+      if (e.target === inp) { e.preventDefault(); saveBtn.click(); }
     });
     // The overwrite prompt confirms ONE name. Editing the name withdraws it,
     // so a second click can never overwrite a different existing theme

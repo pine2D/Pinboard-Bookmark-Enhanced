@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="946"><title>md-dict Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="947"><title>md-dict Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -3794,6 +3794,11 @@ async function runDictSaveBarTests() {
     check("Change opens a click-triggered list on the selected definition",open()&&change().getAttribute("aria-expanded")==="true"&&document.activeElement===options()[0]&&options()[0].getAttribute("aria-selected")==="true"&&options().length===2);
     const key=k=>document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:k,bubbles:true,cancelable:true}));
     check("the preview and each listed definition repeat the word only when it differs from the title word",preview().textContent==="gift · a present"&&options().every(o=>o.querySelector(".xp-dict-choice-text").textContent.startsWith("gift · ")&&o.querySelector(".xp-dict-choice-source").textContent==="Wiktionary"));
+    check("candidate navigation does not change or close the definition list",
+      [{ isComposing: true }, { keyCode: 229 }].every(flags =>
+        ["ArrowDown", "Enter", "Escape"].every(k =>
+          options()[0].dispatchEvent(new KeyboardEvent("keydown", { key:k, bubbles:true, cancelable:true, ...flags })) &&
+          open() && document.activeElement === options()[0])));
     key("ArrowDown");
     check("arrow keys move through the listed definitions",document.activeElement===options()[1]);
     key("Enter");await settle();

@@ -437,6 +437,7 @@
   }
 
   function onKeydown(state, ev) {
+    if (!ev.key || ev.defaultPrevented || ev.isComposing || ev.keyCode === 229) return;
     const { key, altKey, ctrlKey, metaKey } = ev;
     const isOpen = !state.pop.hidden;
     const printable = key.length === 1 && !ctrlKey && !metaKey && !altKey;

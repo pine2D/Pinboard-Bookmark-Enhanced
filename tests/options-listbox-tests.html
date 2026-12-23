@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="57"><title>Options Listbox Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="58"><title>Options Listbox Tests</title>
 <style>
 .case.pass{color:#0a0}.case.fail{color:#c00;font-weight:bold}
 #fixture{position:absolute;left:-10000px;top:0;width:1200px;height:900px;border:0}
@@ -242,6 +242,25 @@ function pbpTestChromeStub(enMessages, storageDelayMs, localSeed) {
     assert(btn.getAttribute("aria-expanded") === "false" && popOf(provider()).hidden, "second click did not close");
     assert(!btn.hasAttribute("aria-activedescendant"), "aria-activedescendant left set while closed");
     setValue(provider(), "gemini");
+  });
+
+  test("IME owns the closed and open combobox, including typeahead and commit keys", () => {
+    showPanel("panel-ai");
+    setValue(provider(), "gemini");
+    const btn = btnOf(provider());
+    for (const flags of [{ isComposing: true }, { keyCode: 229 }]) {
+      for (const k of ["ArrowDown", "Enter", " ", "o"]) {
+        assert(!key(btn, k, flags).defaultPrevented && popOf(provider()).hidden, "opened on " + k);
+      }
+      key(btn, "ArrowDown");
+      key(btn, "End");
+      const at = activeIndex(provider());
+      for (const k of ["Home", "ArrowUp", "g", "Enter", " ", "Escape"]) {
+        assert(!key(btn, k, flags).defaultPrevented && !popOf(provider()).hidden &&
+          activeIndex(provider()) === at && provider().value === "gemini", "changed on " + k);
+      }
+      close(provider());
+    }
   });
 
   test("ArrowDown opens and moves active; Home/End; PageDown/PageUp clamp", () => {
@@ -1695,11 +1714,18 @@ function pbpTestChromeStub(enMessages, storageDelayMs, localSeed) {
       const msg = pop.querySelector(".tnp-overwrite");
       const btn = pop.querySelector(".tnp-save");
       typeName(inp, "Alpha");
-      btn.click();
+      inp.dispatchEvent(new win.KeyboardEvent("keydown", {key: "Enter", bubbles: true, cancelable: true}));
       // (The fixture's getMessage stub does no $NAME$ substitution, so the
       // prompt is identified by its visibility and the button, not its text.)
       assert(msg.style.display !== "none" && msg.textContent, "no overwrite prompt for an existing name");
       assert(btn.textContent === enMessages.themeNameOverwriteBtn.message, "button did not turn into Overwrite: " + btn.textContent);
+      for (const node of [inp, btn]) {
+        const held = new win.KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true });
+        assert(!node.dispatchEvent(held), "held Enter could activate Overwrite");
+      }
+      await settle();
+      assert(pop.isConnected && !pop.classList.contains("is-closing") && msg.style.display !== "none",
+        "holding the first Enter acknowledged its own overwrite warning");
       typeName(inp, "Beta");
       assert(msg.style.display === "none", "renaming left the old overwrite prompt up");
       assert(btn.textContent === enMessages.themeNameSave.message, "renaming left the button as " + btn.textContent);

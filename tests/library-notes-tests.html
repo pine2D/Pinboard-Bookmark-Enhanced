@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="391"><title>library-notes Tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="392"><title>library-notes Tests</title>
 <link rel="stylesheet" href="../library.css">
 <style>
 body{font-family:monospace;padding:16px}.case{padding:5px;border-bottom:1px solid #ddd}.pass{color:#176}.fail{color:#b00}
@@ -1295,6 +1295,9 @@ const fireStorageChange = (changes, area) => { for (const fn of onChangedListene
     all[0].focus();
     const press = (key, extra) => document.activeElement.dispatchEvent(
       new KeyboardEvent("keydown", Object.assign({ key, bubbles: true, cancelable: true }, extra || {})));
+    check("candidate keys must not navigate the grid or open a delete prompt",
+      [{ isComposing: true }, { keyCode: 229 }].every(flags =>
+        ["ArrowDown", "End", "Backspace", "Delete"].every(k => press(k, flags) && document.activeElement === all[0])));
     press("ArrowDown");
     check("ArrowDown moves to the next row", document.activeElement === all[1]);
     check("the single tab stop follows the focused row",

@@ -925,7 +925,7 @@ function _pbpVocabRenderDetail(w, enterNarrow, reconcileOnly = false) {
   groupInput.autocomplete = "off";
   groupUnit.appendChild(groupInput);
   groupInput.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || e.isComposing) return;
+    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     e.preventDefault();
     _pbpVocabToggleGroupEditor(false);
   });
@@ -3526,7 +3526,8 @@ if (_vocabClearBtn) _vocabClearBtn.addEventListener("click", () => {
 // the row. Same confirmation as the buttons; nothing goes without it.
 const _vocabListPaneEl = $id("vocab-list-pane");
 if (_vocabListPaneEl) _vocabListPaneEl.addEventListener("keydown", (e) => {
-  if ((e.key === "Delete" || e.key === "Backspace") && !e.isComposing && !e.defaultPrevented &&
+  if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+  if ((e.key === "Delete" || e.key === "Backspace") &&
       !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
     const target = e.target instanceof Element ? e.target : null;
     if (!target || target.closest("input, textarea") || !target.closest("#vocab-list, #vocab-batch-toolbar")) return;
@@ -3538,7 +3539,7 @@ if (_vocabListPaneEl) _vocabListPaneEl.addEventListener("keydown", (e) => {
     _pbpVocabDeleteRow(w, card.querySelector(".notes-card-head"), _vocabCurrentOwner);
     return;
   }
-  if (e.key !== "Escape" || e.isComposing || e.defaultPrevented || !_vocabSelected.size) return;
+  if (e.key !== "Escape" || !_vocabSelected.size) return;
   const el = e.target instanceof Element ? e.target : null;
   if (!el || !el.closest("#vocab-list, #vocab-batch-toolbar") || el.closest("input, textarea")) return;
   e.preventDefault();
@@ -3658,6 +3659,7 @@ async function _pbpVocabOpenExportMenu(anchor) {
   let eudic = false;
   const pendingCtl = new AbortController();
   document.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape" && _vocabExportSession === session) {
       e.preventDefault();
       _pbpVocabCloseExportMenu(document.activeElement === anchor);
@@ -3703,6 +3705,7 @@ async function _pbpVocabOpenExportMenu(anchor) {
   });
   menu.append(settings);
   menu.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape") { e.preventDefault(); _pbpVocabCloseExportMenu(true); return; }
     if (e.key === "Tab") { _pbpVocabCloseExportMenu(true); return; }
     const items = [...menu.querySelectorAll(".vocab-export-choice")];
@@ -3778,6 +3781,7 @@ if (_vocabLoadMore) _vocabLoadMore.addEventListener("click", () => {
 // word stays a click or an unmodified Space.
 const _vocabListEl = $id("vocab-list");
 if (_vocabListEl) _vocabListEl.addEventListener("keydown", (e) => {
+  if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
   // "/" (back to the search box) is a page-wide key since 2026-10-22:
   // library.js pbpLibOnPageKey, which this keydown bubbles up to.
   if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;

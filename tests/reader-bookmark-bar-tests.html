@@ -78,6 +78,12 @@ await test("runtime script implements guarded shared keyboard and action state",
   w.t = k => k; await loadMdBookmark(w);
   w.document.dispatchEvent(new w.CustomEvent("pbp:rendered", { detail: { url: URL_ARTICLE, title: "Article", account: "alice", bookmark: { tags: [], notes: "" } } }));
   await settle(pending);
+  let keyError;
+  const onKeyError = e => { keyError = e.message; };
+  w.addEventListener("error", onKeyError);
+  w.document.dispatchEvent(new w.Event("keydown", { bubbles: true }));
+  w.removeEventListener("error", onKeyError);
+  assert(!keyError, "keyless form event threw: " + keyError);
   for (const opts of [{ repeat: true }, { ctrlKey: true }, { metaKey: true }, { altKey: true }, { isComposing: true }, { keyCode: 229 }]) w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "s", bubbles: true, ...opts })); equal(calls.filter(x => x.type === "mdReaderBookmarkSave").length, 0);
   const input = w.document.createElement("input"); w.document.body.append(input); input.focus(); input.dispatchEvent(new w.KeyboardEvent("keydown", { key: "s", bubbles: true })); equal(calls.filter(x => x.type === "mdReaderBookmarkSave").length, 0); input.blur();
   const overlay = w.document.createElement("div"); overlay.setAttribute("popover", "auto"); w.document.body.append(overlay); overlay.showPopover(); w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "s", bubbles: true })); equal(calls.filter(x => x.type === "mdReaderBookmarkSave").length, 0); overlay.hidePopover();

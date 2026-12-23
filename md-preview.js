@@ -1520,6 +1520,7 @@ function pbpReaderInitScroll(url, renderedView, readingBlocks) {
     if (!e.target.closest?.(".pbv-view-toggle [data-view]")) cancel();
   }, { capture: true, passive: true });
   window.addEventListener("keydown", e => {
+    if (!e.key || e.isComposing || e.keyCode === 229) return;
     // A view-toggle key leaves an unvisited outgoing view eligible for later.
     if (e.key.toLowerCase() === "b" || ([" ", "Enter"].includes(e.key) && e.target.closest?.(".pbv-view-toggle [data-view]"))) return;
     cancel();

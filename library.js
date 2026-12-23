@@ -378,6 +378,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!tab) return;
     tab.addEventListener("click", () => _pbpLibApplyView(name, true));
     tab.addEventListener("keydown", (e) => {
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
       let n = -1;
       if (e.key === "ArrowRight") n = (i + 1) % viewNames.length;
       else if (e.key === "ArrowLeft") n = (i - 1 + viewNames.length) % viewNames.length;

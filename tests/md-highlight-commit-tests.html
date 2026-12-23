@@ -100,7 +100,8 @@ function pbpTrIsTypingContext(tagName, isContentEditable) {
 }
 function pbpTrSingleKeyAllowed(event, tagName, isContentEditable, rawActive) {
   SINGLE_KEY_CALLS.push({ key: event && event.key, tagName, isContentEditable, rawActive });
-  if (!event || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || rawActive) return false;
+  if (!event || event.defaultPrevented || event.isComposing || event.keyCode === 229) return false;
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || rawActive) return false;
   return !pbpTrIsTypingContext(tagName, isContentEditable);
 }
 

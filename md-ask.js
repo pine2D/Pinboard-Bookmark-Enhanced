@@ -455,6 +455,7 @@ function _pbpReaderEnsurePanel() {
     tab.setAttribute("aria-controls", "reader-" + view + "-view");
     tab.addEventListener("click", () => _pbpReaderSelectView(view));
     tab.addEventListener("keydown", e => {
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
       if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
       e.preventDefault();
       const next = e.key === "Home" ? "ask" : e.key === "End" ? "dict" : view === "ask" ? "dict" : "ask";
@@ -5545,6 +5546,7 @@ function _pbpExplainInitResize(pop) {
   control.innerHTML = PBP_ICONS.moveDiagonal || PBP_ICONS.zen;
   control.addEventListener("click", () => _pbpExplainDictResizeMenu(pop, control));
   control.addEventListener("keydown", e => {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     if (e.altKey || e.ctrlKey || e.metaKey || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
     e.preventDefault(); e.stopPropagation();
     const step = e.shiftKey ? 32 : 8;
@@ -6165,6 +6167,7 @@ function _pbpExplainEnsurePop() {
   pin.innerHTML = PBP_EXPLAIN_PIN_SVG;
   pin.addEventListener("click", () => _pbpExplainSetPinned(pop, !_pbpExplainPinned));
   pin.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     if (!e.altKey || e.ctrlKey || e.metaKey || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
     e.preventDefault();
     _pbpExplainSetPinned(pop, true);

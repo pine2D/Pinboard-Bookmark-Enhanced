@@ -639,7 +639,7 @@ function setupPopupDraftTracking() {
 // they count as the user's edit and a restored draft does not overwrite them.
 let _popupEarlyTagKeys = "";
 function pbpPopupHoldEarlyTagKey(e) {
-  if (!e.currentTarget.readOnly || e.isComposing || e.ctrlKey || e.metaKey || e.altKey
+  if (!e.currentTarget.readOnly || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey
       || typeof e.key !== "string" || e.key.length !== 1) return;
   _popupEarlyTagKeys += e.key;
   e.preventDefault();
@@ -4431,6 +4431,7 @@ const PBP_ALT_CHECKBOX_CODES = { KeyP: "private-check", KeyR: "readlater-check",
 const PBP_ALT_CHECKBOX_LETTERS = { p: "private-check", r: "readlater-check", a: "archive-check" };
 document.addEventListener("keydown", (e) => {
   if (!e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
+  if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
   if (/^[1-9]$/.test(e.key)) {
     const el = document.querySelector(`.stag[data-alt-num="${e.key}"]:not(.used)`);
     if (el) {

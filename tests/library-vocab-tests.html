@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="635"><title>library-vocab Tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="636"><title>library-vocab Tests</title>
 <link rel="stylesheet" href="../library.css">
 <style>
 body{font-family:monospace;padding:16px}.case{padding:5px;border-bottom:1px solid #ddd}.pass{color:#176}.fail{color:#b00}
@@ -2938,6 +2938,9 @@ check("selection still covers all filtered results beyond rendered chunks", _voc
     heads[0].focus();
     const press = (key, extra) => document.activeElement.dispatchEvent(
       new KeyboardEvent("keydown", Object.assign({ key, bubbles: true, cancelable: true }, extra || {})));
+    check("candidate keys must not navigate the grid or open a delete prompt",
+      [{ isComposing: true }, { keyCode: 229 }].every(flags =>
+        ["ArrowDown", "End", "Backspace", "Delete"].every(k => press(k, flags) && document.activeElement === heads[0])));
     press("ArrowDown");
     check("ArrowDown moves to the next row", document.activeElement === heads[1]);
     check("the single tab stop follows the focused row",

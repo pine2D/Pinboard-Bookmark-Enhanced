@@ -3841,6 +3841,7 @@ function _pbpDictMountMeaningBar(cur, pop, box, signal) {
     if (option && list.contains(option)) choose(option);
   });
   list.addEventListener("keydown", e => {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     const options = [...list.querySelectorAll(".xp-dict-save-option")];
     const at = options.indexOf(document.activeElement);
     let next = -1;

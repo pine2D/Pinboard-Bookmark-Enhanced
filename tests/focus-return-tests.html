@@ -441,12 +441,26 @@
           const inp = pop.querySelector("#theme-name-input");
           assert(inp && doc.activeElement === inp, "expected focus inside #theme-name-input");
 
+          inp.value = "日本語";
+          let saves = 0;
+          pop.querySelector(".tnp-save").addEventListener("click", e => {
+            saves++;
+            e.stopImmediatePropagation();
+          }, true);
           for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
+            inp.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...ime }));
+            assert(!saves, "IME Enter must not save or confirm an overwrite");
             const imeEv = new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...ime });
             inp.dispatchEvent(imeEv);
             assert(doc.querySelector(".theme-name-popover") === pop, "IME Escape must not dismiss .theme-name-popover");
           }
 
+          inp.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+          assert(saves === 1, "plain Enter must still save");
+          for (const target of [inp, pop.querySelector(".tnp-save")]) {
+            const repeat = new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, repeat: true });
+            assert(!target.dispatchEvent(repeat) && saves === 1, "holding Enter must not overwrite a theme");
+          }
           dispatchEscapeKey(win, doc);
           await waitFor(() => !doc.querySelector(".theme-name-popover"), "Save-as-theme removed immediately under reduced motion");
           assertValidActiveFocus(doc, "options reduced-motion theme-name Escape", saveThemeBtn);
@@ -547,6 +561,10 @@
         groupBtn.click();
         await waitFor(() => groupBtn.getAttribute("aria-expanded") === "true", "float group listbox open");
 
+        for (const flags of [{ isComposing: true }, { keyCode: 229 }]) {
+          groupBtn.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...flags }));
+          assert(groupBtn.getAttribute("aria-expanded") === "true" && filterSet.matches(":popover-open"), "IME Escape closed a filter layer");
+        }
         // Pure keydown Escape closes ONLY the nested float listbox; #vocab-filter-set stays open
         dispatchEscapeKey(win, doc);
         await waitFor(() => groupBtn.getAttribute("aria-expanded") === "false", "float listbox Escape close");
@@ -588,6 +606,11 @@
           const m = doc.querySelector(".vocab-export-menu:popover-open");
           return m && m.contains(doc.activeElement) ? m : null;
         }, "vocab export menu open");
+        const firstChoice = doc.activeElement;
+        for (const flags of [{ isComposing: true }, { keyCode: 229 }]) {
+          firstChoice.dispatchEvent(new win.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true, ...flags }));
+          assert(doc.activeElement === firstChoice, "IME must not navigate the export menu");
+        }
         dispatchEscapeKey(win, doc);
         await waitFor(() => !doc.querySelector(".vocab-export-menu:popover-open"), "vocab export menu Escape close");
         assertValidActiveFocus(doc, "library export menu Escape", exportBtn);
@@ -644,6 +667,10 @@
           exportBtn.focus();
           exportBtn.click();
           await waitFor(() => eudicEntered, "pbpVocabEudicReady entered");
+          for (const flags of [{ isComposing: true }, { keyCode: 229 }]) {
+            const esc = new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...flags });
+            assert(exportBtn.dispatchEvent(esc), "IME Escape cancelled pending export");
+          }
           dispatchEscapeKey(win, doc);
           assert(exportBtn.getAttribute("aria-expanded") === "false", "Escape during pending Eudic read cancels session");
           releaseEudicReady(true);

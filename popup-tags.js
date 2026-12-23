@@ -879,6 +879,7 @@ function pbpRovingFocusOut(e) {
   if (c.getAttribute("role") === "toolbar") c.tabIndex = 0;
 }
 function pbpRovingKeydown(e) {
+  if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const c = e.currentTarget;
   const spec = pbpRovingSpec(c);
