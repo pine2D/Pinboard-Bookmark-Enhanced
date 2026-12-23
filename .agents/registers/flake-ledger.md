@@ -69,3 +69,4 @@
 | 2026-12-19 | tests/bookmark-service-runtime-tests.mjs：内联搜索连续确认切换书签 | 取消后立即再点编辑，退出动画中的旧确认框与新框同时匹配。改为只在当前未退出的确认框内点取消或确认，保留草稿和请求断言。单跑及两组模拟服务流程均通过。 | 已根治 7e51263f | - |
 | 2026-12-20 | tests/mutate-check-tests.mjs：并行副本中 SIGTERM also ends the test command and its grandchild, not just the tool | 全量单并发终验第 3 轮双副本并行自测在 76.58ms 失败 1 次。根因是被 SIGKILL 终止并孤儿化至 init 的子进程处于内核回收转换期（/proc/pid/stat 状态从 Z 转为 X 或抛出 ESRCH/ENOENT）时，gone 二次采样将回收中的死进程误判为存活并在无保护补发 SIGKILL 时抛 ESRCH；统一 readProcStatus 识别 Z/X/x/ESRCH 与同 UID ENOENT、消除 gone 二次采样分裂并改为单调收敛后，500 次僵尸回收压测 0 误判且连续 5 轮双副本自测 33/33 通过 | 已根治 aace801a | - |
 | 2026-12-23 | render-audit：md-preview dict-entry-legacy 易混词补充 | 设置变更与显式重查重叠，第二次查询读到前三项补充，等待 confusables 30 秒超时。夹具按临时库共享初始化 Promise，暂停最后一笔写入的复现由缺一项变为连续 12 次四项齐全，关联检查 69/69 通过。 | 已根治 5e53f1a4 | - |
+| 2026-12-23 | 阅读器窄窗导出失败后的下载入口 | 320px 日文窗口偶发被粘底工具栏遮住。书签查询晚于复制失败完成，上方状态行增高 35px。延迟返回可稳定复现。只在导出区仍持焦时重算可见范围，覆盖查询早到、晚到与用户离开的 16 种组合，并在 tests/md-send-menu-tests.html 固化回归。 | 已根治 8694bd20 | - |
