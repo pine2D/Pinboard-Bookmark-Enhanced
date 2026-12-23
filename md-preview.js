@@ -4082,6 +4082,10 @@ const _pbpReaderBoot = (async function () {
     } catch (_) { /* swallow-ok: untrusted or relative URL string fails URL parse cleanly */  return ""; }
   })();
   function imgFixApply(img, entry, url) {
+    // Store the literal content URL before replacing the temporary display
+    // resource. currentSrc may be a different responsive candidate.
+    img.dataset.pbpImgSrc = img.getAttribute("src") || "";
+    if (img.hasAttribute("srcset")) img.dataset.pbpImgSrcset = img.getAttribute("srcset");
     img.dataset.pbpImgFixed = "1";
     // Responsive attrs would let the browser re-pick a broken remote candidate
     // over the fixed src (Codex review) -- the data URI is the whole image now.
@@ -4548,8 +4552,7 @@ const _pbpReaderBoot = (async function () {
     const rev = _articleRevision;
     let renderedHtml = renderMarkdown(markdown);
     if (_isOcrSource || (info.localOcrReopen === true && pbpIsLocalDocUrl(url))) renderedHtml = _pbpReaderOfflineOcrImages(renderedHtml);
-    // Lazy-load images / async decode (sanitizer keeps these attributes).
-    renderedHtml = renderedHtml.replace(/<img(?=\s)/gi, '<img loading="lazy" decoding="async"');
+    renderedHtml = pbpReaderLazyImages(renderedHtml);
     // Everything above is pure: a throw in renderMarkdown leaves the current
     // article and this state untouched. From here on we are committing, so the
     // per-article image-fix accounting is dropped in the same breath as the

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1068"><title>md-convert Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1071"><title>md-convert Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -2920,6 +2920,30 @@ section("site-rules: pbpUpgradeSrcsetImages");
   d = mk('<img src="https://ex.com/s.jpg" srcset="img/w-400.jpg 400w, img/w-1200.jpg 1200w">');
   check("relative candidates resolve against baseHref",
     pbpUpgradeSrcsetImages(d, BASE) === 1 && d.querySelector("img").getAttribute("src") === "https://ex.com/a/img/w-1200.jpg");
+  // Defuddle reads the first source candidate even with an upgraded img.
+  // Verify the image left in its actual output for both descriptor orders.
+  const doc = new DOMParser().parseFromString("<!doctype html><html><head><title>Photos</title></head><body><article>"
+    + "<p>" + "A photographic article with several illustrations and their descriptions. ".repeat(12) + "</p>"
+    + ["sm.webp 390w, lg.webp 1200w", "lg.webp 1200w, sm.webp 390w"].map((set) =>
+      '<figure><picture><source type="image/webp" srcset="' + set + '"><img alt="Chart" src="small.jpg" srcset="small.jpg 390w, large.jpg 1200w"></picture></figure>').join("")
+    + "</article></body></html>", "text/html");
+  pbpNormalizeLazyImages(doc, BASE);
+  pbpUpgradeSrcsetImages(doc, BASE);
+  const result = new DOMParser().parseFromString(new Defuddle(doc).parse().content, "text/html");
+  const photos = [...result.querySelectorAll("img")];
+  check("real picture: Defuddle preserves the largest width in either source order",
+    photos.length === 2 && photos.every((img) => img.getAttribute("src") === BASE + "lg.webp"), result.body.innerHTML);
+  const inert = (s) => new DOMParser().parseFromString(s, "text/html");
+  d = inert('<picture><source data-srcset="c_fill,w_1400/b.jpg 1400w,a.jpg 300w"><img alt="lazy"></picture>');
+  pbpNormalizeLazyImages(d, BASE);
+  check("lazy picture: width wins over order, including comma-bearing and fused candidates",
+    d.querySelector("img").getAttribute("src") === BASE + "c_fill,w_1400/b.jpg" && !d.querySelector("source"));
+  d = inert('<picture><source media="(max-width: 640px)" srcset="a.jpg 390w, b.jpg 1200w">'
+    + '<source srcset="low.jpg 1x, high.jpg 2x"><source srcset="a.jpg 320w, javascript:bad 1200w">'
+    + '<img alt="fallback" src="real.jpg"></picture>');
+  const original = d.body.innerHTML;
+  pbpUpgradeSrcsetImages(d, BASE);
+  assertEq(d.body.innerHTML, original, "art direction, density-only and unsafe winners are left alone");
 })();
 </script>
 

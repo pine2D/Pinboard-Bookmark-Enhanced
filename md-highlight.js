@@ -2139,6 +2139,7 @@ function _pbpHlSelectionToMarkdown(range, host, baseUrl) {
 
   const box = document.createElement("div");
   box.appendChild(snappedRange.cloneContents());
+  if (typeof pbpRestoreReaderImages === "function") pbpRestoreReaderImages(box);
   box.querySelectorAll(".pb-copy-code, .pbp-img-fix-ui, .pb-tr-err, [hidden]").forEach((el) => el.remove());
 
   const body = document.body;

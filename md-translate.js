@@ -1073,6 +1073,7 @@ function _pbpTrSerializeForumView(mode) {
   const view = document.getElementById("rendered-view");
   if (!view) return "";
   const clone = view.cloneNode(true);
+  pbpRestoreReaderImages(clone);
   _pbpAiKatexPrepass(clone);
   // Mermaid enhancement keeps the hidden source <pre> alongside the rendered
   // <figure class="pb-mermaid">; restore the single canonical fence on the
@@ -1107,7 +1108,24 @@ function _pbpTrSerializeForumView(mode) {
       });
     });
   }
-  return htmlToMarkdown(clone.innerHTML).trim();
+  // A nested quote sends the whole article through this serializer.
+  // Keep top-level grids outside Turndown's single-figure rule (which
+  // flattens the grid and turns caption links into plain text).
+  if (!clone.querySelector(":scope > .pbp-gallery")) return htmlToMarkdown(clone.innerHTML).trim();
+  const parts = [], group = clone.ownerDocument.createElement("div");
+  const flush = () => {
+    if (!group.firstChild) return;
+    parts.push(htmlToMarkdown(group.innerHTML).trim());
+    group.replaceChildren();
+  };
+  for (const child of Array.from(clone.childNodes)) {
+    if (child.classList?.contains("pbp-gallery")) {
+      flush();
+      parts.push(_pbpGalleryMarkup(child));
+    } else group.appendChild(child);
+  }
+  flush();
+  return parts.filter(Boolean).join("\n\n");
 }
 
 // ---- Shared overlay positioning helper: for a fixed-position overlay that
@@ -3234,6 +3252,25 @@ function _pbpTrCommitAssembled(st, w, done, failedParts, errLink = null, opts = 
   else if (!(opts && opts.deferCache)) _pbpTrRecordFill(st, w, done.text);
 }
 
+function _pbpTrSmallIcon(img) {
+  return img.naturalWidth > 0 && img.naturalHeight > 0 && Math.max(img.naturalWidth, img.naturalHeight) < 48;
+}
+
+// A lazy picture can acquire its dimensions after pairing. Recheck the
+// current sibling only, without retaining a superseded translation.
+function _pbpTrImageLoaded({ target }) {
+  if (!_pbpTrSmallIcon(target)) return;
+  const orig = target.closest("[data-pb-tr-done]");
+  const tr = orig ? orig.nextElementSibling : target.closest(".pb-tr");
+  if (!tr?.classList.contains("pb-tr")) return;
+  const i = Array.from((orig || tr).querySelectorAll("img")).indexOf(target);
+  const copy = tr.querySelectorAll("img")[i];
+  const unit = copy?.closest("[data-pb-tr-dup]");
+  if (!unit || pbpReaderImageSource(copy) !== pbpReaderImageSource(target)) return;
+  delete unit.dataset.pbTrDup;
+  unit.hidden = false;
+}
+
 // Share a picture only inside its own original/translation pair. Inline
 // symbols between words, small icons, table cells and mixed links may carry
 // meaning on each side. Keep them, and leave ambiguous matches alone.
@@ -3242,7 +3279,10 @@ function _pbpTrImageUnit(img) {
   if (["width", "height"].some((k) => Number(img.getAttribute(k)) > 0 && Number(img.getAttribute(k)) < 48)) return null;
   const unit = img.parentElement.tagName === "A" ? img.parentElement : img;
   if (unit !== img && (unit.childNodes.length !== 1 || !unit.hasAttribute("href"))) return null;
-  if (!unit.parentElement.matches("p, li, figure")) return null;
+  if (!unit.parentElement.matches("p, li, figure") || _pbpTrSmallIcon(img)) return null;
+  // If the picture IS the list item, stripping it leaves a bare marker.
+  const item = unit.closest("li");
+  if (item && !item.textContent.trim()) return null;
   // A run of pictures at either edge is one illustration group. Stop at
   // prose on both sides so an icon in a sentence is never removed.
   const atEdge = (step) => {
@@ -3265,10 +3305,17 @@ function _pbpTrMarkSharedImages(orig, tr) {
   copies.forEach((img, i) => {
     const src = img.getAttribute("src");
     const source = sources[i];
-    if (!src || src !== source.getAttribute("src") || img.hasAttribute("srcset") || source.hasAttribute("srcset")) return;
+    if (!src || src !== pbpReaderImageSource(source) || img.hasAttribute("srcset")
+        || source.hasAttribute("srcset") || source.hasAttribute("data-pbp-img-srcset")) return;
     const unit = _pbpTrImageUnit(img), original = _pbpTrImageUnit(source);
     if (!unit || !original || unit.getAttribute("href") !== original.getAttribute("href")) return;
     unit.dataset.pbTrDup = "1";
+    // A failed image is already "complete" but may still load after repair.
+    for (const candidate of [source, img]) {
+      if (!candidate.complete || !candidate.naturalWidth) {
+        candidate.addEventListener("load", _pbpTrImageLoaded, { once: true });
+      }
+    }
   });
   pbpTrSyncSharedImages(tr);
 }
@@ -3292,7 +3339,7 @@ function _pbpTrBilingualMarkdown(tr, md) {
   let i = 0, aligned = true;
   const out = pbpMapExportImages(md, (image) => {
     const img = imgs[i++];
-    if (!img || img.getAttribute("src") !== image.src) aligned = false;
+    if (!img || pbpReaderImageSource(img) !== image.src) aligned = false;
     return img?.closest("[data-pb-tr-dup]") ? "" : image.raw;
   }, { dropImageLinks: true });
   return aligned && i === imgs.length ? out.trim() : md;
@@ -3316,7 +3363,9 @@ function _pbpTrArticleItems(st, mode) {
     while (i < blocks.length && (grid.compareDocumentPosition(blocks[i].el) & Node.DOCUMENT_POSITION_PRECEDING)) {
       ordered.push(items[i++]);
     }
-    ordered.push({ orig: _pbpGalleryMarkup(grid.cloneNode(true)) });
+    const clone = grid.cloneNode(true);
+    pbpRestoreReaderImages(clone);
+    ordered.push({ orig: _pbpGalleryMarkup(clone) });
   }
   return ordered.concat(items.slice(i));
 }
@@ -3359,7 +3408,7 @@ function _pbpTrFill(st, w, shieldedTranslation) {
   // off the attribute and inherits as before.
   if (trLang) div.lang = trLang;
   else div.removeAttribute("lang");
-  div.innerHTML = renderMarkdown(restored);
+  div.innerHTML = pbpReaderLazyImages(renderMarkdown(restored));
   _pbpTrMarkSharedImages(orig, div);
   // A loose source list (items wrapped in <p>) usually comes back from the
   // model without its blank lines, so marked renders it tight and the

@@ -111,7 +111,8 @@
             var sPick = (sData && !/^\s*(?:$|data:)/i.test(sData)) ? sData
               : ((sCur && !/^\s*(?:$|data:)/i.test(sCur)) ? sCur : "");
             if (sPick) {
-              candidate = lastSrcsetCandidate(sPick);
+              var pick = largestWidthCandidate(sPick, effBase);
+              candidate = pick ? pick.url : lastSrcsetCandidate(sPick);
               if (candidate) { usedPictureSource = true; break; }
             }
           }
@@ -144,6 +145,43 @@
     return count;
   }
 
+  // Reuse the same width threshold and URL policy for img and picture.
+  function largestWidthCandidate(srcset, effBase) {
+    var toks = String(srcset).trim().split(/\s+/);
+    var pendingUrl = null, best = null, described = 0;
+    for (var i = 0; i < toks.length; i++) {
+      var t = toks[i].replace(/^,+|,+$/g, "");
+      if (!t) continue;
+      var wm = t.match(/^([\d.]+)w$/i);
+      if (wm) {
+        if (pendingUrl) {
+          described++;
+          var w = parseFloat(wm[1]);
+          if (!best || w > best.w) best = { url: pendingUrl, w: w };
+          pendingUrl = null;
+        }
+        continue;
+      }
+      if (/^[\d.]+[xh]$/i.test(t)) { pendingUrl = null; continue; } // density/height descriptor: not width-described
+      var fused = t.match(/^([\d.]+)w,(.+)$/i); // "400w,next.jpg": descriptor fused to the next URL
+      if (fused) {
+        if (pendingUrl) {
+          described++;
+          var fw = parseFloat(fused[1]);
+          if (!best || fw > best.w) best = { url: pendingUrl, w: fw };
+        }
+        pendingUrl = fused[2];
+        continue;
+      }
+      pendingUrl = t;
+    }
+    if (described < 2 || !best || best.w < 600) return;
+    var resolved;
+    try { resolved = new URL(best.url, effBase || undefined).href; } catch (_) { /* swallow-ok: malformed candidate or page URL is skipped by pure site-rule helper */  return; }
+    if (!/^https?:$/.test(new URL(resolved).protocol)) return;
+    return { url: resolved, width: best.w };
+  }
+
   // Real-src upgrade (separate from the lazy pass above, whose "real src is
   // never touched" contract is test-pinned): when an <img> keeps a genuine
   // src but its srcset describes strictly larger candidates, promote the
@@ -156,6 +194,15 @@
     if (!rootEl || typeof rootEl.querySelectorAll !== "function") return 0;
     var effBase = resolveEffectiveBaseHref(rootEl, baseHref);
     var count = 0;
+    // Defuddle 0.19.4 reads the first candidate from its chosen source,
+    // even if the fallback img already points at a better resolution.
+    // Keep format ordering and media-specific art direction untouched.
+    rootEl.querySelectorAll("picture > source[srcset]:not([media])").forEach(function (source) {
+      var raw = source.getAttribute("srcset");
+      if (/^\s*data:/i.test(raw)) return;
+      var best = largestWidthCandidate(raw, effBase);
+      if (best) source.setAttribute("srcset", best.url + " " + best.width + "w");
+    });
     rootEl.querySelectorAll("img[srcset], img[data-srcset]").forEach(function (img) {
       var src = img.getAttribute("src");
       var trimmed = (src == null) ? "" : String(src).replace(/^\s+|\s+$/g, "");
@@ -166,38 +213,9 @@
         rawSrcset = "";
       }
       var srcset = rawSrcset || (img.getAttribute("data-srcset") || "");
-      var toks = String(srcset).trim().split(/\s+/);
-      var pendingUrl = null, best = null, described = 0;
-      for (var i = 0; i < toks.length; i++) {
-        var t = toks[i].replace(/^,+|,+$/g, "");
-        if (!t) continue;
-        var wm = t.match(/^([\d.]+)w$/i);
-        if (wm) {
-          if (pendingUrl) {
-            described++;
-            var w = parseFloat(wm[1]);
-            if (!best || w > best.w) best = { url: pendingUrl, w: w };
-            pendingUrl = null;
-          }
-          continue;
-        }
-        if (/^[\d.]+[xh]$/i.test(t)) { pendingUrl = null; continue; } // density/height descriptor: not width-described
-        var fused = t.match(/^([\d.]+)w,(.+)$/i); // "400w,next.jpg": descriptor fused to the next URL
-        if (fused) {
-          if (pendingUrl) {
-            described++;
-            var fw = parseFloat(fused[1]);
-            if (!best || fw > best.w) best = { url: pendingUrl, w: fw };
-          }
-          pendingUrl = fused[2];
-          continue;
-        }
-        pendingUrl = t;
-      }
-      if (described < 2 || !best || best.w < 600) return;
-      var resolved;
-      try { resolved = new URL(best.url, effBase || undefined).href; } catch (_) { /* swallow-ok: malformed candidate or page URL is skipped by pure site-rule helper */  return; }
-      if (!/^https?:$/.test(new URL(resolved).protocol)) return;
+      var best = largestWidthCandidate(srcset, effBase);
+      if (!best) return;
+      var resolved = best.url;
       var current;
       try { current = new URL(trimmed, effBase || undefined).href; } catch (_) { /* swallow-ok: malformed candidate or page URL is skipped by pure site-rule helper */  current = trimmed; }
       img.removeAttribute("data-src");

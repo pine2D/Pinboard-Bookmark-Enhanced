@@ -322,6 +322,7 @@ function pbpAiMdOf(n) {
   const el = pbpAiBlockEl(n);
   if (!el) return "";
   const clone = el.cloneNode(true);
+  if (typeof pbpRestoreReaderImages === "function") pbpRestoreReaderImages(clone);
   _pbpAiKatexPrepass(clone);
   _pbpAiMermaidPrepass(clone);
   let md;

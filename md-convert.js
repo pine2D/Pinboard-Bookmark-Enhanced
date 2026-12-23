@@ -1136,8 +1136,38 @@ function renderMarkdown(md) {
       // one oversized usemap image could navigate the reader tab or leave a
       // window.opener. The preview renders documents, not hot-spot images.
       "map", "area"],
-    FORBID_ATTR: ["style", "background", "poster", "usemap", "data-pb-tr-dup"]
+    FORBID_ATTR: ["style", "background", "poster", "usemap", "data-pb-tr-dup",
+      "data-pbp-img-fixed", "data-pbp-img-src", "data-pbp-img-srcset"]
   });
+}
+
+// Apply before insertion so even cached, hidden translations do not start
+// fetching an entire article's images. Keep standalone exports independent.
+function pbpReaderLazyImages(html) {
+  return html.replace(/<img(?=\s)/gi, '<img loading="lazy" decoding="async"');
+}
+
+// Repair changes the display resource only. These internal attributes are
+// forbidden in rendered input; they travel with cloneNode and selection ranges.
+function pbpReaderImageSource(img) {
+  return img.getAttribute("data-pbp-img-src") ?? img.getAttribute("src");
+}
+
+function pbpRestoreReaderImages(clone) {
+  const fixed = clone.querySelectorAll("img[data-pbp-img-src]");
+  if (!fixed.length) return;
+  // Even a detached image owned by the live document can start a new fetch.
+  // Only restore URLs on a serialization copy in a browsing-context-free doc.
+  _pbpConvertScratchDiv().ownerDocument.adoptNode(clone);
+  for (const img of fixed) {
+    const src = pbpReaderImageSource(img);
+    if (src) img.setAttribute("src", src);
+    else img.removeAttribute("src");
+    if (img.hasAttribute("data-pbp-img-srcset")) img.setAttribute("srcset", img.dataset.pbpImgSrcset);
+    delete img.dataset.pbpImgSrc;
+    delete img.dataset.pbpImgSrcset;
+    delete img.dataset.pbpImgFixed;
+  }
 }
 
 // ── Code highlighting (preview page only; needs highlight.js global `hljs`) ──

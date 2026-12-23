@@ -2597,7 +2597,7 @@ function _pbpLightboxCollectImages(activeImg) {
         // A different picture (or a hidden paired copy) on the preferred
         // side must not exclude this one from navigation.
         if (counterpart && Array.from(counterpart.querySelectorAll("img")).some((other) =>
-          !_pbpFnIsHidden(other) && other.getAttribute("src") === img.getAttribute("src"))) continue;
+          !_pbpFnIsHidden(other) && pbpReaderImageSource(other) === pbpReaderImageSource(img))) continue;
       }
     }
     list.push(img);

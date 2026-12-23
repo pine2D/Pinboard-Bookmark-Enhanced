@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1331"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1335"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -16837,6 +16837,116 @@ suite("Reader Vision pure helpers (P1-C)", () => {
         assertEq(out.split(src).length - 1, 3, mode + " preserves repeated images");
         assert(out.indexOf("配图 before") < out.indexOf("Caption B") && out.indexOf("Caption B") < out.indexOf("配图 after"), mode + " gallery order");
         assert(out.includes('class="pbp-gallery"') && out.includes("https://example.org/credit") && !out.includes("data-pbp-zoom"), "clean gallery");
+      }
+    });
+  });
+
+  await atest("Preview repair leaves source hashes, shared pictures and quotes independent of repair timing", async () => {
+    const source = makePngDataUrl(190, 130), fixed = makePngDataUrl(191, 131);
+    const md = "![same](" + source + ") *Picture one*";
+    await withMediaArticle(md + "\n\n" + md, async ({ view, blocks, fill, change }) => {
+      const repair = (img) => {
+        img.dataset.pbpImgSrc = img.getAttribute("src");
+        img.dataset.pbpImgFixed = "1";
+        img.src = fixed;
+      };
+      const first = pbpAiMdOf(1);
+      blocks.forEach(({ el }) => repair(el.querySelector("img")));
+      assertEq(pbpAiMdOf(2), first, "identical input before or after repair");
+      assertEq(pbpTrBlockHash(pbpAiMdOf(2)), pbpTrBlockHash(first), "same cache key");
+      fill(1); fill(2);
+      for (const img of view.querySelectorAll(".pb-tr img")) {
+        assert(img.loading === "lazy" && img.decoding === "async", "defer translated copies");
+        repair(img);
+      }
+      for (const mode of ["bilingual", "translated"]) {
+        const out = change(mode);
+        const range = document.createRange();
+        range.selectNodeContents(view);
+        for (const s of [out, _pbpHlSelectionToMarkdown(range, view)]) {
+          assertEq(s.split(source).length - 1, 2, mode + " keeps both legitimate references");
+          assert(!s.includes(fixed), "temporary payload never becomes content");
+        }
+        assert(Array.from(view.querySelectorAll("img")).every(i => i.src === fixed), "no live rewrite");
+      }
+    });
+  });
+
+  await atest("Preview repair metadata cannot be supplied by input or leak into gallery and forum exports", async () => {
+    const src = makePngDataUrl(170, 95), fixed = makePngDataUrl(171, 96);
+    const untrusted = '<img src="' + src + '" data-pbp-img-fixed="1" data-pbp-img-src="fake" data-pbp-img-srcset="fake 2x" data-pb-tr-dup="1">';
+    assert(!/data-pbp-img-|data-pb-tr-dup/.test(renderMarkdown(untrusted)), "input cannot impersonate reader state");
+    const grid = '<div class="pbp-gallery"><figure><img src="' + src + '"><figcaption>Credit</figcaption></figure></div>';
+    for (const forum of [true, false]) {
+      const md = forum ? "![test](" + src + ") *Picture*" : "Picture before\n\n" + grid;
+      await withMediaArticle(md, async ({ view, fill, change }) => {
+        fill(1);
+        for (const img of view.querySelectorAll("img")) {
+          img.dataset.pbpImgSrc = img.getAttribute("src");
+          if (!forum) img.dataset.pbpImgSrcset = "photo.jpg 640w";
+          img.src = fixed;
+        }
+        for (const mode of ["bilingual", "translated"]) {
+          const out = change(mode);
+          assert(out.includes(src) && !out.includes(fixed) && !out.includes("data-pbp-img"), mode + " clean image source");
+          if (!forum) assert(out.includes('srcset="photo.jpg 640w"'), "responsive gallery source preserved");
+        }
+      }, forum);
+    }
+  });
+
+  await atest("Image-only list items and small icons retain their meaning on each side", async () => {
+    const pic = "![](" + makePngDataUrl(180, 120) + ")", badge = "![](" + makePngDataUrl(16, 16) + ")";
+    for (const md of ["1. " + pic + "\n2. Picture", "- " + pic + "\n\n- Picture", "- " + badge + " Picture\n- Next"]) {
+      await withMediaArticle(md, async ({ view, fill, change }) => {
+        const source = view.querySelector("img");
+        if (md.includes(badge)) await source.decode();
+        fill(1);
+        const bi = change("bilingual");
+        const rendered = document.implementation.createHTMLDocument("").createElement("div");
+        rendered.innerHTML = renderMarkdown(bi);
+        assertEq(rendered.querySelectorAll("li img").length, 2, "no empty list marker or lost icon in export");
+        assert(!view.querySelector(".pb-tr img").closest("[hidden]"), "list content stays visible");
+      });
+    }
+    await withMediaArticle(badge + " Picture", async ({ view, fill, change }) => {
+      fill(1);
+      change("bilingual");
+      await view.querySelector("img").decode();
+      assert(!view.querySelector(".pb-tr img").hidden, "a small icon can load after the translation");
+      assertEq(window.pbpViewMarkdown().split("![").length - 1, 2, "late icon restored in export");
+    });
+    await withMediaArticle("![status](data:image/png;base64,AA==) Picture", async ({ view, fill, change }) => {
+      const source = view.querySelector("img");
+      const failed = await source.decode().then(() => false, () => true);
+      assert(failed && source.complete && !source.naturalWidth, "image failed before translation");
+      fill(1);
+      change("bilingual");
+      const copy = view.querySelector(".pb-tr img");
+      assert(copy.hidden, "unknown dimensions before repair");
+      source.dataset.pbpImgSrc = source.getAttribute("src");
+      const loaded = new Promise((resolve) => source.addEventListener("load", resolve, { once: true }));
+      source.src = makePngDataUrl(16, 16);
+      await loaded;
+      assert(!copy.hidden && !copy.hasAttribute("data-pb-tr-dup"), "repair reveals the small icon on both sides");
+      assertEq(window.pbpViewMarkdown().split("![").length - 1, 2, "repaired icon in export");
+    });
+  });
+
+  await atest("Forum export preserves a top-level gallery between nested replies and the next paragraph", async () => {
+    const src = makePngDataUrl(220, 130);
+    const grid = '<div class="pbp-gallery"><figure><img src="' + src + '"><figcaption><a href="https://example.org/credit">Credit</a></figcaption></figure></div>';
+    const md = "> Picture\n>\n> > Reply\n\n" + grid + "\n\nPicture after";
+    await withMediaArticle(md, async ({ view, change, fill }) => {
+      assert(pbpForumShouldMark({}, view), "nested quotes trigger forum handling");
+      pbpForumMarkComments(view);
+      const blocks = pbpAiIndexBlocks(view);
+      fill(1); fill(blocks.at(-1).n);
+      for (const mode of ["bilingual", "translated"]) {
+        const out = change(mode);
+        assert(out.includes("> > Reply") && out.indexOf("Reply") < out.indexOf("Credit") && out.indexOf("Credit") < out.indexOf("配图 after"), mode + " preserves replies and order");
+        assert(out.includes('class="pbp-gallery"') && out.includes("https://example.org/credit"), "grid and link survive");
+        assertEq(out.split(src).length - 1, 1, "one image");
       }
     });
   });
