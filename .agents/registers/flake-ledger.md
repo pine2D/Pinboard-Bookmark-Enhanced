@@ -68,3 +68,4 @@
 | 2026-12-19 | tests/md-ai-tests.html：图片解码期间编辑下一条草稿 | releaseImgF3 尚未注册就调用，原用例只等 15ms。改等账号读取、重试结束及图片解码实际开始，再切换配置。原断言保留，整页 1315/1315 通过。 | 已根治 3c591212 | - |
 | 2026-12-19 | tests/bookmark-service-runtime-tests.mjs：内联搜索连续确认切换书签 | 取消后立即再点编辑，退出动画中的旧确认框与新框同时匹配。改为只在当前未退出的确认框内点取消或确认，保留草稿和请求断言。单跑及两组模拟服务流程均通过。 | 已根治 7e51263f | - |
 | 2026-12-20 | tests/mutate-check-tests.mjs：并行副本中 SIGTERM also ends the test command and its grandchild, not just the tool | 全量单并发终验第 3 轮双副本并行自测在 76.58ms 失败 1 次。根因是被 SIGKILL 终止并孤儿化至 init 的子进程处于内核回收转换期（/proc/pid/stat 状态从 Z 转为 X 或抛出 ESRCH/ENOENT）时，gone 二次采样将回收中的死进程误判为存活并在无保护补发 SIGKILL 时抛 ESRCH；统一 readProcStatus 识别 Z/X/x/ESRCH 与同 UID ENOENT、消除 gone 二次采样分裂并改为单调收敛后，500 次僵尸回收压测 0 误判且连续 5 轮双副本自测 33/33 通过 | 已根治 aace801a | - |
+| 2026-12-23 | render-audit：md-preview dict-entry-legacy 易混词补充 | 设置变更与显式重查重叠，第二次查询读到前三项补充，等待 confusables 30 秒超时。夹具按临时库共享初始化 Promise，暂停最后一笔写入的复现由缺一项变为连续 12 次四项齐全，关联检查 69/69 通过。 | 已根治 5e53f1a4 | - |
