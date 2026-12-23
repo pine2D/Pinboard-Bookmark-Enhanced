@@ -1811,13 +1811,28 @@ await test("delete ignores duplicate confirmation and stale completion after acc
   let release, began; const started = new Promise(resolve => { began = resolve; }); const blocked = new Promise(resolve => { release = resolve; });
   const h = await deleteUiHarness({ onDelete: async () => { began(); await blocked; } });
   try {
-    h.node("delete").click(); const yes = h.w.document.querySelector(".confirm-yes"); yes.click(); yes.click();
+    const remove = h.node("delete"), apply = h.node("apply");
+    remove.focus(); remove.click();
+    const yes = h.w.document.querySelector(".confirm-yes");
+    yes.focus(); yes.click(); yes.click();
     await started;
+    assert(h.w.document.activeElement === remove, "confirming a delete lost the opener while waiting");
+    for (const button of [remove, apply]) {
+      assert(!button.disabled && button.ariaDisabled === "true", button.id + " should stay focusable but unavailable");
+    }
+    equal(remove.ariaBusy, "true");
+    equal(apply.ariaBusy, "false");
+    assert(h.node("title").disabled, "the draft must stay locked during deletion");
+    // aria-disabled does not suppress activation. Exercise both handlers
+    // while the original request is still blocked.
+    remove.click(); apply.click();
+    assert(!h.w.document.querySelector(".confirm-popover:not(.is-closing)"), "deletion reopened a confirmation");
     equal(h.requests.filter(msg => msg.type === "mdReaderBookmarkDelete").length, 1);
-    assert(h.node("delete").disabled && h.node("apply").disabled && h.node("title").disabled);
+    equal(h.requests.filter(msg => msg.type === "mdReaderBookmarkSave").length, 0);
     h.w.document.dispatchEvent(new h.w.CustomEvent("pbp:bookmark-account-changed", { detail: { account: "bob" } }));
     release(); await h.settle(); await new Promise(resolve => setTimeout(resolve, 0));
     equal(h.node("status").textContent, "readerBookmarkAccountChanged");
+    assert(h.node("editor-status").hidden, "stale delete populated the new account's editor status");
     assert(!h.node("editor").matches(":popover-open")); equal(h.node("notes").value, "");
   } finally { release(); h.frame.remove(); }
 });
