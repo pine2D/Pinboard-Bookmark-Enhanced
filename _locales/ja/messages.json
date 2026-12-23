@@ -481,7 +481,7 @@
     "message": "リクエストが多すぎます。しばらくしてから再試行してください"
   },
   "pinboardErrorServer": {
-    "message": "Pinboardサービスが利用できません"
+    "message": "Pinboard は一時的に利用できません。しばらくしてからやり直してください。"
   },
   "pinboardErrorOffline": {
     "message": "ネットワークエラー、接続を確認してください"
@@ -4512,7 +4512,21 @@
     "message": "設定で初期設定を完了してください"
   },
   "mdSendFailed": {
-    "message": "送信失敗"
+    "message": "送信できませんでした。「$more$」からファイルをダウンロードしてください。",
+    "placeholders": { "more": { "content": "$1" } }
+  },
+  "mdCodeCopyFailed": {
+    "message": "コードをコピーできませんでした。範囲を選択して手動でコピーしてください。"
+  },
+  "mdCopyFailed": {
+    "message": "コピーできませんでした。「$more$」からファイルをダウンロードしてください。",
+    "placeholders": { "more": { "content": "$1" } }
+  },
+  "mdExportAskNotSaved": {
+    "message": "設定を保存できませんでした。書き出す前に質問と回答を含めるか確認してください。"
+  },
+  "mdExportFailed": {
+    "message": "エクスポートできませんでした。リーダーを開き直して、もう一度お試しください。"
   },
   "mdSendOpenBlocked": {
     "message": "アプリを開けませんでした。全文をクリップボードにコピーしました"
@@ -4524,20 +4538,29 @@
     "message": "送信先を管理 →"
   },
   "mdSendApiDown": { "message": "エクスポートサーバーに接続できませんでした。全文をクリップボードにコピーしました。貼り付けて完了してください。" },
-  "mdSendApiBadToken": { "message": "トークンが拒否されました。設定で確認してください。全文をクリップボードにコピーしました。" },
+  "mdSendApiBadToken": {
+    "message": "トークンが無効か、権限が不足しています。コピー済みの全文を送信先のアプリに貼り付けてください。"
+  },
+  "mdSendApiRateLimit": {
+    "message": "リクエストが多すぎます。コピー済みの全文を貼り付けるか、時間をおいて再送してください。"
+  },
   "mdSendNotionNotShared": { "message": "Notion が親ページを拒否しました。ページの ··· メニューの「接続を追加」で接続を追加してから再試行してください。全文はクリップボードにコピー済みです。" },
   "mdSendApiFailed": { "message": "エクスポートリクエストに失敗しました。全文をクリップボードにコピーしました。貼り付けて完了してください。" },
   "mdSendTest": {
     "message": "接続テスト"
   },
   "mdSendTestOk": { "message": "接続成功" },
-  "mdSendTestDown": { "message": "サービスに接続できないか、サービスがエラーを返しました。" },
+  "connectionTestFailed": {
+    "message": "接続できません。ネットワークと設定を確認し、「$action$」を押してください。",
+    "placeholders": { "action": { "content": "$1" } }
+  },
   "mdSendTestBadToken": { "message": "トークンが拒否されました。トークン全体をもう一度コピーして貼り付けてください。" },
   "mdSendTestNoToken": {
     "message": "先にトークンを入力してください。"
   },
-  "mdSendTestPerm": {
-    "message": "アクセス権限が拒否されました。"
+  "connectionAccessDenied": {
+    "message": "アクセスが許可されていません。もう一度「$action$」を押し、確認画面で許可してください。",
+    "placeholders": { "action": { "content": "$1" } }
   },
   "mdTargetGithubToken": {
     "message": "GitHub トークン（classic、gist スコープ）"

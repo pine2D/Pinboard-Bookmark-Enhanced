@@ -1663,9 +1663,12 @@ function pbpTestChromeStub(enMessages, storageDelayMs, localSeed) {
 
   test("connecting linkding and Karakeep only shows LNA guidance for an authorised, unreachable loopback", async () => {
     const perms = win.chrome.permissions, runtime = win.chrome.runtime;
-    const originals = [perms.request, runtime.sendMessage, win.pbpQueryLocalNetworkAccessState];
+    const originals = [perms.request, runtime.sendMessage, win.pbpQueryLocalNetworkAccessState, win.chrome.i18n.getMessage];
     const local = "http://127.0.0.1:8989/", remote = "https://bookmark.example/";
     try {
+      // The legacy stub returns raw placeholders. Exercise real substitutions
+      // so the test catches either a missing argument or the wrong action.
+      win.chrome.i18n.getMessage = pbpChromeMock.create({ messages: enMessages }).chrome.i18n.getMessage;
       for (const service of ["linkding", "karakeep"]) {
         const url = doc.getElementById("opt-" + service + "-url"), token = doc.getElementById("opt-" + service + "-token");
         const button = doc.getElementById("connect-" + service), status = doc.getElementById(button.id + "-status");
@@ -1691,6 +1694,7 @@ function pbpTestChromeStub(enMessages, storageDelayMs, localSeed) {
           for (let i = 0; i < 80 && button.ariaBusy === "true"; i++) await sleep(10);
           const msg = status.textContent;
           assert(!button.disabled && button.ariaDisabled !== "true" && status.classList.contains("bad") && sends === Number(grant), service + " connect skipped");
+          if (!grant) assert(msg.includes(win.t("bookmarkConnect")), service + " recovery must name Connect");
           assert(queries === Number(grant && error === "network" && !http && base === local), service + " query count");
           for (const key of ["loopbackLnaCheck", "loopbackLnaDenied"]) {
             assert(msg.includes(win.t(key)) === (key === expected), service + " wrong guidance: " + msg);
@@ -1698,7 +1702,7 @@ function pbpTestChromeStub(enMessages, storageDelayMs, localSeed) {
           assert(!msg.includes("8989") && !msg.includes(token.value), "connection details in hint");
         }
       }
-    } finally { [perms.request, runtime.sendMessage, win.pbpQueryLocalNetworkAccessState] = originals; }
+    } finally { [perms.request, runtime.sendMessage, win.pbpQueryLocalNetworkAccessState, win.chrome.i18n.getMessage] = originals; }
   });
 
   // B28 + B29: the "Save as theme" name popover. The label must name the

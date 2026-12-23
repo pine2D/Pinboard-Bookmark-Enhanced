@@ -1511,6 +1511,9 @@ body.tr-only #rendered-view blockquote blockquote > .pb-comment-body:first-child
   background: var(--surface);
   border-right: 1px solid var(--border);
   overflow-y: auto;
+  /* Keep keyboard focus and export feedback above the sticky tools
+     (47–48px) with room for the focus outline. */
+  scroll-padding-block-end: calc(2 * var(--sp-5) + var(--sp-1));
   /* Long TOC / translate sections collapsing or expanding flip this from
      non-scrolling to scrolling and back, which without a reserved gutter
      changes the content box width and reflows every rail row (rail feedback

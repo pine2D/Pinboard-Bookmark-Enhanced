@@ -868,7 +868,7 @@ async function _pbpVocabTestAnki() {
     let granted = false;
     try { granted = await chrome.permissions.request({ origins: [pattern] }); }
     catch (e) { console.warn("[vocab] Anki host permission request failed:", e?.name, e?.message); }
-    if (!granted) { _pbpVocabConnectionResult("anki", false, t("dictAnkiHostPermissionDenied"), "permission_denied"); return; }
+    if (!granted) { _pbpVocabConnectionResult("anki", false, t("connectionAccessDenied", t("dictAnkiTest")), "permission_denied"); return; }
     const reportUnreachable = async (response) => {
       const hint = await pbpGetLoopbackLnaHint({
         url: pattern, hostGranted: granted, isNetworkFailure: pbpAnkiIsUnreachable(response)
@@ -915,7 +915,7 @@ async function _pbpVocabTestAnki() {
     _pbpVocabConnectionResult("anki", true, t("testConnected", "AnkiConnect v" + apiVersion), "connected");
   } catch (e) {
     console.warn("[vocab] Anki connection test failed:", e?.name, e?.message);
-    _pbpVocabConnectionResult("anki", false, t("dictAnkiFailed"), "failed");
+    _pbpVocabConnectionResult("anki", false, t("connectionTestFailed", t("dictAnkiTest")), "failed");
   } finally {
     btn.textContent = orig;
     pbpSetOptionsButtonBusy(btn, false);
@@ -946,19 +946,20 @@ async function _pbpVocabTestEudic() {
     try { granted = await chrome.permissions.request({ origins: [pattern] }); }
     catch (e) {
       console.warn("[vocab] Eudic host permission request failed:", e?.name, e?.message);
-      _pbpVocabConnectionResult("eudic", false, t("dictEudicHostPermissionDenied"), "permission_error");
+      _pbpVocabConnectionResult("eudic", false, t("connectionAccessDenied", t("dictEudicTest")), "permission_error");
       return;
     }
-    if (!granted) { _pbpVocabConnectionResult("eudic", false, t("dictEudicHostPermissionDenied"), "permission_denied"); return; }
+    if (!granted) { _pbpVocabConnectionResult("eudic", false, t("connectionAccessDenied", t("dictEudicTest")), "permission_denied"); return; }
     const r = await pbpEudicPing(s.dictEudicToken, 10000);
     if (r.ok) _pbpVocabConnectionResult("eudic", true, t("testConnected", "OK"), "connected");
     // Same mapping as the send path: 401 asks for the token, 403 is a refusal.
     else if (r.error === "auth") _pbpVocabConnectionResult("eudic", false, t("dictEudicTokenRequired"), "auth");
     else if (r.error === "forbidden") _pbpVocabConnectionResult("eudic", false, t("dictEudicRejected"), "forbidden");
-    else _pbpVocabConnectionResult("eudic", false, t("dictEudicFailed"), "failed");
+    else _pbpVocabConnectionResult("eudic", false, r.error === "http_429"
+      ? t("pinboardErrorRateLimit") : t("connectionTestFailed", t("dictEudicTest")), "failed");
   } catch (e) {
     console.warn("[vocab] Eudic connection test failed:", e?.name, e?.message);
-    _pbpVocabConnectionResult("eudic", false, t("dictEudicFailed"), "failed");
+    _pbpVocabConnectionResult("eudic", false, t("connectionTestFailed", t("dictEudicTest")), "failed");
   } finally {
     btn.textContent = orig;
     pbpSetOptionsButtonBusy(btn, false);

@@ -2610,6 +2610,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         testStatus.setAttribute("aria-live", "polite");
         testBtn.addEventListener("click", async () => {
           if (testBtn.ariaDisabled === "true") return;
+          const permissionHint = () => t("connectionAccessDenied", t("mdSendTest"));
+          const connectionHint = () => t("connectionTestFailed", t("mdSendTest"));
           const tokenInp = card.querySelector('[data-et="' + id + '.token"]');
           const portInp = card.querySelector('[data-et="' + id + '.port"]');
           const token = (tokenInp && tokenInp.value.trim()) || "";
@@ -2624,28 +2626,31 @@ document.addEventListener("DOMContentLoaded", async () => {
             testStatus.textContent = t("mdSending");
             try {
               const granted = await chrome.permissions.request({ origins: [row.origin] });
-              if (!granted) { testStatus.classList.add("err"); testStatus.textContent = t("mdSendTestPerm"); return; }
+              if (!granted) { testStatus.classList.add("err"); testStatus.textContent = permissionHint(); return; }
             } catch (e) {
               // Platform rejection folded into a product message -- leave the
               // error's shape (never the origin or token) in the console.
               console.warn("[export-target] permission request failed:", e && e.name, e && e.message);
-              testStatus.classList.add("err"); testStatus.textContent = t("mdSendTestPerm"); return;
+              testStatus.classList.add("err"); testStatus.textContent = permissionHint(); return;
             }
             try {
               const pr = row.precheckRequest({ port }, token);
               // Same 20s deadline as the send path's precheck (md-export-send.js:87,
               // comment at :109) -- a hung endpoint must not leave this button stuck
               // in disabled/aria-busy for minutes (K49). AbortError/TimeoutError lands
-              // in the catch below, which already renders mdSendTestDown.
+              // in the same recovery path as an unreachable service.
               const resp = await fetch(pr.url, { method: pr.method, headers: pr.headers, body: pr.body, redirect: "error", signal: AbortSignal.timeout(20000) });
               if (resp.status === 401) { testStatus.classList.add("err"); testStatus.textContent = t("mdSendTestBadToken"); }
-              else if (!resp.ok) { testStatus.classList.add("err"); testStatus.textContent = t("mdSendTestDown"); }
+              else if (!resp.ok) {
+                testStatus.classList.add("err");
+                testStatus.textContent = resp.status === 429 ? t("pinboardErrorRateLimit") : connectionHint();
+              }
               else { testStatus.classList.add("ok"); testStatus.textContent = t("mdSendTestOk"); }
             } catch (e) {
               console.warn("[options] export target connectivity test failed:", e?.name);
               if (typeof pbpRecordDiagError === "function") pbpRecordDiagError({ surface: "options", op: "export_target_test", code: "network", errorName: e?.name });
               testStatus.classList.add("err");
-              testStatus.textContent = t("mdSendTestDown");
+              testStatus.textContent = connectionHint();
             }
           } finally {
             pbpSetOptionsButtonBusy(testBtn, false);
@@ -3529,7 +3534,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       try {
         // Called directly in the click handler to preserve Chrome's user gesture.
         const granted = await chrome.permissions.request({origins:[pbpEndpointOriginPattern(baseUrl)]});
-        if (!granted) { setConnectStatus("bad", () => t("bookmarkPermissionDenied")); pbpConnectFailed.add(service); void renderConnectionOverview(); return; }
+        if (!granted) { setConnectStatus("bad", () => t("connectionAccessDenied", t("bookmarkConnect"))); pbpConnectFailed.add(service); void renderConnectionOverview(); return; }
         const result = await chrome.runtime.sendMessage({type:"bookmark_connect",service,baseUrl,token,gateway});
         const hint = result?.ok === false && result.error === "network"
           ? await pbpGetLoopbackLnaHint({ url: rawUrl, hostGranted: granted, isNetworkFailure: true, hasHttpStatus: !!result.status }) : "";
@@ -3543,7 +3548,9 @@ document.addEventListener("DOMContentLoaded", async () => {
           // at the page the user is already on; here the token field is just above.
           const authRejected = failureKey === "bookmarkErrAuth";
           setConnectStatus("bad", () => {
-            const message = authRejected ? t("bookmarkConnectErrAuth") : failureKey ? t(failureKey, ...pbpBookmarkFailureArgs(failure))
+            const message = authRejected ? t("bookmarkConnectErrAuth")
+              : failureKey === "bookmarkPermissionDenied" ? t("connectionAccessDenied", t("bookmarkConnect"))
+              : failureKey ? t(failureKey, ...pbpBookmarkFailureArgs(failure))
               : t(result?.error === "invalid_request" ? "bookmarkInvalidConfig" : "bookmarkConnectFailed");
             return pbpFormatLoopbackLnaHint(message, hint);
           });

@@ -3539,7 +3539,7 @@ const _pbpReaderBoot = (async function () {
   }
   function exportErrorText(error) {
     return t(error?.message === "export-ask-empty" ? "mdExportAskEmpty"
-      : isExportContextCancelError(error) ? "mdExportContextChanged" : "mdPreviewFailed");
+      : isExportContextCancelError(error) ? "mdExportContextChanged" : "mdExportFailed");
   }
   // Every Markdown TEXT exit (Copy, Download .md, Send-to) goes through here.
   // rawMath hands formulas out as plain TeX for Obsidian/Pandoc; the HTML and
@@ -3587,7 +3587,12 @@ const _pbpReaderBoot = (async function () {
     pbpExpTglSet(expIncludeAsk, enabled);
     updateExportSummary();
     const result = await persistSettings({ mdExportIncludeAsk: enabled });
-    if (!result.ok) showExportNote(t("mdPreviewFailed"));
+    // The current export follows the live toggle even if the preference
+    // could not be saved. Don't undo that choice or replace a newer result.
+    if (pbpExpTglOn(expIncludeAsk) !== enabled || expIncludeAsk.hidden || _exporting) return;
+    const unsaved = t("mdExportAskNotSaved");
+    if (!result.ok) showExportNote(unsaved, true);
+    else if (document.getElementById("export-note")?.textContent === unsaved) showExportNote("");
   });
   expScopeArticle?.addEventListener("click", () => { exportScope = "article"; updateExportSummary(); });
   expScopeAsk?.addEventListener("click", () => { exportScope = "ask"; updateExportSummary(); });
@@ -3644,14 +3649,46 @@ const _pbpReaderBoot = (async function () {
   document.addEventListener("pbp:rendered", refreshExportCount, { once: true });
   updateExportSummary();
 
-  // Codex-P4: status-line helper for the export section (no existing export
-  // status affordance in this file to reuse) -- transient, self-hiding notice
-  // for partial embed coverage. Not used for hard errors (those still throw/
-  // degrade silently per the rest of the export pipeline).
-  function showExportNote(msg) {
+  // Keep recovery instructions in the export rail, where there is room
+  // for the name of the fallback action even in a narrow window.
+  // In the open formats list the note goes ABOVE the focused button.
+  // Check visibility before it grows, so a pushed-down button is not
+  // mistaken for someone scrolling away during a slow export.
+  function exportFeedbackTarget() {
+    const active = document.activeElement;
+    const rail = active?.closest("#export-section")?.closest("#rail");
+    if (!rail) return null;
+    const view = rail.getBoundingClientRect(), button = active.getBoundingClientRect();
+    return button.bottom > view.top && button.top < view.bottom ? active : null;
+  }
+  function revealExportFeedback(note, active) {
+    if (!active || !note.checkVisibility()) return;
+    const rail = active.closest("#rail"), view = rail.getBoundingClientRect();
+    const style = getComputedStyle(rail);
+    const top = view.top + (parseFloat(style.scrollPaddingTop) || 0);
+    const bottom = view.bottom - (parseFloat(style.scrollPaddingBottom) || 0);
+    const button = active.getBoundingClientRect(), message = note.getBoundingClientRect();
+    const more = document.querySelector("#export-more > summary")?.getBoundingClientRect();
+    const start = Math.min(button.top, message.top), end = Math.max(button.bottom, message.bottom, more?.bottom || 0);
+    // Keep focus visible first on windows too short for all three.
+    const delta = Math.max(0, end - bottom) || Math.min(0, start - top);
+    if (delta) rail.scrollTop += Math.min(button.top - top, Math.max(button.bottom - bottom, delta));
+  }
+  // A pending bookmark lookup above Export can add several lines AFTER
+  // the feedback has been displayed. Only follow a still-visible control.
+  document.addEventListener("pbp:bookmark-state", () => {
+    const active = exportFeedbackTarget();
+    if (!active) return;
+    const note = document.querySelector("#export-note:not([hidden])") || document.querySelector("#send-status.error:not([hidden])");
+    if (note) revealExportFeedback(note, active);
+  });
+  function showExportNote(msg, reveal = false) {
     const el = document.getElementById("export-note");
     if (!el) return;
-    el.textContent = msg; el.hidden = !msg;
+    const active = reveal && exportFeedbackTarget();
+    el.hidden = !msg;
+    el.textContent = msg;
+    revealExportFeedback(el, active);
     // Scale visibility with content: the broken-image note carries an actual
     // instruction ("pick Embed"), and 6s was gone before anyone finished it.
     const ms = Math.min(12000, 4000 + (msg ? msg.length * 60 : 0));
@@ -4885,17 +4922,18 @@ const _pbpReaderBoot = (async function () {
     const job = captureExportJob();
     _exporting = true;
     setExportBusy(true);
-    let failure = null;
+    let failure = null, copied = false;
     try {
       await prepareExportAsk(job);
       const body = buildExportMarkdown(job);
       await requireExportOwner(job);
-      await copyToClipboard(body, btn);
+      copied = await copyToClipboard(body, btn, { exportNote: true });
     } catch (error) {
       failure = error;
       console.warn("[export] markdown copy failed:", error?.name, error?.message);
     } finally { setExportBusy(false); _exporting = false; }
-    if (failure) showExportNote(exportErrorText(failure));
+    if (failure) showExportNote(exportErrorText(failure), true);
+    else if (!copied) showExportNote(t("mdCopyFailed", t("mdExportMore")), true);
     else imgFixExportNote(false);
   });
   document.getElementById("btn-copy-html").addEventListener("click", async (e) => {
@@ -4914,7 +4952,7 @@ const _pbpReaderBoot = (async function () {
     if (_exporting) return;
     _exporting = true;
     setExportBusy(true);
-    let failed = null;
+    let failed = null, copied = false;
     const job = captureExportJob();
     try {
       // Same content as the HTML download: a complete styled doc that follows the
@@ -4934,7 +4972,7 @@ const _pbpReaderBoot = (async function () {
       if (typeof pbpMermaidWarmExport === "function") await pbpMermaidWarmExport(renderedView);
       const doc = composeStyledHtml(job.md, job.meta, { ..._copyOpts, imagePolicy: _copyOpts.imagePolicy === "embed" ? "keep" : _copyOpts.imagePolicy, hljsCss, katexCss, lang: job.lang, dir: job.dir });
       await requireExportOwner(job);
-      await copyToClipboard(doc, btn);
+      copied = await copyToClipboard(doc, btn, { exportNote: true });
     } catch (err) {
       // ensureHljs/ensureKatex reject on a failed injection and the mermaid warm
       // pass can throw on malformed diagram source; name/message only, per the
@@ -4945,7 +4983,8 @@ const _pbpReaderBoot = (async function () {
       setExportBusy(false);
       _exporting = false;
     }
-    if (failed) { showExportNote(exportErrorText(failed)); return; }
+    if (failed) { showExportNote(exportErrorText(failed), true); return; }
+    if (!copied) { showExportNote(t("mdCopyFailed", t("mdExportMore")), true); return; }
     // After the busy line is cleared, never before it -- the same ordering the
     // downloads keep for their honest notes (the busy text shares this element).
     imgFixExportNote(false);
@@ -4980,8 +5019,12 @@ const _pbpReaderBoot = (async function () {
     clearTimeout(el._t);
     // Unhide BEFORE writing the text, so the aria-live region actually
     // announces it (the same ordering showSendStatus documents).
-    if (on) { el.hidden = false; el.textContent = t("mdExportRunning"); }
-    else { el.textContent = ""; el.hidden = true; }
+    if (on) {
+      const active = exportFeedbackTarget();
+      el.hidden = false;
+      el.textContent = t("mdExportRunning");
+      revealExportFeedback(el, active);
+    } else { el.textContent = ""; el.hidden = true; }
   }
   document.getElementById("btn-dl-md").addEventListener("click", async () => {
     if (_exporting) return;
@@ -5020,7 +5063,7 @@ const _pbpReaderBoot = (async function () {
     // Ahead of the honest-notes pair below: a failed export has no image note
     // to give and no partial-embed count worth reporting, and either would
     // paint over the only word the reader gets about the failure.
-    if (failed) { showExportNote(exportErrorText(failed)); return; }
+    if (failed) { showExportNote(exportErrorText(failed), true); return; }
     // The honest notes speak AFTER the busy line is cleared, never before it:
     // imgFixExportNote is a single merged call by design, and the busy text
     // would have overwritten it.
@@ -5070,7 +5113,7 @@ const _pbpReaderBoot = (async function () {
     // Ahead of the honest-notes pair below: a failed export has no image note
     // to give and no partial-embed count worth reporting, and either would
     // paint over the only word the reader gets about the failure.
-    if (failed) { showExportNote(exportErrorText(failed)); return; }
+    if (failed) { showExportNote(exportErrorText(failed), true); return; }
     imgFixExportNote(true);
     if (note > 0) showExportNote(t("mdEmbedPartial", String(note))); // args through t() -- chrome.i18n consumes $COUNT$ before a manual replace could
   });
@@ -5139,7 +5182,7 @@ const _pbpReaderBoot = (async function () {
     // Ahead of the honest-notes pair below: a failed export has no image note
     // to give and no partial-embed count worth reporting, and either would
     // paint over the only word the reader gets about the failure.
-    if (failed) { showExportNote(exportErrorText(failed)); return; }
+    if (failed) { showExportNote(exportErrorText(failed), true); return; }
     imgFixExportNote(true);
     if (note > 0) showExportNote(t("mdEmbedPartial", String(note))); // args through t() -- chrome.i18n consumes $COUNT$ before a manual replace could
   });
@@ -5186,6 +5229,7 @@ const _pbpReaderBoot = (async function () {
     const sendStatus = document.getElementById("send-status");
     function showSendStatus(msg, isError, url, viewLabel) {
       if (_sig.aborted || !sendStatus) return;
+      const active = isError && exportFeedbackTarget();
       clearTimeout(sendStatusTimer);
       sendStatus.classList.toggle("error", !!isError);
       sendStatus.hidden = false;          // unhide before setting text so aria-live announces it
@@ -5209,6 +5253,7 @@ const _pbpReaderBoot = (async function () {
           sendStatus.appendChild(a);
         }
       }
+      revealExportFeedback(sendStatus, active);
       // Plain SUCCESS messages auto-hide. Two kinds stay until the next send or
       // a manual click-dismiss: one carrying the gist/Notion link, so the sole
       // URL isn't lost on a timer (and a focused link isn't yanked out from
@@ -5334,6 +5379,7 @@ const _pbpReaderBoot = (async function () {
             : res.error === "open-blocked" ? "open_blocked"
             : res.error === "api-perm" ? "denied"
             : res.error === "api-insecure" ? "invalid"
+            : res.status === 429 ? "http"
             : res.error === "api-down" ? "network"
             : res.error === "api-token" ? "auth"
             : res.error === "api-notion-share" ? "denied"
@@ -5378,6 +5424,10 @@ const _pbpReaderBoot = (async function () {
           // so nothing was sent. The default .send-status stripe is the success
           // green, which made a blocked send look exactly like a completed one.
           showSendStatus(t("mdSendNeedsSetup"), true);
+        } else if (res.status === 429) {
+          // Both precheck and send preserve the HTTP status. apiFail clears
+          // the error code if the clipboard fallback also failed.
+          showSendStatus(t(res.error ? "mdSendApiRateLimit" : "pinboardErrorRateLimit"), true);
         } else if (res.error === "api-perm") {
           showSendStatus(t("mdSendApiPerm"), true);
         } else if (res.error === "api-insecure") {
@@ -5391,7 +5441,7 @@ const _pbpReaderBoot = (async function () {
         } else if (res.error === "api-failed") {
           showSendStatus(t("mdSendApiFailed"), true);
         } else {
-          showSendStatus(t("mdSendFailed"), true);
+          showSendStatus(t("mdSendFailed", t("mdExportMore")), true);
         }
       } catch (error) {
         if (_sig.aborted) return;
@@ -5553,7 +5603,8 @@ const _pbpReaderBoot = (async function () {
 if (typeof window !== "undefined" && location.protocol !== "chrome-extension:") window.__pbpReaderBootPromise = _pbpReaderBoot;
 
 // ---- Copy to clipboard with visual feedback ----
-async function copyToClipboard(text, btn) {
+async function copyToClipboard(text, btn, { exportNote = false } = {}) {
+  let copied = false;
   const label = btn.querySelector(".btn-label");
   const setLabel = (s) => { if (label) label.textContent = s; else btn.textContent = s; };
   // Persist the original label ONCE so a re-click within the revert window can't
@@ -5563,12 +5614,23 @@ async function copyToClipboard(text, btn) {
   clearTimeout(btn._copyTimer);
   try {
     await navigator.clipboard.writeText(text);
+    copied = true;
     setLabel(t("jinaCopied"));
     btn.classList.add("copied");
     announce(t("jinaCopied"));
   } catch (_diagErr) { console.warn("[md-preview] markdown copy failed:", typeof pbpSafeErrorName === "function" ? pbpSafeErrorName(_diagErr) : "Error"); if (typeof pbpRecordDiagError === "function") pbpRecordDiagError({ surface: "md-preview", op: "reader_copy", code: "denied", errorName: typeof pbpSafeErrorName === "function" ? pbpSafeErrorName(_diagErr) : "Error" }); 
-    setLabel(t("mdPreviewFailed"));
-    announce(t("mdPreviewFailed"));
+    btn.classList.remove("copied");
+    if (exportNote) {
+      // The export rail offers a download after clearing its busy line.
+      setLabel(btn._copyOrig);
+      btn._copyOrig = null;
+      announce("");
+      return false;
+    }
+    // Inline code has no export rail. Keep its own timed, live feedback.
+    // Use the short retry action so the label does not cover the code.
+    setLabel(t("askErrRetry"));
+    announce(t("mdCodeCopyFailed"));
   }
   btn._copyTimer = setTimeout(() => {
     setLabel(btn._copyOrig);
@@ -5576,6 +5638,7 @@ async function copyToClipboard(text, btn) {
     btn._copyOrig = null;
     announce("");
   }, 1500);
+  return copied;
 }
 
 // Brief feedback preserves icon-only geometry; text buttons keep their label.

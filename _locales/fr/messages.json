@@ -481,7 +481,7 @@
     "message": "Trop de requêtes, réessayez plus tard"
   },
   "pinboardErrorServer": {
-    "message": "Service Pinboard indisponible"
+    "message": "Pinboard est indisponible. Réessayez plus tard."
   },
   "pinboardErrorOffline": {
     "message": "Erreur réseau, vérifiez la connexion"
@@ -4512,7 +4512,21 @@
     "message": "Terminer la configuration dans les Paramètres"
   },
   "mdSendFailed": {
-    "message": "Échec de l’envoi"
+    "message": "Échec de l’envoi. Ouvrez « $more$ » pour télécharger le fichier.",
+    "placeholders": { "more": { "content": "$1" } }
+  },
+  "mdCodeCopyFailed": {
+    "message": "Impossible de copier le code. Sélectionnez-le et copiez-le manuellement."
+  },
+  "mdCopyFailed": {
+    "message": "Copie impossible. Téléchargez le fichier sous « $more$ ».",
+    "placeholders": { "more": { "content": "$1" } }
+  },
+  "mdExportAskNotSaved": {
+    "message": "Choix non enregistré. Avant d’exporter, vérifiez si vous souhaitez inclure les questions et réponses."
+  },
+  "mdExportFailed": {
+    "message": "Échec de l’exportation. Rouvrez le lecteur et réessayez."
   },
   "mdSendOpenBlocked": {
     "message": "Impossible d’ouvrir l’application ; texte complet copié dans le presse-papiers"
@@ -4524,20 +4538,29 @@
     "message": "Gérer les destinations →"
   },
   "mdSendApiDown": { "message": "Impossible de joindre le serveur d'export. Texte complet copié dans le presse-papiers ; collez pour terminer." },
-  "mdSendApiBadToken": { "message": "Le jeton a été refusé. Vérifiez-le dans les Paramètres. Texte complet copié dans le presse-papiers." },
+  "mdSendApiBadToken": {
+    "message": "Jeton invalide ou droits insuffisants. Collez le texte copié dans l’application choisie."
+  },
+  "mdSendApiRateLimit": {
+    "message": "Trop de requêtes. Collez le texte copié ou réessayez l’envoi plus tard."
+  },
   "mdSendNotionNotShared": { "message": "Notion a refusé la page parente. Partagez cette page avec votre connexion (menu ···, Ajouter des connexions), puis réessayez. Texte intégral copié dans le presse-papiers." },
   "mdSendApiFailed": { "message": "La requête d'export a échoué. Texte complet copié dans le presse-papiers ; collez pour terminer." },
   "mdSendTest": {
     "message": "Tester la connexion"
   },
   "mdSendTestOk": { "message": "Connecté" },
-  "mdSendTestDown": { "message": "Impossible de joindre le service, ou celui-ci a renvoyé une erreur." },
+  "connectionTestFailed": {
+    "message": "Échec de la connexion. Vérifiez le réseau et vos paramètres, puis cliquez sur « $action$ ».",
+    "placeholders": { "action": { "content": "$1" } }
+  },
   "mdSendTestBadToken": { "message": "Jeton refusé. Recopiez le jeton en entier, puis collez-le." },
   "mdSendTestNoToken": {
     "message": "Entrez d'abord un jeton."
   },
-  "mdSendTestPerm": {
-    "message": "L'autorisation d'accès a été refusée."
+  "connectionAccessDenied": {
+    "message": "Accès refusé. Cliquez à nouveau sur « $action$ » et autorisez l’accès dans la fenêtre qui s’ouvre.",
+    "placeholders": { "action": { "content": "$1" } }
   },
   "mdTargetGithubToken": {
     "message": "Jeton GitHub (classic, portée gist)"

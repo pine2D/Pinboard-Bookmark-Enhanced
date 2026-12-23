@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="41"><title>Reader Send-to lifecycle tests</title></head><body>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="49"><title>Reader Send-to lifecycle tests</title></head><body>
 <h1>Reader Send-to lifecycle tests</h1><div id="results"></div>
 <script src="../shared.js"></script>
 <script src="../vendor/marked.min.js"></script>
@@ -129,7 +129,7 @@ async function getSharedSendRealm(realRuntime) {
 
   const w = realm.win;
   const d = realm.doc;
-  w.t = (key) => (key === "mdSendTo" ? "Send to {name}" : key);
+  w.t = (key, ...args) => key === "mdSendTo" ? "Send to {name}" : [key, ...args].join(":");
   const gearHtml = realm.get("PBP_ICONS.gear");
   const realCompose = w.composeExport;
   w.pbpViewMarkdown = () => activeState ? activeState.markdown : "Fixture body";
@@ -503,6 +503,104 @@ async function test(name, fn, options) {
       assert(f.d.getElementById("send-status").textContent === "mdExportContextChanged", "missing context feedback");
     }, { realRuntime: true });
   }
+  for (const method of ["GET", "POST"]) for (const denied of [false, true]) {
+    await test(method + " rate limit with clipboard " + (denied ? "denied" : "allowed"), async f => {
+      await f.w.chrome.storage.local.remove("pbpDiagErrors");
+      if (denied) f.state.clipboardError = new DOMException("denied", "NotAllowedError");
+      const wait = deferred();
+      f.state.networkWaits.push({ method, wait });
+      f.click(); await settle();
+      wait.resolve({ ok: false, status: 429 });
+      await settle();
+      const status = f.d.getElementById("send-status");
+      assert(status.classList.contains("error") && !status.hidden &&
+        status.textContent === (denied ? "pinboardErrorRateLimit" : "mdSendApiRateLimit"), "wrong rate-limit advice: " + status.textContent);
+      assert(f.state.copied.length === Number(!denied), "clipboard fallback mismatch");
+      assert(f.state.requests.map(r => r.method).join() === (method === "GET" ? "GET" : "GET,POST"), "unwanted send or retry");
+      const errors = await f.w.pbpReadDiagErrors();
+      assert(errors.length === 1 && errors[0].code === "http" && errors[0].status === 429, "lost HTTP diagnosis");
+    }, { realRuntime: true });
+  }
+  await test("failed Q&A preference save keeps the live export choice and clears the warning on recovery", async f => {
+    const toggle = f.d.getElementById("exp-include-ask"), note = f.d.getElementById("export-note");
+    const original = f.w.persistSettings, hidden = toggle.hidden;
+    try {
+      f.w.dispatchEvent(new f.w.Event("focus"));
+      await settle();
+      assert(!toggle.hidden, "the fixture conversation did not load");
+      f.w.persistSettings = async () => ({ ok: false });
+      toggle.click(); await settle();
+      assert(toggle.ariaPressed === "true" && !note.hidden && note.textContent === "mdExportAskNotSaved", "missing preference guidance");
+      f.w.persistSettings = async () => ({ ok: true });
+      toggle.click(); await settle();
+      assert(toggle.ariaPressed === "false" && note.hidden, "stale failure on a successful update");
+    } finally {
+      f.w.persistSettings = original;
+      if (hidden) {
+        f.state.askSnapshot = { ...f.state.askSnapshot, rounds: [], count: 0 };
+        f.w.dispatchEvent(new f.w.Event("focus"));
+        await settle();
+      }
+    }
+  }, { realRuntime: true });
+  await test("a late bookmark response keeps the focused export and its download alternative in view", async f => {
+    const rail = f.d.getElementById("rail"), section = f.d.getElementById("export-section");
+    const button = f.d.getElementById("btn-copy-md"), more = f.d.querySelector("#export-more > summary");
+    const original = [rail.style.cssText, section.style.marginTop, more.parentElement.open, rail.scrollTop];
+    const bottom = () => rail.getBoundingClientRect().bottom - 48;
+    try {
+      // This realm loads the real markup without styles. Size the scrollport
+      // around the intrinsic SVGs, leaving room for both sticky insets.
+      const span = more.getBoundingClientRect().bottom - button.getBoundingClientRect().top;
+      rail.style.cssText = `height:${Math.ceil(span) + 120}px;overflow:auto;overflow-anchor:none;scroll-padding-block:24px 48px`;
+      button.focus();
+      f.state.clipboardError = new DOMException("denied", "NotAllowedError");
+      button.click(); await settle();
+      // With the details closed, the unstyled iframe ends just 42px below
+      // the summary. Leave scroll room for the full sticky footer.
+      more.parentElement.open = true;
+      more.scrollIntoView({ block: "end" });
+      section.style.marginTop = "36px";
+      assert(more.getBoundingClientRect().bottom > bottom(), "fixture did not displace the recovery action");
+      f.d.dispatchEvent(new f.w.Event("pbp:bookmark-state"));
+      assert(f.d.activeElement === button && button.getBoundingClientRect().top >= rail.getBoundingClientRect().top + 23
+        && more.getBoundingClientRect().bottom <= bottom() + 1, "recovery still behind sticky tools");
+      button.blur();
+      section.style.marginTop = "72px";
+      const away = rail.scrollTop;
+      f.d.dispatchEvent(new f.w.Event("pbp:bookmark-state"));
+      assert(rail.scrollTop === away, "stole scroll after focus left Export");
+    } finally {
+      [rail.style.cssText, section.style.marginTop, more.parentElement.open, rail.scrollTop] = original;
+    }
+  }, { realRuntime: true });
+  await test("code copy denial is visible and announced at the code block", async f => {
+    const pre = f.d.createElement("pre"), code = f.d.createElement("code");
+    code.textContent = "printf Hello";
+    pre.append(code);
+    f.d.getElementById("rendered-view").append(pre);
+    try {
+      f.w._pbpCopyCodeInject();
+      const button = pre.querySelector(".pb-copy-code");
+      f.state.clipboardError = new DOMException("denied", "NotAllowedError");
+      button.click(); await settle();
+      assert(button.querySelector(".btn-label").textContent === "askErrRetry"
+        && f.d.getElementById("copy-status").textContent === "mdCodeCopyFailed", "silent code copy denial");
+      assert(!button.classList.contains("copied") && !f.state.copied.length, "incorrect success feedback");
+    } finally { pre.remove(); }
+  }, { realRuntime: true });
+  await test("a failed copy after success clears stale feedback and names the download alternative", async f => {
+    const button = f.d.getElementById("btn-copy-md");
+    const label = button.textContent;
+    button.click(); await settle();
+    assert(button.classList.contains("copied"), "first copy did not succeed");
+    f.state.clipboardError = new DOMException("denied", "NotAllowedError");
+    button.click(); await settle();
+    const note = f.d.getElementById("export-note");
+    assert(!note.hidden && note.textContent === "mdCopyFailed:mdExportMore", "missing clipboard recovery: " + note.textContent);
+    assert(!f.d.getElementById("copy-status").textContent && !button.classList.contains("copied")
+      && button.textContent === label && f.state.copied.length === 1, "stale or duplicate copy result");
+  }, { realRuntime: true });
   await test("GitHub HTTP 500 records sanitized export_send http_error diagnostic with status 500", async f => {
     await f.w.chrome.storage.local.remove("pbpDiagErrors");
     f.state.markdown = "SECRET_PRIVATE_BODY_TOKEN";
@@ -524,7 +622,7 @@ async function test(name, fn, options) {
     f.state.clipboardError = new DOMException("Clipboard write blocked https://private.example/doc", "NotAllowedError");
     await f.refresh();
     f.click(); await settle();
-    assert(f.d.getElementById("send-status").textContent === "mdSendFailed", "expected mdSendFailed status");
+    assert(f.d.getElementById("send-status").textContent === "mdSendFailed:mdExportMore", "expected a named download alternative");
     const entries = await f.w.pbpReadDiagErrors();
     assert(entries.length === 1 && entries[0].op === "export_send" && entries[0].code === "send_failed", "expected send_failed diagnostic, got " + JSON.stringify(entries));
     assert(!JSON.stringify(entries).includes("PrivateVault") && !JSON.stringify(entries).includes("private.example"), "vault or URL leaked into diagnostic ring");
@@ -595,7 +693,7 @@ async function test(name, fn, options) {
       };
       f.click();
       await settle();
-      assert(f.d.getElementById("send-status").textContent === "mdPreviewFailed", "substring storage error should show mdPreviewFailed");
+      assert(f.d.getElementById("send-status").textContent === "mdExportFailed", "storage error needs export recovery guidance");
       const afterRealErr = await f.w.pbpReadDiagErrors();
       assert(afterRealErr.length === 2 && afterRealErr[1].op === "export_send" && afterRealErr[1].code === "failed",
         "real storage error was misclassified as a context cancel: " + JSON.stringify(afterRealErr));

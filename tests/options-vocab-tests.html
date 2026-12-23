@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="227"><title>options-vocab Tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="228"><title>options-vocab Tests</title>
 <link rel="stylesheet" href="../options.css">
 <style>
 body{font-family:monospace;padding:16px}.case{padding:5px;border-bottom:1px solid #ddd}.pass{color:#176}.fail{color:#b00}
@@ -908,7 +908,7 @@ delete document.documentElement.dataset.theme;
     let ankiRejected = false;
     try { await _pbpVocabTestAnki(); } catch (_) { ankiRejected = true; }
     check("Anki connection test reports beside its button and leaves the toolbar status untouched",
-      !ankiRejected && $id("vocab-anki-test-status").textContent.includes("dictAnkiFailed") &&
+      !ankiRejected && $id("vocab-anki-test-status").textContent.includes("connectionTestFailed:dictAnkiTest") &&
       !$id("vocab-status").textContent && !$id("vocab-anki-test-btn").disabled);
 
     resetActions();
@@ -916,7 +916,7 @@ delete document.documentElement.dataset.theme;
     let eudicRejected = false;
     try { await _pbpVocabTestEudic(); } catch (_) { eudicRejected = true; }
     check("Eudic connection test reports beside its button and leaves the toolbar status untouched",
-      !eudicRejected && $id("vocab-eudic-test-status").textContent.includes("dictEudicFailed") &&
+      !eudicRejected && $id("vocab-eudic-test-status").textContent.includes("connectionTestFailed:dictEudicTest") &&
       !$id("vocab-status").textContent && !$id("vocab-eudic-test-btn").disabled);
 
     const healthCalls = [];
@@ -1017,7 +1017,7 @@ delete document.documentElement.dataset.theme;
     try { await _pbpVocabTestAnki(); } finally { console.warn = prevTestPermissionWarn; }
     check("a thrown Anki host-permission request in the connection test is logged",
       testPermissionWarnings.some((args) => args.includes("TypeError") && args.includes("Invalid url pattern")) &&
-      $id("vocab-anki-test-status").textContent.includes("dictAnkiHostPermissionDenied"),
+      $id("vocab-anki-test-status").textContent.includes("connectionAccessDenied:dictAnkiTest"),
       `warnings=${JSON.stringify(testPermissionWarnings)} status=${$id("vocab-anki-test-status").textContent}`);
 
     // G4b-02: the test reads the form's port synchronously, before auto-save lands.
@@ -1052,7 +1052,8 @@ delete document.documentElement.dataset.theme;
     // B22: the tester maps 401/403 exactly as pbpEudicSendRows does.
     const realFetch = window.fetch;
     try {
-      for (const [status, key, code] of [[401, "dictEudicTokenRequired", "auth"], [403, "dictEudicRejected", "forbidden"]]) {
+      for (const [status, key, code] of [[401, "dictEudicTokenRequired", "auth"], [403, "dictEudicRejected", "forbidden"],
+        [429, "pinboardErrorRateLimit", "failed"]]) {
         resetActions();
         healthCalls.length = 0;
         pbpEudicPing = realEudicPing;

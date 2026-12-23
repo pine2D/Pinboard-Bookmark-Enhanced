@@ -481,7 +481,7 @@
     "message": "Zu viele Anfragen, später erneut versuchen"
   },
   "pinboardErrorServer": {
-    "message": "Pinboard-Dienst nicht verfügbar"
+    "message": "Pinboard ist nicht erreichbar. Versuche es später erneut."
   },
   "pinboardErrorOffline": {
     "message": "Netzwerkfehler, Verbindung prüfen"
@@ -4512,7 +4512,21 @@
     "message": "Einrichtung in den Einstellungen abschließen"
   },
   "mdSendFailed": {
-    "message": "Senden fehlgeschlagen"
+    "message": "Senden fehlgeschlagen. Lade die Datei unter „$more$“ herunter.",
+    "placeholders": { "more": { "content": "$1" } }
+  },
+  "mdCodeCopyFailed": {
+    "message": "Der Code konnte nicht kopiert werden. Markiere ihn und kopiere ihn von Hand."
+  },
+  "mdCopyFailed": {
+    "message": "Kopieren fehlgeschlagen. Lade die Datei unter „$more$“ herunter.",
+    "placeholders": { "more": { "content": "$1" } }
+  },
+  "mdExportAskNotSaved": {
+    "message": "Auswahl nicht gespeichert. Prüfe vor dem Export, ob du die Fragen und Antworten einschließen möchtest."
+  },
+  "mdExportFailed": {
+    "message": "Export fehlgeschlagen. Öffne die Leseansicht erneut und versuche es noch einmal."
   },
   "mdSendOpenBlocked": {
     "message": "App konnte nicht geöffnet werden; vollständiger Text in die Zwischenablage kopiert"
@@ -4524,20 +4538,29 @@
     "message": "Ziele verwalten →"
   },
   "mdSendApiDown": { "message": "Export-Server nicht erreichbar. Volltext in die Zwischenablage kopiert; zum Abschließen einfügen." },
-  "mdSendApiBadToken": { "message": "Der Token wurde abgelehnt. Prüfe ihn in den Einstellungen. Volltext in die Zwischenablage kopiert." },
+  "mdSendApiBadToken": {
+    "message": "Der Token ist ungültig oder hat zu wenig Rechte. Füge den kopierten Text in die Ziel-App ein."
+  },
+  "mdSendApiRateLimit": {
+    "message": "Zu viele Anfragen. Füge den kopierten Text ein oder sende ihn später erneut."
+  },
   "mdSendNotionNotShared": { "message": "Notion hat die übergeordnete Seite abgelehnt. Gib die Seite über das Menü ··· (Verbindungen hinzufügen) für deine Verbindung frei und versuche es erneut. Der gesamte Text wurde in die Zwischenablage kopiert." },
   "mdSendApiFailed": { "message": "Die Export-Anfrage ist fehlgeschlagen. Volltext in die Zwischenablage kopiert; zum Abschließen einfügen." },
   "mdSendTest": {
     "message": "Verbindung testen"
   },
   "mdSendTestOk": { "message": "Verbunden" },
-  "mdSendTestDown": { "message": "Der Dienst ist nicht erreichbar oder hat einen Fehler gemeldet." },
+  "connectionTestFailed": {
+    "message": "Verbindung fehlgeschlagen. Prüfe Netzwerk und Einstellungen und klicke dann auf „$action$“.",
+    "placeholders": { "action": { "content": "$1" } }
+  },
   "mdSendTestBadToken": { "message": "Token abgelehnt. Kopiere den vollständigen Token erneut und füge ihn ein." },
   "mdSendTestNoToken": {
     "message": "Zuerst einen Token eingeben."
   },
-  "mdSendTestPerm": {
-    "message": "Zugriffsberechtigung verweigert."
+  "connectionAccessDenied": {
+    "message": "Zugriff verweigert. Klicke erneut auf „$action$“ und erlaube den Zugriff.",
+    "placeholders": { "action": { "content": "$1" } }
   },
   "mdTargetGithubToken": {
     "message": "GitHub-Token (classic, gist-Scope)"

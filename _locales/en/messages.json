@@ -486,7 +486,7 @@
     "message": "Too many requests, try again later"
   },
   "pinboardErrorServer": {
-    "message": "Pinboard service unavailable"
+    "message": "Pinboard is unavailable. Try again later."
   },
   "pinboardErrorOffline": {
     "message": "Network error, check connection"
@@ -4528,7 +4528,21 @@
     "message": "Finish setup in Settings"
   },
   "mdSendFailed": {
-    "message": "Send failed"
+    "message": "Couldn’t send. Open “$more$” to download the file.",
+    "placeholders": { "more": { "content": "$1" } }
+  },
+  "mdCodeCopyFailed": {
+    "message": "Couldn’t copy the code. Select it and copy it manually."
+  },
+  "mdCopyFailed": {
+    "message": "Couldn’t copy. Download the file under “$more$”.",
+    "placeholders": { "more": { "content": "$1" } }
+  },
+  "mdExportAskNotSaved": {
+    "message": "Choice not saved. Check whether to include Q&A before exporting."
+  },
+  "mdExportFailed": {
+    "message": "Export failed. Reopen the reader and try again."
   },
   "mdSendOpenBlocked": {
     "message": "Could not open the app; full text copied to clipboard"
@@ -4540,15 +4554,26 @@
     "message": "Manage destinations →"
   },
   "mdSendApiDown": { "message": "Couldn't reach the export server. Full text copied to clipboard; paste to finish." },
-  "mdSendApiBadToken": { "message": "The token was rejected. Check it in Settings. Full text copied to clipboard." },
+  "mdSendApiBadToken": {
+    "message": "The token is invalid or lacks permission. Paste the copied text into the destination app."
+  },
+  "mdSendApiRateLimit": {
+    "message": "Too many requests. Paste the copied text now or send it again later."
+  },
   "mdSendNotionNotShared": { "message": "Notion rejected the parent page. Share that page with your connection (··· menu, Add connections), then retry. Full text copied to clipboard." },
   "mdSendApiFailed": { "message": "The export request failed. Full text copied to clipboard; paste to finish." },
   "mdSendTest": { "message": "Test connection" },
   "mdSendTestOk": { "message": "Connected" },
-  "mdSendTestDown": { "message": "Couldn't reach the service, or it returned an error." },
+  "connectionTestFailed": {
+    "message": "Connection failed. Check your network and settings, then select “$action$”.",
+    "placeholders": { "action": { "content": "$1" } }
+  },
   "mdSendTestBadToken": { "message": "Token rejected. Copy the whole token again and paste it." },
   "mdSendTestNoToken": { "message": "Enter a token first." },
-  "mdSendTestPerm": { "message": "Access permission was denied." },
+  "connectionAccessDenied": {
+    "message": "Access denied. Select “$action$” again and allow access when prompted.",
+    "placeholders": { "action": { "content": "$1" } }
+  },
   "mdTargetGithubToken": {
     "message": "GitHub token (classic, gist scope)"
   },

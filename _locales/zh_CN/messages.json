@@ -481,7 +481,7 @@
     "message": "请求过于频繁，请稍后重试"
   },
   "pinboardErrorServer": {
-    "message": "Pinboard 服务暂时不可用"
+    "message": "Pinboard 暂时不可用。请稍后重试。"
   },
   "pinboardErrorOffline": {
     "message": "网络连接失败，请检查网络"
@@ -4512,7 +4512,21 @@
     "message": "请先在设置中完成配置"
   },
   "mdSendFailed": {
-    "message": "发送失败"
+    "message": "发送失败。请展开「$more$」下载文件。",
+    "placeholders": { "more": { "content": "$1" } }
+  },
+  "mdCodeCopyFailed": {
+    "message": "代码复制失败。请选中代码后手动复制。"
+  },
+  "mdCopyFailed": {
+    "message": "无法复制。请在「$more$」中下载文件。",
+    "placeholders": { "more": { "content": "$1" } }
+  },
+  "mdExportAskNotSaved": {
+    "message": "选择未保存。导出前请确认是否包含问答。"
+  },
+  "mdExportFailed": {
+    "message": "导出失败。请重新打开阅读器后重试。"
   },
   "mdSendOpenBlocked": {
     "message": "无法打开应用 · 全文已复制到剪贴板"
@@ -4524,15 +4538,26 @@
     "message": "管理目标 →"
   },
   "mdSendApiDown": { "message": "无法连接到导出服务器。全文已复制到剪贴板，粘贴即可完成。" },
-  "mdSendApiBadToken": { "message": "Token 被拒绝，请在设置中检查。全文已复制到剪贴板。" },
+  "mdSendApiBadToken": {
+    "message": "Token 无效或权限不足。全文已复制，请粘贴到目标应用。"
+  },
+  "mdSendApiRateLimit": {
+    "message": "请求过于频繁。全文已复制，可直接粘贴或稍后再发送。"
+  },
   "mdSendNotionNotShared": { "message": "Notion 拒绝了父页面。请打开该页面的 ··· 菜单，选择「添加连接」并加入你的连接，然后重试。全文已复制到剪贴板。" },
   "mdSendApiFailed": { "message": "导出请求失败。全文已复制到剪贴板，粘贴即可完成。" },
   "mdSendTest": { "message": "测试连接" },
   "mdSendTestOk": { "message": "连接成功" },
-  "mdSendTestDown": { "message": "无法连接到该服务，或服务返回了错误。" },
+  "connectionTestFailed": {
+    "message": "连接失败。请检查网络和设置，再点「$action$」。",
+    "placeholders": { "action": { "content": "$1" } }
+  },
   "mdSendTestBadToken": { "message": "Token 被拒绝。请重新复制完整 Token 后粘贴。" },
   "mdSendTestNoToken": { "message": "请先输入 Token。" },
-  "mdSendTestPerm": { "message": "未授予访问权限。" },
+  "connectionAccessDenied": {
+    "message": "未获授权。请再点「$action$」，在提示中允许访问。",
+    "placeholders": { "action": { "content": "$1" } }
+  },
   "mdTargetGithubToken": {
     "message": "GitHub Token（classic 类型，gist 权限）"
   },

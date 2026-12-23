@@ -481,7 +481,7 @@
     "message": "Zbyt wiele żądań, spróbuj później"
   },
   "pinboardErrorServer": {
-    "message": "Usługa Pinboard niedostępna"
+    "message": "Serwis Pinboard jest niedostępny. Spróbuj ponownie później."
   },
   "pinboardErrorOffline": {
     "message": "Błąd sieci, sprawdź połączenie"
@@ -4512,7 +4512,21 @@
     "message": "Dokończ konfigurację w Ustawieniach"
   },
   "mdSendFailed": {
-    "message": "Wysyłanie nie powiodło się"
+    "message": "Nie udało się wysłać tekstu. Pobierz plik w sekcji „$more$”.",
+    "placeholders": { "more": { "content": "$1" } }
+  },
+  "mdCodeCopyFailed": {
+    "message": "Nie udało się skopiować kodu. Zaznacz go i skopiuj ręcznie."
+  },
+  "mdCopyFailed": {
+    "message": "Nie udało się skopiować tekstu. Pobierz plik w sekcji „$more$”.",
+    "placeholders": { "more": { "content": "$1" } }
+  },
+  "mdExportAskNotSaved": {
+    "message": "Nie zapisano wyboru. Przed eksportem sprawdź, czy dołączyć pytania i odpowiedzi."
+  },
+  "mdExportFailed": {
+    "message": "Eksport się nie powiódł. Otwórz ponownie czytnik i spróbuj jeszcze raz."
   },
   "mdSendOpenBlocked": {
     "message": "Nie udało się otworzyć aplikacji — pełny tekst skopiowano do schowka"
@@ -4524,20 +4538,29 @@
     "message": "Zarządzaj miejscami docelowymi →"
   },
   "mdSendApiDown": { "message": "Nie można połączyć się z serwerem eksportu. Pełny tekst skopiowano do schowka — wklej, aby zakończyć." },
-  "mdSendApiBadToken": { "message": "Token został odrzucony. Sprawdź go w Ustawieniach. Pełny tekst skopiowano do schowka." },
+  "mdSendApiBadToken": {
+    "message": "Token jest nieprawidłowy lub brakuje uprawnień. Wklej skopiowany tekst w aplikacji docelowej."
+  },
+  "mdSendApiRateLimit": {
+    "message": "Zbyt wiele żądań. Wklej skopiowany tekst lub spróbuj wysłać go później."
+  },
   "mdSendNotionNotShared": { "message": "Notion odrzucił stronę nadrzędną. Udostępnij ją swojemu połączeniu (menu ···, Dodaj połączenia) i spróbuj ponownie. Pełny tekst skopiowano do schowka." },
   "mdSendApiFailed": { "message": "Żądanie eksportu nie powiodło się. Pełny tekst skopiowano do schowka — wklej, aby zakończyć." },
   "mdSendTest": {
     "message": "Testuj połączenie"
   },
   "mdSendTestOk": { "message": "Połączono" },
-  "mdSendTestDown": { "message": "Nie można połączyć się z usługą albo zwróciła ona błąd." },
+  "connectionTestFailed": {
+    "message": "Nie udało się połączyć. Sprawdź sieć i ustawienia, a następnie kliknij „$action$”.",
+    "placeholders": { "action": { "content": "$1" } }
+  },
   "mdSendTestBadToken": { "message": "Token odrzucony. Skopiuj ponownie cały token i wklej go." },
   "mdSendTestNoToken": {
     "message": "Najpierw wprowadź token."
   },
-  "mdSendTestPerm": {
-    "message": "Odmówiono uprawnienia dostępu."
+  "connectionAccessDenied": {
+    "message": "Brak dostępu. Kliknij ponownie „$action$” i zezwól na dostęp, gdy pojawi się pytanie.",
+    "placeholders": { "action": { "content": "$1" } }
   },
   "mdTargetGithubToken": {
     "message": "Token GitHub (classic, zakres gist)"

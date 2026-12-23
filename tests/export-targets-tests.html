@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="156"><title>export-targets Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="157"><title>export-targets Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -568,10 +568,15 @@ async function runOptionsTestButtonDeadlineTests() {
       "repeated activation only runs one precheck");
     assert(timeoutDurations[0] === 20000 && capturedSignals[0]?.aborted === true && capturedSignals[0]?.reason?.name === "TimeoutError",
       "K49: the precheck fetch passes AbortSignal.timeout(20000) and aborts a hung endpoint with TimeoutError");
-    assert(testStatus.classList.contains("err") && testStatus.textContent === realm.win.t("mdSendTestDown"),
-      "K49: a TimeoutError thrown by the 20s deadline renders mdSendTestDown with .err");
+    assert(testStatus.classList.contains("err") && testStatus.textContent === realm.win.t("connectionTestFailed", testBtn.textContent),
+      "K49: the timeout guidance must name the test button");
     assert(!testBtn.disabled && !testBtn.hasAttribute("aria-busy") && !testBtn.hasAttribute("aria-disabled"),
       "K49: the busy state reset in finally re-enables the button after a 20s timeout");
+    realm.win.fetch = async () => new Response("", { status: 429 });
+    testBtn.click();
+    for (let n = 0; testBtn.ariaBusy === "true" && n < 100; n++) await new Promise(r => setTimeout(r, 10));
+    assert(testStatus.classList.contains("err") && testStatus.textContent === realm.win.t("pinboardErrorRateLimit"),
+      "rate limiting must not be presented as an unreachable host");
   } finally {
     realm.dispose();
   }
