@@ -2158,7 +2158,9 @@ function _pbpOcrOpenDropDialogOnArticle(file) {
     richField.hidden = !spec.supportsRichLayout;
     richInput.disabled = running || !check.ok || !spec.supportsRichLayout;
     if (enginePicker) enginePicker.setDisabled(running);
-    runBtn.disabled = running || !check.ok;
+    runBtn.disabled = !check.ok;
+    runBtn.ariaDisabled = running ? "true" : null;
+    runBtn.ariaBusy = running ? "true" : null;
     runBtn.textContent = running ? t("mdOcrRunning") : t(isMistral ? "mdOcrRunBtnMistral" : "mdOcrRunBtn");
     if (!running) {
       if (!check.ok) {

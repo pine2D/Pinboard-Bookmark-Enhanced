@@ -128,6 +128,9 @@ function stringifyRules(rules) {
 // hand-written recipes that have not been migrated yet keep their own rules
 // and simply never match `.btn`.
 function btnRules(ns) {
+  // Connection tests and storage actions in Options stay in the tab order
+  // while locked. Match the native disabled surface, including on hover.
+  const disabled = ns === "opt" ? ':is(:disabled, [aria-busy="true"]:where([aria-disabled="true"]))' : ":disabled";
   return [
     // Popup's link buttons use the same small control rung without a fill.
     // Keep type and icon alignment here, rather than inheriting body metrics
@@ -162,9 +165,9 @@ function btnRules(ns) {
       ["color", `var(--${ns}-btn-fg)`],
       ["transition", `background ${motion(ns)}, border-color ${motion(ns)}, color ${motion(ns)}, box-shadow ${motion(ns)}`],
     ]),
-    rule(".btn:hover:not(:disabled)", [["background", `var(--${ns}-btn-hover)`]], { pairColorWith: ".btn" }),
+    rule(`.btn:hover:not(${disabled})`, [["background", `var(--${ns}-btn-hover)`]], { pairColorWith: ".btn" }),
     // Not transitioned — §3.1 decision #1/#2: press must read instantly.
-    rule(".btn:active:not(:disabled)", [["transform", "scale(0.97)"]]),
+    rule(`.btn:active:not(${disabled})`, [["transform", "scale(0.97)"]]),
     // §7.3 `bordered` placement (2026-08-06 focus-language unification). The
     // .btn family's resting frame is CHROME (--{ns}-btn-border, which Soft
     // Fill collapses into the fill), so focus re-tints that frame and adds
@@ -180,7 +183,7 @@ function btnRules(ns) {
     ]),
     // :disabled opacity intentionally drops contrast — WCAG 1.4.3 exempts
     // disabled controls; render oracle must skip this state (§3.4).
-    rule(".btn:disabled", [["opacity", "0.45"], ["cursor", "not-allowed"]]),
+    rule(`.btn${disabled}`, [["opacity", "0.45"], ["cursor", "not-allowed"]]),
     rule(".btn-sm", [["padding", `${sp(ns, 2)} ${sp(ns, 8)}`], ["font-size", "11px"], ["line-height", "14px"]]),
     // Ghost chrome — a third shell orthogonal to the rung, not a new family.
     // No color of its own: relies on .btn's (an element with class="btn

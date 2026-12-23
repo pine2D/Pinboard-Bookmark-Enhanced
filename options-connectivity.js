@@ -53,6 +53,13 @@ let pbpOptClearFieldInvalid = null;
 // when the earlier permission prompt or network request eventually settles.
 const pbpAiTestInflight = new Map();
 
+// Native disabled blurs the initiating button. Callers also guard the
+// action, since ARIA alone does not prevent a second activation.
+function pbpSetOptionsButtonBusy(button, busy) {
+  button.ariaDisabled = busy ? "true" : null;
+  button.ariaBusy = busy ? "true" : null;
+}
+
 const PBP_OPT_AI_CUSTOM_INPUTS = [
   ["opt-custom-name", "name", "ai-custom-name-invalid"],
   ["opt-custom-protocol", "protocol", ""],
@@ -429,7 +436,7 @@ function pbpOptAiCustomFillPanel(state, id) {
   }
   pbpOptAiCustomClearTest();
   const test = $id("test-custom");
-  if (test) test.disabled = pbpAiTestInflight.has(id);
+  if (test) pbpSetOptionsButtonBusy(test, pbpAiTestInflight.has(id));
   if (typeof window !== "undefined") window.pbpListboxSync?.($id("opt-custom-protocol"));
   return true;
 }
@@ -449,7 +456,7 @@ function pbpOptAiCustomCancelTest(id) {
   if (pbpOptAiCustomActiveId() !== id) return;
   pbpOptAiCustomClearTest();
   const button = $id("test-custom");
-  if (button) button.disabled = false;
+  if (button) pbpSetOptionsButtonBusy(button, false);
 }
 
 function setupApiTests() {
@@ -592,7 +599,7 @@ function setupApiTests() {
     const btn = $id(`test-${dom}`);
     if (btn?.disabled || pbpAiTestInflight.has(provider)) return;
     pbpAiTestInflight.set(provider, controller);
-    if (btn) btn.disabled = true;
+    if (btn) pbpSetOptionsButtonBusy(btn, true);
     cancelStatusClear(statusKey);
     try {
       const rejected = dom === "custom" && pbpOptAiCustomRejectedField(provider);
@@ -826,7 +833,7 @@ function setupApiTests() {
     } finally {
       if (pbpAiTestInflight.get(provider) === controller) {
         pbpAiTestInflight.delete(provider);
-        if (btn && ownsButton()) btn.disabled = false;
+        if (btn && ownsButton()) pbpSetOptionsButtonBusy(btn, false);
       }
     }
   }
@@ -865,6 +872,7 @@ function setupApiTests() {
   // ---- Test Pinboard API token (via background to avoid native auth dialog) ----
   $id("test-pinboard-token")?.addEventListener("click", async () => {
     const btn = $id("test-pinboard-token");
+    if (btn.ariaDisabled === "true") return;
     const statusEl = $id("test-pinboard-status");
     const token = tokenInput.value.trim();
     if (pbpIsValidTokenFormat(token) !== true) {
@@ -880,7 +888,7 @@ function setupApiTests() {
       cancelStatusClear("pinboard");
       return;
     }
-    btn.disabled = true;
+    pbpSetOptionsButtonBusy(btn, true);
     cancelStatusClear("pinboard");
     setStatusPending(statusEl, t("testTesting"));
     try {
@@ -911,7 +919,7 @@ function setupApiTests() {
       setStatusResult(statusEl, false, t("pinboardTestUnreachable"));
       recordHealth("pinboard", false, "network");
     } finally {
-      btn.disabled = false;
+      pbpSetOptionsButtonBusy(btn, false);
     }
   });
 }

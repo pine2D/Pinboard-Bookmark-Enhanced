@@ -698,7 +698,9 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reade
       .xp-dict-save-change,
       .hl-card-save,
       .hl-card-mic,
-      .pbv-bar button):disabled:not(.pb-tr-err-retry, :where(#tr-retry-all)) {
+      .pbv-bar button):disabled:not(.pb-tr-err-retry, :where(#tr-retry-all)),
+html[data-reader-theme="platinum"] .action-btn:where(#reader-bookmark-apply, #reader-bookmark-delete, .reader-bookmark-ic, #ocr-drop-pop .es-primary)[aria-disabled="true"],
+html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) .btn[aria-busy="true"][aria-disabled="true"] {
   cursor: not-allowed;
 }
 
@@ -1115,7 +1117,7 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reade
   :is(.theme-name-popover .tnp-save, .confirm-popover.is-action .confirm-yes):enabled:not(.saved-success, .save-error, .loading),
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) #submit-btn:enabled:not(.saved-success, .save-error, .loading),
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) #login-btn:enabled:not(.saved-success, .save-error, .loading),
-html[data-reader-theme="platinum"] #reader-bookmark-apply:enabled:not(.saved-success, .save-error, .loading) {
+html[data-reader-theme="platinum"] #reader-bookmark-apply:enabled:not([aria-disabled="true"], .saved-success, .save-error, .loading) {
   background: var(--pt-face);
   color: var(--pt-ink);
   font-weight: 700;
@@ -1128,7 +1130,7 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reade
   :is(.theme-name-popover .tnp-save, .confirm-popover.is-action .confirm-yes):enabled:hover:not(:active, .saved-success, .save-error, .loading),
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) #submit-btn:enabled:hover:not(:active, .saved-success, .save-error, .loading),
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) #login-btn:enabled:hover:not(:active, .saved-success, .save-error, .loading),
-html[data-reader-theme="platinum"] #reader-bookmark-apply:enabled:hover:not(:active, .saved-success, .save-error, .loading) {
+html[data-reader-theme="platinum"] #reader-bookmark-apply:enabled:hover:not([aria-disabled="true"], :active, .saved-success, .save-error, .loading) {
   background: var(--pt-face-hover);
   color: var(--pt-ink);
   border-color: var(--pt-edge);
@@ -1139,7 +1141,7 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reade
   :is(.theme-name-popover .tnp-save, .confirm-popover.is-action .confirm-yes):enabled:active:not(.saved-success, .save-error, .loading),
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) #submit-btn:enabled:active:not(.saved-success, .save-error, .loading),
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) #login-btn:enabled:active:not(.saved-success, .save-error, .loading),
-html[data-reader-theme="platinum"] #reader-bookmark-apply:enabled:active:not(.saved-success, .save-error, .loading) {
+html[data-reader-theme="platinum"] #reader-bookmark-apply:enabled:active:not([aria-disabled="true"], .saved-success, .save-error, .loading) {
   background: var(--pt-pressed-bg);
   color: var(--pt-pressed-fg);
   border-color: var(--pt-edge);
@@ -1160,7 +1162,7 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"])
   #login-btn:disabled:not(.saved-success, .save-error, .loading),
 html[data-reader-theme="platinum"]
-  #reader-bookmark-apply:disabled:not(.saved-success, .save-error, .loading) {
+  #reader-bookmark-apply:is(:disabled, [aria-disabled="true"]):not(.saved-success, .save-error, .loading) {
   opacity: 1;
   background: var(--pt-win);
   color: var(--pt-ink-muted);

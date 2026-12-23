@@ -1220,10 +1220,10 @@ html[data-theme] .opt-error {
   color: var(--opt-btn-fg);
   transition: background var(--motion-state), border-color var(--motion-state), color var(--motion-state), box-shadow var(--motion-state);
 }
-.btn:hover:not(:disabled) {
+.btn:hover:not(:is(:disabled, [aria-busy="true"]:where([aria-disabled="true"]))) {
   background: var(--opt-btn-hover);
 }
-.btn:active:not(:disabled) {
+.btn:active:not(:is(:disabled, [aria-busy="true"]:where([aria-disabled="true"]))) {
   transform: scale(0.97);
 }
 .btn:focus-visible {
@@ -1231,7 +1231,7 @@ html[data-theme] .opt-error {
   border-color: var(--opt-focus-bd);
   box-shadow: var(--opt-focus-ring);
 }
-.btn:disabled {
+.btn:is(:disabled, [aria-busy="true"]:where([aria-disabled="true"])) {
   opacity: 0.45;
   cursor: not-allowed;
 }

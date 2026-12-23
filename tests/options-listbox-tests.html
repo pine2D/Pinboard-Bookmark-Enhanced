@@ -1570,9 +1570,13 @@ function pbpTestChromeStub(enMessages, storageDelayMs, localSeed) {
         "failed TTS cache category must stay unchecked and selectable for clear");
       assert(retryBtn.hidden === false, "storage-retry-btn must appear when a category measure fails");
 
-      win.pbpTtsCacheMeasure = origTtsMeasure;
+      let retries = 0;
+      win.pbpTtsCacheMeasure = (...args) => { retries++; return origTtsMeasure(...args); };
+      retryBtn.focus();
+      retryBtn.click();
       retryBtn.click();
       for (let i = 0; i < 40 && !retryBtn.hidden; i++) await sleep(20);
+      assert(retries === 1 && doc.activeElement === host.querySelector("input:enabled"), "one retry must hand focus back to the cache choices");
       const healedCb = host.querySelector('.storage-cat-cb[data-cat="tts"]');
       const healedLabel = healedCb?.closest("label.pick")?.querySelector(".pick-text")?.textContent || "";
       assert(!healedLabel.includes(enMessages.storageMeasureFailed.message),
@@ -1617,19 +1621,41 @@ function pbpTestChromeStub(enMessages, storageDelayMs, localSeed) {
       for (const box of host.querySelectorAll("input:checked")) box.click();
       ai().click();
       clearFailed = true;
+      clear.focus();
       clear.click();
+      clear.click();
+      assert(doc.activeElement === clear && clear.ariaDisabled === "true", "busy Clear lost keyboard focus");
       await wait(() => !clear.dataset.busy && status.classList.contains("err"));
+      assert(doc.activeElement === clear && !clear.disabled && clear.ariaDisabled !== "true", "Clear is still usable with the remaining default categories");
       assert(clears === 1 && !localCalls.length && !ai().checked && !ai().disabled, "failed AI-only clear or routing");
 
       for (const box of host.querySelectorAll("input:checked")) box.click();
       host.querySelector('input[data-cat="jina"]').click();
       ai().click();
       clearFailed = false;
-      clear.click();
-      await wait(() => !clear.dataset.busy && status.classList.contains("ok"));
+      const originalMeasure = win.pbpMeasureLocalStorage;
+      try {
+        win.pbpMeasureLocalStorage = async () => ({ tags: { count: 1, bytes: 8 } });
+        clear.focus();
+        clear.click();
+        await wait(() => !clear.dataset.busy && status.classList.contains("ok"));
+        assert(clear.disabled && doc.activeElement === host.querySelector('input[data-cat="tags"]'),
+          "when Clear becomes unavailable the remaining category must take focus");
+      } finally { win.pbpMeasureLocalStorage = originalMeasure; }
       assert(clears === 2 && JSON.stringify(localCalls) === '[["jina"]]', "AI clear forwarded to local storage");
       assert(ai().disabled && !ai().checked && ai().dataset.bytes === "0", "clear did not refresh the empty row");
       assert(status.textContent === win.t("storageCleared", win.pbpFormatBytes(119)), "mixed clear did not total freed bytes");
+
+      // With the last category gone, stay by the action instead of jumping
+      // to the help menu at the top of the section.
+      try {
+        win.pbpMeasureLocalStorage = async () => ({});
+        doc.activeElement.click();
+        clear.focus();
+        clear.click();
+        await wait(() => !clear.dataset.busy && clear.disabled);
+        assert(doc.activeElement.id === "storage-selected-total", "empty storage needs a local focus target");
+      } finally { win.pbpMeasureLocalStorage = originalMeasure; }
     } finally {
       [win.pbpAiCacheMeasureReclaimable, win.pbpAiCacheClearReclaimable, win.pbpReclaimLocalStorage] = originals;
     }
@@ -1660,9 +1686,11 @@ function pbpTestChromeStub(enMessages, storageDelayMs, localSeed) {
           };
           win.pbpQueryLocalNetworkAccessState = async () => { queries++; return state; };
           button.click();
-          for (let i = 0; i < 80 && button.disabled; i++) await sleep(10);
+          assert(button.ariaDisabled === "true" && !button.disabled, service + " connect is no longer focusable");
+          button.click();
+          for (let i = 0; i < 80 && button.ariaBusy === "true"; i++) await sleep(10);
           const msg = status.textContent;
-          assert(!button.disabled && status.classList.contains("bad") && sends === Number(grant), service + " connect skipped");
+          assert(!button.disabled && button.ariaDisabled !== "true" && status.classList.contains("bad") && sends === Number(grant), service + " connect skipped");
           assert(queries === Number(grant && error === "network" && !http && base === local), service + " query count");
           for (const key of ["loopbackLnaCheck", "loopbackLnaDenied"]) {
             assert(msg.includes(win.t(key)) === (key === expected), service + " wrong guidance: " + msg);

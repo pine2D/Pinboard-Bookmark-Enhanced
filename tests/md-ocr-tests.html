@@ -1455,8 +1455,14 @@ const DEEPSEEK_OCR_LIVE_20261115 = {
       assert(!!msSeg, "drop dialog must expose engine picker when both engines configured");
       msSeg.click();
       assert(pop.querySelector(".ocr-purpose-opt").hidden === true, "drop dialog hides rich layout for Mistral");
-      pop.querySelector("button.es-primary").click();
-      await until(() => requestedOrigins.length > 0, "drop dialog permission request");
+      const run = pop.querySelector("button.es-primary");
+      run.focus();
+      run.click();
+      run.click();
+      assert(document.activeElement === run && run.ariaBusy === "true", "drop dialog lost focus during permission request");
+      await until(() => requestedOrigins.length > 0 && run.ariaBusy !== "true", "drop dialog permission request");
+      assert(document.activeElement === run && !run.disabled && requestedOrigins.length === 1,
+        "permission refusal must leave one focused retry action");
       assert(requestedOrigins[0].join(",") === "https://api.mistral.ai/*", "drop dialog must request ONLY chosen Mistral origin: " + JSON.stringify(requestedOrigins));
       try { pop.hidePopover(); } catch (_) {}
       void mock;
@@ -1763,7 +1769,7 @@ const DEEPSEEK_OCR_LIVE_20261115 = {
       pop.querySelector('#ocr-drop-engine-group [data-ocr-engine="mistral"]').click();
       assert(pop.textContent.includes("mdOcrImportMetaMistral"), "drop dialog must display Mistral limit meta");
       pop.querySelector("button.es-primary").click();
-      await until(() => !pop.querySelector("button.es-primary").disabled, "drop dialog finished permission error");
+      await until(() => pop.querySelector("button.es-primary").ariaBusy !== "true", "drop dialog finished permission error");
       const dropErr = pop.querySelector('[role="alert"]');
       assert(dropErr && dropErr.hidden === false && dropErr.textContent.length > 0, "drop dialog must keep runtime error visible after finally");
       try { pop.hidePopover(); } catch (_) {}

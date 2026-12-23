@@ -2019,6 +2019,17 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (typeof pbpRecordDiagError === "function") pbpRecordDiagError({ surface: "options", op: "storage_measure", code: "storage", errorName: errName });
       measured = null;
     }
+    // Only recover a control this refresh actually replaces. A user who
+    // moved elsewhere while measurement was pending owns that focus.
+    const current = document.activeElement;
+    const ownedFocus = host.contains(current) || current === retryBtn;
+    function finishMeasurement() {
+      syncStorageClearBtn();
+      if (!ownedFocus || pbpIsVisibleFocusTarget(document.activeElement)) return;
+      const choices = [...host.querySelectorAll(".storage-cat-cb:enabled")];
+      pbpRestoreSurfaceFocus([choices.find(cb => cb.dataset.cat === current.dataset.cat),
+        choices[0], retryBtn, $id("storage-selected-total")]);
+    }
     host.textContent = "";
     if (!measured) {
       const p = document.createElement("p");
@@ -2026,7 +2037,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       p.textContent = t("storageMeasureFailed");
       host.appendChild(p);
       if (retryBtn) retryBtn.hidden = false;
-      syncStorageClearBtn();
+      finishMeasurement();
       return;
     }
     // Task 2 (2026-09-24-ui-system-stage3b): the row model's .pick.pick-box
@@ -2077,7 +2088,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     totalP.className = "hint";
     totalP.id = "storage-selected-total";
     host.appendChild(totalP);
-    syncStorageClearBtn();
+    finishMeasurement();
   }
   // "Clear selected" with nothing selected (or nothing left to clear) used to
   // stay live and answer with a warning after the click; say it up front.
@@ -2091,20 +2102,25 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (total) total.textContent = t("storageReclaimable", pbpFormatBytes(checked.reduce((n, cb) => n + (Number(cb.dataset.bytes) || 0), 0)));
   }
   $id("storage-cats")?.addEventListener("change", syncStorageClearBtn);
-  $id("storage-retry-btn")?.addEventListener("click", async () => {
+  $id("storage-retry-btn")?.addEventListener("click", async event => {
+    const button = event.currentTarget;
+    if (button.ariaBusy === "true") return;
+    button.ariaBusy = "true";
     const status = $id("storage-status");
     if (status) {
       status.textContent = "";
       status.className = "et-test-status hidden";
     }
-    await renderStoragePanel();
+    try { await renderStoragePanel(); }
+    finally { button.ariaBusy = null; }
   });
   const _storageClearBtn = $id("storage-clear-btn");
   if (_storageClearBtn) {
     _storageClearBtn.addEventListener("click", async () => {
+      if (_storageClearBtn.dataset.busy) return;
       const cats = [...document.querySelectorAll(".storage-cat-cb:checked")].map((cb) => cb.dataset.cat);
       if (!cats.length) { showStorageStatus(t("storageNoneSelected"), "warn"); return; }
-      _storageClearBtn.disabled = true;
+      pbpSetOptionsButtonBusy(_storageClearBtn, true);
       _storageClearBtn.dataset.busy = "1";
       let freed = 0;
       let failed = false;
@@ -2140,8 +2156,18 @@ document.addEventListener("DOMContentLoaded", async () => {
         console.warn("[storage] clear failed:", e?.name, e?.message);
         failed = true;
       }
-      delete _storageClearBtn.dataset.busy;
-      await renderStoragePanel();
+      try {
+        await renderStoragePanel();
+      } finally {
+        const focused = document.activeElement === _storageClearBtn;
+        delete _storageClearBtn.dataset.busy;
+        pbpSetOptionsButtonBusy(_storageClearBtn, false);
+        syncStorageClearBtn();
+        if (focused && _storageClearBtn.disabled) {
+          pbpRestoreSurfaceFocus([document.querySelector("#storage-cats .storage-cat-cb:enabled"),
+            $id("storage-retry-btn"), $id("storage-selected-total")]);
+        }
+      }
       if (failed) showStorageStatus(t("storageClearFailed"), "err");
       else showStorageStatus(t("storageCleared", pbpFormatBytes(freed)), "ok");
     });
@@ -2150,7 +2176,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (_copyDiagnosticsBtn) {
     _copyDiagnosticsBtn.addEventListener("click", async () => {
       const status = $id("diagnostics-status");
-      _copyDiagnosticsBtn.disabled = true;
+      if (_copyDiagnosticsBtn.ariaDisabled === "true") return;
+      pbpSetOptionsButtonBusy(_copyDiagnosticsBtn, true);
       try {
         const diagnostics = await pbpBuildSanitizedDiagnostics();
         if (!navigator.clipboard?.writeText) throw new Error("clipboard unavailable");
@@ -2166,7 +2193,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           status.className = "et-test-status err";
         }
       } finally {
-        _copyDiagnosticsBtn.disabled = false;
+        pbpSetOptionsButtonBusy(_copyDiagnosticsBtn, false);
       }
     });
   }
@@ -2582,7 +2609,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         testStatus.setAttribute("role", "status");
         testStatus.setAttribute("aria-live", "polite");
         testBtn.addEventListener("click", async () => {
-          if (testBtn.disabled) return;
+          if (testBtn.ariaDisabled === "true") return;
           const tokenInp = card.querySelector('[data-et="' + id + '.token"]');
           const portInp = card.querySelector('[data-et="' + id + '.port"]');
           const token = (tokenInp && tokenInp.value.trim()) || "";
@@ -2590,8 +2617,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           // Busy state is set synchronously on purpose: the permission request
           // below is the first await in this handler and must stay inside the
           // click's own user-gesture stack, so nothing may be awaited before it.
-          testBtn.disabled = true;
-          testBtn.setAttribute("aria-busy", "true");
+          pbpSetOptionsButtonBusy(testBtn, true);
           try {
             testStatus.className = "et-test-status";
             if (!token) { testStatus.classList.add("warn"); testStatus.textContent = t("mdSendTestNoToken"); return; }
@@ -2622,8 +2648,7 @@ document.addEventListener("DOMContentLoaded", async () => {
               testStatus.textContent = t("mdSendTestDown");
             }
           } finally {
-            testBtn.disabled = false;
-            testBtn.removeAttribute("aria-busy");
+            pbpSetOptionsButtonBusy(testBtn, false);
           }
         });
         testWrap.appendChild(testBtn); testWrap.appendChild(testStatus);
@@ -3476,6 +3501,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       const baseUrl = pbpBookmarkEndpoint(rawUrl);
       const token = $id("opt-" + service + "-token").value.trim();
       const button = $id("connect-" + service);
+      if (button.ariaDisabled === "true") return;
       const urlField = $id("opt-" + service + "-url"), tokenField = $id("opt-" + service + "-token");
       const statusId = "connect-" + service + "-status";
       pbpOptClearFieldInvalid?.(urlField);
@@ -3498,7 +3524,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
       const gateway = gatewayRead.gateway;
       const gatewayJson = JSON.stringify(gateway);
-      button.disabled = true;
+      pbpSetOptionsButtonBusy(button, true);
       setConnectStatus("pending", () => t("bookmarkConnecting"));
       try {
         // Called directly in the click handler to preserve Chrome's user gesture.
@@ -3558,7 +3584,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         setConnectStatus("bad", () => t("bookmarkConnectFailed"));
         pbpConnectFailed.add(service);
         void renderConnectionOverview();
-      } finally { button.disabled = false; }
+      } finally { pbpSetOptionsButtonBusy(button, false); }
     });
     // Disconnect: the same credential removal as the popup's Log out. The
     // button shows only while the service holds a usable connection.

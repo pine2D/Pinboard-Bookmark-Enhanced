@@ -472,11 +472,11 @@ test("render options: a fallback label is interface text a later language load r
       realm.set("callAI", () => { calls++; return new Promise(resolve => { reply = resolve; }); });
       test.click();
       edit("https://new.example/v1");
-      assert(!test.disabled, "an unanswered permission prompt still owns the button");
+      assert(!test.disabled && test.ariaDisabled !== "true", "an unanswered permission prompt still owns the button");
       permit(true);
       await new Promise(resolve => setTimeout(resolve, 0));
       assertEq(calls, 0, "sent to the previous endpoint after an edit");
-      assert(!test.disabled && !status.textContent, "pending result survived the edit");
+      assert(!test.disabled && test.ariaDisabled !== "true" && !status.textContent, "pending result survived the edit");
       test.click();
       permit(true);
       await new Promise(resolve => setTimeout(resolve, 0));
@@ -484,7 +484,7 @@ test("render options: a fallback label is interface text a later language load r
       edit("https://");
       reply("OK");
       await new Promise(resolve => setTimeout(resolve, 0));
-      assert(!test.disabled && !status.textContent, "an older success was shown under the invalid address");
+      assert(!test.disabled && test.ariaDisabled !== "true" && !status.textContent, "an older success was shown under the invalid address");
     } finally { realm.dispose(); }
   });
 
@@ -520,7 +520,7 @@ test("render options: a fallback label is interface text a later language load r
       resolveReply("OK");
       await finish();
       assertDeep(recorded, [["ai:custom", true]], "editing B discarded A's test");
-      assert(!button.disabled && !doc.getElementById("test-custom-status").textContent, "A's reply leaked into B");
+      assert(!button.disabled && button.ariaDisabled !== "true" && !doc.getElementById("test-custom-status").textContent, "A's reply leaked into B");
     } finally { realm.dispose(); }
   });
 
@@ -541,20 +541,24 @@ test("render options: a fallback label is interface text a later language load r
       realm.set("requestAIHostPermissions", async () => true);
       realm.set("callAI", (_cs, _prompt, opts) => new Promise((resolve, reject) => calls.push({ opts, resolve, reject })));
       doc.getElementById("opt-preview-ai-model").value = "reader-model";
+      doc.getElementById("tab-ai").click();
+      button.focus();
+      button.click();
       button.click();
       await tick();
+      assert(doc.activeElement === button && calls.length === 1, "a pending connection test must retain focus and block reentry");
       edit("https://new.example/v1");
-      assert(!button.disabled && calls[0].opts?.signal.aborted, "old request still owns the button");
+      assert(!button.disabled && button.ariaDisabled !== "true" && calls[0].opts?.signal.aborted, "old request still owns the button");
       button.click();
       await tick();
       calls[0].reject(new Error("old failure"));
       await tick();
-      assert(button.disabled && calls.length === 2, "old finally unlocked the retry");
+      assert(button.ariaDisabled === "true" && !button.disabled && calls.length === 2, "old finally unlocked the retry");
       calls[1].resolve("OK");
       await tick();
       assertEq(calls[2].opts.model, "reader-model", "missing override probe");
       edit("https://");
-      assert(!button.disabled && calls[2].opts.signal.aborted, "second request survived editing");
+      assert(!button.disabled && button.ariaDisabled !== "true" && calls[2].opts.signal.aborted, "second request survived editing");
       calls[2].resolve("OK");
       await tick();
       assertDeep(recorded, [], "stale override success reached the overview");
@@ -575,14 +579,14 @@ test("render options: a fallback label is interface text a later language load r
       realm.set("requestAIHostPermissions", () => new Promise(resolve => { permit = resolve; }));
       realm.set("callAI", async () => { calls++; return "OK"; });
       button.click();
-      assert(button.disabled && permit, "test did not wait for permission");
+      assert(button.ariaDisabled === "true" && !button.disabled && permit, "test did not wait for permission");
       doc.getElementById("delete-custom-entry").click();
       doc.querySelector(".confirm-yes").click();
       await new Promise(resolve => setTimeout(resolve, 0));
       assert(doc.getElementById("opt-ai-provider").value !== "custom", "entry was not deleted");
       doc.getElementById("add-custom-provider").click();
       assertEq(doc.getElementById("opt-ai-provider").value, "custom", "wrong slot");
-      assert(!button.disabled, "new entry inherited the previous test");
+      assert(!button.disabled && button.ariaDisabled !== "true", "new entry inherited the previous test");
       permit(true);
       await new Promise(resolve => setTimeout(resolve, 0));
       assertEq(calls, 0, "deleted entry was tested");

@@ -2,6 +2,16 @@
 // Markdown Preview Page
 // ============================================================
 
+// A confirmation takes precedence over all reader letter and punctuation
+// shortcuts, including those registered by the optional video module.
+// Leave native button activation, Tab, Escape and IME handling intact.
+document.addEventListener("keydown", event => {
+  if (event.key?.length !== 1 || event.isComposing || event.keyCode === 229
+      || event.altKey || event.ctrlKey || event.metaKey) return;
+  if ((typeof _activeConfirmPopover !== "undefined" && _activeConfirmPopover)
+      || document.getElementById("ask-clear-confirm")) event.stopPropagation();
+}, true);
+
 // Enable decorative transitions only after the initial page has painted.
 if (typeof requestAnimationFrame === "function") {
   requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -2275,9 +2285,7 @@ const _pbpReaderBoot = (async function () {
       // Chromium, so the explanatory title below never shows its tooltip, and
       // it leaves the tab order, so a screen-reader user cannot reach the
       // explanation either. Both click guards read the attribute instead.
-      // .disabled is left to the switch handler's transient "a switch is
-      // running" lock, and released here because every one of that handler's
-      // terminal paths ends in an applyAvailability() call.
+      // Also release the temporary switch lock on every terminal path.
       seg.disabled = false;
       if (unavail) seg.setAttribute("aria-disabled", "true");
       else seg.removeAttribute("aria-disabled");
@@ -3804,10 +3812,9 @@ const _pbpReaderBoot = (async function () {
         if (switching || e === curEngine || seg.getAttribute("aria-disabled") === "true") return;
         switching = true;
         sourceEl.setAttribute("aria-busy", "true");
-        // Transient lock only, for the duration of THIS switch: the disabled
-        // property carries no explanation to lose, and applyAvailability
-        // releases it on every path out of this handler.
-        sourceEl.querySelectorAll(".src-seg").forEach((s) => { s.disabled = true; });
+        // The switching guard rejects reentry. Keep focus on the chosen
+        // engine even when a permission request or extraction fails.
+        sourceEl.querySelectorAll(".src-seg").forEach(s => s.setAttribute("aria-disabled", "true"));
         if ((e === "jina" || e === "deepseek") && enginePermissionMissing.has(e)) {
           if (!await pbpRequestEngineHostPermission(e)) {
             switching = false;

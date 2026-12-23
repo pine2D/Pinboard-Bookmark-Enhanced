@@ -7647,15 +7647,17 @@ check(mdCss.includes("text-autospace: normal") && /#rendered-view :is\(pre, code
 {
   {
     const fnNode = jsDeclNode(optionsConnectivityJs, "testAIProvider");
-    const disableAt = astPos(fnNode?.body, (n) =>
-      n.type === "AssignmentExpression" && n.left?.object?.name === "btn" && memberPropAst(n.left) === "disabled" && n.right?.value === true,
-      { sameFunction: true });
+    // The lock is per provider. Native disabled would drop keyboard focus
+    // and cannot represent multiple entries sharing one custom button.
+    const inflightCall = method => n => n.type === "CallExpression" &&
+      n.callee?.object?.name === "pbpAiTestInflight" && memberPropAst(n.callee) === method &&
+      n.arguments[0]?.name === "provider";
+    const guardAt = astPos(fnNode?.body, inflightCall("has"), { sameFunction: true });
+    const lockAt = astPos(fnNode?.body, inflightCall("set"), { sameFunction: true });
     const tryNode = astFirst(fnNode?.body, (n) => n.type === "TryStatement" && !!n.finalizer, { sameFunction: true });
-    const reenabledInFinally = !!astFirst(tryNode?.finalizer, (n) =>
-      n.type === "AssignmentExpression" && n.left?.object?.name === "btn" && memberPropAst(n.left) === "disabled" && n.right?.value === false,
-      { sameFunction: true });
-    check(!!fnNode && !!tryNode && disableAt >= 0 && tryNode.range[0] > disableAt && reenabledInFinally,
-      "options-connectivity.js: provider Test buttons no longer disable for the run and re-enable in a finally, so two runs can share one status element");
+    check(guardAt >= 0 && lockAt > guardAt && tryNode?.range[0] > lockAt &&
+      !!astFirst(tryNode.finalizer, inflightCall("delete"), { sameFunction: true }),
+      "options-connectivity.js: guard each provider before testing and release its lock in finally");
   }
   // Anonymous clear timers let a finished run erase the next run's real result.
   check(!/setTimeout\(\(\) => \{ statusEl\.textContent = ""/.test(optionsConnectivityJs),

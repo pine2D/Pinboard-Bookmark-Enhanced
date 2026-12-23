@@ -357,6 +357,23 @@ try{
    await reader.waitForFunction(() => !_pbpAskState.archiveLoading);
  }
  async function send(q){await page.locator('#ask-input').fill(q);await page.locator('#ask-send').click();await page.waitForFunction(()=>!_pbpAskState.running&&_pbpAskState.records.length>0);await page.waitForTimeout(50);}
+ await page.emulateMedia({reducedMotion:'reduce'});
+ await page.goto(base + '/md-preview.html?k=asktest');
+ await page.waitForFunction(() => !!window.pbpAskOpenPanel && !!_pbpAskState);
+ await page.evaluate(()=>{
+   const read=pbpAskHistGet, ready=new Promise(resolve=>window.releaseRead=resolve);
+   pbpAskHistGet=async(...args)=>{await ready;return read(...args)};
+ });
+ await page.locator('#rendered-view').focus();
+ await page.keyboard.press('a');
+ const activeId=()=>page.evaluate(()=>document.activeElement.id);
+ check('reduced motion gives the loading title focus on first open',await activeId()==='ask-title');
+ await page.evaluate(()=>window.releaseRead());
+ await page.waitForFunction(()=>!_pbpAskState.archiveLoading);
+ check('the ready input inherits title focus',await activeId()==='ask-input');
+ await page.keyboard.press('Escape');
+ check('closing returns to the reading surface',await activeId()==='rendered-view');
+ await page.emulateMedia({reducedMotion:'no-preference'});
  await open();await send('What happened?');
  const first=await page.evaluate(async()=>({id:_pbpAskState.sessionId,records:(await pbpAskArchiveRead({owner:pbpDictOwnerScope('ask-fixture')}))[0].records,calls:fixtureCalls,pending:_pbpAskUnpersisted.length}));
  check('completed answer saved with evidence',first.records.length===1&&first.records[0].evidence.length===1&&first.pending===0,first);
@@ -983,7 +1000,23 @@ try{
    bubbles:document.querySelectorAll('#ask-thread .ask-a').length,
    text:document.querySelector('#ask-thread .ask-a')?.textContent||''
  }));
+ await page.locator('#ask-clear').click();
+ await page.locator('#ask-clear-confirm .ask-clear-no').focus();
+ for(const key of ['s','l','a','/','?','t','v','z']) {
+   const escaped=await page.evaluate(key=>{
+     let reached=false;
+     const observe=()=>{reached=true};
+     document.addEventListener('keydown',observe);
+     try {document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}))}
+     finally {document.removeEventListener('keydown',observe)}
+     return reached||!document.activeElement.matches('#ask-clear-confirm .ask-clear-no');
+   },key);
+   check('clear confirmation shields the reader from '+key,!escaped);
+ }
  await sw.evaluate(()=>chrome.storage.local.set({personalLibraryAccount:'ask-fixture'}));
+ await page.waitForFunction(()=>_pbpAskState.account==='ask-fixture'&&!_pbpAskState.archiveLoading);
+ check('switching libraries retires the old confirmation and restores the question field',
+   await activeId()==='ask-input' && !await page.locator('#ask-clear-confirm').count());
  check('N1: obsolete previous-account read rejection never cancels the new account history render',
    crossAcctResult.account==='personal:acct-b'&&crossAcctResult.sessionId==='acct-b-saved-session'&&
    !crossAcctResult.err&&crossAcctResult.bubbles===1&&crossAcctResult.text.includes('Account B answer'),

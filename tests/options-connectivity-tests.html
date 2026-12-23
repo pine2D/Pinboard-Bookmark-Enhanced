@@ -1,7 +1,7 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="22"><title>Options connectivity tests</title></head>
 <body><div id="results"></div>
-<div hidden>
+<div>
   <select id="opt-ai-provider"><option>ollama</option><option>custom</option><option>openai</option></select>
   <input id="opt-ollama-baseurl"><input id="opt-openai-baseurl"><input id="opt-custom-baseurl">
   <input id="opt-openai-key" value="fixture"><input id="opt-custom-key" value="fixture"><input id="opt-custom-model" value="test">
@@ -119,9 +119,12 @@ async function test(name, run) {
           throw fault;
         };
         const button = $id("test-" + provider), status = $id(button.id + "-status");
+        button.focus();
         button.click();
-        for (let i = 0; i < 100 && button.disabled; i++) await new Promise(resolve => setTimeout(resolve, 10));
-        assert(!button.disabled && status.classList.contains(override ? "warn" : "bad"), "wrong status: " + status.textContent);
+        assert(!button.disabled && button.ariaDisabled === "true" && document.activeElement === button, "busy test button lost focus");
+        button.click(); // ARIA keeps the button focusable, so the handler must reject this run.
+        for (let i = 0; i < 100 && button.ariaBusy === "true"; i++) await new Promise(resolve => setTimeout(resolve, 10));
+        assert(!button.disabled && button.ariaDisabled !== "true" && status.classList.contains(override ? "warn" : "bad"), "wrong status: " + status.textContent);
         assert(calls === (grant ? override ? 2 : 1 : 0), "unexpected fetch count " + calls);
         assert(queries === Number(probe), "unexpected LNA query count " + queries);
         for (const kind of [denied, check]) assert(status.textContent.includes(t(kind)) === (kind === hint), status.textContent);

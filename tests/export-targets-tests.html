@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="155"><title>export-targets Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="156"><title>export-targets Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -557,18 +557,21 @@ async function runOptionsTestButtonDeadlineTests() {
     const testStatus = testBtn.nextElementSibling;
     testBtn.click();
     const deadline = performance.now() + 1000;
-    while (testBtn.disabled && performance.now() < deadline) {
+    assert(testBtn.ariaBusy === "true" && testBtn.ariaDisabled === "true" && !testBtn.disabled,
+      "a pending test remains focusable but cannot be started twice");
+    testBtn.click();
+    while (testBtn.ariaBusy === "true" && performance.now() < deadline) {
       await new Promise((r) => setTimeout(r, 15));
     }
 
-    assert(capturedUrls.includes("https://api.github.com/user"),
-      "handler still calls row.precheckRequest the same way as the send path (md-export-send.js)");
+    assert(capturedUrls.filter(url => url === "https://api.github.com/user").length === 1,
+      "repeated activation only runs one precheck");
     assert(timeoutDurations[0] === 20000 && capturedSignals[0]?.aborted === true && capturedSignals[0]?.reason?.name === "TimeoutError",
       "K49: the precheck fetch passes AbortSignal.timeout(20000) and aborts a hung endpoint with TimeoutError");
     assert(testStatus.classList.contains("err") && testStatus.textContent === realm.win.t("mdSendTestDown"),
       "K49: a TimeoutError thrown by the 20s deadline renders mdSendTestDown with .err");
-    assert(testBtn.disabled === false && !testBtn.hasAttribute("aria-busy"),
-      "K49: the disabled/aria-busy reset in finally re-enables the button after a 20s timeout");
+    assert(!testBtn.disabled && !testBtn.hasAttribute("aria-busy") && !testBtn.hasAttribute("aria-disabled"),
+      "K49: the busy state reset in finally re-enables the button after a 20s timeout");
   } finally {
     realm.dispose();
   }

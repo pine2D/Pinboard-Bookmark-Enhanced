@@ -48,6 +48,11 @@ async function withFixture(fn, ...args) { const f=await fixture(...args);try{awa
     await f.open();f.doc.querySelector('.xp-dock').click();await tick(f.win);
     assert(!f.doc.querySelector('#ask-panel').hidden,'panel hidden');
     assert(f.doc.querySelector('#reader-dict-view .reader-dict-session'),'dictionary missing');
+    const sense=f.doc.querySelector('.reader-dict-session select');
+    sense.focus();
+    assert(f.doc.activeElement===sense,'could not focus a dictionary result');
+    f.win._pbpAskOnAccountChanged('another-library');
+    assert(!sense.isConnected&&f.doc.activeElement.id==='reader-dict-query','lost dictionary focus on account change');
     f.doc.querySelector('#reader-tab-ask').click();
     assert(!f.doc.querySelector('#reader-ask-view').hidden,'Ask empty view inaccessible');
   }));

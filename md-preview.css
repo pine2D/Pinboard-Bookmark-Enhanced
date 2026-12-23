@@ -3794,6 +3794,9 @@ body.tr-only #rendered-view .pb-tr { cursor: pointer; }
    rule above, so it fully replaces it, delay included. */
 @media (prefers-reduced-motion: reduce) {
   #ask-panel[hidden] { transition: none; }
+  /* Even a 0.01ms transition on inherited visibility hides the initial
+     focus target until the next frame. Opening the panel focuses it now. */
+  #ask-panel, #ask-panel * { transition-duration: 0s !important; }
 }
 
 /* Third column: push the centered doc body away from the open panel.

@@ -127,6 +127,7 @@ function t(key, ...values) { return key + (values.length ? ":" + values.join(","
 <script src="../dict-pack.js"></script>
 <script src="../vocab-send.js"></script>
 <script>pbpReadSettingsWithSecrets = async () => ({ pinboardToken: "" });</script>
+<script src="../options-connectivity.js"></script>
 <script src="../options-vocab.js"></script>
 <script>
 const results = $id("results");
@@ -977,13 +978,16 @@ delete document.documentElement.dataset.theme;
           if (req.action === action && (action !== "version" || req.key === "fixture-key")) return reply();
           return new Response('{"result":{"permission":"granted","requireApikey":true,"version":6},"error":null}');
         };
-        await _pbpVocabTestAnki();
+        const pending = _pbpVocabTestAnki();
+        const busy = !ankiTestButton.disabled && ankiTestButton.ariaDisabled === "true" && ankiTestButton.ariaBusy === "true";
+        void _pbpVocabTestAnki();
+        await pending;
         const status = $id("vocab-anki-test-status").textContent.trim();
         const expected = "dictAnkiConnectPermissionFailed" + (hint ? " · " + hint : "");
         check(`Anki connection test: ${action} / ${reply.name} / ${state}`,
           status === expected && queries === expectedQueries &&
           JSON.stringify(healthCalls) === '[["anki",false,"unreachable"]]' &&
-          !ankiTestButton.disabled && ankiTestButton.textContent === ankiTestLabel,
+          busy && !ankiTestButton.disabled && ankiTestButton.ariaBusy !== "true" && ankiTestButton.textContent === ankiTestLabel,
           `status=${status}, queries=${queries}, health=${JSON.stringify(healthCalls)}`);
       }
     } finally {

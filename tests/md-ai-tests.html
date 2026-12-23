@@ -17327,7 +17327,18 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       assert(!linkedImg.hasAttribute("tabindex"), "linked image excluded from tabindex");
       assert(!tinyImg.hasAttribute("tabindex"), "1x1 image excluded from tabindex");
 
+      document.activeElement?.blur();
+      for (const key of ["Escape", "s", "l"]) {
+        assert(_pbpExplainShowImgBtn(goodImg), "hover badge is visible");
+        const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+        document.dispatchEvent(event);
+        assert(!event.defaultPrevented && !document.getElementById("pb-img-explain-btn").matches(":popover-open"), "hover swallowed " + key);
+      }
+
       goodImg.focus();
+      assert(_pbpExplainShowImgBtn(goodImg), "focused image shows its affordance");
+      goodImg.dispatchEvent(new KeyboardEvent("keydown", { key: "s", bubbles: true, cancelable: true }));
+      assert(!document.getElementById("pb-img-explain-btn").matches(":popover-open"), "focused image blocked Save");
       goodImg.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
       const lb = document.getElementById("pb-lightbox");
       assert(!!lb && lb.matches(":popover-open"), "Enter opened #pb-lightbox");

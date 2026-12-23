@@ -3400,7 +3400,7 @@ function setupSubmit(token) {
   document.addEventListener("keydown", function onPopupShortcut(e) {
     if (e.key !== "Escape" && typeof cancelPendingAutoClose === "function") cancelPendingAutoClose();
     // Candidate selection can bubble here even after the field's own IME guard.
-    if (e.isComposing || e.keyCode === 229) return;
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || _activeConfirmPopover) return;
     if (e.key === "Enter" && e.target?.closest?.("#existing-banner, #native-bookmark, .quick-actions")
         && pbpBookmarkServiceId(settings) !== "pinboard") return;
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
@@ -4430,7 +4430,7 @@ function setupReaderHistory() {
 const PBP_ALT_CHECKBOX_CODES = { KeyP: "private-check", KeyR: "readlater-check", KeyA: "archive-check" };
 const PBP_ALT_CHECKBOX_LETTERS = { p: "private-check", r: "readlater-check", a: "archive-check" };
 document.addEventListener("keydown", (e) => {
-  if (!e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
+  if (!e.altKey || e.ctrlKey || e.metaKey || e.repeat || _activeConfirmPopover) return;
   if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
   if (/^[1-9]$/.test(e.key)) {
     const el = document.querySelector(`.stag[data-alt-num="${e.key}"]:not(.used)`);

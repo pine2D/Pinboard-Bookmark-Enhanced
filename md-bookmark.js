@@ -10,6 +10,7 @@
   let deleting = false;
   let state = { known: false };
   let statusKey = "readerBookmarkChecking";
+  let lastBarText = "";
   let editorStatusKey = "";
   // Placeholder values for each failure key whose copy names something (the
   // tag linkding could not store, an HTTP status), stored per key: the rail
@@ -91,6 +92,7 @@
   }
 
   function paint() {
+    const focused = buttons.find(({ btn }) => btn === document.activeElement)?.btn;
     for (const { btn, action } of buttons) {
       btn.disabled = !context?.bookmarkAccount;
       btn.setAttribute("aria-busy", String(inflight));
@@ -107,7 +109,8 @@
         const saved = state.bookmark;
         btn.hidden = !(context?.bookmarkAccount && state.account === context.bookmarkAccount && state.known
           && state.bookmarked && saved?.bookmarkId && typeof saved.archived === "boolean" && !deleting);
-        btn.disabled = btn.hidden || inflight;
+        btn.disabled = btn.hidden;
+        btn.ariaDisabled = inflight ? "true" : null;
         iconLabel(btn, saved?.archived ? "bookmarkUnarchive" : "bookmarkArchive", "archive");
         btn.setAttribute("aria-pressed", String(saved?.archived === true));
       } else if (action === "open") {
@@ -115,6 +118,12 @@
           && !deleting && state.known && state.bookmarked && state.bookmark?.bookmarkId);
         btn.disabled = btn.hidden || inflight;
       } else if (action === "edit") btn.setAttribute("aria-keyshortcuts", "Shift+S");
+    }
+    // An account change or a remote deletion can retire the active action.
+    // Prefer the same row, then the article when the connection is gone.
+    if (focused && (focused.hidden || focused.disabled)) {
+      pbpRestoreSurfaceFocus([id(focused.id.includes("-footer-") ? "footer-save" : "save"),
+        document.getElementById("rendered-view")]);
     }
     const meta = id("meta");
     if (meta) {
@@ -182,11 +191,13 @@
         }
       }
     }
-    if (id("apply")) { id("apply").disabled = !context?.bookmarkAccount || inflight; id("apply").setAttribute("aria-busy", String(inflight)); }
-    if (id("delete")) {
-      id("delete").hidden = !(state.known && state.bookmarked);
-      id("delete").disabled = !context?.bookmarkAccount || inflight;
-      id("delete").setAttribute("aria-busy", String(deleting));
+    if (id("delete")) id("delete").hidden = !(state.known && state.bookmarked);
+    for (const name of ["apply", "delete"]) {
+      const button = id(name);
+      if (!button) continue;
+      button.disabled = !context?.bookmarkAccount;
+      button.ariaDisabled = inflight ? "true" : null;
+      button.setAttribute("aria-busy", String(name === "delete" ? deleting : inflight && !deleting));
     }
     if (id("editor-status")) {
       label(id("editor-status"), editorStatusKey);
@@ -203,7 +214,21 @@
       }
       id("editor-status").dataset.state = ["readerBookmarkDeleteFailed", "readerBookmarkTagsQuoteError", "readerBookmarkTitleRequired", "titleTooLong", "submitUriTooLong"].includes(editorStatusKey) || failureCopy(editorStatusKey) ? "error" : "";
     }
+    const live = id("live");
+    if (live) {
+      const bar = id("status")?.textContent || "";
+      // Dismissing a local validation error must not replay the previous
+      // save result. A changed bar (including a new draft) still speaks.
+      const announcement = editorStatusKey && editor?.matches(":popover-open")
+        ? id("editor-status").textContent
+        : bar === lastBarText && live.textContent !== bar ? "" : bar;
+      lastBarText = bar;
+      if (live.textContent !== announcement) live.textContent = announcement;
+    }
     if (editor) {
+      if (inflight && editor.contains(document.activeElement) && document.activeElement.matches("input, textarea")) {
+        id("apply").focus({ preventScroll: true });
+      }
       for (const input of editor.querySelectorAll("input, textarea")) input.disabled = inflight;
       id("lists").disabled = inflight;
       id("cancel").disabled = inflight;
@@ -241,9 +266,14 @@
     const status = document.createElement("div");
     status.id = "reader-bookmark-status";
     status.className = "msg-bar";
-    status.setAttribute("role", "status");
-    status.setAttribute("aria-live", "polite");
     section.appendChild(status);
+    // One persistent live region for the three visible status mirrors.
+    const live = document.createElement("div");
+    live.id = "reader-bookmark-live";
+    live.className = "sr-only";
+    live.setAttribute("role", "status");
+    live.setAttribute("aria-live", "polite");
+    document.body.appendChild(live);
     badges.insertAdjacentElement("afterend", section);
     const footer = document.createElement("footer");
     footer.id = "reader-bookmark-footer";
@@ -606,7 +636,7 @@
     editor.append(options, box);
     const status = document.createElement("div");
     status.id = "reader-bookmark-editor-status"; status.className = "msg-bar";
-    status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite"); status.hidden = true;
+    status.hidden = true;
     editor.appendChild(status);
     const row = document.createElement("div"); row.className = "row";
     row.id = "reader-bookmark-actions";

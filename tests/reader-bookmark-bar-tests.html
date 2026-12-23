@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="27"><title>Reader Bookmark Bar Tests</title></head><body>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="29"><title>Reader Bookmark Bar Tests</title></head><body>
 <div id="results"></div><script src="../shared.js"></script><script src="fixtures/case-filter.js"></script><script src="fixtures/chrome-mock.js"></script><script src="fixtures/sw-realm.js"></script><script>
 function assert(x, msg) { if (!x) throw new Error(msg || "assertion failed"); }
 function equal(a, b) { assert(a === b, JSON.stringify(a) + " !== " + JSON.stringify(b)); }
@@ -64,6 +64,54 @@ async function barFrame(account, handler, detailExtra = {}, opts = {}) {
 }
 
 (async () => {
+await test("archive retains focus while pending and hands off if the bookmark disappears", async () => {
+  const account = "linkding:https://ld.example:c1";
+  let reads = 0, release;
+  const held = new Promise(r => { release = r; });
+  const r = await barFrame(account, msg => msg.type !== "mdReaderBookmarkState" ? held
+    : ++reads === 1 ? { account, known: true, bookmarked: true, bookmark: { bookmarkId: "7", archived: false } }
+      : { account, known: true, bookmarked: false });
+  try {
+    const button = r.node("archive");
+    button.focus();
+    button.click();
+    equal(r.w.document.activeElement, button);
+    button.click();
+    release({ status: "failed", reason: "conflict", account });
+    await until(() => button.hidden, "missing remote bookmark");
+    equal(r.w.document.activeElement, r.node("save"));
+    equal(r.requests.filter(m => m.action === "archive").length, 1);
+  } finally { r.frame.remove(); }
+});
+await test("an editor save stays focused and announces its result only once", async () => {
+  let release;
+  const held = new Promise(r => { release = r; });
+  const r = await barFrame("alice", msg => msg.type === "mdReaderBookmarkState"
+    ? { known: true, bookmarked: false, account: "alice" } : held);
+  try {
+    await r.w.pbpReaderBookmarkAction("edit");
+    const doc = r.w.document;
+    r.node("title").focus();
+    r.node("title").dispatchEvent(new r.w.KeyboardEvent("keydown", {
+      key: "Enter", ctrlKey: true, bubbles: true, cancelable: true,
+    }));
+    equal(doc.activeElement, r.node("apply"));
+    r.node("apply").click();
+    release({ status: "failed", reason: "network", account: "alice" });
+    await until(() => r.node("editor-status").textContent === "readerBookmarkFailed", "editor error");
+    equal(doc.activeElement, r.node("apply"));
+    equal(r.requests.filter(m => m.action === "edit").length, 1);
+    for (const name of ["status", "footer-status", "editor-status"]) equal(r.node(name).textContent, "readerBookmarkFailed");
+    const regions = [...doc.querySelectorAll('[role="status"], [aria-live="polite"]')];
+    equal(regions.filter(n => n.textContent === "readerBookmarkFailed").length, 1);
+    r.node("title").value = "";
+    r.node("apply").click();
+    await until(() => r.node("live").textContent === "readerBookmarkTitleRequired", "local validation prompt");
+    r.node("cancel").click();
+    await until(() => !r.node("live").textContent, "cancelling must not replay the prior failure");
+  } finally { r.frame.remove(); }
+});
+
 await test("runtime script implements guarded shared keyboard and action state", async () => {
   const frame = document.createElement("iframe"); document.body.append(frame); const w = frame.contentWindow;
   w.document.body.innerHTML = '<aside id="action-rail"><div class="rail-badges"></div></aside><div id="rendered-view"></div>';

@@ -5117,6 +5117,18 @@ function _pbpExplainWireImageTriggers() {
   document.addEventListener("pointerout", _pbpExplainOnImagePointerOut);
   document.addEventListener("focusin", _pbpExplainOnImageFocusIn);
   document.addEventListener("focusout", _pbpExplainOnImageFocusOut);
+  // A hover affordance lives in the top layer but owns no keys. Retire it
+  // before drawer, panel and bookmark listeners check for open popovers.
+  document.addEventListener("keydown", e => {
+    if (!_pbpExplainImgBtnTarget || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    const ae = document.activeElement;
+    const bookmarkKey = /^s$/i.test(e.key) || (!e.shiftKey && /^l$/i.test(e.key));
+    if (e.key !== "Escape" && (!bookmarkKey || e.ctrlKey || e.metaKey || e.altKey
+        || e.repeat || pbpAskIsTypingTarget(ae))) return;
+    if (e.key === "Escape" && (ae === _pbpExplainImgBtnEl || ae === _pbpExplainImgBtnTarget
+        || ae === _pbpExplainImgBtnTarget.closest("a[href]"))) return;
+    _pbpExplainHideImgBtn();
+  }, true);
   document.addEventListener("keydown", _pbpExplainOnImageKeydown);
   document.addEventListener("load", _pbpExplainOnImageAssetEvent, true);
   document.addEventListener("error", _pbpExplainOnImageAssetEvent, true);
@@ -7028,13 +7040,19 @@ function _pbpAskOnArticleReplaced(detail) {
 // of the previous library's history.
 // Each library keeps its own transcript. This handler never writes history.
 function _pbpAskOnAccountChanged(account) {
+  const hadFocus = _pbpReaderPanel?.contains(document.activeElement);
   const acct = String(account || "");
   _pbpExplainPage.account = acct;
   _pbpExplainPopEl?.querySelectorAll(':scope > .reader-dict-session[data-retired]').forEach(node => node.remove());
   if (_pbpReaderDictSession && _pbpReaderDictSession.owner !== _pbpReaderDictOwner()) {
     const wasBubble = _pbpReaderDictSession.host === "bubble";
+    const retiringFocus = _pbpReaderDictSession.root.contains(document.activeElement);
     _pbpReaderForgetDict();
     if (wasBubble && _pbpExplainPopEl?.matches(":popover-open")) _pbpExplainClose(_pbpExplainPopEl);
+    if (retiringFocus && !wasBubble && _pbpAskIsOpen() && _pbpReaderPanelView === "dict") {
+      pbpRestoreSurfaceFocus([document.getElementById("reader-dict-query"),
+        document.getElementById("reader-tab-dict"), document.getElementById("ask-close")]);
+    }
   }
   if (acct === _pbpAskHistAccount && (!_pbpAskState || _pbpAskState.account === acct)) return;
   // Re-point BEFORE the wipe: the restore re-armed at the bottom must read the
@@ -7078,6 +7096,14 @@ function _pbpAskOnAccountChanged(account) {
   _pbpAskHistRestored = false;
   _pbpAskHistRestore().catch(() => { /* swallow-ok: callee manages its own UI error state and owner fences; suppress duplicate unhandled rejection */ });
   if (typeof _pbpAskUpdateMeta === "function") _pbpAskUpdateMeta();
+  if (hadFocus && _pbpAskIsOpen() && _pbpReaderPanelView === "ask"
+      && !pbpIsVisibleFocusTarget(document.activeElement)) {
+    // The archive completion handler only hands off from the title if
+    // the user hasn't moved on. Never steal focus from outside the panel.
+    if (st?.archiveLoading) st._pendingKeyboardFallback = true;
+    pbpRestoreSurfaceFocus([document.getElementById("ask-input"),
+      document.getElementById("ask-title"), document.getElementById("ask-history")]);
+  }
 }
 
 if (typeof document !== "undefined") {

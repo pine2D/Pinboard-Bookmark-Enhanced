@@ -846,8 +846,8 @@ function _pbpVocabConnectionResult(id, ok, text, code) {
 
 async function _pbpVocabTestAnki() {
   const btn = $id("vocab-anki-test-btn");
-  if (!btn || btn.disabled) return;
-  btn.disabled = true;
+  if (!btn || btn.disabled || btn.ariaDisabled === "true") return;
+  pbpSetOptionsButtonBusy(btn, true);
   const orig = btn.textContent;
   try {
     btn.textContent = t("testTesting");
@@ -918,14 +918,14 @@ async function _pbpVocabTestAnki() {
     _pbpVocabConnectionResult("anki", false, t("dictAnkiFailed"), "failed");
   } finally {
     btn.textContent = orig;
-    btn.disabled = false;
+    pbpSetOptionsButtonBusy(btn, false);
   }
 }
 
 async function _pbpVocabTestEudic() {
   const btn = $id("vocab-eudic-test-btn");
-  if (!btn || btn.disabled) return;
-  btn.disabled = true;
+  if (!btn || btn.disabled || btn.ariaDisabled === "true") return;
+  pbpSetOptionsButtonBusy(btn, true);
   const orig = btn.textContent;
   try {
     btn.textContent = t("testTesting");
@@ -961,7 +961,7 @@ async function _pbpVocabTestEudic() {
     _pbpVocabConnectionResult("eudic", false, t("dictEudicFailed"), "failed");
   } finally {
     btn.textContent = orig;
-    btn.disabled = false;
+    pbpSetOptionsButtonBusy(btn, false);
   }
 }
 

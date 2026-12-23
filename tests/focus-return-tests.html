@@ -296,6 +296,18 @@
         win.showConfirmPopover(logoutBtn, { msg: "Log out?", yesText: "Log out", noText: "Cancel" });
         const pop1 = await waitFor(() => doc.querySelector(".confirm-popover:not(.is-closing)"), "popup confirm open");
         pop1.querySelector(".confirm-no").focus();
+        const underlying = [];
+        const onClick = e => { underlying.push(e.target.id); e.preventDefault(); e.stopImmediatePropagation(); };
+        const privateBox = doc.getElementById("private-check");
+        for (const el of [submitBtn, privateBox]) el.addEventListener("click", onClick, true);
+        try {
+          for (const chord of [{ key: "Enter", ctrlKey: true }, { key: "p", code: "KeyP", altKey: true }]) {
+            doc.activeElement.dispatchEvent(new win.KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...chord }));
+          }
+          assert(!underlying.length, "confirmation leaked to " + underlying.join(", "));
+        } finally {
+          for (const el of [submitBtn, privateBox]) el.removeEventListener("click", onClick, true);
+        }
         for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
           const key = new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...ime });
           doc.activeElement.dispatchEvent(key);
