@@ -3687,6 +3687,7 @@ function _pbpHlNotebookJump(item) {
   // then jump to it as usual.
   if (_pbpHlOrigHiddenInTrOnly(blockEl)) {
     blockEl.classList.add("pb-show-orig");
+    if (typeof pbpTrSyncSharedImages === "function") pbpTrSyncSharedImages(blockEl.nextElementSibling);
   }
   pbpFocusArticleTarget(blockEl);
   pbpScrollIntoView(blockEl, { block: "center", behavior: "smooth" });

@@ -408,6 +408,7 @@ function pbpLightboxHighResCandidates(src, srcset, anchorHighRes, baseUrl) {
 // per-block .pb-show-orig peek is active (md-translate.js
 // _pbpTrPeekToggle).
 function _pbpFnIsHidden(el) {
+  if (el.closest("[data-pb-tr-dup][hidden]")) return true;
   const trHost = el.closest(".pb-tr");
   if (trHost) {
     if (trHost.hasAttribute("data-pb-show-tr")) return false;
@@ -2593,7 +2594,10 @@ function _pbpLightboxCollectImages(activeImg) {
         const counterpart = inTr
           ? (host && host.previousElementSibling && host.previousElementSibling.hasAttribute("data-pb") ? host.previousElementSibling : null)
           : (host && host.nextElementSibling && host.nextElementSibling.classList && host.nextElementSibling.classList.contains("pb-tr") ? host.nextElementSibling : null);
-        if (counterpart && counterpart.querySelector("img")) continue;
+        // A different picture (or a hidden paired copy) on the preferred
+        // side must not exclude this one from navigation.
+        if (counterpart && Array.from(counterpart.querySelectorAll("img")).some((other) =>
+          !_pbpFnIsHidden(other) && other.getAttribute("src") === img.getAttribute("src"))) continue;
       }
     }
     list.push(img);

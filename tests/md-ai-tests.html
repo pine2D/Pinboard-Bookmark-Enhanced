@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1327"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1331"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -16727,6 +16727,119 @@ suite("Reader Vision pure helpers (P1-C)", () => {
     ctx.fillRect(0, 0, w, h);
     return c.toDataURL("image/png");
   }
+
+  // Exercise the real shield -> fill -> view/export path. No provider or
+  // network images, and no second implementation of the pairing rules.
+  async function withMediaArticle(md, check, forum = false) {
+    const view = document.createElement("article");
+    view.id = "rendered-view";
+    const html = renderMarkdown(md);
+    view.innerHTML = forum ? '<blockquote><div class="pb-comment-body">' + html + "</div></blockquote>" : html;
+    const before = document.body.className, hook = window.pbpViewMarkdown;
+    document.body.appendChild(view);
+    try {
+      const blocks = pbpAiIndexBlocks(view);
+      const st = { target: { code: "zh-CN" }, trMd: {} };
+      const fill = (n) => {
+        const shielded = pbpAiShield(pbpAiMdOf(n));
+        _pbpTrFill(st, { n, shielded }, shielded.text.replaceAll("Picture", "配图"));
+      };
+      const change = (mode) => {
+        st.mode = mode;
+        _pbpTrApplyMode(st, mode, null, null);
+        return window.pbpViewMarkdown?.() || md;
+      };
+      await check({ view, st, blocks, fill, change });
+    } finally {
+      view.remove(); pbpAiIndexBlocks(null);
+      document.body.className = before; window.pbpViewMarkdown = hook;
+    }
+  }
+
+  await atest("Figure captions share one picture across view, peek, lightbox, quote and export", async () => {
+    const src = makePngDataUrl(180, 120);
+    const md = htmlToMarkdown('<figure><img src="' + src + '" alt="Plot"><figcaption>Picture one</figcaption></figure>');
+    await withMediaArticle(md, async ({ view, st, fill, change }) => {
+      fill(1); fill(1);
+      const tr = view.querySelector(".pb-tr"), img = tr.querySelector("img");
+      assertEq(view.querySelectorAll(".pb-tr").length, 1, "retry reuses the translation");
+      const bi = change("bilingual");
+      const count = (s) => s.split(src).length - 1;
+      assertEq(count(bi), 1, "one image in bilingual export");
+      assert(bi.includes("Picture one") && bi.includes("配图 one") && st.trMd[1].includes(src), "both captions and full translation");
+      assert(img.hidden && _pbpFnIsHidden(img) && !_pbpExplainEligibleImage(img), "no hidden preview target");
+      const range = document.createRange();
+      range.selectNodeContents(view);
+      assertEq(count(_pbpHlSelectionToMarkdown(range, view)), 1, "selection skips shared copy");
+      const only = change("translated");
+      const rendered = document.implementation.createHTMLDocument("").createElement("div");
+      rendered.innerHTML = renderMarkdown(only);
+      assert(!img.hidden && count(only) === 1, "translated picture");
+      assertEq(rendered.textContent.trim(), "配图 one", "only translated caption visible");
+      assertEq(rendered.querySelector("img").alt, "Picture one", "shielded alt remains intact");
+      assert(_pbpTrPeekToggle(tr) && img.hidden, "peek shares the picture");
+      await view.querySelector("img").decode();
+      assertEq(_pbpLightboxCollectImages(view.querySelector("img")).length, 1, "no second lightbox slide during peek");
+      assertEq(count(_pbpHlSelectionToMarkdown(range, view)), 1, "peek quote");
+      assert(_pbpTrPeekToggle(tr) && !img.hidden, "closing peek restores the picture");
+      change("original");
+      tr.setAttribute("data-pb-show-tr", "1");
+      assert(img.hidden && !_pbpFnIsHidden(tr), "notebook-revealed translation shares the original");
+    });
+  });
+
+  await atest("Pair only matching illustrations, including adjacent pictures and linked list or quote images", async () => {
+    const src = makePngDataUrl(200, 130), pic = "![plot](" + src + ")";
+    const link = "[" + pic + "](https://example.org/full)";
+    const md = [pic + " " + pic + " Picture", "- " + link + " Picture", "> " + pic + " Picture",
+      "See " + pic + " in Picture", "| name | image |\n|---|---|\n| Picture | " + pic + " |"].join("\n\n");
+    await withMediaArticle(md, async ({ view, blocks, fill, change }) => {
+      blocks.forEach(({ n }) => fill(n));
+      const bi = change("bilingual");
+      assertEq(view.querySelectorAll(".pb-tr [hidden]").length, 4, "two adjacent, linked list and quote");
+      assert(view.querySelector(".pb-tr li a").hidden, "no empty keyboard link");
+      assertEq(bi.split(src).length - 1, 8, "repetitions, inline prose and table retained");
+      assertEq(bi.split("https://example.org/full").length - 1, 1, "no empty Markdown link");
+      assertEq(change("translated").split(src).length - 1, 6, "full translated view");
+      const orig = blocks[1].el, other = orig.nextElementSibling;
+      other.querySelector("a").href = "https://example.org/another";
+      other.querySelector("a").removeAttribute("data-pb-tr-dup");
+      _pbpTrMarkSharedImages(orig, other);
+      assert(!other.querySelector("[data-pb-tr-dup]"), "different destinations stay distinct");
+    });
+  });
+
+  await atest("Forum bilingual export and translated export during peek keep one illustration per comment", async () => {
+    const src = makePngDataUrl(240, 130);
+    await withMediaArticle("![plot](" + src + ")\n*Picture one*", async ({ view, fill, change }) => {
+      fill(1);
+      const bi = change("bilingual");
+      assert(bi.startsWith(">") && bi.includes("Picture one") && bi.includes("配图 one"), "nested bilingual text");
+      assertEq(bi.split(src).length - 1, 1, "bilingual picture");
+      change("translated");
+      _pbpTrPeekToggle(view.querySelector(".pb-tr"));
+      const only = window.pbpViewMarkdown();
+      assertEq(only.split(src).length - 1, 1, "translated picture even during peek");
+      assert(!only.includes("Picture one") && only.includes("配图 one"), "peek does not change export language");
+    }, true);
+  });
+
+  await atest("Unnumbered galleries keep photos, caption links and position in both translated exports", async () => {
+    const src = makePngDataUrl(200, 120);
+    const grid = htmlToMarkdown('<ul class="gallery">' + ["A", "B", "C"].map((s) =>
+      '<li><img src="' + src + '" alt="' + s + '"><a href="https://example.org/credit">Caption ' + s + '</a></li>').join("") + "</ul>");
+    await withMediaArticle("Picture before\n\n" + grid + "\n\nPicture after", async ({ view, blocks, fill, change }) => {
+      assertEq(blocks.length, 2, "no additional AI blocks");
+      view.querySelector(".pbp-gallery img").dataset.pbpZoom = "1";
+      fill(1); fill(2);
+      for (const mode of ["bilingual", "translated"]) {
+        const out = change(mode);
+        assertEq(out.split(src).length - 1, 3, mode + " preserves repeated images");
+        assert(out.indexOf("配图 before") < out.indexOf("Caption B") && out.indexOf("Caption B") < out.indexOf("配图 after"), mode + " gallery order");
+        assert(out.includes('class="pbp-gallery"') && out.includes("https://example.org/credit") && !out.includes("data-pbp-zoom"), "clean gallery");
+      }
+    });
+  });
 
   await atest("_pbpVisionLoadImage decodes data URI, enforces cross-origin host_permission, and fetches once granted", async () => {
     const dataUrl = makePngDataUrl(16, 16);

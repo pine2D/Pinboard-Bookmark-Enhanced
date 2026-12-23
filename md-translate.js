@@ -1085,7 +1085,10 @@ function _pbpTrSerializeForumView(mode) {
   clone.querySelectorAll(".pbp-img-fix-ui").forEach((e) => e.remove());
   if (mode !== "bilingual") {
     clone.querySelectorAll("[data-pb-tr-done]").forEach((e) => e.remove());
+    // A temporary peek does not change the chosen export mode.
+    clone.querySelectorAll(".pb-tr [data-pb-tr-dup]").forEach((unit) => { unit.hidden = false; });
   } else {
+    clone.querySelectorAll(".pb-tr [data-pb-tr-dup]").forEach((unit) => unit.remove());
     // In bilingual forum view, translated .pb-tr blocks carry shielded verbatim
     // copies of Mermaid fences already present in their preceding original
     // comment body. Strip identical duplicate Mermaid fences from .pb-tr so
@@ -1223,6 +1226,7 @@ function _pbpTrPeekToggle(target) {
   const orig = tr.previousElementSibling;
   if (!orig || !orig.dataset || !orig.dataset.pb) return false;
   orig.classList.toggle("pb-show-orig");
+  pbpTrSyncSharedImages(tr);
   return true;
 }
 
@@ -3230,6 +3234,93 @@ function _pbpTrCommitAssembled(st, w, done, failedParts, errLink = null, opts = 
   else if (!(opts && opts.deferCache)) _pbpTrRecordFill(st, w, done.text);
 }
 
+// Share a picture only inside its own original/translation pair. Inline
+// symbols between words, small icons, table cells and mixed links may carry
+// meaning on each side. Keep them, and leave ambiguous matches alone.
+function _pbpTrImageUnit(img) {
+  if (img.closest("table, pre, code, .pbp-gallery, .pb-mermaid, [hidden]")) return null;
+  if (["width", "height"].some((k) => Number(img.getAttribute(k)) > 0 && Number(img.getAttribute(k)) < 48)) return null;
+  const unit = img.parentElement.tagName === "A" ? img.parentElement : img;
+  if (unit !== img && (unit.childNodes.length !== 1 || !unit.hasAttribute("href"))) return null;
+  if (!unit.parentElement.matches("p, li, figure")) return null;
+  // A run of pictures at either edge is one illustration group. Stop at
+  // prose on both sides so an icon in a sentence is never removed.
+  const atEdge = (step) => {
+    for (let n = unit[step]; n; n = n[step]) {
+      if (n.nodeName === "BR") break;
+      if (n.nodeType === 3 && !n.textContent.trim()) continue;
+      if (n.nodeName === "IMG" || (n.nodeName === "A" && n.childNodes.length === 1 && n.firstChild.nodeName === "IMG")) continue;
+      return false;
+    }
+    return true;
+  };
+  return atEdge("previousSibling") || atEdge("nextSibling") ? unit : null;
+}
+
+function _pbpTrMarkSharedImages(orig, tr) {
+  const copies = tr.querySelectorAll("img");
+  if (!copies.length) return;
+  const sources = orig.querySelectorAll("img");
+  if (copies.length !== sources.length) return;
+  copies.forEach((img, i) => {
+    const src = img.getAttribute("src");
+    const source = sources[i];
+    if (!src || src !== source.getAttribute("src") || img.hasAttribute("srcset") || source.hasAttribute("srcset")) return;
+    const unit = _pbpTrImageUnit(img), original = _pbpTrImageUnit(source);
+    if (!unit || !original || unit.getAttribute("href") !== original.getAttribute("href")) return;
+    unit.dataset.pbTrDup = "1";
+  });
+  pbpTrSyncSharedImages(tr);
+}
+
+// Native hidden also covers selection clones, tab order and the accessibility
+// tree. A translated-only peek reveals its original just like bilingual mode.
+function pbpTrSyncSharedImages(root) {
+  if (!root) return;
+  const trOnly = document.body.classList.contains("tr-only");
+  root.querySelectorAll("[data-pb-tr-dup]").forEach((unit) => {
+    const orig = unit.closest(".pb-tr")?.previousElementSibling;
+    unit.hidden = !!orig && (!trOnly || orig.classList.contains("pb-show-orig"));
+  });
+}
+
+// Keep st.trMd intact for translated-only, cache hits and retries. Patch
+// actual image tokens only, retaining code, math and list/quote prefixes.
+function _pbpTrBilingualMarkdown(tr, md) {
+  if (!tr?.classList.contains("pb-tr") || !tr.querySelector("[data-pb-tr-dup]")) return md;
+  const imgs = tr.querySelectorAll("img");
+  let i = 0, aligned = true;
+  const out = pbpMapExportImages(md, (image) => {
+    const img = imgs[i++];
+    if (!img || img.getAttribute("src") !== image.src) aligned = false;
+    return img?.closest("[data-pb-tr-dup]") ? "" : image.raw;
+  }, { dropImageLinks: true });
+  return aligned && i === imgs.length ? out.trim() : md;
+}
+
+// Galleries are raw HTML between numbered blocks. Merge them at export
+// time only: no new AI work, citation numbers or highlight anchors.
+function _pbpTrArticleItems(st, mode) {
+  const blocks = pbpAiBlocks();
+  const items = blocks.map((b) => {
+    const orig = pbpAiMdOf(b.n), tr = st.trMd[b.n];
+    if (!tr || tr === orig) return { orig };
+    return { orig, tr: mode === "bilingual" ? _pbpTrBilingualMarkdown(b.el.nextElementSibling, tr) : tr };
+  });
+  const galleries = document.querySelectorAll("#rendered-view .pbp-gallery");
+  if (!galleries.length) return items;
+  const ordered = [];
+  let i = 0;
+  for (const grid of galleries) {
+    if (grid.closest("[data-pb], .pb-tr") || !grid.querySelector(":scope > figure > img")) continue;
+    while (i < blocks.length && (grid.compareDocumentPosition(blocks[i].el) & Node.DOCUMENT_POSITION_PRECEDING)) {
+      ordered.push(items[i++]);
+    }
+    ordered.push({ orig: _pbpGalleryMarkup(grid.cloneNode(true)) });
+  }
+  return ordered.concat(items.slice(i));
+}
+
 // Fill one block: restore placeholders, render via renderMarkdown (the
 // SINGLE sanitize point), insert/replace the .pb-tr sibling, strip ids the
 // renderer slugged inside the copy (heading ids always derive from the
@@ -3269,6 +3360,7 @@ function _pbpTrFill(st, w, shieldedTranslation) {
   if (trLang) div.lang = trLang;
   else div.removeAttribute("lang");
   div.innerHTML = renderMarkdown(restored);
+  _pbpTrMarkSharedImages(orig, div);
   // A loose source list (items wrapped in <p>) usually comes back from the
   // model without its blank lines, so marked renders it tight and the
   // translation's items sat closer than the original's (58px vs 44px pitch).
@@ -4236,6 +4328,7 @@ function _pbpTrApplyMode(st, mode, anchor, focusHandoff) {
     document.querySelectorAll("#rendered-view .pb-show-orig").forEach((el) => el.classList.remove("pb-show-orig"));
   }
   document.querySelectorAll("#rendered-view .pb-tr[data-pb-show-tr]").forEach((el) => el.removeAttribute("data-pb-show-tr"));
+  pbpTrSyncSharedImages(document.getElementById("rendered-view"));
   // The class switch makes the destination side visible; hand focus over
   // now, before Chromium drops it to body and the stale-focus guard refuses
   // the intended handoff.
@@ -4248,10 +4341,7 @@ function _pbpTrApplyMode(st, mode, anchor, focusHandoff) {
     // Forum pages: serialize the nested rendered DOM so the export keeps the thread
     // structure (matches the preview); non-forum: the flat block-index compose is correct.
     if (document.querySelector("#rendered-view .pb-comment-body")) return _pbpTrSerializeForumView(mode);
-    return pbpTrComposeView(mode, pbpAiBlocks().map((b) => {
-      const orig = pbpAiMdOf(b.n), tr = st.trMd[b.n];
-      return { orig, tr: (tr && tr !== orig) ? tr : null };
-    }));
+    return pbpTrComposeView(mode, _pbpTrArticleItems(st, mode));
   };
   _pbpTrSettleViewAnchor(anchor, mode);
 }

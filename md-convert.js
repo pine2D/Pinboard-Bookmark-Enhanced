@@ -356,7 +356,13 @@ function _pbpGalleryGridHtml(node) {
     }
     wrap.appendChild(figure);
   });
-  wrap.querySelectorAll("script, style, iframe, object, embed, link, meta").forEach((el) => el.remove());
+  return _pbpGalleryMarkup(wrap);
+}
+
+// Also used on a detached gallery clone when composing a translated view.
+// Scrub preview-only attributes (loading, tabindex, zoom, etc.) the same way.
+function _pbpGalleryMarkup(wrap) {
+  wrap.querySelectorAll("script, style, iframe, object, embed, link, meta, .pbp-img-fix-ui").forEach((el) => el.remove());
   _pbpStripDisallowedAttrs(wrap, PBP_GALLERY_ATTRS);
   // class="pbp-gallery" is our own attribute, appended to the STRING after
   // the allowlist pass (which has no "class" entry and would otherwise strip
@@ -1130,7 +1136,7 @@ function renderMarkdown(md) {
       // one oversized usemap image could navigate the reader tab or leave a
       // window.opener. The preview renders documents, not hot-spot images.
       "map", "area"],
-    FORBID_ATTR: ["style", "background", "poster", "usemap"]
+    FORBID_ATTR: ["style", "background", "poster", "usemap", "data-pb-tr-dup"]
   });
 }
 
@@ -1495,7 +1501,7 @@ function _pbpImageMarkdown(token, src) {
   return "![" + alt + "](" + dest + title + ")";
 }
 
-function pbpMapExportImages(md, transform) {
+function pbpMapExportImages(md, transform, { dropImageLinks = false } = {}) {
   const source = String(md || "");
   if (!/!\[|<img\b/i.test(source)) return source;
   if (typeof marked === "undefined") throw new Error("markdown-lexer-unavailable");
@@ -1616,7 +1622,7 @@ function pbpMapExportImages(md, transform) {
     }
     return concat(child);
   };
-  const walk = (tokens, input, map, inTable = false) => {
+  const walk = (tokens, input, map, inTable = false, imageLink = null) => {
     let cursor = 0;
     for (const token of tokens || []) {
       if (!token.raw) continue;
@@ -1628,12 +1634,17 @@ function pbpMapExportImages(md, transform) {
       else if (token.type === "image" && !htmlStack.length) {
         const text = marked.Parser.parseInline(_pbpFlattenMarks(token.tokens || []), { renderer: new marked.TextRenderer() });
         const src = _pbpImageDecode(token.href);
-        patch(own, transform({
+        const replacement = transform({
           raw: source.slice(own.at(0), own.at(own.length - 1) + 1), src,
           alt: () => _pbpImageAltMarkdown(_pbpImageDecode(text)),
           replace: (next) => next == null ? _pbpImageAltMarkdown(_pbpImageDecode(text))
             : next === src ? source.slice(own.at(0), own.at(own.length - 1) + 1) : _pbpImageMarkdown(token, next)
-        }), inTable);
+        });
+        patch(imageLink && replacement === "" ? imageLink : own, replacement, inTable);
+      } else if (dropImageLinks && token.type === "link" && token.tokens?.length === 1 && token.tokens[0].type === "image") {
+        // Removing a paired picture must not leave an empty link. Links
+        // with any other content keep their label and their destination.
+        walk(token.tokens, token.raw, own, inTable, own);
       } else if (token.type === "code" || token.type === "codespan" || token.type === "escape") continue;
       else if ((token.type === "blockquote" || token.type === "list_item") && token.tokens) {
         const child = containerMap(token.raw, token.text, own);
