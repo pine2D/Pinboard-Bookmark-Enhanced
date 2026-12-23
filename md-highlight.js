@@ -678,7 +678,7 @@ async function _pbpHlSave(url, items, btn, owner = _pbpHlOwner) {
     else await chrome.storage.local.set({ [key]: record });
     return true;
   } catch (_diagErr) { console.warn("[md-highlight] save failed:", typeof pbpSafeErrorName === "function" ? pbpSafeErrorName(_diagErr) : "Error"); 
-    _pbpHlToast(t("hlSaveFailed"), btn);
+    _pbpHlFailure("hlSaveFailed", btn);
     return false;
   }
 }
@@ -802,7 +802,7 @@ async function _pbpHlCommit(patch, btn) {
       // Mount can have swapped state out while we waited for the lock.
       if (!_pbpHlState || _pbpHlState.url !== url || _pbpHlOwnerPending || ownerRevision !== _pbpHlOwnerRevision) return false;
       const stored = await _pbpHlLoadStrict(url); // fresh, not pbpHlInit's snapshot
-      if (!stored) { _pbpHlToast(t("hlSaveFailed"), btn); return false; } // unreadable: [] here would wipe the page
+      if (!stored) { _pbpHlFailure("hlSaveFailed", btn); return false; } // unreadable: [] here would wipe the page
       const next = patch(stored);
       if (!next) return false;
       // Account gate on the WRITE, not only on the display (AGENTS.md: owner is
@@ -855,11 +855,8 @@ async function _pbpHlLastColorSet(color) {
 // Write-failure toast (spec 6: a save failure must toast, not fail silently
 // -- reuse the existing feedback mechanism). When a button is available
 // (bar color dot / note button), reuse
-// flashButtonLabel (md-preview.js:989) exactly like send/X2 do. The
-// keyboard-triggered creation path (H/1-5, no button in view) has no btn to
-// flash, so it falls back to the SAME #copy-status aria-live node
-// copyToClipboard's announce() already uses (md-preview.js:967) -- not a
-// new mechanism, the page's one buttonless toast channel.
+// flashButtonLabel like send/X2 do. A keyboard write (H/N/1-5) pairs
+// the page's existing #copy-status live region with a visual notice.
 //
 // Not every button can take that flash: flashButtonLabel writes .btn-label when
 // the button has one and falls back to btn.textContent when it does not -- which
@@ -911,6 +908,14 @@ function _pbpHlFlashFail(btn) {
   btn.classList.remove("xp-flash-fail");
   void btn.offsetWidth; // restart the pulse on a repeat failure
   btn.classList.add("xp-flash-fail");
+}
+
+// A keyboard write has no swatch or button to flash. Keep #copy-status
+// as the only live region and leave other callers' inline feedback alone.
+function _pbpHlFailure(key, btn) {
+  const message = t(key);
+  _pbpHlToast(message, btn);
+  if (!btn) window.pbpReaderNotice?.("highlight", message, "error");
 }
 
 function _pbpHlToast(msg, btn) {
@@ -1363,6 +1368,7 @@ window.pbpHlTrLayerCleared = pbpHlTrLayerCleared; // explicit window attach: md-
 // keydown/scroll/selectionchange listeners on document/window, and the element
 // #rendered-view survives the swap intact.
 function _pbpHlOnArticleWillReplace(detail) {
+  window.pbpReaderNotice?.("highlight", "");
   const claimed = Number(detail && detail.revision);
   _pbpHlArticleRev = (Number.isFinite(claimed) && claimed > _pbpHlArticleRev)
     ? claimed : _pbpHlArticleRev + 1;
@@ -1883,6 +1889,7 @@ async function _pbpHlCreateFromRange(range, color, btn) {
   // deleted (_pbpHlCommit).
   const ok = await _pbpHlCommit((stored) => stored.concat(created.map((x) => x.item)), btn);
   if (!ok || !_pbpHlState) return [];
+  window.pbpReaderNotice?.("highlight", "");
   created.forEach(({ item, seg }) => {
     _pbpHlRegisterRange(item, seg.range.cloneRange());
     // .pb-tr re-anchors via pbpHlReanchorTr (fired from _pbpTrFill), NOT the
@@ -2398,13 +2405,16 @@ function _pbpHlOnKeyDown(e) {
   (async () => {
     const c = color || await _pbpHlLastColorGet();
     const created = await _pbpHlCreateFromRange(range, c, null);
+    // Leave a failed selection ready for retry, and never clear a new
+    // selection the reader made while the write was pending.
+    if (!created.length || !sel.rangeCount || sel.getRangeAt(0) !== rawRange) return;
     sel.removeAllRanges();
     _pbpHlHideBar();
     // Bar down before the card goes up -- the order _pbpHlCreateWithNote has
     // run on the mouse path all along. The card steals focus into its
     // textarea; a bar still open would be a second popover in the top layer
     // racing its own scroll / selectionchange auto-hide against it.
-    if (withCard && created.length && typeof window._pbpHlOpenCard === "function") {
+    if (withCard && typeof window._pbpHlOpenCard === "function") {
       window._pbpHlOpenCard(created[created.length - 1].id);
     }
   })();
@@ -2527,7 +2537,7 @@ function _pbpHlOnClick(e) {
 // false (after a hlSaveFailed toast) when creation fails so the caller's
 // button can re-enable itself; _pbpHlSave toasts its own failures.
 async function pbpHlAttachNote(target, answerText) {
-  if (!_pbpHlState) { _pbpHlToast(t("hlSaveFailed")); return false; }
+  if (!_pbpHlState) { _pbpHlFailure("hlSaveFailed"); return false; }
   const answer = typeof answerText === "string" ? answerText : "";
   let item = null;
   let itemId = "";
@@ -2538,7 +2548,7 @@ async function pbpHlAttachNote(target, answerText) {
     // making a stale-id miss reachable (item deleted between card open and
     // the async round-trip finishing) -- mirror the null-state toast above
     // instead of failing silently.
-    if (!item) { _pbpHlToast(t("hlGoneElsewhere")); return false; }
+    if (!item) { _pbpHlFailure("hlGoneElsewhere"); return false; }
     itemId = item.id;
   } else if (target && target.range) {
     const range = target.range;
@@ -2567,7 +2577,7 @@ async function pbpHlAttachNote(target, answerText) {
       // single-creation-path invariant).
       const created = await _pbpHlCreateFromRange(range, color, null);
       if (!created.length) {
-        _pbpHlToast(t("hlSaveFailed"));
+        _pbpHlFailure("hlSaveFailed");
         return false;
       }
       item = created[created.length - 1];
@@ -2594,9 +2604,10 @@ async function pbpHlAttachNote(target, answerText) {
   if (!ok) {
     // Deleted elsewhere while the answer was streaming: say so rather than
     // silently dropping it. A real write failure already toasted in _pbpHlSave.
-    if (gone) _pbpHlToast(t("hlGoneElsewhere"));
+    if (gone) _pbpHlFailure("hlGoneElsewhere");
     return false;
   }
+  window.pbpReaderNotice?.("highlight", "");
   _pbpHlNotebookRender();
   if (_pbpHlCard && _pbpHlCardItemId === itemId) {
     const noteEl = _pbpHlCard.querySelector(".hl-card-note");
@@ -2868,7 +2879,7 @@ function _pbpHlCardAiOpen(action) {
     // by construction today (every card entry point already refuses
     // orphans), but a silent dead button is the wrong failure mode if a
     // future path opens the card anyway -- say why (Codex re-review).
-    _pbpHlToast(t("hlOrphanUnlocatable"));
+    _pbpHlFailure("hlOrphanUnlocatable");
     return;
   }
   const rect = _pbpHlItemRect(item);

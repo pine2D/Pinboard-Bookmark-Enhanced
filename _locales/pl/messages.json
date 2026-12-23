@@ -5014,6 +5014,7 @@
   "readerBookmarkWait": {"message": "Trwa sprawdzanie zakładki. Spróbuj ponownie za chwilę."},
   "readerBookmarkReady": {"message": "Sprawdzono zakładkę. Spróbuj ponownie."},
   "readerBookmarkReadyRead": {"message": "Strona jest już na liście „Przeczytaj później”. Naciśnij S, aby oznaczyć ją jako przeczytaną."},
+  "readerBookmarkLocal": {"message": "Pliki lokalne nie mają adresu internetowego, który można dodać do zakładek."},
   "readerBookmarkSection": {"message": "Zapis"},
   "readerBookmarkSave": {"message": "Zapisz zakładkę"},
   "readerBookmarkSaved": {"message": "Zapisano"},

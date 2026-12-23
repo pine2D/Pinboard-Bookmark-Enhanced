@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="33"><title>Reader Bookmark Bar Tests</title></head><body>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="34"><title>Reader Bookmark Bar Tests</title></head><body>
 <div id="results"></div><script src="../shared.js"></script><script src="fixtures/case-filter.js"></script><script src="fixtures/chrome-mock.js"></script><script src="fixtures/sw-realm.js"></script><script>
 function assert(x, msg) { if (!x) throw new Error(msg || "assertion failed"); }
 function equal(a, b) { assert(a === b, JSON.stringify(a) + " !== " + JSON.stringify(b)); }
@@ -112,6 +112,24 @@ await test("an editor save stays focused and announces its result only once", as
   } finally { r.frame.remove(); }
 });
 
+await test("local readers explain unavailable shortcuts without checking or saving a URL", async () => {
+  const local = "https://pbp-local-doc.invalid/sha256/" + "a".repeat(64);
+  const r = await barFrame("alice", () => ({account:"alice", known:true, bookmarked:false}), {url:local});
+  try {
+    const notices = [];
+    r.w.pbpReaderNotice = (source, msg) => notices.push(msg);
+    for (const action of ["save", "later", "edit"]) {
+      await r.w.pbpReaderBookmarkAction(action);
+      equal(notices.at(-1), "readerBookmarkLocal");
+    }
+    equal(r.requests.length, 0);
+    assert(r.w.document.body.hasAttribute("data-local-document"));
+    r.w.document.dispatchEvent(new r.w.CustomEvent("pbp:rendered", {detail:{url:URL_ARTICLE, account:"alice"}}));
+    await r.settle();
+    assert(!r.w.document.body.hasAttribute("data-local-document"));
+    equal(r.requests.length, 1);
+  } finally { r.frame.remove(); }
+});
 await test("a shortcut during the first check asks for a retry and never auto-marks a bookmark read", async () => {
   let release;
   const first = new Promise(resolve => { release = resolve; });
@@ -268,7 +286,7 @@ await test("reader save results say saved, updated, merged or partial as the wor
 });
 // Await the editor and busy state instead of sleeping before and after
 // every action in this error matrix. Preserve the fresh document per case.
-await test("reader save, delete and lookup show self-hosted causes", async () => {
+await test("reader save, delete and lookup explain authentication and self-hosted errors", async () => {
   const run = async (account, handler, act) => {
     const frame = document.createElement("iframe"); document.body.append(frame);
     try {
@@ -298,8 +316,14 @@ await test("reader save, delete and lookup show self-hosted causes", async () =>
     equal(reads, 2);
   }
   equal(await run(ld, () => ({ known: false, reason: "not_api", account: ld }), () => {}), "bookmarkErrNotApi");
-  equal(await run("alice", m => m.type === "mdReaderBookmarkState" ? known("alice") : { status: "failed", reason: "not_logged_in", account: "alice" },
-    w => w.pbpReaderBookmarkAction("later")), "readerBookmarkAccountChanged");
+  for (const httpStatus of [401, 403, undefined]) {
+    const failure = {account:"alice", status:"failed", reason:"not_logged_in", httpStatus};
+    const copy = httpStatus ? "bookmarkErrAuth" : "bgSetToken";
+    equal(await run("alice", () => failure, () => {}), copy);
+    const handler = m => m.type === "mdReaderBookmarkState" ? known("alice") : failure;
+    equal(await run("alice", handler, w => w.pbpReaderBookmarkAction("later")), copy);
+    equal(await run("alice", handler, deleteFromEditor), copy);
+  }
 });
 await test("reader save, delete and lookup name every self-hosted cause from the shared table; Pinboard keeps its copy", async () => {
   const run = async (account, handler, act) => {

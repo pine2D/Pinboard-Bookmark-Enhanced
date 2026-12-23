@@ -5014,6 +5014,7 @@
   "readerBookmarkWait": {"message": "正在檢查書籤，請稍後再試。"},
   "readerBookmarkReady": {"message": "已檢查書籤，請再試一次。"},
   "readerBookmarkReadyRead": {"message": "已加入稍後閱讀。按 S 標示為已讀。"},
+  "readerBookmarkLocal": {"message": "本機檔案沒有網址，無法儲存為書籤。"},
   "readerBookmarkSection": {"message": "儲存"},
   "readerBookmarkSave": {"message": "儲存書籤"},
   "readerBookmarkSaved": {"message": "已儲存"},

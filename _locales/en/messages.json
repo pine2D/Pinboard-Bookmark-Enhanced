@@ -5028,6 +5028,7 @@
   "readerBookmarkWait": {"message": "Checking the bookmark. Try again in a moment."},
   "readerBookmarkReady": {"message": "Bookmark checked. Try again now."},
   "readerBookmarkReadyRead": {"message": "Already in Read later. Press S to mark as read."},
+  "readerBookmarkLocal": {"message": "Local files have no web address to bookmark."},
   "readerBookmarkSection": {"message": "Save"},
   "readerBookmarkSave": {"message": "Save bookmark"},
   "readerBookmarkSaved": {"message": "Saved"},

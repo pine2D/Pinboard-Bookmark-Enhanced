@@ -8121,6 +8121,12 @@ suiteIf("_pbpKbdHelpFillList (live-anchor filtering)", "_pbpKbdHelpFillList", ()
       const chips = allChips(ul);
       assert(!chips.includes("t") && !chips.includes("v") && !chips.includes("a"),
         "a dead t/v/a chip survived the filter: " + chips.join(","));
+      document.body.setAttribute("data-local-document", "");
+      try {
+        _pbpKbdHelpFillList(ul);
+        assert(!allChips(ul).some(k => ["s", "l", "Shift+S"].includes(k)), "local file offers bookmark commands");
+        assert(allChips(ul).includes("h"), "local file lost highlighting");
+      } finally { document.body.removeAttribute("data-local-document"); }
     });
   });
 

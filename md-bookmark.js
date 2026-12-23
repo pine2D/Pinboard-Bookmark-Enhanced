@@ -20,7 +20,7 @@
   const argsFor = key => failureArgs.get(key) || [];
   // Keys whose copy takes failureArgs.
   const ARG_KEYS = ["bookmarkErrTagTooLong", "bookmarkErrRemote"];
-  // Every self-hosted failure copy failureKey() has handed out paints the
+  // Every failure copy failureKey() has handed out paints the
   // editor status as an error.
   const failureKeys = new Set();
   const partialKeys = new Set(); // the self-hosted partial-save copies, also outcomes of a write
@@ -268,6 +268,7 @@
   function prompt(key) {
     const message = text(key);
     if (id("live")) id("live").textContent = message;
+    else window.pbpAnnounce?.(message); // Local documents never mount the bookmark bar.
     window.pbpReaderNotice?.("bookmark", message);
   }
 
@@ -362,11 +363,16 @@
     }
   }
 
-  // Self-hosted failure key for a background result; "" keeps the default copy.
+  // Failure key for a background result; "" keeps the default copy.
   // Also takes the copy's placeholders (a tag, an HTTP status) into failureArgs.
   function failureKey(result) {
-    const key = typeof pbpBookmarkFailureKey === "function" && typeof pbpBookmarkAccountService === "function"
+    let key = typeof pbpBookmarkFailureKey === "function" && typeof pbpBookmarkAccountService === "function"
       ? pbpBookmarkFailureKey(result, pbpBookmarkAccountService(context?.bookmarkAccount)) : "";
+    // The shared service map covers self-hosted accounts only. Pinboard
+    // distinguishes a rejected token from an absent connection the same way.
+    if (!key && result?.reason === "not_logged_in") {
+      key = [401, 403].includes(result.httpStatus) ? "bookmarkErrAuth" : "bgSetToken";
+    }
     if (key) {
       failureKeys.add(key);
       failureArgs.set(key, typeof pbpBookmarkFailureArgs === "function" ? pbpBookmarkFailureArgs(result) : []);
@@ -924,7 +930,7 @@
     } else {
       const foreign = !!(result?.account && result.account !== context.bookmarkAccount);
       editorStatusKey = foreign ? "readerBookmarkAccountChanged" : failureKey(result)
-        || (result?.reason === "account_changed" || result?.reason === "not_logged_in" ? "readerBookmarkAccountChanged" : "readerBookmarkDeleteFailed");
+        || (result?.reason === "account_changed" ? "readerBookmarkAccountChanged" : "readerBookmarkDeleteFailed");
       statusKey = editorStatusKey;
     }
     paint();
@@ -1074,7 +1080,7 @@
     } else if (action === "edit" && state.quotedTags === true && result?.reason === "invalid") {
       editorStatusKey = "readerBookmarkTagsQuoteError";
       statusKey = "readerBookmarkFailed";
-    } else statusKey = failureKey(result) || (result?.reason === "account_changed" || result?.reason === "not_logged_in" ? "readerBookmarkAccountChanged" : "readerBookmarkFailed");
+    } else statusKey = failureKey(result) || (result?.reason === "account_changed" ? "readerBookmarkAccountChanged" : "readerBookmarkFailed");
     if (action === "edit" && editorBase && !editorStatusKey) editorStatusKey = statusKey;
     inflight = false; paint();
     if (result?.status !== "saved" && result?.status !== "skipped") feedback(viaButton);
@@ -1086,9 +1092,16 @@
 
   const isLocalDoc = (u) => typeof pbpIsLocalDocUrl === "function" && pbpIsLocalDocUrl(u);
 
+  function updateDocumentMode(detail) {
+    const local = isLocalDoc(detail?.url) || isLocalDoc(detail?.bookmarkUrl);
+    document.body.toggleAttribute("data-local-document", local);
+    return local;
+  }
+
   window.pbpReaderBookmarkAction = function (action, focusTarget, viaButton = false) {
-    if (!context || isLocalDoc(context.url) || isLocalDoc(context.bookmarkUrl)) return;
     if (!["edit", "save", "later", "archive"].includes(action)) return;
+    if (document.body.hasAttribute("data-local-document")) { prompt("readerBookmarkLocal"); return; }
+    if (!context) return;
     if (inflight) {
       if (statusKey === "readerBookmarkChecking") {
         retryAfterCheck = true;
@@ -1150,7 +1163,7 @@
     // Current render events carry the library owner in account. Older events
     // supplied only the bookmark connection there. An empty connection is valid.
     const next = bookmarkContext(event.detail, event.detail?.bookmarkAccount ?? event.detail?.account);
-    if (isLocalDoc(next?.url) || isLocalDoc(next?.bookmarkUrl)) {
+    if (updateDocumentMode(next)) {
       resetFeedback();
       closeEditor();
       generation++; recheckConnection = false; context = null; state = { known: false }; inflight = false; deleting = false; editorStatusKey = ""; tagFix = null;
@@ -1184,7 +1197,7 @@
   });
   document.addEventListener("pbp:bookmark-account-changed", event => {
     resetFeedback();
-    if (isLocalDoc(event.detail?.url) || isLocalDoc(event.detail?.bookmarkUrl)) {
+    if (updateDocumentMode(event.detail)) {
       generation++; recheckConnection = false; context = null; state = { known: false }; inflight = false; deleting = false; editorStatusKey = ""; tagFix = null;
       closeEditor();
       if (id("section")) id("section").hidden = true;

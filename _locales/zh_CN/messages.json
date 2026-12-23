@@ -5010,6 +5010,7 @@
   "readerBookmarkWait": {"message": "正在检查书签，请稍后再试。"},
   "readerBookmarkReady": {"message": "书签检查完成，请再试一次。"},
   "readerBookmarkReadyRead": {"message": "已在稍后阅读中。按 S 标为已读。"},
+  "readerBookmarkLocal": {"message": "本地文档没有网页地址，无法保存为书签。"},
   "readerBookmarkSection": {"message": "保存"},
   "readerBookmarkSave": {"message": "保存书签"},
   "readerBookmarkSaved": {"message": "已保存"},

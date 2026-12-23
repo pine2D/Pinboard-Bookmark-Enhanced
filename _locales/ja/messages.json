@@ -5014,6 +5014,7 @@
   "readerBookmarkWait": {"message": "ブックマークを確認中です。少し待ってから再試行してください。"},
   "readerBookmarkReady": {"message": "確認が終わりました。もう一度お試しください。"},
   "readerBookmarkReadyRead": {"message": "「あとで読む」に追加済みです。S キーで既読にできます。"},
+  "readerBookmarkLocal": {"message": "ローカルファイルには Web アドレスがないため、ブックマークに追加できません。"},
   "readerBookmarkSection": {"message": "保存"},
   "readerBookmarkSave": {"message": "ブックマークを保存"},
   "readerBookmarkSaved": {"message": "保存済み"},

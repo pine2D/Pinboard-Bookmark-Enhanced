@@ -5014,6 +5014,7 @@
   "readerBookmarkWait": {"message": "Vérification du favori en cours. Réessayez dans un instant."},
   "readerBookmarkReady": {"message": "Vérification terminée. Réessayez maintenant."},
   "readerBookmarkReadyRead": {"message": "Déjà dans « Lire plus tard ». Appuyez sur S pour marquer la page comme lue."},
+  "readerBookmarkLocal": {"message": "Les fichiers locaux n’ont pas d’adresse web à ajouter aux favoris."},
   "readerBookmarkSection": {"message": "Enregistrer"},
   "readerBookmarkSave": {"message": "Enregistrer le favori"},
   "readerBookmarkSaved": {"message": "Enregistré"},

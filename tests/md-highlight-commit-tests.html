@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="307"><title>md-highlight commit tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="310"><title>md-highlight commit tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1100px; }
 h2 { margin-top: 24px; font-size: 15px; }
@@ -1063,6 +1063,9 @@ function selectionRange(n, start, end) {
   const onRejection = (ev) => { REJECTIONS.push(String(ev.reason)); };
   window.addEventListener("unhandledrejection", onRejection);
   selectInFixture(1, 0, 5);
+  const notices = [];
+  const oldNotice = window.pbpReaderNotice;
+  window.pbpReaderNotice = (source, msg, tone) => notices.push({source, msg, tone});
   FAIL_READS = true;
   pressKey("n");
   await settle();
@@ -1074,8 +1077,27 @@ function selectionRange(n, start, end) {
     CARD_OPENS.length === 0, JSON.stringify(CARD_OPENS));
   check("a refused n throws nothing into the void (no unhandled rejection)",
     REJECTIONS.length === 0, JSON.stringify(REJECTIONS));
-  check("a refused n still drops the selection, like h does",
-    window.getSelection().isCollapsed || window.getSelection().rangeCount === 0);
+  check("a refused n leaves the text selected for retry", window.getSelection().toString() === "Alpha");
+  check("the failed keyboard write has visible feedback and one announcement",
+    notices.length === 1 && notices[0].msg === "hlSaveFailed" && notices[0].tone === "error"
+      && document.getElementById("copy-status").textContent === "hlSaveFailed");
+  pressKey("h");
+  await settle();
+  check("retrying h on that selection writes once and dismisses the error",
+    storedIds().length === beforeFailed.length + 1 && window.getSelection().isCollapsed && notices.at(-1).msg === "");
+  if (oldNotice === undefined) delete window.pbpReaderNotice;
+  else window.pbpReaderNotice = oldNotice;
+
+  selectInFixture(1, 0, 5);
+  const beforeMove = storedIds().length;
+  ON_SET = (obj) => {
+    if (obj[KEY]) { ON_SET = null; selectInFixture(2, 0, 4); }
+  };
+  pressKey("n");
+  await settle();
+  ON_SET = null;
+  check("a pending n leaves a newer selection alone and opens no stale note card",
+    storedIds().length === beforeMove + 1 && window.getSelection().toString() === "Beta" && CARD_OPENS.length === 0);
 
   // A selection spanning two indexed blocks creates one item per block, and
   // the card must open on the LAST of them -- the end of the selection, where

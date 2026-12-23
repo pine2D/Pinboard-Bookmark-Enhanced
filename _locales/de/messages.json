@@ -5014,6 +5014,7 @@
   "readerBookmarkWait": {"message": "Lesezeichen wird geprüft. Bitte gleich noch einmal versuchen."},
   "readerBookmarkReady": {"message": "Prüfung abgeschlossen. Jetzt erneut versuchen."},
   "readerBookmarkReadyRead": {"message": "Bereits unter „Später lesen“. Mit S als gelesen markieren."},
+  "readerBookmarkLocal": {"message": "Lokale Dateien haben keine Webadresse für ein Lesezeichen."},
   "readerBookmarkSection": {"message": "Speichern"},
   "readerBookmarkSave": {"message": "Lesezeichen speichern"},
   "readerBookmarkSaved": {"message": "Gespeichert"},

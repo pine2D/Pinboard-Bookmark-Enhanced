@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="pbp-expected-count" content="11"><title>md-translate Runtime Tests</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="pbp-expected-count" content="12"><title>md-translate Runtime Tests</title>
 <link rel="stylesheet" href="../md-preview.css">
 <style>
 #results { font-family: monospace; padding: 16px; }
@@ -216,6 +216,32 @@ function makeOpenAiSseResponse(opts = {}) {
       assert(window.pbpTrExportTargetLang() === "zh-CN", "export target lang returns explicit zh-CN");
     });
 
+    await test("Zen shows a failed translation preflight without making a request or stealing focus", async () => {
+      const st = _pbpTrState, before = fetchBodies.length;
+      const prog = document.getElementById("tr-progress"), old = prog.textContent, hidden = prog.hidden;
+      const disabled = st._aiDisabled;
+      document.body.classList.add("zen");
+      const focus = document.activeElement, y = window.scrollY;
+      try {
+        st._aiDisabled = true;
+        const pressT = () => document.dispatchEvent(new KeyboardEvent("keydown", {key:"t", bubbles:true, cancelable:true}));
+        pressT();
+        assert(document.getElementById("tr-ask"), "the shortcut bypassed confirmation");
+        pressT();
+        await settle(() => !st.running && !document.getElementById("tr-ask"), "confirmation closed and preflight settled");
+        const notice = document.querySelector('[data-reader-notice="translation"]');
+        assert(notice && notice.textContent === t("trAiDisabled") && notice.textContent === prog.textContent, "missing preflight error");
+        assert(notice.getAttribute("aria-hidden") === "true" && notice.dataset.state === "error", "duplicate announcement or wrong tone");
+        assert(document.activeElement === focus && window.scrollY === y, "focus or scroll changed");
+        assert(fetchBodies.length === before && !st.running, "preflight sent a request");
+      } finally {
+        document.body.classList.remove("zen");
+        st._aiDisabled = disabled;
+        prog.textContent = old; prog.hidden = hidden;
+        window.pbpReaderNotice?.("translation", "");
+      }
+    });
+
     await test("rail change-lang button invokes pbpOpenOptionsTab('reader') and scroll listener updates viewTopBlock", async () => {
       let openedTab = "";
       const origOpenOpt = window.pbpOpenOptionsTab;
@@ -338,13 +364,20 @@ function makeOpenAiSseResponse(opts = {}) {
         finishReason: "length",
       }));
 
-      document.getElementById("btn-translate").click();
-      await settle(() => !_pbpTrState.running && fetchBodies.length >= before + 2, "batch settled");
+      document.body.classList.add("zen");
+      try {
+        document.getElementById("btn-translate").click();
+        await settle(() => !_pbpTrState.running && fetchBodies.length >= before + 2, "batch settled");
+        const notice = document.querySelector('[data-reader-notice="translation"]');
+        assert(notice?.textContent === document.getElementById("tr-progress").textContent
+          && notice.textContent.includes("trFailedSummary"), "Zen lost the final failure summary");
+      } finally { document.body.classList.remove("zen"); }
       assert(fetchBodies.length === before + 2 && fetchQueue.length === 3, "automatic paid retry after truncation");
       assert(document.querySelectorAll("#rendered-view .pb-tr-err").length === 3, "each unresolved block is retryable");
       assert(document.querySelector("#rendered-view .pb-tr-err .pb-tr-err-reason")?.textContent.includes("aiErrorOutputTruncated"),
         "batch truncation reason missing");
       document.getElementById("tr-retry-all").click();
+      assert(!document.querySelector('[data-reader-notice="translation"]'), "retry retained the previous failure summary");
       await settle(() => !_pbpTrState._retryAllToken && document.querySelectorAll("#rendered-view .pb-tr-err").length === 1,
         "run settled with 2 translated blocks and 1 failed block");
 

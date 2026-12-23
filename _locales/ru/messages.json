@@ -5014,6 +5014,7 @@
   "readerBookmarkWait": {"message": "Идёт проверка закладки. Повторите попытку через несколько секунд."},
   "readerBookmarkReady": {"message": "Проверка завершена. Повторите попытку."},
   "readerBookmarkReadyRead": {"message": "Страница уже в списке «Прочитать позже». Нажмите S, чтобы отметить её как прочитанную."},
+  "readerBookmarkLocal": {"message": "У локального файла нет веб-адреса, который можно добавить в закладки."},
   "readerBookmarkSection": {"message": "Сохранение"},
   "readerBookmarkSave": {"message": "Сохранить закладку"},
   "readerBookmarkSaved": {"message": "Сохранено"},

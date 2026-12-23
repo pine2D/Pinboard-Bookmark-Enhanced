@@ -1520,7 +1520,11 @@ function _pbpKbdHelpEnsurePop() {
 function _pbpKbdHelpFillList(list) {
   list.replaceChildren();
   let rows = PBP_KBD_HELP_ROWS;
+  const canBookmark = () => !document.body.hasAttribute("data-local-document");
   const kbdHelpLiveByChip = {
+    s: canBookmark,
+    l: canBookmark,
+    "Shift+S": canBookmark,
     t: () => !!document.getElementById("tr-section"),
     v: () => !!document.getElementById("tr-section"),
     a: () => !!document.getElementById("ask-open")

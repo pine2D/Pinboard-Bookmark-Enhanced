@@ -2646,8 +2646,30 @@ function _pbpTrStreamOpts(sourceText, model, signal) {
   };
 }
 
+function _pbpTrClearFailure() {
+  if (typeof pbpReaderNotice === "function") pbpReaderNotice("translation", "");
+}
+
+// Mirror a terminal failure once if the progress line is hidden or clipped.
+// Progress ticks, per-block errors and a deliberate Stop stay in the rail.
+function _pbpTrReportFailure(message) {
+  const prog = document.getElementById("tr-progress");
+  if (prog) { prog.hidden = false; prog.textContent = message; }
+  if (typeof pbpReaderNotice !== "function" || !message) return;
+  const hidden = document.body.classList.contains("zen") || !prog?.checkVisibility({visibilityProperty:true});
+  if (!hidden) {
+    const box = prog.getBoundingClientRect();
+    if (box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth
+        && prog.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))) return;
+  }
+  pbpReaderNotice("translation", message, "error");
+  // An offscreen role=status can still speak. A hidden one cannot.
+  if (hidden) window.pbpAnnounce?.(message);
+}
+
 async function _pbpTrStart(st) {
   if (st.running || _pbpTrHasAnyRetryWork(st)) return;
+  _pbpTrClearFailure();
   st.running = true;                       // claim the run synchronously so a double-click during
                                            // the rAF-chunked st.work build can't start two runs
   st._settingsAbortCode = "";
@@ -2657,8 +2679,7 @@ async function _pbpTrStart(st) {
   if (st.rev !== runRev) return;
   if (!pre.ok) {
     st.running = false;
-    const prog = document.getElementById("tr-progress");
-    if (prog) { prog.hidden = false; prog.textContent = pre.message; }
+    _pbpTrReportFailure(pre.message);
     await _pbpTrSettlePendingLang(st);
     return;
   }
@@ -2681,8 +2702,7 @@ async function _pbpTrStart(st) {
       const code = st._settingsAbortCode || (st._aiDisabled ? "ai_disabled" : "target_changed");
       st._settingsAbortCode = "";
       st.running = false;
-      const prog = document.getElementById("tr-progress");
-      if (prog) { prog.hidden = false; prog.textContent = t(code === "ai_disabled" ? "trAiDisabled" : "trAiTargetChanged"); }
+      _pbpTrReportFailure(t(code === "ai_disabled" ? "trAiDisabled" : "trAiTargetChanged"));
       await _pbpTrSettlePendingLang(st);
       return;
     }
@@ -2752,20 +2772,15 @@ async function _pbpTrStart(st) {
       const applied = _pbpTrSettlePendingLang(st);
       if (applied) { await applied; return; }
       _pbpTrSetStatus(st, "partial");
-      const prog = document.getElementById("tr-progress");
-      if (prog) {
-        prog.hidden = false;
-        prog.textContent = gErr.message
-          || t("aiErrorHostPermission", (typeof pbpAiProviderName === "function") ? pbpAiProviderName(runSettings) : ((runSettings && runSettings.aiProvider) || "AI"));
-      }
+      _pbpTrReportFailure(gErr.message
+        || t("aiErrorHostPermission", (typeof pbpAiProviderName === "function") ? pbpAiProviderName(runSettings) : ((runSettings && runSettings.aiProvider) || "AI")));
       return;
     }
     _pbpTrNoteStatusPage(st, gErr);
     const hint = pbpAiOverrideErrHint(gErr, runSettings);
     const msg = hint ? pbpAiErrorText(gErr) + " " + hint : pbpAiErrorText(gErr);
     _pbpTrSetStatus(st, _pbpTrHasTranslatedBlocks(st) ? "partial" : "idle");
-    const progStop = document.getElementById("tr-progress");
-    if (progStop) { progStop.hidden = false; progStop.textContent = msg; }
+    _pbpTrReportFailure(msg);
     await _pbpTrSettlePendingLang(st);
     return;
   }
@@ -2775,8 +2790,7 @@ async function _pbpTrStart(st) {
     st.running = false;
     st.ctrl = null;
     _pbpTrSetStatus(st, _pbpTrHasTranslatedBlocks(st) ? "partial" : "idle");
-    const progStop = document.getElementById("tr-progress");
-    if (progStop) { progStop.hidden = false; progStop.textContent = t(code === "ai_disabled" ? "trAiDisabled" : "trAiTargetChanged"); }
+    _pbpTrReportFailure(t(code === "ai_disabled" ? "trAiDisabled" : "trAiTargetChanged"));
     await _pbpTrSettlePendingLang(st);
     return;
   }
@@ -3087,12 +3101,11 @@ async function _pbpTrStart(st) {
     const applied = _pbpTrSettlePendingLang(st);
     if (applied) { await applied; return; }
     _pbpTrSetStatus(st, "partial");
-    const prog = document.getElementById("tr-progress");
     // Fallback names the problem, not the "Retry" button label (this line is
     // a status, not a control): ai.js always sets the message, but a bare
     // host_permission error would otherwise read as a dead button.
-    if (prog) prog.textContent = queueResult.permissionError.message
-      || t("aiErrorHostPermission", (typeof pbpAiProviderName === "function") ? pbpAiProviderName(st.s) : ((st.s && st.s.aiProvider) || "AI"));
+    _pbpTrReportFailure(queueResult.permissionError.message
+      || t("aiErrorHostPermission", (typeof pbpAiProviderName === "function") ? pbpAiProviderName(st.s) : ((st.s && st.s.aiProvider) || "AI")));
     return;
   }
   st.running = false;
@@ -3115,8 +3128,7 @@ async function _pbpTrStart(st) {
   const abortCode = st._settingsAbortCode;
   st._settingsAbortCode = "";
   if (!doneAll && abortCode) {
-    const prog = document.getElementById("tr-progress");
-    if (prog) { prog.hidden = false; prog.textContent = t(abortCode === "ai_disabled" ? "trAiDisabled" : "trAiTargetChanged"); }
+    _pbpTrReportFailure(t(abortCode === "ai_disabled" ? "trAiDisabled" : "trAiTargetChanged"));
 
   } else if (!doneAll && queueResult.stopped) {
     const prog = document.getElementById("tr-progress");
@@ -3124,19 +3136,15 @@ async function _pbpTrStart(st) {
 
   } else if (!doneAll && queueResult.failed.length) {
     if (document.querySelectorAll(".pb-tr-err").length) {
-      _pbpTrSyncFailSummary(st);
+      _pbpTrSyncFailSummary(st, true);
     } else {
-      const prog = document.getElementById("tr-progress");
-      if (prog) {
-        const msgs = [...new Set(queueResult.failed.map((f) => f.message))];
-        prog.hidden = false;
-        prog.textContent = msgs.length === 1
-          ? t("trFailedSummary", String(queueResult.failed.length), msgs[0])
-          : t("trFailedSummaryMixed", String(queueResult.failed.length));
-      }
+      const msgs = [...new Set(queueResult.failed.map((f) => f.message))];
+      _pbpTrReportFailure(msgs.length === 1
+        ? t("trFailedSummary", String(queueResult.failed.length), msgs[0])
+        : t("trFailedSummaryMixed", String(queueResult.failed.length)));
     }
   } else if (!doneAll && st.partialNs && st.partialNs.size > 0) {
-    _pbpTrSyncFailSummary(st);
+    _pbpTrSyncFailSummary(st, true);
   }
   _pbpTrRenderUsage(st);                              // T4: show run's in/out token usage
   // Toggle is already shown and the mode already switched to bilingual at the
@@ -3585,6 +3593,7 @@ async function _pbpTrRetryBlock(st, w, btn, opts) {
   const act = btn.querySelector(".pb-tr-err-retry") || btn;
   if (act.disabled) return { ok: false, busy: true };
   act.disabled = true;
+  if (!opts?.fromRetryAll) _pbpTrClearFailure();
   _pbpTrAskClose();
   // Pin the article revision and target language BEFORE any await (live
   // settings preflight or permission recovery) so an in-place replacement or
@@ -3792,7 +3801,7 @@ function _pbpTrNoteStatusPage(st, e) {
 
 // Show the "retry all failed" button iff >=1 failed block (.pb-tr-err) remains,
 // and the active help link under it while a remaining failure earned one.
-function _pbpTrSyncFailSummary(st) {
+function _pbpTrSyncFailSummary(st, reveal = false) {
   const prog = document.getElementById("tr-progress");
   if (!prog) return;
   const cur = prog.textContent || "";
@@ -3803,10 +3812,11 @@ function _pbpTrSyncFailSummary(st) {
     const r = c.querySelector(".pb-tr-err-reason");
     return String((r && r.textContent) || c.dataset.tip || "").trim();
   }).filter(Boolean))];
-  prog.hidden = false;
-  prog.textContent = reasons.length === 1
+  const message = reasons.length === 1
     ? t("trFailedSummary", String(cards.length), reasons[0])
     : t("trFailedSummaryMixed", String(cards.length));
+  if (reveal) _pbpTrReportFailure(message);
+  else { prog.hidden = false; prog.textContent = message; }
 }
 
 function _pbpTrSyncRetryAll() {
@@ -3841,6 +3851,7 @@ function _pbpTrSyncRetryAll() {
 // removes the pill on success. Snapshot the pills first — retries mutate the DOM.
 async function _pbpTrRetryAllFailed(st) {
   if (st.running || _pbpTrHasAnyRetryWork(st)) return;   // batch run or retry already in progress
+  _pbpTrClearFailure();
   _pbpTrAskClose();
   const retryAllToken = Symbol("retryAll");
   st._retryAllToken = retryAllToken;
@@ -4348,6 +4359,7 @@ function _pbpTrSyncToc(st, mode) {
 //
 // The shared event detail is FROZEN and belongs to md-preview.js: read only.
 function _pbpTrOnArticleWillReplace(detail) {
+  _pbpTrClearFailure();
   const st = _pbpTrState;
   if (!st) return;                         // AI off / entry hidden: nothing was ever built
   // Monotonic under any input: a detail without a usable revision (or one that
