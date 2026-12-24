@@ -1117,7 +1117,7 @@ function pbpHlRestore() {
       // "not currently visible", not "lost"). Global relocation deliberately
       // does not apply to the tr side: its blocks are per-render generated
       // text keyed to source blocks, not durable content to re-find.
-      const blockEl = document.querySelector('.pb-tr[data-pb-tr="' + item.n + '"]');
+      const { trEl: blockEl } = _pbpHlBlockPair(item.n);
       if (!blockEl || !pbpHlItemPaints(item, blockEl.dataset.pbTrLang || "")) continue;
       // _pbpHlBuildRange degrades a 0-hit locate to the whole .pb-tr (spec 1.3).
       range = _pbpHlBuildRange(item, blockEl, blockEl.textContent || "");
@@ -1258,11 +1258,21 @@ function _pbpHlSetMirror(el, color) {
   else if (el.dataset && "pbHlMirror" in el.dataset) delete el.dataset.pbHlMirror;
 }
 
-function pbpHlSyncMirror(n) {
+// _pbpTrFill inserts the translation immediately after the indexed source.
+// Resolve the live pair once per fill: a document search here scans a growing
+// article on every cache hit, and a retained node would go stale on retry.
+function _pbpHlBlockPair(n) {
+  const origEl = pbpAiBlockEl(n);
+  const next = origEl?.nextElementSibling;
+  const trEl = next?.isConnected && next.classList.contains("pb-tr")
+    && next.dataset.pbTr === String(n) ? next : null;
+  return { origEl, trEl };
+}
+
+function pbpHlSyncMirror(n, pair) {
   if (!_pbpHlState) return;
   const items = _pbpHlState.items;
-  const origEl = pbpAiBlockEl(n);
-  const trEl = document.querySelector('.pb-tr[data-pb-tr="' + n + '"]');
+  const { origEl, trEl } = pair || _pbpHlBlockPair(n);
   const trLang = trEl ? (trEl.dataset.pbTrLang || "") : "";
   const origColor = pbpHlLatestColorOnSide(items, n, "orig", trLang); // -> shown on the .pb-tr
   const trColor = pbpHlLatestColorOnSide(items, n, "tr", trLang);     // -> shown on the original block
@@ -1290,11 +1300,10 @@ function pbpHlSyncMirrorAll() {
 // just-(re)built .pb-tr. Mirrors _pbpHlReanchorBlock but for the tr side:
 // resolve the .pb-tr, read the language it now shows, and for each tr item in
 // this block delete any stale range then rebuild IFF the paint gate passes.
-function _pbpHlReanchorTrBlock(n) {
+function _pbpHlReanchorTrBlock(n, trEl) {
   if (!_pbpHlState || typeof Highlight !== "function" || typeof CSS === "undefined" || !("highlights" in CSS)) return;
-  const trEl = document.querySelector('.pb-tr[data-pb-tr="' + n + '"]');
   const lang = trEl ? (trEl.dataset.pbTrLang || "") : "";
-  const liveText = trEl ? (trEl.textContent || "") : "";
+  let liveText;
   for (const item of _pbpHlState.items) {
     if (item.side !== "tr" || item.n !== n) continue;
     const prev = _pbpHlState.ranges[item.id];
@@ -1304,6 +1313,7 @@ function _pbpHlReanchorTrBlock(n) {
       delete _pbpHlState.ranges[item.id];
     }
     if (!trEl || !pbpHlItemPaints(item, lang)) { delete _pbpHlState.degraded[item.id]; delete _pbpHlState.resolvedN[item.id]; continue; }
+    liveText ??= trEl.textContent || "";
     const range = _pbpHlBuildRange(item, trEl, liveText);
     const col = (item.color >= 1 && item.color <= 5) ? item.color : 1;
     let h = CSS.highlights.get("pbp-hl-" + col);
@@ -1320,8 +1330,9 @@ function _pbpHlReanchorTrBlock(n) {
 function pbpHlReanchorTr(n) {
   if (!_pbpHlState) return;
   try {
-    _pbpHlReanchorTrBlock(n);
-    if (typeof pbpHlSyncMirror === "function") pbpHlSyncMirror(n);
+    const pair = _pbpHlBlockPair(n);
+    _pbpHlReanchorTrBlock(n, pair.trEl);
+    pbpHlSyncMirror(n, pair);
     // Only rows attached to this block can change their dimmed state.
     // Originals may have relocated; translated highlights use their saved n.
     const affected = _pbpHlState.items.some(item =>

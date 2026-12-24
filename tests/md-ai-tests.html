@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1348"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1350"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -6144,6 +6144,57 @@ suiteIf("pbpHlSyncMirrorAll stale mirrors", "pbpHlSyncMirrorAll", () => {
     });
     return d;
   }
+  test("translation replay clears stale mirrors without a document search for each block", () => {
+    const d = build();
+    const prev = _pbpHlState;
+    const orig = pbpAiBlockEl(2), tr = orig.nextElementSibling;
+    const searches = [];
+    const one = document.querySelector, all = document.querySelectorAll;
+    try {
+      _pbpHlState = { items: [] };
+      orig.dataset.pbHlMirror = "2";
+      tr.dataset.pbHlMirror = "4";
+      document.querySelector = function(sel) { searches.push(sel); return one.call(this, sel); };
+      document.querySelectorAll = function(sel) { searches.push(sel); return all.call(this, sel); };
+      pbpHlReanchorTr(1);
+      pbpHlReanchorTr(2);
+      assertEq(searches.length, 0, "document scans during replay");
+      assertEq(orig.dataset.pbHlMirror, undefined, "last translated note removed");
+      assertEq(tr.dataset.pbHlMirror, undefined, "last source note removed");
+    } finally {
+      document.querySelector = one;
+      document.querySelectorAll = all;
+      _pbpHlState = prev;
+      d.remove();
+    }
+  });
+  test("restore and replay use the current matching sibling even when an older copy shares its number", () => {
+    const d = build();
+    const prev = _pbpHlState;
+    const orig = pbpAiBlockEl(1), tr = orig.nextElementSibling;
+    const copy = tr.cloneNode(true);
+    orig.before(copy);
+    try {
+      _pbpHlState = { items: [{ id: "translated", n: 1, color: 4, ts: 1, side: "tr",
+        lang: "zh-CN", quote: "t", prefix: "", suffix: "" }] };
+      pbpHlRestore();
+      const range = () => _pbpHlState.ranges.translated?.range;
+      assert(tr.contains(range()?.startContainer), "restore used the wrong copy");
+      const replacement = tr.cloneNode(true);
+      tr.replaceWith(replacement);
+      pbpHlReanchorTr(1);
+      assert(replacement.contains(range()?.startContainer), "replay kept a stale node");
+      assertEq(orig.dataset.pbHlMirror, "4", "translated note mirrored");
+      replacement.dataset.pbTr = "2";
+      pbpHlReanchorTr(1);
+      assertEq(range(), undefined, "different block is not the translation");
+      assertEq(orig.dataset.pbHlMirror, undefined, "removed translation leaves no mirror");
+    } finally {
+      CSS.highlights.delete("pbp-hl-4");
+      _pbpHlState = prev;
+      d.remove();
+    }
+  });
   test("items gone -> every mirror bar is removed", () => {
     const d = build();
     const prev = _pbpHlState;
