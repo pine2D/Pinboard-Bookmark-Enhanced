@@ -8611,8 +8611,7 @@ function pbpReaderHistoryClear() {
 // Reopen a recent Reader entry from Popup or md-preview. Must run inside a
 // direct user click handler when host permission is not yet granted.
 //   1. If a non-incognito md-preview.html?k=<lastKey> tab is already open AND
-//      its storage slot still exists, focus it immediately instead of
-//      re-extracting.
+//      its storage slot still has a live or loading article, focus it.
 //   2. Otherwise request exact host permission when needed (Jina origin for
 //      engine==="jina"; exact https/localhost page origin for engine==="local"),
 //      mint a fresh pending+historyReopen slot with current bookmark connection
@@ -8637,6 +8636,15 @@ async function pbpOpenReaderFromHistory(entry, opts = {}) {
   // newer Mistral cache entry after DeepSeek eviction (Codex R2-8).
   const expectedOcrEngine = norm.ocrEngine || ((isLocalDoc || isOcrHistoryEntry) ? "deepseek" : "");
 
+  function matchesEntry(slot) {
+    if (!slot || typeof slot !== "object") return false;
+    if (slot.url !== articleUrl && !(targetUrl && (slot.url === targetUrl || slot.sourceTabUrl === targetUrl))) return false;
+    const engine = pbpOcrEngineFromSource(slot.source, slot.ocrEngine);
+    const purpose = engine ? _pbpOcrEffectivePurpose(engine, slot.ocrPurpose) : "";
+    return (!expectedOcrEngine || engine === expectedOcrEngine)
+      && (!norm.ocrPurpose || !purpose || purpose === _pbpOcrEffectivePurpose(engine || expectedOcrEngine, norm.ocrPurpose));
+  }
+
   let orphanedLiveTab = null;
   if (norm.lastKey && !(reuseCurrentTab && currentKey === norm.lastKey) && chrome.tabs?.query) {
     try {
@@ -8649,18 +8657,11 @@ async function pbpOpenReaderFromHistory(entry, opts = {}) {
       if (matchTab && matchTab.id != null) {
         const slotKey = "md_preview_data_" + norm.lastKey;
         const slot = (await chrome.storage.local.get(slotKey))[slotKey];
-        const slotUrl = slot && typeof slot.url === "string" ? slot.url : "";
-        const slotTabUrl = slot && typeof slot.sourceTabUrl === "string" ? slot.sourceTabUrl : "";
-        const slotOcrEng = slot && typeof slot === "object" ? pbpOcrEngineFromSource(slot.source, slot.ocrEngine) : "";
-        const slotOcrPurp = slotOcrEng ? _pbpOcrEffectivePurpose(slotOcrEng, slot?.ocrPurpose) : "";
-        const sameOcrVariant = (!expectedOcrEngine || slotOcrEng === expectedOcrEngine)
-          && (!norm.ocrPurpose || !slotOcrPurp || slotOcrPurp === _pbpOcrEffectivePurpose(slotOcrEng || expectedOcrEngine, norm.ocrPurpose));
-        const sameTarget = Boolean(
-          slot && typeof slot === "object" &&
-          (slotUrl === articleUrl || (targetUrl && (slotUrl === targetUrl || slotTabUrl === targetUrl))) &&
-          sameOcrVariant
-        );
-        if (sameTarget) {
+        const sameTarget = matchesEntry(slot);
+        // A failed local restore has a real slot and a live tab, but no
+        // readable article. Only an explicit failure can displace that tab.
+        const failedSource = sameTarget && slot.localSourceUnavailable === true;
+        if (sameTarget && !failedSource) {
           await chrome.tabs.update(matchTab.id, { active: true });
           if (matchTab.windowId != null && chrome.windows?.update) {
             try { await chrome.windows.update(matchTab.windowId, { focused: true }); }
@@ -8669,7 +8670,7 @@ async function pbpOpenReaderFromHistory(entry, opts = {}) {
           void pbpReaderHistoryRecord({ ...norm, openedAt: Date.now() });
           return { ok: true, mode: "activated", tabId: matchTab.id, key: norm.lastKey };
         }
-        if (!slot || typeof slot !== "object") {
+        if (!slot || typeof slot !== "object" || failedSource) {
           orphanedLiveTab = matchTab;
         }
       }
@@ -8765,9 +8766,10 @@ async function pbpOpenReaderFromHistory(entry, opts = {}) {
     return { ok: false, reason: "storage_failed" };
   }
 
-  const videoQ = (typeof pbpVideoDetect === "function" && pbpVideoDetect(targetUrl) || norm.isVideo) ? "&video=1" : "";
-  const isVideo = Boolean(videoQ);
-  try {
+  const oldKey = "md_preview_data_" + norm.lastKey;
+  async function openReader() {
+    const videoQ = (typeof pbpVideoDetect === "function" && pbpVideoDetect(targetUrl) || norm.isVideo) ? "&video=1" : "";
+    const isVideo = Boolean(videoQ);
     if (reuseCurrentTab) {
       await pbpReaderHistoryRecord({ ...norm, isVideo, lastKey: newKey, openedAt: Date.now() });
       const nav = typeof opts.navigate === "function" ? opts.navigate : (q) => location.replace(q);
@@ -8775,17 +8777,36 @@ async function pbpOpenReaderFromHistory(entry, opts = {}) {
       return { ok: true, mode: "replaced", key: newKey };
     }
     if (orphanedLiveTab && orphanedLiveTab.id != null && chrome.tabs?.update) {
-      await chrome.tabs.update(orphanedLiveTab.id, { url: chrome.runtime.getURL("md-preview.html") + "?k=" + newKey + videoQ, active: true });
+      // A permission prompt can outlive a parallel retry. Recheck under
+      // the same lock used when the reader starts or finishes extraction.
+      const live = await chrome.tabs.get(orphanedLiveTab.id);
+      const cur = (await chrome.storage.local.get(oldKey))[oldKey];
+      if (live.incognito || live.url !== orphanedLiveTab.url || (live.pendingUrl && live.pendingUrl !== live.url)
+          || (cur && typeof cur === "object" && !matchesEntry(cur))) {
+        throw new Error("reader_tab_changed");
+      }
+      const healed = !cur || typeof cur !== "object" || cur.localSourceUnavailable === true;
+      if (healed) {
+        await chrome.tabs.update(live.id, { url: chrome.runtime.getURL("md-preview.html") + "?k=" + newKey + videoQ, active: true });
+      } else {
+        await chrome.tabs.update(live.id, { active: true });
+      }
       if (orphanedLiveTab.windowId != null && chrome.windows?.update) {
         try { await chrome.windows.update(orphanedLiveTab.windowId, { focused: true }); }
         catch (e) { console.warn("[reader-history] orphan window focus failed:", e?.name, e?.message); }
       }
-      await pbpReaderHistoryRecord({ ...norm, isVideo, lastKey: newKey, openedAt: Date.now() });
-      return { ok: true, mode: "healed", tabId: orphanedLiveTab.id, key: newKey };
+      if (!healed) await chrome.storage.local.remove(slotKey);
+      const key = healed ? newKey : norm.lastKey;
+      await pbpReaderHistoryRecord({ ...norm, isVideo, lastKey: key, openedAt: Date.now() });
+      return { ok: true, mode: healed ? "healed" : "activated", tabId: orphanedLiveTab.id, key };
     }
     const created = await chrome.tabs.create({ url: chrome.runtime.getURL("md-preview.html") + "?k=" + newKey + videoQ });
     await pbpReaderHistoryRecord({ ...norm, isVideo, lastKey: newKey, openedAt: Date.now() });
     return { ok: true, mode: "created", tabId: created?.id ?? null, key: newKey };
+  }
+  try {
+    if (orphanedLiveTab && !reuseCurrentTab) return await pbpWithPreviewSlotLock(oldKey, openReader);
+    return await openReader();
   } catch (e) {
     console.warn("[reader-history] open tab failed:", e?.name, e?.message);
     try { await chrome.storage.local.remove(slotKey); }

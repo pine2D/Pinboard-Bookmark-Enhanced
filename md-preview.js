@@ -180,11 +180,11 @@ function pbpOriginalOpenHref(openUrl) {
 //   - a missing grant: "Grant and retry" is the fix itself;
 //   - the reason points at the engine -- anything Jina reports (its servers,
 //     its quota, its key, the network it needs), or a Defuddle run that found
-//     no article or lost its tab: the other engine reads the page a different
+//     no article or cannot reopen its tab: the other engine reads the page a different
 //     way, so switching leads whenever it is available;
 //   - otherwise (a transient or unknown Defuddle failure): retry.
-function pbpExtractFailPrimary(code, engine, hasAlt) {
-  if (code === "host_permission" || !hasAlt) return "retry";
+function pbpExtractFailPrimary(code, engine, hasAlt, canReopen = false) {
+  if (canReopen || code === "host_permission" || !hasAlt) return "retry";
   if (engine === "jina" || engine === "deepseek") return "alt";
   return (code === "empty" || code === "tab_unavailable" || code === "tab_navigated") ? "alt" : "retry";
 }
@@ -1074,6 +1074,7 @@ function pbpRailSettingsBtnInit() {
 }
 
 let _pbpCurrentReaderUrl = "";
+let _pbpRetryLocalSource = null;
 let _pbpCurrentReaderOcrEngine = "";
 let _pbpCurrentReaderOcrPurpose = "";
 let _pbpRailHistoryInited = false;
@@ -1421,6 +1422,7 @@ async function _pbpRailHistoryPopulate(pop, anchorBtn) {
         onOpen: async (targetItem) => {
           if (current) {
             try { pop.hidePopover(); } catch (_) { /* swallow-ok: popover may already be closed */ }
+            await _pbpRetryLocalSource?.();
             return;
           }
           if (busy || typeof pbpOpenReaderFromHistory !== "function") return;
@@ -2575,6 +2577,23 @@ const _pbpReaderBoot = (async function () {
       if (!inFlight) applyAvailability(attemptedEngine);
     };
     const shellPermissionMissing = new Set();
+    // An explicit history open may prepare its first tab. A failed restore
+    // must wait for a click, including after another reload of the error page.
+    const nonIncognito = !sourceIncognito && !chrome.extension?.inIncognitoContext;
+    let needsLocalTab = nonIncognito && !srcTabId && info.historyReopen === true && !info.localSourceUnavailable;
+    async function updateLocalSource(fields) {
+      return _pbpWithPreviewSlotLock(async () => {
+        const cur = (await chrome.storage.local.get(MP_KEY))[MP_KEY];
+        if (!cur || !(cur.pending || cur.restore) || _isStrangerSlotRecord(cur) ||
+            cur.tabId !== srcTabId || cur.url !== url || (cur.sourceTabUrl || cur.url) !== sourceTabUrl) return false;
+        await chrome.storage.local.set({ [MP_KEY]: { ...cur, ...fields } });
+        info.localSourceUnavailable = fields.localSourceUnavailable;
+        return true;
+      }).catch(e => {
+        console.warn("[reader-history] source slot update failed:", e?.name, e?.message);
+        return false;
+      });
+    }
     async function retryExtract(engine, failure) {
       if (inFlight) return;
       inFlight = true;
@@ -2582,7 +2601,7 @@ const _pbpReaderBoot = (async function () {
         if ((engine === "jina" || engine === "deepseek") && failure && failure.error === "host_permission") {
           if (!await pbpRequestEngineHostPermission(engine)) return;
           shellPermissionMissing.delete(engine);
-        } else if (engine === "local" && !srcTabId && info.historyReopen === true && typeof pbpReaderHistoryRequestableOrigin === "function") {
+        } else if (engine === "local" && needsLocalTab && typeof pbpReaderHistoryRequestableOrigin === "function") {
           const reqOrigin = pbpReaderHistoryRequestableOrigin(sourceTabUrl || url);
           if (reqOrigin && chrome.permissions?.request) {
             let granted = false;
@@ -2641,25 +2660,20 @@ const _pbpReaderBoot = (async function () {
         const curOrigin = current && typeof current.url === "string"
           ? (typeof pbpReaderHistoryRequestableOrigin === "function" ? pbpReaderHistoryRequestableOrigin(current.url) : "")
           : "";
-        if (!curOrigin || curOrigin !== reqOrigin) {
+        if (!curOrigin || curOrigin !== reqOrigin || current.incognito || (createdTabId == null && current.url !== target)) {
           if (createdTabId != null) {
             try { await chrome.tabs.remove(createdTabId); }
             catch (e) { console.warn("[reader-history] navigated temp tab close failed:", e?.name, e?.message); }
           }
           return { ok: false, error: "tab_navigated" };
         }
+        if (!await updateLocalSource({ tabId: current.id, sourceTabUrl: current.url, localSourceUnavailable: false })) {
+          if (createdTabId != null) await chrome.tabs.remove(createdTabId);
+          return { ok: false, error: "slot_changed" };
+        }
         srcTabId = current.id;
         sourceTabUrl = current.url;
-        try {
-          await _pbpWithPreviewSlotLock(async () => {
-            const curSlot = (await chrome.storage.local.get(MP_KEY))[MP_KEY];
-            if (!_isStrangerSlotRecord(curSlot)) {
-              await chrome.storage.local.set({ [MP_KEY]: { ...(curSlot || info), tabId: srcTabId, sourceTabUrl } });
-            }
-          });
-        } catch (e) {
-          console.warn("[reader-history] slot source tab update failed:", e?.name, e?.message);
-        }
+        needsLocalTab = false;
         return { ok: true };
       } catch (e) {
         console.warn("[reader-history] local source tab open failed:", e?.name, e?.message);
@@ -2697,6 +2711,7 @@ const _pbpReaderBoot = (async function () {
       engine = pbpNormalizeExtractEngine(engine);
       inFlight = true;
       attemptedEngine = engine;
+      _pbpRetryLocalSource = null;
       applyAvailability(engine);
       if (sourceEl) {
         sourceEl.setAttribute("aria-busy", "true");
@@ -2709,7 +2724,12 @@ const _pbpReaderBoot = (async function () {
         engine === "jina" ? t("mdEngineExtractingNoteJina") : (engine === "deepseek" ? t("mdEngineExtractingNoteDeepseek") : "")
       );
       let pr;
-      if (engine === "local" && !srcTabId && info.historyReopen === true) {
+      // Once a retry or engine switch is underway, another history click
+      // should focus this reader, not replace it while extraction is pending.
+      if (info.localSourceUnavailable && !await updateLocalSource({ localSourceUnavailable: false })) {
+        pr = { ok: false, error: "slot_changed" };
+      }
+      if (!pr && engine === "local" && needsLocalTab) {
         const prep = await ensureHistoryLocalTab();
         if (!prep.ok) pr = prep;
       }
@@ -2771,6 +2791,17 @@ const _pbpReaderBoot = (async function () {
         inFlight = false;
         return;
       } else {
+        // A reader tab can still be open but show only this error. Tell the
+        // other history entry points to heal it, preserving live articles and
+        // in-progress extractions. Never reopen a private source in a normal tab.
+        const canReopen = engine === "local" && (pr?.error === "tab_unavailable" || pr?.error === "tab_navigated")
+          && nonIncognito && !document.body.classList.contains("video-mode")
+          && !!pbpReaderHistoryRequestableOrigin(sourceTabUrl);
+        if (canReopen) {
+          needsLocalTab = true;
+          _pbpRetryLocalSource = () => retryExtract("local", pr);
+          await updateLocalSource({ localSourceUnavailable: true });
+        }
         // The other engine, when this page can use it: Defuddle needs the
         // source tab, Jina / DeepSeek an http(s) URL (engineUnavailable). The rail's
         // engine switch lives in the collapsed "Source and extraction tools"
@@ -2789,7 +2820,7 @@ const _pbpReaderBoot = (async function () {
           pr && pr.error === "host_permission",
           alt,
           url,
-          pbpExtractFailPrimary(pr && pr.error, attemptedEngine, !!alt)
+          pbpExtractFailPrimary(pr && pr.error, attemptedEngine, !!alt, canReopen)
         );
       }
       // Video pages reach HERE, not the canonical-markdown guard further down:
@@ -2904,7 +2935,7 @@ const _pbpReaderBoot = (async function () {
           const e = seg.getAttribute("data-engine");
           if (inFlight || e === attemptedEngine || seg.getAttribute("aria-disabled") === "true") return;
           if (typeof pbpOcrAbortActive === "function") pbpOcrAbortActive("engine_switch");
-          if (e === "local" && !srcTabId && info.historyReopen === true) retryExtract(e, null);
+          if (e === "local" && needsLocalTab) retryExtract(e, null);
           else if ((e === "jina" || e === "deepseek") && shellPermissionMissing.has(e)) retryExtract(e, { error: "host_permission" });
           else attemptExtract(e);
         });

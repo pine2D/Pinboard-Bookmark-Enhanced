@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="14"><title>Reader History Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="16"><title>Reader History Tests</title>
 <link rel="stylesheet" href="../md-preview.css">
 <style>
 #results { font-family: monospace; padding: 16px; max-width: 960px; }
@@ -294,6 +294,58 @@ function buildEchoMessages(enTable) {
     assert(mock.callsOf("permissions.request").length === 0, "live tab activation must not prompt for permissions");
     assert(mock.callsOf("tabs.create").length === 0, "live tab activation must not open a duplicate tab");
     assert(mock.tabs.find((t) => t.id === 12).active === true, "tab 12 was not activated");
+  });
+
+  await test("history distinguishes a failed local source from a live article or an extraction in progress", async () => {
+    const url = "https://example.com/story";
+    const lastKey = "lost-source";
+    const reader = "chrome-extension://abcdefghijklmnopabcdefghijklmnop/md-preview.html?k=" + lastKey;
+    const slotKey = "md_preview_data_" + lastKey;
+    for (const state of ["restore", "pending"]) {
+      for (const [failed, allowed] of [[false, false], [true, false], [true, true]]) {
+        const slot = { [state]: true, url, tabId: 17, localSourceUnavailable: failed };
+        const mock = freshMock({
+          storage: { local: { [slotKey]: slot } },
+          tabs: [{ id: 45, windowId: 1, active: false, incognito: false, url: reader }],
+          permissionRequestAnswer: allowed,
+        });
+        const result = await pbpOpenReaderFromHistory({ url, lastKey, engine: "local" });
+        const requests = mock.callsOf("permissions.request");
+        assert(!mock.callsOf("tabs.create").length, "must not duplicate the reader");
+        if (!failed) {
+          assert(result.mode === "activated" && !requests.length, "healthy tab should be activated");
+        } else {
+          assert(requests.length === 1 && requests[0].args[0].origins.join() === "https://example.com/*", "wrong grant");
+          if (allowed) {
+            assert(result.mode === "healed" && result.tabId === 45 && result.key !== lastKey, "must recover the existing tab");
+            const next = mock.storageData("local")["md_preview_data_" + result.key];
+            assert(next.historyReopen && next.tabId === null && next.sourceTabUrl === url, "stale source carried over");
+          } else {
+            assert(result.reason === "permission_denied" && !mock.callsOf("tabs.update").length, "denial changed the reader");
+            assert(Object.keys(mock.storageData("local")).length === 1, "denial wrote a slot");
+          }
+        }
+      }
+    }
+  });
+
+  await test("an independent retry while permission is pending keeps the original reader", async () => {
+    const url = "https://example.org/post", lastKey = "concurrent";
+    const slotKey = "md_preview_data_" + lastKey;
+    const reader = "chrome-extension://abcdefghijklmnopabcdefghijklmnop/md-preview.html?k=" + lastKey;
+    const slot = { restore: true, url, localSourceUnavailable: true };
+    const mock = freshMock({
+      storage: { local: { [slotKey]: slot } },
+      tabs: [{ id: 46, windowId: 1, active: false, url: reader }],
+    });
+    chrome.permissions.request = async () => {
+      await chrome.storage.local.set({ [slotKey]: { ...slot, localSourceUnavailable: false } });
+      return true;
+    };
+    const result = await pbpOpenReaderFromHistory({ url, lastKey, engine: "local" });
+    assert(result.mode === "activated" && result.key === lastKey && mock.tabs[0].url === reader, "interrupted retry");
+    const keys = Object.keys(mock.storageData("local")).filter(k => k.startsWith("md_preview_data_"));
+    assert(keys.length === 1 && keys[0] === slotKey, "duplicate slot left behind");
   });
 
   // 5. Orphaned tab healing after extension disable/re-enable wiped storage slot

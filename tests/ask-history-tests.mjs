@@ -24,6 +24,88 @@ let context;
 const checks=[]; const errors=[];
 function check(name,ok,detail){checks.push({name,ok,detail});writeFileSync(out+'/results.json',JSON.stringify({checks,errors},null,2));if(!ok)throw new Error(name+': '+JSON.stringify(detail));}
 
+// Exercise real tabs and the SW on an already-granted origin. The request
+// is fulfilled in-process and every other HTTP request remains blocked.
+async function checkSourceRecovery(sw, base, fixture) {
+ const url = 'https://pinboard.in/reader-recovery-fixture';
+ const slot = 'md_preview_data_recovery';
+ const body = '<article><h1>Across the river</h1>' + Array.from({length: 12}, (_, i) =>
+   '<p>Recovered section ' + i + '. We found a quiet place to read on the other bank. The last ferry had already left the landing, and the path to the village was still dry.</p>').join('') + '</article>';
+ const respond = route => route.fulfill({contentType: 'text/html', body: '<!doctype html><title>Across the river</title>' + body});
+ await context.route(url, respond);
+ const reader = await context.newPage();
+ reader.on('pageerror', error => errors.push(error.message));
+ const sources = () => sw.evaluate(url => chrome.tabs.query({url}), url);
+ const record = () => sw.evaluate(async key => (await chrome.storage.local.get(key))[key], slot);
+ async function loseSource() {
+   // The small restore record is written before the article finishes booting.
+   // Close a fully loaded source and wait for its tab to actually disappear.
+   await reader.evaluate(() => _pbpReaderBoot);
+   const original = context.pages().find(p => p.url() === url);
+   if (!original) throw new Error('source fixture missing before close');
+   await original.close();
+   await reader.waitForFunction(async url => !(await chrome.tabs.query({url})).length, url);
+   await reader.reload();
+   await reader.evaluate(() => _pbpReaderBoot);
+   const saved = await record();
+   check('reload waits for an explicit recovery action', !(await sources()).length && saved?.localSourceUnavailable &&
+     await reader.locator('.es-error button.es-primary').isVisible(),
+     {restore: saved?.restore, unavailable: saved?.localSourceUnavailable, state: await reader.locator('body').getAttribute('class')});
+ }
+ async function recovered() {
+   await reader.locator('#rendered-view').getByText('Recovered section 11.').waitFor();
+   await reader.waitForFunction(async k => (await chrome.storage.local.get(k))[k]?.restore, slot);
+   const tabs = await sources(), saved = await record();
+   check('re-extraction replaces the lost source without changing the reader or saving the body',
+     tabs.length === 1 && saved.tabId === tabs[0].id && !saved.localSourceUnavailable &&
+     saved.sourceTabUrl === url && !saved.markdown && !saved.contentHtml && saved.tags[0] === 'ferry' && saved.description === 'notes');
+   return tabs[0];
+ }
+ try {
+   await reader.setViewportSize({width: 1440, height: 860});
+   const source = await context.newPage();
+   await source.goto(url);
+   const [original] = await sources();
+   await sw.evaluate(({slot, payload}) => chrome.storage.local.set({[slot]: payload}),
+     {slot, payload: {...fixture, url, sourceTabUrl: url, tabId: original.id, tags: ['ferry'], description: 'notes'}});
+   await reader.goto(base + '/md-preview.html?k=recovery');
+   await reader.waitForFunction(async k => (await chrome.storage.local.get(k))[k]?.restore, slot);
+   await reader.bringToFront();
+   await loseSource();
+   // A tabs.create(URL) navigation starts before Playwright can route its
+   // first request. Attach the offline route to a blank tab before navigation.
+   const attached = new Promise(resolve => context.once('page', () => resolve()));
+   await reader.exposeFunction('fixtureAttached', async () => {
+     await attached;
+     return (await record()).localSourceUnavailable;
+   });
+   await reader.evaluate(expected => {
+     const create = chrome.tabs.create.bind(chrome.tabs);
+     chrome.tabs.create = async opts => {
+       if (opts.url !== expected || opts.active !== false) throw new Error('unexpected source tab');
+       const tab = await create({...opts, url: 'about:blank'});
+       if (await window.fixtureAttached()) throw new Error('history still treats a loading reader as failed');
+       return chrome.tabs.update(tab.id, {url: opts.url});
+     };
+   }, url);
+   await reader.locator('.es-error button.es-primary').click();
+   check('retry opens the source in the background', !(await recovered()).active);
+
+   await loseSource();
+   const replacement = await context.newPage();
+   await replacement.goto(url);
+   const [existing] = await sources();
+   await reader.bringToFront();
+   await reader.locator('#rail-history-btn').click();
+   await reader.locator('.rh-open[aria-current="true"]').click();
+   check('current history row reuses the exact matching source', (await recovered()).id === existing.id);
+ } finally {
+   await reader.close();
+   for (const tab of await sources()) await sw.evaluate(id => chrome.tabs.remove(id), tab.id);
+   await context.unroute(url, respond);
+ }
+}
+
 // Keep the first long jump cold: viewing the destination once materializes
 // offscreen paragraphs and would mask the original overshoot.
 async function checkArticleJumps(open, fixture) {
@@ -453,6 +535,7 @@ try{
  check('closing returns to the reading surface',await activeId()==='rendered-view');
  await page.emulateMedia({reducedMotion:'no-preference'});
  await checkArticleJumps(open, previewFixture);
+ await checkSourceRecovery(sw, base, previewFixture);
  await open();await send('What happened?');
  const first=await page.evaluate(async()=>({id:_pbpAskState.sessionId,records:(await pbpAskArchiveRead({owner:pbpDictOwnerScope('ask-fixture')}))[0].records,calls:fixtureCalls,pending:_pbpAskUnpersisted.length}));
  check('completed answer saved with evidence',first.records.length===1&&first.records[0].evidence.length===1&&first.pending===0,first);

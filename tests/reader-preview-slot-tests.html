@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="3"><title>Reader preview slot tests</title></head><body>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="5"><title>Reader preview slot tests</title></head><body>
 <h1>Reader preview slot tests</h1><div id="results"></div>
 <script src="../shared.js"></script>
 <script src="fixtures/chrome-mock.js"></script>
@@ -21,6 +21,54 @@ async function test(name, fn) {
 // Each case boots multiple full reader documents. Keep the shared-slot
 // checks independent of the Send menu's separate extension fixtures.
 (async () => {
+  await test("a private source cannot be reopened in a regular tab", async () => {
+    const key = "md_preview_data_fixture";
+    const slot = { pending: true, engine: "local", tabId: 7, url: "https://example.org/private", sourceIncognito: true };
+    const tab = await pbpSwRealm.bootReader({
+      mock: { storage: { local: { [key]: slot } }, userGesture: true, permissionRequestAnswer: false },
+      beforeScripts(win, mock) {
+        mock.onSendMessage(m => m.type === "reextractMarkdown" ? { ok: false, error: "tab_unavailable" } : null);
+      },
+    });
+    try {
+      const retry = tab.doc.querySelector(".es-error button.es-quiet");
+      retry.click();
+      for (let i = 0; i < 60 && retry.getAttribute("aria-disabled") === "true"; i++) await tick();
+      assert(!tab.mock.storageData("local")[key].localSourceUnavailable, "private source marked for history recovery");
+      assert(!tab.mock.callsOf("permissions.request").length && !tab.mock.callsOf("tabs.create").length, "reopened private source");
+    } finally { tab.iframe.remove(); }
+  });
+
+  await test("a lost source waits for explicit permission and cannot take over a newer slot", async () => {
+    const key = "md_preview_data_fixture", url = "https://example.org/articles/1";
+    const slot = { restore: true, engine: "local", tabId: 7, url, sourceTabUrl: url, nonce: "initial" };
+    const tab = await pbpSwRealm.bootReader({
+      mock: { storage: { local: { [key]: slot } }, userGesture: true, permissionRequestAnswer: false },
+      beforeScripts(win, mock) {
+        mock.onSendMessage(m => m.type === "reextractMarkdown" ? { ok: false, error: "tab_navigated" } : null);
+      },
+    });
+    try {
+      const { doc, mock } = tab;
+      const retry = doc.querySelector(".es-error button.es-primary");
+      assert(retry && mock.storageData("local")[key].localSourceUnavailable, "missing recovery action");
+      assert(!mock.callsOf("permissions.request").length, "reload prompted for permission");
+      retry.click();
+      for (let i = 0; i < 60 && retry.getAttribute("aria-disabled") === "true"; i++) await tick();
+      const requests = mock.callsOf("permissions.request");
+      assert(requests.length === 1 && requests[0].args[0].origins.join() === "https://example.org/*", "wrong grant");
+      assert(mock.storageData("local")[key].localSourceUnavailable && retry.isConnected, "denial discarded retry");
+      await mock.chrome.storage.local.set({ [key]: { ...slot, nonce: "other-reader", tabId: 8 } });
+      mock.chrome.permissions.contains = async () => true;
+      retry.click();
+      for (let i = 0; i < 60 && retry.getAttribute("aria-disabled") === "true"; i++) await tick();
+      assert(!retry.isConnected && doc.querySelector(".es-error"), "stale reader did not stop");
+      const saved = mock.storageData("local")[key];
+      assert(saved.tabId === 8 && !saved.localSourceUnavailable, "stale reader wrote over its replacement");
+      assert(!mock.callsOf("tabs.create").length && !mock.callsOf("tabs.update").length, "opened or navigated a source");
+    } finally { tab.iframe.remove(); }
+  });
+
   await test("same-slot pbpVideoCommitTranscript refuses overwrite on ownership read failure and concurrent writer race", async () => {
     const slotKey = "md_preview_data_fixture";
     const sharedMock = pbpChromeMock.create({
