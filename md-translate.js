@@ -4357,7 +4357,7 @@ function _pbpTrCaptureViewAnchor() {
   return pbpTrViewAnchorPick(candidates);
 }
 
-function _pbpTrSettleViewAnchor(anchor, mode) {
+function _pbpTrSettleViewAnchor(anchor, mode, st) {
   if (!anchor || typeof pbpAiBlockEl !== "function") return;
   const orig = pbpAiBlockEl(anchor.n);
   const target = pbpTrViewAnchorTarget(orig, mode, anchor.side);
@@ -4368,6 +4368,35 @@ function _pbpTrSettleViewAnchor(anchor, mode) {
     const h = target.getBoundingClientRect().height;
     if (h > 0) window.scrollBy({ top: frac * h, behavior: "instant" });
   }
+  if (mode !== "translated" || target === orig || target.parentElement?.id !== "rendered-view") return;
+
+  // Offscreen translated paragraphs can still have their intrinsic placeholder
+  // height at the jump. Wait for the same point in the document to settle,
+  // then correct once. Never follow a new view or fight a reader's next input.
+  const seq = st.viewSeq;
+  const input = new AbortController();
+  const cancel = () => input.abort();
+  for (const type of ["wheel", "pointerdown", "touchstart", "keydown", "pagehide"]) {
+    window.addEventListener(type, cancel, { capture: true, passive: true, signal: input.signal });
+  }
+  const point = () => {
+    const rect = target.getBoundingClientRect();
+    return rect.top + frac * rect.height;
+  };
+  const initial = point() + window.scrollY;
+  let last, frames = 0;
+  function settle() {
+    if (input.signal.aborted || st.viewSeq !== seq || !target.isConnected || !target.getClientRects().length) return cancel();
+    const delta = point(), position = delta + window.scrollY;
+    if (++frames < 6 && (last === undefined || Math.abs(position - last) > 1)) {
+      last = position;
+      requestAnimationFrame(settle);
+      return;
+    }
+    cancel();
+    if (Math.abs(position - initial) > 1 && Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: "instant" });
+  }
+  requestAnimationFrame(settle);
 }
 
 function _pbpTrApplyMode(st, mode, anchor, focusHandoff) {
@@ -4392,7 +4421,7 @@ function _pbpTrApplyMode(st, mode, anchor, focusHandoff) {
     if (document.querySelector("#rendered-view .pb-comment-body")) return _pbpTrSerializeForumView(mode);
     return pbpTrComposeView(mode, _pbpTrArticleItems(st, mode));
   };
-  _pbpTrSettleViewAnchor(anchor, mode);
+  _pbpTrSettleViewAnchor(anchor, mode, st);
 }
 
 function _pbpTrSetMode(st, mode, persist) {

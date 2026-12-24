@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="pbp-expected-count" content="12"><title>md-translate Runtime Tests</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="pbp-expected-count" content="14"><title>md-translate Runtime Tests</title>
 <link rel="stylesheet" href="../md-preview.css">
 <style>
 #results { font-family: monospace; padding: 16px; }
@@ -176,6 +176,83 @@ function makeOpenAiSseResponse(opts = {}) {
       const hTable = pbpTrBlockHash(tableMd);
       assert(typeof hTable === "string" && hTable !== pbpAiHash(tableMd),
         "parenthesized Wikipedia link inside table diverges from v1 and receives s2 structural salt");
+    });
+
+    await test("translation-only paragraphs keep the original rhythm across wrappers and untranslated blocks", async () => {
+      const view = document.getElementById("rendered-view");
+      const blocks = ["First", "Second", "Fallback", "## Heading", "- One\n- Two", "Last"];
+      view.innerHTML = renderMarkdown(blocks.join("\n\n"));
+      const gaps = (els) => {
+        const boxes = els.map((e) => e.getBoundingClientRect());
+        assert(boxes.length === blocks.length && boxes.every((b) => b.height > 0), "all blocks laid out");
+        return boxes.slice(1).map((box, i) => box.top - boxes[i].bottom);
+      };
+      const originals = Array.from(view.children);
+      // Let content-visibility resolve the 200px intrinsic placeholders before measuring.
+      const laidOut = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      await laidOut();
+      const baseline = gaps(originals);
+      assert(baseline[0] > 0, "positive original paragraph margin");
+      const st = { mode: "original", target: { code: "en" }, trMd: {}, rev: 0 };
+      const indexed = pbpAiIndexBlocks(view);
+      try {
+        indexed.forEach((b, i) => {
+          if (i !== 2) _pbpTrFill(st, { n: b.n, rev: 0, shielded: { slots: [] } }, blocks[i]);
+        });
+        document.body.classList.add("tr-only");
+        const visible = originals.map((el, i) => i === 2 ? el : el.nextElementSibling.firstElementChild);
+        await laidOut();
+        const actual = gaps(visible);
+        actual.forEach((gap, i) => assert(Math.abs(gap - baseline[i]) < 0.5,
+          "gap after " + blocks[i] + ": " + gap + " vs " + baseline[i]));
+        assert(visible.slice(0, 2).every((el) =>
+          [el, el.parentElement].some((e) => getComputedStyle(e).contentVisibility === "auto")),
+          "offscreen translated text can still skip layout");
+      } finally {
+        document.body.classList.remove("tr-only");
+        view.replaceChildren();
+        pbpAiIndexBlocks(view);
+      }
+    });
+
+    await test("translation-only landing follows late layout but yields to input and newer views", async () => {
+      const view = document.getElementById("rendered-view");
+      const scrollBy = window.scrollBy;
+      const frames = window.requestAnimationFrame;
+      const queue = [];
+      try {
+        view.innerHTML = "<p>First</p>";
+        pbpAiIndexBlocks(view);
+        const st = { mode: "translated", target: { code: "en" }, trMd: {}, rev: 0, viewSeq: 1 };
+        _pbpTrFill(st, { n: 1, rev: 0, shielded: { slots: [] } }, "Translated");
+        const tr = view.querySelector(".pb-tr");
+        document.body.classList.add("tr-only");
+        tr.scrollIntoView = () => {};
+        window.requestAnimationFrame = (fn) => queue.push(fn);
+        for (const cause of ["wheel", "pointerdown", "keydown", "new-view", "layout"]) {
+          const calls = [];
+          window.scrollBy = ({ top }) => calls.push(top);
+          // The 200px placeholder at 40% is replaced over several frames.
+          let rect = { top: -80, height: 200 };
+          tr.getBoundingClientRect = () => rect;
+          _pbpTrSettleViewAnchor({ n: 1, side: "orig", frac: 0.4 }, "translated", st);
+          if (cause === "new-view") st.viewSeq++;
+          else if (cause !== "layout") window.dispatchEvent(new Event(cause));
+          for (let frame = 0; queue.length && frame < 10; frame++) {
+            if (frame === 1) rect = { top: -40, height: 110 };
+            if (frame === 2) rect = { top: 40, height: 120 };
+            queue.shift()();
+          }
+          assert(!queue.length, "bounded work");
+          assert(calls.join() === (cause === "layout" ? "80,88" : "80"), cause + ": " + calls);
+        }
+      } finally {
+        window.requestAnimationFrame = frames;
+        window.scrollBy = scrollBy;
+        document.body.classList.remove("tr-only");
+        view.replaceChildren();
+        pbpAiIndexBlocks(view);
+      }
     });
 
     await test("a code-only article does not claim initialization before the first usable transcript", async () => {

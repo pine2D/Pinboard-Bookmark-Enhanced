@@ -1392,10 +1392,17 @@ body.tr-only #rendered-view blockquote blockquote > .pb-comment-body:first-child
 
 /* ---- Content rendering optimization ---- */
 /* Skip layout/paint for off-screen content — massive scroll perf win on long pages */
-#rendered-view > * {
+#rendered-view > *,
+body.tr-only #rendered-view > .pb-tr > * {
   content-visibility: auto;
   contain-intrinsic-size: auto 200px;
 }
+
+/* Each translation has a wrapper. Layout containment on that wrapper traps
+   both paragraph margins inside it, doubling the gap between translations.
+   In translation-only mode skip the actual content blocks instead, just as
+   for originals. The wrapper stays in normal flow for margin collapsing. */
+body.tr-only #rendered-view > .pb-tr { content-visibility: visible; }
 
 /* ---- Reading-stats row (header) — plain text, not a pill (rail redesign
    spec sec.3: demoted from .stats-badge so it reads as secondary metadata,
