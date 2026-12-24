@@ -187,9 +187,17 @@ function makeOpenAiSseResponse(opts = {}) {
       const gap = (a, b) => b.getBoundingClientRect().top - a.getBoundingClientRect().bottom;
       const laidOut = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       try {
-        document.body.classList.add("tr-bilingual");
         _pbpTrFill(st, { n: blocks[0].n, rev: 0, shielded: { slots: [] } }, "第一段");
+        // Mirror the blanket reduced-motion duration even on a regular desktop.
+        // The view anchor reads layout in the same task as the mode change.
+        first.style.transitionDuration = "0.01ms";
+        const margin = () => parseFloat(getComputedStyle(first).marginBottom);
+        const ordinary = margin();
+        document.body.classList.add("tr-bilingual");
+        const atSwitch = margin();
+        assert(atSwitch < ordinary, "paired margin changes before restoring the anchor");
         await laidOut();
+        assert(margin() === atSwitch, "no delayed shift after the jump");
         const tr = first.nextElementSibling;
         const inner = gap(first, tr.firstElementChild);
         const outer = gap(tr.firstElementChild, second);
@@ -198,6 +206,7 @@ function makeOpenAiSseResponse(opts = {}) {
         assert(getComputedStyle(pending).marginBottom === getComputedStyle(last).marginBottom &&
           parseFloat(getComputedStyle(pending).marginBottom) > 0, "untranslated source keeps its margin");
         document.body.classList.remove("tr-bilingual");
+        assert(margin() === ordinary, "original margin returns synchronously");
         await laidOut();
         assert(Math.abs(gap(first, second) - outer) < 0.5, "original mode restores the ordinary gap");
       } finally {

@@ -3559,6 +3559,9 @@ html.pbp-tr-view-transition::view-transition-new(pbp-tr-article) { animation-nam
 /* Only a paired source paragraph yields its bottom margin. Otherwise its
    1em wins over the translation's smaller top margin when they collapse. */
 body.tr-bilingual #rendered-view > p[data-pb-tr-done] { margin-bottom: 0; }
+/* Even the 0.01ms reduced-motion duration can defer the margin change past
+   scroll restoration. Settle paired paragraphs immediately in both directions. */
+#rendered-view > p[data-pb-tr-done] { transition-property: none; }
 /* Cross-script optical pairing in bilingual view: CJK ideographs fill ~90% of
    their em-box so 0.94em matches 1em Latin above; conversely, an alphabetic
    translation under a CJK original stays at 1em (de-emphasized via --fg-secondary
