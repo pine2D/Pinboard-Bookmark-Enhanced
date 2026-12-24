@@ -458,14 +458,31 @@ function renderLoadingState(message, note) {
   pbpAnnounce(note ? message + " " + note : message);
 }
 
-// Heuristic detection of the ARTICLE's script from its text, so #rendered-view gets a
-// lang attribute and :lang() picks the correct CJK font (a Simplified-only stack draws
-// Traditional text with wrong glyph forms). Zero-dependency; samples the head of the text.
+// Use the same bounded prose sample for script choice and minority checks.
+// A code example can be in an entirely different language from its explanation.
+function pbpReaderLangSample(text) {
+  const sample = String(text || "").slice(0, 4000);
+  if (!/[`~<]/.test(sample)) return sample;
+  const fenced = _pbpFenceTracker();
+  return sample.split("\n").filter((line) => !fenced(line)).join("\n")
+    .replace(/<pre\b[^>]*>[\s\S]*?<\/pre>|<code\b[^>]*>[\s\S]*?<\/code>|(`+)[\s\S]*?\1/gi, " ");
+}
+
 function detectArticleLang(text) {
-  if (!text) return "";
-  const s = text.slice(0, 4000);
-  if (/[぀-ゟ゠-ヿ]/.test(s)) return "ja"; // Hiragana / Katakana
-  if (/[가-힣]/.test(s)) return "ko";              // Hangul syllables
+  return pbpReaderScript(pbpReaderLangSample(text), "");
+}
+
+function pbpReaderScript(s, declared) {
+  const kana = (s.match(/[\p{Script=Hiragana}\p{Script=Katakana}]/gu) || []).length;
+  const hangul = (s.match(/\p{Script=Hangul}/gu) || []).length;
+  if (kana || hangul) {
+    // A borrowed name must not switch every Han glyph or suppress Translate.
+    // Reuse the one-tenth minority rule within CJK. A matching declaration
+    // also protects Japanese titles made almost entirely of kanji.
+    const han = (s.match(/\p{Script=Han}/gu) || []).length;
+    const lang = hangul > kana ? "ko" : "ja";
+    if (Math.max(kana, hangul) * 10 >= han + kana + hangul || declared.split("-")[0].toLowerCase() === lang) return lang;
+  }
   if (/[一-鿿]/.test(s)) {                          // Han → Simplified vs Traditional
     const simp = (s.match(/[国对见图书龙东车马门话语说题际还买卖产权观难应当么这样实现单关闭过]/g) || []).length;
     const trad = (s.match(/[國對見圖書龍東車馬門話語說題際還買賣產權觀難應當麼這樣實現單關閉過]/g) || []).length;
@@ -514,7 +531,8 @@ function pbpReaderDeclaredLang(declared) {
 // carries about a word -- counting letters instead made a bilingual article
 // look like an English one with a few Chinese words). A CJK declaration never
 // overrides the detector (it picks Simplified vs Traditional glyphs better
-// than a site-wide template tag).
+// than a site-wide template tag). A matching ja/ko hint can corroborate
+// sparse kana or Hangul in a Han-heavy passage (pbpReaderScript).
 // Glyphs can only say "Arabic script" / "Hebrew script": the detector answers
 // "ar" / "he" for a Persian, Urdu or Yiddish page too. A page declaring a
 // language of the SAME script keeps its own tag (2026-10-19 reader critique:
@@ -542,17 +560,17 @@ function pbpReaderIsRtlLang(lang) {
   return PBP_READER_SAME_SCRIPT_LANGS.ar.includes(base) || PBP_READER_SAME_SCRIPT_LANGS.he.includes(base);
 }
 function pbpReaderArticleLang(text, declared) {
-  const detected = detectArticleLang(text);
+  const sample = pbpReaderLangSample(text);
   const tag = pbpReaderDeclaredLang(declared);
+  const detected = pbpReaderScript(sample, tag);
   if (detected && tag && (PBP_READER_SAME_SCRIPT_LANGS[detected] || []).includes(tag.split("-")[0].toLowerCase())) return tag;
   if (detected && tag && !/^(zh|ja|ko)(-|$)/i.test(tag) && tag.split("-")[0].toLowerCase() !== detected.split("-")[0]) {
-    const sample = String(text || "").slice(0, 4000);
     const script = (sample.match(/[一-鿿぀-ゟ゠-ヿ가-힣]/g) || []).length
       + (sample.match(/[\u0590-\u05FF\u0600-\u06FF]+/g) || []).length;
     const latin = (sample.match(/[A-Za-zÀ-ɏЀ-ӿ]+/g) || []).length;
     if (script * 10 < script + latin) return tag;
   }
-  return detected || pbpReaderFallbackLang(text, declared);
+  return detected || pbpReaderFallbackLang(sample, declared);
 }
 
 // Monotonic article generation counter. renderArticleContent() captures it at

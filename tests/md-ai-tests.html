@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1335"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1338"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -6806,6 +6806,28 @@ suiteIf("md-translate.js: _pbpTrViewLang", "_pbpTrViewLang", () => {
 });
 suiteIf("md-preview.js: pbpReaderArticleLang", "pbpReaderArticleLang", () => {
   const english = "Serendipity is the occurrence of events by chance in a happy or beneficial way. ".repeat(8);
+  test("a short kana or Hangul quotation does not relabel a Chinese article or hide Translate", () => {
+    const cn = "图书馆靠窗的座位上放着一本旧地图，书里记下了东门外几条街道的名字。".repeat(3);
+    for (const [quote, target] of [["まち", "ja"], ["도시", "ko"]]) {
+      const lang = pbpReaderArticleLang(cn + "一角写着「" + quote + "」。", "zh-CN");
+      assertEq(lang, "zh-Hans", "Chinese prose with " + quote);
+      assert(!_pbpTrShouldHideEntry(lang, target), "entry for " + target);
+      assertEq(detectArticleLang(cn + quote), "zh-Hans", "no declaration");
+    }
+    assertEq(pbpReaderArticleLang("這本圖書是從東門買回來的。".repeat(5) + "서울", "zh-CN"), "zh-Hant", "Traditional majority still corrects the template");
+  });
+  test("code examples do not decide the prose language", () => {
+    const prose = "这里介绍这段代码的用途。";
+    assertEq(pbpReaderArticleLang(prose + ' `const s = "こんにちは世界"`', "zh"), "zh-Hans", "inline");
+    assertEq(pbpReaderArticleLang("~~~js\n" + "도시".repeat(20) + "\n~~~\n" + prose, "zh-CN"), "zh-Hans", "fenced");
+  });
+  test("Japanese and Korean prose survive Chinese templates and each other's short quotes", () => {
+    const jp = "図書館の窓から古い街並みが見えた。".repeat(4);
+    const kr = "도서관 창문 너머로 거리가 보입니다. ".repeat(4);
+    assertEq(pbpReaderArticleLang(jp + "서울", "zh-CN"), "ja", "Japanese prose");
+    assertEq(pbpReaderArticleLang(kr + "まち", "ko"), "ko", "Korean prose");
+    assertEq(pbpReaderArticleLang("東京都市交通局の路線図一覧", "ja-JP"), "ja", "kanji-heavy title");
+  });
   test("an English page quoting a little Chinese keeps its declared language", () => {
     assertEq(pbpReaderArticleLang(english + "他说：「这是意外之喜」。", "en"), "en", "declared en, Han minority");
     assertEq(pbpReaderArticleLang(english + "日本語の引用です。", "en-US"), "en-US", "declared en-US, kana minority");
