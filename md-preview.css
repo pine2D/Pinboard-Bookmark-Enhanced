@@ -309,8 +309,15 @@ body {
 /* Reading payload font stacks: follow --prose-* (sans by default, editorial
    serif under html[data-reader-font="serif"]) while preserving per-script CJK
    priority on every reading container and explicit [lang] block inside it. */
-:is(#article-title, #rendered-view, #skim-body, .ask-q, .ask-a, #explain-pop :is(.xp-term, .xp-excerpt, .xp-md), #fn-pop .fn-pop-body, #pb-hl-card .hl-card-quote, .pbv-text, .pbv-tr) {
+:is(#article-title, #rendered-view, #skim-body, .ask-q, .ask-a, #explain-pop :is(.xp-term, .xp-excerpt, .xp-md), #fn-pop .fn-pop-body, #pb-hl-card .hl-card-quote, .pbv-text, .pbv-tr),
+#rendered-view:lang(vi) .pb-tr[lang] {
   font-family: var(--prose-latin), var(--prose-han-tc), var(--prose-han-sc), var(--prose-han-ja), var(--prose-han-ko), var(--han-rest), var(--prose-generic);
+}
+/* Some Georgia versions detach Vietnamese tone marks. Keep Sitka Text on
+   Windows and prefer complete local serif faces before falling back to Han.
+   The default above lets a translation switch back out of Vietnamese. */
+html[data-reader-font="serif"] :is(#article-title, #rendered-view, #rendered-view .pb-tr):lang(vi) {
+  font-family: "Sitka Text", "Liberation Serif", "Times New Roman", "Noto Serif", var(--prose-han-tc), var(--prose-han-sc), var(--prose-han-ja), var(--prose-han-ko), var(--han-rest), serif;
 }
 :is(#article-title, #rendered-view, #skim-body, .ask-q, .ask-a, #explain-pop :is(.xp-term, .xp-excerpt, .xp-md), #fn-pop .fn-pop-body, #pb-hl-card .hl-card-quote, .pbv-text, .pbv-tr, :is(#rendered-view, #skim-body, .ask-q, .ask-a, #explain-pop .xp-md, #fn-pop .fn-pop-body) [lang]):not(pre, code, kbd, samp):is(:lang(zh-CN), :lang(zh-SG)) {
   font-family: var(--prose-latin), var(--prose-han-sc), var(--prose-han-tc), var(--prose-han-ja), var(--prose-han-ko), var(--han-rest), var(--prose-generic);

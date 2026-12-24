@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="pbp-expected-count" content="16"><title>md-translate Runtime Tests</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="pbp-expected-count" content="17"><title>md-translate Runtime Tests</title>
 <link rel="stylesheet" href="../md-preview.css">
 <style>
 #results { font-family: monospace; padding: 16px; }
@@ -228,6 +228,44 @@ function makeOpenAiSseResponse(opts = {}) {
         assert(!strict(source.querySelector("code")) && !strict(source.querySelector("span")), "language and code boundaries");
       } finally {
         document.body.classList.remove("tr-bilingual");
+        view.removeAttribute("lang");
+        view.replaceChildren();
+        pbpAiIndexBlocks(view);
+      }
+    });
+
+    await test("Vietnamese serif text keeps tone marks with vowels without changing other reading fonts", () => {
+      const view = document.getElementById("rendered-view");
+      const title = document.getElementById("article-title");
+      const family = (el) => getComputedStyle(el).fontFamily;
+      const tone = "Thành phố bên bờ biển";
+      try {
+        view.lang = title.lang = "en";
+        view.innerHTML = "<p>City by the sea <code>A12</code></p>";
+        const [block] = pbpAiIndexBlocks(view);
+        const st = { mode: "bilingual", target: { code: "vi" }, trMd: {}, rev: 0 };
+        const fill = (text) => _pbpTrFill(st, { n: block.n, rev: 0, shielded: { slots: [] } }, text);
+        document.body.classList.add("tr-bilingual");
+        fill(tone);
+        const source = view.firstElementChild;
+        const tr = source.nextElementSibling.firstElementChild;
+        const mono = family(source.querySelector("code"));
+        assert(family(tr) === family(source), "sans unchanged");
+        pbpTypoApplyFamily("serif");
+        const english = family(source);
+        const viet = family(tr);
+        assert(viet !== english && !viet.includes("Georgia"), "avoid incomplete Georgia for Vietnamese");
+        assert(tr.textContent === tone, "unchanged translation");
+        view.lang = title.lang = "vi-VN";
+        st.target.code = "en";
+        fill("City by the sea");
+        assert(family(title) === viet && family(source) === viet, "regional tag on title and article");
+        assert(family(source.nextElementSibling.firstElementChild) === english, "English translation resets the stack");
+        assert(family(source.querySelector("code")) === mono, "inline code stays monospace");
+      } finally {
+        pbpTypoApplyFamily("sans");
+        document.body.classList.remove("tr-bilingual");
+        title.removeAttribute("lang");
         view.removeAttribute("lang");
         view.replaceChildren();
         pbpAiIndexBlocks(view);
