@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="pbp-expected-count" content="15"><title>md-translate Runtime Tests</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="pbp-expected-count" content="16"><title>md-translate Runtime Tests</title>
 <link rel="stylesheet" href="../md-preview.css">
 <style>
 #results { font-family: monospace; padding: 16px; }
@@ -202,6 +202,33 @@ function makeOpenAiSseResponse(opts = {}) {
         assert(Math.abs(gap(first, second) - outer) < 0.5, "original mode restores the ordinary gap");
       } finally {
         document.body.classList.remove("tr-bilingual");
+        view.replaceChildren();
+        pbpAiIndexBlocks(view);
+      }
+    });
+
+    await test("strict Japanese line breaks follow the prose language on either side of a translation", () => {
+      const view = document.getElementById("rendered-view");
+      const strict = (el) => getComputedStyle(el).lineBreak === "strict";
+      try {
+        view.lang = "zh-Hans";
+        view.innerHTML = "<p>码头</p><p lang='ko'>부두</p>";
+        const [source, korean] = view.children;
+        const [block] = pbpAiIndexBlocks(view);
+        const st = { mode: "bilingual", target: { code: "ja" }, trMd: {}, rev: 0 };
+        document.body.classList.add("tr-bilingual");
+        _pbpTrFill(st, { n: block.n, rev: 0, shielded: { slots: [] } }, "フェリー乗り場が見つかった。");
+        const translation = source.nextElementSibling.firstElementChild;
+        assert(strict(translation) && !strict(source) && !strict(korean), "Japanese translation only");
+        view.lang = "ja-JP";
+        source.innerHTML = "見つかった。<code>test</code><span lang='zh-Hant'>碼頭</span>";
+        st.target.code = "en";
+        _pbpTrFill(st, { n: block.n, rev: 0, shielded: { slots: [] } }, "Landing");
+        assert(strict(source) && !strict(source.nextElementSibling.firstElementChild), "Japanese original only");
+        assert(!strict(source.querySelector("code")) && !strict(source.querySelector("span")), "language and code boundaries");
+      } finally {
+        document.body.classList.remove("tr-bilingual");
+        view.removeAttribute("lang");
         view.replaceChildren();
         pbpAiIndexBlocks(view);
       }

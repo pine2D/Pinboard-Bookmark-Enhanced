@@ -930,6 +930,12 @@ body.ask-open #zen-bar { right: calc(480px + 12px); }
 #explain-pop .xp-md :is(p, li) {
   text-wrap: pretty;
 }
+/* JLReq 3.1.7: avoid starting Japanese prose lines with small kana or
+   prolonged sound marks. A translation follows its own language. */
+#rendered-view :is(p, li, blockquote):lang(ja) { line-break: strict; }
+#rendered-view :is(p, li, blockquote):lang(ja) :is(pre, code, kbd, samp, [lang]:not(:lang(ja))) {
+  line-break: auto;
+}
 /* Tall-diacritic and stacked-conjunct scripts keep a higher leading floor so
    marks never collide even when the Compact (1.6) tier is selected. */
 :is(#rendered-view, #ask-thread, #skim-body) :is(p, li):is(:lang(ar), :lang(fa), :lang(ur), :lang(hi), :lang(bn), :lang(as), :lang(ta), :lang(ml), :lang(kn), :lang(th), :lang(my)) {
