@@ -67,6 +67,27 @@ async function checkTocFollow(page) {
   }
 }
 
+async function checkBilingualSwitch(page) {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await readSample(page, 1440, { article: 'long', size: 220, view: 'translated', progress: 'full' });
+  const heading = page.locator('#crossing + .pb-tr');
+  const top = () => heading.evaluate(async el => {
+    for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame);
+    return el.getBoundingClientRect().top;
+  });
+  await page.locator('#rendered-view .pb-tr a[href="#crossing"]').click();
+  await page.waitForFunction(() => !pbpArticleJumpActive());
+  const before = await top();
+  assert.ok(Math.abs(before) < 2, 'jump missed the translated heading: ' + before);
+  // Chromium sometimes chooses this heading as its own anchor. Exercise
+  // the mode switch even when the browser cannot help it.
+  await page.evaluate(() => { document.documentElement.style.overflowAnchor = 'none'; });
+  await page.locator('#tr-view-toggle [data-tr-mode="bilingual"]').click();
+  await page.locator('body.tr-bilingual').waitFor();
+  const after = await top();
+  assert.ok(Math.abs(after - before) < 2, 'translated heading moved on entering bilingual: ' + after);
+}
+
 async function checkLateTranslation(page) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   for (const [view, side, action] of [
@@ -278,6 +299,7 @@ try {
   assert.equal(await view.evaluate(el => el.ownerDocument.defaultView.scrollY), 0);
   await checkReadingKeys(page);
   await checkTocFollow(page);
+  await checkBilingualSwitch(page);
   await checkLateTranslation(page);
   assert.deepEqual(errors, []);
   console.log('[reader-samples] PASS: five articles, seven language runs, deferred translation and scroll retention, math, diagram, cold jump, reopen, paging, search, TOC and zen');

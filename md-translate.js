@@ -4392,13 +4392,36 @@ function _pbpTrViewportBlock(view, includeGap = false) {
   return null;
 }
 
-function _pbpTrAnchorInput() {
+// A view switch or a batch of translations can change heights above the
+// reading point for several frames. Follow only movement in the document:
+// native anchoring may already have compensated, or the reader may have
+// moved the scrollbar. A null measurement retires a stale destination.
+function _pbpTrFollowReadingPoint(last, measure, finish) {
   const input = new AbortController();
   const cancel = () => input.abort();
   for (const type of ["wheel", "pointerdown", "touchstart", "keydown", "pagehide", "popstate"]) {
     window.addEventListener(type, cancel, { capture: true, passive: true, signal: input.signal });
   }
-  return input;
+  let frames = 0, stable = 0;
+  function settle() {
+    const delta = input.signal.aborted ? null : measure();
+    if (delta != null) {
+      const position = window.scrollY + delta;
+      const moved = Math.abs(position - last) > 1;
+      if (moved && Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: "instant" });
+      last = position;
+      // A correction reveals more auto-sized blocks. Chromium can leave
+      // one quiet frame between successive rounds of layout.
+      stable = moved ? 0 : stable + 1;
+      if (++frames < 16 && stable < 2) {
+        requestAnimationFrame(settle);
+        return;
+      }
+    }
+    cancel();
+    finish?.();
+  }
+  requestAnimationFrame(settle);
 }
 
 // A streamed batch may fill below the reader first, then replace the very
@@ -4423,28 +4446,14 @@ function _pbpTrBeforeFill(st, n) {
   const before = hit.el.getBoundingClientRect();
   const inset = Math.max(0, before.top);
   const frac = Math.max(0, -before.top / before.height);
-  const input = _pbpTrAnchorInput();
-  const finish = () => { input.abort(); st.fillAnchor = null; };
-  let last = window.scrollY, frames = 0;
-  function settle() {
-    if (input.signal.aborted || batch.first > hit.n || st.rev !== rev || st.viewSeq !== viewSeq
-        || st.trMd !== trMd || st.mode !== mode || !orig?.isConnected || inactive()) return finish();
+  _pbpTrFollowReadingPoint(window.scrollY, () => {
+    if (batch.first > hit.n || st.rev !== rev || st.viewSeq !== viewSeq
+        || st.trMd !== trMd || st.mode !== mode || !orig?.isConnected || inactive()) return null;
     const target = hit.side === "orig" && orig.classList.contains("pb-show-orig")
       ? orig : pbpTrViewAnchorTarget(orig, mode, hit.side);
     const rect = target.getBoundingClientRect();
-    if (!rect.height) return finish();
-    // Native scroll anchoring may already have done part or all of the work.
-    // Only follow a moving document point, never a moving scrollbar.
-    const delta = rect.top + frac * rect.height - inset;
-    const position = window.scrollY + delta;
-    const moved = Math.abs(position - last) > 1;
-    if (moved && Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: "instant" });
-    last = position;
-    // content-visibility may replace estimated heights on subsequent frames.
-    if (++frames < 6 && (frames < 2 || moved)) requestAnimationFrame(settle);
-    else finish();
-  }
-  requestAnimationFrame(settle);
+    return rect.height ? rect.top + frac * rect.height - inset : null;
+  }, () => { st.fillAnchor = null; });
 }
 
 function _pbpTrSettleViewAnchor(anchor, mode, st) {
@@ -4458,35 +4467,18 @@ function _pbpTrSettleViewAnchor(anchor, mode, st) {
     const h = target.getBoundingClientRect().height;
     if (h > 0) window.scrollBy({ top: frac * h, behavior: "instant" });
   }
-  if (target.parentElement?.id !== "rendered-view") return;
-  const toTranslation = mode === "translated" && target !== orig;
-  const toOriginal = mode === "original" && anchor.side === "tr";
-  if (!toTranslation && !toOriginal) return;
-
-  // Either side can still have its intrinsic placeholder
-  // height at the jump. Wait for the same point in the document to settle,
-  // then correct once. Never follow a new view or fight a reader's next input.
-  const seq = st.viewSeq;
-  const input = _pbpTrAnchorInput();
-  const cancel = () => input.abort();
+  // Even if we stay on the same side, entering bilingual reveals originals
+  // above it whose content-visibility placeholders may still be 200px tall.
+  const { viewSeq, rev } = st;
   const point = () => {
     const rect = target.getBoundingClientRect();
     return rect.top + frac * rect.height;
   };
-  const initial = point() + window.scrollY;
-  let last, frames = 0;
-  function settle() {
-    if (input.signal.aborted || st.viewSeq !== seq || !target.isConnected || !target.getClientRects().length) return cancel();
-    const delta = point(), position = delta + window.scrollY;
-    if (++frames < 6 && (last === undefined || Math.abs(position - last) > 1)) {
-      last = position;
-      requestAnimationFrame(settle);
-      return;
-    }
-    cancel();
-    if (Math.abs(position - initial) > 1 && Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: "instant" });
-  }
-  requestAnimationFrame(settle);
+  _pbpTrFollowReadingPoint(point() + window.scrollY, () => {
+    if (st.viewSeq !== viewSeq || st.rev !== rev || !target.isConnected || !target.getClientRects().length
+        || (typeof pbpArticleJumpActive === "function" && pbpArticleJumpActive())) return null;
+    return point();
+  });
 }
 
 function _pbpTrApplyMode(st, mode, anchor, focusHandoff) {
