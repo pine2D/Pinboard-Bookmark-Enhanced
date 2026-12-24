@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1071"><title>md-convert Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1078"><title>md-convert Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -158,6 +158,38 @@ function assertEq(actual, expected, label) {
     composeStyledHtml(img, { title: "t", url: "https://x.test/" });
   } catch (e) { thrown = String(e && e.message || e); }
   check("exports with ==x== in image alt do not throw", thrown === "", thrown);
+})();
+
+// A reading stays attached to its base across HTML -> Markdown -> reader/export.
+(() => {
+  const ja = '<p>朝、<ruby lang="ja" class="label">図書館<rp>（</rp><rt style="color:red">としょかん</rt><rp>）</rp></ruby>へ。</p>';
+  const md = htmlToMarkdown(ja);
+  const view = document.createElement("div");
+  view.innerHTML = renderMarkdown(md);
+  const ruby = view.querySelector("p > ruby");
+  check("ruby keeps Japanese base, reading, fallback parentheses and language",
+    ruby?.lang === "ja" && ruby.firstChild.textContent === "図書館" &&
+    ruby.querySelector("rt")?.textContent === "としょかん" && ruby.querySelectorAll("rp").length === 2, md);
+  check("ruby strips presentation attributes from the Markdown source", !/style=|class=/.test(md), md);
+  check("ruby survives the second pass used for per-block Markdown", htmlToMarkdown(view.innerHTML) === md, md);
+  const linked = htmlToMarkdown('<p><ruby><a href="/library">図書館</a><rt><a href="/reading">としょかん</a></rt></ruby></p>',
+    { baseUrl: "https://example.com/book" });
+  view.innerHTML = renderMarkdown(linked);
+  const again = htmlToMarkdown(view.innerHTML);
+  const page = new DOMParser().parseFromString(composeStyledHtml(again, { title: "読書" }), "text/html");
+  for (const [label, doc] of [["preview", view], ["export", page]]) {
+    check("ruby preserves base and reading links in " + label,
+      doc.querySelector("ruby > a")?.getAttribute("href") === "https://example.com/library" &&
+      doc.querySelector("ruby > rt > a")?.getAttribute("href") === "https://example.com/reading", linked);
+  }
+  const zh = htmlToMarkdown("<p>走進<ruby>圖<rt>ㄊㄨˊ</rt>書<rt>ㄕㄨ</rt>館<rt>ㄍㄨㄢˇ</rt></ruby>。</p>");
+  const exported = new DOMParser().parseFromString(composeStyledHtml(zh, { title: "閱讀" }), "text/html");
+  const readings = Array.from(exported.querySelectorAll("ruby > rt"), (rt) => rt.previousSibling.textContent + ":" + rt.textContent);
+  assertEq(readings.join("|"), "圖:ㄊㄨˊ|書:ㄕㄨ|館:ㄍㄨㄢˇ", "Bopomofo stays paired per character in standalone HTML");
+  const literal = htmlToMarkdown("<p><ruby>字<rt>&lt;例&gt; &amp; &lt;b&gt;字&lt;/b&gt;</rt></ruby></p>");
+  view.innerHTML = renderMarkdown(literal);
+  check("literal markup in an annotation stays text", view.querySelector("rt")?.textContent === "<例> & <b>字</b>" &&
+    !view.querySelector("rt b"), literal);
 })();
 
 // ---- Dedup smoke: htmlToMarkdown exists once and both contexts use the SAME global ----

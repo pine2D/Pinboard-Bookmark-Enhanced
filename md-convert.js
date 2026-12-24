@@ -100,7 +100,7 @@ function _splitMergedComments(html) {
 // opts.baseUrl absolutizes relative a[href] before conversion (see
 // _pbpAbsolutizeLinks); relative img src stays untouched here — that is
 // applyImagePolicy's job at export time.
-// Module-level singleton (perf): building a TurndownService + its 8 custom rules on
+// Module-level singleton (perf): building a TurndownService + its custom rules on
 // every call was a real multiplier when pbpAiMdOf() converts a page block by block
 // (a forum thread is hundreds of blocks). turndown() holds no per-call mutable state,
 // and the table/callout rules already call td.turndown() reentrantly on the same
@@ -544,6 +544,32 @@ function _pbpGetTurndown() {
       }
       const quoted = body ? body.split("\n").map((l) => (l.length ? "> " + l : ">")).join("\n") : ">";
       return "\n\n> [!" + type + "]\n" + quoted + "\n\n";
+    }
+  });
+  // Markdown has no ruby syntax. Keep the base/reading order, including
+  // fallback parentheses, without copying page attributes or arbitrary HTML.
+  td.addRule("ruby", {
+    filter: "ruby",
+    replacement: (_content, node) => {
+      /** @returns {string} */
+      const inline = (part) => {
+        if (part.nodeType === 3) return td.escape(_xmlEscape(part.nodeValue));
+        if (part.nodeType !== 1 || /^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(part.nodeName)) return "";
+        // Keep links, inline images and code in their normal Markdown forms.
+        // As for table cells, reuse Turndown's escaping and destination rules.
+        if (/^(A|IMG|CODE)$/.test(part.nodeName)) {
+          const copy = part.cloneNode(true);
+          _pbpStripDisallowedAttrs(copy, PBP_COMPLEX_TABLE_ATTRS);
+          return td.turndown(copy.outerHTML);
+        }
+        const content = Array.from(part.childNodes, inline).join("");
+        const tag = part.localName;
+        if (!/^(ruby|rt|rp|rb|rtc|em|strong|i|b|span)$/.test(tag)) return content;
+        const lang = (part.getAttribute("lang") || "").trim();
+        const attr = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i.test(lang) ? ' lang="' + lang + '"' : "";
+        return "<" + tag + attr + ">" + content + "</" + tag + ">";
+      };
+      return inline(node);
     }
   });
   td.addRule("highlight", { filter: "mark", replacement: (c) => "==" + c + "==" });
