@@ -836,11 +836,8 @@ function _pbpSearchElFromRangeStart(range) {
 // Highlight painted above), so the reader is left hunting inside the block.
 // This corrects the block-level landing onto the hit's own rect.
 //
-// Deliberately synchronous, NOT an rAF / scrollend two-phase settle: this path
-// re-runs on every debounced keystroke, and an async settle would re-open the
-// overlapping-scroll regression the `instant` note at the call site records.
-// getBoundingClientRect() forces layout, so the geometry read here is final
-// within the same frame and only one scroll ever happens per jump.
+// Correct immediately, including horizontal overflow. A distant jump can
+// still change the vertical position as nearby translated blocks lay out.
 //
 function _pbpSearchHorizontalScroller(range, rootEl) {
   let cur = range && range.startContainer;
@@ -857,6 +854,14 @@ function _pbpSearchHorizontalScroller(range, rootEl) {
     cur = cur.parentElement;
   }
   return null;
+}
+
+function _pbpSearchHitDelta(rect) {
+  const top = _pbpSearchPopEl?.getBoundingClientRect().bottom || 0;
+  const bottom = (typeof _pbpAskSheetTop === "function" && _pbpAskSheetTop()) || window.innerHeight;
+  const EDGE = 8;
+  if (bottom <= top || (rect.top >= top + EDGE && rect.bottom <= bottom - EDGE)) return 0;
+  return rect.top + rect.height / 2 - (top + bottom) / 2;
 }
 
 function _pbpSearchCalibrateToHit(el, range) {
@@ -883,12 +888,8 @@ function _pbpSearchCalibrateToHit(el, range) {
   try {
     if (!rect.width && !rect.height) return;
     const EDGE = 8;
-    const top = _pbpSearchPopEl?.getBoundingClientRect().bottom || 0;
-    const bottom = (typeof _pbpAskSheetTop === "function" && _pbpAskSheetTop()) || vh;
-    if (bottom > top && (rect.top < top + EDGE || rect.bottom > bottom - EDGE)) {
-      const offset = rect.top + rect.height / 2 - (top + bottom) / 2;
-      if (offset > 0 || window.scrollY > 0) window.scrollBy({ top: offset, behavior: "instant" });
-    }
+    const offset = _pbpSearchHitDelta(rect);
+    if (offset && (offset > 0 || window.scrollY > 0)) window.scrollBy({ top: offset, behavior: "instant" });
     const hScroller = _pbpSearchHorizontalScroller(range, el);
     if (hScroller) {
       const sRect = hScroller.getBoundingClientRect();
@@ -927,9 +928,21 @@ function _pbpSearchPaintCurrent(jump) {
     // AND every debounced keystroke -- typing a 5-letter query queued five
     // overlapping distance-scaled smooth scrolls, leaving the page gliding while
     // the reader is trying to read the hit.
+    const before = window.scrollY;
+    const range = st.ranges[st.idx];
     pbpScrollIntoView(el, { block: "center", behavior: "instant" });
-    // Correct only if the match itself is outside the visible reading area.
-    _pbpSearchCalibrateToHit(el, st.ranges[st.idx]);
+    _pbpSearchCalibrateToHit(el, range);
+    if (range && el?.closest("#rendered-view") && Math.abs(window.scrollY - before) > window.innerHeight) {
+      pbpSettleArticleJump(el, {
+        instant: true, initial: window.scrollY,
+        correction() {
+          if (!_pbpSearchPopEl?.matches(":popover-open") || _pbpSearchInputTimer !== null
+              || st !== _pbpSearchState || st.ranges[st.idx] !== range) return null;
+          const rect = range.getBoundingClientRect();
+          return rect.height ? _pbpSearchHitDelta(rect) : null;
+        }
+      });
+    }
   }
 }
 
@@ -1877,17 +1890,10 @@ function _pbpZenDisarmFade() {
 // pbpRailDrawerClose() -- entering zen from the ONLY reachable mobile path
 // (the zen button inside the open drawer) must not leave body.rail-open /
 // the scrim's visible state / #rail's dialog attributes stranded, or
-// exiting zen would resurrect the drawer overlay; (b) if focus was inside
-// #rail before this call (the rail button that was just clicked, or a
-// keyboard user tabbed onto it before pressing "z"), #rail is about to be
-// display:none'd out from under that focus, so focus is explicitly moved
-// to #zen-exit-btn once the bar exists -- otherwise the browser blurs the
-// vanishing element and focus silently falls back to <body> with no
-// indication of where it went. The ordinary "z"-from-elsewhere path (focus
-// NOT inside #rail) is untouched -- it never had a focus-loss problem, and
-// forcing focus onto the bar in that case would be a needless surprise
-// mid-document.
-function _pbpZenEnter() {
+// exiting zen would resurrect the drawer overlay; (b) move focus out of
+// the disappearing rail. Keyboard users get a visible exit control. A
+// pointer click should leave Space available to page through the article.
+function _pbpZenEnter(fromPointer = false) {
   if (document.body.classList.contains("zen")) return;
   // Zen is a reading mode of the ARTICLE: surface it if a video workspace
   // has the timeline in front (audit U6; no-op elsewhere). Read the outgoing
@@ -1910,9 +1916,8 @@ function _pbpZenEnter() {
   _pbpZenUpdateWidthBtn();
   _pbpZenSettleAnchor(anchor);
   _pbpZenArmFade();
-  if (focusWasInRail) {
-    const exitBtn = document.getElementById("zen-exit-btn");
-    if (exitBtn) exitBtn.focus();
+  if (fromPointer || focusWasInRail) {
+    document.getElementById(fromPointer ? "rendered-view" : "zen-exit-btn")?.focus({ preventScroll: true });
   }
 }
 
@@ -1992,7 +1997,7 @@ function _pbpZenInit() {
     // zen mode hides from the a11y tree entirely, so it is only ever
     // reachable while non-zen, where enter and toggle are the same action.
     btn.setAttribute("aria-keyshortcuts", "z");
-    btn.addEventListener("click", () => _pbpZenEnter());
+    btn.addEventListener("click", e => _pbpZenEnter(e.detail > 0));
     row.appendChild(btn);
     // No width button here any more: outside zen the reading width lives in
     // the "Aa" panel's measure row (_pbpTypoEnsurePop), next to size, spacing

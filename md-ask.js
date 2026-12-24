@@ -495,6 +495,7 @@ function _pbpReaderEnsurePanel() {
   if (typeof ResizeObserver === "function") new ResizeObserver(() => {
     document.body.style.setProperty("--pbp-ask-sheet-h", Math.ceil(panel.getBoundingClientRect().height) + "px");
   }).observe(panel);
+  document.addEventListener("keydown", _pbpAskPageArticle);
   document.addEventListener("keydown", e => {
     if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     if (!_pbpAskIsOpen() || document.body.classList.contains("rail-open") || document.querySelector(":popover-open, dialog[open]")) return;
@@ -3070,14 +3071,29 @@ function _pbpAskSheetTop() {
   return r.top;
 }
 
+// Native paging uses the full window even when the sheet covers most of it.
+// Keep two lines of overlap, capped for very short windows. Leave controls,
+// nested scrollers, the video player and modified selection keys alone.
+function _pbpAskPageArticle(e) {
+  const space = e.key === " ";
+  if (!space && e.key !== "PageDown" && e.key !== "PageUp") return;
+  if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.ctrlKey || e.altKey || e.metaKey || (!space && e.shiftKey)) return;
+  if (!document.body.classList.contains("ask-open") || document.body.matches(".raw-active, .rail-open")) return;
+  // Video study mode hides the article only while its timeline owns the keys.
+  const view = document.getElementById("rendered-view");
+  const el = e.target;
+  if (!view || view.hidden || (el !== document.body && !view.contains(el)) || pbpAskIsTypingTarget(el)
+      || el.closest("button, summary, [role=button], pre, .pb-table-wrap, .katex-display")) return;
+  const free = _pbpAskSheetTop();
+  if (free == null) return;
+  const overlap = Math.min(free / 3, 2 * parseFloat(getComputedStyle(view).lineHeight) || free / 4);
+  e.preventDefault();
+  const direction = e.key === "PageUp" || e.shiftKey ? -1 : 1;
+  window.scrollBy({ top: direction * (free - overlap), behavior: "instant" });
+}
+
 // TOC, citations, notes and footnotes share a single document scroller.
-// The Ask and dictionary tabs share the same bottom sheet.
-let _pbpArticleJump = null;
 function pbpScrollArticleTarget(target, { block = "center", range } = {}) {
-  _pbpArticleJump?.abort();
-  const jump = new AbortController();
-  _pbpArticleJump = jump;
-  const cancel = () => jump.abort();
   const measure = () => {
     const sheet = _pbpAskSheetTop();
     const free = sheet ?? window.innerHeight;
@@ -3098,10 +3114,17 @@ function pbpScrollArticleTarget(target, { block = "center", range } = {}) {
   const behavior = instant ? "instant" : "smooth";
   if (native) pbpScrollIntoView(target, { block, behavior });
   else window.scrollBy({ top: delta, behavior });
+  pbpSettleArticleJump(target, { instant, initial, correction: () => measure().delta });
+}
 
-  // Nested translated text can retain its estimated height for two frames.
-  // Wait for consecutive stable document positions, then correct at most
-  // once. Reader input or a newer jump cancels the whole operation.
+// Nested translated text can retain its estimated height for two frames.
+// Search and article jumps share cancellation and a single final correction.
+let _pbpArticleJump = null;
+function pbpSettleArticleJump(target, { instant, initial, correction }) {
+  _pbpArticleJump?.abort();
+  const jump = new AbortController();
+  _pbpArticleJump = jump;
+  const cancel = () => jump.abort();
   const { signal } = jump;
   const interrupt = () => {
     cancel();
@@ -3118,7 +3141,8 @@ function pbpScrollArticleTarget(target, { block = "center", range } = {}) {
   const settle = () => {
     if (signal.aborted) return;
     if (!target.isConnected || !target.getClientRects().length) return cancel();
-    const fix = measure().delta;
+    const fix = correction();
+    if (fix == null) return cancel();
     const position = window.scrollY + fix;
     if (instant && ++frames < 6 && (previous === undefined || Math.abs(position - previous) > 1)) {
       previous = position;

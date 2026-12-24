@@ -20,6 +20,84 @@ for (const n of [200, 220, 1000, 5000]) {
 }
 const index = makeReaderSamples();
 const errors = [];
+
+// Use the standalone reader for keyboard tests. A focused iframe and its
+// outer dialog otherwise introduce a second scroller and a second Escape.
+async function checkReadingKeys(page) {
+  async function read(width, params) {
+    await page.setViewportSize({ width, height: 860 });
+    const url = new URL('md-preview.html', pathToFileURL(index));
+    url.search = new URLSearchParams(params);
+    await page.goto(url.href);
+    await page.locator('html[data-sample="' + params.article + '"]').waitFor();
+    await page.evaluate(async () => {
+      for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame);
+      document.getElementById('rendered-view').focus({ preventScroll: true });
+    });
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const panel of ['ask', 'dict']) {
+    await read(1180, { article: 'ferry', panel, position: 'middle' });
+    const state = () => page.evaluate(() => ({
+      y: scrollY, free: document.getElementById('ask-panel').getBoundingClientRect().top
+    }));
+    const start = await state();
+    for (const [next, back] of [['PageDown', 'PageUp'], ['Space', 'Shift+Space']]) {
+      await page.keyboard.press(next);
+      const delta = (await state()).y - start.y;
+      assert.ok(delta > start.free / 2 && delta < start.free, panel + ' ' + next + ' moved ' + delta);
+      await page.keyboard.press(back);
+      assert.ok(Math.abs((await state()).y - start.y) <= 1, panel + ' ' + back);
+    }
+    const input = page.locator(panel === 'ask' ? '#ask-input' : '#reader-dict-query');
+    await input.focus();
+    await page.keyboard.press('Space');
+    assert.equal(await input.inputValue(), ' ');
+    assert.equal((await state()).y, start.y);
+  }
+  // Match the visibility switch in md-video.js, without loading a player.
+  assert.deepEqual(await page.evaluate(() => {
+    document.body.classList.add('video-mode');
+    const view = document.getElementById('rendered-view');
+    return [false, true].map(hidden => {
+      view.hidden = hidden;
+      const key = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+      document.body.dispatchEvent(key);
+      return key.defaultPrevented;
+    });
+  }), [true, false], 'page the video article, leave timeline controls alone');
+
+  await read(390, { article: 'long', view: 'translated', progress: 'full', panel: 'dict' });
+  await page.keyboard.press('/');
+  await page.locator('#search-input').fill('第 179 站');
+  await page.waitForFunction(() => document.getElementById('search-count').textContent === '1 / 1');
+  const hit = await page.evaluate(async () => {
+    for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame);
+    const r = CSS.highlights.get('pbp-search-current').values().next().value.getBoundingClientRect();
+    return { top: r.top, bottom: r.bottom, bar: document.getElementById('search-pop').getBoundingClientRect().bottom,
+      sheet: document.getElementById('ask-panel').getBoundingClientRect().top };
+  });
+  assert.ok(hit.top >= hit.bar && hit.bottom <= hit.sheet && hit.bottom > hit.top, JSON.stringify(hit));
+
+  await read(1440, { article: 'ferry', position: 'middle' });
+  await page.click('#rail-zen-btn');
+  await page.locator('#rendered-view:focus').waitFor();
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('zen-bar')).opacity === '0');
+  const y = await page.evaluate(() => scrollY);
+  await page.keyboard.press('Space');
+  await page.waitForFunction(start => scrollY > start + innerHeight / 2, y);
+  await page.locator('body.zen').waitFor();
+  await page.keyboard.press('z');
+  for (const reducedMotion of ['reduce', 'no-preference']) {
+    await page.emulateMedia({ reducedMotion });
+    await page.locator('#rail-zen-btn').waitFor();
+    await page.locator('#rail-zen-btn').press('Enter');
+    await page.locator('#zen-exit-btn:focus').waitFor();
+    await page.keyboard.press('Space');
+    await page.locator('#rail-zen-btn:focus').waitFor();
+  }
+}
+
 let browser;
 try {
   browser = await chromium.launch({ headless: true });
@@ -112,8 +190,9 @@ try {
   await inside('html[data-sample="long"] #preview-url:not([href="' + before + '"])').waitFor();
   await inside('body.tr-only').waitFor();
   assert.equal(await view.evaluate(el => el.ownerDocument.defaultView.scrollY), 0);
+  await checkReadingKeys(page);
   assert.deepEqual(errors, []);
-  console.log('[reader-samples] PASS: five articles, seven language runs, deferred translation, math, diagram, cold jump and reopen');
+  console.log('[reader-samples] PASS: five articles, seven language runs, deferred translation, math, diagram, cold jump, reopen, paging, search and zen');
 } finally {
   try { await browser?.close(); } finally { rmSync(dirname(index), { recursive: true, force: true }); }
 }

@@ -2370,6 +2370,8 @@ html.motion-ready #pb-img-explain-btn:popover-open {
   /* The implicit "all" otherwise delays column and text reflow until after
      position restore. Translations and lists have their own em-based styles. */
   main, .doc-body, #rendered-view, #rendered-view * { transition-duration: 0s !important; }
+  /* Zen restores keyboard focus in the same frame that reveals the rail. */
+  #rail { transition-duration: 0s !important; }
 }
 
 /* ---- Explain popover (md-ask.js) ---- */
