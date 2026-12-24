@@ -1224,6 +1224,10 @@
       // 14. Reader: #pb-hl-bar, #pb-hl-card (Escape + Save + Delete confirm), and #ocr-drop-pop
       await test("md-preview: #pb-hl-bar, #pb-hl-card, and #ocr-drop-pop restore focus across selection Escape, Save, Delete, and Cancel", async () => {
         const { win, doc } = readerRealm;
+        // The previous test closes the footnote popover before the jump and
+        // queued rail scroll finish. A scroll cancels the pending selection bar.
+        await waitFor(() => !win.pbpArticleJumpActive(), "footnote jump settled before selection");
+        await new Promise(resolve => win.requestAnimationFrame(resolve));
         const renderedView = doc.getElementById("rendered-view");
         const p = doc.querySelector("#rendered-view p");
         assert(p && p.firstChild, "expected paragraph text node for highlight");
