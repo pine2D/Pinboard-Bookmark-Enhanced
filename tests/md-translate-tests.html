@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="pbp-expected-count" content="14"><title>md-translate Runtime Tests</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="pbp-expected-count" content="15"><title>md-translate Runtime Tests</title>
 <link rel="stylesheet" href="../md-preview.css">
 <style>
 #results { font-family: monospace; padding: 16px; }
@@ -176,6 +176,35 @@ function makeOpenAiSseResponse(opts = {}) {
       const hTable = pbpTrBlockHash(tableMd);
       assert(typeof hTable === "string" && hTable !== pbpAiHash(tableMd),
         "parenthesized Wikipedia link inside table diverges from v1 and receives s2 structural salt");
+    });
+
+    await test("bilingual paragraphs sit closer to their translation than to the next source", async () => {
+      const view = document.getElementById("rendered-view");
+      view.innerHTML = "<p>First</p><p>Second</p><p>Pending</p><p>Last</p>";
+      const [first, second, pending, last] = view.children;
+      const blocks = pbpAiIndexBlocks(view);
+      const st = { mode: "bilingual", target: { code: "zh-Hans" }, trMd: {}, rev: 0 };
+      const gap = (a, b) => b.getBoundingClientRect().top - a.getBoundingClientRect().bottom;
+      const laidOut = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      try {
+        document.body.classList.add("tr-bilingual");
+        _pbpTrFill(st, { n: blocks[0].n, rev: 0, shielded: { slots: [] } }, "第一段");
+        await laidOut();
+        const tr = first.nextElementSibling;
+        const inner = gap(first, tr.firstElementChild);
+        const outer = gap(tr.firstElementChild, second);
+        assert(inner > 0 && inner < outer, "distinct gaps: " + inner + " / " + outer);
+        assert(Math.abs(outer - gap(pending, last)) < 0.5, "unchanged paragraph rhythm between pairs");
+        assert(getComputedStyle(pending).marginBottom === getComputedStyle(last).marginBottom &&
+          parseFloat(getComputedStyle(pending).marginBottom) > 0, "untranslated source keeps its margin");
+        document.body.classList.remove("tr-bilingual");
+        await laidOut();
+        assert(Math.abs(gap(first, second) - outer) < 0.5, "original mode restores the ordinary gap");
+      } finally {
+        document.body.classList.remove("tr-bilingual");
+        view.replaceChildren();
+        pbpAiIndexBlocks(view);
+      }
     });
 
     await test("translation-only paragraphs keep the original rhythm across wrappers and untranslated blocks", async () => {
