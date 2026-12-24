@@ -6064,10 +6064,27 @@ function keepTocEntryVisible(a) {
   if (rail.matches(":hover") || (toc && toc.contains(document.activeElement))) return;
   const r = rail.getBoundingClientRect();
   const e = a.getBoundingClientRect();
-  // block:"nearest" semantics -- the minimum displacement that brings the entry
-  // inside, and nothing at all when it already is.
-  if (e.top < r.top) rail.scrollTop -= (r.top - e.top);
-  else if (e.bottom > r.bottom) rail.scrollTop += (e.bottom - r.bottom);
+  // scrollTop alone ignores the scroll padding reserved for the Platinum
+  // title bar and the sticky tools. The tools may also grow past that inset.
+  const style = getComputedStyle(rail);
+  const start = r.top + rail.clientTop;
+  const top = start + (parseFloat(style.scrollPaddingTop) || 0);
+  const tools = rail.querySelector("#rail-bottom-row")?.getBoundingClientRect();
+  const bottom = Math.min(start + rail.clientHeight - (parseFloat(style.scrollPaddingBottom) || 0),
+    tools?.height ? tools.top : r.bottom);
+  if (bottom <= top) return;
+  // Move only this scroller, rounding outwards for fractional line boxes.
+  if (e.top < top) rail.scrollTop -= Math.ceil(top - e.top);
+  else if (e.bottom > bottom) {
+    let delta = e.bottom - bottom;
+    // Avoid leaving half the article title behind the sticky stripe.
+    const header = rail.querySelector(".rail-ident")?.getBoundingClientRect();
+    if (header && header.top - delta < top && header.bottom - delta > top) {
+      const edge = start + (parseFloat(getComputedStyle(rail, "::before").height) || 0);
+      if (e.top - (header.bottom - edge) >= top) delta = header.bottom - edge;
+    }
+    rail.scrollTop += Math.ceil(delta);
+  }
 }
 
 // ---- Scroll-spy: highlight the TOC entry for the heading nearest the top ----

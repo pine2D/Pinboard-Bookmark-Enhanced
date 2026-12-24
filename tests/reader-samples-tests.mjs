@@ -21,20 +21,54 @@ for (const n of [200, 220, 1000, 5000]) {
 const index = makeReaderSamples();
 const errors = [];
 
-// Use the standalone reader for keyboard tests. A focused iframe and its
+// Use the standalone reader for scroll tests. A focused iframe and its
 // outer dialog otherwise introduce a second scroller and a second Escape.
-async function checkReadingKeys(page) {
-  async function read(width, params) {
-    await page.setViewportSize({ width, height: 860 });
-    const url = new URL('md-preview.html', pathToFileURL(index));
-    url.search = new URLSearchParams(params);
-    await page.goto(url.href);
-    await page.locator('html[data-sample="' + params.article + '"]').waitFor();
-    await page.evaluate(async () => {
-      for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame);
-      document.getElementById('rendered-view').focus({ preventScroll: true });
+async function readSample(page, width, params, height = 860) {
+  await page.setViewportSize({ width, height });
+  const url = new URL('md-preview.html', pathToFileURL(index));
+  url.search = new URLSearchParams(params);
+  await page.goto(url.href);
+  await page.locator('html[data-sample="' + params.article + '"]').waitFor();
+  await page.evaluate(async () => {
+    for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame);
+    document.getElementById('rendered-view').focus({ preventScroll: true });
+  });
+}
+
+async function checkTocFollow(page) {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.mouse.move(700, 400);
+  for (const theme of ['light', 'platinum-dark']) for (const height of [680, 860]) {
+    await readSample(page, 1440, { article: 'book', theme, progress: 'half', view: 'bilingual', position: 'far' }, height);
+    const state = await page.evaluate(() => {
+      const rail = document.getElementById('rail');
+      const link = rail.querySelector('#toc-list a[aria-current="location"]');
+      const r = link.getBoundingClientRect();
+      const tools = document.getElementById('rail-bottom-row').getBoundingClientRect();
+      const edge = rail.getBoundingClientRect().top + rail.clientTop +
+        (parseFloat(getComputedStyle(rail, '::before').height) || 0);
+      const title = document.getElementById('preview-title').getBoundingClientRect();
+      const hit = link.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      // Simulate a longer outline and follow a heading back above the fold.
+      const y = window.scrollY;
+      const outline = rail.querySelector('#toc-list');
+      for (let i = 0; i < 50; i++) outline.append(outline.firstElementChild.cloneNode(true));
+      rail.scrollTop = rail.scrollHeight;
+      const first = rail.querySelector('#toc-list a');
+      const above = first.getBoundingClientRect().bottom < edge;
+      keepTocEntryVisible(first);
+      const back = first.getBoundingClientRect();
+      return { hit, above, back: back.top, edge, returned: back.top >= edge && back.bottom <= tools.top && window.scrollY === y,
+        visible: r.bottom <= tools.top && r.top >= edge, wholeTitle: title.top >= edge || title.bottom <= edge,
+        active: link.dataset.slug, top: r.top, bottom: r.bottom, bar: tools.top };
     });
+    assert.ok(state.visible && state.hit && state.wholeTitle && state.above && state.returned,
+      theme + height + JSON.stringify(state));
   }
+}
+
+async function checkReadingKeys(page) {
+  const read = (width, params) => readSample(page, width, params);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   for (const panel of ['ask', 'dict']) {
     await read(1180, { article: 'ferry', panel, position: 'middle' });
@@ -82,7 +116,10 @@ async function checkReadingKeys(page) {
   await read(1440, { article: 'ferry', position: 'middle' });
   await page.click('#rail-zen-btn');
   await page.locator('#rendered-view:focus').waitFor();
-  await page.waitForFunction(() => getComputedStyle(document.getElementById('zen-bar')).opacity === '0');
+  await page.waitForFunction(() => {
+    const bar = document.getElementById('zen-bar');
+    return bar.classList.contains('faded') && Number(getComputedStyle(bar).opacity) <= .06;
+  });
   const y = await page.evaluate(() => scrollY);
   await page.keyboard.press('Space');
   await page.waitForFunction(start => scrollY > start + innerHeight / 2, y);
@@ -191,6 +228,7 @@ try {
   await inside('body.tr-only').waitFor();
   assert.equal(await view.evaluate(el => el.ownerDocument.defaultView.scrollY), 0);
   await checkReadingKeys(page);
+  await checkTocFollow(page);
   assert.deepEqual(errors, []);
   console.log('[reader-samples] PASS: five articles, seven language runs, deferred translation, math, diagram, cold jump, reopen, paging, search and zen');
 } finally {
