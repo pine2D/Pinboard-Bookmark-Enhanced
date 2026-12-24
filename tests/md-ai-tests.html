@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1350"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1351"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -13238,6 +13238,39 @@ suiteIf("T4 translate: article replacement", "_pbpTrOnArticleWillReplace", () =>
     }
   });
 
+  test("translation preparation budgets skipped blocks, batches cheap ones and preserves order", () => {
+    const st = _t4TrState();
+    const parts = ["<p>123</p>"];
+    for (let i = 0; i < PBP_TR_WORK_CHUNK + 2; i++) parts.push("<p>paragraph " + i + "</p>");
+    const view = _t4View(parts.join(""));
+    const realRaf = window.requestAnimationFrame;
+    const clock = Object.getOwnPropertyDescriptor(performance, "now");
+    const frames = [];
+    try {
+      let now = 0, cost = 16;
+      Object.defineProperty(performance, "now", { configurable: true, value: () => (now += cost) });
+      window.requestAnimationFrame = cb => frames.push(cb);
+      _pbpTrBuildWork(st, pbpAiBlocks());
+      assertEq(st.work.length, 0, "no synchronous build");
+      frames.shift()();
+      assertEq(st.work.length, 0, "the numbers-only block used up its frame");
+      frames.shift()();
+      assertEq(st.work.length, 1, "a slow conversion makes progress, then yields");
+      cost = 0;
+      frames.shift()();
+      assertEq(st.work.length, 1 + PBP_TR_WORK_CHUNK, "even a frozen clock has a per-frame cap");
+      frames.shift()();
+      assertEq(frames.length, 0, "no extra frame after the tail");
+      assertEq(st.work.length, parts.length - 1);
+      assert(st.work.every((w, i) => w.n === i + 2 && w.md === "paragraph " + i && w.rev === st.rev),
+        "each eligible paragraph is prepared exactly once in source order");
+    } finally {
+      window.requestAnimationFrame = realRaf;
+      if (clock) Object.defineProperty(performance, "now", clock); else delete performance.now;
+      view.remove();
+    }
+  });
+
   test("a work build spanning frames stops at the chunk boundary when the article changes", () => {
     const saved = _pbpTrState;
     const st = _t4TrState("https://example.test/t4-shard");
@@ -13253,7 +13286,7 @@ suiteIf("T4 translate: article replacement", "_pbpTrOnArticleWillReplace", () =>
       _t4FireQuiet("pbp:article-replaced", 1);
       assertEq(frames.length, 1, "control: the build queued its first chunk");
       frames.shift()(0);
-      assertEq(st.work.length, PBP_TR_WORK_CHUNK, "control: exactly one chunk was built");
+      assert(st.work.length > 0 && st.work.length <= PBP_TR_WORK_CHUNK, "control: the first frame made bounded progress");
       assertEq(frames.length, 1, "control: the builder queued the next chunk");
       _t4FireQuiet("pbp:article-will-replace", 2);   // the article changes mid-build
       assertEq(st.work.length, 0, "will-replace emptied the list the stale chunk would push into");

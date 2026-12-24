@@ -1461,9 +1461,10 @@ async function pbpTrInit(detail) {
   }).catch(() => { /* swallow-ok: callee manages its own UI error state and owner fences; suppress duplicate unhandled rejection */ });
 }
 
-// Build st.work in rAF-yielded chunks so a long article's per-block Turndown pass
-// (pbpAiMdOf) doesn't block the first paint. Resolves when every candidate is done.
-const PBP_TR_WORK_CHUNK = 20;
+// Cheap paragraphs can share a frame. Yield between expensive conversions
+// and cap the count even when the clock is coarse or Markdown is cached.
+const PBP_TR_WORK_BUDGET_MS = 4;
+const PBP_TR_WORK_CHUNK = 128;
 function _pbpTrBuildWork(st, cand) {
   // The build spans frames, so the article can be replaced halfway through it
   // (spec risk table, md-translate.js workReady sharding). `cand` holds element
@@ -1475,16 +1476,18 @@ function _pbpTrBuildWork(st, cand) {
     const raf = (typeof requestAnimationFrame === "function") ? requestAnimationFrame : (fn) => setTimeout(fn, 0);
     let i = 0;
     const step = () => {
-      if (st.rev !== rev) { resolve(); return; }
+      if (st.rev !== rev || i >= cand.length) { resolve(); return; }
+      const deadline = performance.now() + PBP_TR_WORK_BUDGET_MS;
       const end = Math.min(i + PBP_TR_WORK_CHUNK, cand.length);
-      for (; i < end; i++) {
-        const b = cand[i];
+      // Always advance at least once. Skipped blocks also spend the budget.
+      do {
+        const b = cand[i++];
         const md = pbpAiMdOf(b.n);
         if (!md.trim()) continue;
         const shielded = pbpAiShield(md);
         if (!_pbpTrHasText(shielded.text)) continue;   // image/badge/logo wall: nothing to translate
         st.work.push({ n: b.n, md, hash: pbpTrBlockHash(md, shielded), shielded, rev });
-      }
+      } while (i < end && performance.now() < deadline);
       if (i < cand.length) raf(step); else resolve();
     };
     raf(step);
