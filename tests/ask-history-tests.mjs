@@ -160,6 +160,27 @@ async function checkArticleJumps(open, fixture) {
      const link = source === 'toc' ? '#toc-list a[data-slug="crossing"]' : '#rendered-view .pb-tr a[href="#crossing"]';
      await reader.locator(link).click();
      await landed('first translated heading jump from ' + source, destination, true);
+     if (source === 'toc') {
+       // Use Chrome's own zoom, which changes both viewport size and DPR.
+       // A locator action after zoom could scroll the heading back for us.
+       const zoom = factor => reader.evaluate(async factor => {
+         const tab = await chrome.tabs.getCurrent();
+         await chrome.tabs.setZoom(tab.id, factor);
+       }, factor);
+       await reader.waitForFunction(() => !pbpArticleJumpActive());
+       try {
+         await zoom(2);
+         await reader.waitForFunction(() => innerWidth === 720);
+         const top = await reader.evaluate(async selector => {
+           for (let i = 0; i < 20; i++) await new Promise(requestAnimationFrame);
+           return document.querySelector(selector).getBoundingClientRect().top;
+         }, destination);
+         check('browser zoom retains the translated heading', Math.abs(top) <= 2, { top });
+       } finally {
+         await zoom(0);
+         await reader.waitForFunction(() => innerWidth === 1440);
+       }
+     }
      if (source === 'body') {
        check('translated body link keeps its fragment', new URL(reader.url()).hash === '#crossing');
        await reader.goBack();

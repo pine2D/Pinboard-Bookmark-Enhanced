@@ -1507,6 +1507,48 @@ function pbpReaderCollectAnchorRects(blocks, rectOf) {
   return rects;
 }
 
+// Chrome delivers resize after reflow. Remember the visible side of the
+// paragraph when scrolling stops, without measuring every scroll frame.
+function pbpReaderTrackResize(view) {
+  let width = window.innerWidth, point = null, following = false, timer;
+  const reading = () => !view.hidden && !view.classList.contains("hidden")
+    && !document.body.classList.contains("raw-active");
+  const remember = () => {
+    clearTimeout(timer);
+    if (!following) point = reading() && window.scrollY > 0 ? pbpReaderViewportPoint(view) : null;
+  };
+  const forget = () => { clearTimeout(timer); point = null; };
+  document.addEventListener("scroll", () => {
+    if (following) return;
+    forget();
+    // Native scroll anchoring can send one more scroll after scrollend,
+    // without a second scrollend when lazy paragraphs settle.
+    timer = setTimeout(remember, 80);
+  }, { passive: true });
+  document.addEventListener("scrollend", remember);
+  document.addEventListener("pbp:article-will-replace", forget);
+  window.addEventListener("pagehide", forget);
+  window.addEventListener("resize", () => {
+    if (window.innerWidth === width) return;
+    width = window.innerWidth;
+    if (!point || following) return;
+    const start = point;
+    const measure = () => {
+      if (point !== start || !reading() || !start.el.isConnected || pbpArticleJumpActive()) return null;
+      return start.offset();
+    };
+    const delta = measure();
+    if (delta == null) return forget();
+    const position = window.scrollY + delta;
+    following = true;
+    if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: "instant" });
+    pbpReaderFollowReadingPoint(position, measure, () => {
+      following = false;
+      remember();
+    });
+  });
+}
+
 // Both study views scroll the window. Keep cache probes, delayed saves and layout
 // corrections tied to the view that started them, including across an IDB await.
 function pbpReaderInitScroll(url, renderedView, readingBlocks) {
@@ -4693,6 +4735,7 @@ const _pbpReaderBoot = (async function () {
   }
 
   window.pbpReaderScroll = pbpReaderInitScroll(url, renderedView, pbpScrollMapBlocks);
+  pbpReaderTrackResize(renderedView);
   renderArticleContent(canonicalMarkdown);
   // One observer for the life of the page: #rendered-view is a stable element
   // (renderArticleContent only swaps its children), so re-installing this per

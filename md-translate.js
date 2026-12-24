@@ -4443,11 +4443,26 @@ function _pbpTrViewportBlock(view, includeGap = false) {
   return null;
 }
 
-// A view switch or a batch of translations can change heights above the
+// Resizing and streaming both need a cheap snapshot, including the gap
+// above a paragraph whose first line is just below the viewport edge.
+function pbpReaderViewportPoint(view) {
+  const hit = _pbpTrViewportBlock(view, true);
+  if (!hit) return null;
+  const { top, height } = hit.el.getBoundingClientRect();
+  if (!height) return null;
+  const inset = Math.max(0, top);
+  const frac = Math.max(0, -top / height);
+  return { ...hit, offset(target = hit.el) {
+    const rect = target.getBoundingClientRect();
+    return rect.height ? rect.top + frac * rect.height - inset : null;
+  } };
+}
+
+// A resize, view switch or batch of translations can change heights above the
 // reading point for several frames. Follow only movement in the document:
 // native anchoring may already have compensated, or the reader may have
 // moved the scrollbar. A null measurement retires a stale destination.
-function _pbpTrFollowReadingPoint(last, measure, finish) {
+function pbpReaderFollowReadingPoint(last, measure, finish) {
   const input = new AbortController();
   const cancel = () => input.abort();
   for (const type of ["wheel", "pointerdown", "touchstart", "keydown", "pagehide", "popstate"]) {
@@ -4487,23 +4502,19 @@ function _pbpTrBeforeFill(st, n) {
   const view = document.getElementById("rendered-view");
   const inactive = () => !view || view.hidden || document.body.classList.contains("raw-active")
     || (typeof pbpArticleJumpActive === "function" && pbpArticleJumpActive());
-  const hit = !inactive() && window.scrollY > 0 && _pbpTrViewportBlock(view, true);
+  const hit = !inactive() && window.scrollY > 0 && pbpReaderViewportPoint(view);
   if (!hit) {
     requestAnimationFrame(() => { st.fillAnchor = null; });
     return;
   }
   const { rev, viewSeq, mode, trMd } = st;
   const orig = pbpAiBlockEl(hit.n);
-  const before = hit.el.getBoundingClientRect();
-  const inset = Math.max(0, before.top);
-  const frac = Math.max(0, -before.top / before.height);
-  _pbpTrFollowReadingPoint(window.scrollY, () => {
+  pbpReaderFollowReadingPoint(window.scrollY, () => {
     if (batch.first > hit.n || st.rev !== rev || st.viewSeq !== viewSeq
         || st.trMd !== trMd || st.mode !== mode || !orig?.isConnected || inactive()) return null;
     const target = hit.side === "orig" && orig.classList.contains("pb-show-orig")
       ? orig : pbpTrViewAnchorTarget(orig, mode, hit.side);
-    const rect = target.getBoundingClientRect();
-    return rect.height ? rect.top + frac * rect.height - inset : null;
+    return hit.offset(target);
   }, () => { st.fillAnchor = null; });
 }
 
@@ -4525,7 +4536,7 @@ function _pbpTrSettleViewAnchor(anchor, mode, st) {
     const rect = target.getBoundingClientRect();
     return rect.top + frac * rect.height;
   };
-  _pbpTrFollowReadingPoint(point() + window.scrollY, () => {
+  pbpReaderFollowReadingPoint(point() + window.scrollY, () => {
     if (st.viewSeq !== viewSeq || st.rev !== rev || !target.isConnected || !target.getClientRects().length
         || (typeof pbpArticleJumpActive === "function" && pbpArticleJumpActive())) return null;
     return point();

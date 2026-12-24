@@ -67,6 +67,52 @@ async function checkTocFollow(page) {
   }
 }
 
+async function checkViewportResize(page) {
+  const settle = () => page.evaluate(async () => {
+    for (let i = 0; i < 20; i++) await new Promise(requestAnimationFrame);
+  });
+  for (const [article, view, selector, fraction] of [
+    ['ferry', 'original', '[data-pb="22"]', 0],
+    ['book', 'bilingual', '[data-pb="17"] + .pb-tr', .4],
+    ['long', 'translated', '[data-pb="158"] + .pb-tr', .55]
+  ]) {
+    await readSample(page, 1440, { article, view, size: 220, progress: 'full' });
+    const target = page.locator('#rendered-view ' + selector);
+    await target.evaluate(el => pbpScrollArticleTarget(el, { block: 'start' }));
+    await page.waitForFunction(() => !pbpArticleJumpActive());
+    await settle();
+    if (fraction) {
+      await target.evaluate((el, f) => {
+        const r = el.getBoundingClientRect();
+        scrollBy({ top: r.top + f * r.height, behavior: 'instant' });
+      }, fraction);
+      await settle();
+    }
+    const initial = await target.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return Math.max(0, -r.top / r.height);
+    });
+    assert.ok(Math.abs(initial - fraction) < .04, article + ' invalid initial position ' + initial);
+    for (const width of [720, 1440]) {
+      await page.setViewportSize({ width, height: width === 720 ? 430 : 860 });
+      await settle();
+      const delta = await target.evaluate((el, f) => {
+        const r = el.getBoundingClientRect();
+        return r.height ? r.top + f * r.height : Infinity;
+      }, initial);
+      assert.ok(Math.abs(delta) <= 2, article + ' ' + view + ' at ' + width + ' shifted ' + delta);
+    }
+  }
+  // Reader input between the initial resize and a later layout pass wins.
+  await page.evaluate(() => window.addEventListener('resize', () => {
+    window.dispatchEvent(new WheelEvent('wheel', { deltaY: -500 }));
+    scrollTo({ top: 0, behavior: 'instant' });
+  }, { once: true }));
+  await page.setViewportSize({ width: 720, height: 430 });
+  await settle();
+  assert.equal(await page.evaluate(() => scrollY), 0, 'resize overrode user input');
+}
+
 async function checkBilingualSwitch(page) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await readSample(page, 1440, { article: 'long', size: 220, view: 'translated', progress: 'full' });
@@ -301,6 +347,7 @@ try {
   assert.equal(await view.evaluate(el => el.ownerDocument.defaultView.scrollY), 0);
   await checkReadingKeys(page);
   await checkTocFollow(page);
+  await checkViewportResize(page);
   await checkBilingualSwitch(page);
   await checkLateTranslation(page);
   assert.deepEqual(errors, []);
