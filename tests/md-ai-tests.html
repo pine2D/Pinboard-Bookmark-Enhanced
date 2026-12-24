@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1351"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1354"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -6927,6 +6927,52 @@ suiteIf("md-preview.js: pbpReaderFallbackLang", "pbpReaderFallbackLang", () => {
   });
 });
 suiteIf("md-translate.js: _pbpTrViewLang", "_pbpTrViewLang", () => {
+  test("a matching script does not hide Translate for mixed prose with or without language tags", () => {
+    const v = document.createElement("article");
+    const zh = "小站的候车室里放着一本线装册子。".repeat(4);
+    const ko = "우리의 기차는 아직 오지 않았다. ".repeat(3);
+    for (const lang of ["ko", "zh-Hans"]) {
+      v.dataset.pbScriptLang = lang;
+      v.innerHTML = '<p lang="zh-Hans">' + zh + '</p><p lang="ko">' + ko + '</p>';
+      assert(!_pbpTrHideForView(v, lang), "marked paragraphs: " + lang);
+      v.textContent = zh + ko;
+      assert(!_pbpTrHideForView(v, lang), "plain paragraphs: " + lang);
+    }
+  });
+  test("a long first language cannot hide the second half or an explicitly tagged passage in a shared script", () => {
+    const v = document.createElement("article");
+    v.lang = v.dataset.pbScriptLang = "ko";
+    const ko = "우리의 기차는 아직 오지 않았다. ".repeat(300);
+    const en = "The train leaves after the rain. ".repeat(200);
+    v.textContent = ko + en;
+    assert(!_pbpTrHideForView(v, "ko"), "one long unmarked text node");
+    v.innerHTML = "<p>" + ko + "</p><p>" + en + "</p>";
+    assert(!_pbpTrHideForView(v, "ko"), "language change after 4k");
+    v.lang = v.dataset.pbScriptLang = "ja";
+    v.innerHTML = '<p>図書館の窓から古い街並みが見えた。</p><p lang="zh-Hans">' + "小站的候车室里放着一本线装册子。".repeat(3) + "</p>";
+    assert(!_pbpTrHideForView(v, "ja"), "marked Chinese prose is not Japanese kanji");
+  });
+  test("same-language prose still hides Translate despite code, URLs, ruby readings and short quotations", () => {
+    const v = document.createElement("article");
+    for (const [lang, prose] of [
+      ["ko", "우리의 기차는 아직 오지 않았다. "], ["ja", "図書館の窓から古い街並みが見えた。"],
+      ["zh-Hant", "這本圖書是從東門買回來的。"], ["fa", "قطار ما هنوز وارد ایستگاه نشده است. "]
+    ]) {
+      v.dataset.pbScriptLang = lang;
+      v.innerHTML = '<p><a href="https://example.test/long/path/with/many/letters">' + prose.repeat(3) +
+        '</a> OK <code>function waitForPassenger() {}</code></p><pre>the longest route from the crossing</pre>' +
+        '<ruby>1<rt>one passenger at the ticket counter</rt></ruby>';
+      assert(_pbpTrHideForView(v, lang), lang);
+      assert(!_pbpTrHideForView(v, "en"), "different target");
+    }
+    v.dataset.pbScriptLang = "ko";
+    v.innerHTML = "<p>" + "우리의 기차는 아직 오지 않았다. ".repeat(300)
+      + '<span lang="en">World Health Organization</span></p>';
+    assert(_pbpTrHideForView(v, "ko"), "a tagged name at the end is still a minority");
+    v.dataset.pbScriptLang = "zh-Hans";
+    v.innerHTML = '<div lang="en"><p>' + "小站的候车室里放着一本线装册子。".repeat(5) + "</p></div>";
+    assert(_pbpTrHideForView(v, "zh-Hans"), "an English template cannot overrule Chinese prose");
+  });
   test("translation reads the script-level verdict, not a declared page language", () => {
     const v = document.createElement("article");
     v.lang = "en"; v.dataset.pbScriptLang = "";

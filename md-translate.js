@@ -1283,6 +1283,54 @@ function _pbpTrPeekOnClick(e) {
 }
 
 
+// A font/language choice for the whole page is not evidence that all its
+// prose is already in the target language. Only check a possible match.
+// Sample rendered text so markup, link destinations and code don't vote.
+function _pbpTrHideForView(view, target) {
+  const lang = _pbpTrViewLang(view);
+  if (!_pbpTrShouldHideEntry(lang, target)) return false;
+  const family = typeof PBP_READER_SAME_SCRIPT_LANGS !== "undefined"
+    && Object.keys(PBP_READER_SAME_SCRIPT_LANGS).find(key => PBP_READER_SAME_SCRIPT_LANGS[key].includes(lang));
+  const script = {
+    "zh-Hans": /\p{Script=Han}/u, "zh-Hant": /\p{Script=Han}/u,
+    ja: /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u,
+    ko: /\p{Script=Hangul}/u,
+    ar: /\p{Script=Arabic}/u, he: /\p{Script=Hebrew}/u
+  }[family || lang];
+  if (!script) return true;
+  const otherHan = lang === "ja" ? "zh" : lang.startsWith("zh-") ? "ja" : "";
+  // Bilingual articles can put the entire second language after the first.
+  // Split the existing 4k sampling budget between the two ends. Reject
+  // code subtrees before visiting their text, even for large listings.
+  const walker = document.createTreeWalker(view, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      if (node.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
+      return node.matches("pre, code, rt, .katex, .pb-mermaid") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+    }
+  });
+  for (const reverse of [false, true]) {
+    walker.currentNode = view;
+    let node = reverse ? walker.lastChild() : walker.firstChild();
+    let total = 0, matching = 0, left = 2000;
+    while (node && left > 0) {
+      const text = reverse ? node.data.slice(-left) : node.data.slice(0, left);
+      left -= text.length;
+      const letters = text.match(/\p{L}/gu) || [];
+      total += letters.length;
+      // Only disambiguate shared Han letters. A stray quotation or a
+      // site-wide template language must not override the prose signal.
+      const marked = otherHan && node.parentElement.closest("[lang]");
+      if (!marked || marked === view || !view.contains(marked) || marked.lang?.split("-")[0].toLowerCase() !== otherHan) {
+        for (const letter of letters) if (script.test(letter)) matching++;
+      }
+      node = reverse ? walker.previousNode() : walker.nextNode();
+    }
+    if (total >= PBP_TR_SCRIPT_MIN_LETTERS && matching < total * PBP_TR_SCRIPT_THRESHOLD) return false;
+    if (left > 0) break; // the whole article fit in the first sample
+  }
+  return true;
+}
+
 async function pbpTrInit(detail) {
   const view = document.getElementById("rendered-view");
   if (!view || _pbpTrState) return;
@@ -1293,7 +1341,7 @@ async function pbpTrInit(detail) {
   if (!detail || _pbpTrState) return; // owner/lifecycle changed during the read
   const uiLang = uiLangToBCP47();
   const target = pbpTrResolveTargetLang(s, uiLang);
-  if (_pbpTrShouldHideEntry(_pbpTrViewLang(view), target.code)) return;
+  if (_pbpTrHideForView(view, target.code)) return;
   if (!pbpAiBlocks().length) pbpAiIndexBlocks(view);
 
   const st = {

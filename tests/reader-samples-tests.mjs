@@ -261,6 +261,8 @@ try {
 
   await open('letters', { font: 'sans' });
   await width('390px');
+  assert.equal(await view.evaluate(el => _pbpTrHideForView(el, 'ko')), false,
+    'Korean is only one of seven passages, so a Korean reader still needs Translate');
   for (const lang of ['zh-Hans', 'zh-Hant', 'ja', 'ko', 'fr', 'de', 'ar']) {
     assert.ok(await view.locator('p[lang="' + lang + '"]').count(), lang);
   }
