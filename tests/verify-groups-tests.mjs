@@ -144,6 +144,7 @@ const REGISTERS_LABEL_OLD = "[registers] checking .agents/registers/ registers (
 const DOCTOR_LABEL = '[doctor] checking the read-only local setup doctor in throwaway repos';
 const SENTINEL_LABEL = "[sentinel] checking the weekly sentinel's link check and report against local fixtures";
 const UPGRADE_LABEL = '[upgrade-path] store baseline upgrade to current tree';
+const READER_SAMPLES_LABEL = '[reader-samples] offline reading samples and translation controls';
 const AI_PROVIDERS_LABEL = '[ai-providers] checking AI provider single-source sync and AST no-second-copy gate + self-tests';
 const AI_PROVIDERS_COMMANDS = ['node scripts/sync-ai-providers.mjs --check', 'node tests/ai-providers-source-tests.mjs'];
 const SETTINGS_SCHEMA_LABEL = '[settings-schema] checking settings schema single-source sync, DOM coverage and AST gate + self-tests';
@@ -163,11 +164,11 @@ const EXPECTED_LABELS = [OLD_LABELS[0], NEW_LABEL, ...OLD_LABELS.slice(1, afterE
   // Added 2026-11-11, right after the registers whose parser they share: the
   // local doctor's self-test.
   .flatMap((l) => (l === REGISTERS_LABEL ? [l, DOCTOR_LABEL, SENTINEL_LABEL] : [l]))
-  .flatMap((l) => (l.startsWith('[ask-history]') ? [l, UPGRADE_LABEL] : [l]))
+  .flatMap((l) => (l.startsWith('[ask-history]') ? [l, READER_SAMPLES_LABEL, UPGRADE_LABEL] : [l]))
   .flatMap((l) => (l.startsWith('[script-graph]') ? [l, TYPECHECK_LABEL] : [l]))
   .flatMap((l) => (l.startsWith('[popup-label-fit]') ? [l, POPUP_AUTOSIZE_LABEL] : [l]))
   .flatMap((l) => (l === '[store-descriptions] checking CWS store copy is regenerated from the READMEs' ? [l, AI_PROVIDERS_LABEL, SETTINGS_SCHEMA_LABEL, RUNTIME_MESSAGES_LABEL, HARD_RULES_LABEL, DIAG_ERRORS_LABEL] : [l]));
-const JOURNEY_STAGES = ['bookmark-services', 'ask-history', 'upgrade-path', 'selection', 'draft', 'options-save', 'translate-stop',
+const JOURNEY_STAGES = ['bookmark-services', 'ask-history', 'reader-samples', 'upgrade-path', 'selection', 'draft', 'options-save', 'translate-stop',
   'layouts', 'journey', 'discovery', 'reader-save-export'];
 
 // Environment without anything from the caller's CI or retry settings. GIT_*
@@ -324,6 +325,7 @@ test('group membership matches what each gate needs', () => {
   assert.deepEqual(stagesOf('journeys'), JOURNEY_STAGES);
   for (const s of ['render-audit', 'options-help-render']) assert.ok(stagesOf('render').includes(s), `render group lacks ${s}`);
   const commandsOf = (g) => byGroup[g].commands.map((c) => c.command);
+  assert.ok(commandsOf('journeys').includes('node tests/reader-samples-tests.mjs'), 'reader samples need a browser');
   assert.ok(commandsOf('static').includes('node tests/verify-groups-tests.mjs'), 'this test must run in the static group');
   assert.ok(commandsOf('pages').some((c) => /^node \.qa-scan\/run-test\.mjs tests\/.+-tests\.html$/.test(c)), 'pages must list the HTML pages');
   const pages = readdirSync(join(ROOT, 'tests')).filter((n) => n.endsWith('-tests.html')).map((n) => `node .qa-scan/run-test.mjs tests/${n}`);

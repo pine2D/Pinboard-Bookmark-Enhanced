@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="480" viewBox="0 0 1120 480" role="img" aria-label="六次水位读数折线图，第三次未读数">
+  <rect width="1120" height="480" fill="#f3f1e7"/>
+  <g stroke="#c1c9be" stroke-width="2"><path d="M128 70H1030 M128 175H1030 M128 280H1030 M128 385H1030"/></g>
+  <g font-family="sans-serif" font-size="25" text-anchor="middle" fill="#263f42">
+    <text x="70" y="80">1.50</text><text x="70" y="185">1.40</text><text x="70" y="290">1.30</text><text x="70" y="395">1.20</text>
+    <text x="140" y="437">06:00</text><text x="314" y="437">07:00</text><text x="488" y="437">08:00</text>
+    <text x="662" y="437">09:00</text><text x="836" y="437">10:00</text><text x="1010" y="437">11:00</text>
+  </g>
+  <path d="M140 343L314 280M662 133L836 91L1010 154" fill="none" stroke="#106259" stroke-width="8"/>
+  <g fill="#106259"><circle cx="140" cy="343" r="11"/><circle cx="314" cy="280" r="11"/><circle cx="662" cy="133" r="11"/><circle cx="836" cy="91" r="11"/><circle cx="1010" cy="154" r="11"/></g>
+  <path d="M488 70V385" fill="none" stroke="#a94824" stroke-dasharray="8 8" stroke-width="3"/>
+</svg>

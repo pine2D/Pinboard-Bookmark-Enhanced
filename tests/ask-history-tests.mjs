@@ -5,6 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {installAskHistoryFixture} from '../scripts/audit-ask-history-fixture.mjs';
+import jumpArticle from './fixtures/reader-samples/long.js';
 import {cr, parseRgba} from '../docs/theme-surface/tools/contrast-audit.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url)).replace(/\/$/, '');
 // Evidence goes under $PBP_QA_REPORT_DIR, outside the repo and the system temp dir.
@@ -25,17 +26,6 @@ function check(name,ok,detail){checks.push({name,ok,detail});writeFileSync(out+'
 
 // Keep the first long jump cold: viewing the destination once materializes
 // offscreen paragraphs and would mask the original overshoot.
-function jumpArticle(length = 220) {
- const sections = Array.from({length}, (_, i) =>
-   'Stop ' + (i + 1) + '. The ferry leaves the landing before sunrise. ' +
-   (i % 3 ? 'The water is calm.' : 'By the bend, the morning mist still hides the opposite bank.'));
- sections[0] = '## Departure';
- sections[1] = '[Crossing](#crossing) and a note [1](#fn:1).';
- sections[Math.floor(length * .72)] = '## Crossing';
- sections[length - 1] = '- The last ferry. [Return](#fnref:1)';
- return sections.join('\n\n');
-}
-
 async function checkArticleJumps(open, fixture) {
  const reader = await context.newPage();
  reader.on('pageerror', error => errors.push(error.message));

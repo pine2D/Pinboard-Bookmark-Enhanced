@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>阅读验收样本 · md-preview</title>
+<style>
+:root{--page:#f7f6f0;--ink:#213432;--line:#c9cec5;--accent:#146453;--muted:#536763;--warm:#934527}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.65 "Segoe UI","PingFang SC","Microsoft YaHei","Hiragino Sans","Noto Sans CJK SC","WenQuanYi Micro Hei",sans-serif}
+main{max-width:1120px;width:90%;margin:0 auto;padding-block:32px}
+header,footer,.tools,.launch{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+header{font-size:14px;border-bottom:1px solid var(--line);padding-bottom:14px;color:var(--accent)}
+header strong{letter-spacing:.04em}
+header strong:before{content:"";display:inline-block;width:11px;height:17px;margin-right:10px;background:currentColor;clip-path:polygon(0 0,100% 0,100% 100%,50% 72%,0 100%);vertical-align:middle}
+h1,h2{font-family:Georgia,"Songti SC","Noto Serif CJK SC","SimSun",serif;line-height:1.3;text-wrap:balance}
+h1{font-size:clamp(32px,4.4vw,52px);margin:34px 0 8px}
+h2{font-size:clamp(24px,3vw,34px);margin:8px 0 14px}
+p{margin:0;color:var(--muted)}
+form{display:grid;grid-template-columns: 36% minmax(0,1fr);gap:6%;margin:32px 0}
+nav{border-top:2px solid var(--ink);align-self:start}
+button,select,a{font:inherit;color:inherit}
+button,select{cursor:pointer}
+button{border:0;background:transparent}
+nav button{display:grid;grid-template-columns:2.8em auto;text-align:left;align-items:baseline;width:100%;padding:18px 16px;border-bottom:1px solid var(--line)}
+nav b{color:var(--muted);font:16px Georgia,serif;font-variant-numeric:tabular-nums}
+nav span{font-weight:600;font-size:18px}
+nav small{grid-column:2;font-size:14px;color:var(--muted)}
+nav button:hover{background:#eeeee4}
+nav button[aria-pressed=true]{background:#e4eee7;box-shadow:inset 4px 0 var(--accent);color:var(--accent)}
+select,button.primary,.tools button{border-radius:6px;border:1px solid #9aa9a2;background:#fffef9;min-height:40px;padding:6px 12px}
+button.primary{background:var(--accent);border-color:var(--accent);font-weight:600;padding-inline:22px;color:white}
+button.primary:hover{background:#0d5043}
+:focus-visible{outline:3px solid var(--warm);outline-offset:3px}
+.eyebrow{font-size:14px;font-weight:600;color:var(--warm)}
+.settings{display:grid;grid-template-columns:1fr 1fr;gap:12px 18px;margin:18px 0 24px}
+label{min-width:0;font-size:14px;font-weight:600}
+select{width:100%;color:var(--ink);font-size:15px;font-weight:400;margin-top:4px}
+ul{margin:0;padding-left:1.25em;line-height:1.8}
+li::marker{color:var(--accent)}
+.launch{padding-top:16px;border-top:1px solid var(--line)}
+a{color:var(--accent);text-underline-offset:4px}
+footer{border-top:1px solid var(--line);padding-top:16px;font-size:14px;color:var(--muted)}
+dialog{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;padding:0;background:#dbdfd9;color:var(--ink)}
+dialog[open]{display:flex;flex-direction:column}
+.tools{background:var(--page);font-size:14px;padding:8px 16px;border-bottom:1px solid var(--line)}
+.tools strong{margin-right:auto}.tools select{width:auto;margin:0}
+iframe{display:block;margin:0 auto;flex:1;width:100%;min-height:0;max-width:100%;border:0;background:white}
+@media(max-width:740px){
+  main{padding:18px 0}h1{margin-top:20px}form{display:block;margin-top:20px}
+  nav{margin-bottom:22px}nav button{padding:8px 10px;grid-template-columns:2em 1fr auto}
+  nav span{font-size:16px}nav small{grid-column:3;font-size:12px}
+  .settings{grid-template-columns:1fr 1fr;gap:12px}
+  .tools strong{display:none}.tools{justify-content:flex-start;font-size:13px;gap:6px;padding:6px}
+  .tools button,.tools select{padding:4px;font-size:13px}
+}
+</style>
+</head>
+<body>
+<main>
+  <header><strong>Bookmark Enhanced　/　md-preview</strong><span>离线试读</span></header>
+  <h1>阅读验收样本</h1>
+  <p>选一篇文章，设好阅读条件。每次打开都从指定位置开始。</p>
+  <form>
+    <nav aria-label="选择文章"></nav>
+    <section aria-live="polite">
+      <div id="kind" class="eyebrow"></div>
+      <h2></h2>
+      <ul></ul>
+      <div class="settings">
+        <label>起读位置<select name="position"><option value="start">从头读</option><option value="middle">中间段落</option><option value="far">约七成处</option></select></label>
+        <label>阅读面板<select name="panel"><option value="closed">收起</option><option value="ask">Ask</option><option value="dict">词典</option></select></label>
+        <label>字体<select name="font"><option value="sans">无衬线</option><option value="serif">衬线</option><option value="large">大字号</option></select></label>
+        <label>外观<select name="theme"><option value="light">浅色</option><option value="dark">深色</option><option value="platinum">Platinum 浅色</option><option value="platinum-dark">Platinum 深色</option></select></label>
+        <label>阅读视图<select name="view"><option value="original">原文</option><option value="bilingual">双语</option><option value="translated">仅译文</option></select></label>
+        <label>预置译文<select name="progress"><option value="full">全部译好</option><option value="half">只译前半篇</option><option value="later">3 秒后补齐后半篇</option><option value="none">暂无译文</option></select></label>
+        <label>段落数<select name="size"><option>200</option><option selected>220</option><option>1000</option><option>5000</option></select></label>
+        <label>试读语言<select name="lang"><option value="">全部混排</option><option value="zh-Hans">简体中文</option><option value="zh-Hant">繁体中文</option><option value="ja">日语</option><option value="ko">韩语</option><option value="fr">法语</option><option value="de">德语</option><option value="ar">阿拉伯语</option></select></label>
+      </div>
+      <div class="launch"><button class="primary" type="submit">打开阅读器</button><a target="_blank" rel="noopener">在新标签页打开</a></div>
+    </section>
+  </form>
+  <footer>样文均为虚构。译文已预置，查词和问答仅供查看面板布局。<span>调整试读宽度后，可重新打开文章。</span></footer>
+</main>
+<dialog aria-label="样文试读">
+  <div class="tools"><button type="button">返回选文</button><strong></strong>
+    <select aria-label="试读宽度"><option value="100%">跟随窗口</option><option value="1440px">最多 1440 px</option><option value="1180px">最多 1180 px</option><option value="390px">最多 390 px</option></select>
+    <button type="button">重新打开</button>
+  </div>
+  <iframe title="md-preview 阅读器"></iframe>
+</dialog>
+<script src="articles.js"></script>
+<script>
+const guide = {
+  ferry: ["中文长文", "叙事与对话", "从清晨的码头读到印刷店，留意换行处的引号和标点。", "调大字号，再切换专注模式，检查阅读位置是否保留。"],
+  book: ["英文与双语", "原译对照", "试读 Eleven minutes，核对时间、引语和斜体的对应关系。", "点击正文后按 V 切换三种视图，观察眼前这一段的位置。"],
+  letters: ["多语种混排", "七种文字环境", "比较中日韩文字的字形、法语标点间距和德语长词断行。", "单独打开阿拉伯语，检查从右到左的版面和车次 R-27 的读序。"],
+  gauge: ["技术图文", "图表与公式", "核对折线图的缺口、宽表格、流程图、分式和代码高亮。", "打开词典底栏，点击文中的脚注编号跳到注记，再返回正文。"],
+  long: ["超长文章", "200 至 5000 段", "选 220 段，从头打开。第一次点击 Crossing 应抵达第 159 段。", "试试仅译文、延迟补齐和窄窗底栏。跳转时滚动鼠标，观察页面会不会跳回去。"]
+};
+const $ = selector => document.querySelector(selector);
+const form = $("form"), fields = form.elements, dialog = $("dialog"), reader = $("iframe");
+let current = "ferry";
+function sync() {
+  const bilingual = current === "book" || current === "long";
+  for (const [name, show] of Object.entries({view:bilingual, progress:bilingual, size:current==="long", lang:current==="letters"})) {
+    fields[name].parentElement.hidden = !show;
+    fields[name].disabled = !show;
+  }
+  if (fields.progress.value === "none") { fields.view.value = "original"; fields.view.disabled = true; }
+  const params = new URLSearchParams(new FormData(form));
+  params.set("article", current);
+  $("a").href = "md-preview.html?" + params;
+}
+function choose(id) {
+  current = id;
+  for (const button of $("nav").children) button.setAttribute("aria-pressed", String(button.dataset.id === id));
+  const [name, kind, ...checks] = guide[id];
+  $("#kind").textContent = name + "　/　" + kind;
+  $("h2").textContent = articles[id].title;
+  $("ul").replaceChildren(...checks.map(text => {
+    const li = document.createElement("li");
+    li.textContent = text;
+    return li;
+  }));
+  sync();
+}
+for (const [id, [name, kind]] of Object.entries(guide)) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.dataset.id = id;
+  button.innerHTML = "<b>0" + ($("nav").children.length + 1) + "</b><span>" + name + "</span><small>" + kind + "</small>";
+  button.onclick = () => choose(id);
+  $("nav").append(button);
+}
+choose(current);
+form.onchange = sync;
+function openReader() {
+  sync();
+  $(".tools strong").textContent = articles[current].title;
+  if (!dialog.open) dialog.showModal();
+  reader.src = $("a").href;
+}
+form.onsubmit = e => { e.preventDefault(); openReader(); };
+$(".tools select").onchange = e => reader.style.width = e.target.value;
+$(".tools button").onclick = () => dialog.close();
+$(".tools button:last-child").onclick = openReader;
+dialog.onclose = () => reader.removeAttribute("src");
+</script>
+</body>
+</html>
