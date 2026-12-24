@@ -4698,23 +4698,36 @@ const _pbpReaderBoot = (async function () {
   // (and every jump would fire twice). Delegation also means rebuildToc() can
   // freely discard and recreate the <a> elements it targets.
   //
-  // tr-only view hides the ORIGINAL heading and shows its .pb-tr translation
-  // sibling instead (see trOnlyScrollTarget) — the anchor's native #slug jump
-  // targets the (display:none) original, which never scrolls (0-size rect).
-  // Intercept and redirect to the visible sibling; the id stays owned by the
-  // original heading (untouched invariant), only the SCROLL target changes.
-  tocList.addEventListener("click", (e) => {
-    const a = e.target.closest("a[data-slug]");
-    if (!a) return;
-    const headEl = renderedView.querySelector("#" + cssEscape(a.dataset.slug));
-    if (!headEl) return;
+  // In translated-only view the id stays on a hidden heading. Body links
+  // still use native fragment history, including repeated clicks on one hash.
+  function jumpToHeading(e) {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const toc = e.currentTarget === tocList;
+    if (!toc && !document.body.classList.contains("tr-only")) return;
+    const a = e.target.closest(toc ? "a[data-slug]" : 'a[href^="#"]');
+    if (!a || a.hasAttribute("download") || (a.target && a.target !== "_self")) return;
+    let slug = a.dataset.slug;
+    if (!toc) {
+      const href = a.getAttribute("href");
+      if (href === "#" || pbpFnHrefParse(href)) return;
+      try { slug = decodeURIComponent(href.slice(1)); }
+      catch (_) { /* swallow-ok: leave malformed fragments to native navigation */ return; }
+    }
+    const headEl = renderedView.querySelector("#" + cssEscape(slug));
+    if (!headEl || !headEl.matches("h1,h2,h3,h4,h5,h6")) return;
     const target = trOnlyScrollTarget(headEl);
-    pbpFocusArticleTarget(target);
+    if (!toc && target === headEl) return;
     if (target !== headEl) {
       e.preventDefault();
-      pbpScrollIntoView(target, { behavior: "smooth", block: "start" });
+      // Record the link's departure point BEFORE moving. Letting the default
+      // action fire afterwards saves the destination as the Back position.
+      if (!toc && location.hash !== a.hash) location.hash = a.hash;
     }
-  });
+    pbpFocusArticleTarget(target);
+    if (target !== headEl) pbpScrollArticleTarget(target, { block: "start" });
+  }
+  tocList.addEventListener("click", jumpToHeading);
+  renderedView.addEventListener("click", jumpToHeading);
 
   // Rebuild the sidebar from whatever is currently in #rendered-view. Safe to
   // call repeatedly: it clears the list, re-hides #toc when the new article has

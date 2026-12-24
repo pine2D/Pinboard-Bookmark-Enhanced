@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1345"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1348"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -11081,7 +11081,7 @@ suiteIf("Ask jump clears the bottom sheet (item 6)", "pbpAskJumpTop", () => {
     const sheetTop = Math.floor(window.innerHeight * 0.55);
     for (const rect of [{ top: window.innerHeight + 400, height: 60 }, { top: -300, height: 120 }, { top: sheetTop + 20, height: 40 }]) {
       withPanel(sheetTop, rect, (target, calls) => {
-        _pbpAskScrollToTarget(target);
+        pbpScrollArticleTarget(target);
         assert(calls.length >= 1, "scrollBy was used");
         const newTop = rect.top - calls[0].top;
         assert(newTop + rect.height <= sheetTop, "bottom " + (newTop + rect.height) + " must be <= sheet top " + sheetTop);
@@ -11089,9 +11089,72 @@ suiteIf("Ask jump clears the bottom sheet (item 6)", "pbpAskJumpTop", () => {
       });
     }
   });
+  test("a distant jump corrects late layout once and gives up on reader input or a newer jump", () => {
+    const realFrame = window.requestAnimationFrame;
+    const queue = [];
+    window.requestAnimationFrame = fn => queue.push(fn);
+    const free = Math.round(innerHeight * .4);
+    try {
+      for (const cause of ["layout", "wheel", "pointerdown", "keydown", "touchstart", "popstate", "another"]) {
+        const rect = { top: innerHeight * 4, height: 60 };
+        withPanel(free, rect, (target, calls) => {
+          pbpScrollArticleTarget(target);
+          assertEq(calls[0].behavior, "instant");
+          rect.top -= calls[0].top;
+          queue.shift()();
+          queue.shift()();
+          // Nested translations materialize after two estimated frames.
+          rect.top += 70;
+          if (cause === "another") {
+            const next = document.createElement("p");
+            next.getBoundingClientRect = () => ({ top: innerHeight * 3, height: 40 });
+            pbpScrollArticleTarget(next);
+          } else if (cause !== "layout") window.dispatchEvent(new Event(cause));
+          const issued = calls.length;
+          for (let i = 0; queue.length && i < 10; i++) queue.shift()();
+          assertEq(queue.length, 0, "bounded measurement");
+          assertEq(calls.length - issued, cause === "layout" ? 1 : 0, cause);
+          if (cause === "layout") assertEq(calls[1].top, 70);
+        });
+      }
+    } finally { window.requestAnimationFrame = realFrame; }
+  });
+  test("a tall block centres the marked line, ignoring ranges in other blocks", () => {
+    const free = Math.round(innerHeight / 2);
+    withPanel(free, { top: 1700, height: free * 2 }, (target, calls) => {
+      target.textContent = "Long block";
+      const range = document.createRange();
+      range.selectNodeContents(target);
+      range.getBoundingClientRect = () => ({ top: 3100, height: 20 });
+      pbpScrollArticleTarget(target, { range });
+      assertEq(calls[0].top, 3100 - (free - 20) / 2);
+      range.selectNodeContents(document.body);
+      pbpScrollArticleTarget(target, { range });
+      assertEq(calls[1].top, 1700 - 12);
+    });
+  });
+  test("nearby jumps keep smooth travel unless reduced motion is requested", () => {
+    const realReduced = window.pbpPrefersReducedMotion;
+    try {
+      withPanel(innerHeight / 2, { top: innerHeight / 2, height: 40 }, (target, calls) => {
+        for (const reduced of [false, true]) {
+          window.pbpPrefersReducedMotion = () => reduced;
+          pbpScrollArticleTarget(target);
+          assertEq(calls.at(-1).behavior, reduced ? "instant" : "smooth");
+          const count = calls.length;
+          window.dispatchEvent(new Event("wheel"));
+          if (reduced) assertEq(calls.length, count, "no animation to stop");
+          else {
+            assertEq(calls[count].behavior, "instant");
+            assertEq(calls[count].top, 0, "stop at the reader's position");
+          }
+        }
+      });
+    } finally { window.pbpPrefersReducedMotion = realReduced; }
+  });
   test("side column (panel at top 0) keeps the plain centred scroll", () => {
     withPanel(0, { top: 900, height: 60 }, (target, calls, into) => {
-      _pbpAskScrollToTarget(target);
+      pbpScrollArticleTarget(target);
       assertEq(calls.length, 0, "no scrollBy");
       assertEq(into(), 1, "scrollIntoView once");
     });
@@ -11101,7 +11164,7 @@ suiteIf("Ask jump clears the bottom sheet (item 6)", "pbpAskJumpTop", () => {
     window.matchMedia = (q) => ({ matches: q === "(max-width: 1280px)" ? false : false, media: q, addEventListener() {}, removeEventListener() {} });
     try {
       withPanel(12, { top: 900, height: 60 }, (target, calls, into) => {
-        _pbpAskScrollToTarget(target);
+        pbpScrollArticleTarget(target);
         assertEq(calls.length, 0, "floating top:12 side column must not use bottom-sheet scrollBy");
         assertEq(into(), 1, "floating top:12 side column must use centered scrollIntoView");
       });

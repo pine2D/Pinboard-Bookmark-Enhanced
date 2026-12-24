@@ -3070,40 +3070,74 @@ function _pbpAskSheetTop() {
   return r.top;
 }
 
-// Scroll the cited block into view. Side column: centred in the viewport as
-// before. Bottom sheet (narrow windows, up to 70vh tall): the plain centre
-// lands behind it, so scroll by the exact delta that puts the block centred in
-// the free strip above the sheet (pbpAskJumpTop). The article scrolls with the
-// window, so a direct scrollBy is the whole job.
-function _pbpAskScrollToTarget(target) {
-  const sheetTop = _pbpAskSheetTop();
-  if (sheetTop == null) {
-    pbpScrollIntoView(target, { block: "center", behavior: "smooth" });
-    return;
-  }
-  const r = target.getBoundingClientRect();
-  const delta = r.top - pbpAskJumpTop(r.height, sheetTop);
-  const instant = pbpPrefersReducedMotion();
-  window.scrollBy({ top: delta, behavior: instant ? "instant" : "smooth" });
-  // Blocks that were off-screen render at their real height only on the way
-  // past (content-visibility), so the document can shrink mid-scroll and leave
-  // the target short of its mark. Once the scroll settles, take one corrective
-  // step if it is still off by more than a few px.
-  let settled = false;
-  const settle = () => {
-    if (settled) return;
-    settled = true;
-    window.removeEventListener("scrollend", settle);
-    if (!target.isConnected) return;
+// TOC, citations, notes and footnotes share a single document scroller.
+// The Ask and dictionary tabs share the same bottom sheet.
+let _pbpArticleJump = null;
+function pbpScrollArticleTarget(target, { block = "center", range } = {}) {
+  _pbpArticleJump?.abort();
+  const jump = new AbortController();
+  _pbpArticleJump = jump;
+  const cancel = () => jump.abort();
+  const measure = () => {
     const sheet = _pbpAskSheetTop();
-    if (sheet == null) return;
-    const now = target.getBoundingClientRect();
-    const fix = now.top - pbpAskJumpTop(now.height, sheet);
-    if (Math.abs(fix) > 24) window.scrollBy({ top: fix, behavior: "instant" });
+    const free = sheet ?? window.innerHeight;
+    const rect = target.getBoundingClientRect();
+    if (block === "start") return { delta: rect.top, native: true };
+    // On a long paragraph or list, the marked line can be several screens
+    // away from its block's centre. Only measure live, in-block text ranges.
+    const tall = rect.height > free - 24;
+    const mark = tall && range && target.contains(range.commonAncestorContainer) && range.getBoundingClientRect();
+    const r = mark?.height ? mark : rect;
+    return { delta: r.top - pbpAskJumpTop(r.height, free), native: sheet == null && !tall };
   };
-  if (instant) { settle(); return; }
-  window.addEventListener("scrollend", settle, { once: true });
-  setTimeout(settle, 1500);
+  // Smooth scrolling across unlaid content-visibility:auto blocks chases
+  // obsolete document coordinates. Keep it local to one viewport.
+  const { delta, native } = measure();
+  const initial = window.scrollY + delta;
+  const instant = pbpPrefersReducedMotion() || Math.abs(delta) > window.innerHeight;
+  const behavior = instant ? "instant" : "smooth";
+  if (native) pbpScrollIntoView(target, { block, behavior });
+  else window.scrollBy({ top: delta, behavior });
+
+  // Nested translated text can retain its estimated height for two frames.
+  // Wait for consecutive stable document positions, then correct at most
+  // once. Reader input or a newer jump cancels the whole operation.
+  const { signal } = jump;
+  const interrupt = () => {
+    cancel();
+    // Aborting the correction alone leaves Chromium's smooth scroll running.
+    if (!instant) window.scrollBy({ top: 0, behavior: "instant" });
+  };
+  for (const type of ["wheel", "pointerdown", "touchstart", "keydown"]) {
+    window.addEventListener(type, interrupt, { capture: true, passive: true, signal });
+  }
+  window.addEventListener("pagehide", cancel, { signal });
+  window.addEventListener("popstate", cancel, { signal });
+  const landed = window.scrollY;
+  let previous, frames = 0;
+  const settle = () => {
+    if (signal.aborted) return;
+    if (!target.isConnected || !target.getClientRects().length) return cancel();
+    const fix = measure().delta;
+    const position = window.scrollY + fix;
+    if (instant && ++frames < 6 && (previous === undefined || Math.abs(position - previous) > 1)) {
+      previous = position;
+      requestAnimationFrame(settle);
+      return;
+    }
+    cancel();
+    // A native scrollbar drag can move the viewport without a pointer
+    // event. Leave it alone when the destination itself never moved.
+    if (instant && Math.abs(window.scrollY - landed) > 4 && Math.abs(position - initial) < 1) return;
+    if (Math.abs(fix) > 2) window.scrollBy({ top: fix, behavior: "instant" });
+  };
+  if (instant) {
+    requestAnimationFrame(() => requestAnimationFrame(settle));
+  } else {
+    document.addEventListener("scrollend", settle, { once: true, signal });
+    const timer = setTimeout(settle, 1200);
+    signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+  }
 }
 
 // Chip click: scroll to the cited block (or its translation in
@@ -3134,7 +3168,6 @@ function _pbpAskJump(chip) {
     if (fig && fig.classList && fig.classList.contains("pb-mermaid")) target = fig;
   }
   pbpFocusArticleTarget(target);
-  _pbpAskScrollToTarget(target);
   // (research T1.5) a timed paragraph also moves the player: jump-to-text
   // and jump-to-moment are the same gesture on a transcript.
   if (document.body.classList.contains("video-mode") && orig.dataset && orig.dataset.t != null
@@ -3153,6 +3186,7 @@ function _pbpAskJump(chip) {
   if (target === orig && chip.classList.contains("verified") && !orig.querySelector(".katex")) {
     range = _pbpAskRangeFromOffsets(orig, Number(chip.dataset.qs), Number(chip.dataset.qe));
   }
+  pbpScrollArticleTarget(target, { range });
   if (!range) {
     range = document.createRange();
     range.selectNode(target);

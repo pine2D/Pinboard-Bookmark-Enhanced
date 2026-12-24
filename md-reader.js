@@ -517,7 +517,8 @@ function _pbpFnEnsurePop() {
     if (!targetLi) return;
     try { pop.hidePopover(); } catch (_) { /* swallow-ok: popover state transition or selector guard on detached/closed element */ }
     if (typeof pbpFocusSurfaceElement === "function") pbpFocusSurfaceElement(targetLi);
-    pbpScrollIntoView(targetLi, { block: "center", behavior: "smooth" });
+    window.pbpReaderScroll?.cancel("reading");
+    pbpScrollArticleTarget(targetLi);
     const range = document.createRange();
     range.selectNode(targetLi);
     if (typeof _pbpAskFlash === "function") _pbpAskFlash(range, targetLi);
@@ -626,7 +627,9 @@ function _pbpFnOnRefClick(a, id) {
 function _pbpFnOnBackrefClick(id) {
   const a = _pbpFnFindRef(id);
   if (!a) return; // silent no-op, symmetric with the ref direction
-  pbpScrollIntoView(a, { block: "center", behavior: "smooth" });
+  window.pbpReaderScroll?.cancel("reading");
+  a.focus({ preventScroll: true });
+  pbpScrollArticleTarget(a);
   const range = document.createRange();
   range.selectNode(a);
   if (typeof _pbpAskFlash === "function") _pbpAskFlash(range, a);

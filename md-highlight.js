@@ -3672,8 +3672,8 @@ function _pbpHlNotebookJump(item) {
         trEl.setAttribute("data-pb-show-tr", "1");
       }
       pbpFocusArticleTarget(trEl);
-      pbpScrollIntoView(trEl, { block: "center", behavior: "smooth" });
       const entry = _pbpHlState.ranges[item.id];
+      pbpScrollArticleTarget(trEl, { range: entry?.range });
       const range = (entry && entry.range) || (() => { const r = document.createRange(); r.selectNode(trEl); return r; })();
       _pbpAskFlash(range, trEl);
       return;
@@ -3691,8 +3691,8 @@ function _pbpHlNotebookJump(item) {
     if (typeof pbpTrSyncSharedImages === "function") pbpTrSyncSharedImages(blockEl.nextElementSibling);
   }
   pbpFocusArticleTarget(blockEl);
-  pbpScrollIntoView(blockEl, { block: "center", behavior: "smooth" });
   const entry = _pbpHlState.ranges[item.id];
+  pbpScrollArticleTarget(blockEl, { range: entry?.range });
   const range = (entry && entry.range) || (() => { const r = document.createRange(); r.selectNode(blockEl); return r; })();
   _pbpAskFlash(range, blockEl);
 }

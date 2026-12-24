@@ -23,6 +23,94 @@ let context;
 const checks=[]; const errors=[];
 function check(name,ok,detail){checks.push({name,ok,detail});writeFileSync(out+'/results.json',JSON.stringify({checks,errors},null,2));if(!ok)throw new Error(name+': '+JSON.stringify(detail));}
 
+// Keep the first long jump cold: viewing the destination once materializes
+// offscreen paragraphs and would mask the original overshoot.
+function jumpArticle(length = 220) {
+ const sections = Array.from({length}, (_, i) =>
+   'Stop ' + (i + 1) + '. The ferry leaves the landing before sunrise. ' +
+   (i % 3 ? 'The water is calm.' : 'By the bend, the morning mist still hides the opposite bank.'));
+ sections[0] = '## Departure';
+ sections[1] = '[Crossing](#crossing) and a note [1](#fn:1).';
+ sections[Math.floor(length * .72)] = '## Crossing';
+ sections[length - 1] = '- The last ferry. [Return](#fnref:1)';
+ return sections.join('\n\n');
+}
+
+async function checkArticleJumps(open, fixture) {
+ const reader = await context.newPage();
+ reader.on('pageerror', error => errors.push(error.message));
+ const markdown = jumpArticle();
+ async function fresh(name, width) {
+   await reader.setViewportSize({width, height: 860});
+   await reader.emulateMedia({reducedMotion: 'no-preference'});
+   await open('', reader, name, {...fixture, markdown, url: 'https://example.com/' + name});
+   await reader.waitForFunction(() => document.querySelector('#ask-panel').getBoundingClientRect().height > 0);
+ }
+ async function landed(name, selector, atStart = false) {
+   // Read the rectangle in place. Locator actions on the destination
+   // would scroll it into view on behalf of the reader.
+   const result = await reader.evaluate(async ({selector, atStart}) => {
+     const target = document.querySelector(selector);
+     for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame);
+     const {top, bottom} = target.getBoundingClientRect();
+     const panel = document.querySelector('#ask-panel');
+     const free = innerWidth <= 1280 ? panel.getBoundingClientRect().top : innerHeight;
+     const offset = atStart ? top : (top + bottom - free) / 2;
+     return {top, bottom, free, offset, focused: document.activeElement === target,
+       flash: CSS.highlights.has('pbp-flash')};
+   }, {selector, atStart});
+   check(name, result.focused && (atStart || result.flash) && result.top >= -1 &&
+     result.bottom <= result.free + 1 && Math.abs(result.offset) <= 4, result);
+ }
+ try {
+   await fresh('jump-citation', 1440);
+   await reader.evaluate(() => {
+     const answer = document.createElement('div');
+     answer.textContent = 'The crossing [P' + document.getElementById('crossing').dataset.pb + ']';
+     _pbpAskChipPass(answer, []);
+     document.getElementById('ask-thread').append(answer);
+   });
+   await reader.locator('#ask-thread .ask-chip').click();
+   await landed('first long citation reaches its paragraph', '#crossing');
+
+   for (const source of ['toc', 'body']) {
+     await fresh('jump-' + source, 1440);
+     const destination = await reader.evaluate(async () => {
+       const st = _pbpTrState;
+       await st.workReady;
+       const n = Number(document.getElementById('crossing').dataset.pb);
+       for (const [id, text] of [[2, '[过河](#crossing)'], [n, '## 渡口']]) {
+         _pbpTrFill(st, {n: id, rev: st.rev, shielded: {slots: []}}, text);
+       }
+       _pbpTrSetMode(st, 'translated', false);
+       return '#crossing + .pb-tr';
+     });
+     const link = source === 'toc' ? '#toc-list a[data-slug="crossing"]' : '#rendered-view .pb-tr a[href="#crossing"]';
+     await reader.locator(link).click();
+     await landed('first translated heading jump from ' + source, destination, true);
+     if (source === 'body') {
+       check('translated body link keeps its fragment', new URL(reader.url()).hash === '#crossing');
+       await reader.goBack();
+       await reader.waitForFunction(() => !location.hash && scrollY < innerHeight);
+       check('Back returns to the link', await reader.locator(link).evaluate(a => a.getBoundingClientRect().bottom > 0));
+     }
+   }
+
+   await fresh('jump-sheet', 1180);
+   await reader.emulateMedia({reducedMotion: 'reduce'});
+   await reader.evaluate(() => _pbpHlNotebookJump({id: 'sample', n: Number(document.getElementById('crossing').dataset.pb)}));
+   await landed('notebook target clears Ask', '#crossing');
+   await reader.locator('#reader-tab-dict').click();
+   const ref = '#rendered-view a[href="#fn:1"]', back = '#rendered-view a[href="#fnref:1"]';
+   await reader.locator(ref).evaluate(a => a.scrollIntoView({block: 'start', behavior: 'instant'}));
+   await reader.locator(ref).click();
+   await reader.locator('#fn-pop .fn-pop-jump').click();
+   await landed('endnote clears the dictionary sheet', '#rendered-view li:has(a[href="#fnref:1"])');
+   await reader.locator(back).click();
+   await landed('footnote return clears the dictionary sheet', ref);
+ } finally { await reader.close(); }
+}
+
 async function checkLibrarySearch(base) {
  const page = await context.newPage();
  page.on('pageerror', error => errors.push(error.message));
@@ -374,6 +462,7 @@ try{
  await page.keyboard.press('Escape');
  check('closing returns to the reading surface',await activeId()==='rendered-view');
  await page.emulateMedia({reducedMotion:'no-preference'});
+ await checkArticleJumps(open, previewFixture);
  await open();await send('What happened?');
  const first=await page.evaluate(async()=>({id:_pbpAskState.sessionId,records:(await pbpAskArchiveRead({owner:pbpDictOwnerScope('ask-fixture')}))[0].records,calls:fixtureCalls,pending:_pbpAskUnpersisted.length}));
  check('completed answer saved with evidence',first.records.length===1&&first.records[0].evidence.length===1&&first.pending===0,first);
