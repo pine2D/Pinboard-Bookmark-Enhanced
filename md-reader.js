@@ -111,14 +111,8 @@ function pbpSearchEnumerateRegex(text, pattern, cap) {
 }
 
 // ---- R9 (spec 2): scroll-restore anchor picker ----
-// Pure math only -- the caller (md-preview.js) does the live DOM measuring
-// (getBoundingClientRect per block, view-aware via trOnlyScrollTarget) and
-// hands the resulting {top, bottom} list in here. rects are VIEWPORT-
-// relative (0 = current top of the viewport), the same convention
-// getBoundingClientRect() itself uses -- exactly what md-preview.js's own
-// pbpScrollMapBlocks "topmost visible block" scan already assumes for its
-// `bottom > 0` test, copied here. Returns { n, frac } (n is 1-based,
-// matching data-pb / data-pb-tr) or null when there is nothing to anchor to.
+// Timeline rows are single-sided. Return the 1-based row and fraction from
+// viewport-relative rectangles. Article blocks use pbpReaderCaptureAnchor.
 function pbpReaderPickScrollAnchor(rects) {
   if (!Array.isArray(rects) || !rects.length) return null;
   let idx = rects.findIndex((r) => r && r.bottom > 0);
@@ -1631,13 +1625,8 @@ function _pbpKbdHelpInit() {
 }
 
 // ---- R2: Zen (focus) reading mode (spec sec.1/3/4 -- "z" hotkey / rail
-// button / #zen-bar). Scroll-preservation on enter/exit/width-cycle reuses
-// the block-index + fraction technique the Raw<->Rendered toggle (md-
-// preview.js:889-930) and its own R9 restore (md-preview.js:955-1029)
-// already established -- pbpReaderPickScrollAnchor (this file's pure
-// section, above) is the shared math; pbpAiBlocks/pbpAiIndexBlocks/
-// pbpAiBlockEl (md-ai-core.js) and trOnlyScrollTarget (md-preview.js) are
-// the genuinely page-global pieces this file can reach. NOTE:
+// button / #zen-bar). Enter/exit/width changes use the same visible
+// block, side and fraction as saved reading positions and view changes.
 // md-preview.js's own pbpScrollMapBlocks() wrapper is NOT page-global --
 // it's declared inside that file's `(async function () {...})()` IIFE, so
 // it is invisible outside md-preview.js despite looking like a top-level
@@ -1690,8 +1679,7 @@ function _pbpZenScrollBlocks() {
 }
 
 // Capture-before-relayout half of the scroll-preservation technique:
-// topmost visible block + the fraction already scrolled into it, via this
-// file's own pbpReaderPickScrollAnchor (pure section, above). null in raw
+// topmost visible block + the fraction already scrolled into it. null in raw
 // view -- #rendered-view is display:none there (.content-view.hidden), so
 // every rect would read 0x0 -- same scope limit _pbpReaderSaveScroll
 // (md-preview.js:956) already accepts for the R9 save path; a raw-view
@@ -1705,8 +1693,7 @@ function _pbpZenCaptureAnchor() {
   if (window.scrollY === 0) return null;
   const blocks = _pbpZenScrollBlocks();
   if (!blocks.length) return null;
-  const rects = pbpReaderCollectAnchorRects(blocks, (b) => (typeof trOnlyScrollTarget === "function" ? trOnlyScrollTarget(b.el) : b.el).getBoundingClientRect());
-  return typeof pbpReaderPickScrollAnchor === "function" ? pbpReaderPickScrollAnchor(rects) : null;
+  return pbpReaderCaptureAnchor(blocks);
 }
 
 // Re-settle half: resolve the anchor against the block list AFTER the
@@ -1717,12 +1704,12 @@ function _pbpZenSettleAnchor(anchor) {
   if (!anchor || typeof pbpAiBlockEl !== "function") return;
   const blockEl = pbpAiBlockEl(anchor.n);
   if (!blockEl) return;
-  const target = typeof trOnlyScrollTarget === "function" ? trOnlyScrollTarget(blockEl) : blockEl;
-  target.scrollIntoView({ block: "start" });
+  const target = pbpReaderAnchorTarget(blockEl, anchor.side);
+  target.scrollIntoView({ block: "start", behavior: "instant" });
   const frac = Math.min(Math.max(Number(anchor.frac) || 0, 0), 1);
   if (frac > 0) {
     const h = target.getBoundingClientRect().height;
-    if (h > 0) window.scrollBy(0, frac * h);
+    if (h > 0) window.scrollBy({ top: frac * h, behavior: "instant" });
   }
 }
 

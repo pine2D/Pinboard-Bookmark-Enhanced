@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1338"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1345"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -6456,7 +6456,8 @@ suiteIf("reader scroll cache identity", "pbpReaderScrollKey", () => {
         doc.head.appendChild(runtime);
         const records = new Map(), reads = [], writes = [], deletes = [], jumps = [], shifts = [], frames = [];
         Object.assign(w, { pbpAiHash, pbpReaderScrollKey, pbpReaderScrollLegacyKey, pbpReaderCollectAnchorRects,
-          pbpReaderPickScrollAnchor, pbpReaderScrollNearEnd, pbpReaderResolveTimelineAnchor, trOnlyScrollTarget: el => el,
+          pbpReaderPickScrollAnchor, pbpReaderScrollNearEnd, pbpReaderResolveTimelineAnchor,
+          pbpReaderCaptureAnchor, pbpReaderAnchorTarget,
           pbpAiCacheGet: async k => { reads.push(k); return records.has(k) ? { result: records.get(k) } : null; },
           pbpAiCacheSet: async (k, value) => { writes.push([k, value]); records.set(k, value); },
           pbpAiCacheDelete: async k => { deletes.push(k); records.delete(k); },
@@ -6470,7 +6471,9 @@ suiteIf("reader scroll cache identity", "pbpReaderScrollKey", () => {
             el.getBoundingClientRect = () => ({ top: i ? -40 : -120, bottom: i ? 60 : -20, height: 100 });
           });
         }
-        const scroll = w.pbpReaderInitScroll(url, article, () => Array.from(article.children, el => ({ el })));
+        // This iframe owns a separate document, not the main suite's AI index.
+        const scroll = w.pbpReaderInitScroll(url, article, () =>
+          Array.from(article.querySelectorAll(":scope > p, :scope > pre"), (el, i) => ({ n: i + 1, el })));
         let keyError;
         const onKeyError = e => { keyError = e.message; };
         w.addEventListener("error", onKeyError);
@@ -6547,7 +6550,7 @@ suiteIf("reader scroll cache identity", "pbpReaderScrollKey", () => {
     const translated = f.doc.createElement("p");
     f.article.appendChild(translated);
     translated.scrollIntoView = () => f.jumps.push(translated);
-    f.w.trOnlyScrollTarget = el => f.doc.body.classList.contains("tr-only") ? translated : el;
+    f.w.pbpReaderAnchorTarget = el => f.doc.body.classList.contains("tr-only") ? translated : el;
     f.doc.body.classList.add("rail-open");
     await Promise.resolve();
     assertEq(f.jumps.length, 1, "unrelated class keeps the observer armed");
@@ -6558,6 +6561,70 @@ suiteIf("reader scroll cache identity", "pbpReaderScrollKey", () => {
     await Promise.resolve();
     assertEq(f.jumps.length, 2, "one resettle");
   });
+  scrollCase("bilingual progress records the visible translation under its source ordinal", async f => {
+    f.doc.body.classList.add("tr-bilingual");
+    const tr = f.doc.createElement("div");
+    tr.className = "pb-tr";
+    tr.getBoundingClientRect = () => ({ top: -30, bottom: 90 });
+    f.article.firstElementChild.after(tr);
+    f.article.lastElementChild.getBoundingClientRect = () => { throw Error("measured past the translation"); };
+    await f.restore("reading");
+    f.w.dispatchEvent(new f.w.Event("pagehide"));
+    const [savedKey, pos] = f.writes[0];
+    assertEq(savedKey, key);
+    assertEq(pos.n, 1); assertEq(pos.side, "tr"); assertEq(pos.frac, .25);
+  });
+  for (const cause of ["layout", "wheel", "moved"]) {
+    scrollCase("cached bilingual view restores the saved side after " + cause, async f => {
+      f.records.set(key, { n: 2, side: "tr", frac: .4 });
+      await f.restore("reading");
+      const orig = f.article.lastElementChild;
+      assertEq(f.jumps[0], orig, "initial fallback before translation arrives");
+      if (cause === "wheel") f.w.dispatchEvent(new f.w.Event("wheel"));
+      const tr = f.doc.createElement("div");
+      tr.className = "pb-tr";
+      tr.scrollIntoView = () => f.jumps.push(tr);
+      tr.getBoundingClientRect = () => ({ height: 150 });
+      orig.after(tr);
+      // Cached replay shifts document coordinates before the class observer
+      // runs. A scrollbar drag also moves the original within the viewport.
+      f.w.scrollY += 600;
+      if (cause === "moved") orig.getBoundingClientRect = () => ({ top: -95, bottom: 5, height: 100 });
+      f.doc.body.classList.add("tr-bilingual");
+      await Promise.resolve();
+      if (cause === "layout") {
+        assertEq(f.jumps[1], tr);
+        assertEq(f.shifts.join(), "40,60");
+      } else assertEq(f.jumps.length, 1, "reader input wins");
+    });
+  }
+  for (const wheel of [false, true]) {
+    scrollCase("late Mermaid enhancement " + (wheel ? "respects a wheel scroll" : "restores the saved fraction in the figure"), async f => {
+      const pre = f.doc.createElement("pre");
+      pre.innerHTML = '<code class="language-mermaid">flowchart TD</code>';
+      pre.scrollIntoView = () => f.jumps.push(pre);
+      pre.getBoundingClientRect = () => ({ height: 100 });
+      f.article.lastElementChild.replaceWith(pre);
+      f.records.set(key, rec);
+      await f.restore("reading");
+      const fig = f.doc.createElement("figure");
+      fig.className = "pb-mermaid";
+      fig.scrollIntoView = () => f.jumps.push(fig);
+      fig.getBoundingClientRect = () => ({ height: 400 });
+      pre.dataset.pbpMermaid = "1";
+      pre.after(fig);
+      pre.hidden = true;
+      await Promise.resolve();
+      assertEq(f.jumps[0], pre);
+      assertEq(f.jumps.length, 1, "wait for diagram layout");
+      if (wheel) f.w.dispatchEvent(new f.w.Event("wheel"));
+      for (const frame of f.frames.splice(0)) frame();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      assertEq(f.jumps.length, wheel ? 1 : 2);
+      if (!wheel) assertEq(f.jumps[1], fig);
+      assertEq(f.shifts.join(), wheel ? "25" : "25,100");
+    });
+  }
   scrollCase("the next-frame correction leaves a scrollbar drag at its chosen offset", async f => {
     f.article.hidden = true; f.records.set(tlKey, rec);
     await f.restore("timeline");
@@ -6640,7 +6707,8 @@ suiteIf("pbpReaderCollectAnchorRects", "pbpReaderCollectAnchorRects", () => {
     let reads = 0;
     try {
       Object.defineProperty(window, "scrollY", { configurable: true, value: 150 });
-      window._pbpZenScrollBlocks = () => [-150, -50, 50].map(top => ({
+      window._pbpZenScrollBlocks = () => [-150, -50, 50].map((top, i) => ({
+        n: i + 1,
         el: { getBoundingClientRect() { reads++; return { top, bottom: top + 100 }; } }
       }));
       const anchor = _pbpZenCaptureAnchor();
@@ -6652,6 +6720,24 @@ suiteIf("pbpReaderCollectAnchorRects", "pbpReaderCollectAnchorRects", () => {
       if (scroll) Object.defineProperty(window, "scrollY", scroll);
       else delete window.scrollY;
     }
+  });
+
+  test("layout and translation controls retain a diagram's source ordinal and visible fraction", () => {
+    const root = document.createElement("article");
+    root.innerHTML = '<pre data-pbp-mermaid="1">graph TD</pre><p>Next</p>';
+    const blocks = pbpAiIndexBlocks(root);
+    pbpAiIndexBlocks(null);
+    const pre = root.firstElementChild;
+    const fig = document.createElement("figure");
+    fig.className = "pb-mermaid";
+    pre.after(fig);
+    assertEq(pbpReaderSourceBox(pre), pre, "visible fence is the fallback when rendering fails");
+    pre.hidden = true;
+    fig.getBoundingClientRect = () => ({ top: -120, bottom: 180 });
+    const pos = pbpReaderCaptureAnchor(blocks);
+    assertEq(pos.n, 1); assertEq(pos.frac, .4);
+    assertEq(pbpReaderAnchorTarget(pre, pos.side), fig);
+    for (const mode of ["original", "bilingual", "translated"]) assertEq(pbpTrViewAnchorTarget(pre, mode, pos.side), fig);
   });
 
   function spyRectOf(rectsByIndex) {

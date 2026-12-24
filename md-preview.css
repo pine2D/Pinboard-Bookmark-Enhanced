@@ -2367,6 +2367,9 @@ html.motion-ready #pb-img-explain-btn:popover-open {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+  /* The implicit "all" otherwise delays column and text reflow until after
+     position restore. Translations and lists have their own em-based styles. */
+  main, .doc-body, #rendered-view, #rendered-view * { transition-duration: 0s !important; }
 }
 
 /* ---- Explain popover (md-ask.js) ---- */

@@ -1488,26 +1488,8 @@ function pbpReaderScrollNearEnd(scrollHeight, innerHeight, scrollY) {
   return scrollHeight - innerHeight - scrollY < innerHeight;
 }
 
-// K153: md-reader.js's pbpReaderPickScrollAnchor only
-// ever reads rects[idx] (via `rects.findIndex((r) => r && r.bottom > 0)`)
-// and rects.length -- every other element is dead weight once idx is known.
-// Unconditionally mapping getBoundingClientRect() over every block was pure
-// waste, so this short-circuits at the first block whose rect clears the
-// viewport top (mirroring the Raw/Rendered toggle's own
-// `blocks.findIndex((b) => trOnlyScrollTarget(b.el).getBoundingClientRect()
-// .bottom > 0)` a few hundred lines below) and returns a SPARSE array with
-// only that one slot filled -- or, when no block qualifies, only the last
-// slot (matching pickScrollAnchor's own idx===-1 fallback). This is
-// deliberate, not a bug: Array.prototype.findIndex does not skip holes
-// (unlike map/forEach), so pickScrollAnchor's re-scan reads `undefined` for
-// every unfilled slot, its `r && r.bottom > 0` guard treats that as a miss,
-// and it lands on the exact same idx a dense array would have produced. Do
-// not "fix" this back to a `.map()` over every block -- that reintroduces
-// the O(all blocks) getBoundingClientRect cost this exists to avoid.
-// `rectOf` is injected (rather than this function calling
-// trOnlyScrollTarget/getBoundingClientRect itself) so it stays pure and
-// testable here; the real caller below passes a closure that does the live
-// DOM read.
+// Timeline rows have one box per ordinal. Leave the array sparse so the
+// first visible row (or the last fallback) is the last one measured.
 function pbpReaderCollectAnchorRects(blocks, rectOf) {
   const rects = new Array(blocks.length);
   for (let i = 0; i < blocks.length; i++) {
@@ -1568,8 +1550,9 @@ function pbpReaderInitScroll(url, renderedView, readingBlocks) {
     }
     if (typeof pbpReaderPickScrollAnchor !== "function") return;
     const blocks = tl ? tl.list.children : readingBlocks();
-    const rects = pbpReaderCollectAnchorRects(blocks, b => (tl ? b : trOnlyScrollTarget(b.el)).getBoundingClientRect());
-    const anchor = pbpReaderPickScrollAnchor(rects);
+    const anchor = tl
+      ? pbpReaderPickScrollAnchor(pbpReaderCollectAnchorRects(blocks, row => row.getBoundingClientRect()))
+      : pbpReaderCaptureAnchor(blocks);
     if (!anchor) return;
     if (tl) {
       anchor.density = tl.density;
@@ -1649,9 +1632,10 @@ function pbpReaderInitScroll(url, renderedView, readingBlocks) {
       }
 
       let restoredAtY;
+      const destination = () => tl ? target : pbpReaderAnchorTarget(target, rec.side);
       function land() {
         if (!current() || !target.isConnected) return;
-        const el = tl ? target : trOnlyScrollTarget(target);
+        const el = destination();
         suppressScroll();
         el.scrollIntoView({ block: "start", behavior: "instant" });
         if (frac) window.scrollBy({ top: frac * el.getBoundingClientRect().height, behavior: "instant" });
@@ -1660,7 +1644,7 @@ function pbpReaderInitScroll(url, renderedView, readingBlocks) {
         // Chromium updates the nearby auto rows after the next frame's rAF
         // callbacks. Measure in that frame's post-layout task, exactly once.
         requestAnimationFrame(() => setTimeout(() => {
-          if (!current() || !el.isConnected || (!tl && trOnlyScrollTarget(target) !== el)) return;
+          if (!current() || !el.isConnected || destination() !== el) return;
           // Far content-visibility:auto rows get their real height after the jump.
           const rect = el.getBoundingClientRect();
           // Native scrollbar drags can move the viewport without a DOM pointer
@@ -1676,6 +1660,21 @@ function pbpReaderInitScroll(url, renderedView, readingBlocks) {
       }
       land();
       if (tl) return;
+      // If this fence is still rendering, its source and the final diagram
+      // can have very different heights. Revisit only this saved block.
+      if (target.tagName === "PRE" && !target.hidden && target.querySelector("code.language-mermaid")) {
+        const diagram = new MutationObserver(() => {
+          diagram.disconnect();
+          // Resolve the newly inserted figure's layout before scrolling. The
+          // hidden fence can still be the browser's own anchor this turn.
+          requestAnimationFrame(() => {
+            const figure = destination();
+            if (current() && figure !== target && figure.getClientRects().length) land();
+          });
+        });
+        diagram.observe(target, { attributes: true, attributeFilter: ["hidden"] });
+        setTimeout(() => diagram.disconnect(), 5000);
+      }
       // A cached translation may switch modes after the first layout. Re-anchor
       // once to the translated sibling if the reader is still where we put them.
       const classes = document.body.classList;
@@ -1683,7 +1682,15 @@ function pbpReaderInitScroll(url, renderedView, readingBlocks) {
       const mo = new MutationObserver(() => {
         if (trOnly === classes.contains("tr-only") && bilingual === classes.contains("tr-bilingual")) return;
         mo.disconnect();
-        if (Math.abs(window.scrollY - restoredAtY) <= 4) land();
+        if (!current() || !target.isConnected) return;
+        if (Math.abs(window.scrollY - restoredAtY) <= 4) return land();
+        // Cached bilingual replay has already repositioned the source. Its
+        // document offset changes as translations above it appear, so compare
+        // the reading point inside that block, not the old absolute scrollY.
+        if (rec.side === "tr" && !bilingual && classes.contains("tr-bilingual") && destination() !== target) {
+          const r = target.getBoundingClientRect();
+          if (r.height > 0 && Math.abs(r.top + frac * r.height) <= 4) land();
+        }
       });
       mo.observe(document.body, { attributes: true, attributeFilter: ["class"] });
       setTimeout(() => mo.disconnect(), 5000);
@@ -4917,8 +4924,8 @@ const _pbpReaderBoot = (async function () {
     const blocks = pbpScrollMapBlocks();
     let frac = null;
     if (blocks.length && !renderedView.classList.contains("hidden") && !renderedView.hidden) {
-      const idx = blocks.findIndex((b) => trOnlyScrollTarget(b.el).getBoundingClientRect().bottom > 0);
-      frac = (idx === -1 ? blocks.length - 1 : idx) / blocks.length;
+      const anchor = pbpReaderCaptureAnchor(blocks);
+      if (anchor) frac = (anchor.n - 1) / blocks.length;
     }
     if (!_rawFilled) { rawView.textContent = getMarkdown(); _rawFilled = true; }
     rawView.classList.remove("hidden");
@@ -4953,7 +4960,7 @@ const _pbpReaderBoot = (async function () {
       const blocks = pbpScrollMapBlocks();
       if (blocks.length) {
         const idx = Math.min(Math.floor(frac * blocks.length), blocks.length - 1);
-        trOnlyScrollTarget(blocks[idx].el).scrollIntoView({ block: "start" });
+        pbpReaderAnchorTarget(blocks[idx].el).scrollIntoView({ block: "start", behavior: "instant" });
       }
     }
   });
@@ -5930,6 +5937,18 @@ function trOnlyScrollTarget(headEl) {
   if (!headEl.dataset || !headEl.dataset.pbTrDone || headEl.classList.contains("pb-show-orig")) return headEl;
   const sib = headEl.nextElementSibling;
   return (sib && sib.classList && sib.classList.contains("pb-tr")) ? sib : headEl;
+}
+
+// Legacy positions carry no side. Preserve the translated-only redirect and
+// the original peek unless the reader was actually inside a shown translation.
+function pbpReaderAnchorTarget(orig, side) {
+  if (side === "tr") {
+    const tr = orig.nextElementSibling;
+    const classes = orig.ownerDocument.body.classList;
+    if (tr?.classList.contains("pb-tr") &&
+        (classes.contains("tr-bilingual") || classes.contains("tr-only") || tr.hasAttribute("data-pb-show-tr"))) return tr;
+  }
+  return pbpReaderSourceBox(trOnlyScrollTarget(orig));
 }
 
 // ---- Keep the active TOC entry inside the rail's viewport ----

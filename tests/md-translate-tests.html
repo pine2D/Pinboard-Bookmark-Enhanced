@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="pbp-expected-count" content="17"><title>md-translate Runtime Tests</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="pbp-expected-count" content="18"><title>md-translate Runtime Tests</title>
 <link rel="stylesheet" href="../md-preview.css">
 <style>
 #results { font-family: monospace; padding: 16px; }
@@ -318,7 +318,51 @@ function makeOpenAiSseResponse(opts = {}) {
       }
     });
 
-    await test("translation-only landing follows late layout but yields to input and newer views", async () => {
+    await test("reduced motion resizes the column and bilingual text before synchronous scroll restoration", () => {
+      const view = document.getElementById("rendered-view");
+      const main = view.closest("main"), column = view.closest(".doc-body");
+      const body = document.body, saved = body.style.cssText;
+      const media = [];
+      try {
+        // Exercise the real reduced-motion rules in the HTTP runner. Direct
+        // file:// opens restrict CSSOM access and use the system preference.
+        if (location.protocol !== "file:") {
+          const sheet = document.querySelector('link[href="../md-preview.css"]').sheet;
+          for (const rule of sheet.cssRules) {
+            if (rule instanceof CSSMediaRule && rule.conditionText === "(prefers-reduced-motion: reduce)") {
+              media.push([rule.media, rule.media.mediaText]);
+              rule.media.mediaText = "all";
+            }
+          }
+          assert(media.length > 0, "activated reduced motion");
+        }
+        view.innerHTML = "<p>Source</p>";
+        pbpAiIndexBlocks(view);
+        _pbpTrFill({ rev: 0, trMd: {}, target: { code: "zh-Hans" } },
+          { n: 1, rev: 0, shielded: { slots: [] } }, "译文");
+        body.classList.add("tr-bilingual");
+        const tr = view.querySelector(".pb-tr");
+        const size = (el, prop) => parseFloat(getComputedStyle(el)[prop]);
+        const sizes = () => [size(main, "marginLeft"), size(column, "maxWidth"), size(view, "fontSize"),
+          size(tr, "fontSize"), size(tr.firstElementChild, "lineHeight")];
+        const before = sizes();
+        body.classList.add("zen");
+        body.style.setProperty("--pbp-width", "880px");
+        body.style.setProperty("--pbp-font-scale", "1.1");
+        body.style.setProperty("--pbp-prose-leading", "2");
+        const after = sizes();
+        assert(after[0] === 0 && after[1] === 880, "column reached its new geometry");
+        assert(after.slice(2).every((v, i) => v > before[i + 2]), "prose reflowed in the same task: " + before + " -> " + after);
+      } finally {
+        for (const [query, original] of media) query.mediaText = original;
+        body.style.cssText = saved;
+        body.classList.remove("zen", "tr-bilingual");
+        view.replaceChildren();
+        pbpAiIndexBlocks(view);
+      }
+    });
+
+    await test("both directions of a view switch follow late layout but yield to input and newer views", async () => {
       const view = document.getElementById("rendered-view");
       const scrollBy = window.scrollBy;
       const frames = window.requestAnimationFrame;
@@ -328,26 +372,30 @@ function makeOpenAiSseResponse(opts = {}) {
         pbpAiIndexBlocks(view);
         const st = { mode: "translated", target: { code: "en" }, trMd: {}, rev: 0, viewSeq: 1 };
         _pbpTrFill(st, { n: 1, rev: 0, shielded: { slots: [] } }, "Translated");
-        const tr = view.querySelector(".pb-tr");
-        document.body.classList.add("tr-only");
-        tr.scrollIntoView = () => {};
         window.requestAnimationFrame = (fn) => queue.push(fn);
-        for (const cause of ["wheel", "pointerdown", "keydown", "new-view", "layout"]) {
-          const calls = [];
-          window.scrollBy = ({ top }) => calls.push(top);
-          // The 200px placeholder at 40% is replaced over several frames.
-          let rect = { top: -80, height: 200 };
-          tr.getBoundingClientRect = () => rect;
-          _pbpTrSettleViewAnchor({ n: 1, side: "orig", frac: 0.4 }, "translated", st);
-          if (cause === "new-view") st.viewSeq++;
-          else if (cause !== "layout") window.dispatchEvent(new Event(cause));
-          for (let frame = 0; queue.length && frame < 10; frame++) {
-            if (frame === 1) rect = { top: -40, height: 110 };
-            if (frame === 2) rect = { top: 40, height: 120 };
-            queue.shift()();
+        for (const mode of ["translated", "original"]) {
+          st.mode = mode;
+          document.body.classList.toggle("tr-only", mode === "translated");
+          const target = mode === "translated" ? view.querySelector(".pb-tr") : pbpAiBlockEl(1);
+          const side = mode === "translated" ? "orig" : "tr";
+          target.scrollIntoView = () => {};
+          for (const cause of ["wheel", "pointerdown", "touchstart", "keydown", "new-view", "layout"]) {
+            const calls = [];
+            window.scrollBy = ({ top }) => calls.push(top);
+            // The 200px placeholder at 40% is replaced over several frames.
+            let rect = { top: -80, height: 200 };
+            target.getBoundingClientRect = () => rect;
+            _pbpTrSettleViewAnchor({ n: 1, side, frac: 0.4 }, mode, st);
+            if (cause === "new-view") st.viewSeq++;
+            else if (cause !== "layout") window.dispatchEvent(new Event(cause));
+            for (let frame = 0; queue.length && frame < 10; frame++) {
+              if (frame === 1) rect = { top: -40, height: 110 };
+              if (frame === 2) rect = { top: 40, height: 120 };
+              queue.shift()();
+            }
+            assert(!queue.length, "bounded work");
+            assert(calls.join() === (cause === "layout" ? "80,88" : "80"), mode + " " + cause + ": " + calls);
           }
-          assert(!queue.length, "bounded work");
-          assert(calls.join() === (cause === "layout" ? "80,88" : "80"), cause + ": " + calls);
         }
       } finally {
         window.requestAnimationFrame = frames;

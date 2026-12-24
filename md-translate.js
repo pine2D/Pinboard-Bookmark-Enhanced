@@ -1185,10 +1185,15 @@ function pbpTrNextMode(mode) {
 // Unlike pbpReaderPickScrollAnchor, each entry carries the canonical block id
 // and whether the reader is inside its original or translated side.
 function pbpTrViewAnchorPick(candidates) {
-  if (!Array.isArray(candidates)) return null;
-  const valid = candidates.filter((r) => r && Number.isFinite(r.top) && Number.isFinite(r.bottom) && r.bottom > r.top);
-  if (!valid.length) return null;
-  const r = valid.find((x) => x.bottom > 0) || valid[valid.length - 1];
+  // The live list is lazy. Never measure the rest of a long article once
+  // the reading point has been found. Keep the last real box as a fallback.
+  let r;
+  for (const box of candidates || []) {
+    if (!box || !Number.isFinite(box.top) || !Number.isFinite(box.bottom) || box.bottom <= box.top) continue;
+    r = box;
+    if (r.bottom > 0) break;
+  }
+  if (!r) return null;
   const h = r.bottom - r.top;
   return {
     n: Number(r.n),
@@ -1197,13 +1202,22 @@ function pbpTrViewAnchorPick(candidates) {
   };
 }
 
+// A rendered diagram keeps its indexed fence for export and re-rendering.
+// A failed render also has the marker, but its fence is still visible.
+function pbpReaderSourceBox(orig) {
+  if (orig?.hidden && orig.tagName === "PRE" && orig.dataset.pbpMermaid === "1") {
+    const figure = orig.nextElementSibling;
+    if (figure?.classList.contains("pb-mermaid")) return figure;
+  }
+  return orig;
+}
+
 function pbpTrViewAnchorTarget(orig, mode, side) {
   if (!orig) return null;
   const sibling = orig.nextElementSibling;
   const tr = sibling && sibling.classList && sibling.classList.contains("pb-tr") ? sibling : null;
-  if (mode === "translated") return tr || orig;
-  if (mode === "bilingual" && side === "tr") return tr || orig;
-  return orig;
+  if (tr && (mode === "translated" || (mode === "bilingual" && side === "tr"))) return tr;
+  return pbpReaderSourceBox(orig);
 }
 
 // ============================================================
@@ -4340,21 +4354,29 @@ function _pbpTrApplyFocusHandoff(handoff) {
   }
 }
 
-function _pbpTrCaptureViewAnchor() {
-  if (document.body.classList.contains("raw-active") || window.scrollY === 0 || typeof pbpAiBlocks !== "function") return null;
-  const candidates = [];
-  for (const block of pbpAiBlocks()) {
+// Layout controls, saved reading positions and view changes must agree on
+// which side of the same numbered block crosses the top of the viewport.
+function* pbpReaderBlockBoxes(blocks) {
+  for (const block of blocks) {
     const orig = block.el;
     if (!orig) continue;
-    const origRect = orig.getBoundingClientRect();
-    candidates.push({ n: block.n, side: "orig", top: origRect.top, bottom: origRect.bottom });
+    const origRect = pbpReaderSourceBox(orig).getBoundingClientRect();
+    yield { n: block.n, side: "orig", top: origRect.top, bottom: origRect.bottom };
     const sibling = orig.nextElementSibling;
     if (sibling && sibling.classList && sibling.classList.contains("pb-tr")) {
       const trRect = sibling.getBoundingClientRect();
-      candidates.push({ n: block.n, side: "tr", top: trRect.top, bottom: trRect.bottom });
+      yield { n: block.n, side: "tr", top: trRect.top, bottom: trRect.bottom };
     }
   }
-  return pbpTrViewAnchorPick(candidates);
+}
+
+function pbpReaderCaptureAnchor(blocks) {
+  return pbpTrViewAnchorPick(pbpReaderBlockBoxes(blocks));
+}
+
+function _pbpTrCaptureViewAnchor() {
+  if (document.body.classList.contains("raw-active") || window.scrollY === 0 || typeof pbpAiBlocks !== "function") return null;
+  return pbpReaderCaptureAnchor(pbpAiBlocks());
 }
 
 function _pbpTrSettleViewAnchor(anchor, mode, st) {
@@ -4368,9 +4390,12 @@ function _pbpTrSettleViewAnchor(anchor, mode, st) {
     const h = target.getBoundingClientRect().height;
     if (h > 0) window.scrollBy({ top: frac * h, behavior: "instant" });
   }
-  if (mode !== "translated" || target === orig || target.parentElement?.id !== "rendered-view") return;
+  if (target.parentElement?.id !== "rendered-view") return;
+  const toTranslation = mode === "translated" && target !== orig;
+  const toOriginal = mode === "original" && anchor.side === "tr";
+  if (!toTranslation && !toOriginal) return;
 
-  // Offscreen translated paragraphs can still have their intrinsic placeholder
+  // Either side can still have its intrinsic placeholder
   // height at the jump. Wait for the same point in the document to settle,
   // then correct once. Never follow a new view or fight a reader's next input.
   const seq = st.viewSeq;
