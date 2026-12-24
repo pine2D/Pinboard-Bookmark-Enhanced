@@ -67,6 +67,55 @@ async function checkTocFollow(page) {
   }
 }
 
+async function checkLateTranslation(page) {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const [view, side, action] of [
+    ['translated', 'orig'], ['bilingual', 'orig'], ['bilingual', 'tr'],
+    ['translated', 'orig', 'wheel'], ['bilingual', 'orig', 'jump'],
+    ['bilingual', 'orig', 'view'], ['bilingual', 'orig', 'replace'], ['translated', 'orig', 'failed']
+  ]) {
+    await readSample(page, 1440, { article: 'book', view, progress: 'half' });
+    const state = await page.evaluate(async ({ view, side, action }) => {
+      const frames = async n => { for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame); };
+      const st = _pbpTrState;
+      const fill = w => _pbpTrFill(st, w, pbpAiShield(articles.book.translation[w.n - 1]).text);
+      const orig = pbpAiBlockEl(24);
+      if (side === 'tr') fill(st.work[23]);
+      const start = side === 'tr' ? orig.nextElementSibling : orig;
+      pbpScrollArticleTarget(start, { block: 'start' });
+      await frames(10);
+      const box = start.getBoundingClientRect();
+      scrollBy({ top: box.top + .65 * box.height, behavior: 'instant' });
+      await frames(3);
+      const before = start.getBoundingClientRect();
+      const fraction = -before.top / before.height;
+      // Later paragraphs may arrive first. Never measure a half-mutated batch.
+      for (const w of st.work.slice(16).reverse()) {
+        if (w.n !== 24 || side !== 'tr') fill(w);
+      }
+      const toStart = ['wheel', 'view', 'replace'].includes(action);
+      if (action === 'wheel') window.dispatchEvent(new WheelEvent('wheel', { deltaY: -500 }));
+      if (action === 'view') _pbpTrSetMode(st, 'original', false);
+      if (action === 'replace') document.dispatchEvent(new CustomEvent('pbp:article-will-replace'));
+      if (toStart) scrollTo({ top: 0, behavior: 'instant' });
+      if (action === 'failed') {
+        await frames(10);
+        for (const w of st.work.slice(16, 23)) _pbpTrMarkFailed(st, w, 'Offline', null);
+      }
+      const jump = pbpAiBlockEl(5);
+      if (action === 'jump') pbpScrollArticleTarget(jump, { block: 'start' });
+      await frames(10);
+      const target = view === 'translated' || side === 'tr' ? orig.nextElementSibling : orig;
+      const r = target.getBoundingClientRect();
+      const distance = toStart ? scrollY : action === 'jump'
+        ? jump.getBoundingClientRect().top : r.top + r.height * fraction;
+      return { view, side, action, fraction, distance, height: r.height };
+    }, { view, side, action });
+    assert.ok(Math.abs(state.fraction - .65) < .02 && state.height > 0 && Math.abs(state.distance) < 2,
+      JSON.stringify(state));
+  }
+}
+
 async function checkReadingKeys(page) {
   const read = (width, params) => readSample(page, width, params);
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -229,8 +278,9 @@ try {
   assert.equal(await view.evaluate(el => el.ownerDocument.defaultView.scrollY), 0);
   await checkReadingKeys(page);
   await checkTocFollow(page);
+  await checkLateTranslation(page);
   assert.deepEqual(errors, []);
-  console.log('[reader-samples] PASS: five articles, seven language runs, deferred translation, math, diagram, cold jump, reopen, paging, search and zen');
+  console.log('[reader-samples] PASS: five articles, seven language runs, deferred translation and scroll retention, math, diagram, cold jump, reopen, paging, search, TOC and zen');
 } finally {
   try { await browser?.close(); } finally { rmSync(dirname(index), { recursive: true, force: true }); }
 }

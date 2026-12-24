@@ -1422,14 +1422,8 @@ async function pbpTrInit(detail) {
     viewTrackPending = true;
     requestAnimationFrame(() => {
       viewTrackPending = false;
-      const rect = view.getBoundingClientRect();
-      const x = Math.max(0, Math.min(window.innerWidth - 1, rect.left + rect.width / 2));
-      const el = document.elementFromPoint(x, 1);
-      const hit = el && el.closest && (el.closest("[data-pb]") || el.closest(".pb-tr"));
-      if (hit) {
-        const n = Number(hit.dataset.pb || hit.dataset.pbTr);
-        if (Number.isFinite(n) && n > 0) st.viewTopBlock = n;
-      }
+      const hit = _pbpTrViewportBlock(view);
+      if (hit) st.viewTopBlock = hit.n;
     });
   }, { passive: true });
 
@@ -3019,6 +3013,7 @@ async function _pbpTrStart(st) {
           if (st.partialNs) st.partialNs.delete(w.n);
           const el = pbpAiBlockEl(w.n);
           if (el) {
+            _pbpTrBeforeFill(st, w.n);
             delete el.dataset.pbTrDone;
             if (el.nextElementSibling && el.nextElementSibling.classList && el.nextElementSibling.classList.contains("pb-tr")) {
               el.nextElementSibling.remove();
@@ -3041,6 +3036,7 @@ async function _pbpTrStart(st) {
         if (st.partialNs) st.partialNs.delete(w.n);
         const el = pbpAiBlockEl(w.n);
         if (el) {
+          _pbpTrBeforeFill(st, w.n);
           delete el.dataset.pbTrDone;
           while (el.nextElementSibling && el.nextElementSibling.classList
             && (el.nextElementSibling.classList.contains("pb-tr") || el.nextElementSibling.classList.contains("pb-tr-err"))) {
@@ -3398,6 +3394,7 @@ function _pbpTrFill(st, w, shieldedTranslation) {
   if (st.partialNs) st.partialNs.delete(w.n);
   const orig = pbpAiBlockEl(w.n);
   if (!orig) return;
+  _pbpTrBeforeFill(st, w.n);
   const sib = orig.nextElementSibling;
   if (sib && sib.classList && sib.classList.contains("pb-tr-err")) sib.remove();
   let div = (orig.nextElementSibling && orig.nextElementSibling.classList
@@ -3574,6 +3571,7 @@ function _pbpTrMarkFailed(st, w, message, err, fallbackLink = null) {
   if (st.partialNs) st.partialNs.delete(w.n);
   const orig = pbpAiBlockEl(w.n);
   if (!orig) return;
+  _pbpTrBeforeFill(st, w.n);
   const sib = orig.nextElementSibling;
   if (sib && sib.classList && (sib.classList.contains("pb-tr") || sib.classList.contains("pb-tr-err"))) sib.remove();
   delete orig.dataset.pbTrDone; // tr-only scroll targeting assumes pbTrDone => a visible .pb-tr sibling
@@ -4379,6 +4377,76 @@ function _pbpTrCaptureViewAnchor() {
   return pbpReaderCaptureAnchor(pbpAiBlocks());
 }
 
+// A fill is much more frequent than a mode change. Probe the visible column
+// instead of walking all earlier blocks, even at the end of a long article.
+function _pbpTrViewportBlock(view, includeGap = false) {
+  const rect = view.getBoundingClientRect();
+  const x = Math.max(0, Math.min(window.innerWidth - 1, rect.left + rect.width / 2));
+  for (const y of includeGap ? [1, 24, 64] : [1]) {
+    const el = document.elementFromPoint(x, y)?.closest("[data-pb], .pb-tr, figure.pb-mermaid");
+    if (!el || !view.contains(el)) continue;
+    const block = el.classList.contains("pb-mermaid") ? el.previousElementSibling : el;
+    const n = Number(block?.dataset.pb || block?.dataset.pbTr);
+    if (Number.isFinite(n) && n > 0) return { n, el, side: el.classList.contains("pb-tr") ? "tr" : "orig" };
+  }
+  return null;
+}
+
+function _pbpTrAnchorInput() {
+  const input = new AbortController();
+  const cancel = () => input.abort();
+  for (const type of ["wheel", "pointerdown", "touchstart", "keydown", "pagehide", "popstate"]) {
+    window.addEventListener(type, cancel, { capture: true, passive: true, signal: input.signal });
+  }
+  return input;
+}
+
+// A streamed batch may fill below the reader first, then replace the very
+// paragraph they are reading. Take one snapshot BEFORE the first mutation.
+function _pbpTrBeforeFill(st, n) {
+  if (st.mode !== "translated" && st.mode !== "bilingual") return;
+  if (st.fillAnchor) {
+    st.fillAnchor.first = Math.min(st.fillAnchor.first, n);
+    return;
+  }
+  const batch = st.fillAnchor = { first: n };
+  const view = document.getElementById("rendered-view");
+  const inactive = () => !view || view.hidden || document.body.classList.contains("raw-active")
+    || (typeof pbpArticleJumpActive === "function" && pbpArticleJumpActive());
+  const hit = !inactive() && window.scrollY > 0 && _pbpTrViewportBlock(view, true);
+  if (!hit) {
+    requestAnimationFrame(() => { st.fillAnchor = null; });
+    return;
+  }
+  const { rev, viewSeq, mode, trMd } = st;
+  const orig = pbpAiBlockEl(hit.n);
+  const before = hit.el.getBoundingClientRect();
+  const inset = Math.max(0, before.top);
+  const frac = Math.max(0, -before.top / before.height);
+  const input = _pbpTrAnchorInput();
+  const finish = () => { input.abort(); st.fillAnchor = null; };
+  let last = window.scrollY, frames = 0;
+  function settle() {
+    if (input.signal.aborted || batch.first > hit.n || st.rev !== rev || st.viewSeq !== viewSeq
+        || st.trMd !== trMd || st.mode !== mode || !orig?.isConnected || inactive()) return finish();
+    const target = hit.side === "orig" && orig.classList.contains("pb-show-orig")
+      ? orig : pbpTrViewAnchorTarget(orig, mode, hit.side);
+    const rect = target.getBoundingClientRect();
+    if (!rect.height) return finish();
+    // Native scroll anchoring may already have done part or all of the work.
+    // Only follow a moving document point, never a moving scrollbar.
+    const delta = rect.top + frac * rect.height - inset;
+    const position = window.scrollY + delta;
+    const moved = Math.abs(position - last) > 1;
+    if (moved && Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: "instant" });
+    last = position;
+    // content-visibility may replace estimated heights on subsequent frames.
+    if (++frames < 6 && (frames < 2 || moved)) requestAnimationFrame(settle);
+    else finish();
+  }
+  requestAnimationFrame(settle);
+}
+
 function _pbpTrSettleViewAnchor(anchor, mode, st) {
   if (!anchor || typeof pbpAiBlockEl !== "function") return;
   const orig = pbpAiBlockEl(anchor.n);
@@ -4399,11 +4467,8 @@ function _pbpTrSettleViewAnchor(anchor, mode, st) {
   // height at the jump. Wait for the same point in the document to settle,
   // then correct once. Never follow a new view or fight a reader's next input.
   const seq = st.viewSeq;
-  const input = new AbortController();
+  const input = _pbpTrAnchorInput();
   const cancel = () => input.abort();
-  for (const type of ["wheel", "pointerdown", "touchstart", "keydown", "pagehide"]) {
-    window.addEventListener(type, cancel, { capture: true, passive: true, signal: input.signal });
-  }
   const point = () => {
     const rect = target.getBoundingClientRect();
     return rect.top + frac * rect.height;

@@ -3120,6 +3120,12 @@ function pbpScrollArticleTarget(target, { block = "center", range } = {}) {
 // Nested translated text can retain its estimated height for two frames.
 // Search and article jumps share cancellation and a single final correction.
 let _pbpArticleJump = null;
+// Background translation must yield to an explicit destination, including
+// the frames between the first scroll and its final layout correction.
+function pbpArticleJumpActive() {
+  return !!_pbpArticleJump && !_pbpArticleJump.signal.aborted;
+}
+
 function pbpSettleArticleJump(target, { instant, initial, correction }) {
   _pbpArticleJump?.abort();
   const jump = new AbortController();
