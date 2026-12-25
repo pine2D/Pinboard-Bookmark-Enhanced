@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1087"><title>md-convert Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1099"><title>md-convert Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -5438,6 +5438,77 @@ window._pbpTypoExportDone = (async () => {
       && !!epubFnDoc.getElementById("pbp-fn-31")
       && !!epubFnDoc.getElementById("pbp-fnref-31")
       && !!epubFnDoc.querySelector('a[href="#pbp-fn-31"]'));
+
+  const nativeFn = "First[^来源-2][^en], again[^来源-2].\n\n[^en]: note\n[^来源-2]: 这是原注。";
+  const readFn = md => xmlParser.parseFromString(renderMarkdown(md), "text/html").body;
+  const nativeBody = readFn(nativeFn);
+  const citations = [...nativeBody.querySelectorAll('sup a[href^="#fn:"]')];
+  const notes = [...nativeBody.querySelectorAll("ol > li")];
+  check("native footnotes pair short multilingual definitions in citation order, reusing each number",
+    citations.map(a => a.textContent).join() === "1,2,1" && notes.length === 2
+      && notes[0].textContent.startsWith("这是原注。") && notes[1].textContent.startsWith("note")
+      && !nativeBody.querySelector("a[target]")
+      && citations.every(a => notes[+a.textContent - 1].querySelector('a[href="#fnref:' + a.hash.slice(4) + '"]')),
+    nativeBody.innerHTML);
+  const formatted = readFn("[^名]: A **long** note with \x60code\x60.\n\n    See [source][doc].\n\n"
+    + "## Heading\n\n==Text[^名]== and [31](#fn:pbp-md1).\n\n- Original [return](#fnref:pbp-md1)\n\n[doc]: https://example.test/doc");
+  check("definitions above text keep indented paragraphs, formatting, shared links and existing footnotes",
+    formatted.querySelector("h2#heading") && formatted.querySelector("mark sup a")
+      && formatted.querySelector("ol li strong")?.textContent === "long"
+      && formatted.querySelector("ol li code")?.textContent === "code"
+      && formatted.querySelector('ol li p + p a[href="https://example.test/doc"]')?.target === "_blank"
+      && formatted.querySelector('a[href="#fn:pbp-md1"]') && formatted.querySelector('li a[href="#fnref:pbp-md1"]')
+      && formatted.querySelector("mark sup a").hash !== "#fn:pbp-md1", formatted.innerHTML);
+  const literalFn = readFn("Use [^n], \\[^n], \x60[^n]\x60, <code>[^n]</code>, [label [^n]](url) and ![alt [^n]](data:,pic).\n\n"
+    + "~~~md\n[^n]: fenced\n~~~\n\n    [^n]: indented\n\n[^n]: real");
+  check("escaped references, literal code, link labels and image alt do not create extra citations",
+    literalFn.querySelectorAll("sup a").length === 1 && literalFn.querySelector("li")?.textContent.startsWith("real")
+      && literalFn.querySelector("img")?.alt === "alt [^n]" && literalFn.querySelector('a[href="url"]')?.textContent === "label [^n]"
+      && literalFn.querySelectorAll("pre code").length === 2 && literalFn.querySelector("p").textContent.includes("[^n]"), literalFn.innerHTML);
+  const otherLinks = readFn("Link [**title**][^url], [^a](page), [^a][doc], [^unknown] and [^a].\n\n"
+    + "[^url]: https://example.test\n\n[doc]: other\n\n[^a]: real note\n\n[^unused]: unused long text");
+  check("explicit reference and inline links keep their destinations alongside an actual note",
+    otherLinks.querySelector('a[href="https://example.test"] strong')?.textContent === "title"
+      && otherLinks.querySelector('a[href="page"]') && otherLinks.querySelector('a[href="other"]')
+      && otherLinks.textContent.includes("[^unknown]") && otherLinks.textContent.includes("[^unused]: unused long text")
+      && otherLinks.querySelectorAll("sup").length === 1, otherLinks.innerHTML);
+  const mixedDefs = readFn("Text[^ok].\n[^unused]: a long unused note\n[^ok]: note");
+  check("adjacent definitions after prose preserve an unused note and bind the next one",
+    mixedDefs.textContent.includes("[^unused]: a long unused note") && mixedDefs.querySelectorAll("sup a").length === 1
+      && mixedDefs.querySelector("li")?.textContent.startsWith("note"), mixedDefs.innerHTML);
+  const unsafeNote = readFn('See[^a"b].\n\n[^a"b]: <img src="data:,x" onerror="alert(1)"> [link](javascript:alert(1))');
+  check("footnote labels stay out of markup and contents pass through the usual sanitizer",
+    unsafeNote.querySelector("sup a") && unsafeNote.querySelector("li img") && !unsafeNote.querySelector("[onerror]")
+      && !unsafeNote.querySelector('a[href^="javascript:"]') && !unsafeNote.querySelector("sup a").hash.includes('"'), unsafeNote.innerHTML);
+  check("no footnote state leaks into the next document or raw Markdown export",
+    readFn("Missing[^en].").textContent.trim() === "Missing[^en]." && composeExport(nativeFn, {}, {}).includes(nativeFn));
+  const roundTrip = (doc) => {
+    const refs = [...doc.querySelectorAll("sup a")];
+    return refs.length === 3 && refs.every(a => {
+      const li = doc.getElementById(a.getAttribute("href").slice(1));
+      const back = li?.querySelector('a[href^="#"]');
+      return li?.localName === "li" && back && doc.getElementById(back.getAttribute("href").slice(1)) ===
+        refs.find(r => r.textContent === a.textContent);
+    });
+  };
+  check("native footnotes in standalone HTML link both ways", roundTrip(xmlParser.parseFromString(
+    composeStyledHtml(nativeFn, {}, {}), "text/html")));
+  const nativeBook = _pbpZipEntries(new Uint8Array(await pbpBuildEpub({
+    md: nativeFn, meta: { title: "Footnotes", lang: "en" }, images: new Map()
+  }).arrayBuffer()));
+  const nativeXml = xmlParser.parseFromString(dec.decode(nativeBook.find(e => e.name === "OEBPS/content.xhtml").data), "application/xhtml+xml");
+  check("native footnotes in EPUB have valid bidirectional XHTML links",
+    !nativeXml.querySelector("parsererror") && roundTrip(nativeXml));
+  const protectedFn = readFn("Unresolved[^a].\n\n<div>\n[^a]: in HTML\n</div>\n\n~~~md\n[^a]: in code\n~~~");
+  check("definitions inside raw HTML and fenced code cannot bind plain references",
+    protectedFn.textContent.includes("Unresolved[^a]") && !protectedFn.querySelector("a"));
+  const codeNote = readFn("Example \x60line\n[^a]: sample\nend\x60. Unresolved[^a].\n\n<code>[^b]</code>\n\n[^b]: note");
+  check("a multiline code span cannot define a footnote and inline HTML code cannot cite one",
+    codeNote.querySelector("code")?.textContent.includes("[^a]: sample") && !codeNote.querySelector("a"), codeNote.innerHTML);
+  const excited = readFn("Important![^n] ![^n](data:,pic)\n\n[^n]: note");
+  check("exclamation before a footnote does not fetch the note as an image, explicit images remain",
+    excited.querySelector("p").textContent.startsWith("Important!1") && excited.querySelector("sup a")
+      && excited.querySelectorAll("img").length === 1 && excited.querySelector("img").getAttribute("src") === "data:,pic", excited.innerHTML);
 
   // MDN open Shadow DOM <mdn-code-example> clone projection
   const mdnDoc = document.implementation.createHTMLDocument("MDN");

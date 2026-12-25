@@ -123,6 +123,18 @@ declare class TurndownService {
 }
 
 declare namespace marked {
+  type Tokens = any[] & { links: Record<string, { href: string; title?: string }> };
+  const defaults: Record<string, any>;
+  class Marked {
+    constructor(...extensions: Record<string, any>[]);
+    lexer(src: string): Tokens;
+    parser(tokens: any[]): string;
+  }
+  class Lexer {
+    constructor(options?: Record<string, any>);
+    tokens: Tokens;
+    lex(src: string): Tokens;
+  }
   class Renderer {
     parser?: {
       parse(tokens: any[]): string;

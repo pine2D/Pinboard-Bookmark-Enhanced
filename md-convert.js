@@ -961,14 +961,14 @@ function _pbpUniqueHeadingSlug(base, seen) {
 }
 
 // ---- Markdown -> safe HTML (preview only; needs marked + DOMPurify) ----
-let _markedConfigured = false;
+let _pbpMarkedOptions = null;
 // Reset per renderMarkdown() call (one parse = one heading-id namespace) so the
 // heading renderer's dedup can never straddle unrelated renderMarkdown() calls
 // (ask.js re-renders individual answer chunks, md-translate re-renders individual
 // blocks -- those must NOT share a running "-1/-2" counter with each other).
 let _headingSeen = null;
 function _configureMarked() {
-  if (_markedConfigured || typeof marked === "undefined") return;
+  if (_pbpMarkedOptions || typeof marked === "undefined") return;
   const renderer = new marked.Renderer();
   // GitHub-style slug id on headings so the TOC anchors (P2/P3) resolve.
   // marked v13+ passes the heading TOKEN (not positional text/level/raw); render
@@ -1013,8 +1013,93 @@ function _configureMarked() {
   renderer.image = function (token) {
     return protoImage.call(this, token && token.tokens ? { ...token, tokens: _pbpFlattenMarks(token.tokens) } : token);
   };
-  marked.use({ gfm: true, breaks: false, renderer, extensions: [markExt] });
-  _markedConfigured = true;
+  _pbpMarkedOptions = { gfm: true, breaks: false, renderer, extensions: [markExt] };
+  marked.use(_pbpMarkedOptions);
+}
+
+// Marked otherwise treats "[^1]: note" as a link to "note". Keep the
+// extensions local to this parse: the reader also renders isolated fragments
+// and uses the ordinary lexer for TOC, raw Markdown and image export.
+function _pbpParseFootnotes(md) {
+  const definitions = new Map();
+  const citations = new Map();
+  // An article can also contain existing Defuddle-style fragment pairs.
+  const reserved = new Set(Array.from(md.matchAll(/#(?:fn|fnref):(pbp-md\d+)/g), m => m[1]));
+  let nextId = 1;
+  const definition = {
+    name: "pbpFootnoteDef", level: "block",
+    start(src) {
+      // A definition can immediately follow a paragraph. Limit lookahead
+      // to that paragraph instead of scanning the rest of a long article.
+      const paragraph = src.split("\n\n", 1)[0];
+      const m = /\n {0,3}\[\^[^\s[\]]+\]:/.exec(paragraph);
+      // Avoid splitting a multiline code span into an apparent definition.
+      if (m && !/[`]|<\/?code\b/i.test(paragraph)) return m.index + 1;
+    },
+    tokenizer(src, tokens) {
+      // Only document-level definitions. Let marked own fences, HTML blocks,
+      // lists and indented code, including examples that look like notes.
+      if (tokens !== this.lexer.tokens) return;
+      const m = /^ {0,3}\[\^([^\s[\]]+)\]:[ \t]*([^\n]*(?:\n+(?: {4}|\t)[^\n]*)*)/.exec(src);
+      if (!m) return;
+      const key = m[1].toLowerCase();
+      const body = m[2].replace(/\n(?: {4}|\t)/g, "\n").trim();
+      if (!body) return;
+      if (!definitions.has(key)) definitions.set(key, body);
+      // A short definition can also back a full [formatted title][^url]
+      // link. Give marked its ordinary link data so it can consume the
+      // whole link before the inline lexer reaches the second bracket.
+      const link = this.lexer.tokenizer.def(m[0]);
+      if (link?.raw === m[0]) {
+        this.lexer.tokens.links[link.tag] ??= link;
+        return link;
+      }
+      return { type: "pbpFootnoteDef", raw: m[0], key };
+    },
+    renderer(token) {
+      // Preserve unreferenced prose where it was written.
+      return citations.has(token.key) ? "" : marked.parse(token.raw);
+    }
+  };
+  const reference = {
+    name: "pbpFootnoteRef", level: "inline",
+    tokenizer(src) {
+      const m = /^!?\[\^([^\s[\]]+)\](?!\(|\[(?!\^))/.exec(src);
+      if (!m) return;
+      const key = m[1].toLowerCase();
+      if (!definitions.has(key)) return;
+      if (this.lexer.state.inLink || this.lexer.state.inRawBlock) {
+        return { type: "text", raw: m[0], text: m[0] };
+      }
+      // "Important![^1]" ends with punctuation, not a shortcut image.
+      if (src[0] === "!") return { type: "text", raw: "!", text: "!" };
+      // Inline tokenization follows block tokenization, including forward
+      // references. Only generated numbers enter HTML, never author labels.
+      if (!citations.has(key)) {
+        while (reserved.has("pbp-md" + nextId)) nextId++;
+        citations.set(key, { n: citations.size + 1, id: "pbp-md" + nextId++ });
+      }
+      const { n, id } = citations.get(key);
+      return { type: "html", raw: m[0], text: '<sup><a href="#fn:' + id + '" role="doc-noteref">' + n + '</a></sup>' };
+    }
+  };
+  const parser = new marked.Marked(_pbpMarkedOptions, { extensions: [definition, reference] });
+  const tokens = parser.lexer(md);
+  let html = parser.parser(tokens);
+  if (!citations.size) return html;
+  html += "<ol>";
+  for (const [key, { n, id }] of citations) {
+    const lexer = new marked.Lexer({ ...marked.defaults });
+    lexer.tokens.links = Object.create(tokens.links);
+    const note = lexer.lex(definitions.get(key));
+    const back = ' <a href="#fnref:' + id + '" role="doc-backlink">[' + n + ']</a>';
+    // Keep the return link on the last line of a prose note.
+    const last = note.at(-1);
+    const target = last?.type === "paragraph" ? last.tokens : note;
+    target.push({ type: "html", raw: back, text: back });
+    html += "<li>" + marked.parser(note, { ...marked.defaults }) + "</li>";
+  }
+  return html + "</ol>";
 }
 
 // Replace pbpMark tokens by their children wrapped in literal == (recursively) for plain-text
@@ -1147,7 +1232,8 @@ function renderMarkdown(md) {
   _headingSeen = Object.create(null); // fresh dedup namespace for this parse
   let rawHtml;
   try {
-    rawHtml = marked.parse(md);
+    rawHtml = md.includes("[^") && /^ {0,3}\[\^[^\s[\]]+\]:/m.test(md)
+      ? _pbpParseFootnotes(md) : marked.parse(md);
   } finally {
     _headingSeen = null;
   }
