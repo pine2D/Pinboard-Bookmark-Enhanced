@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="pbp-expected-count" content="19"><title>md-translate Runtime Tests</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="pbp-expected-count" content="20"><title>md-translate Runtime Tests</title>
 <link rel="stylesheet" href="../md-preview.css">
 <style>
 #results { font-family: monospace; padding: 16px; }
@@ -364,6 +364,27 @@ function makeOpenAiSseResponse(opts = {}) {
         assert(!read("bilingual", "strip").querySelector("img") && before === view.innerHTML, "strip on the snapshot only");
       } finally {
         view.lang = oldLang;
+        view.replaceChildren();
+        pbpAiIndexBlocks(view);
+      }
+    });
+
+    await test("a translated comment heading keeps its target without entering the article contents", () => {
+      const view = document.getElementById("rendered-view");
+      view.innerHTML = renderMarkdown("## Owner\n\n> ## Aside\n>\n> > Reply.");
+      pbpForumMarkComments(view);
+      try {
+        const blocks = pbpAiIndexBlocks(view);
+        const st = { mode: "original", target: { code: "zh-CN" }, trMd: {}, rev: 0 };
+        for (const [i, text] of ["## 作者", "## 题外话"].entries()) {
+          _pbpTrFill(st, { n: blocks[i].n, rev: 0, shielded: { slots: [] } }, text);
+        }
+        const opts = { includeToc: true };
+        const md = _pbpTrReadingView("translated", opts);
+        const doc = new DOMParser().parseFromString(composeStyledHtml(md, {}, opts), "text/html");
+        assert(doc.querySelector('a[href="#owner"]') && !doc.querySelector('a[href="#aside"]')
+          && doc.querySelector('blockquote #aside')?.textContent === "题外话", "nested heading stays in the comment");
+      } finally {
         view.replaceChildren();
         pbpAiIndexBlocks(view);
       }

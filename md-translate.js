@@ -1203,7 +1203,7 @@ function _pbpTrReadingView(mode, opts) {
   // targets so an appended section cannot take an existing fragment.
   opts.viewHeadings = Array.from(clone.querySelectorAll("h1,h2,h3,h4,h5,h6"), el => ({
     level: Number(el.localName[1]), text: el.textContent.trim(), slug: el.id,
-    nested: el.parentElement !== clone && !el.parentElement.matches(".pb-tr")
+    nested: el.parentElement !== clone && !(el.parentElement.matches(".pb-tr") && el.parentElement.parentElement === clone)
   }));
   const first = document.querySelector("#rendered-view > h1:first-child");
   if (first && opts.viewHeadings[0]?.level === 1) opts.viewHeadings[0].sourceTitle = first.textContent.trim();
