@@ -1303,6 +1303,39 @@ function pbpReaderLazyImages(html) {
   return html.replace(/<img(?=\s)/gi, '<img loading="lazy" decoding="async"');
 }
 
+// Keep the original paragraphs and emphasis for block numbering, selection
+// and cached Markdown. A soft break becomes a space on a translated replay,
+// so take the pairing from the source there. Across a blank line require an
+// explicit figure number, never a neighboring italic paragraph alone.
+/** @param {Element} root @param {Element | null} [source] */
+function pbpMarkFigureCaptions(root, source = null) {
+  const only = (p, el) => el && p.children.length === 1 && p.textContent.trim() === el.textContent.trim();
+  const note = p => {
+    const em = p?.matches("p") && p.firstElementChild;
+    if (em?.tagName !== "EM" || !only(p, em)) return;
+    p.classList.add("pb-figure-note");
+    em.classList.add("pb-caption");
+  };
+  if (source?.classList.contains("pb-figure-note")) note(root.firstElementChild);
+  for (const img of root.querySelectorAll("p > img:first-child, p > a:first-child > img:only-child")) {
+    const unit = img.parentElement?.tagName === "A" ? img.parentElement : img;
+    const p = unit.parentElement;
+    if (!p || unit.textContent.trim()) continue;
+    const em = unit.nextElementSibling;
+    if (em) {
+      if (em.tagName !== "EM" || p.children.length !== 2 || p.textContent.trim() !== em.textContent.trim()) continue;
+      if (!unit.nextSibling?.nodeValue?.includes("\n") && !source?.classList.contains("pb-picture")) continue;
+      em.classList.add("pb-caption");
+    } else {
+      const next = p.nextElementSibling;
+      if (!only(p, unit) || !next || !/^(?:图|圖|図|그림|fig(?:ure)?\.?|abb\.|الشكل)\s*\p{N}/iu.test(next.textContent.trim())) continue;
+      note(next);
+      if (!next.classList.contains("pb-figure-note")) continue;
+    }
+    p.classList.add("pb-picture");
+  }
+}
+
 // Size native decimal markers without measuring off-screen layout. A list
 // can cross a power of ten, start partway through, or reset mid-list.
 function pbpReaderFitListMarkers(root) {

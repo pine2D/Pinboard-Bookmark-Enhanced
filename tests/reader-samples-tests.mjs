@@ -90,6 +90,45 @@ async function checkTableScroll(page) {
   assert.ok(await wrap.evaluate(el => el.scrollLeft < 0));
 }
 
+async function checkFigureCaptions(page) {
+  await readSample(page, 390, { article: 'gauge' });
+  const metric = await page.locator('#rendered-view img').first().evaluate(async img => {
+    img.scrollIntoView({ block: 'center' });
+    await img.decode();
+    const caption = img.parentElement.nextElementSibling.querySelector('em');
+    const size = el => parseFloat(getComputedStyle(el).fontSize);
+    return [caption.getBoundingClientRect().top - img.getBoundingClientRect().bottom,
+      size(caption) / size(caption.parentElement), getComputedStyle(caption).fontStyle];
+  });
+  assert.ok(metric[0] > 0 && metric[0] < 14 && metric[1] >= .85 && metric[1] < 1 && metric[2] === 'normal', JSON.stringify(metric));
+  const graph = await page.locator('#rendered-view img').first().getAttribute('src');
+  const image = '![water](' + graph + ')';
+  const markdown = [image + '\n*Water level.*', 'The station.', image, '*A thought.*', image + ' *An aside.*'].join('\n\n');
+  appendFileSync(new URL('articles.js', pathToFileURL(index)), 'articles.plot = ' +
+    JSON.stringify({ markdown, title: 'Plot', lang: 'en' }) + ';\n');
+  await readSample(page, 390, { article: 'plot', panel: 'ask' });
+  const state = await page.evaluate(async () => {
+    _pbpAskSetOpen(false);
+    const st = _pbpTrState;
+    await st.workReady;
+    const orig = pbpAiBlockEl(1), work = st.work[0];
+    _pbpTrFill(st, work, work.shielded.text.replace('Water level.', '水位。'));
+    _pbpTrSetMode(st, 'bilingual', false);
+    const tr = orig.nextElementSibling;
+    orig.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const img = orig.querySelector('img');
+    await img.decode();
+    const cap = orig.querySelector('em'), label = tr.querySelector('em');
+    const rect = el => el.getBoundingClientRect();
+    return { count: document.querySelectorAll('#rendered-view em.pb-caption').length,
+      cached: pbpAiMdOf(1) === '![water](' + img.getAttribute('src') + ') _Water level._',
+      gap: rect(cap).top - rect(img).bottom, trGap: rect(label).top - rect(cap).bottom,
+      visible: rect(label).height > 0 && !rect(tr.querySelector('img')).width };
+  });
+  assert.ok(state.count === 2 && state.cached && state.visible && state.gap > 0 && state.gap < 14 &&
+    state.trGap > 0 && state.trGap < 14, JSON.stringify(state));
+}
+
 async function checkNarrowLists(page) {
   const article = { title: 'Checklist', lang: 'en', markdown: [
     '## Readings',
@@ -627,6 +666,7 @@ try {
   await inside('body.tr-only').waitFor();
   assert.equal(await view.evaluate(el => el.ownerDocument.defaultView.scrollY), 0);
   await checkTableScroll(page);
+  await checkFigureCaptions(page);
   await checkNarrowLists(page);
   await checkBilingualPairs(page);
   await checkNestedContent(page);

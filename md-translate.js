@@ -3320,6 +3320,10 @@ function _pbpTrSmallIcon(img) {
   return img.naturalWidth > 0 && img.naturalHeight > 0 && Math.max(img.naturalWidth, img.naturalHeight) < 48;
 }
 
+// A rendered diagram replaces its source fence and has no corresponding
+// Markdown image token. It can finish on either side of a translation.
+const PBP_TR_PICTURE = "img:not(figure.pb-mermaid img)";
+
 // A lazy picture can acquire its dimensions after pairing. Recheck the
 // current sibling only, without retaining a superseded translation.
 function _pbpTrImageLoaded({ target }) {
@@ -3327,8 +3331,8 @@ function _pbpTrImageLoaded({ target }) {
   const orig = target.closest("[data-pb-tr-done]");
   const tr = orig ? orig.nextElementSibling : target.closest(".pb-tr");
   if (!tr?.classList.contains("pb-tr")) return;
-  const i = Array.from((orig || tr).querySelectorAll("img")).indexOf(target);
-  const copy = tr.querySelectorAll("img")[i];
+  const i = Array.from((orig || tr).querySelectorAll(PBP_TR_PICTURE)).indexOf(target);
+  const copy = tr.querySelectorAll(PBP_TR_PICTURE)[i];
   const unit = copy?.closest("[data-pb-tr-dup]");
   if (!unit || pbpReaderImageSource(copy) !== pbpReaderImageSource(target)) return;
   delete unit.dataset.pbTrDup;
@@ -3362,9 +3366,9 @@ function _pbpTrImageUnit(img) {
 }
 
 function _pbpTrMarkSharedImages(orig, tr) {
-  const copies = tr.querySelectorAll("img");
+  const copies = tr.querySelectorAll(PBP_TR_PICTURE);
   if (!copies.length) return;
-  const sources = orig.querySelectorAll("img");
+  const sources = orig.querySelectorAll(PBP_TR_PICTURE);
   if (copies.length !== sources.length) return;
   copies.forEach((img, i) => {
     const src = img.getAttribute("src");
@@ -3399,7 +3403,7 @@ function pbpTrSyncSharedImages(root) {
 // actual image tokens only, retaining code, math and list/quote prefixes.
 function _pbpTrBilingualMarkdown(tr, md) {
   if (!tr?.classList.contains("pb-tr") || !tr.querySelector("[data-pb-tr-dup]")) return md;
-  const imgs = tr.querySelectorAll("img");
+  const imgs = tr.querySelectorAll(PBP_TR_PICTURE);
   let i = 0, aligned = true;
   const out = pbpMapExportImages(md, (image) => {
     const img = imgs[i++];
@@ -3500,6 +3504,7 @@ function _pbpTrFill(st, w, shieldedTranslation) {
   else div.removeAttribute("lang");
   const html = pbpReaderLazyImages(renderMarkdown(restored));
   div.innerHTML = html;
+  if (html.includes("<img") || orig.classList.contains("pb-figure-note")) pbpMarkFigureCaptions(div, orig);
   if (html.includes("<ol")) pbpReaderFitListMarkers(div);
   if (html.includes("<table")) pbpReaderFitTableCells(div);
   _pbpTrMarkSharedImages(orig, div);

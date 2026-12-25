@@ -4680,6 +4680,7 @@ const _pbpReaderBoot = (async function () {
     // for what deliberately survives).
     imgFixResetForNewArticle();
     renderedView.innerHTML = renderedHtml;
+    if (renderedHtml.includes("<img")) pbpMarkFigureCaptions(renderedView);
     if (renderedHtml.includes("<ol")) pbpReaderFitListMarkers(renderedView);
     if (renderedHtml.includes("<table")) pbpReaderFitTableCells(renderedView);
     const firstHeading = renderedView.firstElementChild;

@@ -17104,6 +17104,18 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       assertEq(bi.split(src).length - 1, 8, "repetitions, inline prose and table retained");
       assertEq(bi.split("https://example.org/full").length - 1, 1, "no empty Markdown link");
       assertEq(change("translated").split(src).length - 1, 6, "full translated view");
+      // A nested diagram may have replaced its fence on only one side.
+      // It never occupied a Markdown image slot in this block.
+      const quote = blocks[2].el, copy = quote.nextElementSibling;
+      const diagram = document.createElement("figure");
+      diagram.className = "pb-mermaid";
+      diagram.appendChild(document.createElement("img"));
+      quote.prepend(diagram);
+      copy.querySelector("img").removeAttribute("data-pb-tr-dup");
+      _pbpTrMarkSharedImages(quote, copy);
+      assert(copy.querySelector("[data-pb-tr-dup]"), "diagram shifted picture pairing");
+      copy.prepend(diagram.cloneNode(true));
+      assertEq(change("bilingual").split(src).length - 1, 8, "rendered diagrams do not duplicate actual images");
       const orig = blocks[1].el, other = orig.nextElementSibling;
       other.querySelector("a").href = "https://example.org/another";
       other.querySelector("a").removeAttribute("data-pb-tr-dup");

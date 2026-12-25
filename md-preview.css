@@ -1148,6 +1148,21 @@ body.tr-only #rendered-view blockquote blockquote > .pb-comment-body:first-child
   margin-top: 0.5em;
   line-height: 1.4;
 }
+/* Keep the Markdown paragraphs (and their reading anchors). Only a complete
+   illustration and its own caption opt into the figure spacing above. */
+#rendered-view p.pb-picture { margin: 1.5em 0 0; }
+#rendered-view .pb-picture img:not([hidden]) { display: block; margin: 0; }
+#rendered-view p.pb-figure-note { margin-top: 0.45em; }
+#rendered-view em.pb-caption {
+  display: block;
+  font-size: 0.875em;
+  line-height: 1.45;
+  font-style: normal;
+  color: var(--fg-secondary);
+}
+#rendered-view .pb-picture > em.pb-caption { margin-top: 0.5em; }
+body.tr-bilingual #rendered-view .pb-tr em.pb-caption { font-size: 0.93em; }
+#rendered-view .pb-picture > [data-pb-tr-dup][hidden] + em.pb-caption { margin-top: 0; }
 #rendered-view img {
   max-width: 100%;
   height: auto;
