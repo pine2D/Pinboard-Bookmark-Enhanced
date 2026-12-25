@@ -37,13 +37,13 @@ export function makeReaderSamples(parent = process.env.PBP_QA_REPORT_DIR || join
     copyFileSync(join(root, path), dest);
   };
   // Preserve the reader's real script order and lazy loading. Copy only static
-  // assets referenced by its HTML and the three optional renderers.
+  // assets referenced by its HTML, renderers and the local dictionary loader.
   const html = readFileSync(join(root, 'md-preview.html'), 'utf8');
   for (const [, path] of html.matchAll(/<(?:script|link)\b[^>]*?\b(?:src|href)="([\w./-]+\.(?:js|css))"/g)) {
     if (!isInside(join(root, path), root) || path.startsWith('/')) throw new Error('无效的本地依赖路径');
     copy(path);
   }
-  for (const path of ['vendor/highlight.min.js', 'vendor/mermaid.min.js']) copy(path);
+  for (const path of ['vendor/highlight.min.js', 'vendor/mermaid.min.js', 'dict-pack.js']) copy(path);
   cpSync(join(root, 'vendor/katex'), join(out, 'vendor/katex'), { recursive: true });
   for (const name of ['index.html', 'long.js', 'boot.js']) copyFileSync(join(fixtures, name), join(out, name));
   copyFileSync(join(root, 'tests/fixtures/chrome-mock.js'), join(out, 'chrome-mock.js'));

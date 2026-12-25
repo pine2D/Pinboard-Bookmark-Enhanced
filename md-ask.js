@@ -5590,7 +5590,7 @@ function _pbpExplainDictResizeMenu(pop, handle) {
       _pbpDictWindowSize = null;
       pop.style.removeProperty("max-height");
       _pbpExplainFitDictSize(pop);
-      const r = pop.getBoundingClientRect(); _pbpExplainPlace(pop, r.left, r.top);
+      _pbpExplainReclamp(pop);
       handle.focus({ preventScroll: true }); menu.hidePopover();
     });
     menu.appendChild(reset);
@@ -5691,6 +5691,13 @@ function _pbpExplainPlace(pop, left, top) {
   if (pop.style.left !== nextLeft) pop.style.left = nextLeft;
   if (pop.style.top !== nextTop) pop.style.top = nextTop;
   return pos;
+}
+
+// Layout offsets exclude the opening animation. Feeding the translated
+// client rect back into top on every resize drifts the card over its word.
+function _pbpExplainReclamp(pop) {
+  const top = _pbpExplainAnchorBottom === null ? pop.offsetTop : _pbpExplainAnchorBottom - pop.offsetHeight;
+  _pbpExplainPlace(pop, pop.offsetLeft, top);
 }
 
 function _pbpExplainVisibleFocusTarget(el) {
@@ -5996,11 +6003,7 @@ function _pbpExplainSyncActButtons(pop) {
   pop.setAttribute("aria-label", t(isImage ? "visionDialogLabel" : (PBP_EXPLAIN_DIALOG_LABELS[_pbpExplainAction] || "explainSelection")));
   // Dictionary has a wider reading measure. Re-clamp at the action change,
   // including pinned cards at the right edge; no intermediate width tween.
-  if (pop.matches(":popover-open")) {
-    const rect = pop.getBoundingClientRect();
-    _pbpExplainPlace(pop, rect.left,
-      _pbpExplainAnchorBottom === null ? rect.top : _pbpExplainAnchorBottom - rect.height);
-  }
+  if (pop.matches(":popover-open")) _pbpExplainReclamp(pop);
 }
 
 function _pbpExplainBuildFoot(pop) {
@@ -6362,8 +6365,7 @@ function _pbpExplainEnsurePop() {
     _pbpExplainResizeEnd();
     _pbpExplainFitDictSize(pop);
     if (_pbpDictResizePop?.matches(":popover-open")) _pbpDictResizePop.hidePopover();
-    const rect = pop.getBoundingClientRect();
-    _pbpExplainPlace(pop, rect.left, rect.top);
+    _pbpExplainReclamp(pop);
   };
   window.addEventListener("resize", fitViewport);
   window.visualViewport?.addEventListener("resize", fitViewport);
@@ -6372,11 +6374,7 @@ function _pbpExplainEnsurePop() {
   if (typeof ResizeObserver === "function") {
     _pbpExplainResizeObserver = new ResizeObserver(() => {
       if (!pop.matches(":popover-open") || _pbpExplainResize) return;
-      const r = pop.getBoundingClientRect();
-      // Bottom-anchored cards recompute their top from the height that just
-      // changed; top-anchored ones only need the viewport clamp re-applied.
-      const top = _pbpExplainAnchorBottom === null ? r.top : _pbpExplainAnchorBottom - r.height;
-      _pbpExplainPlace(pop, r.left, top);
+      _pbpExplainReclamp(pop);
     });
     _pbpExplainResizeObserver.observe(pop);
   }
@@ -6911,8 +6909,12 @@ function _pbpExplainOpenPop(cap, initialAction) {
     // its side, so the ResizeObserver never has to claw it back as the answer
     // streams in.
     const edge = PBP_EXPLAIN_EDGE;
-    const below = window.innerHeight - rect.bottom - edge * 2;
-    const above = rect.top - edge * 2;
+    // Dictionary windows have a wider viewport inset than plain answers.
+    // Budget against the same bounds as the final clamp, even on short screens.
+    const bounds = (_pbpExplainAction === "dict" || _pbpDictWindowSize)
+      ? pbpDictWindowBounds(_pbpExplainViewport()) : { top: edge, bottom: window.innerHeight - edge };
+    const below = bounds.bottom - rect.bottom - edge;
+    const above = rect.top - bounds.top - edge;
     // The old rule only asked whether a MINIMUM card fitted below, so a selection
     // near the foot of the window opened into a 160px sliver with a thousand
     // pixels sitting unused above it.

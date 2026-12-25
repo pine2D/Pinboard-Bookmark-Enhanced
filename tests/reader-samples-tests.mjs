@@ -90,6 +90,41 @@ async function checkTableScroll(page) {
   assert.ok(await wrap.evaluate(el => el.scrollLeft < 0));
 }
 
+async function checkSelectionCard(page) {
+  const article = { title: 'Field notes', lang: 'en', markdown: Array.from({ length: 11 },
+    (_, i) => 'On the river the water ran slowly on day ' + (i + 1) + '. A faint reflection moved with the current.').join('\n\n') };
+  appendFileSync(new URL('articles.js', pathToFileURL(index)), 'articles.river = ' + JSON.stringify(article) + ';\n');
+  await readSample(page, 320, { article: 'river', panel: 'ask' }, 540);
+  const gap = await page.evaluate(async () => {
+    _pbpAskSetOpen(false);
+    window.fetch = async () => { throw new Error('Offline sample'); };
+    const frames = async () => { for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame); };
+    await frames();
+    const range = document.createRange();
+    const text = pbpAiBlockEl(4).firstChild;
+    range.setStart(text, 7);
+    range.setEnd(text, 12);
+    scrollBy({ top: range.getBoundingClientRect().top - 130, behavior: 'instant' });
+    await frames();
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    pbpExplainInvoke('dict');
+    const pop = document.querySelector('#explain-pop:popover-open');
+    // Freeze the entry transition while the viewport and answer size settle.
+    pop.style.transition = 'none';
+    pop.style.translate = '0 -4px';
+    for (const height of [210, 250, 230, 430]) {
+      pop.style.height = height + 'px';
+      await frames();
+    }
+    pop.style.translate = 'none';
+    return pop.getBoundingClientRect().top - range.getBoundingClientRect().bottom;
+  });
+  assert.ok(gap >= 7 && gap <= 9, 'card moved relative to selection: ' + gap);
+  await page.keyboard.press('Escape');
+  await page.locator('#explain-pop:popover-open').waitFor({ state: 'detached' });
+}
+
 async function checkLinkedNotes(page) {
   const article = { title: 'Links', lang: 'en', markdown: 'River[^a].\n\n[^a]: First [^b].\n[^b]: Second [^a].' };
   appendFileSync(new URL('articles.js', pathToFileURL(index)), 'articles.links = ' + JSON.stringify(article) + ';\n');
@@ -684,6 +719,7 @@ try {
   await inside('body.tr-only').waitFor();
   assert.equal(await view.evaluate(el => el.ownerDocument.defaultView.scrollY), 0);
   await checkTableScroll(page);
+  await checkSelectionCard(page);
   await checkLinkedNotes(page);
   await checkFigureCaptions(page);
   await checkNarrowLists(page);
