@@ -107,7 +107,13 @@ async function checkPrintedCode(page) {
       }
       const pre = page.locator('pre').first();
       assert.ok(await pre.evaluate(el => el.scrollWidth > el.clientWidth), view);
+      const skip = page.locator('#skip-link');
+      if (view === 'reader') {
+        await skip.focus();
+        assert.ok(await skip.evaluate(el => document.activeElement === el));
+      }
       await page.emulateMedia({ media: 'print' });
+      if (view === 'reader') assert.ok(await skip.isHidden(), 'the skip link must not print on preceding pages');
       const printed = await pre.evaluate(el => {
         const code = el.querySelector('code');
         const range = document.createRange();

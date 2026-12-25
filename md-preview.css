@@ -2086,7 +2086,9 @@ body.rail-open .rail-toggle .rail-toggle-close { display: block; }
   :root { color-scheme: light !important; }
   /* The image-fix rows are UI chrome (a button), not article content -- they
      must never print. #img-fix-note is sr-only and never paints anyway. */
-  .rail, .rail-toggle, .rail-scrim, #zen-bar, .pbp-img-fix-ui { display: none; }
+  /* A fixed link translated above the viewport lands at the bottom of
+     the preceding sheet when Chromium paginates multiple pages. */
+  #skip-link, .rail, .rail-toggle, .rail-scrim, #zen-bar, .pbp-img-fix-ui { display: none; }
   main { margin-left: 0; max-width: 100%; padding: 0; }
   /* Pin the column for paper: --pbp-width is a screen reading preference
      (720/880/1080 cycle) and must not leak into print geometry -- a 1080px
@@ -2105,7 +2107,8 @@ body.rail-open .rail-toggle .rail-toggle-close { display: block; }
   }
   #rendered-view pre { padding: .75em; }
   #rendered-view :is(h1,h2,h3,h4,h5,h6) { break-after: avoid; }
-  #rendered-view :is(figure, tr) { break-inside: avoid; }
+  #rendered-view :is(figure, .pb-picture, tr) { break-inside: avoid; }
+  #rendered-view .pb-figure-note { break-before: avoid; }
   #rendered-view :is(th,td) { padding: .4em; }
   #rendered-view :is(p,li) { widows: 2; orphans: 2; }
   /* H2b: forcing color-scheme:light above does NOT stop the dark hljs
@@ -2192,8 +2195,8 @@ body.md-shell #reader-source-details > .view-toggle { display: none; }
    the preview expects standard semantics. until-found is not used here. */
 [hidden] { display: none !important; }
 
-/* Skip link: parked off-screen (never display:none -- it must stay
-   focusable), drops into view on keyboard focus. Above every overlay
+/* Skip link: keep it focusable on screen, parked out of sight until
+   keyboard focus moves to it. Above every overlay
    (explain-pop tops out at 80). */
 .skip-link {
   position: fixed;
