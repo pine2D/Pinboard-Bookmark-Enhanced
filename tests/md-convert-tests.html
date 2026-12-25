@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1099"><title>md-convert Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1102"><title>md-convert Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -171,6 +171,8 @@ function assertEq(actual, expected, label) {
     ruby?.lang === "ja" && ruby.firstChild.textContent === "図書館" &&
     ruby.querySelector("rt")?.textContent === "としょかん" && ruby.querySelectorAll("rp").length === 2, md);
   check("ruby strips presentation attributes from the Markdown source", !/style=|class=/.test(md), md);
+  const decorated = htmlToMarkdown('<ruby>言<rt><svg><style>.pt{color:blue}</style></svg>げん</rt></ruby>');
+  check("ruby ignores style contents in other namespaces", decorated === "<ruby>言<rt>げん</rt></ruby>", decorated);
   check("ruby survives the second pass used for per-block Markdown", htmlToMarkdown(view.innerHTML) === md, md);
   const linked = htmlToMarkdown('<p><ruby><a href="/library">図書館</a><rt><a href="/reading">としょかん</a></rt></ruby></p>',
     { baseUrl: "https://example.com/book" });
@@ -4736,6 +4738,19 @@ section("Markdown text export hands out the formula source TeX (rawMath)");
       ["f*g + h*k", "2 + 3", "2", "2 + 3 ", "2 * a*b ", "x"])
       && textExport(pbpLatexNormalize(mixed)).includes(mixed), prose.body.textContent);
   const single = "Costs $50 each. Let $f*g + h*k$.";
+  const subs = "Given $\\mathbf{x}_i$ and $y_{i+1}$, continue.";
+  const escaped = pbpLatexNormalize(subs);
+  check("single subscripts in separate formulas cannot form emphasis together",
+    same(readerTex(escaped), ["\\mathbf{x}_i", "y_{i+1}"]) && escaped === pbpLatexNormalize(escaped)
+      && textExport(escaped).includes(subs), escaped);
+  const amounts = "Pay $50-$100 or $5M. The ($5) fee applies to *all* users when $x > 0$.\n"
+    + "费用为$5，设$x=2$。 Costs $5 ($y=1$). Each costs $50\nwhen $x = 2$. Then $2-3$ and $2x$.";
+  const prices = new DOMParser().parseFromString(renderMarkdown(pbpLatexNormalize(amounts)), "text/html");
+  pbpRenderMath(prices.body);
+  check("ranges, units, parentheses, CJK and soft breaks do not join prices to later formulas",
+    prices.body.textContent.startsWith("Pay $50-$100 or $5M. The ($5)") && prices.querySelector("em")?.textContent === "all"
+      && same([...prices.querySelectorAll("annotation")].map(n => n.textContent), ["x > 0", "x=2", "y=1", "x = 2", "2-3", "2x"])
+      && textExport(pbpLatexNormalize(amounts)).includes(amounts), prices.body.innerHTML);
   const html = new DOMParser().parseFromString(composeStyledHtml(single, {}, { math: true }), "text/html");
   check("a single price does not swallow a following product in HTML or Markdown export",
     html.body.textContent.includes("Costs $50 each.") && same([...html.querySelectorAll("annotation")].map(n => n.textContent), ["f*g + h*k"])

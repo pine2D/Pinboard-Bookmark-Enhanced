@@ -559,7 +559,7 @@ function _pbpGetTurndown() {
       /** @returns {string} */
       const inline = (part) => {
         if (part.nodeType === 3) return td.escape(_xmlEscape(part.nodeValue));
-        if (part.nodeType !== 1 || /^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(part.nodeName)) return "";
+        if (part.nodeType !== 1 || /^(script|style|template|noscript)$/i.test(part.localName)) return "";
         // Keep links, inline images and code in their normal Markdown forms.
         // As for table cells, reuse Turndown's escaping and destination rules.
         if (/^(A|IMG|CODE)$/.test(part.nodeName)) {
@@ -2463,7 +2463,9 @@ function _pbpIndentedCodeLineTracker() {
 // Isolate a numeric price only if it could pair with another price or
 // the start of a formula. Leave the last dollar alone (e.g. "$x$2") and
 // allow whitespace before the closing delimiter, as in "$2 + 3 $.".
-const _PBP_PRICE_DOLLAR = /(?<![\\$])\$(?=\d+(?=[\s.,;:!?，。])[^$\n]*(?:\$\d|[ \t]\$[\w\\$({+\-]))/g;
+// A price may precede a range, a unit or a closing bracket. A later opener
+// can follow CJK prose or a soft wrap, without an intervening ASCII space.
+const _PBP_PRICE_DOLLAR = /(?<![\\$])\$(?=\d+(?:[kKmMbB]\b)?(?=[\s.,;:!?，。；：！？)\]}）”’"'/%–—]|-(?=[\s$]))[^$]*(?:\$\d|(?<![\w\\$])\$[\w\\$({+\-]))/g;
 
 function _pbpTexPrepareDelimiters(md, stash) {
   const brackets = md.includes("\\(") || md.includes("\\[");
@@ -2494,14 +2496,15 @@ function _pbpTexPrepareDelimiters(md, stash) {
       chunk = chunk.replace(/<[a-z][\w:-]*\s(?:"[^"]*"|'[^']*'|[^<>"'])*>/gi,
         tag => tag.includes("$") ? mask(tag) : tag);
       chunk = chunk.replace(_PBP_PRICE_DOLLAR, mask);
+      const pairedSubscripts = chunk.indexOf("_") !== chunk.lastIndexOf("_");
       // Markdown emphasis splits a formula across DOM nodes before KaTeX
       // sees it. Protect native dollar math in the same prose runs as \(...\).
       // Raw HTML, code and destinations do not undergo inline unescaping.
       if (dollars) chunk = chunk.replace(/(?<![\\$])\$\$([\s\S]+?)\$\$|(?<![\\$])\$(?!\$)((?:\\[^\n]|[^\\$\n])+)\$(?!\$)/g,
         (all, block, inline) => {
           const body = block ?? inline;
-          // Leave lone subscripts and prose spanning a code/URL placeholder alone.
-          if (body.includes("\x00") || !/[*~<]|_[\s\S]*_/.test(body)) return all;
+          // Even one underscore can pair with emphasis in a later formula.
+          if (body.includes("\x00") || !(/[*~<]/.test(body) || (pairedSubscripts && body.includes("_")))) return all;
           const delim = block === undefined ? "$" : "$$";
           return delim + _pbpEscapeTexMdEmphasis(body) + delim;
         });
