@@ -501,6 +501,7 @@ function _pbpFnEnsurePop() {
 
   const body = document.createElement("div");
   body.className = "fn-pop-body";
+  body.addEventListener("click", _pbpFnOnClick);
   pop.appendChild(body);
 
   const foot = document.createElement("div");
@@ -606,6 +607,7 @@ function _pbpFnOpenPop(li, anchorEl) {
   // (e.g. .pb-copy-code buttons whose listeners are not cloned) from the clone.
   clone.querySelectorAll('a[href^="#fnref:"], .pb-copy-code, .pbp-img-fix-ui, .pb-tr-err').forEach((el) => el.remove());
   body.replaceChildren(clone);
+  body.scrollTop = 0;
   _pbpFnCurrentLi = li;
 
   // Mutual exclusion: any other open popover must close first (same
@@ -647,7 +649,12 @@ function _pbpFnOnClick(e) {
   const parsed = pbpFnHrefParse(a.getAttribute("href") || "");
   if (!parsed) return; // not a footnote link -- leave native behavior alone
   e.preventDefault();
-  if (parsed.kind === "ref") _pbpFnOnRefClick(a, parsed.id);
+  if (parsed.kind === "ref" && _pbpFnPop?.contains(a)) {
+    // The clicked clone disappears on replacement. Keep the original
+    // citation as both the positioning anchor and the Escape return target.
+    _pbpFnOnRefClick(_pbpFnAnchorEl, parsed.id);
+    if (!a.isConnected && typeof pbpFocusSurfaceElement === "function") pbpFocusSurfaceElement(e.currentTarget);
+  } else if (parsed.kind === "ref") _pbpFnOnRefClick(a, parsed.id);
   else _pbpFnOnBackrefClick(parsed.id);
 }
 

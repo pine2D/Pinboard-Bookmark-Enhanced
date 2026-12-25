@@ -1110,17 +1110,18 @@ function _pbpLexFootnotes(md) {
     lexer.tokens.links = Object.create(tokens.links);
     return lexer.lex(body);
   };
-  return { parser, tokens, citations, definitions, lexNote };
+  // Finish discovery before rendering or mapping images. A definition may
+  // be cited only by a later note. Map iteration visits cycles just once.
+  for (const [key, entry] of citations) entry.tokens = lexNote(definitions.get(key));
+  return { parser, tokens, citations };
 }
 
 function _pbpParseFootnotes(md) {
-  const { parser, tokens, citations, definitions, lexNote } = _pbpLexFootnotes(md);
+  const { parser, tokens, citations } = _pbpLexFootnotes(md);
   let html = parser.parser(tokens);
   if (!citations.size) return html;
   html += "<ol>";
-  for (const [key, { n, id }] of citations) {
-    // Map iteration visits newly cited notes once, including cycles.
-    const note = lexNote(definitions.get(key));
+  for (const { n, id, tokens: note } of citations.values()) {
     const back = ' <a href="#fnref:' + id + '" role="doc-backlink">[' + n + ']</a>';
     // Keep the return link on the last line of a prose note.
     const last = note.at(-1);
@@ -1901,9 +1902,12 @@ function pbpMapExportImages(md, transform, { dropImageLinks = false } = {}) {
         // with any other content keep their label and their destination.
         walk(token.tokens, token.raw, own, inTable, own);
       } else if (token.type === "code" || token.type === "codespan" || token.type === "escape") continue;
-      else if (token.type === "pbpFootnoteDef" || ((token.type === "blockquote" || token.type === "list_item") && token.tokens)) {
+      else if (token.type === "pbpFootnoteDef" && !notes?.citations.has(token.key)) {
+        // Match the fallback renderer: indented lines here can be code.
+        walk(marked.lexer(token.raw), token.raw, own, inTable);
+      } else if (token.type === "pbpFootnoteDef" || ((token.type === "blockquote" || token.type === "list_item") && token.tokens)) {
         const child = containerMap(token.raw, token.text, own);
-        if (child) walk(token.tokens || notes?.lexNote(token.text), token.text, child, inTable);
+        if (child) walk(token.tokens || notes?.citations.get(token.key)?.tokens, token.text, child, inTable);
       } else if (token.type === "table") {
         const lines = token.raw.split("\n");
         let offset = 0;

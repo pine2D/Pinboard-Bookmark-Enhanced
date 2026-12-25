@@ -90,6 +90,24 @@ async function checkTableScroll(page) {
   assert.ok(await wrap.evaluate(el => el.scrollLeft < 0));
 }
 
+async function checkLinkedNotes(page) {
+  const article = { title: 'Links', lang: 'en', markdown: 'River[^a].\n\n[^a]: First [^b].\n[^b]: Second [^a].' };
+  appendFileSync(new URL('articles.js', pathToFileURL(index)), 'articles.links = ' + JSON.stringify(article) + ';\n');
+  await readSample(page, 390, { article: 'links' });
+  const anchor = page.locator('#rendered-view > p sup a');
+  await anchor.click();
+  const pop = page.locator('#fn-pop:popover-open .fn-pop-body');
+  assert.match(await pop.innerText(), /First/);
+  const hash = new URL(page.url()).hash;
+  await pop.locator('sup a').press('Enter');
+  assert.match(await pop.innerText(), /Second/);
+  await pop.locator('sup a').click();
+  assert.match(await pop.innerText(), /First/);
+  assert.equal(new URL(page.url()).hash, hash);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.activeElement === document.querySelector('#rendered-view > p sup a'));
+}
+
 async function checkFigureCaptions(page) {
   await readSample(page, 390, { article: 'gauge' });
   const metric = await page.locator('#rendered-view img').first().evaluate(async img => {
@@ -666,6 +684,7 @@ try {
   await inside('body.tr-only').waitFor();
   assert.equal(await view.evaluate(el => el.ownerDocument.defaultView.scrollY), 0);
   await checkTableScroll(page);
+  await checkLinkedNotes(page);
   await checkFigureCaptions(page);
   await checkNarrowLists(page);
   await checkBilingualPairs(page);
