@@ -1337,6 +1337,24 @@ function pbpMarkFigureCaptions(root, source = null) {
   }
 }
 
+// Only the detached export can merge paragraphs. The live reader needs
+// their original boundaries for saved positions, notes and translation.
+function pbpPrepareExportLayout(root) {
+  pbpReaderFitTableCells(root);
+  pbpMarkFigureCaptions(root);
+  for (const p of root.querySelectorAll("p.pb-picture")) {
+    const note = p.querySelector(":scope > em.pb-caption") || p.nextElementSibling?.querySelector(":scope > em.pb-caption");
+    if (!note || !p.firstElementChild) continue;
+    const figure = root.ownerDocument.createElement("figure");
+    const caption = root.ownerDocument.createElement("figcaption");
+    const line = note.parentElement;
+    caption.append(...note.childNodes);
+    figure.append(p.firstElementChild, caption);
+    if (line && line !== p) line.remove();
+    p.replaceWith(figure);
+  }
+}
+
 // Size native decimal markers without measuring off-screen layout. A list
 // can cross a power of ten, start partway through, or reset mid-list.
 function pbpReaderFitListMarkers(root) {
@@ -2222,6 +2240,9 @@ html,body{margin:0;background:var(--x-bg)}
 .export-doc blockquote blockquote>p:first-child{position:relative}
 .export-doc blockquote blockquote>p:first-child::before{content:"";position:absolute;inset-inline-start:-16px;top:50%;width:14px;height:1px;background:rgba(128,128,128,.4);transform:translateY(-50%)}
 .export-doc img{max-width:100%;height:auto;border-radius:8px;margin:1.5em 0;border:1px solid var(--x-bd)}
+.export-doc figure{margin:1.5em 0;text-align:center}
+.export-doc figure img{display:block;margin:0 auto}
+.export-doc figcaption{margin-top:.5em;line-height:1.45;font-size:.875em;color:var(--x-mut)}
 .export-doc ul,.export-doc ol{margin:1em 0;padding-inline-start:1.75em}
 .export-doc li{margin:.35em 0}
 .export-doc .pb-table-wrap{margin:1.5em 0;overflow-x:auto}
@@ -2837,7 +2858,7 @@ function pbpWireExportFootnoteIds(host, opts) {
     const refId = (!xmlSafe && /^[A-Za-z0-9_.:-]+$/.test(id) && !occupied.has("fnref:" + id))
       ? uniqueId("fnref:" + id)
       : uniqueId("pbp-fnref-" + slug);
-    idMap.set(id, { defId, refId, refAssigned: false });
+    idMap.set(id, { defId, refId, refAssigned: false, defAssigned: false });
   });
 
   refs.forEach(({ a, id }) => {
@@ -2854,8 +2875,10 @@ function pbpWireExportFootnoteIds(host, opts) {
     if (!entry) return;
     a.setAttribute("href", "#" + entry.refId);
     const li = a.closest("li") || a.parentElement;
-    if (li && li !== host && !li.hasAttribute("id")) {
+    // A bilingual note may have two list items with the same backlink.
+    if (!entry.defAssigned && li && li !== host && !li.hasAttribute("id")) {
       li.setAttribute("id", entry.defId);
+      entry.defAssigned = true;
     }
   });
 }
@@ -2915,10 +2938,10 @@ function composeStyledHtml(canonicalMd, meta, opts) {
     tmp.innerHTML = article;
     try { pbpMermaidApplyCached(tmp); article = tmp.innerHTML; } catch (_) { /* swallow-ok: Mermaid render or retheme failure keeps existing fence or prior SVG */  /* fence stays */ }
   }
-  if (typeof document !== "undefined" && /#fn:|<table\b/.test(article)) {
+  if (typeof document !== "undefined" && /#fn:|<(?:table|img)\b/.test(article)) {
     const tmp = _pbpConvertScratchDiv();
     tmp.innerHTML = article;
-    pbpReaderFitTableCells(tmp);
+    pbpPrepareExportLayout(tmp);
     pbpWireExportFootnoteIds(tmp, { xmlSafeColon: false });
     article = tmp.innerHTML;
   }

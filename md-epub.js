@@ -176,6 +176,8 @@ pre,pre code,pre code.hljs{white-space:pre-wrap;overflow-wrap:anywhere;overflow:
 .katex-display{display:block;text-align:center;margin:1em 0}
 img{max-width:100%;height:auto}
 figure{margin:1.5em 0;text-align:center}
+figure img{display:block;margin:0 auto}
+figcaption{margin-top:.5em;font-size:.875em;line-height:1.45}
 figure.pb-mermaid{background:#fff;padding:8px;border-radius:8px}
 .pbp-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin:1.5em 0}
 .pbp-gallery figure{margin:0}
@@ -201,7 +203,7 @@ function pbpBuildEpub({ md, meta, images, ask, math = false, hljsCss = "" }) {
     : document.implementation.createHTMLDocument("").createElement("div");
   if (math && typeof pbpLatexNormalize === "function") md = pbpLatexNormalize(md);
   host.innerHTML = renderMarkdown(md);            // 单点 sanitize：唯一入口
-  if (typeof pbpReaderFitTableCells === "function") pbpReaderFitTableCells(host);
+  if (typeof pbpPrepareExportLayout === "function") pbpPrepareExportLayout(host);
   if (ask && typeof pbpAskExportHtml === "function") host.insertAdjacentHTML("beforeend", pbpAskExportHtml(ask, { occupied: host.innerHTML }));
   if (typeof pbpWireExportFootnoteIds === "function") pbpWireExportFootnoteIds(host, { xmlSafeColon: true });
   // Read labels before KaTeX adds its TeX annotation to each formula's textContent.
