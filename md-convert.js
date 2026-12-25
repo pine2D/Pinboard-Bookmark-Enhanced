@@ -1018,9 +1018,11 @@ function _configureMarked() {
 }
 
 // Marked otherwise treats "[^1]: note" as a link to "note". Keep the
-// extensions local to this parse: the reader also renders isolated fragments
-// and uses the ordinary lexer for TOC, raw Markdown and image export.
-function _pbpParseFootnotes(md) {
+// extensions local to the document. Rendering and image policy must agree
+// about which indented lines belong to a note and which are code.
+function _pbpLexFootnotes(md) {
+  _configureMarked();
+  md = md.replace(/\r\n?/g, "\n");
   const definitions = new Map();
   const citations = new Map();
   // An article can also contain existing Defuddle-style fragment pairs.
@@ -1031,19 +1033,26 @@ function _pbpParseFootnotes(md) {
     start(src) {
       // A definition can immediately follow a paragraph. Limit lookahead
       // to that paragraph instead of scanning the rest of a long article.
-      const paragraph = src.split("\n\n", 1)[0];
+      let paragraph = src.split("\n\n", 1)[0];
+      if (!paragraph.includes("[^")) return;
+      // marked gives start() the paragraph minus its first character. Keep
+      // offsets intact while hiding only the spans that can cross a line.
+      if (/\x60|<\/?code\b/i.test(paragraph)) {
+        const first = md.charAt(md.length - src.length - 1);
+        paragraph = (first + paragraph).replace(/<code\b[^>]*>[\s\S]*?<\/code>|(?<![\\\x60])(\x60+)(?!\x60)[\s\S]*?(?<!\x60)\1(?!\x60)/gi,
+          span => " ".repeat(span.length)).slice(1);
+      }
       const m = /\n {0,3}\[\^[^\s[\]]+\]:/.exec(paragraph);
-      // Avoid splitting a multiline code span into an apparent definition.
-      if (m && !/[`]|<\/?code\b/i.test(paragraph)) return m.index + 1;
+      if (m) return m.index + 1;
     },
     tokenizer(src, tokens) {
       // Only document-level definitions. Let marked own fences, HTML blocks,
       // lists and indented code, including examples that look like notes.
       if (tokens !== this.lexer.tokens) return;
-      const m = /^ {0,3}\[\^([^\s[\]]+)\]:[ \t]*([^\n]*(?:\n+(?: {4}|\t)[^\n]*)*)/.exec(src);
+      const m = /^ {0,3}\[\^([^\s[\]]+)\]:[ \t]*([^\n]*(?:\n(?: {0,3}\n)*(?: {4}|\t)[^\n]*)*)/.exec(src);
       if (!m) return;
       const key = m[1].toLowerCase();
-      const body = m[2].replace(/\n(?: {4}|\t)/g, "\n").trim();
+      const body = m[2].replace(/\n(?: {4}|\t)/g, "\n").trimEnd();
       if (!body) return;
       if (!definitions.has(key)) definitions.set(key, body);
       // A short definition can also back a full [formatted title][^url]
@@ -1052,9 +1061,8 @@ function _pbpParseFootnotes(md) {
       const link = this.lexer.tokenizer.def(m[0]);
       if (link?.raw === m[0]) {
         this.lexer.tokens.links[link.tag] ??= link;
-        return link;
       }
-      return { type: "pbpFootnoteDef", raw: m[0], key };
+      return { type: "pbpFootnoteDef", raw: m[0], key, text: body };
     },
     renderer(token) {
       // Preserve unreferenced prose where it was written.
@@ -1085,13 +1093,23 @@ function _pbpParseFootnotes(md) {
   };
   const parser = new marked.Marked(_pbpMarkedOptions, { extensions: [definition, reference] });
   const tokens = parser.lexer(md);
+  const noteOptions = new marked.Marked(_pbpMarkedOptions, { extensions: [reference] }).defaults;
+  const lexNote = body => {
+    const lexer = new marked.Lexer({ ...noteOptions });
+    lexer.tokens.links = Object.create(tokens.links);
+    return lexer.lex(body);
+  };
+  return { parser, tokens, citations, definitions, lexNote };
+}
+
+function _pbpParseFootnotes(md) {
+  const { parser, tokens, citations, definitions, lexNote } = _pbpLexFootnotes(md);
   let html = parser.parser(tokens);
   if (!citations.size) return html;
   html += "<ol>";
   for (const [key, { n, id }] of citations) {
-    const lexer = new marked.Lexer({ ...marked.defaults });
-    lexer.tokens.links = Object.create(tokens.links);
-    const note = lexer.lex(definitions.get(key));
+    // Map iteration visits newly cited notes once, including cycles.
+    const note = lexNote(definitions.get(key));
     const back = ' <a href="#fnref:' + id + '" role="doc-backlink">[' + n + ']</a>';
     // Keep the return link on the last line of a prose note.
     const last = note.at(-1);
@@ -1813,6 +1831,8 @@ function pbpMapExportImages(md, transform, { dropImageLinks = false } = {}) {
     }
     return concat(child);
   };
+  const notes = normalized.includes("[^") && /^ {0,3}\[\^[^\s[\]]+\]:/m.test(normalized)
+    ? _pbpLexFootnotes(normalized) : null;
   const walk = (tokens, input, map, inTable = false, imageLink = null) => {
     let cursor = 0;
     for (const token of tokens || []) {
@@ -1837,9 +1857,9 @@ function pbpMapExportImages(md, transform, { dropImageLinks = false } = {}) {
         // with any other content keep their label and their destination.
         walk(token.tokens, token.raw, own, inTable, own);
       } else if (token.type === "code" || token.type === "codespan" || token.type === "escape") continue;
-      else if ((token.type === "blockquote" || token.type === "list_item") && token.tokens) {
+      else if (token.type === "pbpFootnoteDef" || ((token.type === "blockquote" || token.type === "list_item") && token.tokens)) {
         const child = containerMap(token.raw, token.text, own);
-        if (child) walk(token.tokens, token.text, child, inTable);
+        if (child) walk(token.tokens || notes?.lexNote(token.text), token.text, child, inTable);
       } else if (token.type === "table") {
         const lines = token.raw.split("\n");
         let offset = 0;
@@ -1867,7 +1887,7 @@ function pbpMapExportImages(md, transform, { dropImageLinks = false } = {}) {
       else if (token.items) walk(token.items, token.raw, own, inTable);
     }
   };
-  walk(marked.lexer(normalized), normalized, positions);
+  walk(notes?.tokens || marked.lexer(normalized), normalized, positions);
   let out = "", at = 0;
   for (const p of patches.sort((a, b) => a.start - b.start)) {
     if (p.start < at) continue;

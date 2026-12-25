@@ -127,6 +127,7 @@ declare namespace marked {
   const defaults: Record<string, any>;
   class Marked {
     constructor(...extensions: Record<string, any>[]);
+    defaults: Record<string, any>;
     lexer(src: string): Tokens;
     parser(tokens: any[]): string;
   }
