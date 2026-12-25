@@ -2111,7 +2111,7 @@ body.rail-open .rail-toggle .rail-toggle-close { display: block; }
   #rendered-view .pb-figure-note { break-before: avoid; }
   body.tr-bilingual #rendered-view [data-pb-tr-done] { break-after: avoid; }
   body.tr-bilingual #rendered-view .pb-tr { break-before: avoid; }
-  #rendered-view :is(th,td) { padding: .4em; }
+  #rendered-view :is(th,td) { padding: .4em .25em; }
   /* Break between KaTeX groups first. Keep the width of an indivisible
      radical or matrix measurable while printing its complete source
      instead of clipping it. Mirror the standalone sheet in md-convert. */
@@ -2124,6 +2124,12 @@ body.rail-open .rail-toggle .rail-toggle-close { display: block; }
     container-type: scroll-state;
   }
   .katex-display > .katex[data-pbp-tex] { display: grid; max-inline-size: 100%; white-space: normal; }
+  /* A scrollable grid contributes no intrinsic minimum to an auto table.
+     Reserve a short symbol with a subscript, capped for many columns. */
+  :is(th,td) .katex[data-pbp-tex] {
+    min-inline-size: min(2.5em, 7vw);
+    max-inline-size: 100%;
+  }
   @container scroll-state(scrollable: inline) {
     .katex[data-pbp-tex] > .katex-html { visibility: hidden; block-size: 0; }
     .katex[data-pbp-tex]::after {

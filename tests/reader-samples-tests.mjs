@@ -93,12 +93,17 @@ async function checkTableScroll(page) {
 
 async function checkPrintedCode(page) {
   const line = 'const river = "' + '0123456789'.repeat(34) + '";';
-  const article = { title: 'Long lines', lang: 'en', markdown: '~~~js\n' + line + '\n~~~\n\nEnd.' };
+  const table = '| $x$ | $\\alpha$ | Description |\n|---|---|---|\n| $x$ | $\\theta_{\\max}$ | ' + 'Details. '.repeat(48) + '|';
+  const columns = '|' + ' n |'.repeat(8) + '\n|' + '---|'.repeat(8)
+    + '\n|' + ' $a_i=x+y+z$ |'.repeat(7) + ' Last |';
+  const article = { title: 'Long lines', lang: 'en', math: true,
+    markdown: '~~~js\n' + line + '\n~~~\n\n' + table + '\n\n' + columns + '\n\n$$p=42$$\n$$q=32$$\n\nEnd.' };
   appendFileSync(new URL('articles.js', pathToFileURL(index)), 'articles.press = ' + JSON.stringify(article) + ';\n');
   await readSample(page, 680, { article: 'press', theme: 'dark' });
   await page.locator('pre code.hljs').waitFor();
   await page.locator('pre .pb-copy-code').waitFor({ state: 'attached' });
-  const html = await page.evaluate(md => composeStyledHtml(md, {}, {}), article.markdown);
+  await page.locator('td .katex').first().waitFor({ state: 'attached' });
+  const html = await page.evaluate(md => composeStyledHtml(md, {}, { math: true }), article.markdown);
   try {
     for (const view of ['reader', 'html']) {
       if (view === 'html') {
@@ -114,6 +119,14 @@ async function checkPrintedCode(page) {
       }
       await page.emulateMedia({ media: 'print' });
       if (view === 'reader') assert.ok(await skip.isHidden(), 'the skip link must not print on preceding pages');
+      const tables = page.locator('table');
+      const formulas = await tables.first().locator('.katex').evaluateAll(nodes => nodes.map(e =>
+        e.clientWidth > 0 && e.clientWidth >= e.scrollWidth && getComputedStyle(e, '::after').content === 'none'));
+      assert.deepEqual(formulas, [true, true, true, true], view + ' short symbols fit their cells');
+      assert.ok(await tables.nth(1).evaluate(e => e.rows[1].cells.length === 8 && e.offsetWidth <= e.parentElement.clientWidth + 1),
+        view + ' formulas cannot push the last column off the page');
+      assert.ok(await page.locator('.katex-display').first().evaluate(e => parseFloat(getComputedStyle(e).marginTop) > 0),
+        view + ' separate display equations');
       const printed = await pre.evaluate(el => {
         const code = el.querySelector('code');
         const range = document.createRange();

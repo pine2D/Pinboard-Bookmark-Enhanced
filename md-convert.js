@@ -2287,9 +2287,9 @@ html,body{margin:0;background:var(--x-bg)}
 @media screen{
 .export-doc .pb-table-field{white-space:nowrap}
 .export-doc .pb-table-text{min-inline-size:min(10em,40vw)}
-@media screen{.export-doc .katex:not(.katex-display,.katex-display > .katex){display:inline-grid;max-inline-size:100%;white-space:nowrap;overflow-x:auto;overflow-y:hidden;padding:.4em .2em;margin:-.4em -.2em}}
-.export-doc .katex.katex-display{display:block;text-align:center;margin:1em 0}
+.export-doc .katex:not(.katex-display,.katex-display > .katex){display:inline-grid;max-inline-size:100%;white-space:nowrap;overflow-x:auto;overflow-y:hidden;padding:.4em .2em;margin:-.4em -.2em}
 }
+.export-doc .katex.katex-display{display:block;text-align:center;margin:1em 0}
 .export-doc table:not(.pb-table-wrap>table,.pbp-infobox){display:block;overflow-x:auto}
 .export-doc table{border-collapse:collapse;width:100%;margin:1.5em 0;font-size:.9375em;border:1px solid var(--x-bd);border-radius:8px;overflow:hidden}
 .export-doc th,.export-doc td{padding:10px 16px;border-bottom:1px solid var(--x-bdl);overflow-wrap:anywhere}.export-doc :is(th,td):not([align]){text-align:start}
@@ -2324,9 +2324,10 @@ ${PBP_EXPORT_PAIR_CSS}
 .export-doc pre{padding:.75em}
 .export-doc :is(h1,h2,h3,h4,h5,h6){break-after:avoid}
 .export-doc :is(figure,tr){break-inside:avoid}
-.export-doc :is(th,td){padding:.4em}
+.export-doc :is(th,td){padding:.4em .25em}
 .export-doc .katex[data-pbp-tex]{display:inline-grid;grid-template-columns:minmax(0,1fr);max-inline-size:calc(100% - 1em);overflow:auto hidden;white-space:normal;container-type:scroll-state}
 .export-doc .katex-display>.katex[data-pbp-tex],.export-doc .katex.katex-display[data-pbp-tex]{display:grid;max-inline-size:100%}
+.export-doc :is(th,td) .katex[data-pbp-tex]{min-inline-size:min(2.5em,7vw);max-inline-size:100%}
 @container scroll-state(scrollable:inline){
 .export-doc .katex[data-pbp-tex]>:is(.katex-html,math){visibility:hidden;block-size:0}
 .export-doc .katex[data-pbp-tex]::after{content:attr(data-pbp-tex);white-space:pre-wrap;overflow-wrap:anywhere;text-align:start;font:11pt/1.45 monospace}
