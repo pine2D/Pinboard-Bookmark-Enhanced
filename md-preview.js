@@ -1684,6 +1684,17 @@ function pbpReaderInitScroll(url, renderedView, readingBlocks) {
         el.scrollIntoView({ block: "start", behavior: "instant" });
         if (frac) window.scrollBy({ top: frac * el.getBoundingClientRect().height, behavior: "instant" });
         restoredAtY = window.scrollY;
+        if (!tl && typeof pbpReaderFollowReadingPoint === "function") {
+          // Reuse the view-switch correction. A saved translation takes
+          // over from the provisional original as soon as it becomes visible.
+          const point = () => {
+            const rect = el.getBoundingClientRect();
+            return rect.top + frac * rect.height;
+          };
+          pbpReaderFollowReadingPoint(window.scrollY + point(), () =>
+            current() && el.isConnected && destination() === el && el.getClientRects().length ? point() : null);
+          return;
+        }
         const initialDocTop = el.getBoundingClientRect().top + restoredAtY;
         // Chromium updates the nearby auto rows after the next frame's rAF
         // callbacks. Measure in that frame's post-layout task, exactly once.

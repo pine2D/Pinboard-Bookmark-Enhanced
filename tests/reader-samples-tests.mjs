@@ -414,7 +414,10 @@ async function checkLateTranslation(page) {
         if (w.n !== 24 || side !== 'tr') fill(w);
       }
       const toStart = ['wheel', 'view', 'replace'].includes(action);
-      if (action === 'wheel') window.dispatchEvent(new WheelEvent('wheel', { deltaY: -500 }));
+      if (action === 'wheel') {
+        window.dispatchEvent(new WheelEvent('wheel', { deltaY: -500 }));
+        if (st.fillAnchor) throw new Error('wheel left a stale batch until the next frame');
+      }
       if (action === 'view') _pbpTrSetMode(st, 'original', false);
       if (action === 'replace') document.dispatchEvent(new CustomEvent('pbp:article-will-replace'));
       if (toStart) scrollTo({ top: 0, behavior: 'instant' });
@@ -434,6 +437,31 @@ async function checkLateTranslation(page) {
     assert.ok(Math.abs(state.fraction - .65) < .02 && state.height > 0 && Math.abs(state.distance) < 2,
       JSON.stringify(state));
   }
+}
+
+async function checkTranslatedReopen(page) {
+  await readSample(page, 390, { article: 'long', size: 220, view: 'original', progress: 'full' });
+  const offsets = await page.evaluate(async () => {
+    // Replay can make a saved translation visible only after the provisional
+    // original has landed. Disable native assistance to expose later reflow.
+    document.documentElement.style.overflowAnchor = 'none';
+    const url = 'https://example.test/translated-reopen';
+    const point = { n: 150, side: 'tr', frac: .4, ts: Date.now() };
+    await pbpAiCacheSet(pbpReaderScrollKey(url, 'reading'), point, point.ts);
+    const view = document.getElementById('rendered-view');
+    await pbpReaderInitScroll(url, view, pbpAiBlocks).restore('reading');
+    const orig = pbpAiBlockEl(point.n);
+    async function offset(block) {
+      for (let i = 0; i < 20; i++) await new Promise(requestAnimationFrame);
+      const rect = block.getBoundingClientRect();
+      if (!rect.height) throw new Error('saved side is hidden');
+      return rect.top + rect.height * point.frac;
+    }
+    const before = await offset(orig);
+    _pbpTrSetMode(_pbpTrState, 'bilingual', false);
+    return [before, await offset(orig.nextElementSibling)];
+  });
+  assert.ok(offsets.every(v => Math.abs(v) < 2), JSON.stringify(offsets));
 }
 
 async function checkReadingKeys(page) {
@@ -607,6 +635,7 @@ try {
   await checkTocFollow(page);
   await checkViewportResize(page);
   await checkBilingualSwitch(page);
+  await checkTranslatedReopen(page);
   await checkLateTranslation(page);
   assert.deepEqual(errors, []);
   console.log('[reader-samples] PASS: five articles, seven language runs, deferred translation and scroll retention, math, wide tables, translated code, diagram zoom, cold jump, reopen, paging, search, TOC and zen');

@@ -1311,12 +1311,13 @@ function _pbpTrHideForView(view, target) {
   for (const reverse of [false, true]) {
     walker.currentNode = view;
     let node = reverse ? walker.lastChild() : walker.firstChild();
-    let total = 0, matching = 0, left = 2000;
+    let total = 0, matching = 0, left = 2000, hasKana = false;
     while (node && left > 0) {
       const text = reverse ? node.data.slice(-left) : node.data.slice(0, left);
       left -= text.length;
       const letters = text.match(/\p{L}/gu) || [];
       total += letters.length;
+      if (lang === "ja" && !hasKana) hasKana = /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text);
       // Only disambiguate shared Han letters. A stray quotation or a
       // site-wide template language must not override the prose signal.
       const marked = otherHan && node.parentElement.closest("[lang]");
@@ -1325,7 +1326,9 @@ function _pbpTrHideForView(view, target) {
       }
       node = reverse ? walker.previousNode() : walker.nextNode();
     }
-    if (total >= PBP_TR_SCRIPT_MIN_LETTERS && matching < total * PBP_TR_SCRIPT_THRESHOLD) return false;
+    // A Han-only sample is ambiguous, as in pbpTrBlockIsTargetLang.
+    if (total >= PBP_TR_SCRIPT_MIN_LETTERS &&
+        (matching < total * PBP_TR_SCRIPT_THRESHOLD || (lang === "ja" && !hasKana))) return false;
     if (left > 0) break; // the whole article fit in the first sample
   }
   return true;
@@ -4479,13 +4482,23 @@ function pbpReaderViewportPoint(view) {
   } };
 }
 
+// Only the latest reading point can own the window. In particular, a saved
+// translation may become visible just after the view followed its source.
+let _pbpCancelReadingFollow = null;
 // A resize, view switch or batch of translations can change heights above the
 // reading point for several frames. Follow only movement in the document:
 // native anchoring may already have compensated, or the reader may have
 // moved the scrollbar. A null measurement retires a stale destination.
 function pbpReaderFollowReadingPoint(last, measure, finish) {
+  _pbpCancelReadingFollow?.();
   const input = new AbortController();
-  const cancel = () => input.abort();
+  const cancel = () => {
+    if (input.signal.aborted) return;
+    input.abort();
+    _pbpCancelReadingFollow = null;
+    finish?.();
+  };
+  _pbpCancelReadingFollow = cancel;
   for (const type of ["wheel", "pointerdown", "touchstart", "keydown", "pagehide", "popstate"]) {
     window.addEventListener(type, cancel, { capture: true, passive: true, signal: input.signal });
   }
@@ -4506,7 +4519,6 @@ function pbpReaderFollowReadingPoint(last, measure, finish) {
       }
     }
     cancel();
-    finish?.();
   }
   requestAnimationFrame(settle);
 }

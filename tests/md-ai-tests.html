@@ -6951,6 +6951,8 @@ suiteIf("md-translate.js: _pbpTrViewLang", "_pbpTrViewLang", () => {
     v.lang = v.dataset.pbScriptLang = "ja";
     v.innerHTML = '<p>図書館の窓から古い街並みが見えた。</p><p lang="zh-Hans">' + "小站的候车室里放着一本线装册子。".repeat(3) + "</p>";
     assert(!_pbpTrHideForView(v, "ja"), "marked Chinese prose is not Japanese kanji");
+    v.textContent = "図書館の窓から古い街並みが見えた。".repeat(160) + "小站的候车室里放着一本线装册子。".repeat(160);
+    assert(!_pbpTrHideForView(v, "ja"), "unmarked Han-only tail must not suppress translation");
   });
   test("same-language prose still hides Translate despite code, URLs, ruby readings and short quotations", () => {
     const v = document.createElement("article");
