@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="7"><title>Reader preview slot tests</title></head><body>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="8"><title>Reader preview slot tests</title></head><body>
 <h1>Reader preview slot tests</h1><div id="results"></div>
 <script src="../shared.js"></script>
 <script src="fixtures/chrome-mock.js"></script>
@@ -56,6 +56,24 @@ async function test(name, fn) {
       for (let i = 0; i < 60 && alt.getAttribute("aria-disabled") === "true"; i++) await tick();
       assert(!alt.isConnected && mock.storageData("local")[key].localSourceUnavailable, "failed fallback cleared recovery");
       assert(!mock.callsOf("permissions.request").length && !mock.callsOf("tabs.create").length, "implicit local recovery");
+    } finally { tab.iframe.remove(); }
+  });
+  await test("a second remote failure after refresh still has a one-click path to the local source", async () => {
+    const key = "md_preview_data_fixture", url = "https://example.org/reopen";
+    const slot = { pending: true, historyReopen: true, engine: "jina", url, tabId: null, localSourceUnavailable: true };
+    const tab = await pbpSwRealm.bootReader({
+      mock: { storage: { local: { [key]: slot } }, userGesture: true, permissionRequestAnswer: false },
+      beforeScripts(win, mock) {
+        mock.onSendMessage(m => m.type === "reextractMarkdown" ? { ok: false, error: "network" } : null);
+      },
+    });
+    try {
+      const { doc, mock } = tab;
+      assert(mock.storageData("local")[key].localSourceUnavailable, "refresh lost the recovery marker");
+      assert(!mock.callsOf("permissions.request").length && !mock.callsOf("tabs.create").length, "implicit recovery on refresh");
+      doc.querySelector(".es-error button.es-primary").click();
+      for (let i = 0; i < 60 && !mock.callsOf("permissions.request").length; i++) await tick();
+      assert(mock.callsOf("permissions.request").length === 1 && !mock.callsOf("tabs.create").length, "local switch did not ask once");
     } finally { tab.iframe.remove(); }
   });
   await test("a lost source waits for explicit permission and cannot take over a newer slot", async () => {

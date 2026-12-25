@@ -2781,6 +2781,9 @@ const _pbpReaderBoot = (async function () {
       let pr;
       // Once a retry or engine switch is underway, another history click
       // should focus this reader, not replace it while extraction is pending.
+      // On reload a remote attempt cannot restore the missing source. Keep
+      // the local switch actionable without opening a tab in the background.
+      if (engine !== "local" && info.localSourceUnavailable && nonIncognito) needsLocalTab = true;
       if (info.localSourceUnavailable && !await updateLocalSource({ localSourceUnavailable: false })) {
         pr = { ok: false, error: "slot_changed" };
       }
