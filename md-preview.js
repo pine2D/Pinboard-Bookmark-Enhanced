@@ -3358,7 +3358,9 @@ const _pbpReaderBoot = (async function () {
         purpose: ocrPurpose,
         pageCount: ocrPageCount,
         truncatedPages: ocrTruncatedPages,
-        markdown: canonicalMarkdown,
+        // Cache the sanitized OCR source, like the initial write. A later
+        // cache hit must still distinguish \(a + b\) from a literal $a + b$.
+        markdown: _extractedMarkdown0,
       });
       if (retried) _ocrCacheSaved = true;
     } catch (_) { /* swallow-ok: fallback keeps markdown in MP_KEY slot below */ }
@@ -3387,7 +3389,8 @@ const _pbpReaderBoot = (async function () {
       }
     : (_isOcrSource && !_ocrCacheSaved)
       ? {
-          markdown: canonicalMarkdown,
+          markdown: _extractedMarkdown0,
+          math: !!info.math,
           ocrCacheSaved: false,
           ..._ocrMetaFields,
           engine: "local",

@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="6"><title>Reader preview slot tests</title></head><body>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="7"><title>Reader preview slot tests</title></head><body>
 <h1>Reader preview slot tests</h1><div id="results"></div>
 <script src="../shared.js"></script>
 <script src="fixtures/chrome-mock.js"></script>
@@ -188,6 +188,30 @@ async function test(name, fn) {
     } finally {
       tabA.iframe.remove();
       tabB.iframe.remove();
+    }
+  });
+  await test("uncached OCR preserves the math decision after bracket normalization", async () => {
+    const key = "md_preview_data_fixture";
+    const markdown = "Sum \\(a + b\\).";
+    let slot = { url: "https://fixture.test/paper.pdf", source: "deepseek-ocr", engine: "local",
+      markdown, math: true, ocrCacheSaved: false, account: "", sourceIncognito: true };
+    for (let i = 0; i < 2; i++) {
+      let retried;
+      const tab = await pbpSwRealm.bootReader({
+        mock: { storage: { local: { [key]: slot } } },
+        beforeScripts(win, mock) {
+          const get = mock.chrome.storage.local.get;
+          mock.chrome.storage.local.get = (...args) => {
+            if (win.pbpOcrDocsPut) win.pbpOcrDocsPut = async doc => { retried = doc.markdown; return null; };
+            return get(...args);
+          };
+        },
+      });
+      try {
+        slot = tab.mock.storageData("local")[key];
+        assert(slot.ocrCacheSaved === false && slot.markdown === markdown && slot.math === true && retried === markdown,
+          "uncached restore lost math source on load " + i);
+      } finally { tab.iframe.remove(); }
     }
   });
   await test("cached OCR restore in two tabs sharing a slot refuses to overwrite newer OCR payload", async () => {
