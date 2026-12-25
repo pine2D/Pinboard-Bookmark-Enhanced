@@ -37,6 +37,16 @@ async function checkSourceRecovery(sw, base, fixture) {
  reader.on('pageerror', error => errors.push(error.message));
  const sources = () => sw.evaluate(url => chrome.tabs.query({url}), url);
  const record = () => sw.evaluate(async key => (await chrome.storage.local.get(key))[key], slot);
+ // waitForFunction tests the Promise itself for truthiness. Poll the resolved
+ // tab/storage state so a first false result cannot let a reload race ahead.
+ async function until(label, ready) {
+   const deadline = Date.now() + 30000;
+   while (!await ready()) {
+     if (Date.now() >= deadline) throw new Error('Timed out waiting for ' + label);
+     await new Promise(resolve => setTimeout(resolve, 50));
+   }
+ }
+ const waitForRestore = () => until('reader restore record', async () => (await record())?.restore);
  async function loseSource() {
    // The small restore record is written before the article finishes booting.
    // Close a fully loaded source and wait for its tab to actually disappear.
@@ -44,7 +54,7 @@ async function checkSourceRecovery(sw, base, fixture) {
    const original = context.pages().find(p => p.url() === url);
    if (!original) throw new Error('source fixture missing before close');
    await original.close();
-   await reader.waitForFunction(async url => !(await chrome.tabs.query({url})).length, url);
+   await until('source tab removal', async () => !(await sources()).length);
    await reader.reload();
    await reader.evaluate(() => _pbpReaderBoot);
    const saved = await record();
@@ -54,7 +64,7 @@ async function checkSourceRecovery(sw, base, fixture) {
  }
  async function recovered() {
    await reader.locator('#rendered-view').getByText('Recovered section 11.').waitFor();
-   await reader.waitForFunction(async k => (await chrome.storage.local.get(k))[k]?.restore, slot);
+   await waitForRestore();
    const tabs = await sources(), saved = await record();
    check('re-extraction replaces the lost source without changing the reader or saving the body',
      tabs.length === 1 && saved.tabId === tabs[0].id && !saved.localSourceUnavailable &&
@@ -69,7 +79,7 @@ async function checkSourceRecovery(sw, base, fixture) {
    await sw.evaluate(({slot, payload}) => chrome.storage.local.set({[slot]: payload}),
      {slot, payload: {...fixture, url, sourceTabUrl: url, tabId: original.id, tags: ['ferry'], description: 'notes'}});
    await reader.goto(base + '/md-preview.html?k=recovery');
-   await reader.waitForFunction(async k => (await chrome.storage.local.get(k))[k]?.restore, slot);
+   await waitForRestore();
    await reader.bringToFront();
    await loseSource();
    // A tabs.create(URL) navigation starts before Playwright can route its
