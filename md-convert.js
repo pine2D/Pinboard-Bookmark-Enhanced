@@ -607,7 +607,7 @@ function _pbpGetTurndown() {
         for (const m of plain.querySelectorAll("math")) m.replaceWith(_pbpMathTexSource(m) || m.textContent);
       }
       const captionText = (plain?.textContent || "").replace(/\s+/g, " ").trim();
-      const captionMd = caption && hasMath ? td.turndown(caption) : td.escape(captionText);
+      const captionMd = caption && hasMath ? td.turndown(caption).replace(/\s*\n+\s*/g, " ").trim() : td.escape(captionText);
       const alt = (img.getAttribute("alt") || "").replace(/\s+/g, " ").trim();
       const altText = hasMath ? alt || captionText : captionText || alt;
       const src = img.getAttribute("src") || "";
@@ -843,10 +843,21 @@ function htmlToMarkdown(html, opts) {
   // B3: inline SVG diagrams -> data-URI <img> BEFORE turndown (see
   // _pbpInlineSvgToImg). Same inert-document pattern as _pbpAbsolutizeLinks;
   // gated on a cheap substring test so svg-free pages pay nothing.
-  if (typeof document !== "undefined" && /<svg[\s>]/i.test(html)) {
+  const mathCaptions = /<figcaption\b/i.test(html) && /<math\b/i.test(html);
+  if (typeof document !== "undefined" && (mathCaptions || /<svg[\s>]/i.test(html))) {
     const doc = document.implementation.createHTMLDocument("");
     const root = doc.createElement("div");
     root.innerHTML = html;
+    // Rejoin only the empty figure + single math caption produced by
+    // pbpPreDefuddleNormalize. Never consume a following prose paragraph.
+    if (mathCaptions) for (const cap of root.querySelectorAll("figure > figcaption")) {
+      if (cap.textContent.replace(/\u200b/g, "").trim() || cap.childElementCount) continue;
+      const p = cap.parentElement?.nextElementSibling;
+      const em = p?.matches("p") && p.querySelector(":scope > em:only-child");
+      if (!em || !em.querySelector("math") || p.textContent.trim() !== em.textContent.trim()) continue;
+      cap.replaceChildren(...em.childNodes);
+      p.remove();
+    }
     _pbpInlineSvgToImg(root);
     html = root.innerHTML;
   }
