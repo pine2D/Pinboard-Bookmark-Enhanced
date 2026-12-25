@@ -2398,8 +2398,7 @@ function _pbpTypoInit() {
 // flash.
 // Alias of the shared copy icon (was a hand-copied Feather twin of it).
 const PBP_COPY_CODE_SVG = typeof PBP_ICONS !== "undefined" ? PBP_ICONS.copy : "";
-function _pbpCopyCodeInject() {
-  const view = document.getElementById("rendered-view");
+function _pbpCopyCodeInject(view = document.getElementById("rendered-view")) {
   if (!view) return;
   for (const pre of view.querySelectorAll("pre")) {
     if (pre.querySelector(".pb-copy-code")) continue;
@@ -2426,7 +2425,7 @@ function _pbpCopyCodeInject() {
 function _pbpCopyCodeInit() {
   _pbpCopyCodeInject();
   // Re-renders (engine switch) replace #rendered-view wholesale; re-inject.
-  document.addEventListener("pbp:rendered", _pbpCopyCodeInject);
+  document.addEventListener("pbp:rendered", () => _pbpCopyCodeInject());
 }
 
 // ---- R6: Reader image lightbox (#pb-lightbox) ----
@@ -2462,6 +2461,9 @@ function pbpLightboxEligibleImage(img) {
   const rawSrc = String(img.currentSrc || img.getAttribute("src") || "").trim();
   if (!rawSrc) return false;
   if (img.complete && (img.naturalWidth === 0 || img.naturalHeight === 0)) return false;
+  // A single row of nodes can scale to the height of an icon. The diagram
+  // is still meant for reading, even at the narrowest article width.
+  if (img.matches?.("figure.pb-mermaid > img") && img.naturalWidth && img.naturalHeight) return true;
   const rect = typeof img.getBoundingClientRect === "function" ? img.getBoundingClientRect() : null;
   const rw = rect ? rect.width : 0;
   const rh = rect ? rect.height : 0;
@@ -2513,9 +2515,9 @@ function pbpLightboxImageCaption(img) {
   return "";
 }
 
-function _pbpLightboxSyncA11y() {
+function _pbpLightboxSyncA11y(root) {
   if (typeof document === "undefined") return;
-  const view = document.getElementById("rendered-view");
+  const view = root || document.getElementById("rendered-view");
   if (!view) return;
   const rawActive = !!(document.body && document.body.classList.contains("raw-active"));
   for (const a of view.querySelectorAll('a[data-pbp-zoom="1"]')) {
@@ -3086,12 +3088,14 @@ function _pbpLightboxInit() {
     const onAsset = (e) => {
       const tEl = e && e.target;
       if (tEl && tEl.tagName === "IMG" && tEl.closest && tEl.closest("#rendered-view")) {
-        _pbpLightboxSyncA11y();
+        // Translated diagrams can arrive one block at a time. Their own
+        // figure contains everything needed to set up keyboard access.
+        _pbpLightboxSyncA11y(tEl.closest("figure.pb-mermaid"));
       }
     };
     document.addEventListener("load", onAsset, true);
     document.addEventListener("error", onAsset, true);
-    document.addEventListener("pbp:rendered", _pbpLightboxSyncA11y);
+    document.addEventListener("pbp:rendered", () => _pbpLightboxSyncA11y());
     if (typeof ResizeObserver !== "function" && typeof window !== "undefined") {
       window.addEventListener("resize", () => {
         if (_pbpLbResizeRaf) return;

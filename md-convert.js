@@ -1190,6 +1190,22 @@ function pbpReaderFitListMarkers(root) {
   }
 }
 
+// Give short fields their natural width without measuring offscreen tables.
+// A uniform column minimum would also make a five-digit row scroll. Leave
+// structured cells (nested tables, figures, explicit line breaks) alone.
+function pbpReaderFitTableCells(root) {
+  for (const cell of root.querySelectorAll("th, td")) {
+    if (cell.closest(".pbp-infobox")) continue;
+    if (cell.childElementCount && cell.querySelector("br, img, pre, table, p, ul, ol, blockquote")) continue;
+    const text = cell.textContent.trim();
+    if (!text) continue;
+    // Short labels in any script, plus bounded ASCII tokens such as
+    // timestamps, station IDs and function names. URLs and prose can wrap.
+    const field = text.length <= 8 || (/^[!-~]{9,32}$/.test(text) && !text.includes("://"));
+    cell.classList.add(field ? "pb-table-field" : "pb-table-text");
+  }
+}
+
 // Repair changes the display resource only. These internal attributes are
 // forbidden in rendered input; they travel with cloneNode and selection ranges.
 function pbpReaderImageSource(img) {
@@ -1358,7 +1374,7 @@ function highlightCodeBlocks(root) {
 // highlightCodeBlocks: it reads tmp.innerHTML immediately after the call
 // and can't wait for frames.
 const PBP_HLJS_CHUNK = 4;
-function highlightCodeBlocksChunked(root) {
+function highlightCodeBlocksChunked(root, onDone) {
   if (!root || typeof hljs === "undefined") return;
   const blocks = Array.from(root.querySelectorAll('pre > code'));
   if (!blocks.length) return;
@@ -1379,6 +1395,7 @@ function highlightCodeBlocksChunked(root) {
       }
     }
     if (i < blocks.length) raf(step);
+    else if (onDone) onDone();
   };
   raf(step);
 }

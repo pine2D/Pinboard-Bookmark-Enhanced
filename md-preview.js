@@ -4659,6 +4659,7 @@ const _pbpReaderBoot = (async function () {
     imgFixResetForNewArticle();
     renderedView.innerHTML = renderedHtml;
     if (renderedHtml.includes("<ol")) pbpReaderFitListMarkers(renderedView);
+    if (renderedHtml.includes("<table")) pbpReaderFitTableCells(renderedView);
     const firstHeading = renderedView.firstElementChild;
     articleTitleEl.hidden = !!(firstHeading && /^H[1-6]$/.test(firstHeading.tagName)
       && firstHeading.textContent.trim() === (title || "").trim());

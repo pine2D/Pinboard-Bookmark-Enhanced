@@ -1251,7 +1251,7 @@ window.pbpTrExportTargetLang = () => (_pbpTrState && _pbpTrState.s && _pbpTrStat
 function _pbpTrPeekToggle(target) {
   if (!document.body.classList.contains("tr-only")) return false;
   const tr = target.closest(".pb-tr");
-  if (!tr || target.closest("a")) return false;      // never hijack links
+  if (!tr || target.closest("a, button")) return false; // leave links and code copy alone
   // A drag that selected text (to highlight or copy) also ends in a click.
   const sel = window.getSelection && window.getSelection();
   if (sel && !sel.isCollapsed && tr.contains(sel.anchorNode)) return false;
@@ -3431,6 +3431,31 @@ function _pbpTrArticleItems(st, mode) {
   return ordered.concat(items.slice(i));
 }
 
+// Both KaTeX and hljs can replace text nodes after the initial paint,
+// detaching translated highlight ranges. Rebuild only this block's ranges.
+function _pbpTrReanchor(n) {
+  try { window.pbpHlReanchorTr?.(n); } catch (_) { /* swallow-ok: optional highlight UI during article/view transitions */ }
+}
+
+// Lists and blockquotes can contain fenced code even though standalone
+// fences skip translation. Only enhance the newly restored subtree.
+function _pbpTrEnhanceCode(st, w, div) {
+  if (typeof _pbpCopyCodeInject === "function") _pbpCopyCodeInject(div);
+  const code = div.querySelector("pre > code:not(.language-mermaid)");
+  if (code && typeof ensureHljs === "function") {
+    // A retry can reuse the same .pb-tr element with new children.
+    const current = () => code.isConnected && div.contains(code) && _pbpTrItemCurrent(st, w);
+    ensureHljs().then(() => {
+      if (current()) highlightCodeBlocksChunked(div, () => {
+        if (current()) _pbpTrReanchor(w.n);
+      });
+    });
+  }
+  if (typeof pbpMermaidEnhance === "function" && div.querySelector("pre > code.language-mermaid")) {
+    pbpMermaidEnhance(div).catch(() => { /* swallow-ok: keep the readable source fence */ });
+  }
+}
+
 // Fill one block: restore placeholders, render via renderMarkdown (the
 // SINGLE sanitize point), insert/replace the .pb-tr sibling, strip ids the
 // renderer slugged inside the copy (heading ids always derive from the
@@ -3473,6 +3498,7 @@ function _pbpTrFill(st, w, shieldedTranslation) {
   const html = pbpReaderLazyImages(renderMarkdown(restored));
   div.innerHTML = html;
   if (html.includes("<ol")) pbpReaderFitListMarkers(div);
+  if (html.includes("<table")) pbpReaderFitTableCells(div);
   _pbpTrMarkSharedImages(orig, div);
   // A loose source list (items wrapped in <p>) usually comes back from the
   // model without its blank lines, so marked renders it tight and the
@@ -3486,6 +3512,7 @@ function _pbpTrFill(st, w, shieldedTranslation) {
   div.dataset.pbTrLang = st.target.code;
   div.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
   orig.dataset.pbTrDone = "1";
+  if (html.includes("<pre")) _pbpTrEnhanceCode(st, w, div);
   // In translated-only mode headings arrive progressively after the mode/TOC
   // switch. Refresh now so a newly filled heading never leaves stale original
   // text in the rail until the reader toggles modes again.
@@ -3504,18 +3531,10 @@ function _pbpTrFill(st, w, shieldedTranslation) {
           throwOnError: false
         });
       } catch (_) { /* swallow-ok: math rendering or stylesheet load failure leaves raw TeX readable */ }
-      // H5 controller fix (Task 1 review finding): this deferred KaTeX pass
-      // rewrites .pb-tr text nodes AFTER the reanchor hook above already ran,
-      // silently detaching tr-side highlight ranges on math-bearing blocks.
-      // Re-run the same typeof-guarded reanchor once KaTeX has finished.
-      if (typeof window.pbpHlReanchorTr === "function") { try { window.pbpHlReanchorTr(w.n); } catch (_) { /* swallow-ok: optional cross-module UI sync or DOM restore guard during article/view transitions */ } }
+      _pbpTrReanchor(w.n);
     });
   }
-  // H5 (spec 1.3): the .pb-tr for block w.n was just (re)built in the current
-  // target language -- let md-highlight re-anchor any translated-side
-  // highlights on it. typeof-guarded so md-translate never hard-depends on
-  // md-highlight (spec 7.2).
-  if (typeof window.pbpHlReanchorTr === "function") { try { window.pbpHlReanchorTr(w.n); } catch (_) { /* swallow-ok: optional cross-module UI sync or DOM restore guard during article/view transitions */ } }
+  _pbpTrReanchor(w.n);
 }
 
 // Error pill text, split into the two lines the reader should see: `reason` is
@@ -4436,7 +4455,10 @@ function _pbpTrViewportBlock(view, includeGap = false) {
   const rect = view.getBoundingClientRect();
   const x = Math.max(0, Math.min(window.innerWidth - 1, rect.left + rect.width / 2));
   for (const y of includeGap ? [1, 24, 64] : [1]) {
-    const el = document.elementFromPoint(x, y)?.closest("[data-pb], .pb-tr, figure.pb-mermaid");
+    // Nested diagrams belong to their list/quote or its translation. Only
+    // standalone figures borrow a block number from the hidden source pre.
+    const hit = document.elementFromPoint(x, y);
+    const el = hit?.closest("[data-pb], .pb-tr") || hit?.closest("figure.pb-mermaid");
     if (!el || !view.contains(el)) continue;
     const block = el.classList.contains("pb-mermaid") ? el.previousElementSibling : el;
     const n = Number(block?.dataset.pb || block?.dataset.pbTr);

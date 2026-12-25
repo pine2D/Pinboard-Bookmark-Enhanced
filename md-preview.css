@@ -1286,6 +1286,12 @@ body.tr-only #rendered-view blockquote blockquote > .pb-comment-body:first-child
    min-content contribution — the inherited break-word on #rendered-view
    breaks lines but not intrinsic widths. */
 #rendered-view th, #rendered-view td { overflow-wrap: anywhere; }
+@media screen {
+  /* Both Markdown and raw tables scroll locally. Keep compact readings
+     intact and leave a usable line for prose next to those fields. */
+  #rendered-view .pb-table-field { white-space: nowrap; }
+  #rendered-view .pb-table-text { min-inline-size: min(10em, 40vw); }
+}
 /* A2: scroll affordance for wide tables. A scroll-driven animation on the
    wrap's OWN inline-axis progress (Chrome 115+) drives an edge-fade mask:
    right fade while columns remain, left fade once scrolled. Non-scrollable

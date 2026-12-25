@@ -35,6 +35,108 @@ async function readSample(page, width, params, height = 860) {
   });
 }
 
+async function checkTableScroll(page) {
+  await readSample(page, 390, { article: 'gauge' });
+  const wrap = page.locator('#rendered-view .pb-table-wrap');
+  await wrap.scrollIntoViewIfNeeded();
+  const fields = await wrap.evaluate(el => {
+    const row = el.querySelector('tbody tr');
+    return [...row.cells].slice(0, 3).map(cell => {
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      return [cell.textContent.trim(), range.getClientRects().length];
+    });
+  });
+  assert.deepEqual(fields, [['06:00', 1], ['1.24', 1], ['NORTH-0421-0600', 1]]);
+  await page.keyboard.press('/');
+  await page.locator('#search-input').fill('NORTH-0421-0600');
+  await page.waitForFunction(() => {
+    const wrap = document.querySelector('#rendered-view .pb-table-wrap');
+    const rect = CSS.highlights.get('pbp-search-current')?.values().next().value?.getBoundingClientRect();
+    const box = wrap.getBoundingClientRect();
+    return rect && wrap.scrollLeft > 0 && rect.left >= box.left && rect.right <= box.right && scrollX === 0;
+  });
+  await page.keyboard.press('Escape');
+  assert.ok(await wrap.evaluate(el => {
+    el.scrollLeft = el.scrollWidth;
+    return el.scrollLeft > 0 && el.querySelector('tbody td:last-child').getBoundingClientRect().right
+      <= el.getBoundingClientRect().right + 1 && document.documentElement.scrollWidth <= innerWidth;
+  }));
+}
+
+async function checkNestedContent(page) {
+  const article = { title: 'Field notes', lang: 'en', markdown: [
+    '![icon](data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==)',
+    '| Name | Data |\n|---|---|\n| Link | https://example.invalid/' + 'x'.repeat(192) + ' |',
+    '<table><tr><th colspan="5">Readings</th></tr><tr><td>06:00</td><td>1.52</td>' +
+      '<td>NORTH-0421-0600</td><td>1.25</td><td>1.27</td></tr></table>',
+    '~~~mermaid\nflowchart LR\n A[Read] --> B[Check] --> C[Adjust] --> D[Merge] --> E[Group] --> F[Plot] --> G[Save]\n~~~',
+    '1. Run the example.\n\n   ~~~js\n   const result = read(33);\n   ~~~',
+    '> Check the diagram.\n>\n> ~~~mermaid\n> flowchart LR\n> A[Check] --> B[Save]\n> ~~~',
+    'Continue reading after the diagram. '.repeat(50)
+  ].join('\n\n') };
+  appendFileSync(new URL('articles.js', pathToFileURL(index)), 'articles.nested = ' + JSON.stringify(article) + ';\n');
+  await readSample(page, 390, { article: 'nested', panel: 'ask' });
+  await page.evaluate(() => _pbpAskSetOpen(false));
+  const view = page.locator('#rendered-view');
+  const diagrams = view.locator('figure.pb-mermaid img[tabindex="0"]');
+  await diagrams.nth(1).waitFor();
+  assert.ok(await view.locator('img[alt="icon"]').evaluate(async img => {
+    await img.decode();
+    return img.tabIndex < 0 && !pbpLightboxEligibleImage(img);
+  }));
+  assert.ok(await view.evaluate(el => {
+    const wrap = el.querySelector('.pb-table-wrap');
+    const raw = el.querySelector('table:not(.pb-table-wrap > table)');
+    const range = document.createRange();
+    range.selectNodeContents(raw.rows[1].cells[2]);
+    return wrap.scrollWidth === wrap.clientWidth && raw.scrollWidth > raw.clientWidth
+      && range.getClientRects().length === 1 && el.scrollWidth === el.clientWidth;
+  }));
+  const first = diagrams.first();
+  assert.ok(await first.evaluate(img => img.height > 0 && img.height < 48));
+  await first.press('Enter');
+  await page.locator('#pb-lightbox:popover-open').waitFor();
+  await page.keyboard.press('+');
+  await page.locator('#pb-lightbox img[data-zoomed="1"]').waitFor();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Escape');
+  assert.ok(await diagrams.nth(1).evaluate(img => img === document.activeElement));
+
+  // Replay the shielded source with local translations. A retry replaces
+  // the children of the same .pb-tr while the first render is still pending.
+  await page.evaluate(async () => {
+    const st = _pbpTrState;
+    await st.workReady;
+    for (const w of st.work) {
+      if (!pbpAiBlockEl(w.n).matches('ol, blockquote')) continue;
+      const text = w.shielded.text.replace('Run the example.', '运行示例。').replace('Check the diagram.', '检查流程图。');
+      _pbpTrFill(st, w, text);
+      _pbpTrFill(st, w, text);
+    }
+    _pbpTrSetMode(st, 'translated', false);
+    window.copyToClipboard = text => { window.copiedCode = text; };
+  });
+  const code = view.locator('.pb-tr ol pre');
+  await code.locator('code.hljs .hljs-keyword').waitFor();
+  await code.locator('.pb-copy-code').click();
+  assert.equal(await page.evaluate(() => window.copiedCode), await code.locator('code').textContent());
+  assert.equal(await code.locator('.pb-copy-code').evaluate(btn => _pbpTrPeekToggle(btn)), false);
+  const quote = view.locator('.pb-tr blockquote');
+  await quote.locator('figure.pb-mermaid img[tabindex="0"]').click();
+  await page.locator('#pb-lightbox:popover-open').waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await quote.locator('pre[hidden] code.language-mermaid').count(), 1);
+  assert.equal(await view.locator('.pb-show-orig').count(), 0);
+  assert.ok(await quote.evaluate(el => {
+    const img = el.querySelector('figure img');
+    scrollBy({ top: img.getBoundingClientRect().top + 4, behavior: 'instant' });
+    const tr = el.closest('.pb-tr');
+    const hit = pbpReaderViewportPoint(document.getElementById('rendered-view'));
+    return img.getBoundingClientRect().top <= 0 && hit?.el === tr && hit.side === 'tr' && hit.n === +tr.dataset.pbTr;
+  }), 'a diagram at the viewport top keeps its translated quote as the reading anchor');
+}
+
 async function checkMathAndMarkers(page) {
   // Add one stress case to this run's temporary copy, through the same
   // Markdown, direction detection and lazy KaTeX path as the sample kit.
@@ -392,6 +494,8 @@ try {
   await inside('html[data-sample="long"] #preview-url:not([href="' + before + '"])').waitFor();
   await inside('body.tr-only').waitFor();
   assert.equal(await view.evaluate(el => el.ownerDocument.defaultView.scrollY), 0);
+  await checkTableScroll(page);
+  await checkNestedContent(page);
   await checkMathAndMarkers(page);
   await checkReadingKeys(page);
   await checkTocFollow(page);
@@ -399,7 +503,7 @@ try {
   await checkBilingualSwitch(page);
   await checkLateTranslation(page);
   assert.deepEqual(errors, []);
-  console.log('[reader-samples] PASS: five articles, seven language runs, deferred translation and scroll retention, math, diagram, cold jump, reopen, paging, search, TOC and zen');
+  console.log('[reader-samples] PASS: five articles, seven language runs, deferred translation and scroll retention, math, wide tables, translated code, diagram zoom, cold jump, reopen, paging, search, TOC and zen');
 } finally {
   try { await browser?.close(); } finally { rmSync(dirname(index), { recursive: true, force: true }); }
 }
