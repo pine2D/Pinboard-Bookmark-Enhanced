@@ -121,6 +121,45 @@ async function checkNarrowLists(page) {
   await page.locator('body > #rail-toggle:focus').waitFor();
 }
 
+async function checkBilingualPairs(page) {
+  const article = { title: 'Tide log', lang: 'en', markdown: [
+    '> Wait for the water to settle.', 'First reading.',
+    '- Check the gauge\n  - Read twice\n  - Compare\n- Record the time', 'Second reading.',
+    '1. North bank\n\n2. South bank', 'No reading today.',
+    '> Waiting for a reply.', '~~~js\nconst depth = 3;\n~~~', 'No translation yet.'
+  ].join('\n\n') };
+  appendFileSync(new URL('articles.js', pathToFileURL(index)), 'articles.tide = ' + JSON.stringify(article) + ';\n');
+  await readSample(page, 390, { article: 'tide', panel: 'ask' });
+  const pairs = await page.evaluate(async () => {
+    _pbpAskSetOpen(false);
+    const st = _pbpTrState;
+    await st.workReady;
+    const translated = ['> 等水面平静下来。', '第一次读数。'.repeat(8), '- 看水尺\n  - 读两次\n  - 核对\n- 记录时间',
+      '第二次读数。', '1. 北岸\n2. 南岸', '今天没有读数。'];
+    for (const w of st.work) {
+      if (translated[w.n - 1]) _pbpTrFill(st, w, translated[w.n - 1]);
+      if (w.n === 7) _pbpTrMarkFailed(st, w, 'Offline', new Error('Offline'));
+    }
+    _pbpTrSetMode(st, 'bilingual', false);
+    const gaps = [];
+    for (const n of [1, 3, 5]) {
+      const src = pbpAiBlockEl(n), tr = src.nextElementSibling;
+      src.scrollIntoView({ block: 'center', behavior: 'instant' });
+      await new Promise(requestAnimationFrame);
+      const rect = el => el.getBoundingClientRect();
+      const last = src.querySelector(':scope > li:last-child > p:last-child, :scope > li:last-child:not(:has(> p))') || src;
+      const first = tr.querySelector(':scope > :is(ol, ul) > li:first-child') || tr.firstElementChild;
+      gaps.push([rect(first).top - rect(last).bottom, rect(pbpAiBlockEl(n + 1)).top - rect(tr).bottom]);
+    }
+    _pbpTrSetMode(st, 'translated', false);
+    return { gaps, fallback: [7, 8, 9].map(n => pbpAiBlockEl(n).offsetHeight > 0) };
+  });
+  for (const [within, between] of pairs.gaps) {
+    assert.ok(within > 0 && within < between / 2, 'translation must sit closer to its source: ' + [within, between]);
+  }
+  assert.deepEqual(pairs.fallback, [true, true, true], 'failed, skipped and pending sources remain visible');
+}
+
 async function checkNestedContent(page) {
   const article = { title: 'Field notes', lang: 'en', markdown: [
     '![icon](data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==)',
@@ -553,6 +592,7 @@ try {
   assert.equal(await view.evaluate(el => el.ownerDocument.defaultView.scrollY), 0);
   await checkTableScroll(page);
   await checkNarrowLists(page);
+  await checkBilingualPairs(page);
   await checkNestedContent(page);
   await checkMathAndMarkers(page);
   await checkReadingKeys(page);

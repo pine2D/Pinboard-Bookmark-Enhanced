@@ -3606,12 +3606,18 @@ html.pbp-tr-view-transition::view-transition-new(pbp-tr-article) { animation-nam
   font-size: 0.95em;
   margin: 0.35em 0 1em;
 }
-/* Only a paired source paragraph yields its bottom margin. Otherwise its
-   1em wins over the translation's smaller top margin when they collapse. */
-body.tr-bilingual #rendered-view > p[data-pb-tr-done] { margin-bottom: 0; }
+/* The translation sets the gap within a pair. Missing, failed and skipped
+   blocks keep their normal spacing. A forum's comment wrapper is not a quote. */
+body.tr-bilingual #rendered-view :is(p, blockquote, ul, ol)[data-pb-tr-done] { margin-bottom: 0; }
+/* Layout containment traps the list items' margins inside each half.
+   Trim only the two facing edges, including loose items wrapped in p. */
+body.tr-bilingual #rendered-view :is(ul, ol)[data-pb-tr-done] > li:last-child,
+body.tr-bilingual #rendered-view :is(ul, ol)[data-pb-tr-done] > li:last-child > :is(p, ul, ol):last-child { margin-bottom: 0; }
+body.tr-bilingual #rendered-view .pb-tr > :is(ul, ol):first-child > li:first-child,
+body.tr-bilingual #rendered-view .pb-tr > :is(ul, ol):first-child > li:first-child > p:first-child { margin-top: 0; }
 /* Even the 0.01ms reduced-motion duration can defer the margin change past
-   scroll restoration. Settle paired paragraphs immediately in both directions. */
-#rendered-view > p[data-pb-tr-done] { transition-property: none; }
+   scroll restoration. Settle paired blocks immediately in both directions. */
+#rendered-view :is(p, blockquote, ul, ol)[data-pb-tr-done] { transition-property: none; }
 /* Cross-script optical pairing in bilingual view: CJK ideographs fill ~90% of
    their em-box so 0.94em matches 1em Latin above; conversely, an alphabetic
    translation under a CJK original stays at 1em (de-emphasized via --fg-secondary
@@ -3650,7 +3656,7 @@ body.tr-only #rendered-view:not(:lang(ar)):not(:lang(fa)):not(:lang(ur)) .pb-tr:
 /* md-translate.js _pbpTrFill: a translated loose list keeps the source's
    item spacing -- the 1em a loose item's <p> would carry, collapsing to one
    1em between neighbours as it does in the original. */
-#rendered-view .pb-tr.pb-tr-loose li { margin-block: 1em; }
+#rendered-view .pb-tr.pb-tr-loose > :is(ul, ol) > li { margin-block: 1em; }
 body.tr-only #rendered-view .pb-tr code { font-size: 0.875em; }
 
 /* Translated-only view: hide originals that HAVE a translation. pre blocks
