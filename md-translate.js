@@ -3526,10 +3526,7 @@ function _pbpTrFill(st, w, shieldedTranslation) {
       if (!div.isConnected || !_pbpTrItemCurrent(st, w)) return;
       if (typeof renderMathInElement !== "function") return;
       try {
-        renderMathInElement(div, {
-          delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }],
-          throwOnError: false
-        });
+        pbpRenderMath(div);
       } catch (_) { /* swallow-ok: math rendering or stylesheet load failure leaves raw TeX readable */ }
       _pbpTrReanchor(w.n);
     });

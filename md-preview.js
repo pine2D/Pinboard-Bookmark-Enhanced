@@ -3042,6 +3042,7 @@ const _pbpReaderBoot = (async function () {
         const _cachedMd = typeof pbpOcrSanitizeMarkdown === "function"
           ? pbpOcrSanitizeMarkdown(_cachedOcr.markdown)
           : _cachedOcr.markdown;
+        const cachedMath = pbpMarkdownHasMath(_cachedMd);
         let slotRestored = false;
         let restoreWriteFailed = false;
         try {
@@ -3054,6 +3055,7 @@ const _pbpReaderBoot = (async function () {
             await chrome.storage.local.set({
               [MP_KEY]: {
                 markdown: _cachedMd,
+                math: cachedMath,
                 title: title || _cachedOcr.fileName || "",
                 url,
                 baseUrl: _isLocalOcr ? "" : baseUrl,
@@ -3133,6 +3135,8 @@ const _pbpReaderBoot = (async function () {
   const _extractedMarkdown0 = (_isOcrSource && typeof pbpOcrSanitizeMarkdown === "function")
     ? pbpOcrSanitizeMarkdown(_extractedMarkdownRaw)
     : _extractedMarkdownRaw;
+  // Older OCR handoffs have the Markdown but no math flag.
+  if (_isOcrSource && info.math === undefined) info.math = pbpMarkdownHasMath(_extractedMarkdown0);
   // Release the HTML handoff copy: it is only the fallback source for the line
   // above (markdown wins when present), and keeping it on `info` would pin a
   // string 3-5x the article's markdown size for the reader tab's lifetime.
@@ -4725,10 +4729,7 @@ const _pbpReaderBoot = (async function () {
           if (rev !== _articleRevision) return;
           if (typeof renderMathInElement === "function") {
             try {
-              [renderedView, previewTitleEl, articleTitleEl].forEach(el => renderMathInElement(el, {
-                delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }],
-                throwOnError: false
-              }));
+              [renderedView, previewTitleEl, articleTitleEl].forEach(el => pbpRenderMath(el));
             } catch (_) { /* swallow-ok: math rendering or stylesheet load failure leaves raw TeX readable */  /* leave $...$ source visible on failure */ }
           }
         });

@@ -147,6 +147,16 @@ function _pbpTexForMarkdown(tex) {
   return String(tex).replace(/\\/g, "\\\\").replace(/[*_~`[\]<>]/g, "\\$&");
 }
 
+function _pbpMathTexSource(node) {
+  let tex = (node.getAttribute("alttext") || "").trim();
+  if (!tex) tex = (node.getAttribute("data-latex") || "").trim();
+  if (!tex && node.querySelector) {
+    const ann = node.querySelector('annotation[encoding="application/x-tex"]');
+    tex = ann ? (ann.textContent || "").trim() : "";
+  }
+  return tex;
+}
+
 // Shared by the turndown "mathml" rule (below) AND _pbpSanitizeComplexTableHtml
 // (the complex-table AND, since fix round 1, headerless-table raw-HTML
 // passthrough): given a <math> node, extract its TeX source -- alttext, else
@@ -167,12 +177,7 @@ function _pbpTexForMarkdown(tex) {
 // no .katex-error span, just silently wrong math). Callers MUST pass the flag
 // that matches whether their output round-trips through marked's inline parser.
 function _pbpMathTexWrapped(node, doubleEscape) {
-  let tex = (node.getAttribute("alttext") || "").trim();
-  if (!tex) tex = (node.getAttribute("data-latex") || "").trim();
-  if (!tex && node.querySelector) {
-    const ann = node.querySelector('annotation[encoding="application/x-tex"]');
-    tex = ann ? (ann.textContent || "").trim() : "";
-  }
+  const tex = _pbpMathTexSource(node);
   if (!tex) return null;
   const safe = doubleEscape ? _pbpTexForMarkdown(tex) : tex;
   return node.getAttribute("display") === "block" ? ("$$" + safe + "$$") : ("$" + safe + "$");
@@ -593,14 +598,24 @@ function _pbpGetTurndown() {
         !Array.from(probe.querySelectorAll("*")).some((e) => !/^(IMG|PICTURE|SOURCE|A)$/.test(e.nodeName)) &&
         !(probe.textContent || "").trim();
       if (!onlyPicture) return "\n\n" + content.trim() + "\n\n";
-      const captionText = caption ? caption.textContent.replace(/\s+/g, " ").trim() : "";
-      const altText = captionText || (img.getAttribute("alt") || "").replace(/\s+/g, " ").trim();
+      // Direct HTML can bypass Defuddle. Let the mathml rule produce the
+      // caption Markdown, and use just one representation in plain alt text.
+      const hasMath = !!caption?.querySelector("math");
+      let plain = caption;
+      if (caption && hasMath) {
+        plain = /** @type {HTMLElement} */ (caption.cloneNode(true));
+        for (const m of plain.querySelectorAll("math")) m.replaceWith(_pbpMathTexSource(m) || m.textContent);
+      }
+      const captionText = (plain?.textContent || "").replace(/\s+/g, " ").trim();
+      const captionMd = caption && hasMath ? td.turndown(caption) : td.escape(captionText);
+      const alt = (img.getAttribute("alt") || "").replace(/\s+/g, " ").trim();
+      const altText = hasMath ? alt || captionText : captionText || alt;
       const src = img.getAttribute("src") || "";
       // Same escaping the default turndown image rule applies; unescaped
       // brackets/parens/emphasis marks turned the output into plain text.
       let dest = src.replace(/[<>\r\n]/g, (c) => encodeURIComponent(c));
       if (/[\s()\\]/.test(dest)) dest = "<" + dest.replace(/\\/g, "%5C") + ">";
-      return "\n\n![" + td.escape(altText) + "](" + dest + ")" + (captionText ? "\n*" + td.escape(captionText) + "*" : "") + "\n\n";
+      return "\n\n![" + td.escape(altText) + "](" + dest + ")" + (captionMd ? "\n*" + captionMd + "*" : "") + "\n\n";
     }
   });
   td.addRule("listItem", {
@@ -2359,16 +2374,23 @@ function _pbpIndentedCodeLineTracker() {
   };
 }
 
-function _pbpTexConvertBracketDelims(md, stash) {
-  if (md.indexOf("\\(") === -1 && md.indexOf("\\[") === -1) return md;
+// Isolate a numeric price only if it could pair with another price or
+// the start of a formula. Leave the last dollar alone (e.g. "$x$2") and
+// allow whitespace before the closing delimiter, as in "$2 + 3 $.".
+const _PBP_PRICE_DOLLAR = /(?<![\\$])\$(?=\d+(?=[\s.,;:!?，。])[^$\n]*(?:\$\d|[ \t]\$[\w\\$({+\-]))/g;
+
+function _pbpTexPrepareDelimiters(md, stash) {
+  const brackets = md.includes("\\(") || md.includes("\\[");
+  const dollars = md.includes("$") && /[*_~<]/.test(md);
+  if (!brackets && !dollars) return md;
   const lines = md.split("\n");
   const out = [];
   const inFence = _pbpFenceTracker();
   const isIndentedCodeLine = _pbpIndentedCodeLineTracker();
   const htmlBlockStartRe = /^\s*<\/?(?:table|thead|tbody|tfoot|tr|td|th|div|figure|figcaption|blockquote|ul|ol|li|dl|dt|dd|pre|p|section|article|aside|details|summary|header|footer|nav|main|h[1-6])\b/i;
-  let buf = [], bufInHtml = false, inHtml = false, prevBlank = true;
-  const maskUrlOnly = (urlPart) => {
-    stash.push(urlPart);
+  let buf = [], bufInHtml = false, inHtml = false;
+  const mask = (part) => {
+    stash.push(part);
     return "\x00T" + (stash.length - 1) + "\x00";
   };
   const flush = (escapeMd) => {
@@ -2378,10 +2400,25 @@ function _pbpTexConvertBracketDelims(md, stash) {
       // Shield ONLY the URL destination token (never [label] or "title", which
       // may already hold \x00T<n>\x00 code-span markers).
       chunk = chunk.replace(/(?<!\\)\]\(([ \t]*)(<(?:[^>\r\n\\]|\\.)*>|(?:[^()\s\\]|\\.|(\([^()\n]*\)))+)((?:[ \t]+(?:"[^"]*"|'[^']*'))?[ \t]*\))/g,
-        (m, sp, urlPart, _inner, tail) => "](" + sp + maskUrlOnly(urlPart) + tail);
+        (m, sp, urlPart, _inner, tail) => "](" + sp + mask(urlPart) + tail);
       chunk = chunk.replace(/(^|\n)([ \t]{0,3}\[[^\]\r\n]+\]:[ \t]*)(\S+)/g,
-        (m, pre, head, urlPart) => pre + head + maskUrlOnly(urlPart));
-      chunk = chunk.replace(/<(?:https?:\/\/|mailto:)[^>\s]+>/gi, (m) => maskUrlOnly(m));
+        (m, pre, head, urlPart) => pre + head + mask(urlPart));
+      chunk = chunk.replace(/<(?:https?:\/\/|mailto:)[^>\s]+>/gi, mask);
+      // Attribute values, including quoted '>', are not Markdown prose.
+      chunk = chunk.replace(/<[a-z][\w:-]*\s(?:"[^"]*"|'[^']*'|[^<>"'])*>/gi,
+        tag => tag.includes("$") ? mask(tag) : tag);
+      chunk = chunk.replace(_PBP_PRICE_DOLLAR, mask);
+      // Markdown emphasis splits a formula across DOM nodes before KaTeX
+      // sees it. Protect native dollar math in the same prose runs as \(...\).
+      // Raw HTML, code and destinations do not undergo inline unescaping.
+      if (dollars) chunk = chunk.replace(/(?<![\\$])\$\$([\s\S]+?)\$\$|(?<![\\$])\$(?!\$)((?:\\[^\n]|[^\\$\n])+)\$(?!\$)/g,
+        (all, block, inline) => {
+          const body = block ?? inline;
+          // Leave lone subscripts and prose spanning a code/URL placeholder alone.
+          if (body.includes("\x00") || !/[*~<]|_[\s\S]*_/.test(body)) return all;
+          const delim = block === undefined ? "$" : "$$";
+          return delim + _pbpEscapeTexMdEmphasis(body) + delim;
+        });
     }
 
     chunk = chunk.replace(/(?<!\\)\\\[((?:(?!\\\[|\\\]).)+)\\\](?!\()/gs, (m, body) => {
@@ -2399,12 +2436,11 @@ function _pbpTexConvertBracketDelims(md, stash) {
   };
   for (const line of lines) {
     const blank = !line.trim();
-    if (inFence(line)) {
+    if (inFence(line.replace(/^(?:[ \t]{0,3}> ?)+/, ""))) {
       flush(!bufInHtml);
       inHtml = false;
       bufInHtml = false;
       out.push(line);
-      prevBlank = false;
       continue;
     }
     if (inHtml) {
@@ -2413,7 +2449,6 @@ function _pbpTexConvertBracketDelims(md, stash) {
         inHtml = false;
         bufInHtml = false;
         out.push(line);
-        prevBlank = true;
       } else {
         buf.push(line);
       }
@@ -2423,19 +2458,16 @@ function _pbpTexConvertBracketDelims(md, stash) {
       flush(!bufInHtml);
       bufInHtml = false;
       out.push(line);
-      prevBlank = blank;
       continue;
     }
-    if (prevBlank && htmlBlockStartRe.test(line)) {
+    if (htmlBlockStartRe.test(line)) {
       flush(!bufInHtml);
       inHtml = true;
       bufInHtml = true;
       buf.push(line);
-      prevBlank = false;
       continue;
     }
     buf.push(line);
-    prevBlank = blank;
   }
   flush(!bufInHtml);
   return out.join("\n");
@@ -2445,12 +2477,41 @@ function _pbpEscapeTexMdEmphasis(s) {
   return String(s).replace(/(\\\\)|\\([_*~<])|([_*~<])/g, (m, _pair, _esc, bare) => bare ? "\\" + bare : m);
 }
 
+// KaTeX pairs successive dollars even in "$5 to $10. Let $x=2$". Isolate
+// just the price signs in the rendered tree; keep source and copies literal.
+function pbpRenderMath(root, output = "htmlAndMathml") {
+  if (/\$\d/.test(root.textContent)) {
+    const doc = root.ownerDocument;
+    const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const prices = [];
+    for (let node; (node = walker.nextNode());) {
+      if (!node.data.includes("$")) continue;
+      const parts = node.data.split(_PBP_PRICE_DOLLAR);
+      if (parts.length > 1 && !node.parentElement.closest("pre, code, .katex")) prices.push({ node, parts });
+    }
+    for (const { node, parts } of prices) {
+      const fragment = doc.createDocumentFragment();
+      fragment.append(parts[0]);
+      for (const part of parts.slice(1)) {
+        const sign = doc.createElement("span");
+        sign.textContent = "$";
+        fragment.append(sign, part);
+      }
+      node.replaceWith(fragment);
+    }
+  }
+  renderMathInElement(root, {
+    delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }],
+    throwOnError: false, output
+  });
+}
+
 function pbpLatexNormalize(md) {
   if (md == null) return "";
   md = String(md);
   if (md.indexOf("\\") === -1 && md.indexOf("$") === -1) return md;
   const stash = [];
-  const masked = _pbpTexConvertBracketDelims(_pbpTexMaskMultilineSpans(md, stash), stash);
+  const masked = _pbpTexPrepareDelimiters(_pbpTexMaskMultilineSpans(md, stash), stash);
   const fixed = [];
   const inFence = _pbpFenceTracker();
   for (const line of masked.split("\n")) {
@@ -2500,6 +2561,8 @@ function _pbpMathTextUnescapeChunk(chunk) {
     })
     : s.replace(/\\([!-\/:-@\[-`{-~])/g, "$1");
   return parts.join("")
+    // An unpaired price must not consume the opening of the next formula.
+    .replace(_PBP_PRICE_DOLLAR, sign => "\x00C" + (stash.push(sign) - 1) + "\x00")
     .replace(/\$\$([\s\S]+?)\$\$|(?<![$\\])\$(?!\$)([^$\n]+)\$(?!\$)/g,
       (all, block, inline, off, full) => {
         if (block !== undefined && /\n/.test(block)) return "$$" + unescape(block, false) + "$$";
@@ -2668,10 +2731,7 @@ function composeStyledHtml(canonicalMd, meta, opts) {
     const tmp = _pbpConvertScratchDiv();
     tmp.innerHTML = article;
     try {
-      renderMathInElement(tmp, {
-        delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }],
-        throwOnError: false
-      });
+      pbpRenderMath(tmp);
       article = tmp.innerHTML;
     } catch (_) { /* swallow-ok: math rendering or stylesheet load failure leaves raw TeX readable */  /* leave $...$ source untouched on failure */ }
   }

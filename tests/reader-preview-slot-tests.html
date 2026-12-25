@@ -221,7 +221,8 @@ async function test(name, fn) {
       await new Promise(res => { releaseSlowOcr = res; });
       return { markdown: "# Old Cached OCR", fileName: "old.pdf" };
     };
-    const fastOcrFn = async () => ({ markdown: "# Fresh Cached OCR", fileName: "fresh.pdf" });
+    const freshMarkdown = "# Fresh Cached OCR\n\n$f*g + h*k$";
+    const fastOcrFn = async () => ({ markdown: freshMarkdown, fileName: "fresh.pdf" });
     const tabA = await pbpSwRealm.bootReader({
       awaitBoot: false,
       onReload() {},
@@ -238,11 +239,12 @@ async function test(name, fn) {
     await bootPromiseB;
     try {
       const afterB = (await sharedMock.chrome.storage.local.get(slotKey))[slotKey];
-      assert(afterB && afterB.markdown === "# Fresh Cached OCR" && typeof afterB.nonce === "string", "Tab B should commit fresh OCR markdown");
+      assert(afterB && afterB.markdown === freshMarkdown && typeof afterB.nonce === "string", "Tab B should commit fresh OCR markdown");
+      assert(afterB.math === true, "restore infers math from cached Markdown without a stored flag");
       releaseSlowOcr();
       await bootPromiseA;
       const finalSlot = (await sharedMock.chrome.storage.local.get(slotKey))[slotKey];
-      assert(finalSlot.markdown === "# Fresh Cached OCR" && finalSlot.nonce === afterB.nonce, "Delayed Tab A OCR restore overwrote Tab B's newer OCR slot");
+      assert(finalSlot.markdown === freshMarkdown && finalSlot.math && finalSlot.nonce === afterB.nonce, "Delayed Tab A OCR restore overwrote Tab B's newer OCR slot");
 
       // Quota failure during cached OCR restore must render a stable error state without auto-reloading.
       await sharedMock.chrome.storage.local.set({

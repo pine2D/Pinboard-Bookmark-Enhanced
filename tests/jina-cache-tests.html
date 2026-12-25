@@ -559,6 +559,11 @@ async function buildSuggestSweepHarness(options) {
     await acheck("pbpMarkdownHasMath detects LaTeX formulas while ignoring currency and code spans, and Jina/DeepSeek propagate math", async () => {
       if (typeof pbpMarkdownHasMath !== "function") throw new Error("pbpMarkdownHasMath missing");
       if (!pbpMarkdownHasMath("Inline formula $E = mc^2$ here.")) throw new Error("missed inline $...$");
+      if (!pbpMarkdownHasMath("Only $f*g + h*k$.")) throw new Error("missed spaced product");
+      if (!pbpMarkdownHasMath("Costs $5 to $10. Let $x=2$.")) throw new Error("price hid a following formula");
+      if (!pbpMarkdownHasMath("Value $x$2")) throw new Error("missed formula next to a number");
+      if (pbpMarkdownHasMath("<pre><code>$f*g + h*k$</code></pre>")) throw new Error("raw code treated as math");
+      if (pbpMarkdownHasMath("Cost $5 * 2 or $10. Literal \\$f*g + h*k\\$.")) throw new Error("currency or escaped dollar false positive");
       if (!pbpMarkdownHasMath("Block:\n\n$$\\int_0^1 x^2\\,dx$$\n")) throw new Error("missed display $$...$$");
       if (!pbpMarkdownHasMath("Paren \\(a_i + b_i\\) math.")) throw new Error("missed \\(...\\)");
       if (!pbpMarkdownHasMath("Bracket \\[z^2\\] display math.")) throw new Error("missed \\[...\\]");

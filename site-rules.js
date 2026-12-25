@@ -2255,6 +2255,26 @@ function pbpPreDefuddleNormalize(root, baseHref) {
       } catch (_) { /* swallow-ok: isolate per-figure LaTeXML normalization failure */ }
     });
 
+    // Defuddle flattens an image's figcaption into text, concatenating
+    // presentation MathML and the TeX annotation. Keep a math-bearing
+    // caption as the following paragraph, as for multi-panel figures above.
+    // A captionless <figure> makes Defuddle invent a visible caption from
+    // the image alt. Keep the alt on the image, inside a neutral wrapper.
+    for (const cap of root.querySelectorAll("figure > figcaption")) {
+      if (!cap.querySelector("math")) continue;
+      const fig = cap.parentElement;
+      if (fig.querySelectorAll("img").length !== 1 || fig.querySelector("table")) continue;
+      const media = cap.ownerDocument.createElement("div");
+      if (fig.id) media.id = fig.id;
+      const p = cap.ownerDocument.createElement("p");
+      const em = cap.ownerDocument.createElement("em");
+      while (cap.firstChild) em.appendChild(cap.firstChild);
+      p.appendChild(em);
+      cap.remove();
+      while (fig.firstChild) media.appendChild(fig.firstChild);
+      fig.replaceWith(media, p);
+    }
+
     // 6) GitHub React Issue comments: populate missing `relative-time[datetime]` from
     // rendered text using calendar-UTC midnight for date-only values (preventing local
     // timezone day rollback in UTC+ zones) and preserve each comment's own

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1078"><title>md-convert Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1087"><title>md-convert Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -3758,6 +3758,11 @@ window._pbpEpubIntegrationDone = (async () => {
   }
   const tex = "Inline $E=mc^2$.\n\n$$\\int_0^1 x^2 dx$$\n\n\\begin{align*}\na &= b\n\\end{align*}";
   const mathBook = await readBook(tex, { math: true });
+  const productBook = await readBook("Costs $50 each. Let $f*g + h*k$.", { math: true });
+  check("EPUB preserves literal prices and a single native product in MathML",
+    productBook.content.querySelector("p")?.textContent.startsWith("Costs $50 each.")
+      && productBook.content.querySelectorAll("math").length === 1
+      && productBook.content.querySelector("annotation")?.textContent === "f*g + h*k");
   const formulas = [...mathBook.content.getElementsByTagNameNS("http://www.w3.org/1998/Math/MathML", "math")];
   check("EPUB MathML and its manifest parse strictly as XML", !mathBook.content.querySelector("parsererror") && !mathBook.opf.querySelector("parsererror"), mathBook.files.get("OEBPS/content.xhtml"));
   check("EPUB represents inline and block TeX with native MathML, including a normalized scraped environment",
@@ -4684,8 +4689,9 @@ section("Markdown text export hands out the formula source TeX (rawMath)");
     + (block ? ' display="block"' : '') + '><semantics><mrow><mi>x</mi></mrow>'
     + '<annotation encoding="application/x-tex">' + tex.replace(/&/g, "&amp;").replace(/</g, "&lt;") + '</annotation></semantics></math>';
   const filler = "<p>" + "This paragraph exists so the extractor keeps the article body intact. ".repeat(6) + "</p>";
-  const viaDefuddle = (bodyHtml) => {
+  const viaDefuddle = (bodyHtml, prepare = false) => {
     const doc = new DOMParser().parseFromString('<!doctype html><html><head><title>Math</title></head><body><article><h1>Math</h1>' + filler + bodyHtml + filler + '</article></body></html>', "text/html");
+    if (prepare) pbpPreDefuddleNormalize(doc, "https://arxiv.example/html/1234");
     return new Defuddle(doc, { url: "https://arxiv.example/html/1234" }).parse().content || "";
   };
   const katexOpts = { delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }], throwOnError: false };
@@ -4702,6 +4708,56 @@ section("Markdown text export hands out the formula source TeX (rawMath)");
   };
   const textExport = (md, extra) => composeExport(md, {}, { math: true, rawMath: true, ...extra });
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const native = "For *any* $f*g + h*k$, use $x~i~$.\n\n$$a*b*c$$\n\n$$\np*q + r*s\n$$";
+  const normalized = pbpLatexNormalize(native);
+  const mathOnly = ["f*g + h*k", "x~i~", "a*b*c", "\np*q + r*s\n"];
+  check("native dollar math survives emphasis in prose, display and Markdown export",
+    normalized === pbpLatexNormalize(normalized) && same(readerTex(normalized), mathOnly)
+      && same(exportedTex(textExport(normalized)), mathOnly)
+      && /<em>any<\/em>/.test(renderMarkdown(normalized)), normalized);
+  const untouched = [
+    "From $15 **today** to $20. Literal \\$f*g + h*k\\$.",
+    "~~~math\n$$a*b*c$$\n~~~", "    $a*b*c$", ">     $a*b*c$", "> ~~~\n> $a*b*c$\n> ~~~",
+    "[article](https://example.test/$a*b*c$)", "Data\n<table><tr><td>$a*b*c$</td></tr></table>"
+  ].join("\n\n");
+  check("dollar shielding leaves prices, escapes, code, links and raw HTML alone",
+    pbpLatexNormalize(untouched) === untouched, pbpLatexNormalize(untouched));
+  const addr = "https://example.test/$a*b*c$";
+  const linked = 'A <a title="a > b" href="' + addr + '">link</a> <img src="' + addr + '.png"> and $a*b*c$.';
+  const links = new DOMParser().parseFromString(renderMarkdown(pbpLatexNormalize(linked)), "text/html");
+  check("dollar math does not escape quoted HTML attributes",
+    links.querySelector("a").getAttribute("href") === addr && links.querySelector("img").getAttribute("src") === addr + ".png"
+      && links.body.textContent.includes("$a*b*c$"), links.body.innerHTML);
+  const mixed = "Costs $5 to $10. Let $f*g + h*k$. Then $2 + 3$ and $$2$$. Also $2 + 3 $，$2 * a*b $. Value $x$2";
+  const prose = new DOMParser().parseFromString(renderMarkdown(pbpLatexNormalize(mixed)), "text/html");
+  pbpRenderMath(prose.body);
+  check("prices stay literal alongside a product and numeric formulas",
+    prose.body.textContent.startsWith("Costs $5 to $10.") && same([...prose.querySelectorAll("annotation")].map(n => n.textContent),
+      ["f*g + h*k", "2 + 3", "2", "2 + 3 ", "2 * a*b ", "x"])
+      && textExport(pbpLatexNormalize(mixed)).includes(mixed), prose.body.textContent);
+  const single = "Costs $50 each. Let $f*g + h*k$.";
+  const html = new DOMParser().parseFromString(composeStyledHtml(single, {}, { math: true }), "text/html");
+  check("a single price does not swallow a following product in HTML or Markdown export",
+    html.body.textContent.includes("Costs $50 each.") && same([...html.querySelectorAll("annotation")].map(n => n.textContent), ["f*g + h*k"])
+      && textExport(pbpLatexNormalize(single)).includes(single), html.body.textContent);
+  const quoted = "> Let $f*g + h*k$.\n\n1. Given\n\n    $a*b*c$\n\n| term |\n| --- |\n| $x*y*z$ |";
+  check("dollar math in quoted text, list continuations and Markdown cells renders once",
+    same(readerTex(pbpLatexNormalize(quoted)), ["f*g + h*k", "a*b*c", "x*y*z"]), pbpLatexNormalize(quoted));
+  const figure = '<figure class="ltx_figure"><img src="https://example.test/plot.svg" alt="Routing chart">'
+    + '<figcaption>Line marks ' + mml("1/8") + ' and ' + mml("\\frac{1}{8}").replace(/ alttext="[^"]*"/, "")
+    + ' in the sample.</figcaption></figure>';
+  for (const [path, html] of [["direct", figure], ["extracted", viaDefuddle(figure, true)]]) {
+    const md = pbpLatexNormalize(htmlToMarkdown(html, {}));
+    const view = new DOMParser().parseFromString(renderMarkdown(md), "text/html");
+    const img = view.querySelector("img");
+    const line = view.body.textContent;
+    pbpRenderMath(view.body);
+    check("math caption retains the image and one readable copy per source formula: " + path,
+      view.querySelectorAll("img").length === 1 && img.getAttribute("src").endsWith("/plot.svg")
+        && img.alt === "Routing chart" && !line.includes(img.alt)
+        && line.includes("Line marks $1/8$ and $\\frac{1}{8}$ in the sample.")
+        && same([...view.querySelectorAll("annotation")].map(n => n.textContent), ["1/8", "\\frac{1}{8}"]), md);
+  }
   const cases = [
     ["starred superscripts", ["A^{*}", "B^{*}"]],
     ["bare * convolutions", ["f*g", "g*h"]],

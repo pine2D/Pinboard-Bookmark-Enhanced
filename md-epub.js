@@ -244,11 +244,7 @@ function pbpBuildEpub({ md, meta, images, ask, math = false, hljsCss = "" }) {
   if (typeof hljs !== "undefined" && typeof highlightCodeBlocks === "function") highlightCodeBlocks(host);
   if (math && typeof renderMathInElement === "function") {
     try {
-      renderMathInElement(host, {
-        delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }],
-        throwOnError: false,
-        output: "mathml"
-      });
+      pbpRenderMath(host, "mathml");
     } catch (_) { /* swallow-ok: math rendering failure leaves unprocessed TeX readable */ }
     // The MathML-only renderer supplies display="block" but omits the display wrapper class.
     for (const el of host.querySelectorAll('.katex > math[display="block"]')) el.parentElement.classList.add("katex-display");

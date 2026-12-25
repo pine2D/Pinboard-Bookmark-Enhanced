@@ -27,6 +27,7 @@ function _pbpJinaColWidth(str) {
 
 function _pbpStripNonProseForMathDetect(md) {
   const noCode = md
+    .replace(/<pre\b[^>]*>[\s\S]*?<\/pre>|<code\b[^>]*>[\s\S]*?<\/code>/gi, " ")
     .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, "\n")
     .replace(/(`+)[\s\S]*?\1/g, " ");
   const lines = noCode.split("\n");
@@ -84,8 +85,8 @@ function _pbpStripNonProseForMathDetect(md) {
     .replace(/<(?:https?:\/\/|mailto:)[^>\s]+>/gi, " ");
 }
 
-// Detect structured LaTeX delimiters in fetched Markdown outside fenced/inline/
-// indented code and link destinations so Jina Reader and DeepSeek Fetch articles
+// Detect structured LaTeX delimiters in Markdown outside fenced/inline/
+// indented code and link destinations so both fetched and OCR articles
 // load KaTeX in md-preview without false-matching ordinary citations or URLs.
 function pbpMarkdownHasMath(md) {
   if (typeof md !== "string" || (!md.includes("$") && !md.includes("\\(") && !md.includes("\\["))) return false;
@@ -101,13 +102,19 @@ function pbpMarkdownHasMath(md) {
   while ((m = bracketRe.exec(stripped))) {
     if (_pbpIsBracketDisplayMath(m[1])) return true;
   }
-  const inlineMatches = stripped.match(/\$([^$\n]{1,400})\$/g) || [];
-  return inlineMatches.some((tok) => {
-    const inner = tok.slice(1, -1).trim();
-    if (!inner || /^\d+(?:[.,]\d+)?$/.test(inner)) return false;
-    if (/\s/.test(inner) && !/[\\^_{}=]/.test(inner)) return false;
-    return /[\\^_{}=+\-*/]|[A-Za-z]/.test(inner);
-  });
+  // A price can precede a real formula. Probe each possible opening
+  // without consuming the next dollar when the candidate isn't math.
+  const inline = /(?<!\\)(?=\$([^$\n]{1,400})(?<!\\)\$(\d)?)/g;
+  for (const match of stripped.matchAll(inline)) {
+    const inner = match[1].trim();
+    if (match[2] && /^\d/.test(inner)) continue;  // Two prices, e.g. "$5 * 2 or $10".
+    if (!inner || /^\d+(?:[.,]\d+)?$/.test(inner)) continue;
+    // A spaced product such as $f*g + h*k$ can be the only math on a page.
+    if (/\s/.test(inner) && !/[\\^_{}=]/.test(inner)
+        && !/[A-Za-z0-9)]\s*\*\s*[A-Za-z0-9(]/.test(inner)) continue;
+    if (/[\\^_{}=+\-*/]|[A-Za-z]/.test(inner)) return true;
+  }
+  return false;
 }
 
 function _jinaDiagSurface(options) {

@@ -1223,8 +1223,10 @@ async function _pbpOcrOpenDocInReader(doc, handoff = {}, openInNewTab = false) {
   const docEngine = typeof pbpOcrNormalizeEngine === "function" ? pbpOcrNormalizeEngine(doc.engine) : (doc.engine === "mistral" ? "mistral" : "deepseek");
   const docSource = typeof pbpOcrSourceForEngine === "function" ? pbpOcrSourceForEngine(docEngine) : (docEngine === "mistral" ? "mistral-ocr" : "deepseek-ocr");
   const docPurpose = pbpOcrNormalizePurpose(doc.purpose, docEngine);
+  const math = pbpMarkdownHasMath(doc.markdown);
   const buildSlotRecord = (tsVal) => ({
     markdown: doc.markdown,
+    math,
     title: resolvedTitle,
     url: doc.url,
     baseUrl: isLocal ? "" : doc.url,

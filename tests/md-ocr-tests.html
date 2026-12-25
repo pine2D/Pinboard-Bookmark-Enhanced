@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="60"><title>Multi-Engine OCR Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="61"><title>Multi-Engine OCR Tests</title>
 <link rel="stylesheet" href="../md-preview.css">
 <style>
 #results { font-family: monospace; padding: 16px; max-width: 960px; }
@@ -31,6 +31,7 @@
 <script src="../i18n.js"></script>
 <script src="../shared.js"></script>
 <script src="../ai.js"></script>
+<script src="../jina.js"></script>
 <script src="../md-ocr.js"></script>
 <script src="../md-preview.js"></script>
 <script src="fixtures/case-filter.js"></script>
@@ -245,6 +246,26 @@ const DEEPSEEK_OCR_LIVE_20261115 = {
     assert(cleaned.includes("# Theorem 1"), "heading lost");
     assert(cleaned.includes("$$E = mc^2$$"), "LaTeX math lost");
     assert(cleaned.includes("| Col A | Col B |"), "Markdown table pipe syntax corrupted");
+  });
+
+  await test("OCR handoffs infer math from the document, including cache hits without a flag", async () => {
+    for (const engine of ["deepseek", "mistral"]) {
+      for (const [markdown, math] of [
+        ["Product $f*g + h*k$.", true],
+        ["\\[x^2 + y^2\\]", true],
+        ["Total $20 to $40. See:\n\n~~~tex\n$$f*g$$\n~~~", false]
+      ]) {
+        const mock = freshMock();
+        const sha256 = "7".repeat(64);
+        const doc = { markdown, engine, sha256, url: pbpLocalDocUrlFromSha256(sha256), fileName: "paper.pdf" };
+        assert(await _pbpOcrOpenDocInReader(doc, {}, true), "failed to open " + engine);
+        const tab = mock.callsOf("tabs.create")[0].args[0];
+        const key = "md_preview_data_" + new URL(tab.url).searchParams.get("k");
+        const slot = (await chrome.storage.local.get(key))[key];
+        assert(slot.math === math && slot.markdown === markdown && slot.source === engine + "-ocr",
+          engine + " handed off the wrong document or math flag");
+      }
+    }
   });
 
   // 5. Live-verified 2026-11-15 DeepSeek /v1/tools/ocr fixture + multi-page/heartbeat/error boundary checks
