@@ -62,6 +62,63 @@ async function checkTableScroll(page) {
     return el.scrollLeft > 0 && el.querySelector('tbody td:last-child').getBoundingClientRect().right
       <= el.getBoundingClientRect().right + 1 && document.documentElement.scrollWidth <= innerWidth;
   }));
+
+  // Compare the painted masks at both ends of the same table. A translated
+  // block can change the inherited direction without changing the page UI.
+  const [start, end, rtlStart, rtlEnd] = await wrap.evaluate(async el => {
+    const mask = async side => {
+      el.scrollLeft = side * el.scrollWidth;
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      return getComputedStyle(el).maskImage;
+    };
+    const ltr = [await mask(0), await mask(1)];
+    el.parentElement.dir = 'rtl';
+    const rtl = [await mask(0), await mask(-1)];
+    if (el.scrollLeft >= 0) throw new Error('RTL table never scrolled left');
+    return [...ltr, ...rtl];
+  });
+  assert.ok(start !== 'none' && end !== 'none' && start !== end);
+  assert.deepEqual([rtlStart, rtlEnd], [end, start]);
+}
+
+async function checkNarrowLists(page) {
+  const article = { title: 'Checklist', lang: 'en', markdown: [
+    '## Readings',
+    '- [x] Done\n- [ ] Pending\n- Group\n  - [x] Nested\n  - Plain',
+    'Loose list:', '- [ ] Verify\n\n- [x] Sign off',
+    '1. [x] First step\n2. Next step', 'Continue reading. '.repeat(120)
+  ].join('\n\n') };
+  appendFileSync(new URL('articles.js', pathToFileURL(index)), 'articles.list = ' + JSON.stringify(article) + ';\n');
+  await readSample(page, 390, { article: 'list', theme: 'platinum-dark' });
+  const view = page.locator('#rendered-view');
+  const items = await view.locator('li').evaluateAll(rows => rows.map(li => ({
+    ordered: li.parentElement.tagName === 'OL',
+    checked: li.querySelector(':scope > input, :scope > p > input')?.checked,
+    marker: getComputedStyle(li).listStyleType
+  })));
+  assert.equal(items.length, 9);
+  assert.deepEqual(items.filter(row => row.checked !== undefined).map(row => row.checked),
+    [true, false, true, false, true, true]);
+  for (const { ordered, checked, marker } of items) {
+    if (ordered) assert.equal(marker, 'decimal', 'keep step numbers on ordered tasks');
+    else assert.equal(marker === 'none', checked !== undefined, 'only tasks replace bullets');
+  }
+
+  const toggle = page.locator('#rail-toggle');
+  const clear = await view.locator('h2').evaluate(heading => {
+    const button = document.getElementById('rail-toggle').getBoundingClientRect();
+    scrollBy({ top: heading.getBoundingClientRect().top - button.top, behavior: 'instant' });
+    const line = heading.getBoundingClientRect();
+    const hit = document.elementFromPoint(line.left + 2, button.top + button.height / 2);
+    return button.width >= 38 && button.height >= 38 && button.left >= 0 &&
+      button.right <= line.left && heading.contains(hit);
+  });
+  assert.ok(clear, 'the fixed Platinum drawer button covers the line start');
+  await toggle.click();
+  await page.locator('#rail:focus-within .rail-ident > #rail-toggle').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('body > #rail-toggle:focus').waitFor();
 }
 
 async function checkNestedContent(page) {
@@ -495,6 +552,7 @@ try {
   await inside('body.tr-only').waitFor();
   assert.equal(await view.evaluate(el => el.ownerDocument.defaultView.scrollY), 0);
   await checkTableScroll(page);
+  await checkNarrowLists(page);
   await checkNestedContent(page);
   await checkMathAndMarkers(page);
   await checkReadingKeys(page);

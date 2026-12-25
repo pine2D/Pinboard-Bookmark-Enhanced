@@ -1176,6 +1176,12 @@ body.tr-only #rendered-view blockquote blockquote > .pb-comment-body:first-child
   line-height: var(--pbp-prose-leading, 1.75);
 }
 #rendered-view li::marker { color: var(--fg-muted); }
+/* A task's checkbox replaces the bullet. In loose lists marked puts it
+   inside the first paragraph. Keep parent bullets and ordered step numbers. */
+#rendered-view ul > li:has(> input[type="checkbox"]:first-child,
+                            > p:first-child > input[type="checkbox"]:first-child) {
+  list-style-type: none;
+}
 
 /* Code-block copy button: persistent (never hover-revealed), quiet until
    pointed at. Lives inside the pre; single-cell grid + sticky keeps it pinned
@@ -1294,7 +1300,7 @@ body.tr-only #rendered-view blockquote blockquote > .pb-comment-body:first-child
 }
 /* A2: scroll affordance for wide tables. A scroll-driven animation on the
    wrap's OWN inline-axis progress (Chrome 115+) drives an edge-fade mask:
-   right fade while columns remain, left fade once scrolled. Non-scrollable
+   fade the inline end at the start, the inline start at the end. Non-scrollable
    wraps have an inactive timeline — the animation (and mask) never applies.
    Older Chrome: unknown property, no mask, behavior identical to before. */
 @keyframes pbp-table-edge-fade {
@@ -1305,6 +1311,8 @@ body.tr-only #rendered-view blockquote blockquote > .pb-comment-body:first-child
   animation: pbp-table-edge-fade linear both;
   animation-timeline: scroll(self inline);
 }
+/* The timeline follows inline direction, but the gradient is physical. */
+#rendered-view .pb-table-wrap:dir(rtl) { animation-direction: reverse; }
 @media print {
   #rendered-view .pb-table-wrap { animation: none; }
 }

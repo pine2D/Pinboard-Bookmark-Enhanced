@@ -116,7 +116,7 @@
   }
 }
 
-@media screen and (min-width: 641px) and (max-width: 1000px) {
+@media screen and (640px < width <= 1000px) {
   html[data-reader-theme="platinum"] body:not(.zen):not(.md-empty) main {
     padding-left: calc(var(--rail-toggle-inset) + var(--rail-toggle-size) + var(--sp-3));
   }
@@ -125,12 +125,29 @@
 @media screen and (max-width: 640px) {
   html[data-reader-theme="platinum"] main {
     padding: 52px 10px 40px;
+    --pt-paper-inset: var(--sp-4);
+  }
+  /* Dock the 38px target in the left gutter. Keep its focus ring on screen
+     and the busy dot off the frame. Opening the drawer reparents the button. */
+  html[data-reader-theme="platinum"] body > .rail-toggle {
+    left: var(--sp-0);
+    outline-offset: 0;
+  }
+  html[data-reader-theme="platinum"] body.tr-busy:not(.rail-open) > #rail-toggle::after {
+    right: var(--sp-3);
+  }
+  /* Redistribute the same 60px of margins, frame and paper padding. The
+     text starts one frame width (4px) beyond the button's physical right. */
+  html[data-reader-theme="platinum"]:not([data-reader-pre-zen="1"]) body:not(.zen, .md-empty) main {
+    --pt-paper-inset: var(--sp-2);
+    padding-left: calc(var(--sp-0) + var(--rail-toggle-size) - var(--pt-paper-inset));
+    padding-right: var(--sp-1);
   }
   html[data-reader-theme="platinum"] .doc-body {
-    padding: 18px 16px 28px;
+    padding: 18px var(--pt-paper-inset) 28px;
   }
   html[data-reader-theme="platinum"] .doc-body::before {
-    margin: -18px -16px 18px;
+    margin: -18px calc(-1 * var(--pt-paper-inset)) 18px;
   }
 }
 
