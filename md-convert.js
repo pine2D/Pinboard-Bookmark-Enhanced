@@ -2213,7 +2213,7 @@ html,body{margin:0;background:var(--x-bg)}
 .export-doc p{margin:1em 0}
 .export-doc a{color:var(--x-link);text-decoration:underline;text-underline-offset:2px}
 .export-doc code{font-family:"SFMono-Regular","Cascadia Code",Consolas,"PingFang SC","Microsoft YaHei",monospace;background:var(--x-code-bg);color:var(--x-code-fg);padding:2px 7px;border-radius:4px;font-size:.875em}
-.export-doc pre{background:var(--x-pre-bg);border:1px solid var(--x-bd);padding:20px 24px;border-radius:8px;overflow-x:auto;margin:1.5em 0;line-height:1.55}
+.export-doc pre{background:var(--x-pre-bg);border:1px solid var(--x-bd);padding:20px 24px;border-radius:8px;overflow-x:auto;margin:1.5em 0;line-height:1.55;direction:ltr;text-align:left}
 .export-doc pre code{background:none;padding:0;border-radius:0;font-size:13px}
 .export-doc blockquote{border-inline-start:3px solid var(--x-bq-bd);background:var(--x-bq-bg);color:var(--x-bq-fg);padding:12px 20px;margin:1.5em 0;border-start-end-radius:6px;border-end-end-radius:6px}
 .export-doc blockquote p{margin:.4em 0}
@@ -2226,6 +2226,11 @@ html,body{margin:0;background:var(--x-bg)}
 .export-doc li{margin:.35em 0}
 .export-doc .pb-table-wrap{margin:1.5em 0;overflow-x:auto}
 .export-doc .pb-table-wrap>table{margin:0}
+@media screen{
+.export-doc .pb-table-field{white-space:nowrap}
+.export-doc .pb-table-text{min-inline-size:min(10em,40vw)}
+.export-doc .katex:not(.katex-display > .katex){display:inline-grid;max-inline-size:100%;white-space:nowrap;overflow-x:auto;overflow-y:hidden;padding:.4em .2em;margin:-.4em -.2em}
+}
 .export-doc table:not(.pb-table-wrap>table,.pbp-infobox){display:block;overflow-x:auto}
 .export-doc table{border-collapse:collapse;width:100%;margin:1.5em 0;font-size:.9375em;border:1px solid var(--x-bd);border-radius:8px;overflow:hidden}
 .export-doc th,.export-doc td{padding:10px 16px;border-bottom:1px solid var(--x-bdl);overflow-wrap:anywhere}.export-doc :is(th,td):not([align]){text-align:start}
@@ -2246,12 +2251,20 @@ html,body{margin:0;background:var(--x-bg)}
 .export-doc tbody tr:nth-child(even){background:var(--x-stripe)}
 .export-doc figure.pb-mermaid{margin:1.5em 0;text-align:center;background:#fff;border:1px solid var(--x-bd);border-radius:8px;padding:8px}
 .export-doc figure.pb-mermaid img{border:none;margin:0}
+.export-doc .katex,.export-doc .katex-display{direction:ltr;unicode-bidi:isolate}
 .export-doc .katex-display{overflow-x:auto;overflow-y:hidden}
 .export-doc .pbp-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin:1.5em 0}
 .export-doc .pbp-gallery figure{margin:0;text-align:center}
 .export-doc .pbp-gallery img{margin:0;border-radius:6px}
 .export-doc .pbp-gallery figcaption{margin-top:.4em;font-size:.85em;color:var(--x-mut)}
 .export-doc hr{border:none;border-top:1px solid var(--x-bd);margin:2.5em 0}
+@media print{
+.export-doc pre,.export-doc pre code,.export-doc pre code.hljs{overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere}
+.export-doc pre{padding:.75em}
+.export-doc :is(h1,h2,h3,h4,h5,h6){break-after:avoid}
+.export-doc :is(figure,tr){break-inside:avoid}
+.export-doc :is(th,td){padding:.4em}
+}
 @media print{:root{--x-fg:#1a202c;--x-mut:#5a6473;--x-bd:#e2e8f0;--x-bdl:#eef2f7;--x-link:#2563eb;--x-code-bg:#f1f5f9;--x-code-fg:#334155;--x-bq-bd:#2563eb;--x-bq-bg:#f0f9ff;--x-bq-fg:#334155;--x-stripe:#f8fafc;--x-surface:#fff;--x-bg:#fff;--x-pre-bg:#fff}html,body{background:#fff}.export-doc{max-width:100%;padding:0}.export-doc pre,.export-doc pre code,.export-doc pre span{color:#1f2328 !important;background:transparent !important}}
 `;
 
@@ -2902,9 +2915,10 @@ function composeStyledHtml(canonicalMd, meta, opts) {
     tmp.innerHTML = article;
     try { pbpMermaidApplyCached(tmp); article = tmp.innerHTML; } catch (_) { /* swallow-ok: Mermaid render or retheme failure keeps existing fence or prior SVG */  /* fence stays */ }
   }
-  if (typeof document !== "undefined" && article.indexOf("#fn:") !== -1) {
+  if (typeof document !== "undefined" && /#fn:|<table\b/.test(article)) {
     const tmp = _pbpConvertScratchDiv();
     tmp.innerHTML = article;
+    pbpReaderFitTableCells(tmp);
     pbpWireExportFootnoteIds(tmp, { xmlSafeColon: false });
     article = tmp.innerHTML;
   }

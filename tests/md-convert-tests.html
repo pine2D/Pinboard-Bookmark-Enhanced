@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1111"><title>md-convert Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1112"><title>md-convert Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -3928,7 +3928,8 @@ window._pbpEpubA8Done = (async () => {
   // non-discriminative -- a bare EPUB is already >2KB, so it stays true
   // whether or not any of the three integration points actually wired the
   // stylesheet in. Read the zip pbpBuildEpub actually produced instead.
-  const blob = pbpBuildEpub({ md: "# T\n\n|a|b|\n|---|---|\n|1|2|", meta: { title: "t", url: "https://e.com" } });
+  const md = "# T\n\n|a|b|\n|---|---|\n|NORTH-0421-0600|Long wrapping content|";
+  const blob = pbpBuildEpub({ md, meta: { title: "t", url: "https://e.com" } });
   const bytes = new Uint8Array(await blob.arrayBuffer());
   const entries = _pbpZipEntries(bytes);
   const dec = new TextDecoder();
@@ -3941,6 +3942,12 @@ window._pbpEpubA8Done = (async () => {
     contentOut.includes('<link rel="stylesheet" type="text/css" href="styles.css"/>'), contentOut.slice(0, 300));
   check("A8 pbpBuildEpub's OEBPS/styles.css entry is byte-identical to PBP_EPUB_CSS",
     cssOut === PBP_EPUB_CSS, "got " + cssOut.length + " chars, expected " + PBP_EPUB_CSS.length + " chars");
+  check("HTML and EPUB table fields keep the same distinction between IDs and prose",
+    [contentOut, composeStyledHtml(md, {}, {})].every(html => {
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      return doc.querySelector(".pb-table-wrap td.pb-table-field")?.textContent === "NORTH-0421-0600"
+        && doc.querySelector("td.pb-table-text")?.textContent === "Long wrapping content";
+    }), contentOut.slice(-480));
 })();
 </script>
 

@@ -91,6 +91,38 @@ async function checkTableScroll(page) {
   assert.ok(await wrap.evaluate(el => el.scrollLeft < 0));
 }
 
+async function checkPrintedCode(page) {
+  const line = 'const river = "' + '0123456789'.repeat(34) + '";';
+  const article = { title: 'Long lines', lang: 'en', markdown: '~~~js\n' + line + '\n~~~\n\nEnd.' };
+  appendFileSync(new URL('articles.js', pathToFileURL(index)), 'articles.press = ' + JSON.stringify(article) + ';\n');
+  await readSample(page, 680, { article: 'press', theme: 'dark' });
+  await page.locator('pre code.hljs').waitFor();
+  await page.locator('pre .pb-copy-code').waitFor({ state: 'attached' });
+  const html = await page.evaluate(md => composeStyledHtml(md, {}, {}), article.markdown);
+  try {
+    for (const view of ['reader', 'html']) {
+      if (view === 'html') {
+        await page.goto('about:blank');
+        await page.setContent(html);
+      }
+      const pre = page.locator('pre').first();
+      assert.ok(await pre.evaluate(el => el.scrollWidth > el.clientWidth), view);
+      await page.emulateMedia({ media: 'print' });
+      const printed = await pre.evaluate(el => {
+        const code = el.querySelector('code');
+        const range = document.createRange();
+        range.selectNodeContents(code);
+        const rects = [...range.getClientRects()].filter(r => r.width);
+        const box = el.getBoundingClientRect();
+        return { text: code.textContent.trim(), inside: rects.every(r => r.right <= box.right + 1 && r.left >= box.left - 1),
+          wrapped: rects.at(-1).top > rects[0].top };
+      });
+      assert.deepEqual(printed, { text: line, inside: true, wrapped: true }, view);
+      await page.emulateMedia({ media: 'screen' });
+    }
+  } finally { await page.emulateMedia({ media: null }); }
+}
+
 async function checkReadingMarks(page) {
   const article = { title: 'Marks', lang: 'en',
     markdown: 'Ferry [station](#landing), `code` and <ruby lang="ja">京都<rt>きょうと</rt></ruby>.\n\n## Landing' };
@@ -754,6 +786,7 @@ try {
   await inside('body.tr-only').waitFor();
   assert.equal(await view.evaluate(el => el.ownerDocument.defaultView.scrollY), 0);
   await checkTableScroll(page);
+  await checkPrintedCode(page);
   await checkReadingMarks(page);
   await checkSelectionCard(page);
   await checkLinkedNotes(page);

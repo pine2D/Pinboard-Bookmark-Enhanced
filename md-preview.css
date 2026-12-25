@@ -1197,17 +1197,19 @@ body.tr-bilingual #rendered-view .pb-tr em.pb-caption { font-size: 0.93em; }
    to the visible top-right corner during horizontal scroll without wrapping
    <pre> (preserving block-index / Mermaid / highlight DOM contracts). */
 #rendered-view pre { position: relative; }
-#rendered-view pre:not([hidden]):has(> code):has(> .pb-copy-code) {
-  display: grid;
-  padding: 0;
-}
-#rendered-view pre:not([hidden]):has(> code):has(> .pb-copy-code) > code {
-  grid-area: 1 / 1;
-  display: block;
-  box-sizing: border-box;
-  min-width: max-content;
-  /* code is 0.8em of pre: 1.5/3.4375/1.75 * 0.8 = 1.2em 2.75em 1.2em 1.4em */
-  padding: 1.5em 3.4375em 1.5em 1.75em;
+@media screen {
+  #rendered-view pre:not([hidden]):has(> code):has(> .pb-copy-code) {
+    display: grid;
+    padding: 0;
+  }
+  #rendered-view pre:not([hidden]):has(> code):has(> .pb-copy-code) > code {
+    grid-area: 1 / 1;
+    display: block;
+    box-sizing: border-box;
+    min-width: max-content;
+    /* code is 0.8em of pre: 1.5/3.4375/1.75 * 0.8 = 1.2em 2.75em 1.2em 1.4em */
+    padding: 1.5em 3.4375em 1.5em 1.75em;
+  }
 }
 #rendered-view pre > .pb-copy-code {
   position: absolute;
@@ -2094,6 +2096,18 @@ body.rail-open .rail-toggle .rail-toggle-close { display: block; }
      paper #FFFCF0 / warm near-black #1C1B1A by design) -- an intentional ink-saving
      choice, independent of the token system. */
   body { background: white; color: black; }
+  /* Off-screen estimates and horizontal scrollports cannot paginate. */
+  #rendered-view > *, body.tr-only #rendered-view > .pb-tr > * { content-visibility: visible; }
+  #rendered-view pre, #rendered-view pre code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow: visible;
+  }
+  #rendered-view pre { padding: .75em; }
+  #rendered-view :is(h1,h2,h3,h4,h5,h6) { break-after: avoid; }
+  #rendered-view :is(figure, tr) { break-inside: avoid; }
+  #rendered-view :is(th,td) { padding: .4em; }
+  #rendered-view :is(p,li) { widows: 2; orphans: 2; }
   /* H2b: forcing color-scheme:light above does NOT stop the dark hljs
      stylesheet from painting. Its <link media> is a `prefers-color-scheme`
      OS media-feature query (md-preview.html lines 8-9) -- orthogonal to the

@@ -159,13 +159,20 @@ function pbpEpubNavXhtml(headings, fallbackTitle, opts) {
 }
 // A8: minimal structural stylesheet for the EPUB package. Neutral grays only
 // — e-readers carry their own light/dark machinery and often force colors;
-// structure (borders, cell padding, code scroll, image bounds) is what the
+// structure (borders, cell padding, code wrapping, image bounds) is what the
 // default rendering lacks.
-const PBP_EPUB_CSS = `table{border-collapse:collapse;width:100%;margin:1.5em 0}
+const PBP_EPUB_CSS = `body{line-height:1.65;overflow-wrap:break-word}
+h1,h2,h3,h4,h5,h6{line-height:1.3;break-after:avoid}
+figure,tr{break-inside:avoid}
+.pb-table-wrap{max-width:100%;overflow-x:auto}
+table:not(.pb-table-wrap>table,.pbp-infobox){display:block;max-width:100%;overflow-x:auto}
+table{border-collapse:collapse;width:100%;margin:1.5em 0}
+@media screen{.pb-table-field{white-space:nowrap}.pb-table-text{min-inline-size:min(10em,40vw)}}
 th,td{border:1px solid #999;padding:.4em .6em;overflow-wrap:anywhere}
 th:not([align]),td:not([align]){text-align:start}
 thead th,tr>th{font-weight:bold;background:#eee}
-pre{overflow-x:auto;white-space:pre-wrap}
+pre,pre code,pre code.hljs{white-space:pre-wrap;overflow-wrap:anywhere;overflow:visible;direction:ltr;text-align:left}
+.katex{direction:ltr;unicode-bidi:isolate;display:inline-block;max-width:100%;overflow-x:auto}
 .katex-display{display:block;text-align:center;margin:1em 0}
 img{max-width:100%;height:auto}
 figure{margin:1.5em 0;text-align:center}
@@ -194,6 +201,7 @@ function pbpBuildEpub({ md, meta, images, ask, math = false, hljsCss = "" }) {
     : document.implementation.createHTMLDocument("").createElement("div");
   if (math && typeof pbpLatexNormalize === "function") md = pbpLatexNormalize(md);
   host.innerHTML = renderMarkdown(md);            // 单点 sanitize：唯一入口
+  if (typeof pbpReaderFitTableCells === "function") pbpReaderFitTableCells(host);
   if (ask && typeof pbpAskExportHtml === "function") host.insertAdjacentHTML("beforeend", pbpAskExportHtml(ask, { occupied: host.innerHTML }));
   if (typeof pbpWireExportFootnoteIds === "function") pbpWireExportFootnoteIds(host, { xmlSafeColon: true });
   // Read labels before KaTeX adds its TeX annotation to each formula's textContent.
