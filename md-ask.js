@@ -599,13 +599,11 @@ function _pbpReaderMoveDict(session, host) {
     _pbpExplainSyncActButtons(pop); pop.appendChild(session.root);
     pop.querySelector(":scope > .xp-head .xp-term").textContent = session.root.querySelector(".xp-term").textContent;
     if (!pop.matches(":popover-open")) pop.showPopover();
-    _pbpExplainAnchorBottom = null;
-    _pbpExplainFitDictSize(pop);
-    const rect = session.bubble || session.cap.rect || { left: 16, top: 16 };
-    _pbpExplainPlace(pop, rect.left, rect.top);
     _pbpExplainSetPinned(pop, session.bubble?.pinned || false);
     _pbpExplainFocusSource = session.bubble?.focus || _pbpExplainFocusSource;
+    // Closing the dock reflows the word. Measure its range afterwards.
     if (_pbpAskIsOpen() && _pbpReaderPanelView === "dict") _pbpAskSetOpen(false);
+    _pbpExplainLayout(pop, session.bubble || { left: 16, top: 16 });
     pop.querySelector(".xp-dock").focus({ preventScroll: true });
   }
   if (anchor?.node.isConnected) {
@@ -5431,10 +5429,10 @@ const PBP_EXPLAIN_COMFORT_CARD = 320;
 // off the text above. It is abandoned only when down is BOTH uncomfortable and
 // worse than up: a roomier upper half alone is not a reason to jump the card
 // over the words being read.
-function pbpExplainOpensDown(below, above) {
+function pbpExplainOpensDown(below, above, preferred = PBP_EXPLAIN_COMFORT_CARD) {
   const b = Number(below) || 0;
   const a = Number(above) || 0;
-  return b >= PBP_EXPLAIN_COMFORT_CARD || b >= a;
+  return b >= preferred || b >= a;
 }
 const PBP_EXPLAIN_NUDGE = 8;
 
@@ -5502,8 +5500,7 @@ function _pbpExplainFitDictSize(pop) {
     pop.style.removeProperty("width");
     pop.style.removeProperty("height");
     delete pop.dataset.resized;
-    const cap = parseFloat(pop.style.maxHeight);
-    pop.style.maxHeight = Math.min(480, Number.isFinite(cap) ? cap : 480, bounds.maxHeight) + "px";
+    pop.style.maxHeight = Math.min(480, bounds.maxHeight) + "px";
     return;
   }
   const r = pop.getBoundingClientRect();
@@ -5588,9 +5585,7 @@ function _pbpExplainDictResizeMenu(pop, handle) {
     reset.className = "typo-seg-btn xp-resize-reset"; reset.textContent = t("dictResizeReset");
     reset.addEventListener("click", () => {
       _pbpDictWindowSize = null;
-      pop.style.removeProperty("max-height");
-      _pbpExplainFitDictSize(pop);
-      _pbpExplainReclamp(pop);
+      _pbpExplainLayout(pop);
       handle.focus({ preventScroll: true }); menu.hidePopover();
     });
     menu.appendChild(reset);
@@ -5700,6 +5695,37 @@ function _pbpExplainReclamp(pop) {
   _pbpExplainPlace(pop, pop.offsetLeft, top);
 }
 
+// Recompute a loose card's side and height together when its action, host
+// or viewport changes. Streaming content only needs the cheaper reclamp.
+function _pbpExplainLayout(pop, fallback = null) {
+  _pbpExplainAnchorBottom = null;
+  _pbpExplainFitDictSize(pop);
+  const cap = _pbpExplainCap;
+  const rect = cap?.range?.getBoundingClientRect() || cap?.rect;
+  if (_pbpExplainPinned || !rect || rect.bottom <= 0 || rect.top >= window.innerHeight) {
+    if (fallback) _pbpExplainPlace(pop, fallback.left, fallback.top);
+    else _pbpExplainReclamp(pop);
+    return;
+  }
+  const edge = PBP_EXPLAIN_EDGE;
+  const bounds = (_pbpExplainAction === "dict" || _pbpDictWindowSize)
+    ? pbpDictWindowBounds(_pbpExplainViewport()) : { top: edge, bottom: window.innerHeight - edge };
+  const below = bounds.bottom - rect.bottom - edge;
+  const above = rect.top - bounds.top - edge;
+  // A remembered height is a preference. Fit this selection without
+  // overwriting that preference when neither side is tall enough.
+  const openDown = pbpExplainOpensDown(below, above, _pbpDictWindowSize ? pop.offsetHeight : undefined);
+  const room = openDown ? below : above;
+  if (room >= PBP_EXPLAIN_MIN_CARD) {
+    pop.style.maxHeight = Math.floor(Math.min(parseFloat(pop.style.maxHeight), room)) + "px";
+  }
+  if (openDown) _pbpExplainPlace(pop, rect.left, rect.bottom + edge);
+  else {
+    _pbpExplainAnchorBottom = rect.top - edge;
+    _pbpExplainPlace(pop, rect.left, _pbpExplainAnchorBottom - pop.offsetHeight);
+  }
+}
+
 function _pbpExplainVisibleFocusTarget(el) {
   if (!el || el === document.body || el === document.documentElement
     || !el.isConnected || typeof el.focus !== "function") return false;
@@ -5759,6 +5785,9 @@ function _pbpExplainRestoreFocus(pop) {
 function _pbpExplainSetPinned(pop, pinned) {
   _pbpExplainPinned = !!pinned;
   if (!pop) return;
+  // Keep the current size through this gesture. The next action or
+  // viewport change will fit the pinned window without the word's budget.
+  if (_pbpExplainPinned) _pbpExplainAnchorBottom = null;
   pop.dataset.pinned = String(_pbpExplainPinned);
   const pin = pop.querySelector(".xp-pin");
   if (!pin) return;
@@ -5981,7 +6010,6 @@ function _pbpExplainSyncActButtons(pop) {
   pop.querySelectorAll(":scope > .xp-body, :scope > .xp-foot").forEach(el => { el.hidden = dictHere; });
   _pbpExplainResizeEnd();
   if (_pbpDictResizePop?.matches(":popover-open")) _pbpDictResizePop.hidePopover();
-  _pbpExplainFitDictSize(pop);
   pop.querySelectorAll(".xp-act").forEach((btn) => {
     btn.setAttribute("aria-pressed", String(btn.dataset.action === _pbpExplainAction));
     if (btn.dataset.action === "dict") {
@@ -6003,7 +6031,7 @@ function _pbpExplainSyncActButtons(pop) {
   pop.setAttribute("aria-label", t(isImage ? "visionDialogLabel" : (PBP_EXPLAIN_DIALOG_LABELS[_pbpExplainAction] || "explainSelection")));
   // Dictionary has a wider reading measure. Re-clamp at the action change,
   // including pinned cards at the right edge; no intermediate width tween.
-  if (pop.matches(":popover-open")) _pbpExplainReclamp(pop);
+  if (pop.matches(":popover-open")) _pbpExplainLayout(pop);
 }
 
 function _pbpExplainBuildFoot(pop) {
@@ -6296,7 +6324,6 @@ function _pbpExplainEnsurePop() {
       // this is repositioning, not a directional swipe that needs to commit.
       if (Math.abs(e.clientX - drag.x) < 4 && Math.abs(e.clientY - drag.y) < 4) return;
       drag.moved = true;
-      _pbpExplainAnchorBottom = null; // the user owns the position from here on
       _pbpExplainSetPinned(pop, true);
       pop.classList.add("xp-dragging");
     }
@@ -6363,9 +6390,8 @@ function _pbpExplainEnsurePop() {
   const fitViewport = () => {
     if (!pop.matches(":popover-open")) return;
     _pbpExplainResizeEnd();
-    _pbpExplainFitDictSize(pop);
     if (_pbpDictResizePop?.matches(":popover-open")) _pbpDictResizePop.hidePopover();
-    _pbpExplainReclamp(pop);
+    _pbpExplainLayout(pop);
   };
   window.addEventListener("resize", fitViewport);
   window.visualViewport?.addEventListener("resize", fitViewport);
@@ -6890,7 +6916,6 @@ function _pbpExplainOpenPop(cap, initialAction) {
   _pbpExplainSyncActButtons(pop);
   // Price + model in the footer before anything is sent or any tab pressed.
   _pbpExplainRenderMeta(pop);
-  const rect = cap.rect || cap.range.getBoundingClientRect(); // frozen snapshot
   // A manual popover no longer closes auto popovers implicitly. Preserve the
   // old mutual exclusion when Explain itself is invoked (not when another
   // surface opens beside an already pinned Explain panel).
@@ -6898,55 +6923,7 @@ function _pbpExplainOpenPop(cap, initialAction) {
     if (el !== pop) { try { el.hidePopover(); } catch (_) { /* swallow-ok: popover state transition or selector guard on detached/closed element */ } }
   });
   if (!pop.matches(":popover-open")) pop.showPopover();
-  if (!_pbpExplainPinned) {
-    // Loose panels follow the newest selection. Pinned panels keep the exact
-    // user-controlled position while _pbpExplainRun takes over their content.
-    //
-    // Height cannot be measured here: _pbpExplainRun fills the body on the next
-    // line, so pop.offsetHeight is an empty skeleton. Pick the side from the
-    // SPACE available instead, budget the card to that space, and let .xp-body
-    // (already overflow-y:auto) scroll inside it. The card then never outgrows
-    // its side, so the ResizeObserver never has to claw it back as the answer
-    // streams in.
-    const edge = PBP_EXPLAIN_EDGE;
-    // Dictionary windows have a wider viewport inset than plain answers.
-    // Budget against the same bounds as the final clamp, even on short screens.
-    const bounds = (_pbpExplainAction === "dict" || _pbpDictWindowSize)
-      ? pbpDictWindowBounds(_pbpExplainViewport()) : { top: edge, bottom: window.innerHeight - edge };
-    const below = bounds.bottom - rect.bottom - edge;
-    const above = rect.top - bounds.top - edge;
-    // The old rule only asked whether a MINIMUM card fitted below, so a selection
-    // near the foot of the window opened into a 160px sliver with a thousand
-    // pixels sitting unused above it.
-    const openDown = pbpExplainOpensDown(below, above);
-    // The budget may never exceed the room actually there, or the card overflows
-    // the side it was placed on and the clamp drags it back -- the crawl this
-    // replaces. When neither side clears the floor the viewport is simply too
-    // short to budget for, so the stylesheet cap and the clamp handle it.
-    const cssCap = parseFloat(getComputedStyle(pop).maxHeight);
-    const room = openDown ? below : above;
-    if (_pbpDictWindowSize) {
-      // A deliberate window size survives reopening; placement still follows
-      // the new selection, with the visible viewport as its final boundary.
-      _pbpExplainFitDictSize(pop);
-    } else if (room >= PBP_EXPLAIN_MIN_CARD) {
-      pop.style.maxHeight = Math.floor(Math.min(Number.isFinite(cssCap) ? cssCap : room, room)) + "px";
-    } else {
-      pop.style.removeProperty("max-height");
-    }
-    if (openDown) {
-      // Top-anchored: the card grows downward from a fixed point under the
-      // selection, so a short answer still sits right under the text.
-      _pbpExplainAnchorBottom = null;
-      _pbpExplainPlace(pop, rect.left, rect.bottom + edge);
-    } else {
-      // Bottom-anchored: growth pushes the card UP, away from the text it is
-      // explaining, instead of down over it -- and a short answer stays glued
-      // to the selection rather than floating at the top of the viewport.
-      _pbpExplainAnchorBottom = rect.top - edge;
-      _pbpExplainPlace(pop, rect.left, _pbpExplainAnchorBottom - pop.offsetHeight);
-    }
-  }
+  if (!wasOpen) _pbpExplainLayout(pop);
   _pbpExplainRun(cap, ctx, pop);
 }
 

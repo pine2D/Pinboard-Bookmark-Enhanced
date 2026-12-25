@@ -242,12 +242,20 @@ function contrastRatio(rgbA, rgbB) {
 
 // ---- token-pair contract ----------------------------------------------------
 // Each pair is a (text token, fill token) that some md-preview.css rule
-// paints together. "min" is the WCAG AA normal-text floor (4.5:1) for
-// every pair here -- none of the cited consumers are large text (>=18.66px
-// bold / >=24px regular) by WCAG's definition, so no pair gets the 3:1
-// large-text carve-out.
+// paints together. Text needs 4.5:1. Only the non-text bars identifying
+// mirrored marks use the 3:1 threshold.
 
 const PAIRS = [
+  ...["1", "2", "3", "4", "5", "search", "search-current", "flash"].map(key => ({
+    id: "fg/hl-" + key, text: "fg", fill: "hl-" + key, min: 4.5,
+    note: "Text over the opaque reading highlight, including code and links."
+  })),
+  // The mirror sits on the document paper or quote, the note stripe on
+  // .hl-card-quote. Platinum paints its own paper and quote backgrounds.
+  ...[1, 2, 3, 4, 5].flatMap(n => [["bg", "pt-paper"], ["bq-bg", "bq-bg"], ["bq-bg", "pt-group-bg"]].map(([fill, ptFill], i) => ({
+    id: "hl-ink-" + n + "/" + ["paper", "quote", "note"][i], text: "hl-ink-" + n, fill, ptFill, min: 3,
+    note: "Non-text color bar on mirrored highlights and note quotes."
+  }))),
   {
     id: "fg/bg",
     text: "fg", fill: "bg", min: 4.5,
@@ -509,7 +517,7 @@ const stripState = (s) => s.replace(STATE_RE, "").replace(/\s+/g, " ").trim();
   for (const pair of PAIRS) {
     for (const mode of MODES) {
       const textExpr = typeof pair.text === "string" ? mergedReader.get(pair.text) : pair.text.expr;
-      const fillExpr = mergedReader.get(pair.fill);
+      const fillExpr = mergedReader.get(pair.ptFill || pair.fill);
       const ratio = contrastRatio(resolveFromMap(mergedReader, textExpr, mode), resolveFromMap(mergedReader, fillExpr, mode));
       const ok = ratio >= pair.min;
       console.log(`${ok ? "OK  " : "FAIL"} pt-reader:${pair.id.padEnd(20)} ${mode.padEnd(5)} ${ratio.toFixed(2)}:1  (>= ${pair.min}:1)`);

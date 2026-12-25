@@ -3176,6 +3176,7 @@ button.xp-dict-connect > .xp-dict-model:empty { display: none; }
     text-decoration-line: underline;
     text-decoration-style: double;
     text-decoration-color: light-dark(#805600, #F2C66B);
+    text-decoration-thickness: 1px;
   }
 }
 /* Fallback when CSS.highlights is unavailable or target has no text nodes: flash the whole block. */

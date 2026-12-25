@@ -182,11 +182,32 @@ async function checkSelectionCard(page) {
     }
     pop.style.translate = 'none';
     const card = pop.getBoundingClientRect(), selection = range.getBoundingClientRect();
-    return above ? selection.top - card.bottom : card.top - selection.bottom;
+    const gap = () => {
+      const box = pop.getBoundingClientRect();
+      return Math.max(selection.top - box.bottom, box.top - selection.bottom);
+    };
+    const gaps = [above ? selection.top - card.bottom : card.top - selection.bottom];
+    for (const action of ['explain', 'dict']) {
+      pop.querySelector('.xp-act[data-action="' + action + '"]').click();
+      await frames();
+      gaps.push(gap());
+    }
+    if (above) {
+      const pin = pop.querySelector('.xp-pin');
+      const before = pop.offsetTop;
+      pin.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }));
+      await frames();
+      const moved = pop.offsetTop;
+      pop.querySelector('.xp-act[data-action="translate"]').click();
+      await frames();
+      return { gaps, pinned: moved > before && pop.offsetTop === moved };
+    }
+    return { gaps, pinned: true };
   }, above);
   for (const above of [false, true]) {
-    const gap = await measureGap(above);
-    assert.ok(gap >= 7 && gap <= 9, 'card moved relative to selection: ' + gap);
+    const { gaps, pinned } = await measureGap(above);
+    assert.ok(gaps.every(g => g >= 7 && g <= 9), 'card moved relative to selection: ' + gaps);
+    assert.ok(pinned, 'switching actions moved a manually positioned card');
     await page.keyboard.press('Escape');
     await page.locator('#explain-pop:popover-open').waitFor({ state: 'detached' });
   }

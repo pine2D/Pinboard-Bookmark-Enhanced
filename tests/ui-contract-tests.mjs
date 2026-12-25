@@ -7147,8 +7147,10 @@ check(explainShell.includes("explainTranslateSelection") && explainShell.include
   explainRun.includes("explainAiNotConfigured") && explainRun.includes("explainTranslateAiNotConfigured"),
 "md-ask.js: dialog names, loading states, or no-AI messages are not action-specific");
 const explainOpen = jsDeclCode(mdAskJs, "_pbpExplainOpenPop", "md-ask.js _pbpExplainOpenPop");
-check(explainOpen.includes("_pbpExplainPinned") && explainOpen.includes('if (!pop.matches(":popover-open")) pop.showPopover()') &&
-  explainOpen.includes("if (!_pbpExplainPinned)"),
+const explainLayout = jsDeclCode(mdAskJs, "_pbpExplainLayout", "md-ask.js _pbpExplainLayout");
+check(explainOpen.includes('if (!pop.matches(":popover-open")) pop.showPopover()') &&
+  explainOpen.includes("if (!wasOpen) _pbpExplainLayout(pop)") &&
+  /if \(_pbpExplainPinned \|\|[^{}]+\{[^{}]*_pbpExplainReclamp\(pop\);\s*return;/.test(explainLayout),
 "md-ask.js: pinned explain re-entry can hide/show or re-anchor the popover");
 check(mdReaderJsSource.includes("_pbpReaderKeepPopover") &&
   (mdReaderJsSource.match(/_pbpReaderHideOtherPopovers\(/g) || []).length >= 5 &&
@@ -7679,9 +7681,9 @@ check(mdCss.includes("text-autospace: normal") && /#rendered-view :is\(pre, code
   // only pins that placement still asks it, and that the threshold is the
   // comfort one. MIN_CARD alone let a selection near the foot of the window open
   // into a 160px sliver with a screenful of unused space above it.
-  check(/const openDown = pbpExplainOpensDown\(below, above\);/.test(mdAskJs) &&
-    /function pbpExplainOpensDown\(below, above\)/.test(mdAskJs) &&
-    /b >= PBP_EXPLAIN_COMFORT_CARD \|\| b >= a/.test(mdAskJs),
+  check(/const openDown = pbpExplainOpensDown\(below, above, _pbpDictWindowSize \? pop\.offsetHeight : undefined\);/.test(mdAskJs) &&
+    /function pbpExplainOpensDown\(below, above, preferred = PBP_EXPLAIN_COMFORT_CARD\)/.test(mdAskJs) &&
+    /b >= preferred \|\| b >= a/.test(mdAskJs),
     "md-ask.js: the explain popover side choice left its tested helper or dropped the comfort threshold");
   check(/const room = openDown \? below : above;/.test(mdAskJs) &&
     /pop\.style\.maxHeight = Math\.floor\(Math\.min\(.*, room\)\) \+ "px";/.test(mdAskJs),
