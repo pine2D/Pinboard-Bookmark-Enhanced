@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1114"><title>md-convert Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1116"><title>md-convert Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -4784,6 +4784,15 @@ section("Markdown text export hands out the formula source TeX (rawMath)");
     + '<figcaption>Line marks ' + mml("1/8") + ' and ' + mml("\\frac{1}{8}").replace(/ alttext="[^"]*"/, "")
     + ' in the sample.</figcaption></figure>';
   const splitFig = figure.replace("Line marks", "<p>Fig. 2</p><p>Line marks").replace("</figcaption>", "</p></figcaption>");
+  const linesFig = splitFig.replaceAll("<p>", "<div>").replaceAll("</p>", "</div>");
+  const panels = linesFig.replace("<figcaption>", '<img src="https://example.test/panel.svg" alt="Panel"><figcaption>');
+  for (const source of [linesFig, panels]) {
+    const md = htmlToMarkdown(viaDefuddle(source, true, "https://example.test/plot.svg"), {});
+    check("block wrappers in a math caption do not split the caption or strand emphasis delimiters",
+      /[*_]Fig\. 2 Line marks .+sample\.[*_]/.test(md) && !/^\s*[_*]\s*$/m.test(md)
+        && md.includes("plot.svg") && (source !== panels || md.includes("panel.svg"))
+        && same(readerTex(pbpLatexNormalize(md)), ["1/8", "\\frac{1}{8}"]), md);
+  }
   for (const html of [splitFig, viaDefuddle(splitFig, true, "https://example.test/plot.svg")]) {
     const md = htmlToMarkdown(html, {});
     check("a multi-paragraph math caption stays with the first picture even when it matches og:image",

@@ -2229,6 +2229,17 @@ function pbpPreDefuddleNormalize(root, baseHref) {
         obj.replaceWith(img);
       } catch (_) { /* swallow-ok: isolate per-object LaTeXML SVG promotion failure */ }
     });
+    // An HTML parser closes <p> before a nested block. Flatten only prose
+    // wrappers, leaving captions with real structures in their own figure.
+    const captionParagraph = (cap) => {
+      if (cap.querySelector("ul, ol, dl, pre, blockquote, table, figure, section, aside, details")) return null;
+      const p = cap.ownerDocument.createElement("p");
+      const em = cap.ownerDocument.createElement("em");
+      for (const line of Array.from(cap.querySelectorAll("p, div")).reverse()) line.replaceWith(...line.childNodes, " ");
+      em.append(...cap.childNodes);
+      p.appendChild(em);
+      return p;
+    };
     Array.from(root.querySelectorAll("figure.ltx_figure")).forEach((fig) => {
       try {
         if (fig.parentElement && fig.parentElement.closest && fig.parentElement.closest("figure.ltx_figure")) return;
@@ -2245,10 +2256,8 @@ function pbpPreDefuddleNormalize(root, baseHref) {
         });
         const cap = Array.from(fig.querySelectorAll("figcaption")).find((c) => c.closest("figure") === fig);
         if (cap && (cap.textContent || "").trim()) {
-          const cp = doc.createElement("p");
-          const em = doc.createElement("em");
-          for (let cn = cap.firstChild; cn; cn = cn.nextSibling) em.appendChild(cn.cloneNode(true));
-          cp.appendChild(em);
+          const cp = captionParagraph(cap);
+          if (!cp) return;
           wrap.appendChild(cp);
         }
         fig.replaceWith(wrap);
@@ -2265,11 +2274,8 @@ function pbpPreDefuddleNormalize(root, baseHref) {
       if (!cap.querySelector("math")) continue;
       const fig = cap.parentElement;
       if (fig.querySelectorAll("img").length !== 1 || fig.querySelector("table")) continue;
-      const p = cap.ownerDocument.createElement("p");
-      const em = cap.ownerDocument.createElement("em");
-      for (const line of cap.querySelectorAll("p")) line.replaceWith(...line.childNodes, " ");
-      while (cap.firstChild) em.appendChild(cap.firstChild);
-      p.appendChild(em);
+      const p = captionParagraph(cap);
+      if (!p) continue;
       cap.textContent = "\u200b";
       fig.after(p);
     }

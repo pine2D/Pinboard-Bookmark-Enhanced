@@ -1318,18 +1318,25 @@ function pbpMarkFigureCaptions(root, source = null) {
     em.classList.add("pb-caption");
   };
   if (source?.classList.contains("pb-figure-note")) note(root.firstElementChild);
-  for (const img of root.querySelectorAll("p > img:first-child, p > a:first-child > img:only-child")) {
+  // A quote, list or forum comment can contain several pictures. Turndown
+  // folds the caption break, so recover it only from the matching picture.
+  const selector = ":is(p, li) > img:first-child, :is(p, li) > a:first-child > img:only-child";
+  const images = root.querySelectorAll(selector);
+  const originals = source?.querySelectorAll(selector);
+  for (const [i, img] of images.entries()) {
+    const original = originals?.length === images.length ? originals[i] : null;
+    const paired = original && original.closest(".pb-picture") && pbpReaderImageSource(original) === img.getAttribute("src");
     const unit = img.parentElement?.tagName === "A" ? img.parentElement : img;
     const p = unit.parentElement;
     if (!p || unit.textContent.trim()) continue;
     const em = unit.nextElementSibling;
     if (em) {
       if (em.tagName !== "EM" || p.children.length !== 2 || p.textContent.trim() !== em.textContent.trim()) continue;
-      if (!unit.nextSibling?.nodeValue?.includes("\n") && !source?.classList.contains("pb-picture")) continue;
+      if (!unit.nextSibling?.nodeValue?.includes("\n") && !paired) continue;
       em.classList.add("pb-caption");
     } else {
       const next = p.nextElementSibling;
-      if (!only(p, unit) || !next || !/^(?:图|圖|図|그림|fig(?:ure)?\.?|abb\.|الشكل)\s*\p{N}/iu.test(next.textContent.trim())) continue;
+      if (!only(p, unit) || !next || !/^(?:图|圖|図|그림|fig(?:ure|ura)?\.?|abb(?:ildung)?\.?|рис(?:унок)?\.?|rys(?:unek)?\.?|الشكل)\s*\p{N}/iu.test(next.textContent.trim())) continue;
       note(next);
       if (!next.classList.contains("pb-figure-note")) continue;
     }
@@ -1342,7 +1349,7 @@ function pbpMarkFigureCaptions(root, source = null) {
 function pbpPrepareExportLayout(root) {
   pbpReaderFitTableCells(root);
   pbpMarkFigureCaptions(root);
-  for (const p of root.querySelectorAll("p.pb-picture")) {
+  for (const p of root.querySelectorAll(".pb-picture")) {
     const note = p.querySelector(":scope > em.pb-caption") || p.nextElementSibling?.querySelector(":scope > em.pb-caption");
     if (!note || !p.firstElementChild) continue;
     const figure = root.ownerDocument.createElement("figure");
@@ -1351,7 +1358,8 @@ function pbpPrepareExportLayout(root) {
     caption.append(...note.childNodes);
     figure.append(p.firstElementChild, caption);
     if (line && line !== p) line.remove();
-    p.replaceWith(figure);
+    if (p.matches("li")) p.replaceChildren(figure);
+    else p.replaceWith(figure);
   }
 }
 

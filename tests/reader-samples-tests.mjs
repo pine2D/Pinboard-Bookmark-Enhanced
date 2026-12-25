@@ -247,6 +247,19 @@ async function checkFigureCaptions(page) {
   });
   assert.ok(state.count === 2 && state.cached && state.visible && state.gap > 0 && state.gap < 14 &&
     state.trGap > 0 && state.trGap < 14, JSON.stringify(state));
+  const nested = ['> ' + image + '\n> *Water level.*', '- Station\n\n- ' + image + '\n  *Water level.*'];
+  appendFileSync(new URL('articles.js', pathToFileURL(index)), 'articles.nestedPlot = ' +
+    JSON.stringify({ markdown: nested.join('\n\n'), title: 'Plot', lang: 'en' }) + ';\n');
+  await readSample(page, 390, { article: 'nestedPlot', panel: 'ask' });
+  const styles = await page.evaluate(async () => {
+    _pbpAskSetOpen(false);
+    const st = _pbpTrState;
+    await st.workReady;
+    for (const w of st.work) _pbpTrFill(st, w, w.shielded.text.replace('Water level.', '水位。'));
+    _pbpTrSetMode(st, 'translated', false);
+    return [...document.querySelectorAll('#rendered-view .pb-tr .pb-picture em.pb-caption')].map(el => getComputedStyle(el).fontStyle);
+  });
+  assert.deepEqual(styles, ['normal', 'normal']);
 }
 
 async function checkNarrowLists(page) {
@@ -293,7 +306,9 @@ async function checkBilingualPairs(page) {
     '> Wait for the water to settle.', 'First reading.',
     '- Check the gauge\n  - Read twice\n  - Compare\n- Record the time', 'Second reading.',
     '1. North bank\n\n2. South bank', 'No reading today.',
-    '> Waiting for a reply.', '~~~js\nconst depth = 3;\n~~~', 'No translation yet.'
+    '> Waiting for a reply.', '~~~js\nconst depth = 3;\n~~~', 'No translation yet.',
+    '1. Top\n\n2. Bottom\n\n   - Read twice\n\n   - Compare', 'Next.',
+    '<table><tr><td colspan="2">Depth</td></tr></table>', 'Last.'
   ].join('\n\n') };
   appendFileSync(new URL('articles.js', pathToFileURL(index)), 'articles.tide = ' + JSON.stringify(article) + ';\n');
   await readSample(page, 390, { article: 'tide', panel: 'ask' });
@@ -306,15 +321,18 @@ async function checkBilingualPairs(page) {
     for (const w of st.work) {
       if (translated[w.n - 1]) _pbpTrFill(st, w, translated[w.n - 1]);
       if (w.n === 7) _pbpTrMarkFailed(st, w, 'Offline', new Error('Offline'));
+      if (w.n === 10 || w.n === 12) _pbpTrFill(st, w, w.shielded.text.replace(/Depth|Compare/, '读数'));
     }
     _pbpTrSetMode(st, 'bilingual', false);
     const gaps = [];
-    for (const n of [1, 3, 5]) {
+    for (const n of [1, 3, 5, 10, 12]) {
       const src = pbpAiBlockEl(n), tr = src.nextElementSibling;
       src.scrollIntoView({ block: 'center', behavior: 'instant' });
       await new Promise(requestAnimationFrame);
       const rect = el => el.getBoundingClientRect();
-      const last = src.querySelector(':scope > li:last-child > p:last-child, :scope > li:last-child:not(:has(> p))') || src;
+      let last = src;
+      // Quotes have a visible frame. Descend only through undecorated lists.
+      while (last.matches('li, ul, ol') && last.lastElementChild?.matches('li, p, ul, ol')) last = last.lastElementChild;
       const first = tr.querySelector(':scope > :is(ol, ul) > li:first-child') || tr.firstElementChild;
       gaps.push([rect(first).top - rect(last).bottom, rect(pbpAiBlockEl(n + 1)).top - rect(tr).bottom]);
     }

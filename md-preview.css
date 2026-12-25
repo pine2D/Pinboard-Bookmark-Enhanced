@@ -3615,16 +3615,19 @@ html.pbp-tr-view-transition::view-transition-new(pbp-tr-article) { animation-nam
 }
 /* The translation sets the gap within a pair. Missing, failed and skipped
    blocks keep their normal spacing. A forum's comment wrapper is not a quote. */
-body.tr-bilingual #rendered-view :is(p, blockquote, ul, ol)[data-pb-tr-done] { margin-bottom: 0; }
-/* Layout containment traps the list items' margins inside each half.
-   Trim only the two facing edges, including loose items wrapped in p. */
-body.tr-bilingual #rendered-view :is(ul, ol)[data-pb-tr-done] > li:last-child,
-body.tr-bilingual #rendered-view :is(ul, ol)[data-pb-tr-done] > li:last-child > :is(p, ul, ol):last-child { margin-bottom: 0; }
+body.tr-bilingual #rendered-view :is(p, blockquote, ul, ol, table)[data-pb-tr-done] { margin-bottom: 0; }
+/* Containment traps margins inside a list. Trim the last-child chain
+   only, stopping as soon as a following sibling needs that space. */
+body.tr-bilingual #rendered-view :is(ul, ol)[data-pb-tr-done]
+  :is(li, p, ul, ol, pre, blockquote):last-child:not([data-pb-tr-done] :not(:last-child) *),
+body.tr-bilingual #rendered-view .pb-tr > :is(ul, ol):last-child > li:last-child,
+body.tr-bilingual #rendered-view .pb-table-wrap > .pb-tr { margin-bottom: 0; }
+body.tr-bilingual #rendered-view .pb-tr > h4 { color: inherit; }
 body.tr-bilingual #rendered-view .pb-tr > :is(ul, ol):first-child > li:first-child,
 body.tr-bilingual #rendered-view .pb-tr > :is(ul, ol):first-child > li:first-child > p:first-child { margin-top: 0; }
 /* Even the 0.01ms reduced-motion duration can defer the margin change past
    scroll restoration. Settle paired blocks immediately in both directions. */
-#rendered-view :is(p, blockquote, ul, ol)[data-pb-tr-done] { transition-property: none; }
+#rendered-view :is(p, blockquote, ul, ol, table)[data-pb-tr-done] { transition-property: none; }
 /* Cross-script optical pairing in bilingual view: CJK ideographs fill ~90% of
    their em-box so 0.94em matches 1em Latin above; conversely, an alphabetic
    translation under a CJK original stays at 1em (de-emphasized via --fg-secondary
