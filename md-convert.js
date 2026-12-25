@@ -2528,12 +2528,13 @@ function _pbpIndentedCodeLineTracker() {
 // the start of a formula. Leave the last dollar alone (e.g. "$x$2") and
 // allow whitespace before the closing delimiter, as in "$2 + 3 $.".
 // A price may precede a range, a unit or a closing bracket. A later opener
-// can follow CJK prose or a soft wrap, without an intervening ASCII space.
-const _PBP_PRICE_DOLLAR = /(?<![\\$])\$(?=\d+(?:[kKmMbB]\b)?(?=[\s.,;:!?，。；：！？)\]}）”’"'/%–—]|-(?=[\s$]))[^$]*(?:\$\d|(?<![\w\\$])\$[\w\\$({+\-]))/g;
+// can follow CJK prose or a soft wrap. Require an opening context: the
+// closing sign in "$1 - \frac{1}{e}$-approximation" is not a new opener.
+const _PBP_PRICE_DOLLAR = /(?<![\\$])\$(?=\d+(?:[kKmMbB]\b)?(?=[\s.,;:!?，。；：！？)\]}）”’"'/%–—]|-(?=[\s$]))[^$]*(?:(?<=[-/–—])\$\d|(?<=[\s([{“‘,;:\u3000-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef])\$[\w\\$({+\-]))/g;
 
 function _pbpTexPrepareDelimiters(md, stash) {
   const brackets = md.includes("\\(") || md.includes("\\[");
-  const dollars = md.includes("$") && /[*_~<]/.test(md);
+  const dollars = md.includes("$") && /[*_~<]|\\%/.test(md);
   if (!brackets && !dollars) return md;
   const lines = md.split("\n");
   const out = [];
@@ -2568,7 +2569,7 @@ function _pbpTexPrepareDelimiters(md, stash) {
         (all, block, inline) => {
           const body = block ?? inline;
           // Even one underscore can pair with emphasis in a later formula.
-          if (body.includes("\x00") || !(/[*~<]/.test(body) || (pairedSubscripts && body.includes("_")))) return all;
+          if (body.includes("\x00") || !(/[*~<]|\\%/.test(body) || (pairedSubscripts && body.includes("_")))) return all;
           const delim = block === undefined ? "$" : "$$";
           return delim + _pbpEscapeTexMdEmphasis(body) + delim;
         });
@@ -2627,7 +2628,8 @@ function _pbpTexPrepareDelimiters(md, stash) {
 }
 
 function _pbpEscapeTexMdEmphasis(s) {
-  return String(s).replace(/(\\\\)|\\([_*~<])|([_*~<])/g, (m, _pair, _esc, bare) => bare ? "\\" + bare : m);
+  // Markdown consumes one escape. TeX still needs \% for a visible percent.
+  return String(s).replace(/\\\\|\\[_*~<%]|([_*~<])/g, (m, bare) => bare || m === "\\%" ? "\\" + m : m);
 }
 
 // KaTeX pairs successive dollars even in "$5 to $10. Let $x=2$". Isolate
