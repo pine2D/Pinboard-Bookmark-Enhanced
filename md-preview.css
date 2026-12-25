@@ -148,22 +148,16 @@ html { scrollbar-gutter: stable; }
      print color-scheme (see the print block below), same mechanism as
      every other token, so nothing extra is needed here. */
   --pre-bg: light-dark(#F7F5EA, #161513);
-  /* Jump flash + user highlights (md-ask.js / md-highlight.js): CSS Custom
-     Highlight API backgrounds. Dark variants desaturate each -- was 2
-     separate @media (prefers-color-scheme: dark) blocks, now single
-     tokens. Dark values follow the A palette's five-hue set (hl-4 is
-     pink, not the old saturated red, so it doesn't read as a danger/
-     error state -- research doc sec.1.4). */
-  --hl-flash: light-dark(rgba(250, 204, 21, 0.5), #D9A44173);
-  --hl-1: light-dark(rgba(250, 204, 21, 0.45), #D9A44159);
-  --hl-2: light-dark(rgba(74, 222, 128, 0.4), #5E9C6959);
-  --hl-3: light-dark(rgba(96, 165, 250, 0.4), #5689B659);
-  --hl-4: light-dark(rgba(248, 113, 113, 0.4), #B86F8C59);
-  --hl-5: light-dark(rgba(192, 132, 252, 0.4), #8B72AF59);
-  /* Solid ink of each hue for the translation-side mirror bar: the
-     translucent fills above fall to about 1.2:1 as a 3px edge. Every value
-     clears 3:1 (non-text contrast) on both --bg and --surface; the dark side
-     reuses the swatch colours. */
+  /* Preblend on the reader paper. Overlapping translucent Highlight
+     backgrounds accumulate in Chromium, including under the jump flash. */
+  --hl-flash: light-dark(#FCDD62, #5A4827);
+  --hl-1: light-dark(#FDE68D, #5E4B28);
+  --hl-2: light-dark(#B7F0C3, #334836);
+  --hl-3: light-dark(#BFD9F4, #304251);
+  --hl-4: light-dark(#FCC4BD, #533842);
+  --hl-5: light-dark(#E6CCF5, #43394E);
+  /* Stronger ink keeps the translation mirror visible as a 3px edge
+     on both --bg and --surface. */
   --hl-ink-1: light-dark(#A87C00, #D9A441);
   --hl-ink-2: light-dark(#3A9A46, #5E9C69);
   --hl-ink-3: light-dark(#3B82F6, #5689B6);
@@ -180,12 +174,12 @@ html { scrollbar-gutter: stable; }
      stay visually distinguishable in both color schemes (spec sec.6.3).
      -current is one step deeper/teal so the active match still reads as
      "the same family, emphasized" rather than an unrelated new hue. */
-  --hl-search: light-dark(rgba(135, 133, 128, 0.32), #8C8A854D);
+  --hl-search: light-dark(#D9D6CC, #3E3C3A);
   /* Line color, not an area tint: decoration never sits under text, so the
      dark value keeps chroma instead of the flattened hex the --hl-* fills
      need. */
   --vocab-echo: light-dark(rgba(32, 94, 166, 0.55), rgba(96, 165, 250, 0.6));
-  --hl-search-current: light-dark(rgba(36, 131, 123, 0.4), #4E9E936B);
+  --hl-search-current: light-dark(#A7CCC1, #31524D);
   /* Per-script font stacks — DRY building blocks for the :lang() rules below.
      Latin head first (handles en/de/fr/pl/ru + Latin in CJK articles), then the
      script-preferred Han/Kana/Hangul families, then a covering fallback. */
@@ -3160,16 +3154,16 @@ button.xp-dict-connect > .xp-dict-model:empty { display: none; }
 #ask-tip .ask-tip-block { color: var(--fg-muted); margin-top: var(--sp-1); }
 #ask-tip .ask-tip-status { color: var(--success); margin-top: var(--sp-1); font-weight: 600; }
 
-/* Jump flash: CSS Custom Highlight API (primary path). */
-/* M3-b: same currentColor/light-dark technique as #rendered-view ::selection
-   above -- ::highlight() is in the same CSS Pseudo highlight-styling family
-   as ::selection, so `color: light-dark(currentColor, var(--fg))` leaves
-   light mode byte-identical (falls back to the underlying text's own
-   color) and only pulls dark-mode text to --fg, so a highlighted link or
-   .pb-tr secondary span reads at the full body-text contrast (>=5.2:1
-   against every --hl-* and --hl-flash fill flattened over --bg) instead of keeping
-   its own lower-contrast --link/--fg-secondary color under the tint. */
-::highlight(pbp-flash) { background-color: var(--hl-flash); color: light-dark(currentColor, var(--fg)); }
+/* Full-contrast text also covers links, code and translated spans. A
+   double line distinguishes a transient jump from a saved yellow mark. */
+::highlight(pbp-flash) { background-color: var(--hl-flash); color: var(--fg); }
+@media (forced-colors: none) {
+  ::highlight(pbp-flash) {
+    text-decoration-line: underline;
+    text-decoration-style: double;
+    text-decoration-color: light-dark(#805600, #F2C66B);
+  }
+}
 /* Fallback when CSS.highlights is unavailable or target has no text nodes: flash the whole block. */
 .pb-flash-fallback { animation: pbp-flash-fade 2.5s ease-out; }
 @media (prefers-reduced-motion: reduce) {
@@ -3181,34 +3175,18 @@ button.xp-dict-connect > .xp-dict-model:empty { display: none; }
   100% { background-color: transparent; }
 }
 
-/* User highlights (md-highlight.js): CSS Custom Highlight API, zero DOM
-   mutation (D10 convention 3/6). Colors: 1 yellow=quote, 2 green=definition,
-   3 blue=example, 4 red=doubt, 5 purple=todo. Dark variant desaturates
-   each (same technique as ::highlight(pbp-flash) above). */
-::highlight(pbp-hl-1) { background-color: var(--hl-1); color: light-dark(currentColor, var(--fg)); }
-::highlight(pbp-hl-2) { background-color: var(--hl-2); color: light-dark(currentColor, var(--fg)); }
-::highlight(pbp-hl-3) { background-color: var(--hl-3); color: light-dark(currentColor, var(--fg)); }
-::highlight(pbp-hl-4) { background-color: var(--hl-4); color: light-dark(currentColor, var(--fg)); }
-::highlight(pbp-hl-5) { background-color: var(--hl-5); color: light-dark(currentColor, var(--fg)); }
-
-/* In-document search (md-reader.js, R4): explicit .priority is set in JS
-   (search=1, current=2, pbp-flash=3, user pbp-hl-* default 0) -- see
-   md-reader.js's _pbpSearchPaintAll/_pbpSearchPaintCurrent and md-ask.js's
-   _pbpAskFlash. Only ONE background wins per overlapping run (CSS Custom
-   Highlight spec has no compositing); the priority order is what makes
-   that outcome deterministic instead of implicit registration order. */
-/* Same M3-b dark-only text flattening as the user highlights above -- search
-   tints have HIGHER priority than user highlights, so they'd otherwise be the
-   one place a link/.pb-tr span still kept its low-contrast color under a tint
-   (2.4-3.5:1 dark). currentColor = light branch byte-identical. */
-::highlight(pbp-search) { background-color: var(--hl-search); color: light-dark(currentColor, var(--fg)); }
-/* The current match also takes a solid underline in its own teal (2026-10-19
-   reader critique: a tint one step deeper than the other matches was easy to
-   lose among them). Forced colors keep their own 5px rule below. */
+/* Saved marks sit below search matches, the current hit and the brief
+   jump flash, in that order. Ink stays stable under every layer. */
+::highlight(pbp-hl-1) { background-color: var(--hl-1); color: var(--fg); }
+::highlight(pbp-hl-2) { background-color: var(--hl-2); color: var(--fg); }
+::highlight(pbp-hl-3) { background-color: var(--hl-3); color: var(--fg); }
+::highlight(pbp-hl-4) { background-color: var(--hl-4); color: var(--fg); }
+::highlight(pbp-hl-5) { background-color: var(--hl-5); color: var(--fg); }
+::highlight(pbp-search) { background-color: var(--hl-search); color: var(--fg); }
 ::highlight(pbp-search-current) {
-  background-color: var(--hl-search-current); color: light-dark(currentColor, var(--fg));
+  background-color: var(--hl-search-current); color: var(--fg);
   text-decoration-line: underline; text-decoration-thickness: 2px;
-  text-decoration-color: light-dark(rgb(36, 131, 123), #4E9E93);
+  text-decoration-color: light-dark(#175D58, #8BD6C9);
 }
 
 /* Vocab echo (md-vocab-echo.js): saved vocabulary re-occurrence marker.

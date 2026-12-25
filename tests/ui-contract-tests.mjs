@@ -7689,7 +7689,7 @@ check(mdCss.includes("text-autospace: normal") && /#rendered-view :is\(pre, code
   // Opening upward has to keep the BOTTOM edge pinned to the selection, or the
   // card grows down over the very text it is explaining.
   check(/_pbpExplainAnchorBottom = rect\.top - edge;/.test(mdAskJs) &&
-    /_pbpExplainAnchorBottom === null \? r\.top : _pbpExplainAnchorBottom - r\.height/.test(mdAskJs),
+    /_pbpExplainAnchorBottom === null \? pop\.offsetTop : _pbpExplainAnchorBottom - pop\.offsetHeight/.test(mdAskJs),
     "md-ask.js: an upward-opening explain popover is no longer bottom-anchored, so streamed content grows back over the selection");
   // Natural-height budgets are per-open; a deliberately resized popover
   // keeps its geometry through exit across all actions (covered by md-explain-layout).

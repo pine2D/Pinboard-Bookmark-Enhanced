@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { appendFileSync, rmSync } from 'node:fs';
 import { startQa } from '../scripts/qa-session.mjs';
 import { makeReaderSamples } from '../scripts/reader-samples.mjs';
+import { cr, parseRgba } from '../docs/theme-surface/tools/contrast-audit.mjs';
 import jumpArticle from './fixtures/reader-samples/long.js';
 
 const { chromium } = createRequire(new URL('../.qa-scan/package.json', import.meta.url))('playwright');
@@ -90,12 +91,42 @@ async function checkTableScroll(page) {
   assert.ok(await wrap.evaluate(el => el.scrollLeft < 0));
 }
 
+async function checkReadingMarks(page) {
+  const article = { title: 'Marks', lang: 'en',
+    markdown: 'Ferry [station](#landing), `code` and <ruby lang="ja">京都<rt>きょうと</rt></ruby>.\n\n## Landing' };
+  appendFileSync(new URL('articles.js', pathToFileURL(index)), 'articles.marks = ' + JSON.stringify(article) + ';\n');
+  for (const theme of ['light', 'dark', 'platinum-light', 'platinum-dark']) {
+    await readSample(page, 390, { article: 'marks', theme, panel: 'ask' });
+    const paints = await page.evaluate(async () => {
+      _pbpAskSetOpen(false);
+      const st = _pbpTrState;
+      await st.workReady;
+      const work = st.work.find(w => w.n === 1);
+      _pbpTrFill(st, work, work.shielded.text.replace('Ferry', '渡口'));
+      _pbpTrSetMode(st, 'bilingual', false);
+      const p = pbpAiBlockEl(1);
+      return ['hl-1', 'hl-2', 'hl-3', 'hl-4', 'hl-5', 'search', 'search-current', 'flash'].map(name =>
+        [p, p.querySelector('a'), p.querySelector('code'), p.querySelector('rt'), p.parentNode.querySelector('.pb-tr')].map(el => {
+          const css = getComputedStyle(el, '::highlight(pbp-' + name + ')');
+          return [name, css.color, css.backgroundColor, css.textDecorationStyle];
+        }));
+    });
+    assert.equal(new Set(paints.map(row => row[0][2])).size, paints.length, theme);
+    for (const [name, ink, fill, style] of paints.flat()) {
+      const bg = parseRgba(fill);
+      assert.equal(bg[3], 1, theme + ' ' + name + ' must cover lower layers');
+      assert.ok(cr(parseRgba(ink), bg) >= 4.5, [theme, name, ink, fill].join(' '));
+      if (name === 'flash') assert.equal(style, 'double');
+    }
+  }
+}
+
 async function checkSelectionCard(page) {
   const article = { title: 'Field notes', lang: 'en', markdown: Array.from({ length: 11 },
     (_, i) => 'On the river the water ran slowly on day ' + (i + 1) + '. A faint reflection moved with the current.').join('\n\n') };
   appendFileSync(new URL('articles.js', pathToFileURL(index)), 'articles.river = ' + JSON.stringify(article) + ';\n');
   await readSample(page, 320, { article: 'river', panel: 'ask' }, 540);
-  const gap = await page.evaluate(async () => {
+  const measureGap = above => page.evaluate(async above => {
     _pbpAskSetOpen(false);
     window.fetch = async () => { throw new Error('Offline sample'); };
     const frames = async () => { for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame); };
@@ -104,7 +135,7 @@ async function checkSelectionCard(page) {
     const text = pbpAiBlockEl(4).firstChild;
     range.setStart(text, 7);
     range.setEnd(text, 12);
-    scrollBy({ top: range.getBoundingClientRect().top - 130, behavior: 'instant' });
+    scrollBy({ top: range.getBoundingClientRect().top - (above ? 375 : 130), behavior: 'instant' });
     await frames();
     getSelection().removeAllRanges();
     getSelection().addRange(range);
@@ -118,11 +149,15 @@ async function checkSelectionCard(page) {
       await frames();
     }
     pop.style.translate = 'none';
-    return pop.getBoundingClientRect().top - range.getBoundingClientRect().bottom;
-  });
-  assert.ok(gap >= 7 && gap <= 9, 'card moved relative to selection: ' + gap);
-  await page.keyboard.press('Escape');
-  await page.locator('#explain-pop:popover-open').waitFor({ state: 'detached' });
+    const card = pop.getBoundingClientRect(), selection = range.getBoundingClientRect();
+    return above ? selection.top - card.bottom : card.top - selection.bottom;
+  }, above);
+  for (const above of [false, true]) {
+    const gap = await measureGap(above);
+    assert.ok(gap >= 7 && gap <= 9, 'card moved relative to selection: ' + gap);
+    await page.keyboard.press('Escape');
+    await page.locator('#explain-pop:popover-open').waitFor({ state: 'detached' });
+  }
 }
 
 async function checkLinkedNotes(page) {
@@ -719,6 +754,7 @@ try {
   await inside('body.tr-only').waitFor();
   assert.equal(await view.evaluate(el => el.ownerDocument.defaultView.scrollY), 0);
   await checkTableScroll(page);
+  await checkReadingMarks(page);
   await checkSelectionCard(page);
   await checkLinkedNotes(page);
   await checkFigureCaptions(page);

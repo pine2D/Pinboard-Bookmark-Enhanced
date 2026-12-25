@@ -679,11 +679,8 @@ function _pbpFnInit() {
 // highlights (pbp-hl-*, default priority 0) and the jump flash
 // (pbp-flash, priority 3 as of this task's one-line md-ask.js touch) is a
 // defined contract, not the previous implicit Map-insertion-order
-// tie-break. Per the CSS Custom Highlight spec only ONE background wins
-// per overlapping text run (no compositing) -- the priority order above
-// is the best achievable "both stay discernible" outcome: the
-// NON-overlapping portion of each highlight keeps its own color, only
-// the exact overlap switches to the higher-priority tint.
+// tie-break. The fills are opaque so lower-priority layers cannot
+// change the background or reduce contrast at an intersection.
 const PBP_SEARCH_PREV_SVG = typeof PBP_ICONS !== "undefined" ? PBP_ICONS.arrowUp : "";
 const PBP_SEARCH_NEXT_SVG = typeof PBP_ICONS !== "undefined" ? PBP_ICONS.arrowDown : "";
 
