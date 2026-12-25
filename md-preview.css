@@ -2109,6 +2109,8 @@ body.rail-open .rail-toggle .rail-toggle-close { display: block; }
   #rendered-view :is(h1,h2,h3,h4,h5,h6) { break-after: avoid; }
   #rendered-view :is(figure, .pb-picture, tr) { break-inside: avoid; }
   #rendered-view .pb-figure-note { break-before: avoid; }
+  body.tr-bilingual #rendered-view [data-pb-tr-done] { break-after: avoid; }
+  body.tr-bilingual #rendered-view .pb-tr { break-before: avoid; }
   #rendered-view :is(th,td) { padding: .4em; }
   #rendered-view :is(p,li) { widows: 2; orphans: 2; }
   /* H2b: forcing color-scheme:light above does NOT stop the dark hljs

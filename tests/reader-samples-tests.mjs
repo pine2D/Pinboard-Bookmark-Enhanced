@@ -157,6 +157,13 @@ async function checkReadingMarks(page) {
       if (name === 'flash') assert.equal(style, 'double');
     }
   }
+  try {
+    await page.emulateMedia({ media: 'print' });
+    const edges = await page.locator('#rendered-view .pb-tr').first().evaluate(tr => [
+      getComputedStyle(tr.previousElementSibling).breakAfter, getComputedStyle(tr).breakBefore
+    ]);
+    assert.deepEqual(edges, ['avoid', 'avoid'], 'keep a short source and translation on the same sheet');
+  } finally { await page.emulateMedia({ media: null }); }
 }
 
 async function checkSelectionCard(page) {
