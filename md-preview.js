@@ -2675,7 +2675,9 @@ const _pbpReaderBoot = (async function () {
       let tab = null;
       let createdTabId = null;
       try {
-        const tabs = await chrome.tabs.query({ url: target });
+        // Match patterns exclude fragments. Compare the full URL below,
+        // including any hash route, within the already permitted origin.
+        const tabs = await chrome.tabs.query({ url: reqOrigin });
         if (Array.isArray(tabs)) tab = tabs.find((row) => row && row.url === target && !row.incognito) || null;
         if (!tab) {
           tab = await chrome.tabs.create({ url: target, active: false });
@@ -2836,7 +2838,9 @@ const _pbpReaderBoot = (async function () {
         // A reader tab can still be open but show only this error. Tell the
         // other history entry points to heal it, preserving live articles and
         // in-progress extractions. Never reopen a private source in a normal tab.
-        const canReopen = engine === "local" && (pr?.error === "tab_unavailable" || pr?.error === "tab_navigated")
+        // A failed fallback or missing grant did not restore the lost tab.
+        const canReopen = pr?.error !== "slot_changed" && (needsLocalTab ||
+          (engine === "local" && (pr?.error === "tab_unavailable" || pr?.error === "tab_navigated")))
           && nonIncognito && !document.body.classList.contains("video-mode")
           && !!pbpReaderHistoryRequestableOrigin(sourceTabUrl);
         if (canReopen) {
@@ -2862,7 +2866,7 @@ const _pbpReaderBoot = (async function () {
           pr && pr.error === "host_permission",
           alt,
           url,
-          pbpExtractFailPrimary(pr && pr.error, attemptedEngine, !!alt, canReopen)
+          pbpExtractFailPrimary(pr && pr.error, attemptedEngine, !!alt, canReopen && engine === "local")
         );
       }
       // Video pages reach HERE, not the canonical-markdown guard further down:

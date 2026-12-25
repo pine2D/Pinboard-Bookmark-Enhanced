@@ -27,15 +27,17 @@ function check(name,ok,detail){checks.push({name,ok,detail});writeFileSync(out+'
 // Exercise real tabs and the SW on an already-granted origin. The request
 // is fulfilled in-process and every other HTTP request remains blocked.
 async function checkSourceRecovery(sw, base, fixture) {
- const url = 'https://pinboard.in/reader-recovery-fixture';
+ const path = 'https://pinboard.in/reader-recovery-fixture';
+ const url = path + '#chapter';
  const slot = 'md_preview_data_recovery';
  const body = '<article><h1>Across the river</h1>' + Array.from({length: 12}, (_, i) =>
    '<p>Recovered section ' + i + '. We found a quiet place to read on the other bank. The last ferry had already left the landing, and the path to the village was still dry.</p>').join('') + '</article>';
  const respond = route => route.fulfill({contentType: 'text/html', body: '<!doctype html><title>Across the river</title>' + body});
- await context.route(url, respond);
+ await context.route(path, respond);
  const reader = await context.newPage();
  reader.on('pageerror', error => errors.push(error.message));
- const sources = () => sw.evaluate(url => chrome.tabs.query({url}), url);
+ const sources = () => sw.evaluate(async url => (await chrome.tabs.query({url: 'https://pinboard.in/*'}))
+   .filter(tab => tab.url === url), url);
  const record = () => sw.evaluate(async key => (await chrome.storage.local.get(key))[key], slot);
  // waitForFunction tests the Promise itself for truthiness. Poll the resolved
  // tab/storage state so a first false result cannot let a reload race ahead.
@@ -112,7 +114,7 @@ async function checkSourceRecovery(sw, base, fixture) {
  } finally {
    await reader.close();
    for (const tab of await sources()) await sw.evaluate(id => chrome.tabs.remove(id), tab.id);
-   await context.unroute(url, respond);
+   await context.unroute(path, respond);
  }
 }
 

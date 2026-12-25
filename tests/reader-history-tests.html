@@ -303,9 +303,11 @@ function buildEchoMessages(enTable) {
     const slotKey = "md_preview_data_" + lastKey;
     for (const state of ["restore", "pending"]) {
       for (const [failed, allowed] of [[false, false], [true, false], [true, true]]) {
-        const slot = { [state]: true, url, tabId: 17, localSourceUnavailable: failed };
+        const slot = { [state]: true, url, tabId: 17, localSourceUnavailable: failed,
+          account: state === "restore" ? "bob" : "alice", tags: ["draft"], description: "edit",
+          bookmarkUrl: url + "?saved", bookmarkDraft: { summary: "private" }, nonce: "stale" };
         const mock = freshMock({
-          storage: { local: { [slotKey]: slot } },
+          storage: { local: { [slotKey]: slot, pinboardToken: obfuscateKey("bob:TOKEN123"), pinboardTokenVerified: true } },
           tabs: [{ id: 45, windowId: 1, active: false, incognito: false, url: reader }],
           permissionRequestAnswer: allowed,
         });
@@ -320,9 +322,19 @@ function buildEchoMessages(enTable) {
             assert(result.mode === "healed" && result.tabId === 45 && result.key !== lastKey, "must recover the existing tab");
             const next = mock.storageData("local")["md_preview_data_" + result.key];
             assert(next.historyReopen && next.tabId === null && next.sourceTabUrl === url, "stale source carried over");
+            assert(!mock.storageData("local")[slotKey] && !next.nonce, "stale reader slot not retired");
+            assert(next.account === "bob", "connection was not refreshed");
+            if (slot.account === next.account) {
+              assert(next.tags[0] === "draft" && next.description === "edit" && next.bookmarkDraft.summary === "private"
+                && next.bookmarkUrl === slot.bookmarkUrl, "lost same-connection edits");
+            } else {
+              assert(!next.tags.length && !next.description && !next.bookmarkDraft && next.bookmarkUrl === url,
+                "recovery crossed bookmark connections");
+            }
           } else {
             assert(result.reason === "permission_denied" && !mock.callsOf("tabs.update").length, "denial changed the reader");
-            assert(Object.keys(mock.storageData("local")).length === 1, "denial wrote a slot");
+            assert(Object.keys(mock.storageData("local")).filter(k => k.startsWith("md_preview_data_")).join() === slotKey,
+              "denial wrote a slot");
           }
         }
       }

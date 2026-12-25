@@ -8779,15 +8779,33 @@ async function pbpOpenReaderFromHistory(entry, opts = {}) {
     if (orphanedLiveTab && orphanedLiveTab.id != null && chrome.tabs?.update) {
       // A permission prompt can outlive a parallel retry. Recheck under
       // the same lock used when the reader starts or finishes extraction.
-      const live = await chrome.tabs.get(orphanedLiveTab.id);
-      const cur = (await chrome.storage.local.get(oldKey))[oldKey];
-      if (live.incognito || live.url !== orphanedLiveTab.url || (live.pendingUrl && live.pendingUrl !== live.url)
-          || (cur && typeof cur === "object" && !matchesEntry(cur))) {
+      const records = await chrome.storage.local.get([oldKey, slotKey]);
+      const cur = records[oldKey];
+      if (cur && typeof cur === "object" && !matchesEntry(cur)) {
         throw new Error("reader_tab_changed");
       }
       const healed = !cur || typeof cur !== "object" || cur.localSourceUnavailable === true;
+      // Move only editing fields from the failed reader, under its slot
+      // lock and for the same connection. Leave stale page state behind.
+      if (cur?.localSourceUnavailable === true && !cur.sourceIncognito && cur.account === account &&
+          (await pbpReadBookmarkConnection()).account === account) {
+        const next = records[slotKey];
+        if (!next?.pending) throw new Error("reader_slot_changed");
+        await chrome.storage.local.set({ [slotKey]: {
+          ...next, tags: cur.tags || [], description: cur.description || "",
+          bookmarkDraft: cur.bookmarkDraft || null, bookmarkUrl: cur.bookmarkUrl || next.bookmarkUrl,
+        } });
+      }
+      const live = await chrome.tabs.get(orphanedLiveTab.id);
+      if (live.incognito || live.url !== orphanedLiveTab.url || (live.pendingUrl && live.pendingUrl !== live.url)) {
+        throw new Error("reader_tab_changed");
+      }
       if (healed) {
         await chrome.tabs.update(live.id, { url: chrome.runtime.getURL("md-preview.html") + "?k=" + newKey + videoQ, active: true });
+        if (cur) {
+          try { await chrome.storage.local.remove(oldKey); }
+          catch (e) { console.warn("[reader-history] retired slot cleanup failed:", e?.name, e?.message); }
+        }
       } else {
         await chrome.tabs.update(live.id, { active: true });
       }
