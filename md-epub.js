@@ -245,7 +245,8 @@ function pbpBuildEpub({ md, meta, images, ask, math = false, hljsCss = "" }) {
     }
   }
   const title = String(meta.title || "Untitled");
-  const first = host.firstElementChild;
+  const first = host.firstElementChild?.matches("[data-pbp-reading]")
+    ? host.firstElementChild.firstElementChild : host.firstElementChild;
   if (first?.localName !== "h1" || first.textContent.trim() !== title.trim()) {
     const heading = host.ownerDocument.createElement("h1");
     heading.textContent = title;
@@ -301,7 +302,8 @@ function pbpBuildEpub({ md, meta, images, ask, math = false, hljsCss = "" }) {
   if (host.querySelector("math")) properties.push("mathml");
   if (host.querySelector('img[src^="https://" i], img[src^="http://" i], img[src^="//"]')) properties.push("remote-resources");
   contentItem.properties = properties.join(" ");
-  const css = hljsCss && host.querySelector(".hljs") ? PBP_EPUB_CSS + "\n" + hljsCss : PBP_EPUB_CSS;
+  const css = PBP_EPUB_CSS + (host.querySelector("[data-pbp-translation]") ? PBP_EXPORT_PAIR_CSS : "")
+    + (hljsCss && host.querySelector(".hljs") ? "\n" + hljsCss : "");
   // host is an HTML-namespace <div> -- XMLSerializer stamps xmlns="…xhtml" on the
   // root element; the strip regex tolerates that (and any other) attribute text.
   const bodyXhtml = pbpEpubStripXmlInvalid(new XMLSerializer().serializeToString(host))

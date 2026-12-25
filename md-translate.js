@@ -1069,10 +1069,12 @@ function pbpTrComposeView(mode, items) {
 // — so the download matches the on-screen preview. Reuses _pbpAiKatexPrepass (rendered
 // KaTeX -> $tex$) for math fidelity, drops failure pills, and in translated-only mode
 // drops the translated originals (mirrors the tr-only CSS, which hides [data-pb-tr-done]).
-function _pbpTrSerializeForumView(mode) {
+function _pbpTrCloneView(mode, rich = false) {
   const view = document.getElementById("rendered-view");
-  if (!view) return "";
-  const clone = view.cloneNode(true);
+  if (!view) return null;
+  // Import directly into an inert document. An active document can start
+  // fetching even detached images before the export image policy runs.
+  const clone = _pbpConvertScratchDiv().ownerDocument.importNode(view, true);
   pbpRestoreReaderImages(clone);
   _pbpAiKatexPrepass(clone);
   // Mermaid enhancement keeps the hidden source <pre> alongside the rendered
@@ -1084,8 +1086,9 @@ function _pbpTrSerializeForumView(mode) {
   // canonical markdown), so without this their button text would land in the
   // exported forum markdown (Codex design review).
   clone.querySelectorAll(".pbp-img-fix-ui").forEach((e) => e.remove());
+  if (rich) _pbpTrPreparePairs(clone, mode);
   if (mode !== "bilingual") {
-    clone.querySelectorAll("[data-pb-tr-done]").forEach((e) => e.remove());
+    if (!rich) clone.querySelectorAll("[data-pb-tr-done]").forEach((e) => e.remove());
     // A temporary peek does not change the chosen export mode.
     clone.querySelectorAll(".pb-tr [data-pb-tr-dup]").forEach((unit) => { unit.hidden = false; });
   } else {
@@ -1108,6 +1111,93 @@ function _pbpTrSerializeForumView(mode) {
       });
     });
   }
+  return clone;
+}
+
+// Keep one outline. A translated heading replaces its source at the same
+// fragment in a translation, or follows it as a subtitle in bilingual mode.
+function _pbpTrPreparePairs(clone, mode) {
+  const doc = clone.ownerDocument;
+  const heading = "h1,h2,h3,h4,h5,h6";
+  for (const tr of clone.querySelectorAll(".pb-tr")) {
+    const src = tr.previousElementSibling;
+    if (!src?.hasAttribute("data-pb-tr-done")) continue;
+    // Translated tables already have their own scroll wrapper.
+    const source = src.parentElement.matches(".pb-table-wrap") ? src.parentElement : src;
+    if (source !== src) source.after(tr);
+    if (mode !== "bilingual") {
+      const titles = Array.from(tr.querySelectorAll(heading));
+      const originals = src.matches(heading) ? [src] : src.querySelectorAll(heading);
+      if (src.matches(heading) && !titles.length && tr.firstElementChild?.matches("p")) {
+        const title = doc.createElement(src.localName);
+        title.append(...tr.firstElementChild.childNodes);
+        tr.firstElementChild.replaceWith(title);
+        titles.push(title);
+      }
+      titles.forEach((title, i) => { if (originals[i]?.id) title.id = originals[i].id; });
+      src.remove();
+      if (source !== src && !source.firstElementChild) source.remove();
+      continue;
+    }
+    for (const title of tr.querySelectorAll(heading)) {
+      const subtitle = doc.createElement("p");
+      subtitle.dataset.pbpSubtitle = "";
+      subtitle.append(...title.childNodes);
+      title.replaceWith(subtitle);
+    }
+    // A shared standalone picture has one caption with two language runs.
+    const note = src.querySelector(":scope > em.pb-caption");
+    const other = tr.querySelector(":scope > p.pb-picture > em.pb-caption");
+    if (note && other && tr.childElementCount === 1 && tr.querySelector("[data-pb-tr-dup]")) {
+      const label = doc.createElement("span");
+      label.dataset.pbpTranslation = "";
+      if (tr.lang) label.lang = tr.lang;
+      label.dir = tr.dir;
+      label.append(...other.childNodes);
+      note.append(label);
+      tr.remove();
+      continue;
+    }
+    source.dataset.pbpSource = "";
+    tr.dataset.pbpTranslation = "";
+  }
+}
+
+// A single raw HTML block travels through the normal image policy, sanitizer,
+// code, math and diagram passes. Flattening to Markdown would merge adjacent
+// lists and discard language changes inside sentences.
+function _pbpTrReadingView(mode, opts) {
+  const clone = _pbpTrCloneView(mode, true);
+  if (!clone) return "";
+  clone.querySelectorAll(".pb-copy-code,.pbv-ptime").forEach(el => el.remove());
+  for (const code of clone.querySelectorAll("pre > code.hljs")) code.replaceChildren(code.textContent);
+  if (mode !== "bilingual") {
+    for (const src of clone.querySelectorAll("[data-pb]")) {
+      if (!src.lang && clone.lang) src.lang = clone.lang;
+      if (!src.dir) src.dir = clone.dir || "auto";
+    }
+  }
+  pbpPrepareExportLayout(clone);
+  for (const el of clone.querySelectorAll("*")) {
+    if (el.matches("img")) {
+      el.removeAttribute("loading");
+      el.removeAttribute("decoding");
+    }
+    if (el.matches("em.pb-caption")) el.dataset.pbpCaption = "";
+    for (const attr of el.getAttributeNames()) {
+      if (/^(?:data-pb(?:-|$)|data-highlighted$|tabindex$|aria-haspopup$|data-pbp-(?:zoom|lb-|mermaid|vision))/.test(attr)) el.removeAttribute(attr);
+    }
+  }
+  if (opts.includeToc) {
+    opts.viewHeadings = Array.from(clone.querySelectorAll(":scope > :is(h2,h3,h4), :scope > .pb-tr > :is(h2,h3,h4)"),
+      el => ({ level: Number(el.localName[1]), text: el.textContent.trim(), slug: el.id }));
+  }
+  return _pbpRawBlockOneLine('<div data-pbp-reading="">' + clone.innerHTML + "</div>");
+}
+
+function _pbpTrSerializeForumView(mode) {
+  const clone = _pbpTrCloneView(mode);
+  if (!clone) return "";
   // A nested quote sends the whole article through this serializer.
   // Keep top-level grids outside Turndown's single-figure rule (which
   // flattens the grid and turns caption links into plain text).
@@ -4597,7 +4687,8 @@ function _pbpTrApplyMode(st, mode, anchor, focusHandoff) {
   _pbpTrSyncToc(st, mode);
   // Export follows the view: md-preview.js consults window.pbpViewMarkdown
   // (function in bilingual/translated, null in original) before getMarkdown().
-  window.pbpViewMarkdown = (mode === "original") ? null : () => {
+  window.pbpViewMarkdown = (mode === "original") ? null : (richOpts = null) => {
+    if (richOpts) return _pbpTrReadingView(mode, richOpts);
     // Forum pages: serialize the nested rendered DOM so the export keeps the thread
     // structure (matches the preview); non-forum: the flat block-index compose is correct.
     if (document.querySelector("#rendered-view .pb-comment-body")) return _pbpTrSerializeForumView(mode);

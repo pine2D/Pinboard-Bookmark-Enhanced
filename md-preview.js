@@ -3593,8 +3593,8 @@ const _pbpReaderBoot = (async function () {
   // window.pbpViewMarkdown when the view is bilingual/translated-only; it
   // returns null (or is undefined) for the original view. No frontmatter/
   // imagePolicy/TOC applied yet — composeExport/composeStyledHtml do that.
-  function getViewMarkdown() {
-    const viewMd = (typeof window.pbpViewMarkdown === "function") ? window.pbpViewMarkdown() : null;
+  function getViewMarkdown(richOpts = null) {
+    const viewMd = (typeof window.pbpViewMarkdown === "function") ? window.pbpViewMarkdown(richOpts) : null;
     return withVideoDescription(viewMd || getMarkdown());
   }
   // (research T2.4) Exports carry the video description as a trailing
@@ -3611,7 +3611,7 @@ const _pbpReaderBoot = (async function () {
   }
   // Capture the whole export before its first await. Changing the view or a
   // toggle while images/fonts load cannot splice two different exports together.
-  function captureExportJob() {
+  function captureExportJob({ rich = false } = {}) {
     const opts = structuredClone(buildExportOpts());
     const askOnly = exportScope === "ask";
     if (askOnly) { opts.highlights = []; opts.includeToc = false; opts.imagePolicy = "keep"; }
@@ -3639,7 +3639,7 @@ const _pbpReaderBoot = (async function () {
     return {
       libraryOwner, bookmarkAccount, revision: _articleRevision, askRevision: exportAskRevision,
       askOnly, includeAsk: askOnly || pbpExpTglOn(expIncludeAsk),
-      md: askOnly ? "" : getViewMarkdown(), meta: structuredClone(buildMeta()), opts, highlightsReady,
+      md: askOnly ? "" : getViewMarkdown(rich ? opts : null), meta: structuredClone(buildMeta()), opts, highlightsReady,
       lang, dir
     };
   }
@@ -5132,7 +5132,7 @@ const _pbpReaderBoot = (async function () {
     _exporting = true;
     setExportBusy(true);
     let failed = null, copied = false;
-    const job = captureExportJob();
+    const job = captureExportJob({ rich: true });
     try {
       // Same content as the HTML download: a complete styled doc that follows the
       // original/bilingual/translation-only view (getViewMarkdown), copied as
@@ -5255,7 +5255,7 @@ const _pbpReaderBoot = (async function () {
     setExportBusy(true);
     let note = 0;
     let failed = null;
-    const job = captureExportJob();
+    const job = captureExportJob({ rich: true });
     try {
       // First await in the direct click chain: resolveEmbed()'s chrome.permissions.request()
       // must run while the user gesture is still active, so it runs before the
@@ -5302,7 +5302,7 @@ const _pbpReaderBoot = (async function () {
     setExportBusy(true);
     let note = 0;
     let failed = null;
-    const job = captureExportJob();
+    const job = captureExportJob({ rich: true });
     try {
       // First await in the direct click chain: resolveEmbed()'s chrome.permissions.request()
       // must run while the user gesture is still active (same invariant as above).

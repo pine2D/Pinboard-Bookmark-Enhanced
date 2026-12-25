@@ -1351,8 +1351,11 @@ function pbpPrepareExportLayout(root) {
   pbpMarkFigureCaptions(root);
   for (const p of root.querySelectorAll(".pb-picture")) {
     const note = p.querySelector(":scope > em.pb-caption") || p.nextElementSibling?.querySelector(":scope > em.pb-caption");
-    if (!note || !p.firstElementChild) continue;
+    if (!note || !p.firstElementChild?.matches("img, a:has(> img)")) continue;
     const figure = root.ownerDocument.createElement("figure");
+    if (p.lang) figure.lang = p.lang;
+    if (p.dir) figure.dir = p.dir;
+    if (p.hasAttribute("data-pbp-source")) figure.dataset.pbpSource = "";
     const caption = root.ownerDocument.createElement("figcaption");
     const line = note.parentElement;
     caption.append(...note.childNodes);
@@ -2019,7 +2022,12 @@ function buildToc(md, opts) {
   opts = opts || {};
   const minLevel = opts.minLevel || 2;
   const maxLevel = opts.maxLevel || 4;
-  const headings = [];
+  // The rich reading view is one raw block. Use its actual targets and
+  // plain labels, then include any trailing Markdown (video description).
+  const headings = (opts.viewHeadings || []).map(({ level, text, slug }) => ({
+    level, text, slug: encodeURIComponent(slug).replace(/\(/g, "%28").replace(/\)/g, "%29"),
+    _label: _pbpImageAltMarkdown(text)
+  }));
   const seen = Object.create(null);
   if (opts.reserveTocHeading) seen.contents = 0;
   if (typeof marked !== "undefined" && typeof marked.lexer === "function") {
@@ -2074,7 +2082,8 @@ function buildToc(md, opts) {
       : label.replace(/^(\d+)([.)])/, "$1\\$2");
     return indent + "- " + plainItem;
   }).join("\n");
-  return { tocMarkdown: "## Contents\n" + body, headings };
+  const title = opts.viewHeadings ? "<h2>Contents</h2>\n\n" : "## Contents\n";
+  return { tocMarkdown: title + body, headings };
 }
 
 // ── Export transform ④: reading stats ──
@@ -2128,7 +2137,7 @@ function composeExport(canonicalMd, meta, opts) {
     body = pbpHlInlineMark(body, hlItems, opts.hlView); // H5 (spec 1.6): filter marks by the exported view
   }
   if (opts.includeToc) {
-    const { tocMarkdown } = buildToc(body, { minLevel: 2, maxLevel: 4, reserveTocHeading: true });
+    const { tocMarkdown } = buildToc(body, { minLevel: 2, maxLevel: 4, reserveTocHeading: !opts.viewHeadings, viewHeadings: opts.viewHeadings });
     if (tocMarkdown) body = tocMarkdown + "\n\n" + body;
   }
   if (hlItems && hlItems.length && typeof pbpHlComposeSection === "function") {
@@ -2223,6 +2232,17 @@ function downloadFile(filename, content, mimeType) {
 // palette's --x-pre-bg (#161513); `.export-doc pre .hljs-section` (3 classes)
 // outranks the vendor sheet's bare `.hljs-section` (1 class) regardless of which
 // <style> block ends up first in the exported document.
+const PBP_EXPORT_PAIR_CSS = `
+:root [data-pbp-source]{margin-bottom:0;break-after:avoid}
+:root [data-pbp-source] :is(li,p,ol,ul,blockquote,table):last-child:not([data-pbp-source] :not(:last-child) *){margin-bottom:0}
+:root [data-pbp-translation]{display:block;margin:.35em 0 1em;line-height:1.65;font-size:.95em;break-before:avoid}
+:root [data-pbp-translation]>:first-child{margin-top:0}
+:root [data-pbp-translation] :is(li,p,table):first-child:not([data-pbp-translation] :not(:first-child) *){margin-top:0}
+:root [data-pbp-translation]>:last-child{margin-bottom:0}
+:root [data-pbp-subtitle]{font-weight:600;font-size:1.1em;break-after:avoid}
+:root figcaption [data-pbp-translation]{font-size:1em;margin-bottom:0}
+:root [data-pbp-caption]{font-style:normal;font-size:.9em}
+`;
 const READER_CSS = `
 :root{--x-fg:#1a202c;--x-mut:#5a6473;--x-bd:#e2e8f0;--x-bdl:#eef2f7;--x-link:#2563eb;--x-code-bg:#f1f5f9;--x-code-fg:#334155;--x-bq-bd:#2563eb;--x-bq-bg:#f0f9ff;--x-bq-fg:#334155;--x-stripe:#f8fafc;--x-surface:#fff;--x-bg:#fff;--x-pre-bg:#fff}
 @media (prefers-color-scheme:dark){:root{--x-fg:#CECDC3;--x-mut:#A6A49F;--x-bd:#403E3C;--x-bdl:#343331;--x-link:#6095C5;--x-code-bg:#282726;--x-code-fg:#C8C6BC;--x-bq-bd:#6095C5;--x-bq-bg:#242321;--x-bq-fg:#C8C6BC;--x-stripe:#22211F;--x-surface:#282726;--x-bg:#1C1B1A;--x-pre-bg:#161513}.export-doc pre .hljs-section{color:#6cb6ff}}
@@ -2287,6 +2307,8 @@ html,body{margin:0;background:var(--x-bg)}
 .export-doc .pbp-gallery img{margin:0;border-radius:6px}
 .export-doc .pbp-gallery figcaption{margin-top:.4em;font-size:.85em;color:var(--x-mut)}
 .export-doc hr{border:none;border-top:1px solid var(--x-bd);margin:2.5em 0}
+${PBP_EXPORT_PAIR_CSS}
+.export-doc [data-pbp-translation]{color:var(--x-mut)}
 @media print{
 .export-doc pre,.export-doc pre code,.export-doc pre code.hljs{overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere}
 .export-doc pre{padding:.75em}
@@ -2911,6 +2933,7 @@ function composeStyledHtml(canonicalMd, meta, opts) {
     frontmatter: false,
     imagePolicy: opts.imagePolicy || "keep",
     includeToc: !!opts.includeToc,
+    viewHeadings: opts.viewHeadings,
     highlights: Array.isArray(opts.highlights) ? opts.highlights : null,
     highlightsInline: false
   });
@@ -2934,7 +2957,8 @@ function composeStyledHtml(canonicalMd, meta, opts) {
     const tmp = _pbpConvertScratchDiv();
     tmp.innerHTML = article;
     try {
-      pbpRenderMath(tmp);
+      // A missing stylesheet would expose both copies of each formula.
+      pbpRenderMath(tmp, opts.katexCss ? "htmlAndMathml" : "mathml");
       article = tmp.innerHTML;
     } catch (_) { /* swallow-ok: math rendering or stylesheet load failure leaves raw TeX readable */  /* leave $...$ source untouched on failure */ }
   }

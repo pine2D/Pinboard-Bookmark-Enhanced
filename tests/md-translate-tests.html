@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="pbp-expected-count" content="18"><title>md-translate Runtime Tests</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="pbp-expected-count" content="19"><title>md-translate Runtime Tests</title>
 <link rel="stylesheet" href="../md-preview.css">
 <style>
 #results { font-family: monospace; padding: 16px; }
@@ -313,6 +313,49 @@ function makeOpenAiSseResponse(opts = {}) {
           "offscreen translated text can still skip layout");
       } finally {
         document.body.classList.remove("tr-only");
+        view.replaceChildren();
+        pbpAiIndexBlocks(view);
+      }
+    });
+
+    await test("rich exports keep the live pairs, source fragments and local languages without exporting controls", () => {
+      const view = document.getElementById("rendered-view"), oldLang = view.lang;
+      const pic = '![river](data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"/>') + ')';
+      view.lang = "en";
+      view.innerHTML = renderMarkdown(["## Water", '- High\n- Low', pic + '\n*River level.*',
+        '| City |\n| --- |\n| Kyoto |', '[Back](#water) <ruby>川<rt>かわ</rt></ruby> <span lang="ar" dir="rtl">نهر</span>',
+        '~~~js\nconst a = 1;\nconst b = 2;\n~~~'].join("\n\n"));
+      pbpMarkFigureCaptions(view);
+      const st = { mode: "original", target: { code: "zh-CN" }, trMd: {}, rev: 0 };
+      try {
+        const blocks = pbpAiIndexBlocks(view);
+        const texts = ["水位", "- 高\n- 低", pic + " _河流水位。_", "| 城市 |\n| --- |\n| 京都 |"];
+        for (const [i, text] of texts.entries()) _pbpTrFill(st, { n: blocks[i].n, rev: 0, shielded: { slots: [] } }, text);
+        const button = document.createElement("button");
+        button.className = "pb-copy-code"; button.textContent = "copy control";
+        view.querySelector("pre").append(button);
+        const before = view.innerHTML;
+        const read = (mode, policy) => {
+          const opts = { includeToc: true, imagePolicy: policy };
+          const md = _pbpTrReadingView(mode, opts);
+          return new DOMParser().parseFromString(composeStyledHtml(md, {}, opts), "text/html");
+        };
+        const bi = read("bilingual", "keep"), tr = read("translated", "keep");
+        for (const doc of [bi, tr]) {
+          assert(doc.querySelectorAll("h2").length === 2 && doc.querySelectorAll('a[href="#water"]').length === 2,
+            "one heading plus contents, source jump and contents link");
+          assert(doc.querySelector('p span[lang="ar"][dir="rtl"]'), "mixed direction");
+          assert(doc.querySelector("ruby rt").textContent === "かわ" && doc.querySelectorAll("figure img").length === 1, "ruby and one image");
+          assert(!doc.querySelector(".pb-table-wrap .pb-table-wrap,[data-pb],[data-pb-tr],button") &&
+            doc.querySelector("pre").textContent.trim() === "const a = 1;\nconst b = 2;", "no nested scrolling or live controls");
+        }
+        assert(bi.querySelectorAll("[data-pbp-reading] ul").length === 2 &&
+          bi.querySelector("figcaption [lang=zh-Hans]").textContent === "河流水位。", "two lists and shared caption");
+        assert(tr.querySelector("#water").textContent === "水位" && tr.querySelector('p[lang=en] a[href="#water"]')
+          && !tr.querySelector("[data-pbp-translation]"), "translated title inherits the target and missing block keeps its language");
+        assert(!read("bilingual", "strip").querySelector("img") && before === view.innerHTML, "strip on the snapshot only");
+      } finally {
+        view.lang = oldLang;
         view.replaceChildren();
         pbpAiIndexBlocks(view);
       }
