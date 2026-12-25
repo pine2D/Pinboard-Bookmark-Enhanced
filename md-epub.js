@@ -195,14 +195,14 @@ blockquote{border-inline-start:3px solid #999;margin:1em 0;padding:0 1em}`;
 // the aggregation section there, same reasoning as composeStyledHtml).
 // `images`: the fetched Map from resolveEmbed(..., {keepUrls:true}) (absUrl ->
 // {mime, bytes}), or empty/undefined when the export image policy isn't "embed".
-function pbpBuildEpub({ md, meta, images, ask, math = false, hljsCss = "" }) {
+function pbpBuildEpub({ md, meta, images, ask, math = false, hljsCss = "", viewHeadings }) {
   // Inert document: a div in the live document would fetch every remote <img>
   // the moment innerHTML is set (same reason as composeStyledHtml).
   const host = typeof _pbpConvertScratchDiv === "function"
     ? _pbpConvertScratchDiv()
     : document.implementation.createHTMLDocument("").createElement("div");
   if (math && typeof pbpLatexNormalize === "function") md = pbpLatexNormalize(md);
-  host.innerHTML = renderMarkdown(md);            // 单点 sanitize：唯一入口
+  host.innerHTML = renderMarkdown(md, viewHeadings); // 单点 sanitize：唯一入口
   if (typeof pbpPrepareExportLayout === "function") pbpPrepareExportLayout(host);
   if (ask && typeof pbpAskExportHtml === "function") host.insertAdjacentHTML("beforeend", pbpAskExportHtml(ask, { occupied: host.innerHTML }));
   if (typeof pbpWireExportFootnoteIds === "function") pbpWireExportFootnoteIds(host, { xmlSafeColon: true });
@@ -247,7 +247,8 @@ function pbpBuildEpub({ md, meta, images, ask, math = false, hljsCss = "" }) {
   const title = String(meta.title || "Untitled");
   const first = host.firstElementChild?.matches("[data-pbp-reading]")
     ? host.firstElementChild.firstElementChild : host.firstElementChild;
-  if (first?.localName !== "h1" || first.textContent.trim() !== title.trim()) {
+  if (viewHeadings?.[0]?.sourceTitle !== title.trim() &&
+      (first?.localName !== "h1" || first.textContent.trim() !== title.trim())) {
     const heading = host.ownerDocument.createElement("h1");
     heading.textContent = title;
     host.prepend(heading);

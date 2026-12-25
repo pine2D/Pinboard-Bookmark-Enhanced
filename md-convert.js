@@ -978,6 +978,11 @@ let _pbpMarkedOptions = null;
 // (ask.js re-renders individual answer chunks, md-translate re-renders individual
 // blocks -- those must NOT share a running "-1/-2" counter with each other).
 let _headingSeen = null;
+function _pbpHeadingNamespace(viewHeadings) {
+  const seen = Object.create(null);
+  for (const h of viewHeadings || []) if (h.slug) seen[h.slug] = 0;
+  return seen;
+}
 function _configureMarked() {
   if (_pbpMarkedOptions || typeof marked === "undefined") return;
   const renderer = new marked.Renderer();
@@ -1248,7 +1253,7 @@ function _ensurePurifyHook() {
 // (176-181ms -> 164-170ms) -- not worth breaking the single-point sanitize
 // contract above. Chunked rendering is out because every module after
 // pbp:rendered assumes the article DOM is complete.
-function renderMarkdown(md) {
+function renderMarkdown(md, viewHeadings) {
   if (!md) return "";
   if (typeof marked === "undefined" || typeof DOMPurify === "undefined") {
     // Fail safe: never inject unsanitized markup. Escape and return as text.
@@ -1259,7 +1264,7 @@ function renderMarkdown(md) {
   }
   _configureMarked();
   _ensurePurifyHook();
-  _headingSeen = Object.create(null); // fresh dedup namespace for this parse
+  _headingSeen = _pbpHeadingNamespace(viewHeadings);
   let rawHtml;
   try {
     rawHtml = md.includes("[^") && /^ {0,3}\[\^[^\s[\]]+\]:/m.test(md)
@@ -2026,11 +2031,12 @@ function buildToc(md, opts) {
   const maxLevel = opts.maxLevel || 4;
   // The rich reading view is one raw block. Use its actual targets and
   // plain labels, then include any trailing Markdown (video description).
-  const headings = (opts.viewHeadings || []).map(({ level, text, slug }) => ({
-    level, text, slug: encodeURIComponent(slug).replace(/\(/g, "%28").replace(/\)/g, "%29"),
-    _label: _pbpImageAltMarkdown(text)
-  }));
-  const seen = Object.create(null);
+  const headings = (opts.viewHeadings || []).filter(h => !h.nested && h.level >= minLevel && h.level <= maxLevel)
+    .map(({ level, text, slug }) => ({
+      level, text, slug: encodeURIComponent(slug).replace(/\(/g, "%28").replace(/\)/g, "%29"),
+      _label: _pbpImageAltMarkdown(text)
+    }));
+  const seen = _pbpHeadingNamespace(opts.viewHeadings);
   if (opts.reserveTocHeading) seen.contents = 0;
   if (typeof marked !== "undefined" && typeof marked.lexer === "function") {
     _configureMarked();
@@ -2940,7 +2946,7 @@ function composeStyledHtml(canonicalMd, meta, opts) {
     highlights: Array.isArray(opts.highlights) ? opts.highlights : null,
     highlightsInline: false
   });
-  let article = renderMarkdown(bodyMd);
+  let article = renderMarkdown(bodyMd, opts.viewHeadings);
   if (opts.ask && typeof pbpAskExportHtml === "function") article += pbpAskExportHtml(opts.ask, { occupied: article });
   if (typeof document !== "undefined" && typeof hljs !== "undefined") {
     const tmp = _pbpConvertScratchDiv();
@@ -2983,7 +2989,9 @@ function composeStyledHtml(canonicalMd, meta, opts) {
   let header = "";
   if (opts.frontmatter) {
     const parts = [];
-    if (meta.title) parts.push('<h1 class="doc-title">' + _xmlEscape(meta.title) + "</h1>");
+    if (meta.title && opts.viewHeadings?.[0]?.sourceTitle !== String(meta.title).trim()) {
+      parts.push('<h1 class="doc-title">' + _xmlEscape(meta.title) + "</h1>");
+    }
     const sub = [];
     if (meta.url) {
       const safeUrl = /^https?:\/\//i.test(meta.url) ? meta.url : "";

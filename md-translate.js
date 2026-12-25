@@ -1199,10 +1199,14 @@ function _pbpTrReadingView(mode, opts) {
       if (/^(?:data-pb(?:-|$)|data-highlighted$|tabindex$|aria-haspopup$|data-pbp-(?:zoom|lb-|mermaid|vision))/.test(attr)) el.removeAttribute(attr);
     }
   }
-  if (opts.includeToc) {
-    opts.viewHeadings = Array.from(clone.querySelectorAll(":scope > :is(h2,h3,h4), :scope > .pb-tr > :is(h2,h3,h4)"),
-      el => ({ level: Number(el.localName[1]), text: el.textContent.trim(), slug: el.id }));
-  }
+  // Raw headings bypass the Markdown renderer. Reserve even non-outline
+  // targets so an appended section cannot take an existing fragment.
+  opts.viewHeadings = Array.from(clone.querySelectorAll("h1,h2,h3,h4,h5,h6"), el => ({
+    level: Number(el.localName[1]), text: el.textContent.trim(), slug: el.id,
+    nested: el.parentElement !== clone && !el.parentElement.matches(".pb-tr")
+  }));
+  const first = document.querySelector("#rendered-view > h1:first-child");
+  if (first && opts.viewHeadings[0]?.level === 1) opts.viewHeadings[0].sourceTitle = first.textContent.trim();
   return _pbpRawBlockOneLine('<div data-pbp-reading="">' + clone.innerHTML + "</div>");
 }
 

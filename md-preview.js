@@ -5341,7 +5341,8 @@ const _pbpReaderBoot = (async function () {
       }
       if (info.math) await ensureKatex();
       if (typeof pbpMermaidWarmExport === "function") await pbpMermaidWarmExport(renderedView);
-      const epub = pbpBuildEpub({ md, meta, images: emb.fetched, ask: opts.ask, math: !!info.math, hljsCss });
+      const epub = pbpBuildEpub({ md, meta, images: emb.fetched, ask: opts.ask, math: !!info.math, hljsCss,
+        viewHeadings: opts.viewHeadings });
       await requireExportOwner(job);
       downloadFile(safeTitle + (job.askOnly ? "-qa" : "") + ".epub", epub, "application/epub+zip");
     } catch (e) {
