@@ -1161,6 +1161,13 @@ body.tr-only #rendered-view blockquote blockquote > .pb-comment-body:first-child
   margin: 1em 0;
   padding-inline-start: 1.75em;
 }
+/* Outside markers must fit inside the list's paint containment. Reset the
+   allowance on nested lists; only long counters need more than the default. */
+#rendered-view ol {
+  --pbp-marker-width: 0ch;
+  padding-inline-start: max(1.75em, var(--pbp-marker-width) + 0.85em);
+  overflow-clip-margin: 1em; /* extra tracking in user spacing overrides */
+}
 #rendered-view li {
   margin: 0.35em 0;
   /* Was a hardcoded 1.7 -- folded into the shared leading tier so lists move
@@ -1318,10 +1325,33 @@ body.tr-only #rendered-view blockquote blockquote > .pb-comment-body:first-child
 #rendered-view figure.pb-mermaid { margin: 1.5em 0; text-align: center; }
 #rendered-view figure.pb-mermaid img { max-width: 100%; height: auto; }
 
+/* Keep the TeX runs (including fraction numerators) and scroll origin in
+   mathematical order even inside an RTL article or translation. */
+.katex, .katex-display { direction: ltr; unicode-bidi: isolate; }
+
 /* KaTeX display equations: establish an independent block formatting context
    so wide equations scroll horizontally in place and Chromium 147's inline/
    pretty line-breaker never loops on block-in-inline .katex-display spans. */
 .katex-display { overflow-x: auto; overflow-y: hidden; }
+
+@media screen {
+  /* Grid keeps the math baseline when overflow is auto. Scroll the equation
+     as a unit: breaking before a wide radical strands "d =" on a line that
+     goes blank on scroll. Compensated padding protects overhanging scripts. */
+  #rendered-view .katex:not(.katex-display > .katex) {
+    display: inline-grid;
+    max-inline-size: 100%;
+    white-space: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 0.4em 0.2em;
+    margin: -0.4em -0.2em;
+  }
+  #rendered-view .katex:focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: -0.3em;
+  }
+}
 
 /* Horizontal rule */
 #rendered-view hr {

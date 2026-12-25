@@ -699,12 +699,10 @@ let _pbpSearchRegexOn = false;
 let _pbpSearchLastQuery = "";
 let _pbpSearchLastIdx = 0;
 
-// Searchable text of a candidate: textContent, except that text inside an
-// hidden subtree or injected UI row nested anywhere under the
-// candidate (an image-fix row lands inside .pb-table-wrap, a wrapper div, a
-// forum comment body) is replaced by NUL of equal length, so offsets still
-// line up with _pbpAskRangeFromOffsets and no hit can land in the chrome.
-const _PBP_SEARCH_UI_SEL = ".pbp-img-fix-ui, .pb-tr-err, [hidden]";
+// Mask hidden text and injected UI with equal-length NULs to preserve offsets
+// for _pbpAskRangeFromOffsets. KaTeX's clipped MathML includes both the
+// semantic formula and its TeX source; only its visible HTML can show a hit.
+const _PBP_SEARCH_UI_SEL = ".pbp-img-fix-ui, .pb-tr-err, [hidden], .katex-mathml";
 function _pbpSearchInClosedDetails(p, boundaryEl) {
   let cur = p;
   let child = null;
@@ -845,7 +843,8 @@ function _pbpSearchHorizontalScroller(range, rootEl) {
   const stop = rootEl ? rootEl.parentElement : null;
   while (cur && cur !== stop) {
     if (cur.tagName === "PRE" || cur.tagName === "TABLE"
-        || (cur.classList && (cur.classList.contains("pb-table-wrap") || cur.classList.contains("katex-display")))) {
+        || (cur.classList && (cur.classList.contains("pb-table-wrap")
+          || cur.classList.contains("katex-display") || cur.classList.contains("katex")))) {
       if (cur.scrollWidth > cur.clientWidth + 1) {
         const ox = typeof getComputedStyle === "function" ? getComputedStyle(cur).overflowX : "auto";
         if (ox === "auto" || ox === "scroll") return cur;

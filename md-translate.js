@@ -3470,7 +3470,9 @@ function _pbpTrFill(st, w, shieldedTranslation) {
   // off the attribute and inherits as before.
   if (trLang) div.lang = trLang;
   else div.removeAttribute("lang");
-  div.innerHTML = pbpReaderLazyImages(renderMarkdown(restored));
+  const html = pbpReaderLazyImages(renderMarkdown(restored));
+  div.innerHTML = html;
+  if (html.includes("<ol")) pbpReaderFitListMarkers(div);
   _pbpTrMarkSharedImages(orig, div);
   // A loose source list (items wrapped in <p>) usually comes back from the
   // model without its blank lines, so marked renders it tight and the

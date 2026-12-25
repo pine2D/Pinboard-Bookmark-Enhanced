@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { rmSync } from 'node:fs';
+import { appendFileSync, rmSync } from 'node:fs';
 import { startQa } from '../scripts/qa-session.mjs';
 import { makeReaderSamples } from '../scripts/reader-samples.mjs';
 import jumpArticle from './fixtures/reader-samples/long.js';
@@ -33,6 +33,53 @@ async function readSample(page, width, params, height = 860) {
     for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame);
     document.getElementById('rendered-view').focus({ preventScroll: true });
   });
+}
+
+async function checkMathAndMarkers(page) {
+  // Add one stress case to this run's temporary copy, through the same
+  // Markdown, direction detection and lazy KaTeX path as the sample kit.
+  const wide = 'd=\\sqrt{(x_1-x_2)^2+(y_1-y_2)^2+(z_1-z_2)^2+(t_1-t_2)^2+9876}';
+  const list = (start, count) => Array.from({ length: count }, (_, i) => (start + i) + '. المحطة').join('\n');
+  const article = { title: 'سجل المحطة', lang: 'ar', math: true, markdown: [
+    'المسافة بين النقطتين $' + wide + '$ هنا.', 'عدد الركاب $n=12-3=9$ في المحطة.',
+    '$$\\frac{12-3}{3}=3$$', list(1, 2), 'القسم الثاني', list(97, 6), 'القسم الثالث', list(1, 101)
+  ].join('\n\n') };
+  appendFileSync(new URL('articles.js', pathToFileURL(index)), 'articles.math = ' + JSON.stringify(article) + ';\n');
+  await readSample(page, 390, { article: 'math' });
+  const view = page.locator('#rendered-view');
+  await view.locator('.katex-display').waitFor();
+  assert.equal(await view.getAttribute('dir'), 'rtl');
+  await page.evaluate(() => document.fonts.ready);
+  await page.keyboard.press('/');
+  await page.locator('#search-input').fill('9876');
+  await page.waitForFunction(() => document.getElementById('search-count').textContent === '1 / 1');
+  const math = await view.evaluate(root => {
+    const [wide, short, fraction] = root.querySelectorAll('.katex');
+    const left = (el, text) => [...el.querySelectorAll('.katex-html span')].find(n =>
+      !n.childElementCount && n.textContent === text).getBoundingClientRect().left;
+    const hit = CSS.highlights.get('pbp-search-current').values().next().value;
+    const rect = hit.getBoundingClientRect(), box = wide.getBoundingClientRect();
+    return {
+      tex: wide.querySelector('annotation[encoding="application/x-tex"]').textContent,
+      visible: wide.querySelector('.katex-html').contains(hit.startContainer)
+        && wide.scrollLeft > 0 && rect.left >= box.left && rect.right <= box.right + 1,
+      fits: wide.scrollHeight === wide.clientHeight && short.scrollWidth === short.clientWidth
+        && root.scrollWidth === root.clientWidth,
+      order: left(short, 'n') < left(short, '12') && left(short, '12') < left(short, '9')
+        && left(fraction, '12') < left(fraction, '−')
+    };
+  });
+  assert.deepEqual(math, { tex: wide, visible: true, fits: true, order: true });
+  await page.keyboard.press('Escape');
+  const markers = await view.locator('ol').evaluateAll(lists => lists.map(ol => {
+    const style = getComputedStyle(ol.firstElementChild, '::marker');
+    const ctx = document.createElement('canvas').getContext('2d');
+    ctx.font = style.fontSize + ' ' + style.fontFamily;
+    const last = ol.start + ol.childElementCount - 1;
+    const padding = parseFloat(getComputedStyle(ol).paddingInlineStart);
+    return [last, padding >= ctx.measureText(last + '. ').width, padding / parseFloat(style.fontSize) > 1.76];
+  }));
+  assert.deepEqual(markers, [[2, true, false], [102, true, true], [101, true, true]]);
 }
 
 async function checkTocFollow(page) {
@@ -345,6 +392,7 @@ try {
   await inside('html[data-sample="long"] #preview-url:not([href="' + before + '"])').waitFor();
   await inside('body.tr-only').waitFor();
   assert.equal(await view.evaluate(el => el.ownerDocument.defaultView.scrollY), 0);
+  await checkMathAndMarkers(page);
   await checkReadingKeys(page);
   await checkTocFollow(page);
   await checkViewportResize(page);

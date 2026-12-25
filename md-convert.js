@@ -1173,6 +1173,23 @@ function pbpReaderLazyImages(html) {
   return html.replace(/<img(?=\s)/gi, '<img loading="lazy" decoding="async"');
 }
 
+// Size native decimal markers without measuring off-screen layout. A list
+// can cross a power of ten, start partway through, or reset mid-list.
+function pbpReaderFitListMarkers(root) {
+  for (const list of root.querySelectorAll("ol")) {
+    let number = list.reversed && !list.hasAttribute("start") ? list.childElementCount : list.start;
+    const step = list.reversed ? -1 : 1;
+    let digits = 0;
+    for (const item of list.children) {
+      if (item.tagName !== "LI") continue;
+      if (item.hasAttribute("value")) number = item.value;
+      digits = Math.max(digits, String(number).length);
+      number += step;
+    }
+    if (digits > 2) list.style.setProperty("--pbp-marker-width", digits + "ch");
+  }
+}
+
 // Repair changes the display resource only. These internal attributes are
 // forbidden in rendered input; they travel with cloneNode and selection ranges.
 function pbpReaderImageSource(img) {
