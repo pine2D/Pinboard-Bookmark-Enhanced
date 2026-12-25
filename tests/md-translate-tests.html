@@ -324,13 +324,18 @@ function makeOpenAiSseResponse(opts = {}) {
       view.lang = "en";
       view.innerHTML = renderMarkdown(["## Water", '- High\n- Low', pic + '\n*River level.*',
         '| City |\n| --- |\n| Kyoto |', '[Back](#water) <ruby>川<rt>かわ</rt></ruby> <span lang="ar" dir="rtl">نهر</span>',
-        '~~~js\nconst a = 1;\nconst b = 2;\n~~~'].join("\n\n"));
+        '~~~js\nconst a = 1;\nconst b = 2;\n~~~', pic, '*Figure 2: Rainfall.*'].join("\n\n"));
       pbpMarkFigureCaptions(view);
       const st = { mode: "original", target: { code: "zh-CN" }, trMd: {}, rev: 0 };
       try {
         const blocks = pbpAiIndexBlocks(view);
         const texts = ["水位", "- 高\n- 低", pic + " _河流水位。_", "| 城市 |\n| --- |\n| 京都 |"];
         for (const [i, text] of texts.entries()) _pbpTrFill(st, { n: blocks[i].n, rev: 0, shielded: { slots: [] } }, text);
+        const separate = blocks.find(b => b.el.matches(".pb-figure-note"));
+        _pbpTrFill(st, { n: separate.n, rev: 0, shielded: { slots: [] } }, "_雨量变化。_");
+        const img = view.querySelector("img");
+        img.dataset.pbpLbLabel = "1";
+        img.setAttribute("aria-label", "Zoom");
         const button = document.createElement("button");
         button.className = "pb-copy-code"; button.textContent = "copy control";
         view.querySelector("pre").append(button);
@@ -345,7 +350,10 @@ function makeOpenAiSseResponse(opts = {}) {
           assert(doc.querySelectorAll("h2").length === 2 && doc.querySelectorAll('a[href="#water"]').length === 2,
             "one heading plus contents, source jump and contents link");
           assert(doc.querySelector('p span[lang="ar"][dir="rtl"]'), "mixed direction");
-          assert(doc.querySelector("ruby rt").textContent === "かわ" && doc.querySelectorAll("figure img").length === 1, "ruby and one image");
+          assert(doc.querySelector("ruby rt").textContent === "かわ" && doc.querySelectorAll("figure img").length === 2, "ruby and one image per figure");
+          const cap = doc.querySelectorAll("figcaption")[1];
+          assert(cap.textContent.endsWith("雨量变化。") && !doc.querySelector("img[aria-label=Zoom]"), "separate caption belongs to its image, without live actions");
+          assert((doc === tr ? cap : cap.querySelector("[lang]")).lang === "zh-Hans", "caption language");
           assert(!doc.querySelector(".pb-table-wrap .pb-table-wrap,[data-pb],[data-pb-tr],button") &&
             doc.querySelector("pre").textContent.trim() === "const a = 1;\nconst b = 2;", "no nested scrolling or live controls");
         }

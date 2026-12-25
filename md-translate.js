@@ -1125,6 +1125,10 @@ function _pbpTrPreparePairs(clone, mode) {
     // Translated tables already have their own scroll wrapper.
     const source = src.parentElement.matches(".pb-table-wrap") ? src.parentElement : src;
     if (source !== src) source.after(tr);
+    // A caption after a blank line has its own translated paragraph.
+    // Keep it adjacent to the shared image until export builds the figure.
+    const separate = src.matches("p.pb-figure-note") && tr.childElementCount === 1
+      && tr.firstElementChild.matches("p.pb-figure-note");
     if (mode !== "bilingual") {
       const titles = Array.from(tr.querySelectorAll(heading));
       const originals = src.matches(heading) ? [src] : src.querySelectorAll(heading);
@@ -1135,6 +1139,12 @@ function _pbpTrPreparePairs(clone, mode) {
         titles.push(title);
       }
       titles.forEach((title, i) => { if (originals[i]?.id) title.id = originals[i].id; });
+      if (separate) {
+        const line = tr.firstElementChild;
+        if (tr.lang) line.lang = tr.lang;
+        line.dir = tr.dir;
+        tr.replaceWith(line);
+      }
       src.remove();
       if (source !== src && !source.firstElementChild) source.remove();
       continue;
@@ -1147,8 +1157,8 @@ function _pbpTrPreparePairs(clone, mode) {
     }
     // A shared standalone picture has one caption with two language runs.
     const note = src.querySelector(":scope > em.pb-caption");
-    const other = tr.querySelector(":scope > p.pb-picture > em.pb-caption");
-    if (note && other && tr.childElementCount === 1 && tr.querySelector("[data-pb-tr-dup]")) {
+    const other = tr.querySelector(":scope > :is(p.pb-picture,p.pb-figure-note) > em.pb-caption");
+    if (note && other && tr.childElementCount === 1 && (separate || tr.querySelector("[data-pb-tr-dup]"))) {
       const label = doc.createElement("span");
       label.dataset.pbpTranslation = "";
       if (tr.lang) label.lang = tr.lang;
@@ -1182,6 +1192,7 @@ function _pbpTrReadingView(mode, opts) {
     if (el.matches("img")) {
       el.removeAttribute("loading");
       el.removeAttribute("decoding");
+      if (el.dataset.pbpLbLabel === "1") el.removeAttribute("aria-label");
     }
     if (el.matches("em.pb-caption")) el.dataset.pbpCaption = "";
     for (const attr of el.getAttributeNames()) {

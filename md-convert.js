@@ -1358,6 +1358,8 @@ function pbpPrepareExportLayout(root) {
     if (p.hasAttribute("data-pbp-source")) figure.dataset.pbpSource = "";
     const caption = root.ownerDocument.createElement("figcaption");
     const line = note.parentElement;
+    if (line.lang) caption.lang = line.lang;
+    if (line.dir) caption.dir = line.dir;
     caption.append(...note.childNodes);
     figure.append(p.firstElementChild, caption);
     if (line && line !== p) line.remove();
@@ -2234,6 +2236,7 @@ function downloadFile(filename, content, mimeType) {
 // <style> block ends up first in the exported document.
 const PBP_EXPORT_PAIR_CSS = `
 :root [data-pbp-source]{margin-bottom:0;break-after:avoid}
+:root :is(h1,h2)[data-pbp-source]{border-bottom:none;padding-bottom:0}
 :root [data-pbp-source] :is(li,p,ol,ul,blockquote,table):last-child:not([data-pbp-source] :not(:last-child) *){margin-bottom:0}
 :root [data-pbp-translation]{display:block;margin:.35em 0 1em;line-height:1.65;font-size:.95em;break-before:avoid}
 :root [data-pbp-translation]>:first-child{margin-top:0}
@@ -2263,10 +2266,10 @@ html,body{margin:0;background:var(--x-bg)}
 .export-doc pre code{background:none;padding:0;border-radius:0;font-size:13px}
 .export-doc blockquote{border-inline-start:3px solid var(--x-bq-bd);background:var(--x-bq-bg);color:var(--x-bq-fg);padding:12px 20px;margin:1.5em 0;border-start-end-radius:6px;border-end-end-radius:6px}
 .export-doc blockquote p{margin:.4em 0}
-.export-doc blockquote>p:first-child>strong:first-child{color:var(--x-bq-bd)}
+.export-doc :is(blockquote,blockquote>div:first-child)>p:first-child>strong:first-child{color:var(--x-bq-bd)}
 .export-doc blockquote blockquote{position:relative;background:transparent;border-inline-start:1px solid rgba(128,128,128,.4);padding-block:4px;padding-inline:16px 0;margin:.4em 0;border-radius:0}
-.export-doc blockquote blockquote>p:first-child{position:relative}
-.export-doc blockquote blockquote>p:first-child::before{content:"";position:absolute;inset-inline-start:-16px;top:50%;width:14px;height:1px;background:rgba(128,128,128,.4);transform:translateY(-50%)}
+.export-doc :is(blockquote blockquote,blockquote blockquote>div:first-child)>p:first-child{position:relative}
+.export-doc :is(blockquote blockquote,blockquote blockquote>div:first-child)>p:first-child::before{content:"";position:absolute;inset-inline-start:-16px;top:50%;width:14px;height:1px;background:rgba(128,128,128,.4);transform:translateY(-50%)}
 .export-doc img{max-width:100%;height:auto;border-radius:8px;margin:1.5em 0;border:1px solid var(--x-bd)}
 .export-doc figure{margin:1.5em 0;text-align:center}
 .export-doc figure img{display:block;margin:0 auto}

@@ -302,7 +302,7 @@ function pbpBuildEpub({ md, meta, images, ask, math = false, hljsCss = "" }) {
   if (host.querySelector("math")) properties.push("mathml");
   if (host.querySelector('img[src^="https://" i], img[src^="http://" i], img[src^="//"]')) properties.push("remote-resources");
   contentItem.properties = properties.join(" ");
-  const css = PBP_EPUB_CSS + (host.querySelector("[data-pbp-translation]") ? PBP_EXPORT_PAIR_CSS : "")
+  const css = PBP_EPUB_CSS + (host.querySelector("[data-pbp-translation], [data-pbp-caption]") ? PBP_EXPORT_PAIR_CSS : "")
     + (hljsCss && host.querySelector(".hljs") ? "\n" + hljsCss : "");
   // host is an HTML-namespace <div> -- XMLSerializer stamps xmlns="…xhtml" on the
   // root element; the strip regex tolerates that (and any other) attribute text.
