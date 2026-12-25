@@ -48,15 +48,20 @@ async function checkTableScroll(page) {
     });
   });
   assert.deepEqual(fields, [['06:00', 1], ['1.24', 1], ['NORTH-0421-0600', 1]]);
-  await page.keyboard.press('/');
-  await page.locator('#search-input').fill('NORTH-0421-0600');
-  await page.waitForFunction(() => {
-    const wrap = document.querySelector('#rendered-view .pb-table-wrap');
-    const rect = CSS.highlights.get('pbp-search-current')?.values().next().value?.getBoundingClientRect();
-    const box = wrap.getBoundingClientRect();
-    return rect && wrap.scrollLeft > 0 && rect.left >= box.left && rect.right <= box.right && scrollX === 0;
-  });
-  await page.keyboard.press('Escape');
+  async function searchCell(text) {
+    await page.keyboard.press('/');
+    await page.locator('#search-input').fill(text);
+    await page.waitForFunction(text => {
+      const wrap = document.querySelector('#rendered-view .pb-table-wrap');
+      const hit = CSS.highlights.get('pbp-search-current')?.values().next().value;
+      if (!hit || hit.toString() !== text || !wrap.contains(hit.startContainer)) return false;
+      const rect = hit.getBoundingClientRect(), box = wrap.getBoundingClientRect();
+      return rect.left >= box.left && rect.right <= box.right && scrollX === 0;
+    }, text);
+    await page.keyboard.press('Escape');
+  }
+  await searchCell('NORTH-0421-0600');
+  assert.ok(await wrap.evaluate(el => el.scrollLeft > 0));
   assert.ok(await wrap.evaluate(el => {
     el.scrollLeft = el.scrollWidth;
     return el.scrollLeft > 0 && el.querySelector('tbody td:last-child').getBoundingClientRect().right
@@ -80,6 +85,9 @@ async function checkTableScroll(page) {
   });
   assert.ok(start !== 'none' && end !== 'none' && start !== end);
   assert.deepEqual([rtlStart, rtlEnd], [end, start]);
+  await searchCell('06:00');
+  await searchCell('NORTH-0421-0600');
+  assert.ok(await wrap.evaluate(el => el.scrollLeft < 0));
 }
 
 async function checkNarrowLists(page) {

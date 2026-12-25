@@ -895,8 +895,8 @@ function _pbpSearchCalibrateToHit(el, range) {
       const hRect = range.getBoundingClientRect();
       if (hRect.left < sRect.left + EDGE || hRect.right > sRect.right - EDGE) {
         const targetCenter = hScroller.scrollLeft + (hRect.left - sRect.left) + hRect.width / 2;
-        const maxLeft = Math.max(0, hScroller.scrollWidth - hScroller.clientWidth);
-        hScroller.scrollLeft = Math.round(Math.max(0, Math.min(maxLeft, targetCenter - hScroller.clientWidth / 2)));
+        // The browser clamps to the actual range, which is negative in RTL.
+        hScroller.scrollLeft = Math.round(targetCenter - hScroller.clientWidth / 2);
       }
     }
   } finally {
