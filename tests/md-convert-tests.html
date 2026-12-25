@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1118"><title>md-convert Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1119"><title>md-convert Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -3776,6 +3776,11 @@ window._pbpEpubIntegrationDone = (async () => {
       && doc.querySelector('a[href="#highlights"]') && doc.querySelector('a[href="#highlights-1"]'));
   }
   const mathBook = await readBook(tex, { math: true });
+  const nativeHtml = parser.parseFromString(composeStyledHtml(tex, meta, { math: true }), "text/html");
+  check("standalone MathML keeps display mode and print source, EPUB keeps only native math",
+    nativeHtml.querySelectorAll('.katex-display[data-pbp-tex] > math[display="block"]').length === 2
+    && nativeHtml.querySelector('.katex:not(.katex-display)').dataset.pbpTex === "E=mc^2"
+    && !mathBook.content.querySelector("[data-pbp-tex]"));
   const productBook = await readBook("Costs $50 each. Let $f*g + h*k$.", { math: true });
   check("EPUB preserves literal prices and a single native product in MathML",
     productBook.content.querySelector("p")?.textContent.startsWith("Costs $50 each.")

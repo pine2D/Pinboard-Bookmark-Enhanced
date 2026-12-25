@@ -2112,6 +2112,28 @@ body.rail-open .rail-toggle .rail-toggle-close { display: block; }
   body.tr-bilingual #rendered-view [data-pb-tr-done] { break-after: avoid; }
   body.tr-bilingual #rendered-view .pb-tr { break-before: avoid; }
   #rendered-view :is(th,td) { padding: .4em; }
+  /* Break between KaTeX groups first. Keep the width of an indivisible
+     radical or matrix measurable while printing its complete source
+     instead of clipping it. Mirror the standalone sheet in md-convert. */
+  .katex[data-pbp-tex] {
+    display: inline-grid;
+    grid-template-columns: minmax(0, 1fr);
+    max-inline-size: calc(100% - 1em); /* leave room for closing punctuation */
+    overflow: auto hidden;
+    white-space: normal;
+    container-type: scroll-state;
+  }
+  .katex-display > .katex[data-pbp-tex] { display: grid; max-inline-size: 100%; white-space: normal; }
+  @container scroll-state(scrollable: inline) {
+    .katex[data-pbp-tex] > .katex-html { visibility: hidden; block-size: 0; }
+    .katex[data-pbp-tex]::after {
+      content: attr(data-pbp-tex);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      text-align: start;
+      font: 11pt/1.45 monospace;
+    }
+  }
   #rendered-view :is(p,li) { widows: 2; orphans: 2; }
   /* H2b: forcing color-scheme:light above does NOT stop the dark hljs
      stylesheet from painting. Its <link media> is a `prefers-color-scheme`

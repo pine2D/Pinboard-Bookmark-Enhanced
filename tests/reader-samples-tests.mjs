@@ -497,6 +497,17 @@ async function checkMathAndMarkers(page) {
     return [last, padding >= ctx.measureText(last + '. ').width, padding / parseFloat(style.fontSize) > 1.76];
   }));
   assert.deepEqual(markers, [[2, true, false], [102, true, true], [101, true, true]]);
+  // With the same page width, only the unbreakable radical needs a
+  // printable substitute. A short equation keeps its visible glyphs.
+  try {
+    await page.emulateMedia({ media: 'print' });
+    await page.waitForFunction(() =>
+      getComputedStyle(document.querySelector('#rendered-view .katex'), '::after').content.includes('9876'));
+    const paper = await view.locator('.katex').evaluateAll(nodes => nodes.map(el => [
+      getComputedStyle(el.querySelector('.katex-html')).visibility, getComputedStyle(el, '::after').content !== 'none'
+    ]));
+    assert.deepEqual(paper, [['hidden', true], ['visible', false], ['visible', false]]);
+  } finally { await page.emulateMedia({ media: null }); }
 }
 
 async function checkTocFollow(page) {

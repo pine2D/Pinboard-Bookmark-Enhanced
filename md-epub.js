@@ -172,7 +172,7 @@ th,td{border:1px solid #999;padding:.4em .6em;overflow-wrap:anywhere}
 th:not([align]),td:not([align]){text-align:start}
 thead th,tr>th{font-weight:bold;background:#eee}
 pre,pre code,pre code.hljs{white-space:pre-wrap;overflow-wrap:anywhere;overflow:visible;direction:ltr;text-align:left}
-.katex{direction:ltr;unicode-bidi:isolate;display:inline-block;max-width:100%;overflow-x:auto}
+.katex{direction:ltr;unicode-bidi:isolate;display:inline-grid;max-width:100%;overflow-x:auto;overflow-y:hidden}
 .katex-display{display:block;text-align:center;margin:1em 0}
 img{max-width:100%;height:auto}
 figure{margin:1.5em 0;text-align:center}
@@ -256,10 +256,8 @@ function pbpBuildEpub({ md, meta, images, ask, math = false, hljsCss = "", viewH
   if (typeof hljs !== "undefined" && typeof highlightCodeBlocks === "function") highlightCodeBlocks(host);
   if (math && typeof renderMathInElement === "function") {
     try {
-      pbpRenderMath(host, "mathml");
+      pbpRenderMath(host, "mathml", { printable: false });
     } catch (_) { /* swallow-ok: math rendering failure leaves unprocessed TeX readable */ }
-    // The MathML-only renderer supplies display="block" but omits the display wrapper class.
-    for (const el of host.querySelectorAll('.katex > math[display="block"]')) el.parentElement.classList.add("katex-display");
   }
   // B1: mermaid fences already rendered on the page swap to their cached
   // light-theme data-URI figures (data URLs in img are EPUB-3.3-legal and

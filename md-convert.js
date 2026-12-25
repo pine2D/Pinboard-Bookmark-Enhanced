@@ -2287,7 +2287,8 @@ html,body{margin:0;background:var(--x-bg)}
 @media screen{
 .export-doc .pb-table-field{white-space:nowrap}
 .export-doc .pb-table-text{min-inline-size:min(10em,40vw)}
-.export-doc .katex:not(.katex-display > .katex){display:inline-grid;max-inline-size:100%;white-space:nowrap;overflow-x:auto;overflow-y:hidden;padding:.4em .2em;margin:-.4em -.2em}
+@media screen{.export-doc .katex:not(.katex-display,.katex-display > .katex){display:inline-grid;max-inline-size:100%;white-space:nowrap;overflow-x:auto;overflow-y:hidden;padding:.4em .2em;margin:-.4em -.2em}}
+.export-doc .katex.katex-display{display:block;text-align:center;margin:1em 0}
 }
 .export-doc table:not(.pb-table-wrap>table,.pbp-infobox){display:block;overflow-x:auto}
 .export-doc table{border-collapse:collapse;width:100%;margin:1.5em 0;font-size:.9375em;border:1px solid var(--x-bd);border-radius:8px;overflow:hidden}
@@ -2324,6 +2325,12 @@ ${PBP_EXPORT_PAIR_CSS}
 .export-doc :is(h1,h2,h3,h4,h5,h6){break-after:avoid}
 .export-doc :is(figure,tr){break-inside:avoid}
 .export-doc :is(th,td){padding:.4em}
+.export-doc .katex[data-pbp-tex]{display:inline-grid;grid-template-columns:minmax(0,1fr);max-inline-size:calc(100% - 1em);overflow:auto hidden;white-space:normal;container-type:scroll-state}
+.export-doc .katex-display>.katex[data-pbp-tex],.export-doc .katex.katex-display[data-pbp-tex]{display:grid;max-inline-size:100%}
+@container scroll-state(scrollable:inline){
+.export-doc .katex[data-pbp-tex]>:is(.katex-html,math){visibility:hidden;block-size:0}
+.export-doc .katex[data-pbp-tex]::after{content:attr(data-pbp-tex);white-space:pre-wrap;overflow-wrap:anywhere;text-align:start;font:11pt/1.45 monospace}
+}
 }
 @media print{:root{--x-fg:#1a202c;--x-mut:#5a6473;--x-bd:#e2e8f0;--x-bdl:#eef2f7;--x-link:#2563eb;--x-code-bg:#f1f5f9;--x-code-fg:#334155;--x-bq-bd:#2563eb;--x-bq-bg:#f0f9ff;--x-bq-fg:#334155;--x-stripe:#f8fafc;--x-surface:#fff;--x-bg:#fff;--x-pre-bg:#fff}html,body{background:#fff}.export-doc{max-width:100%;padding:0}.export-doc pre,.export-doc pre code,.export-doc pre span{color:#1f2328 !important;background:transparent !important}}
 `;
@@ -2711,7 +2718,7 @@ function _pbpEscapeTexMdEmphasis(s) {
 
 // KaTeX pairs successive dollars even in "$5 to $10. Let $x=2$". Isolate
 // just the price signs in the rendered tree; keep source and copies literal.
-function pbpRenderMath(root, output = "htmlAndMathml") {
+function pbpRenderMath(root, output = "htmlAndMathml", { printable = true } = {}) {
   if (/\$\d/.test(root.textContent)) {
     const doc = root.ownerDocument;
     const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -2736,6 +2743,19 @@ function pbpRenderMath(root, output = "htmlAndMathml") {
     delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }],
     throwOnError: false, output
   });
+  // Native MathML has no outer display wrapper. Mark its block formulas
+  // for both standalone HTML without the stylesheet and EPUB.
+  if (output === "mathml") {
+    for (const math of root.querySelectorAll('.katex > math[display="block"]')) math.parentElement.classList.add("katex-display");
+  }
+  // A data attribute carries no extra text nodes for search, selection
+  // or speech. Only an equation still overflowing on paper uses it.
+  if (printable) {
+    for (const el of root.querySelectorAll(".katex")) {
+      const tex = el.querySelector('annotation[encoding="application/x-tex"]')?.textContent;
+      if (tex) el.dataset.pbpTex = tex;
+    }
+  }
 }
 
 function pbpLatexNormalize(md) {
