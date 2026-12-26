@@ -1747,7 +1747,11 @@ async function _pbpTrProbeCache(st) {
       const workHashes = videoPage && new Set(work.map(w => w.hash));
       // The saved block can be beyond the original's temporary scroll range.
       // Rotate the walk, never the queue used for Continue or export.
-      const n = window.pbpReaderScroll?.pendingBlock?.() || st.viewTopBlock;
+      // The scroll listener can be a frame behind, or miss a paragraph gap.
+      // Probe once here rather than adding extra reads to every scroll frame.
+      const pending = window.pbpReaderScroll?.pendingBlock?.();
+      const view = !pending && !videoPage && window.scrollY > 0 && document.getElementById("rendered-view");
+      const n = pending || (view && _pbpTrViewportBlock(view, true)?.n) || st.viewTopBlock;
       const start = n ? Math.max(0, work.findIndex(w => w.n >= n)) : 0;
       const replay = {};
       let preference, saved;

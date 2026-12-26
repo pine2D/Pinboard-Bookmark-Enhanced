@@ -1553,7 +1553,7 @@ function pbpReaderTrackResize(view) {
 // corrections tied to the view that started them, including across an IDB await.
 function pbpReaderInitScroll(url, renderedView, readingBlocks) {
   const handled = new Set();
-  let pending = null, revision = 0, saveTimer, afterReplay;
+  let pending = null, revision = 0, saveTimer, afterReplay, releaseReplay;
   let readingTouched = false;
   let _pbpScrollRestoreUntil = 0;
   const timeline = () => window.pbpVideoTimelineScroll?.();
@@ -1571,14 +1571,24 @@ function pbpReaderInitScroll(url, renderedView, readingBlocks) {
     _pbpScrollRestoreUntil = Date.now() + 1000;
   }
 
+  function invalidatePosition() {
+    pending = null;
+    afterReplay = null;
+    revision++;
+    // Wheel and keyboard events precede native scrolling. Let replay sample
+    // the new viewport next frame, even if the abandoned IDB read is slow.
+    if (releaseReplay) {
+      requestAnimationFrame(releaseReplay);
+      releaseReplay = null;
+    }
+  }
+
   function cancel(view = activeView()) {
     if (!view) return;
     handled.add(view);
     if (view === "reading") readingTouched = true;
     if (view === activeView()) {
-      pending = null;
-      afterReplay = null;
-      revision++;
+      invalidatePosition();
       _pbpScrollRestoreUntil = 0;
     }
   }
@@ -1777,9 +1787,7 @@ function pbpReaderInitScroll(url, renderedView, readingBlocks) {
     // It has no session position until the reader actually visits it.
     const remember = handled.has(view) && (!initial || readingTouched);
     if (remember) save(view); // geometry still belongs to the outgoing view
-    pending = null;
-    afterReplay = null;
-    revision++;
+    invalidatePosition();
     suppressScroll();
     if (initial && !remember) handled.delete(view);
     return remember;
@@ -1789,7 +1797,17 @@ function pbpReaderInitScroll(url, renderedView, readingBlocks) {
     afterReplay = null;
     position?.resume();
   }
-  return { restore, leave, cancel, translationRestored, pendingBlock: () => afterReplay?.n };
+  function restoreInitial() {
+    return new Promise(resolve => {
+      releaseReplay = resolve;
+      requestAnimationFrame(() => requestAnimationFrame(async () => {
+        try { await restore(renderedView.hidden ? "timeline" : "reading"); }
+        catch (err) { console.warn("[reader] initial position unavailable:", pbpSafeErrorName(err)); }
+        finally { releaseReplay?.(); releaseReplay = null; }
+      }));
+    });
+  }
+  return { restoreInitial, restore, leave, cancel, translationRestored, pendingBlock: () => afterReplay?.n };
 }
 
 const _pbpReaderBoot = (async function () {
@@ -5119,9 +5137,7 @@ const _pbpReaderBoot = (async function () {
   // Give the article one layout pass. Video retries its own view after the
   // final transcript batch and on first entry if it opened in the other view.
   const scroll = window.pbpReaderScroll;
-  scroll.initialRestore = new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-    .then(() => scroll.restore(renderedView.hidden ? "timeline" : "reading"))
-    .catch(err => console.warn("[reader] initial position unavailable:", pbpSafeErrorName(err)));
+  scroll.initialRestore = scroll.restoreInitial();
 
   // Copy buttons
   document.getElementById("btn-copy-md").addEventListener("click", async (e) => {

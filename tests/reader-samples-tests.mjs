@@ -1318,9 +1318,10 @@ async function checkReplayInteraction(page) {
 }
 
 // Hold only the real reading-position lookup, long enough for cached
-// translation preparation to finish. Input must still cancel the old point.
+// translation preparation to finish. Once the user takes over, replay must
+// follow the visible text without waiting for the obsolete read to finish.
 async function checkDelayedPosition(page) {
-  for (const wheel of [false, true]) {
+  for (const action of ['restore', 'wheel', 'gap']) {
     await page.evaluate(async () => {
       const st = _pbpTrState;
       const point = { n: 159, side: 'tr', frac: .25, ts: Date.now() };
@@ -1340,26 +1341,40 @@ async function checkDelayedPosition(page) {
           return result;
         };
         window._pbpTrPrepareFill = (st, w, ...args) => {
-          if (st.replay) window.firstReplayBlock ??= w.n;
+          if (st.replay && !window.firstReplayBlock) {
+            window.firstReplayBlock = w.n;
+            const rect = pbpAiBlockEl(w.n).getBoundingClientRect();
+            window.firstVisible = rect.bottom > 0 && rect.top < 24;
+          }
           return prepare(st, w, ...args);
         };
       }, { once: true, capture: true }));
       await next.goto(page.url());
       await next.waitForFunction(() => !!window.releasePosition && _pbpTrState?.work.length === 220);
       assert.equal(await next.evaluate(() => window.firstReplayBlock), undefined);
-      if (wheel) {
+      if (action === 'wheel') {
         await next.mouse.move(640, 420);
         await next.mouse.wheel(0, 360);
-        await next.waitForFunction(() => scrollY > 0);
+      } else if (action === 'gap') {
+        await next.evaluate(() => {
+          const top = pbpAiBlockEl(6).getBoundingClientRect().top;
+          scrollBy({ top: top - 7, behavior: 'instant' });
+          const x = pbpAiBlockEl(6).getBoundingClientRect().left + 50;
+          if (document.elementFromPoint(x, 1)?.closest('[data-pb]')) throw new Error('expected paragraph gap');
+        });
       }
+      if (action !== 'restore') await next.locator('body.tr-bilingual').waitFor({ timeout: 5000 });
       await next.evaluate(() => window.releasePosition());
       await next.locator('html[data-sample="long"] body.tr-bilingual').waitFor();
-      const state = await next.evaluate(() => {
+      const state = await next.evaluate(async () => {
+        for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
         const r = pbpAiBlockEl(159).nextElementSibling.getBoundingClientRect();
-        return { first: window.firstReplayBlock, distance: Math.abs(r.top + .25 * r.height), y: scrollY };
+        return { first: window.firstReplayBlock, visible: window.firstVisible, distance: Math.abs(r.top + .25 * r.height), y: scrollY };
       });
-      assert.ok(wheel ? state.first < 159 && state.distance > 900 && state.y > 0
-        : state.first === 159 && state.distance < 4, JSON.stringify({ wheel, ...state }));
+      if (action === 'gap') assert.equal(state.first, 6);
+      const ok = action === 'restore' ? state.first === 159 && state.distance < 4
+        : state.visible && state.first > 1 && state.first < 159 && state.distance > 900 && state.y > 0;
+      assert.ok(ok, JSON.stringify({ action, ...state }));
     } finally { await next.close(); }
   }
 }
