@@ -847,12 +847,13 @@ async function checkTranslatedReopen(page) {
 // waitForFunction would see a truthy Promise before IndexedDB resolves.
 async function waitForProgress(page, matches) {
   const deadline = Date.now() + 5000;
+  let entry;
   do {
-    const entry = await page.evaluate(() => pbpAiCacheGet(pbpReaderScrollKey(_pbpTrState.url, 'reading')));
+    entry = await page.evaluate(() => pbpAiCacheGet(pbpReaderScrollKey(_pbpTrState.url, 'reading')));
     if (matches(entry?.result)) return entry?.result;
     await new Promise(resolve => setTimeout(resolve, 50));
   } while (Date.now() < deadline);
-  throw new Error('reading progress did not settle');
+  throw new Error('reading progress did not settle: ' + JSON.stringify(entry?.result));
 }
 
 // Use a new document and the reader's own debounced save. No synthetic
@@ -890,16 +891,71 @@ async function checkResume(page) {
   }, point);
   assert.ok(distance < 2, 'reopened on the wrong line: ' + distance);
 
-  // Change view using a real key. Returning to the start forgets the
-  // position, not the user's choice of reading view.
+  // A view preference and a reading point have independent lifetimes.
+  for (const [mode, side, n, key] of [['translated', 'tr', 92, 'Home'], ['original', 'orig', 127, 'End']]) {
+    await page.keyboard.press('v');
+    await page.waitForFunction(mode => _pbpTrState.mode === mode, mode);
+    await page.evaluate(async ({ n, side }) => {
+      await _pbpTrState.viewTransition?.finished;
+      const orig = pbpAiBlockEl(n);
+      pbpScrollArticleTarget(side === 'tr' ? orig.nextElementSibling : orig, { block: 'start' });
+    }, { n, side });
+    await page.waitForFunction(() => !pbpArticleJumpActive());
+    await waitForProgress(page, p => p?.n === n && p.side === side);
+    await page.goto('about:blank');
+    await readSample(page, 390, params);
+    assert.equal(await page.evaluate(() => _pbpTrState.mode), mode);
+    const y = await page.evaluate(({ side, n }) => {
+      const orig = pbpAiBlockEl(n);
+      const rect = (side === 'tr' ? orig.nextElementSibling : orig).getBoundingClientRect();
+      return rect.height ? Math.abs(rect.top) : Infinity;
+    }, { side, n });
+    assert.ok(y < 4, mode + ' missed saved block: ' + y);
+    await page.keyboard.press(key);
+    await waitForProgress(page, p => !p);
+    await readSample(page, 390, params);
+    assert.deepEqual(await page.evaluate(() => [scrollY, _pbpTrState.mode]), [0, mode]);
+  }
+}
+
+// On first layout a wide, original-only book ends above the saved line.
+// Let the browser hit that limit before completing real cache playback.
+async function checkLateResume(page) {
+  const params = { article: 'book', opening: 'resume' };
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await readSample(page, 390, params, 730);
+  await page.locator('body.tr-only').waitFor();
   await page.keyboard.press('v');
-  await page.locator('body.tr-only').waitFor();
-  await page.keyboard.press('Home');
-  await page.waitForFunction(() => scrollY === 0);
-  await waitForProgress(page, p => !p);
-  await readSample(page, 390, params);
-  assert.equal(await page.evaluate(() => scrollY), 0);
-  await page.locator('body.tr-only').waitFor();
+  await page.keyboard.press('v');
+  await page.locator('body.tr-bilingual').waitFor();
+  await page.evaluate(async () => {
+    const tr = pbpAiBlockEl(28).nextElementSibling;
+    pbpScrollArticleTarget(tr, { block: 'start' });
+    for (let i = 0; i < 16; i++) await new Promise(requestAnimationFrame);
+    const r = tr.getBoundingClientRect();
+    scrollBy({ top: r.top + .4 * r.height, behavior: 'instant' });
+  });
+  const saved = await waitForProgress(page, p => p?.n === 28 && p.side === 'tr' && Math.abs(p.frac - .4) < .04);
+  await page.goto('about:blank');
+  const next = await page.context().newPage();
+  try {
+    watchReaderErrors(next);
+    await next.addInitScript(() => {
+      document.addEventListener('pbp:rendered', () => {
+        const get = window.pbpTrViewGet;
+        window.pbpTrViewGet = async (...args) => {
+          for (let i = 0; i < 15; i++) await new Promise(requestAnimationFrame);
+          return get(...args);
+        };
+      }, { capture: true, once: true });
+    });
+    await readSample(next, 1440, params, 1040);
+    const offset = await next.evaluate(p => {
+      const r = pbpAiBlockEl(p.n).nextElementSibling.getBoundingClientRect();
+      return r.height ? Math.abs(r.top + p.frac * r.height) : Infinity;
+    }, saved);
+    assert.ok(offset < 2, 'provisional end of book replaced the saved translation: ' + offset);
+  } finally { await next.close(); }
 }
 
 async function checkReadingKeys(page) {
@@ -973,10 +1029,11 @@ async function checkReadingKeys(page) {
 let browser;
 try {
   browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage({ offline: true, viewport: { width: 1440, height: 920 } });
+  const context = await browser.newContext({ offline: true, viewport: { width: 1440, height: 920 } });
+  context.on('request', r => { if (/^https?:/.test(r.url())) errors.push(r.url()); });
+  const page = await context.newPage();
   page.setDefaultTimeout(12000);
   watchReaderErrors(page);
-  page.on('request', r => { if (/^https?:/.test(r.url())) errors.push(r.url()); });
   await readSample(page, 1440, { article: 'gauge' });
   const article = await page.evaluate(() => {
     const url = document.getElementById('preview-url').href;
@@ -1083,6 +1140,22 @@ try {
   const link = new URL(await page.locator('.launch a').getAttribute('href'), pathToFileURL(index));
   assert.equal(link.searchParams.get('opening'), 'resume');
   for (const key of ['view', 'position', 'progress', 'size']) assert.ok(!link.searchParams.has(key), key);
+  // Return to the picker as soon as scrolling stops, before the 600 ms
+  // fallback. The iframe may already be hidden when pagehide is delivered.
+  await view.evaluate(async () => {
+    const orig = pbpAiBlockEl(12);
+    pbpScrollArticleTarget(orig, { block: 'start' });
+    for (let i = 0; i < 12; i++) await new Promise(requestAnimationFrame);
+    const r = orig.getBoundingClientRect();
+    scrollBy({ top: r.top + .35 * r.height, behavior: 'instant' });
+    for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+  });
+  await open('book');
+  assert.ok(await view.evaluate(async () => {
+    for (let i = 0; i < 12; i++) await new Promise(requestAnimationFrame);
+    const point = pbpReaderCaptureAnchor(pbpAiBlocks());
+    return point?.n === 12 && point.side === 'orig' && Math.abs(point.frac - .35) < .04;
+  }), 'quick reopen must return to the original side');
   await inside('[data-tr-mode="translated"]').click();
   await inside('body.tr-only').waitFor();
   await open('ferry');
@@ -1090,7 +1163,10 @@ try {
   await open('book');
   assert.equal(await inside('#preview-url').getAttribute('href'), book);
   await inside('body.tr-only').waitFor();
-  await checkResume(page);
+  try {
+    await checkLateResume(page);
+    await checkResume(page);
+  } finally { await page.emulateMedia({ reducedMotion: null }); }
   await checkGaugeTranslation(page, offline);
   await checkTableScroll(page);
   await checkPrintedCode(page);

@@ -1553,7 +1553,7 @@ function pbpReaderTrackResize(view) {
 // corrections tied to the view that started them, including across an IDB await.
 function pbpReaderInitScroll(url, renderedView, readingBlocks) {
   const handled = new Set();
-  let pending = null, revision = 0, saveTimer;
+  let pending = null, revision = 0, saveTimer, afterReplay;
   let readingTouched = false;
   let _pbpScrollRestoreUntil = 0;
   const timeline = () => window.pbpVideoTimelineScroll?.();
@@ -1567,6 +1567,7 @@ function pbpReaderInitScroll(url, renderedView, readingBlocks) {
 
   function suppressScroll() {
     clearTimeout(saveTimer);
+    saveTimer = 0;
     _pbpScrollRestoreUntil = Date.now() + 1000;
   }
 
@@ -1576,6 +1577,7 @@ function pbpReaderInitScroll(url, renderedView, readingBlocks) {
     if (view === "reading") readingTouched = true;
     if (view === activeView()) {
       pending = null;
+      afterReplay = null;
       revision++;
       _pbpScrollRestoreUntil = 0;
     }
@@ -1628,8 +1630,17 @@ function pbpReaderInitScroll(url, renderedView, readingBlocks) {
     if (!view) return;
     cancel(view);
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => save(view), 600);
+    saveTimer = setTimeout(() => { saveTimer = 0; save(view); }, 600);
   }, { passive: true });
+  // A pagehide transaction can be aborted when the tab or frame disappears.
+  // Commit at the end of the gesture. Keep the timer for layout-only scrolls
+  // that Chromium can deliver without a matching scrollend.
+  document.addEventListener("scrollend", () => {
+    if (!saveTimer) return;
+    clearTimeout(saveTimer);
+    saveTimer = 0;
+    save();
+  });
   window.addEventListener("pagehide", () => { clearTimeout(saveTimer); save(); });
 
   async function restore(view) {
@@ -1749,6 +1760,10 @@ function pbpReaderInitScroll(url, renderedView, readingBlocks) {
       });
       mo.observe(document.body, { attributes: true, attributeFilter: ["class"] });
       setTimeout(() => mo.disconnect(), 5000);
+      // The shorter original may run out of scroll range before translation
+      // even starts. A cache-driven view restore can finish much later than
+      // the observer above. Only that restore gets to reclaim the saved point.
+      if (!trOnly && !bilingual) afterReplay = () => { mo.disconnect(); land(); };
     } finally {
       if (ticket === revision) pending = null;
     }
@@ -1760,12 +1775,18 @@ function pbpReaderInitScroll(url, renderedView, readingBlocks) {
     const remember = handled.has(view) && (!initial || readingTouched);
     if (remember) save(view); // geometry still belongs to the outgoing view
     pending = null;
+    afterReplay = null;
     revision++;
     suppressScroll();
     if (initial && !remember) handled.delete(view);
     return remember;
   }
-  return { restore, leave, cancel };
+  function translationRestored() {
+    const resume = afterReplay;
+    afterReplay = null;
+    resume?.();
+  }
+  return { restore, leave, cancel, translationRestored };
 }
 
 const _pbpReaderBoot = (async function () {

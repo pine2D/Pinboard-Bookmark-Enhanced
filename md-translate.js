@@ -1734,6 +1734,7 @@ async function _pbpTrProbeCache(st) {
         if (!current() || st.viewSeq !== viewSeq) return;
         if (v && v.lang === st.target.code && (v.mode === "bilingual" || v.mode === "translated")) {
           _pbpTrSetMode(st, v.mode, false);
+          window.pbpReaderScroll?.translationRestored?.();
           if (st.railHandle) st.railHandle.expand(true); // restored to bilingual/translated -> auto-expand (temp)
         }
       } else if (hits > 0) {
