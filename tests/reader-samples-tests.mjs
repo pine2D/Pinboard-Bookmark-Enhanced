@@ -941,6 +941,10 @@ async function checkViewportResize(page) {
       return Math.max(0, -r.top / r.height);
     });
     assert.ok(Math.abs(initial - fraction) < .04, article + ' invalid initial position ' + initial);
+    // Chrome can report one more scroll when offscreen paragraphs settle,
+    // without moving this line or sending another scrollend. Resize now,
+    // before a delayed sample could recover the discarded reading point.
+    await page.evaluate(() => document.dispatchEvent(new Event('scroll')));
     for (const width of [720, 1440]) {
       await page.setViewportSize({ width, height: width === 720 ? 430 : 860 });
       await settle();

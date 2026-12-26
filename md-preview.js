@@ -1510,20 +1510,24 @@ function pbpReaderCollectAnchorRects(blocks, rectOf) {
 // Chrome delivers resize after reflow. Remember the visible side of the
 // paragraph when scrolling stops, without measuring every scroll frame.
 function pbpReaderTrackResize(view) {
-  let width = window.innerWidth, point = null, following = false, timer;
+  let width = window.innerWidth, point = null, following = false, frame;
   const reading = () => !view.hidden && !view.classList.contains("hidden")
     && !document.body.classList.contains("raw-active");
   const remember = () => {
-    clearTimeout(timer);
-    if (!following) point = reading() && window.scrollY > 0 ? pbpReaderViewportPoint(view) : null;
+    cancelAnimationFrame(frame);
+    if (following || window.innerWidth !== width) return;
+    point = reading() && window.scrollY > 0 ? pbpReaderViewportPoint(view) : null;
   };
-  const forget = () => { clearTimeout(timer); point = null; };
+  const forget = () => { cancelAnimationFrame(frame); point = null; };
   document.addEventListener("scroll", () => {
     if (following) return;
+    // Native anchoring can move scrollY after scrollend while the same line
+    // stays put. Keep that point available even for a zoom in this frame.
+    const delta = point?.offset();
+    if (delta != null && Math.abs(delta) <= 1) return;
     forget();
-    // Native scroll anchoring can send one more scroll after scrollend,
-    // without a second scrollend when lazy paragraphs settle.
-    timer = setTimeout(remember, 80);
+    // A real move may get no scrollend. Sample on the first quiet frame.
+    frame = requestAnimationFrame(() => { frame = requestAnimationFrame(remember); });
   }, { passive: true });
   document.addEventListener("scrollend", remember);
   document.addEventListener("pbp:article-will-replace", forget);
