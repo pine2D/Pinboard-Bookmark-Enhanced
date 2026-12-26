@@ -1,11 +1,11 @@
 // Opt in with node tests/reader-samples-perf.mjs [220|1000|5000].
-// Compare runs on the same machine. Only content and final placement gate.
+// Compare runs on the same machine. Only content and placement gate.
 import assert from 'node:assert/strict';
-import { rmSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { startQa } from '../scripts/qa-session.mjs';
+import { guardProfile, startQa } from '../scripts/qa-session.mjs';
 import { makeReaderSamples } from '../scripts/reader-samples.mjs';
 
 const { chromium } = createRequire(new URL('../.qa-scan/package.json', import.meta.url))('playwright');
@@ -14,12 +14,18 @@ assert.ok(process.argv.length <= 3 && sizes.every(n => [220, 1000, 5000].include
 const viewport = { width: 1440, height: 900 };
 const dir = startQa('reader-samples-perf', { sizes, viewport });
 const index = makeReaderSamples(dir);
+const cleanup = guardProfile(dirname(index));
 
 // Time only the two real asynchronous phases. A warm open seeded again by
 // the fixture would look fast but would have no hits at the end of the probe.
 function instrument() {
   document.addEventListener('pbp:rendered', () => {
     const metrics = window.sampleMetrics = {};
+    const ready = new MutationObserver(() => {
+      metrics.readyMs = performance.now(); // Includes preset on first open, excludes runner polling.
+      ready.disconnect();
+    });
+    ready.observe(document.documentElement, { attributes: true, attributeFilter: ['data-sample'] });
     for (const [name, key] of [['_pbpTrBuildWork', 'prepareMs'], ['_pbpTrProbeCache', 'probeMs']]) {
       const fn = window[name];
       window[name] = async (...args) => {
@@ -39,9 +45,9 @@ async function measure(page, size) {
     await page.goto(url.href);
     await page.waitForFunction(() => document.documentElement.dataset.sample);
     const metrics = await page.evaluate(() => ({
-      readyMs: performance.now(), ...window.sampleMetrics, count: document.querySelectorAll('#rendered-view .pb-tr').length
+      ...window.sampleMetrics, count: document.querySelectorAll('#rendered-view .pb-tr').length
     }));
-    assert.ok(metrics.prepareMs > 0 && metrics.probeMs >= 0 && metrics.count === size && metrics.hits === hits,
+    assert.ok(metrics.readyMs > 0 && metrics.prepareMs > 0 && metrics.probeMs >= 0 && metrics.count === size && metrics.hits === hits,
       JSON.stringify(metrics));
     return metrics;
   }
@@ -50,38 +56,53 @@ async function measure(page, size) {
   await page.waitForFunction(() => !pbpArticleJumpActive());
   const n = Math.floor(.72 * size) + 1;
   // Wait for a real save before leaving the document.
-  const deadline = Date.now() + 10000;
-  while (await page.evaluate(async () =>
-    (await pbpAiCacheGet(pbpReaderScrollKey(_pbpTrState.url, 'reading')))?.result?.n) !== n) {
-    if (Date.now() >= deadline) throw new Error('expected a saved jump to block ' + n);
-    await new Promise(resolve => setTimeout(resolve, 100));
+  async function savedPoint(side, frac) {
+    const deadline = Date.now() + 10000;
+    do {
+      const entry = await page.evaluate(() => pbpAiCacheGet(pbpReaderScrollKey(_pbpTrState.url, 'reading')));
+      const p = entry?.result;
+      if (p?.n === n && p.side === side && Math.abs(p.frac - frac) < .04) return p;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    } while (Date.now() < deadline);
+    throw new Error('expected a saved jump to ' + side + ' block ' + n);
   }
+  await savedPoint('orig', 0);
   await page.goto('about:blank');
   const reopen = await open(size);
-  const offsets = await page.evaluate(async () => {
+  const sample = point => page.evaluate(async p => {
     const result = [];
     const heading = document.getElementById('crossing');
-    for (const mode of ['bilingual', 'translated', 'original', 'bilingual']) {
+    for (const mode of p ? ['bilingual'] : ['bilingual', 'translated', 'original', 'bilingual']) {
       const start = performance.now();
       if (result.length) document.querySelector('[data-tr-mode="' + mode + '"]').click();
-      const el = mode === 'translated' ? heading.nextElementSibling : heading;
+      const el = p || mode === 'translated' ? heading.nextElementSibling : heading;
       const tops = [];
       for (let i = 0; i < 12; i++) {
         await new Promise(requestAnimationFrame);
         const r = el.getBoundingClientRect();
         if (_pbpTrState.mode !== mode || !r.height) throw new Error('missing heading in ' + mode);
-        tops.push(r.top);
-        if (i === 1) result.push({ mode, twoFramesMs: performance.now() - start, tops });
+        tops.push(r.top + (p?.frac || 0) * r.height);
+        if (i === 1) result.push({ mode, side: el === heading ? 'orig' : 'tr', twoFramesMs: performance.now() - start, tops });
       }
     }
     return result;
+  }, point);
+  const offsets = await sample(null);
+  await page.keyboard.press('Shift'); // end restore suppression before the new scroll
+  await page.evaluate(() => {
+    const r = document.querySelector('#crossing + .pb-tr').getBoundingClientRect();
+    scrollBy({ top: r.top + .35 * r.height, behavior: 'instant' });
   });
+  const point = await savedPoint('tr', .35);
+  await page.goto('about:blank');
+  const trReopen = await open(size);
+  offsets.push(...await sample(point));
   const peakPx = Math.max(...offsets.flatMap(s => s.tops.map(Math.abs)));
   const settledPx = Math.max(...offsets.map(s => Math.abs(s.tops.at(-1))));
-  const record = { size, n, first, reopen, offsets, peakPx, settledPx };
+  const record = { size, n, first, reopen, point, trReopen, offsets, peakPx, settledPx };
   writeFileSync(join(dir, size + '.json'), JSON.stringify(record, null, 2) + '\n');
-  console.log(JSON.stringify({ size, first, reopen, switchMs: offsets.slice(1).map(s => s.twoFramesMs), peakPx, settledPx }));
-  assert.ok(settledPx < 4, 'reading point moved: ' + settledPx);
+  console.log(JSON.stringify({ size, first, reopen, trReopen, switchMs: offsets.slice(1, 4).map(s => s.twoFramesMs), peakPx, settledPx }));
+  assert.ok(peakPx < 16 && settledPx < 4, 'reading point moved: ' + [peakPx, settledPx]);
 }
 
 let browser;
@@ -96,5 +117,5 @@ try {
   for (const size of sizes) await measure(page, size);
   assert.deepEqual(errors, []);
 } finally {
-  try { await browser?.close(); } finally { rmSync(dirname(index), { recursive: true, force: true }); }
+  try { await browser?.close(); } finally { cleanup(); }
 }

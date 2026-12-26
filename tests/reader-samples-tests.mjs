@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync } from 'node:fs';
 import { guardProfile, startQa } from '../scripts/qa-session.mjs';
 import { makeReaderSamples } from '../scripts/reader-samples.mjs';
 import { cr, parseRgba } from '../docs/theme-surface/tools/contrast-audit.mjs';
@@ -22,6 +22,7 @@ for (const n of [200, 220, 1000, 5000]) {
   }
 }
 const index = makeReaderSamples();
+const cleanupKit = guardProfile(dirname(index));
 const errors = [];
 
 function watchReaderErrors(page) {
@@ -1191,5 +1192,5 @@ try {
   console.log('[reader-samples] PASS: offline and unpacked extension HTML and EPUB downloads');
   console.log('[reader-samples] PASS: five articles, seven language runs, deferred translation and scroll retention, math, wide tables, translated code, diagram zoom, cold jump, reopen, paging, search, TOC and zen');
 } finally {
-  try { await browser?.close(); } finally { rmSync(dirname(index), { recursive: true, force: true }); }
+  try { await browser?.close(); } finally { cleanupKit(); }
 }

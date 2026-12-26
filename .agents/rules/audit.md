@@ -1,6 +1,6 @@
 ---
 trigger: glob
-globs: "scripts/audit*.mjs, tests/audit*-tests.mjs, tests/popup-autosize-tests.mjs, scripts/qa-drive.mjs, scripts/qa-session.mjs, scripts/ecdict-import-perf.mjs, scripts/perf-cold-sample.mjs, scripts/ci-fonts-env.mjs, scripts/ci-fonts.conf, scripts/verify.sh, scripts/run-html-suites.mjs, scripts/flake-record.mjs, tests/verify-groups-tests.mjs, .qa-scan/run-test.mjs, scripts/slice-anchor-lint.mjs, scripts/coverage-report.mjs, tests/fixtures/chrome-mock.js, tests/upgrade-path-tests.mjs"
+globs: "scripts/audit*.mjs, tests/audit*-tests.mjs, tests/popup-autosize-tests.mjs, scripts/reader-samples.mjs, tests/reader-samples-*.mjs, tests/fixtures/reader-samples/**, scripts/qa-drive.mjs, scripts/qa-session.mjs, scripts/ecdict-import-perf.mjs, scripts/perf-cold-sample.mjs, scripts/ci-fonts-env.mjs, scripts/ci-fonts.conf, scripts/verify.sh, scripts/run-html-suites.mjs, scripts/flake-record.mjs, tests/verify-groups-tests.mjs, .qa-scan/run-test.mjs, scripts/slice-anchor-lint.mjs, scripts/coverage-report.mjs, tests/fixtures/chrome-mock.js, tests/upgrade-path-tests.mjs"
 ---
 
 # 开发审计：按场景选择与 CI 字体环境
@@ -35,7 +35,7 @@ globs: "scripts/audit*.mjs, tests/audit*-tests.mjs, tests/popup-autosize-tests.m
 
 自动回归用 `node scripts/audit.mjs --scenario=test.reader-samples`，对应 `tests/reader-samples-tests.mjs`。复现新问题时，优先给现有测试补最小反例。涉及文件格式或分页时，另查实际下载的文件或打印的 PDF。
 
-按需运行 `node tests/reader-samples-perf.mjs`，单独测 1000 和 5000 段。末尾可加 `220`、`1000` 或 `5000` 只测一种长度。仓外报告按长度记录首次打开和重开至就绪的时间、翻译准备和缓存回放、约七成处切换视图到第二帧的用时及连续 12 帧的标题偏移。核对全部命中与定位，耗时仅作同机对照。
+按需运行 `node tests/reader-samples-perf.mjs`，单独测 1000 和 5000 段。末尾可加 `220`、`1000` 或 `5000` 只测一种长度。仓外报告分别记录首次打开（含预置译文）、原文侧和译文侧重开的就绪时间、翻译准备、缓存回放及切换视图到第二帧的用时。重开须命中全部译文。每次重开或切换后连续采样 12 帧，落点偏移峰值须小于 16 像素，末帧须小于 4 像素。耗时仅作同机对照。
 
 ## 单机执行与留证
 
