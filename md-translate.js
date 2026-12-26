@@ -1619,24 +1619,32 @@ const PBP_TR_WORK_CHUNK = 128;
 async function _pbpTrOpenArticle(st, cand) {
   const rev = st.rev;
   st.deferredWork = cand;
-  if (cand.length <= PBP_TR_WORK_CHUNK) {
-    await _pbpTrEnsureWork(st);
-    if (st.rev !== rev || !st.work.length) return;
+  try {
+    if (cand.length <= PBP_TR_WORK_CHUNK) {
+      await _pbpTrEnsureWork(st);
+      if (st.rev !== rev || !st.work.length) return;
+    }
+    await _pbpTrProbeCache(st);
+    if (st.rev !== rev) return;
+    if (!st.deferredWork) {
+      _pbpTrApplySkips(st);
+      return;
+    }
+    // Raw text can be nothing but URLs, code or formulae. Use the real
+    // shield until the first eligible block, without publishing a partial
+    // queue. pbpAiMdOf memoizes that prefix for a later translation.
+    const found = await _pbpTrBuildWork(st, cand, { probeOnly: true });
+    if (st.rev === rev && !found) _pbpTrRemoveEmptySection(st);
+  } catch (err) {
+    // A failed background check must not poison the next explicit attempt.
+    console.warn("[pbp-tr] article preparation failed:", typeof pbpSafeErrorName === "function" ? pbpSafeErrorName(err) : "Error");
   }
-  await _pbpTrProbeCache(st);
-  if (st.rev !== rev) return;
-  if (!st.deferredWork) {
-    _pbpTrApplySkips(st);
-    return;
-  }
-  // Raw text can be nothing but URLs, code or formulae. Use the real
-  // shield until the first eligible block, without publishing a partial
-  // queue. pbpAiMdOf memoizes that prefix for a later translation.
-  const found = await _pbpTrBuildWork(st, cand, { probeOnly: true });
-  if (st.rev === rev && !found) {
-    st.deferredWork = null;
-    document.getElementById("tr-section")?.remove();
-  }
+}
+
+function _pbpTrRemoveEmptySection(st) {
+  st.deferredWork = null;
+  _pbpTrAskClose();
+  document.getElementById("tr-section")?.remove();
 }
 
 // The cache probe owns the first build. Start waits for workReady before
@@ -1644,14 +1652,19 @@ async function _pbpTrOpenArticle(st, cand) {
 async function _pbpTrEnsureWork(st, signal) {
   const cand = st.deferredWork;
   if (!cand) return;
-  await _pbpTrBuildWork(st, cand, { signal });
+  try {
+    await _pbpTrBuildWork(st, cand, { signal });
+  } catch (err) {
+    if (st.deferredWork === cand) st.work = [];
+    throw err;
+  }
   if (st.deferredWork !== cand) return;
   if (signal?.aborted) {
     st.work = []; // retry from the start, reusing the per-block Markdown cache
     return;
   }
-  st.deferredWork = null;
-  if (!st.work.length) document.getElementById("tr-section")?.remove();
+  if (st.work.length) st.deferredWork = null;
+  else _pbpTrRemoveEmptySection(st);
 }
 
 function _pbpTrBuildWork(st, cand, { signal, probeOnly } = {}) {
@@ -2221,12 +2234,16 @@ function _pbpTrTrigger(st) {
     });
     return;
   }
-  _pbpTrStart(st).catch((_diagErr) => { console.warn("[pbp-tr] start setup failed:", typeof pbpSafeErrorName === "function" ? pbpSafeErrorName(_diagErr) : "Error"); 
+  const rev = st.rev;
+  _pbpTrStart(st).catch((_diagErr) => { console.warn("[pbp-tr] start setup failed:", typeof pbpSafeErrorName === "function" ? pbpSafeErrorName(_diagErr) : "Error");
     // Unexpected rejection (setup error etc.): never leave the UI stuck on
     // "翻译中". Reset run flag and settle to a terminal status the user can act on.
+    if (st.rev !== rev) return;
     st.running = false;
+    st.ctrl = null;
     if (_pbpTrSettlePendingLang(st)) return;
-    _pbpTrSetStatus(st, _pbpTrIsDoneAll(st) ? "done" : "partial");
+    _pbpTrSetStatus(st, _pbpTrIsDoneAll(st) ? "done" : _pbpTrHasTranslatedBlocks(st) ? "partial" : "idle");
+    if (st.deferredWork) _pbpTrReportFailure(t("aiUnknownError"));
   });
 }
 
@@ -2646,7 +2663,7 @@ function _pbpTrHasAnyRetryWork(st) {
 }
 
 function _pbpTrIsDoneAll(st) {
-  return !!(st && Array.isArray(st.work)
+  return !!(st && !st.deferredWork && Array.isArray(st.work) && st.work.length
     && st.work.every((w) => (w.n in st.trMd) && !(st.partialNs && st.partialNs.has(w.n))));
 }
 
@@ -3005,11 +3022,13 @@ async function _pbpTrStart(st) {
     await _pbpTrEnsureWork(st, ctrl.signal);
     if (st.rev !== runRev) return;
     st.ctrl = null;
-    if (ctrl.signal.aborted || !st.work.length || st.pendingLangChange || st._aiDisabled || st._targetChanged || st._settingsAbortCode) {
+    const code = st._settingsAbortCode || (st._aiDisabled ? "ai_disabled" : st._targetChanged ? "target_changed" : "");
+    if (ctrl.signal.aborted || !st.work.length || st.pendingLangChange || code) {
+      st._settingsAbortCode = "";
       st.running = false;
       _pbpTrSetStatus(st, "idle");
-      _pbpTrSyncLiveNotice(st);
       await _pbpTrSettlePendingLang(st);
+      if (code && st.rev === runRev) _pbpTrReportFailure(t(code === "ai_disabled" ? "trAiDisabled" : "trAiTargetChanged"));
       return;
     }
   }
@@ -3019,7 +3038,9 @@ async function _pbpTrStart(st) {
     st.running = false;
     const applied = _pbpTrSettlePendingLang(st);
     if (applied) { await applied; return; }
-    _pbpTrSetStatus(st, _pbpTrIsDoneAll(st) ? "done" : "partial"); _pbpTrShowViewToggle(st); return;
+    _pbpTrShowViewToggle(st);
+    _pbpTrSetStatus(st, _pbpTrIsDoneAll(st) ? "done" : "partial");
+    return;
   }
   _pbpTrClearPendingFailures(new Set(pending.map((w) => w.n)));
   st.ctrl = new AbortController();
@@ -3052,8 +3073,6 @@ async function _pbpTrStart(st) {
     summary = (await getAICache(st.url, "summary", st.s.aiCacheDuration, source, await _pbpTrSummaryAccount(), st.s)) || "";
   } catch (_) { /* swallow-ok: optional IndexedDB AI/reader cache operation degrades without blocking feature */ }
   if (st.rev !== runRev) return;
-  const prog0 = document.getElementById("tr-progress");
-  if (prog0) prog0.textContent = t("trTranslating");
   await _pbpTrEnsureGlossary(st, signal);
   if (st.rev !== runRev) return;
   if (st._glossaryFatalError) {
@@ -4420,6 +4439,7 @@ function _pbpTrSetStatus(st, status) {
   if (status === "translating") {
     label.textContent = t("trTranslating");
     stop.hidden = false;
+    prog.textContent = t("trTranslating");
     prog.hidden = false;
     est.hidden = true;
     const usg = document.getElementById("tr-usage");
@@ -4470,7 +4490,12 @@ function _pbpTrSetStatus(st, status) {
     // inactionable is the form reader-research vetoed, and an unpriced paid
     // button is the other banned form. A current translation hides it as
     // before.
+    const handoff = document.activeElement === stop || document.activeElement === btn;
     btn.hidden = !stale;
+    if (handoff) {
+      const target = stale ? btn : document.querySelector('#tr-view-toggle [aria-pressed="true"]');
+      target?.focus({ preventScroll: true });
+    }
     if (label) label.textContent = t(stale ? "trRetranslate" : "trTranslate");
     btn.title = t(stale ? "trRetranslate" : "trTranslate") + " (t)";   // keep the tooltip in step with the label (review #18)
     stop.hidden = true;
@@ -4500,6 +4525,7 @@ function _pbpTrSetStatus(st, status) {
     btn.hidden = false;
     if (document.activeElement === stop) btn.focus();
     stop.hidden = true;
+    prog.textContent = "";
     prog.hidden = true;
     est.hidden = false;
     const usg = document.getElementById("tr-usage");

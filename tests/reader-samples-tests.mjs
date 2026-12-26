@@ -194,6 +194,39 @@ async function checkColdTranslation(page, sw) {
     return [st.work.length, st.mode, Number(document.getElementById('tr-estimate').dataset.tokens)];
   });
   assert.deepEqual(first, [0, 'original', 18339]);
+  // Interrupt both before any work exists and after a partial build. A
+  // hidden rail must not swallow the reason or leave an inert Done button.
+  for (const action of ['disable', 'model', 'reject', 'reject-after-chunk']) {
+    await page.evaluate(action => {
+      const st = _pbpTrState, prog = document.getElementById('tr-progress');
+      const pause = window._pbpTrYieldReplay;
+      document.body.classList.add('zen');
+      prog.textContent = t('aiErrorTargetChanged');
+      coldRun.fresh = st.s;
+      coldRun.started = false;
+      window._pbpTrYieldReplay = async () => {
+        if (action === 'reject-after-chunk' && !st.work.length) return;
+        window._pbpTrYieldReplay = pause;
+        coldRun.started = !prog.hidden && prog.textContent === t('trTranslating');
+        if (action === 'disable') pbpTrRefreshSettings({ ...st.s, previewAiEnabled: false });
+        else if (action === 'model') pbpTrRefreshSettings({ ...st.s, ollamaModel: 'changed' });
+        else throw new Error('interrupted preparation');
+      };
+    }, action);
+    await page.keyboard.press('t');
+    await page.waitForFunction(() => !_pbpTrState.running);
+    const stopped = await page.evaluate(action => {
+      const st = _pbpTrState;
+      const message = t(action === 'disable' ? 'trAiDisabled' : action === 'model' ? 'trAiTargetChanged' : 'aiUnknownError');
+      const notice = document.querySelector('[data-reader-notice="translation"]');
+      const result = [coldRun.started, notice?.textContent === message, document.getElementById('tr-progress').textContent === message,
+        st.status, st.work.length, !!st.ctrl, _pbpTrIsDoneAll(st), st._settingsAbortCode, coldRun.calls];
+      pbpTrRefreshSettings(coldRun.fresh);
+      document.body.classList.remove('zen');
+      return result;
+    }, action);
+    assert.deepEqual(stopped, [true, true, true, 'idle', 0, false, false, '', 0], action);
+  }
   await page.locator('#btn-translate').click();
   await page.waitForFunction(() => !!coldRun.resume);
   assert.ok(await page.evaluate(() => _pbpTrState.work.length > 0 && _pbpTrState.work.length <= PBP_TR_WORK_CHUNK));

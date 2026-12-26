@@ -14249,15 +14249,21 @@ window._t4AsyncDone = (async function () {
   });
   await atest("a cold wall of URLs, code and numbers still removes the empty translation section", async () => {
     const get = window.pbpTrCacheGet, st = _t4TrState();
+    const before = document.body.className;
     const view = _t4View("<p>https://example.test/a</p><p><code>word</code></p><p>123</p>".repeat(50));
     const sec = document.createElement("div"); sec.id = "tr-section"; document.body.prepend(sec);
     window.pbpTrCacheGet = async () => null;
     try {
+      document.body.classList.add("zen");
       st.workReady = _pbpTrOpenArticle(st, pbpAiBlocks());
+      _pbpTrHotkey(st);
+      assert(document.getElementById("tr-ask"), "confirmation appeared before the probe finished");
       await _pbpTrStart(st);
       assert(!sec.isConnected && !st.deferredWork && !st.work.length, "no requestable content");
+      assert(!document.getElementById("tr-ask"), "empty article retired the keyboard confirmation");
       assert(!st.running && st.status === "idle", "an early click did not complete an empty translation");
     } finally {
+      _pbpTrAskClose(); document.body.className = before;
       window.pbpTrCacheGet = get; view.remove(); sec.remove();
     }
   });
