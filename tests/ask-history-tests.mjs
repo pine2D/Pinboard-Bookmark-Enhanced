@@ -123,6 +123,11 @@ async function checkSourceRecovery(sw, base, fixture) {
 async function checkArticleJumps(open, fixture) {
  const reader = await context.newPage();
  reader.on('pageerror', error => errors.push(error.message));
+ // Register before the reader so we can deliver one late scroll after
+ // Chrome has reflowed but before the reader handles the zoom reset.
+ await reader.addInitScript(() => window.addEventListener('resize', () => {
+   if (window.scrollBeforeReset) document.dispatchEvent(new Event('scroll'));
+ }));
  const markdown = jumpArticle();
  async function fresh(name, width) {
    await reader.setViewportSize({width, height: 860});
@@ -177,21 +182,25 @@ async function checkArticleJumps(open, fixture) {
        // A locator action after zoom could scroll the heading back for us.
        const zoom = factor => reader.evaluate(async factor => {
          const tab = await chrome.tabs.getCurrent();
+         window.scrollBeforeReset = factor === 0;
          await chrome.tabs.setZoom(tab.id, factor);
        }, factor);
+       const headingTop = () => reader.evaluate(async selector => {
+         for (let i = 0; i < 20; i++) await new Promise(requestAnimationFrame);
+         return document.querySelector(selector).getBoundingClientRect().top;
+       }, destination);
        await reader.waitForFunction(() => !pbpArticleJumpActive());
        try {
          await zoom(2);
          await reader.waitForFunction(() => innerWidth === 720);
-         const top = await reader.evaluate(async selector => {
-           for (let i = 0; i < 20; i++) await new Promise(requestAnimationFrame);
-           return document.querySelector(selector).getBoundingClientRect().top;
-         }, destination);
+         const top = await headingTop();
          check('browser zoom retains the translated heading', Math.abs(top) <= 2, { top });
        } finally {
          await zoom(0);
          await reader.waitForFunction(() => innerWidth === 1440);
        }
+       const back = await headingTop();
+       check('resetting zoom with a pending scroll retains the translated heading', Math.abs(back) <= 2, { top: back });
      }
      if (source === 'body') {
        check('translated body link keeps its fragment', new URL(reader.url()).hash === '#crossing');

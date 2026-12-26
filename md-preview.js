@@ -1520,7 +1520,9 @@ function pbpReaderTrackResize(view) {
   };
   const forget = () => { cancelAnimationFrame(frame); point = null; };
   document.addEventListener("scroll", () => {
-    if (following) return;
+    // During a zoom the new layout can be visible before our resize handler.
+    if (following || window.innerWidth !== width) return;
+    if (window.scrollY <= 0) return forget();
     // Native anchoring can move scrollY after scrollend while the same line
     // stays put. Keep that point available even for a zoom in this frame.
     const delta = point?.offset();

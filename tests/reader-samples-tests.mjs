@@ -941,19 +941,47 @@ async function checkViewportResize(page) {
       return Math.max(0, -r.top / r.height);
     });
     assert.ok(Math.abs(initial - fraction) < .04, article + ' invalid initial position ' + initial);
-    // Chrome can report one more scroll when offscreen paragraphs settle,
-    // without moving this line or sending another scrollend. Resize now,
-    // before a delayed sample could recover the discarded reading point.
-    await page.evaluate(() => document.dispatchEvent(new Event('scroll')));
-    for (const width of [720, 1440]) {
+    async function resize(width, expected) {
       await page.setViewportSize({ width, height: width === 720 ? 430 : 860 });
       await settle();
       const delta = await target.evaluate((el, f) => {
         const r = el.getBoundingClientRect();
         return r.height ? r.top + f * r.height : Infinity;
-      }, initial);
+      }, expected);
       assert.ok(Math.abs(delta) <= 2, article + ' ' + view + ' at ' + width + ' shifted ' + delta);
     }
+    // Keep the old point through a late scroll on the same line.
+    await page.evaluate(() => document.dispatchEvent(new Event('scroll')));
+    await resize(720, initial);
+    await resize(1440, initial);
+
+    // Move the text this time. Without scrollend the first quiet frame
+    // must capture the new reading point, not reuse the previous one.
+    const shifted = await target.evaluate(async el => {
+      const suppress = e => e.stopImmediatePropagation();
+      const sample = window.pbpReaderViewportPoint;
+      let sampled;
+      window.pbpReaderViewportPoint = view => {
+        const hit = sample(view);
+        if (hit?.el === el) sampled = scrollY;
+        return hit;
+      };
+      document.addEventListener('scrollend', suppress, true);
+      try {
+        const from = scrollY;
+        scrollBy({ top: 8, behavior: 'instant' });
+        for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+        const r = el.getBoundingClientRect();
+        if (scrollY - from < 6 || r.top >= 0 || r.bottom <= 0) throw new Error('expected a new line position');
+        if (sampled !== scrollY) throw new Error('missing quiet-frame reading point');
+        return -r.top / r.height;
+      } finally {
+        document.removeEventListener('scrollend', suppress, true);
+        window.pbpReaderViewportPoint = sample;
+      }
+    });
+    await resize(720, shifted);
+    await resize(1440, shifted);
   }
   // Reader input between the initial resize and a later layout pass wins.
   await page.evaluate(() => window.addEventListener('resize', () => {
