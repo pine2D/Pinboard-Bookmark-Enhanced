@@ -32,6 +32,7 @@ globs: "scripts/audit*.mjs, tests/audit*-tests.mjs, tests/popup-autosize-tests.m
 | 候车室的留言簿（`letters`） | 七种文字环境混排，单选阿拉伯语核对车次和数字的读序 |
 | 水位图上缺了一小时（`gauge`） | 图注、宽表、Mermaid、公式、代码，打开底栏后往返脚注 |
 | Crossing the River（`long`） | 200 至 5000 段，首次远跳、译文延迟补齐和手动滚动中断 |
+| Which way does the six o’clock ferry go?（`forum`） | 三层讨论、引语后的发言人、仅搜索可见文字，核对回帖小标题与正文目录 |
 
 自动回归用 `node scripts/audit.mjs --scenario=test.reader-samples`，对应 `tests/reader-samples-tests.mjs`。复现新问题时，优先给现有测试补最小反例。涉及文件格式或分页时，另查实际下载的文件或打印的 PDF。
 

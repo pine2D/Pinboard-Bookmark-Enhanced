@@ -44,19 +44,24 @@ async function readSample(page, width, params, height = 860) {
   });
 }
 
+async function downloadReaderFile(page, kind) {
+  if (await page.locator('body > #rail-toggle').isVisible()) await page.click('#rail-toggle');
+  if (await page.locator('#export-section.rail-collapsed').count()) await page.click('#export-section .rail-sec-head');
+  const button = page.locator('#btn-dl-' + kind);
+  if (!await button.isVisible()) await page.click('#export-more > summary');
+  const [download] = await Promise.all([page.waitForEvent('download'), button.click()]);
+  assert.ok(download.suggestedFilename().endsWith('.' + kind));
+  return download.path();
+}
+
 // Exercise both download buttons. A highlighted preview can still export an
 // unstyled file if the packaged CSS was unavailable to the export loaders.
 async function gaugeDownloads(page, mode = 'original') {
   await page.locator('#rendered-view .katex-display').waitFor({ state: 'attached' });
   await page.locator('#rendered-view pre code.hljs').first().waitFor({ state: 'attached' });
-  if (await page.locator('#export-section.rail-collapsed').count()) await page.click('#export-section .rail-sec-head');
   const styles = {};
   for (const kind of ['html', 'epub']) {
-    const button = page.locator('#btn-dl-' + kind);
-    if (!await button.isVisible()) await page.click('#export-more > summary');
-    const [download] = await Promise.all([page.waitForEvent('download'), button.click()]);
-    assert.ok(download.suggestedFilename().endsWith('.' + kind));
-    const path = await download.path();
+    const path = await downloadReaderFile(page, kind);
     const entry = name => execFileSync('unzip', ['-p', path, 'OEBPS/' + name], { encoding: 'utf8' });
     const html = kind === 'html';
     const source = html ? readFileSync(path, 'utf8') : entry('content.xhtml');
@@ -178,6 +183,42 @@ async function checkGaugeTranslation(page, offline) {
   assert.match(await page.locator('#fn-pop:popover-open .fn-pop-body').innerText(), /Time is measured/);
   await page.keyboard.press('Escape');
   offline.translated = await gaugeDownloads(page, 'translated');
+}
+
+async function checkForum(page) {
+  const view = page.locator('#rendered-view');
+  for (const mode of ['original', 'bilingual', 'translated']) {
+    await readSample(page, 390, { article: 'forum', view: mode });
+    const translated = mode === 'translated';
+    const titles = translated ? ['末班船', '回复', '更新'] : ['The last crossing', 'Replies', 'Update'];
+    assert.deepEqual(await page.locator('#toc-list a').allTextContents(), titles);
+    const visible = view.locator('blockquote .pb-comment-body:visible, blockquote .pb-tr:visible');
+    assert.equal(await visible.count(), mode === 'bilingual' ? 14 : 7);
+    assert.equal(await view.locator('blockquote blockquote blockquote').count(), 1);
+    const thread = await view.locator('blockquote').first().innerText();
+    assert.match(thread, /17:18[\s\S]*17:21[\s\S]*17:24[\s\S]*(?:printed on the back|印在背面)/);
+    await page.keyboard.press('/');
+    for (const [word, found] of [['17:24', mode === 'bilingual' ? 2 : 1], ['Tuesday', translated ? 0 : 1],
+      ['我周二坐过', mode === 'original' ? 0 : 1]]) {
+      await page.locator('#search-input').fill(word);
+      await page.waitForFunction(n => {
+        const counter = document.getElementById('search-count');
+        return !counter.hasAttribute('aria-busy') && counter.textContent === (n ? '1' : '0') + ' / ' + n;
+      }, found);
+      if (found) assert.equal(await page.evaluate(() =>
+        CSS.highlights.get('pbp-search-current').values().next().value.toString()), word);
+    }
+    await page.keyboard.press('Escape');
+    if (mode === 'original') continue;
+    const file = await downloadReaderFile(page, 'epub');
+    const entry = name => execFileSync('unzip', ['-p', file, 'OEBPS/' + name + '.xhtml'], { encoding: 'utf8' });
+    const nav = entry('nav');
+    assert.equal(nav.match(/<a /g)?.length, titles.length);
+    for (const heading of titles) assert.ok(nav.includes('>' + heading + '</a>'), heading);
+    const chapter = entry('content');
+    assert.match(chapter, /<h3[^>]*\bid="[^"]+"[^>]*>(?:At the island landing|岛上码头)<\/h3>/);
+    assert.match(chapter, /17:24[\s\S]+印在背面[\s\S]+17:33/);
+  }
 }
 
 async function checkTableScroll(page) {
@@ -1204,6 +1245,7 @@ try {
     await checkPartialResume(page, count);
   } finally { await page.emulateMedia({ reducedMotion: null }); }
   await checkGaugeTranslation(page, offline);
+  await checkForum(page);
   await checkTableScroll(page);
   await checkPrintedCode(page);
   await checkReadingMarks(page);
@@ -1225,7 +1267,7 @@ try {
   await checkExtensionDownloads(article, offline);
   assert.deepEqual(errors, []);
   console.log('[reader-samples] PASS: offline and unpacked extension HTML and EPUB downloads');
-  console.log('[reader-samples] PASS: five articles, seven language runs, deferred translation and scroll retention, math, wide tables, translated code, diagram zoom, cold jump, reopen, paging, search, TOC and zen');
+  console.log('[reader-samples] PASS: six articles, seven language runs, threaded replies, partial and delayed replay, math, wide tables, translated code, diagram zoom, cold jump, reopen, paging, search, TOC and zen');
 } finally {
   try { await browser?.close(); } finally { cleanupKit(); }
 }

@@ -222,14 +222,15 @@ function pbpBuildEpub({ md, meta, images, ask, math = false, hljsCss = "", viewH
       idOwners.set(el.id, el);
     }
   }
-  const headings = [...host.querySelectorAll(headingSelector)].map((h, i) => {
+  // Keep fragment targets in quoted replies without promoting them to chapters.
+  const headings = [...host.querySelectorAll(headingSelector)].flatMap((h, i) => {
     if (!h.id || idOwners.get(h.id) !== h) {
       let id = "pbp-h-" + i;
       while (idOwners.has(id)) id += "x";
       h.id = id;
       idOwners.set(id, h);
     }
-    return { id: h.id, text: h.textContent.trim() || h.id, level: Number(h.localName.slice(1)) };
+    return h.closest("blockquote") ? [] : [{ id: h.id, text: h.textContent.trim() || h.id, level: Number(h.localName.slice(1)) }];
   });
   let extraIdSeq = 0;
   for (const el of host.querySelectorAll("[id]")) {

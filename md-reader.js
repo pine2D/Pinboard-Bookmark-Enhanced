@@ -726,14 +726,18 @@ function _pbpSearchInClosedDetails(p, boundaryEl) {
 }
 function _pbpSearchTextOf(el) {
   const hasClosedDetails = (el.tagName === "DETAILS" && !el.open) || !!el.querySelector("details:not([open])");
-  if (!hasClosedDetails && !el.querySelector(_PBP_SEARCH_UI_SEL)) return el.textContent;
+  // A visible thread or table wrapper can contain both language layers.
+  // Mask hidden descendants in place so offsets still match the DOM Range.
+  const paired = el.querySelector(".pb-tr, [data-pb-tr-done]");
+  if (!paired && !hasClosedDetails && !el.querySelector(_PBP_SEARCH_UI_SEL)) return el.textContent;
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   let out = "";
   let node;
   while ((node = walker.nextNode())) {
     const t = node.nodeValue;
     const p = node.parentElement;
-    const masked = p && (p.closest(_PBP_SEARCH_UI_SEL) || (hasClosedDetails && _pbpSearchInClosedDetails(p, el)));
+    const masked = p && (p.closest(_PBP_SEARCH_UI_SEL) || (paired && _pbpFnIsHidden(p))
+      || (hasClosedDetails && _pbpSearchInClosedDetails(p, el)));
     out += masked ? "\0".repeat(t.length) : t;
   }
   return out;

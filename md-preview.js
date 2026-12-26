@@ -4859,6 +4859,7 @@ const _pbpReaderBoot = (async function () {
     // equals a real element id (buildToc's markdown-derived slugs can diverge from
     // marked's rendered ids for headings with inline links/images or duplicates).
     const headings = Array.from(renderedView.querySelectorAll("h2[id], h3[id], h4[id]"))
+      .filter(el => !el.closest("blockquote"))
       .map((el) => ({ level: +el.tagName[1], text: el.textContent, slug: el.id }))
       .filter((h) => h.slug);
 

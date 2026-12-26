@@ -26,7 +26,9 @@ export function makeReaderSamples(parent = process.env.PBP_QA_REPORT_DIR || join
     gauge: { title: '水位图上缺了一小时', lang: 'zh-CN', math: true,
       target: 'en', translation: read('gauge-en.md').split('\n\n'),
       markdown: read('gauge.md').replace('](levels.svg)', '](data:image/svg+xml;base64,' + graph + ')') },
-    long: { title: 'Crossing the River', lang: 'en' }
+    long: { title: 'Crossing the River', lang: 'en' },
+    forum: { title: 'Which way does the six o’clock ferry go?', lang: 'en',
+      markdown: read('forum.md'), translation: read('forum-zh.md').split('\n\n') }
   };
   const messages = JSON.parse(readFileSync(join(root, '_locales/zh_CN/messages.json'), 'utf8'));
   mkdirSync(parent, { recursive: true, mode: 0o700 });
