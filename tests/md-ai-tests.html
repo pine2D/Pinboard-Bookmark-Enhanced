@@ -6518,7 +6518,7 @@ suiteIf("reader scroll cache identity", "pbpReaderScrollKey", () => {
           pbpVideoTimelineScroll: () => tl, requestAnimationFrame: cb => frames.push(cb), scrollBy: arg => shifts.push(arg.top)
         });
         Object.defineProperty(w, "scrollY", { configurable: true, value: 2000, writable: true });
-        Object.defineProperty(doc.documentElement, "scrollHeight", { value: 10000 });
+        Object.defineProperty(doc.documentElement, "scrollHeight", { value: 10000, writable: true });
         for (const host of [article, list]) {
           Array.from(host.children).forEach((el, i) => {
             el.scrollIntoView = () => jumps.push(el);
@@ -6561,6 +6561,10 @@ suiteIf("reader scroll cache identity", "pbpReaderScrollKey", () => {
     f.w.dispatchEvent(new f.w.Event("pagehide"));
     assertEq(f.deletes.length, 0, "restore suppression covers pagehide");
     f.w.dispatchEvent(new f.w.Event("wheel"));
+    f.doc.documentElement.scrollHeight = f.w.innerHeight;
+    f.w.dispatchEvent(new f.w.Event("pagehide"));
+    assertEq(f.deletes.length, 0, "closing the host dialog is not a return to the first page");
+    f.doc.documentElement.scrollHeight = 10000;
     f.w.dispatchEvent(new f.w.Event("pagehide"));
     assertEq(f.deletes.join(), [key, legacy].join());
   });

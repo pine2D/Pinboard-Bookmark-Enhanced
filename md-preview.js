@@ -1585,6 +1585,9 @@ function pbpReaderInitScroll(url, renderedView, readingBlocks) {
 
   function save(view = activeView()) {
     if (!view || view !== activeView() || !handled.has(view) || Date.now() < _pbpScrollRestoreUntil || typeof pbpAiHash !== "function") return;
+    // Closing a dialog can collapse its iframe before pagehide. Chromium
+    // keeps the old innerHeight but reports scrollY = 0 and no article.
+    if (!window.innerHeight || (window !== window.top && document.documentElement.scrollHeight <= window.innerHeight)) return;
     const tl = view === "timeline" && timeline();
     if (tl && !tl.ready) return;
     const key = pbpReaderScrollKey(url, view);
