@@ -13389,67 +13389,6 @@ suiteIf("T4 translate: article replacement", "_pbpTrOnArticleWillReplace", () =>
     }
   });
 
-  test("translation preparation budgets skipped blocks, batches cheap ones and preserves order", () => {
-    const st = _t4TrState();
-    const parts = ["<p>123</p>"];
-    for (let i = 0; i < PBP_TR_WORK_CHUNK + 2; i++) parts.push("<p>paragraph " + i + "</p>");
-    const view = _t4View(parts.join(""));
-    const realRaf = window.requestAnimationFrame;
-    const clock = Object.getOwnPropertyDescriptor(performance, "now");
-    const frames = [];
-    try {
-      let now = 0, cost = 16;
-      Object.defineProperty(performance, "now", { configurable: true, value: () => (now += cost) });
-      window.requestAnimationFrame = cb => frames.push(cb);
-      _pbpTrBuildWork(st, pbpAiBlocks());
-      assertEq(st.work.length, 0, "no synchronous build");
-      frames.shift()();
-      assertEq(st.work.length, 0, "the numbers-only block used up its frame");
-      frames.shift()();
-      assertEq(st.work.length, 1, "a slow conversion makes progress, then yields");
-      cost = 0;
-      frames.shift()();
-      assertEq(st.work.length, 1 + PBP_TR_WORK_CHUNK, "even a frozen clock has a per-frame cap");
-      frames.shift()();
-      assertEq(frames.length, 0, "no extra frame after the tail");
-      assertEq(st.work.length, parts.length - 1);
-      assert(st.work.every((w, i) => w.n === i + 2 && w.md === "paragraph " + i && w.rev === st.rev),
-        "each eligible paragraph is prepared exactly once in source order");
-    } finally {
-      window.requestAnimationFrame = realRaf;
-      if (clock) Object.defineProperty(performance, "now", clock); else delete performance.now;
-      view.remove();
-    }
-  });
-
-  test("a work build spanning frames stops at the chunk boundary when the article changes", () => {
-    const saved = _pbpTrState;
-    const st = _t4TrState("https://example.test/t4-shard");
-    const parts = [];
-    for (let i = 1; i <= PBP_TR_WORK_CHUNK + 5; i++) parts.push("<p>paragraph number " + i + " text</p>");
-    const view = _t4View(parts.join(""));
-    _pbpTrState = st;
-    const realRaf = window.requestAnimationFrame;
-    const frames = [];
-    window.requestAnimationFrame = (cb) => { frames.push(cb); return frames.length; };
-    try {
-      _t4FireQuiet("pbp:article-will-replace", 1);
-      _pbpTrBuildWork(st, pbpAiBlocks());
-      assertEq(frames.length, 1, "control: the build queued its first chunk");
-      frames.shift()(0);
-      assert(st.work.length > 0 && st.work.length <= PBP_TR_WORK_CHUNK, "control: the first frame made bounded progress");
-      assertEq(frames.length, 1, "control: the builder queued the next chunk");
-      _t4FireQuiet("pbp:article-will-replace", 2);   // the article changes mid-build
-      assertEq(st.work.length, 0, "will-replace emptied the list the stale chunk would push into");
-      frames.shift()(0);                             // the superseded chunk runs now
-      assertEq(st.work.length, 0, "the superseded build contributed nothing to the new work list");
-    } finally {
-      window.requestAnimationFrame = realRaf;
-      _pbpTrState = saved;
-      view.remove();
-    }
-  });
-
   test("two replacement cycles: the fence keeps working and is not a blanket disable", () => {
     const saved = _pbpTrState;
     const st = _t4TrState("https://example.test/t4-twice");
@@ -14220,6 +14159,57 @@ window._t4AsyncDone = (async function () {
     div.textContent = "SKIP T4 async (replacement handlers not loaded)";
     host.appendChild(div); SKIP++; return;
   }
+
+  await atest("translation preparation budgets skipped blocks, batches cheap ones and preserves order", async () => {
+    const st = _t4TrState();
+    const parts = ["<p>123</p>"];
+    for (let i = 0; i < PBP_TR_WORK_CHUNK + 2; i++) parts.push("<p>paragraph " + i + "</p>");
+    const view = _t4View(parts.join(""));
+    const pause = window._pbpTrYieldReplay, clock = Object.getOwnPropertyDescriptor(performance, "now");
+    const counts = [];
+    try {
+      let now = 0, cost = 16;
+      Object.defineProperty(performance, "now", { configurable: true, value: () => (now += cost) });
+      window._pbpTrYieldReplay = async () => {
+        counts.push(st.work.length);
+        if (counts.length === 3) cost = 0;
+      };
+      const built = _pbpTrBuildWork(st, pbpAiBlocks());
+      assertEq(st.work.length, 0, "no synchronous build");
+      await built;
+      assertEq(counts.join(","), [0, 0, 1, 1 + PBP_TR_WORK_CHUNK].join(","),
+        "numbers and a slow paragraph each spent a slice, then the count cap held even on a frozen clock");
+      assertEq(st.work.length, parts.length - 1);
+      assert(st.work.every((w, i) => w.n === i + 2 && w.md === "paragraph " + i && w.rev === st.rev),
+        "each eligible paragraph is prepared exactly once in source order");
+    } finally {
+      window._pbpTrYieldReplay = pause;
+      if (clock) Object.defineProperty(performance, "now", clock); else delete performance.now;
+      view.remove();
+    }
+  });
+
+  await atest("a warm build stops at the next task boundary when the article changes", async () => {
+    const saved = _pbpTrState, pause = window._pbpTrYieldReplay, get = window.pbpTrCacheGet;
+    const st = _pbpTrState = _t4TrState("https://example.test/t4-shard");
+    const view = _t4View("<p>English paragraph</p>".repeat(PBP_TR_WORK_CHUNK + 5));
+    const counts = [];
+    window.pbpTrCacheGet = async () => ({ blocks: { old: "缓存译文" } });
+    window._pbpTrYieldReplay = async () => {
+      counts.push(st.work.length);
+      if (counts.length === 2) _pbpTrOnArticleWillReplace({ revision: 2 });
+    };
+    try {
+      _pbpTrOnArticleWillReplace({ revision: 1 });
+      await _pbpTrOpenArticle(st, pbpAiBlocks());
+      assertEq(counts.length, 2, "a cache hit yielded before each chunk, then stopped on replacement");
+      assert(counts[0] === 0 && counts[1] > 0 && counts[1] <= PBP_TR_WORK_CHUNK, "bounded progress before replacement");
+      assertEq(st.work.length, 0, "the superseded build contributed nothing to the new work list");
+    } finally {
+      window._pbpTrYieldReplay = pause; window.pbpTrCacheGet = get;
+      _pbpTrState = saved; view.remove();
+    }
+  });
 
   await atest("long replacement probes without preparing a miss, but restores a cached track", async () => {
     const saved = _pbpTrState, before = document.body.className, get = window.pbpTrCacheGet, getView = window.pbpTrViewGet;

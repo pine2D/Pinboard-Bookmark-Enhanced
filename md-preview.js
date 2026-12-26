@@ -5118,9 +5118,10 @@ const _pbpReaderBoot = (async function () {
 
   // Give the article one layout pass. Video retries its own view after the
   // final transcript batch and on first entry if it opened in the other view.
-  requestAnimationFrame(() => requestAnimationFrame(() => {
-    void window.pbpReaderScroll.restore(renderedView.hidden ? "timeline" : "reading");
-  }));
+  const scroll = window.pbpReaderScroll;
+  scroll.initialRestore = new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    .then(() => scroll.restore(renderedView.hidden ? "timeline" : "reading"))
+    .catch(err => console.warn("[reader] initial position unavailable:", pbpSafeErrorName(err)));
 
   // Copy buttons
   document.getElementById("btn-copy-md").addEventListener("click", async (e) => {

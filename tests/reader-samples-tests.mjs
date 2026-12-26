@@ -1245,6 +1245,9 @@ async function checkReplayInteraction(page) {
       document.addEventListener('pbp:rendered', () => {
         const pause = window._pbpTrYieldReplay;
         window._pbpTrYieldReplay = () => {
+          // Queue preparation also yields. Pause only after the first
+          // cache hit, when the reader is holding an unpublished layer.
+          if (!_pbpTrState?.replay) return pause();
           window._pbpTrYieldReplay = pause;
           return new Promise(resolve => { window.resumeReplay = resolve; });
         };
@@ -1312,6 +1315,53 @@ async function checkReplayInteraction(page) {
     assert.equal(await next.evaluate(() => _pbpTrState.mode), 'original');
     assert.equal(await savedMode(next), 'original');
   } finally { await next.close(); }
+}
+
+// Hold only the real reading-position lookup, long enough for cached
+// translation preparation to finish. Input must still cancel the old point.
+async function checkDelayedPosition(page) {
+  for (const wheel of [false, true]) {
+    await page.evaluate(async () => {
+      const st = _pbpTrState;
+      const point = { n: 159, side: 'tr', frac: .25, ts: Date.now() };
+      await pbpAiCacheSet(pbpReaderScrollKey(st.url, 'reading'), point, point.ts);
+      await pbpTrViewSet(st.url, { lang: st.target.code, mode: 'bilingual' }, st.account);
+    });
+    const next = await page.context().newPage();
+    try {
+      watchReaderErrors(next);
+      await next.addInitScript(() => document.addEventListener('pbp:rendered', ({ detail }) => {
+        const get = window.pbpAiCacheGet, prepare = window._pbpTrPrepareFill;
+        window.pbpAiCacheGet = async (key, ...args) => {
+          const result = await get(key, ...args);
+          if (key === pbpReaderScrollKey(detail.url, 'reading') && result?.result?.n === 159) {
+            await new Promise(resolve => { window.releasePosition = resolve; });
+          }
+          return result;
+        };
+        window._pbpTrPrepareFill = (st, w, ...args) => {
+          if (st.replay) window.firstReplayBlock ??= w.n;
+          return prepare(st, w, ...args);
+        };
+      }, { once: true, capture: true }));
+      await next.goto(page.url());
+      await next.waitForFunction(() => !!window.releasePosition && _pbpTrState?.work.length === 220);
+      assert.equal(await next.evaluate(() => window.firstReplayBlock), undefined);
+      if (wheel) {
+        await next.mouse.move(640, 420);
+        await next.mouse.wheel(0, 360);
+        await next.waitForFunction(() => scrollY > 0);
+      }
+      await next.evaluate(() => window.releasePosition());
+      await next.locator('html[data-sample="long"] body.tr-bilingual').waitFor();
+      const state = await next.evaluate(() => {
+        const r = pbpAiBlockEl(159).nextElementSibling.getBoundingClientRect();
+        return { first: window.firstReplayBlock, distance: Math.abs(r.top + .25 * r.height), y: scrollY };
+      });
+      assert.ok(wheel ? state.first < 159 && state.distance > 900 && state.y > 0
+        : state.first === 159 && state.distance < 4, JSON.stringify({ wheel, ...state }));
+    } finally { await next.close(); }
+  }
 }
 
 // On first layout a wide, original-only book ends above the saved line.
@@ -1611,6 +1661,7 @@ try {
     await checkLateResume(page);
     await checkResume(page);
     await checkReplayInteraction(page);
+    await checkDelayedPosition(page);
     await checkPartialResume(page, count);
   } finally { await page.emulateMedia({ reducedMotion: null }); }
   await checkGaugeTranslation(page, offline);

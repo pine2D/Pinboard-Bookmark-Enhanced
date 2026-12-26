@@ -1676,9 +1676,12 @@ function _pbpTrBuildWork(st, cand, { signal, probeOnly } = {}) {
   const rev = st.rev;
   return new Promise((resolve, reject) => {
     const raf = (typeof requestAnimationFrame === "function") ? requestAnimationFrame : (fn) => setTimeout(fn, 0);
-    // An explicit request should not have to wait one full frame per
-    // chunk. Use ordinary tasks so input and painting still get turns.
-    const schedule = signal || probeOnly ? fn => _pbpTrYieldReplay().then(fn).catch(reject) : raf;
+    // Do not spend a full frame per 128 blocks on a long cache hit.
+    // Short articles still yield their first frame to the reader.
+    const schedule = () => {
+      if (cand.length > PBP_TR_WORK_CHUNK) _pbpTrYieldReplay().then(step).catch(reject);
+      else raf(() => { try { step(); } catch (err) { reject(err); } });
+    };
     let i = 0;
     const step = () => {
       if (st.rev !== rev || signal?.aborted || i >= cand.length) { resolve(false); return; }
@@ -1694,9 +1697,9 @@ function _pbpTrBuildWork(st, cand, { signal, probeOnly } = {}) {
         if (probeOnly) { resolve(true); return; }
         st.work.push({ n: b.n, md, hash: pbpTrBlockHash(md, shielded), shielded, rev });
       } while (i < end && performance.now() < deadline);
-      if (i < cand.length) schedule(step); else resolve(false);
+      if (i < cand.length) schedule(); else resolve(false);
     };
-    schedule(step);
+    schedule();
   });
 }
 
@@ -1731,6 +1734,13 @@ async function _pbpTrProbeCache(st) {
       if (st.deferredWork) {
         await _pbpTrEnsureWork(st);
         if (!current() || !work.length) return;
+      }
+      // Fast preparation can finish before the reader has looked up the
+      // saved block. Share its first restore, then recheck ownership and
+      // read the live position so an intervening scroll still wins.
+      if (window.pbpReaderScroll?.initialRestore) {
+        await window.pbpReaderScroll.initialRestore;
+        if (!current()) return;
       }
       const ready = [];
       const videoPage = document.body.classList.contains("video-mode");
