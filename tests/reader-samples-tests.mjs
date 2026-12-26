@@ -45,7 +45,7 @@ async function readSample(page, width, params, height = 860) {
 
 // Exercise both download buttons. A highlighted preview can still export an
 // unstyled file if the packaged CSS was unavailable to the export loaders.
-async function gaugeDownloads(page) {
+async function gaugeDownloads(page, mode = 'original') {
   await page.locator('#rendered-view .katex-display').waitFor({ state: 'attached' });
   await page.locator('#rendered-view pre code.hljs').first().waitFor({ state: 'attached' });
   if (await page.locator('#export-section.rail-collapsed').count()) await page.click('#export-section .rail-sec-head');
@@ -62,14 +62,29 @@ async function gaugeDownloads(page) {
     const { css, ...content } = await page.evaluate(({ source, html }) => {
       const doc = new DOMParser().parseFromString(source, html ? 'text/html' : 'application/xhtml+xml');
       const count = selector => doc.querySelectorAll(selector).length;
+      const caption = doc.querySelector('figcaption')?.textContent || '';
+      const ids = [...doc.querySelectorAll('[id]')].map(el => el.id);
+      const links = [...doc.querySelectorAll('a[href^="#"]')];
       return {
         invalid: count('parsererror, script'), rows: count('table tbody tr'), captions: count('figure figcaption'),
+        plots: count('figure:not(.pb-mermaid) img'), chinese: caption.includes('图 1'), english: caption.includes('Figure 1.'),
+        directions: count('bdi[lang="ar"][dir="rtl"]'), blanks: [...doc.querySelectorAll('tbody tr:nth-child(3)')]
+          .filter(row => row.cells[1].textContent.trim() === '' && row.cells[2].textContent === 'NORTH-0421-0800').length,
+        lists: count('ol ul'), quotes: count('blockquote'), headings: count('h2, h3'),
+        unique: new Set(ids).size === ids.length, links: links.length,
+        resolved: links.every(a => doc.getElementById(decodeURIComponent(a.getAttribute('href').slice(1)))),
         diagrams: count('figure.pb-mermaid img[src^="data:image/"]'), math: count('math'),
         visual: count('.katex-html'), code: !!doc.querySelector('pre code.hljs .hljs-keyword'),
         css: doc.querySelector('style')?.textContent
       };
     }, { source, html });
-    assert.deepEqual(content, { invalid: 0, rows: 6, captions: 1, diagrams: 1, math: 2, visual: html ? 2 : 0, code: true }, kind);
+    const copies = mode === 'bilingual' ? 2 : 1;
+    assert.deepEqual(content, {
+      invalid: 0, rows: 6 * copies, captions: 1, plots: 1, chinese: mode !== 'translated', english: mode !== 'original',
+      directions: 2 * copies, blanks: copies, lists: copies, quotes: copies, headings: 6,
+      unique: true, links: 5 * copies, resolved: true,
+      diagrams: 1, math: copies + 1, visual: html ? copies + 1 : 0, code: true
+    }, mode + ' ' + kind);
     styles[kind] = html ? css : entry('styles.css');
     for (const file of ['hljs-github.min.css', 'hljs-github-dark.min.css', 'katex/katex.min.css']) {
       const vendor = readFileSync(new URL('../vendor/' + file, import.meta.url), 'utf8').trim();
@@ -95,18 +110,73 @@ async function checkExtensionDownloads(article, offline) {
     context.setDefaultTimeout(12000);
     await context.route(/^https?:/, route => { errors.push(route.request().url()); return route.abort(); });
     const sw = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
-    await sw.evaluate(article => chrome.storage.local.set({
-      optSyncEnabled: false, previewAiEnabled: false, optLang: 'zh_CN',
-      md_preview_data_gauge: { ...article, ts: Date.now() }
-    }), article);
+    const { translation, target, ...data } = article;
+    await sw.evaluate(({ data, target }) => chrome.storage.local.set({
+      optSyncEnabled: false, previewAiEnabled: true, optLang: 'zh_CN',
+      aiProvider: 'ollama', ollamaModel: 'offline-sample', translateTargetLang: target,
+      md_preview_data_gauge: { ...data, ts: Date.now() }
+    }), { data, target });
     const page = await context.newPage();
     watchReaderErrors(page);
     await page.goto(new URL('md-preview.html?k=gauge', sw.url()).href);
-    const actual = await gaugeDownloads(page);
-    for (const kind of ['html', 'epub']) assert.ok(actual[kind] === offline[kind], kind + ' styles differ');
+    await page.waitForFunction(() => !!_pbpTrState?.workReady);
+    // Cache the supplied English once. The extension reopens it independently
+    // of the sample's fill logic and never needs an AI service.
+    await page.evaluate(async lines => {
+      const st = _pbpTrState;
+      await st.workReady;
+      if (lines.length !== st.work.length) throw new Error('unexpected translation work count');
+      const blocks = Object.fromEntries(st.work.map((w, i) => [w.hash, pbpAiShield(lines[i]).text]));
+      await pbpTrCacheSet(st.url, st.target.code, st.modelKey, blocks, st.account);
+    }, translation);
+    // A reload uses a lightweight restore record and needs a real source
+    // tab. A second preview of this offline input gets its own payload.
+    await sw.evaluate(data => chrome.storage.local.set({ md_preview_data_replay: { ...data, ts: Date.now() } }), data);
+    await page.goto(new URL('md-preview.html?k=replay', sw.url()).href);
+    await page.waitForFunction(() => _pbpTrState?.status === 'done');
+    for (const mode of ['original', 'bilingual', 'translated']) {
+      await page.evaluate(mode => _pbpTrSetMode(_pbpTrState, mode, false), mode);
+      const actual = await gaugeDownloads(page, mode);
+      for (const kind of ['html', 'epub']) assert.ok(actual[kind] === offline[mode][kind], mode + ' ' + kind + ' styles differ');
+    }
   } finally {
     try { await context?.close(); } finally { cleanup(); }
   }
+}
+
+async function checkGaugeTranslation(page, offline) {
+  await readSample(page, 390, { article: 'gauge', view: 'bilingual', progress: 'half', theme: 'platinum-dark' });
+  const view = page.locator('#rendered-view');
+  assert.equal(await view.locator('.pb-tr').count(), 8);
+  assert.equal(await view.locator('.pb-tr ol ul').count(), 1, 'skipped source blocks must not shift the list');
+  assert.equal(await view.locator('.pb-tr blockquote').count(), 0);
+  assert.ok(await view.evaluate(el => {
+    const wraps = [...el.querySelectorAll('.pb-table-wrap')];
+    return wraps.length === 2 && wraps.every(t => t.scrollWidth > t.clientWidth) &&
+      el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth;
+  }));
+  await readSample(page, 1440, { article: 'gauge', view: 'bilingual' });
+  await view.locator('.pb-tr .katex').waitFor({ state: 'attached' });
+  assert.equal(await view.locator('.pb-tr[lang="en"]').count(), 16);
+  assert.equal(await view.locator('p.pb-picture img').count(), 1);
+  assert.equal(await view.locator('em.pb-caption').count(), 2);
+  assert.ok(await view.evaluate(el => {
+    const pairs = [...el.querySelectorAll('.pb-tr')];
+    return pairs.every(tr => tr.previousElementSibling.dataset.pb === tr.dataset.pbTr)
+      && pairs.some(tr => tr.querySelector('code')?.textContent === 'null')
+      && pairs.some(tr => tr.querySelector('blockquote')?.textContent.includes('trainee'));
+  }));
+  offline.bilingual = await gaugeDownloads(page, 'bilingual');
+  await view.focus();
+  await page.keyboard.press('v');
+  await page.locator('body.tr-only').waitFor();
+  await view.getByRole('link', { name: 'handwritten entries' }).click();
+  await view.locator('#手写记录 + .pb-tr:focus').waitFor();
+  assert.equal(await view.locator('table:visible').count(), 1);
+  await view.locator('.pb-tr a[href="#fn:2"]').click();
+  assert.match(await page.locator('#fn-pop:popover-open .fn-pop-body').innerText(), /Time is measured/);
+  await page.keyboard.press('Escape');
+  offline.translated = await gaugeDownloads(page, 'translated');
 }
 
 async function checkTableScroll(page) {
@@ -912,7 +982,7 @@ try {
     const url = document.getElementById('preview-url').href;
     return { ...articles.gauge, url, baseUrl: url, source: 'local', contentHtml: '', tokens: 0, tags: [] };
   });
-  const offline = await gaugeDownloads(page);
+  const offline = { original: await gaugeDownloads(page) };
   assert.ok(await page.evaluate(async () => {
     const results = await Promise.allSettled([
       fetch(chrome.runtime.getURL('manifest.json')),
@@ -981,7 +1051,7 @@ try {
   assert.equal(await view.getAttribute('lang'), 'ar');
   assert.equal(await view.locator('bdi').textContent(), 'R-27');
 
-  await open('gauge', { panel: 'dict', theme: 'platinum-dark' });
+  await open('gauge', { panel: 'dict', theme: 'platinum-dark', progress: 'none' });
   await inside('html[data-reader-theme="platinum"]').waitFor();
   await inside('#ask-panel[data-view="dict"]').waitFor();
   await view.locator('figure.pb-mermaid img').waitFor({ state: 'attached' });
@@ -992,7 +1062,7 @@ try {
   assert.equal(await view.locator('a[href^="#fnref:"]').count(), 2);
 
   await width('100%');
-  await open('long', { size: '220', view: 'translated', progress: 'full', panel: 'closed', theme: 'light' });
+  await open('long', { size: '220', progress: 'full', view: 'translated', panel: 'closed', theme: 'light' });
   assert.equal(await view.locator('[data-pb]').count(), 220);
   assert.equal(await inside('body').evaluate(el => el.ownerDocument.defaultView.scrollY), 0);
   await view.locator('.pb-tr a[href="#crossing"]').click();
@@ -1021,6 +1091,7 @@ try {
   assert.equal(await inside('#preview-url').getAttribute('href'), book);
   await inside('body.tr-only').waitFor();
   await checkResume(page);
+  await checkGaugeTranslation(page, offline);
   await checkTableScroll(page);
   await checkPrintedCode(page);
   await checkReadingMarks(page);

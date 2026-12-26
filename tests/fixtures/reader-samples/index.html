@@ -97,18 +97,19 @@ const guide = {
   ferry: ["中文长文", "叙事与对话", "从清晨的码头读到印刷店，留意换行处的引号和标点。", "调大字号，再切换专注模式，检查阅读位置是否保留。"],
   book: ["英文与双语", "原译对照", "试读 Eleven minutes，核对时间、引语和斜体的对应关系。", "点击正文后按 V 切换三种视图，观察眼前这一段的位置。"],
   letters: ["多语种混排", "七种文字环境", "比较中日韩文字的字形、法语标点间距和德语长词断行。", "单独打开阿拉伯语，检查从右到左的版面和车次 R-27 的读序。"],
-  gauge: ["技术图文", "图表与公式", "核对折线图的缺口、宽表格、流程图、分式和代码高亮。", "打开词典底栏，点击文中的脚注编号跳到注记，再返回正文。"],
+  gauge: ["技术图文", "图表与公式", "选双语，对照同一张图下的两行图注和两张表里空着的八点读数。", "切到仅译文，点击 handwritten entries 跳到表格。再核对流程图、公式、代码和脚注。"],
   long: ["超长文章", "200 至 5000 段", "选 220 段，从头打开。第一次点击 Crossing 应抵达第 159 段。", "试试仅译文、延迟补齐和窄窗底栏。跳转时滚动鼠标，观察页面会不会跳回去。"]
 };
 const $ = selector => document.querySelector(selector);
 const form = $("form"), fields = form.elements, dialog = $("dialog"), reader = $("iframe");
 let current = "ferry";
 function sync() {
-  const bilingual = current === "book" || current === "long";
-  const resume = bilingual && fields.opening.value === "resume";
+  const resumable = current === "book" || current === "long";
+  const bilingual = !!articles[current].translation || current === "long";
+  const resume = resumable && fields.opening.value === "resume";
   $("#resume").hidden = !resume;
   for (const [name, show] of Object.entries({
-    opening:bilingual, position:!resume, view:bilingual && !resume, progress:bilingual && !resume,
+    opening:resumable, position:!resume, view:bilingual && !resume, progress:bilingual && !resume,
     size:current==="long", lang:current==="letters"
   })) {
     fields[name].parentElement.hidden = !show;

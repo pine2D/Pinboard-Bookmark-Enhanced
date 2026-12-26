@@ -24,6 +24,7 @@ export function makeReaderSamples(parent = process.env.PBP_QA_REPORT_DIR || join
     book: { title: 'The Last Name in the Book', lang: 'en', markdown: english.join('\n\n'), translation },
     letters: { title: '候车室的留言簿', markdown: read('letters.md') },
     gauge: { title: '水位图上缺了一小时', lang: 'zh-CN', math: true,
+      target: 'en', translation: read('gauge-en.md').split('\n\n'),
       markdown: read('gauge.md').replace('](levels.svg)', '](data:image/svg+xml;base64,' + graph + ')') },
     long: { title: 'Crossing the River', lang: 'en' }
   };

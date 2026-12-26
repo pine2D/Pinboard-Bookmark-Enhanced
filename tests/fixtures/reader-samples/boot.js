@@ -17,17 +17,17 @@
   const size = Number(q.get("size"));
   const count = [200, 220, 1000, 5000].includes(size) ? size : 220;
   const markdown = id === "long" ? jumpArticle(count) : article.markdown;
-  const bilingual = id === "book" || id === "long";
-  const resume = bilingual && q.get("opening") === "resume";
-  const progress = resume ? "full" : q.get("progress");
-  const translate = bilingual && progress !== "none";
+  const resumable = id === "book" || id === "long";
+  const resume = resumable && q.get("opening") === "resume";
+  const progress = resume ? "full" : q.get("progress") || (resumable || q.has("view") ? "full" : "none");
+  const translate = (article.translation || id === "long") && progress !== "none";
   const panel = q.get("panel");
   const theme = q.get("theme") || "";
   const key = resume ? sampleId + (id === "long" ? "/" + count : "") : crypto.randomUUID();
   const url = "https://reading.invalid/" + id + "/" + key;
   const local = {
     optSyncEnabled: false, optLang: "auto", previewAiEnabled: translate || panel === "ask" || panel === "dict",
-    aiProvider: "ollama", ollamaModel: "offline-sample", translateTargetLang: "zh-CN",
+    aiProvider: "ollama", ollamaModel: "offline-sample", translateTargetLang: article.target || "zh-CN",
     optTheme: theme.endsWith("dark") ? "dark" : "light", themePresetKey: theme.startsWith("platinum") ? "platinum" : "",
     mdFontFamily: q.get("font") === "serif" ? "serif" : "sans",
     pbp_font_tier: q.get("font") === "large" ? 2 : 0,
@@ -51,8 +51,11 @@
   const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
 
   function fill(st, lines, start, end, seed) {
-    for (const w of st.work.slice(start, end)) {
-      const text = pbpAiShield(lines[w.n - 1]).text;
+    // Each paragraph in the translation corresponds to a work item. Images,
+    // display math and top-level fences keep their original block numbers.
+    for (let i = start; i < end; i++) {
+      const w = st.work[i];
+      const text = pbpAiShield(lines[i]).text;
       if (!pbpTrPlaceholdersConserved(w.shielded.text, text)) throw new Error("请核对第 " + w.n + " 段的链接和占位符。");
       _pbpTrFill(st, w, text);
       if (seed) seed[w.hash] = text;
@@ -103,7 +106,7 @@
 
   async function preset(st, blocks) {
     const lines = id === "long" ? jumpArticle(count, true).split("\n\n") : article.translation;
-    if (lines.length !== blocks.length || lines.length !== st.work.length) {
+    if (lines.length !== st.work.length || (resumable && lines.length !== blocks.length)) {
       throw new Error("请核对译文与阅读器的段落数。" + [lines.length, blocks.length, st.work.length].join(" / "));
     }
     const end = progress === "half" || progress === "later" ? Math.floor(lines.length / 2) : lines.length;
