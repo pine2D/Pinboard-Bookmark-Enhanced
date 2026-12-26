@@ -49,10 +49,16 @@ export function makeReaderSamples(parent = process.env.PBP_QA_REPORT_DIR || join
   copyFileSync(join(root, 'tests/fixtures/chrome-mock.js'), join(out, 'chrome-mock.js'));
   write('articles.js', 'const articles = ' + JSON.stringify(articles) + ';\n');
   write('messages.js', 'const sampleMessages = ' + JSON.stringify(messages) + ';\n');
+  // The export loaders read these as text. A file: page cannot fetch the
+  // mock extension URLs, even though its own <link> styles render correctly.
+  const styles = ['vendor/hljs-github.min.css', 'vendor/hljs-github-dark.min.css', 'vendor/katex/katex.min.css'];
+  const css = styles.map(path => [path, readFileSync(join(out, path), 'utf8')]);
+  write('styles.js', 'const sampleStyles = ' + JSON.stringify(css) + ';\n');
   // No extension profile, API keys, remote fonts, network requests or external frames.
   const setup = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src file:; style-src file: 'unsafe-inline'; font-src file: data:; img-src data: blob:; form-action 'none'; base-uri 'none'">
   <script src="chrome-mock.js"></script><script src="messages.js"></script>
-  <script src="articles.js"></script><script src="long.js"></script><script src="boot.js"></script>`;
+  <script src="articles.js"></script><script src="styles.js"></script>
+  <script src="long.js"></script><script src="boot.js"></script>`;
   write('md-preview.html', html.replace(/<head>/i, '<head>\n  ' + setup));
   return join(out, 'index.html');
 }

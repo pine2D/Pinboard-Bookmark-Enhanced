@@ -34,6 +34,12 @@
   };
   const mock = pbpChromeMock.install({ storage: { local }, messages: sampleMessages, uiLanguage: "zh-CN" });
   mock.onSendMessage(() => ({ ok: false, error: "offline" }));
+  // Only the packaged export styles are readable. Never forward a miss to the network.
+  const styles = new Map(sampleStyles.map(([path, css]) => [chrome.runtime.getURL(path), css]));
+  window.fetch = async (url, options) => {
+    if ((options?.method ?? "GET") !== "GET" || !styles.has(url)) throw new TypeError("Offline sample");
+    return new Response(styles.get(url), { headers: { "Content-Type": "text/css" } });
+  };
   // An article link can point at a footnote or heading. No external navigation.
   document.addEventListener("click", e => {
     const link = e.target.closest("a[href]");

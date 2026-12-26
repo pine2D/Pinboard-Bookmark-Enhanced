@@ -1,11 +1,13 @@
 // Exercise the offline entry the reviewer opens, including a fresh document on
 // every run. ask-history-tests.mjs covers the same long input in the extension.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { dirname } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { appendFileSync, rmSync } from 'node:fs';
-import { startQa } from '../scripts/qa-session.mjs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { guardProfile, startQa } from '../scripts/qa-session.mjs';
 import { makeReaderSamples } from '../scripts/reader-samples.mjs';
 import { cr, parseRgba } from '../docs/theme-surface/tools/contrast-audit.mjs';
 import jumpArticle from './fixtures/reader-samples/long.js';
@@ -34,6 +36,72 @@ async function readSample(page, width, params, height = 860) {
     for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame);
     document.getElementById('rendered-view').focus({ preventScroll: true });
   });
+}
+
+// Exercise both download buttons. A highlighted preview can still export an
+// unstyled file if the packaged CSS was unavailable to the export loaders.
+async function gaugeDownloads(page) {
+  await page.locator('#rendered-view .katex-display').waitFor({ state: 'attached' });
+  await page.locator('#rendered-view pre code.hljs').first().waitFor({ state: 'attached' });
+  if (await page.locator('#export-section.rail-collapsed').count()) await page.click('#export-section .rail-sec-head');
+  const styles = {};
+  for (const kind of ['html', 'epub']) {
+    const button = page.locator('#btn-dl-' + kind);
+    if (!await button.isVisible()) await page.click('#export-more > summary');
+    const [download] = await Promise.all([page.waitForEvent('download'), button.click()]);
+    assert.ok(download.suggestedFilename().endsWith('.' + kind));
+    const path = await download.path();
+    const entry = name => execFileSync('unzip', ['-p', path, 'OEBPS/' + name], { encoding: 'utf8' });
+    const html = kind === 'html';
+    const source = html ? readFileSync(path, 'utf8') : entry('content.xhtml');
+    const { css, ...content } = await page.evaluate(({ source, html }) => {
+      const doc = new DOMParser().parseFromString(source, html ? 'text/html' : 'application/xhtml+xml');
+      const count = selector => doc.querySelectorAll(selector).length;
+      return {
+        invalid: count('parsererror, script'), rows: count('table tbody tr'), captions: count('figure figcaption'),
+        diagrams: count('figure.pb-mermaid img[src^="data:image/"]'), math: count('math'),
+        visual: count('.katex-html'), code: !!doc.querySelector('pre code.hljs .hljs-keyword'),
+        css: doc.querySelector('style')?.textContent
+      };
+    }, { source, html });
+    assert.deepEqual(content, { invalid: 0, rows: 6, captions: 1, diagrams: 1, math: 2, visual: html ? 2 : 0, code: true }, kind);
+    styles[kind] = html ? css : entry('styles.css');
+    for (const file of ['hljs-github.min.css', 'hljs-github-dark.min.css', 'katex/katex.min.css']) {
+      const vendor = readFileSync(new URL('../vendor/' + file, import.meta.url), 'utf8').trim();
+      assert.equal(styles[kind].includes(vendor), html || !file.startsWith('katex/'), kind + ' ' + file);
+    }
+  }
+  return styles;
+}
+
+// Use the very same article in a clean, offline unpacked extension. Keep its
+// real runtime.getURL and fetch implementation independent of the file mock.
+async function checkExtensionDownloads(article, offline) {
+  const root = fileURLToPath(new URL('../', import.meta.url));
+  const profile = mkdtempSync(join(tmpdir(), 'pbp-reader-export-'));
+  const cleanup = guardProfile(profile);
+  let context;
+  try {
+    context = await chromium.launchPersistentContext(profile, {
+      executablePath: chromium.executablePath(), headless: true, viewport: { width: 1440, height: 920 },
+      args: ['--disable-extensions-except=' + root, '--load-extension=' + root,
+        '--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND']
+    });
+    context.setDefaultTimeout(12000);
+    await context.route(/^https?:/, route => { errors.push(route.request().url()); return route.abort(); });
+    const sw = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+    await sw.evaluate(article => chrome.storage.local.set({
+      optSyncEnabled: false, previewAiEnabled: false, optLang: 'zh_CN',
+      md_preview_data_gauge: { ...article, ts: Date.now() }
+    }), article);
+    const page = await context.newPage();
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(new URL('md-preview.html?k=gauge', sw.url()).href);
+    const actual = await gaugeDownloads(page);
+    for (const kind of ['html', 'epub']) assert.ok(actual[kind] === offline[kind], kind + ' styles differ');
+  } finally {
+    try { await context?.close(); } finally { cleanup(); }
+  }
 }
 
 async function checkTableScroll(page) {
@@ -104,6 +172,9 @@ async function checkPrintedCode(page) {
   await page.locator('pre .pb-copy-code').waitFor({ state: 'attached' });
   await page.locator('td .katex').first().waitFor({ state: 'attached' });
   const html = await page.evaluate(md => composeStyledHtml(md, {}, { math: true }), article.markdown);
+  // Still exercise the no-stylesheet MathML fallback separately from real downloads.
+  assert.match(html, /<math\b/);
+  assert.doesNotMatch(html, /class="katex-html"/);
   try {
     for (const view of ['reader', 'html']) {
       if (view === 'html') {
@@ -775,6 +846,20 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
   page.on('request', r => { if (/^https?:/.test(r.url())) errors.push(r.url()); });
+  await readSample(page, 1440, { article: 'gauge' });
+  const article = await page.evaluate(() => {
+    const url = document.getElementById('preview-url').href;
+    return { ...articles.gauge, url, baseUrl: url, source: 'local', contentHtml: '', tokens: 0, tags: [] };
+  });
+  const offline = await gaugeDownloads(page);
+  assert.ok(await page.evaluate(async () => {
+    const results = await Promise.allSettled([
+      fetch(chrome.runtime.getURL('manifest.json')),
+      fetch('https://reading.invalid/vendor/hljs-github.min.css'),
+      fetch(chrome.runtime.getURL('vendor/hljs-github.min.css'), { method: 'POST' })
+    ]);
+    return results.every(result => result.status === 'rejected');
+  }), 'the sample must only serve bundled styles over GET');
   await page.goto(pathToFileURL(index).href);
   const frame = page.frameLocator('iframe');
   const inside = selector => frame.locator(selector);
@@ -877,7 +962,11 @@ try {
   await checkBilingualSwitch(page);
   await checkTranslatedReopen(page);
   await checkLateTranslation(page);
+  await browser.close();
+  browser = null;
+  await checkExtensionDownloads(article, offline);
   assert.deepEqual(errors, []);
+  console.log('[reader-samples] PASS: offline and unpacked extension HTML and EPUB downloads');
   console.log('[reader-samples] PASS: five articles, seven language runs, deferred translation and scroll retention, math, wide tables, translated code, diagram zoom, cold jump, reopen, paging, search, TOC and zen');
 } finally {
   try { await browser?.close(); } finally { rmSync(dirname(index), { recursive: true, force: true }); }
