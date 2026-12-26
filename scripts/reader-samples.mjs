@@ -2,7 +2,7 @@
 // Keep snapshots out of the unpacked extension. Every run gets its own directory.
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isInside } from './qa-session.mjs';
 
@@ -47,7 +47,10 @@ export function makeReaderSamples(parent = process.env.PBP_QA_REPORT_DIR || join
   cpSync(join(root, 'vendor/katex'), join(out, 'vendor/katex'), { recursive: true });
   for (const name of ['index.html', 'long.js', 'boot.js']) copyFileSync(join(fixtures, name), join(out, name));
   copyFileSync(join(root, 'tests/fixtures/chrome-mock.js'), join(out, 'chrome-mock.js'));
-  write('articles.js', 'const articles = ' + JSON.stringify(articles) + ';\n');
+  // Chromium shares file: IndexedDB across snapshots. Keep each kit's
+  // synthetic article URLs distinct without putting a local path in them.
+  write('articles.js', 'const sampleId = ' + JSON.stringify(basename(out)) + ';\n' +
+    'const articles = ' + JSON.stringify(articles) + ';\n');
   write('messages.js', 'const sampleMessages = ' + JSON.stringify(messages) + ';\n');
   // The export loaders read these as text. A file: page cannot fetch the
   // mock extension URLs, even though its own <link> styles render correctly.

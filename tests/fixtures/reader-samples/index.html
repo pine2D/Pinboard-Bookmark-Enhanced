@@ -60,7 +60,7 @@ iframe{display:block;margin:0 auto;flex:1;width:100%;min-height:0;max-width:100%
 <main>
   <header><strong>Bookmark Enhanced　/　md-preview</strong><span>离线试读</span></header>
   <h1>阅读验收样本</h1>
-  <p>选一篇文章，设好阅读条件。每次打开都从指定位置开始。</p>
+  <p>选一篇文章，设好阅读条件。英文和超长文章还可以记住进度。</p>
   <form>
     <nav aria-label="选择文章"></nav>
     <section aria-live="polite">
@@ -68,6 +68,7 @@ iframe{display:block;margin:0 auto;flex:1;width:100%;min-height:0;max-width:100%
       <h2></h2>
       <ul></ul>
       <div class="settings">
+        <label>打开方式<select name="opening"><option value="fresh">全新打开</option><option value="resume">继续阅读</option></select></label>
         <label>起读位置<select name="position"><option value="start">从头读</option><option value="middle">中间段落</option><option value="far">约七成处</option></select></label>
         <label>阅读面板<select name="panel"><option value="closed">收起</option><option value="ask">Ask</option><option value="dict">词典</option></select></label>
         <label>字体<select name="font"><option value="sans">无衬线</option><option value="serif">衬线</option><option value="large">大字号</option></select></label>
@@ -77,6 +78,7 @@ iframe{display:block;margin:0 auto;flex:1;width:100%;min-height:0;max-width:100%
         <label>段落数<select name="size"><option>200</option><option selected>220</option><option>1000</option><option>5000</option></select></label>
         <label>试读语言<select name="lang"><option value="">全部混排</option><option value="zh-Hans">简体中文</option><option value="zh-Hant">繁体中文</option><option value="ja">日语</option><option value="ko">韩语</option><option value="fr">法语</option><option value="de">德语</option><option value="ar">阿拉伯语</option></select></label>
       </div>
+      <p id="resume" hidden>首次从双语开头读起。向下读过一屏，停一秒再重新打开。回到开头或读到末尾会清除进度。</p>
       <div class="launch"><button class="primary" type="submit">打开阅读器</button><a target="_blank" rel="noopener">在新标签页打开</a></div>
     </section>
   </form>
@@ -103,11 +105,16 @@ const form = $("form"), fields = form.elements, dialog = $("dialog"), reader = $
 let current = "ferry";
 function sync() {
   const bilingual = current === "book" || current === "long";
-  for (const [name, show] of Object.entries({view:bilingual, progress:bilingual, size:current==="long", lang:current==="letters"})) {
+  const resume = bilingual && fields.opening.value === "resume";
+  $("#resume").hidden = !resume;
+  for (const [name, show] of Object.entries({
+    opening:bilingual, position:!resume, view:bilingual && !resume, progress:bilingual && !resume,
+    size:current==="long", lang:current==="letters"
+  })) {
     fields[name].parentElement.hidden = !show;
     fields[name].disabled = !show;
   }
-  if (fields.progress.value === "none") { fields.view.value = "original"; fields.view.disabled = true; }
+  if (!fields.progress.disabled && fields.progress.value === "none") { fields.view.value = "original"; fields.view.disabled = true; }
   const params = new URLSearchParams(new FormData(form));
   params.set("article", current);
   $("a").href = "md-preview.html?" + params;

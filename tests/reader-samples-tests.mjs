@@ -774,6 +774,64 @@ async function checkTranslatedReopen(page) {
   assert.ok(offsets.every(v => Math.abs(v) < 2), JSON.stringify(offsets));
 }
 
+// waitForFunction would see a truthy Promise before IndexedDB resolves.
+async function waitForProgress(page, matches) {
+  const deadline = Date.now() + 5000;
+  do {
+    const entry = await page.evaluate(() => pbpAiCacheGet(pbpReaderScrollKey(_pbpTrState.url, 'reading')));
+    if (matches(entry?.result)) return entry?.result;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  } while (Date.now() < deadline);
+  throw new Error('reading progress did not settle');
+}
+
+// Use a new document and the reader's own debounced save. No synthetic
+// scroll entry, second scroll controller or browser history navigation.
+async function checkResume(page) {
+  const params = { article: 'long', size: 220, opening: 'resume' };
+  const identity = () => page.getAttribute('#preview-url', 'href');
+  await readSample(page, 390, params);
+  const url = await identity();
+  await page.locator('body.tr-bilingual').waitFor();
+  await page.evaluate(async () => {
+    const st = _pbpTrState;
+    const cached = await pbpTrCacheGet(st.url, st.target.code, st.modelKey, st.account);
+    if (!st.work.every(w => cached?.blocks[w.hash])) throw new Error('missing cached translation');
+    const target = pbpAiBlockEl(150).nextElementSibling;
+    target.scrollIntoView({ block: 'start', behavior: 'instant' });
+    for (let i = 0; i < 12; i++) await new Promise(requestAnimationFrame);
+    const r = target.getBoundingClientRect();
+    scrollBy({ top: r.top + r.height * .4, behavior: 'instant' });
+  });
+  const point = await waitForProgress(page, p => p?.n === 150 && p.side === 'tr' && Math.abs(p.frac - .4) < .02);
+  // A fresh read and a different article length must not borrow or erase it.
+  for (const other of [{ opening: 'fresh' }, { size: 200 }]) {
+    await readSample(page, 390, { ...params, ...other });
+    assert.notEqual(await identity(), url);
+    assert.equal(await page.evaluate(() => scrollY), 0);
+  }
+  await readSample(page, 1180, { ...params, position: 'far', view: 'original', font: 'large' });
+  assert.equal(await identity(), url);
+  await page.locator('body.tr-bilingual').waitFor();
+  assert.equal(await page.locator('#rendered-view .pb-tr').count(), 220);
+  const distance = await page.evaluate(({ n, frac }) => {
+    const r = pbpAiBlockEl(n).nextElementSibling.getBoundingClientRect();
+    return r.height ? Math.abs(r.top + r.height * frac) : Infinity;
+  }, point);
+  assert.ok(distance < 2, 'reopened on the wrong line: ' + distance);
+
+  // Change view using a real key. Returning to the start forgets the
+  // position, not the user's choice of reading view.
+  await page.keyboard.press('v');
+  await page.locator('body.tr-only').waitFor();
+  await page.keyboard.press('Home');
+  await page.waitForFunction(() => scrollY === 0);
+  await waitForProgress(page, p => !p);
+  await readSample(page, 390, params);
+  assert.equal(await page.evaluate(() => scrollY), 0);
+  await page.locator('body.tr-only').waitFor();
+}
+
 async function checkReadingKeys(page) {
   const read = (width, params) => readSample(page, width, params);
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -949,6 +1007,20 @@ try {
   await inside('html[data-sample="long"] #preview-url:not([href="' + before + '"])').waitFor();
   await inside('body.tr-only').waitFor();
   assert.equal(await view.evaluate(el => el.ownerDocument.defaultView.scrollY), 0);
+  await open('book', { opening: 'resume' });
+  await inside('body.tr-bilingual').waitFor();
+  const book = await inside('#preview-url').getAttribute('href');
+  const link = new URL(await page.locator('.launch a').getAttribute('href'), pathToFileURL(index));
+  assert.equal(link.searchParams.get('opening'), 'resume');
+  for (const key of ['view', 'position', 'progress', 'size']) assert.ok(!link.searchParams.has(key), key);
+  await inside('[data-tr-mode="translated"]').click();
+  await inside('body.tr-only').waitFor();
+  await open('ferry');
+  assert.equal(await page.locator('select[name="opening"]').isEnabled(), false);
+  await open('book');
+  assert.equal(await inside('#preview-url').getAttribute('href'), book);
+  await inside('body.tr-only').waitFor();
+  await checkResume(page);
   await checkTableScroll(page);
   await checkPrintedCode(page);
   await checkReadingMarks(page);

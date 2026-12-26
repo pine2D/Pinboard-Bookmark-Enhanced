@@ -17,12 +17,14 @@
   const size = Number(q.get("size"));
   const count = [200, 220, 1000, 5000].includes(size) ? size : 220;
   const markdown = id === "long" ? jumpArticle(count) : article.markdown;
-  const progress = q.get("progress");
-  const translate = (id === "book" || id === "long") && progress !== "none";
+  const bilingual = id === "book" || id === "long";
+  const resume = bilingual && q.get("opening") === "resume";
+  const progress = resume ? "full" : q.get("progress");
+  const translate = bilingual && progress !== "none";
   const panel = q.get("panel");
   const theme = q.get("theme") || "";
-  // Every open begins cold, including revisits after a real on-page V switch.
-  const url = "https://reading.invalid/" + id + "/" + crypto.randomUUID();
+  const key = resume ? sampleId + (id === "long" ? "/" + count : "") : crypto.randomUUID();
+  const url = "https://reading.invalid/" + id + "/" + key;
   const local = {
     optSyncEnabled: false, optLang: "auto", previewAiEnabled: translate || panel === "ask" || panel === "dict",
     aiProvider: "ollama", ollamaModel: "offline-sample", translateTargetLang: "zh-CN",
@@ -48,11 +50,12 @@
   history.scrollRestoration = "manual";
   const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
 
-  function fill(st, lines, start, end) {
+  function fill(st, lines, start, end, seed) {
     for (const w of st.work.slice(start, end)) {
       const text = pbpAiShield(lines[w.n - 1]).text;
       if (!pbpTrPlaceholdersConserved(w.shielded.text, text)) throw new Error("请核对第 " + w.n + " 段的链接和占位符。");
       _pbpTrFill(st, w, text);
+      if (seed) seed[w.hash] = text;
     }
     _pbpTrSetStatus(st, end === st.work.length ? "done" : "partial");
     _pbpTrShowViewToggle(st);
@@ -74,18 +77,17 @@
       const st = _pbpTrState;
       if (!st) throw new Error("翻译视图未就绪。");
       await st.workReady;
-      const lines = id === "long" ? jumpArticle(count, true).split("\n\n") : article.translation;
-      if (lines.length !== blocks.length || lines.length !== st.work.length) {
-        throw new Error("请核对译文与阅读器的段落数。" + [lines.length, blocks.length, st.work.length].join(" / "));
+      // A complete hit already restored the reader's own view and translations.
+      // Applying the preset again here would hide a failed restore after V.
+      if (resume && st.status === "done") {
+        document.documentElement.dataset.filled = String(st.work.length);
+      } else {
+        later = await preset(st, blocks);
       }
-      const end = progress === "half" || progress === "later" ? Math.floor(lines.length / 2) : lines.length;
-      fill(st, lines, 0, end);
-      _pbpTrSetMode(st, q.get("view") || "original", false);
-      if (progress === "later") later = () => fill(st, lines, end, lines.length);
     }
     await document.fonts.ready;
     await frame();
-    const position = q.get("position");
+    const position = resume ? null : q.get("position");
     if (position === "middle" || position === "far") {
       const orig = blocks[Math.floor(blocks.length * (position === "middle" ? .5 : .72))];
       const tr = orig.nextElementSibling;
@@ -97,6 +99,22 @@
       await new Promise(resolve => setTimeout(resolve, 3000));
       later();
     }
+  }
+
+  async function preset(st, blocks) {
+    const lines = id === "long" ? jumpArticle(count, true).split("\n\n") : article.translation;
+    if (lines.length !== blocks.length || lines.length !== st.work.length) {
+      throw new Error("请核对译文与阅读器的段落数。" + [lines.length, blocks.length, st.work.length].join(" / "));
+    }
+    const end = progress === "half" || progress === "later" ? Math.floor(lines.length / 2) : lines.length;
+    const seed = resume ? {} : null;
+    fill(st, lines, 0, end, seed);
+    _pbpTrSetMode(st, resume ? "bilingual" : q.get("view") || "original", false);
+    if (resume) {
+      await pbpTrCacheSet(st.url, st.target.code, st.modelKey, seed, st.account);
+      await pbpTrViewSet(st.url, { mode: st.mode, lang: st.target.code }, st.account);
+    }
+    if (progress === "later") return () => fill(st, lines, end, lines.length);
   }
   window.addEventListener("load", () => prepare().catch(error => {
     const message = document.createElement("p");
