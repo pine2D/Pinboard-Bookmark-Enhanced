@@ -4123,7 +4123,10 @@ const _pbpReaderBoot = (async function () {
       statTick = false;
       const doc = document.documentElement;
       const pct = readingProgressPercent(window.scrollY, window.innerHeight, doc.scrollHeight);
-      statsEl.textContent = `${statBase} · ${t("mdStatsProgress", pct + "%")}`; // args through t(): chrome.i18n consumes $PCT$ before a manual replace could (see imgFixExportNote)
+      // Several screens may share a percentage. Replacing even identical
+      // text dirties layout before the next scroll measurement.
+      const label = `${statBase} · ${t("mdStatsProgress", pct + "%")}`;
+      if (statsEl.textContent !== label) statsEl.textContent = label;
     };
     const queueStats = () => {
       if (statTick) return;

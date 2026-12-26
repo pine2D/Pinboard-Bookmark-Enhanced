@@ -3314,7 +3314,8 @@ function _pbpHlNotebookRender() {
   // count + list), mirroring md-translate.js writing #tr-section
   // .rail-sec-progress by selector rather than relying on the engine to re-poll.
   const countEl = _pbpHlNbEls.sec.querySelector(".rail-sec-count");
-  if (countEl) countEl.textContent = pending ? "" : "(" + items.length + ")";
+  const countLabel = pending ? "" : "(" + items.length + ")";
+  if (countEl && countEl.textContent !== countLabel) countEl.textContent = countLabel;
   // Progressive disclosure (2026-10-21): the colour filter appears once two
   // or more colours are in use, and offers only those colours. Five dots all
   // pressed over a one-colour list read as decoration, not a filter. A colour

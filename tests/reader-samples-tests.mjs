@@ -878,6 +878,29 @@ async function checkViewportResize(page) {
   assert.equal(await page.evaluate(() => scrollY), 0, 'resize overrode user input');
 }
 
+async function checkReadingCounters(page) {
+  await readSample(page, 1440, { article: 'long', size: 220, view: 'bilingual' });
+  await page.waitForFunction(() => !!_pbpHlState);
+  const result = await page.evaluate(async () => {
+    const stats = document.getElementById('reading-stats');
+    const badge = _pbpHlNbEls.sec.querySelector('.rail-sec-count');
+    const before = stats.textContent;
+    const mutations = [];
+    const observer = new MutationObserver(entries => mutations.push(...entries));
+    for (const el of [stats, badge]) observer.observe(el, { childList: true, characterData: true, subtree: true });
+    _pbpHlNotebookRender();
+    scrollBy({ top: 2, behavior: 'instant' });
+    for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+    observer.disconnect();
+    return { before, after: stats.textContent, count: badge.textContent, y: scrollY, writes: mutations.length };
+  });
+  assert.ok(result.before && result.before === result.after && result.y === 2, JSON.stringify(result));
+  assert.equal(result.count, '(0)');
+  assert.equal(result.writes, 0, 'unchanged stats and notes should keep their text nodes');
+  await page.locator('#rendered-view [data-pb] a[href="#crossing"]').click();
+  await page.waitForFunction(before => document.getElementById('reading-stats').textContent !== before, result.before);
+}
+
 async function checkBilingualSwitch(page) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await readSample(page, 1440, { article: 'long', size: 220, view: 'translated', progress: 'full' });
@@ -1360,6 +1383,7 @@ try {
   await checkReadingKeys(page);
   await checkTocFollow(page);
   await checkViewportResize(page);
+  await checkReadingCounters(page);
   await checkBilingualSwitch(page);
   await checkTranslatedReopen(page);
   await checkLateTranslation(page);
