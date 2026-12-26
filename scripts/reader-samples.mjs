@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isInside } from './qa-session.mjs';
+import { shortSamples } from '../tests/fixtures/reader-samples/short.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const fixtures = join(root, 'tests/fixtures/reader-samples');
@@ -28,7 +29,8 @@ export function makeReaderSamples(parent = process.env.PBP_QA_REPORT_DIR || join
       markdown: read('gauge.md').replace('](levels.svg)', '](data:image/svg+xml;base64,' + graph + ')') },
     long: { title: 'Crossing the River', lang: 'en' },
     forum: { title: 'Which way does the six o’clock ferry go?', lang: 'en',
-      markdown: read('forum.md'), translation: read('forum-zh.md').split('\n\n') }
+      markdown: read('forum.md'), translation: read('forum-zh.md').split('\n\n') },
+    ...shortSamples(graph)
   };
   const messages = JSON.parse(readFileSync(join(root, '_locales/zh_CN/messages.json'), 'utf8'));
   mkdirSync(parent, { recursive: true, mode: 0o700 });

@@ -34,6 +34,8 @@ globs: "scripts/audit*.mjs, tests/audit*-tests.mjs, tests/popup-autosize-tests.m
 | Crossing the River（`long`） | 200 至 5000 段，首次远跳、译文延迟补齐和手动滚动中断 |
 | Which way does the six o’clock ferry go?（`forum`） | 三层讨论、引语后的发言人、仅搜索可见文字，核对回帖小标题与正文目录 |
 
+「专项短例」与回归测试共用 `tests/fixtures/reader-samples/short.mjs`，可单独试脚注互引、窄窗任务列表、嵌套图注和代码与流程图。跨段阅读或多次操作才出现的问题放进文章，局部问题优先复用短例。
+
 自动回归用 `node scripts/audit.mjs --scenario=test.reader-samples`，对应 `tests/reader-samples-tests.mjs`。复现新问题时，优先给现有测试补最小反例。涉及文件格式或分页时，另查实际下载的文件或打印的 PDF。
 
 按需运行 `node tests/reader-samples-perf.mjs`，单独测 1000 和 5000 段。末尾可加 `220`、`1000` 或 `5000` 只测一种长度。仓外报告分别记录首次打开（含预置译文）、原文侧和译文侧重开的就绪时间、翻译准备、缓存回放及切换视图到第二帧的用时。重开须命中全部译文。每次重开或切换后连续采样 12 帧，落点偏移峰值须小于 16 像素，末帧须小于 4 像素。耗时仅作同机对照。

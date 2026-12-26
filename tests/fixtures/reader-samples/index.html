@@ -19,6 +19,8 @@ h2{font-size:clamp(24px,3vw,34px);margin:8px 0 14px}
 p{margin:0;color:var(--muted)}
 form{display:grid;grid-template-columns: 36% minmax(0,1fr);gap:6%;margin:32px 0}
 nav{border-top:2px solid var(--ink);align-self:start}
+.picker{min-width:0}
+.picker label{display:block;margin-top:18px}
 button,select,a{font:inherit;color:inherit}
 button,select{cursor:pointer}
 button{border:0;background:transparent}
@@ -60,9 +62,12 @@ iframe{display:block;margin:0 auto;flex:1;width:100%;min-height:0;max-width:100%
 <main>
   <header><strong>Bookmark Enhanced　/　md-preview</strong><span>离线试读</span></header>
   <h1>阅读验收样本</h1>
-  <p>选一篇文章，设好阅读条件。英文和超长文章还可以记住进度。</p>
+  <p>选一篇文章或一个短例，设好阅读条件。英文与双语、超长文章还可以记住进度。</p>
   <form>
-    <nav aria-label="选择文章"></nav>
+    <div class="picker">
+      <nav aria-label="选择文章"></nav>
+      <label>专项短例<select id="examples"><option value="" disabled>选择短例</option></select></label>
+    </div>
     <section aria-live="polite">
       <div id="kind" class="eyebrow"></div>
       <h2></h2>
@@ -124,7 +129,9 @@ function sync() {
 function choose(id) {
   current = id;
   for (const button of $("nav").children) button.setAttribute("aria-pressed", String(button.dataset.id === id));
-  const [name, kind, ...checks] = guide[id];
+  const sample = articles[id];
+  $("#examples").value = sample.check ? id : "";
+  const [name, kind, ...checks] = guide[id] || ["专项短例", "局部排版与交互", sample.check];
   $("#kind").textContent = name + "　/　" + kind;
   $("h2").textContent = articles[id].title;
   $("ul").replaceChildren(...checks.map(text => {
@@ -142,6 +149,10 @@ for (const [id, [name, kind]] of Object.entries(guide)) {
   button.onclick = () => choose(id);
   $("nav").append(button);
 }
+for (const [id, item] of Object.entries(articles)) {
+  if (item.check) $("#examples").add(new Option(item.title, id));
+}
+$("#examples").onchange = e => choose(e.target.value);
 choose(current);
 form.onchange = sync;
 function openReader() {

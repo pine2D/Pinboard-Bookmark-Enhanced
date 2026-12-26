@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { appendFileSync, mkdtempSync, readFileSync } from 'node:fs';
 import { guardProfile, startQa } from '../scripts/qa-session.mjs';
 import { makeReaderSamples } from '../scripts/reader-samples.mjs';
+import { nestedCode, nestedFlow } from './fixtures/reader-samples/short.mjs';
 import { cr, parseRgba } from '../docs/theme-surface/tools/contrast-audit.mjs';
 import jumpArticle from './fixtures/reader-samples/long.js';
 
@@ -427,8 +428,6 @@ async function checkSelectionCard(page) {
 }
 
 async function checkLinkedNotes(page) {
-  const article = { title: 'Links', lang: 'en', markdown: 'River[^a].\n\n[^a]: First [^b].\n[^b]: Second [^a].' };
-  appendFileSync(new URL('articles.js', pathToFileURL(index)), 'articles.links = ' + JSON.stringify(article) + ';\n');
   await readSample(page, 390, { article: 'links' });
   const anchor = page.locator('#rendered-view > p sup a');
   await anchor.click();
@@ -481,29 +480,13 @@ async function checkFigureCaptions(page) {
   });
   assert.ok(state.count === 2 && state.cached && state.visible && state.gap > 0 && state.gap < 14 &&
     state.trGap > 0 && state.trGap < 14, JSON.stringify(state));
-  const nested = ['> ' + image + '\n> *Water level.*', '- Station\n\n- ' + image + '\n  *Water level.*'];
-  appendFileSync(new URL('articles.js', pathToFileURL(index)), 'articles.nestedPlot = ' +
-    JSON.stringify({ markdown: nested.join('\n\n'), title: 'Plot', lang: 'en' }) + ';\n');
-  await readSample(page, 390, { article: 'nestedPlot', panel: 'ask' });
-  const styles = await page.evaluate(async () => {
-    _pbpAskSetOpen(false);
-    const st = _pbpTrState;
-    await st.workReady;
-    for (const w of st.work) _pbpTrFill(st, w, w.shielded.text.replace('Water level.', '水位。'));
-    _pbpTrSetMode(st, 'translated', false);
-    return [...document.querySelectorAll('#rendered-view .pb-tr .pb-picture em.pb-caption')].map(el => getComputedStyle(el).fontStyle);
-  });
+  await readSample(page, 390, { article: 'nestedPlot', view: 'translated' });
+  const styles = await page.locator('#rendered-view .pb-tr .pb-picture em.pb-caption').evaluateAll(
+    els => els.map(el => getComputedStyle(el).fontStyle));
   assert.deepEqual(styles, ['normal', 'normal']);
 }
 
 async function checkNarrowLists(page) {
-  const article = { title: 'Checklist', lang: 'en', markdown: [
-    '## Readings',
-    '- [x] Done\n- [ ] Pending\n- Group\n  - [x] Nested\n  - Plain',
-    'Loose list:', '- [ ] Verify\n\n- [x] Sign off',
-    '1. [x] First step\n2. Next step', 'Continue reading. '.repeat(120)
-  ].join('\n\n') };
-  appendFileSync(new URL('articles.js', pathToFileURL(index)), 'articles.list = ' + JSON.stringify(article) + ';\n');
   await readSample(page, 390, { article: 'list', theme: 'platinum-dark' });
   const view = page.locator('#rendered-view');
   const items = await view.locator('li').evaluateAll(rows => rows.map(li => ({
@@ -586,8 +569,7 @@ async function checkNestedContent(page) {
     '<table><tr><th colspan="5">Readings</th></tr><tr><td>06:00</td><td>1.52</td>' +
       '<td>NORTH-0421-0600</td><td>1.25</td><td>1.27</td></tr></table>',
     '~~~mermaid\nflowchart LR\n A[Read] --> B[Check] --> C[Adjust] --> D[Merge] --> E[Group] --> F[Plot] --> G[Save]\n~~~',
-    '1. Run the example.\n\n   ~~~js\n   const result = read(33);\n   ~~~',
-    '> Check the diagram.\n>\n> ~~~mermaid\n> flowchart LR\n> A[Check] --> B[Save]\n> ~~~',
+    nestedCode, nestedFlow,
     'Continue reading after the diagram. '.repeat(50)
   ].join('\n\n') };
   appendFileSync(new URL('articles.js', pathToFileURL(index)), 'articles.nested = ' + JSON.stringify(article) + ';\n');
@@ -1144,7 +1126,18 @@ try {
   }
   const width = value => page.selectOption('.tools select', value);
   const view = inside('#rendered-view');
+  const examples = page.locator('#examples');
+  assert.equal(await page.locator('nav button').count(), 6);
+  assert.deepEqual(await examples.locator('option:enabled').evaluateAll(opts => opts.map(o => o.value)),
+    ['links', 'list', 'nestedPlot', 'nestedCode']);
+  await examples.selectOption('nestedCode');
+  await select('view', 'translated');
+  await page.click('button.primary');
+  await ready('nestedCode');
+  await view.locator('.pb-tr ol pre code.hljs').waitFor();
+  await view.locator('.pb-tr blockquote figure.pb-mermaid img').waitFor();
   await open('ferry', { font: 'serif', position: 'middle' });
+  assert.equal(await examples.inputValue(), '');
   assert.ok(await view.locator('p').count() >= 25);
   await inside('html[data-reader-font="serif"]').waitFor();
   assert.ok(await view.evaluate(async el => {
