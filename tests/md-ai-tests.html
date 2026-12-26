@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1354"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1356"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -6092,6 +6092,39 @@ suiteIf("_pbpHlSelectionSegments tr-only", "_pbpHlSelectionSegments", () => {
     });
     return { d, trs };
   }
+  test("selection checks stay inside the selected numbered interval on either side", () => {
+    const { d, trs } = build(80, -1);
+    try {
+      for (const tr of [false, true]) {
+        document.body.classList.toggle("tr-only", tr);
+        for (const end of [67, 69]) {
+          const text = n => tr ? trs[n - 1].querySelector("p").firstChild : pbpAiBlockEl(n).firstChild;
+          const range = document.createRange();
+          range.setStart(text(67), 1);
+          range.setEnd(text(end), 3);
+          const touched = [];
+          range.intersectsNode = node => {
+            touched.push(Number(node.dataset.pb || node.dataset.pbTr));
+            return Range.prototype.intersectsNode.call(range, node);
+          };
+          const segments = _pbpHlSelectionSegments(range);
+          assertEq(segments.map(s => s.n).join(","), end === 67 ? "67" : "67,68,69");
+          assert(segments.every(s => (s.side === "tr") === tr), "kept the selected side");
+          assert(touched.every(n => n >= 67 && n <= end), "no unrelated blocks inspected");
+        }
+      }
+    } finally { document.body.classList.remove("tr-only"); d.remove(); }
+  });
+  test("selection with article-level endpoints still clips every intersected original", () => {
+    const { d } = build(5, -1);
+    try {
+      const range = document.createRange();
+      range.setStart(d, 2);
+      range.setEnd(d, 6);
+      const segments = _pbpHlSelectionSegments(range);
+      assertEq(segments.map(s => s.range.toString()).join(","), "orig 2,orig 3");
+    } finally { d.remove(); }
+  });
   test("tr-only: dragging across 3 translations yields tr segments n=1..3, never the hidden originals", () => {
     const { d, trs } = build(3, -1);
     document.body.classList.add("tr-only");

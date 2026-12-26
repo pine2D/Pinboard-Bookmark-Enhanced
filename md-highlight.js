@@ -1524,13 +1524,28 @@ function _pbpHlClipRangeToBlock(range, blockEl) {
   return r;
 }
 
-// Split a user selection Range into one clipped segment per intersecting
-// indexed (data-pb) block, in document order. Blocks the selection never
-// touches, and any portion outside every indexed block (e.g. inside a
-// .pb-tr sibling), are simply absent from the result (spec 3).
+// The index is dense and follows document order. A translation belongs
+// to its source's slot. Trust only the live indexed node or its paired
+// sibling, not an arbitrary data attribute in the article.
+function _pbpHlEndpointBlock(node, blocks) {
+  const el = (node.nodeType === 1 ? node : node.parentElement)?.closest("[data-pb], .pb-tr[data-pb-tr]");
+  if (!el) return 0;
+  const translated = el.matches(".pb-tr[data-pb-tr]");
+  const n = Number(translated ? el.dataset.pbTr : el.dataset.pb);
+  const orig = blocks[n - 1]?.el;
+  return (translated ? orig?.nextElementSibling : orig) === el ? n : 0;
+}
+
+// Checking every sibling with Range.intersectsNode is expensive on long
+// articles. Fall back to the full scan for wrapper or detached endpoints.
 function _pbpHlSelectionSegments(range) {
   const segments = [];
-  for (const b of pbpAiBlocks()) {
+  const blocks = pbpAiBlocks();
+  const start = _pbpHlEndpointBlock(range.startContainer, blocks);
+  const end = _pbpHlEndpointBlock(range.endContainer, blocks);
+  const bounded = start > 0 && end >= start;
+  const candidates = bounded ? blocks.slice(start - 1, end) : blocks;
+  for (const b of candidates) {
     if (!range.intersectsNode(b.el)) continue;
     if (_pbpHlOrigHiddenInTrOnly(b.el)) continue; // invisible: let the .pb-tr fallback take it
     const seg = _pbpHlClipRangeToBlock(range, b.el);
@@ -1543,7 +1558,10 @@ function _pbpHlSelectionSegments(range) {
   // produced nothing; a mixed selection spanning both sides stays
   // original-only (spec 1.2 / 9: no cross-side double highlight).
   if (!segments.length) {
-    document.querySelectorAll("#rendered-view .pb-tr[data-pb-tr]").forEach((tr) => {
+    const translations = bounded
+      ? candidates.map(b => b.el.nextElementSibling).filter(el => el?.matches(".pb-tr[data-pb-tr]"))
+      : document.querySelectorAll("#rendered-view .pb-tr[data-pb-tr]");
+    translations.forEach((tr) => {
       if (!range.intersectsNode(tr)) return;
       const seg = _pbpHlClipRangeToBlock(range, tr);
       if (!seg || seg.collapsed) return;
