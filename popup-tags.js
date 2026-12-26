@@ -490,12 +490,18 @@ function setupTagsInput() {
     // without this the branches below submit half-typed pinyin/kana as a tag
     // (same guard as md-ask.js / library-vocab.js; keyCode 229 covers the
     // ordering where compositionend fires first).
-    if (composing || e.isComposing || e.keyCode === 229) return;
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    const save = e.key === "Enter" && (e.ctrlKey || e.metaKey);
+    if (composing || input.readOnly || _activeConfirmPopover) {
+      if (save) e.stopPropagation();
+      return;
+    }
+    if (save && (e.repeat || $id("submit-btn")?.disabled)) return;
     let items = dropdown.querySelectorAll(".ac-item");
     let acVisible = !dropdown.classList.contains("hidden") && items.length > 0;
     if (e.key === "ArrowDown" && acVisible) { e.preventDefault(); acIndex = acIndex >= items.length - 1 ? 0 : acIndex + 1; updateAc(items, input); }
     else if (e.key === "ArrowUp" && acVisible) { e.preventDefault(); acIndex = acIndex <= 0 ? items.length - 1 : acIndex - 1; updateAc(items, input); }
-    else if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+    else if (save || (e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
       // Shift+Enter is the popup's AI shortcut (popup.js): it falls through to
       // that document handler and commits nothing here -- one key, one action.
       // The rebuild is coalesced into a rAF, and a keydown can drain before
@@ -512,7 +518,9 @@ function setupTagsInput() {
       }
       const hasPending = input.value.trim().length > 0;
       if (e.key === "Tab" && !acVisible && !hasPending) return;
-      e.preventDefault();
+      // Ctrl/Meta+Enter confirms this choice, then bubbles to the one save
+      // handler. Only that handler consumes the shortcut after its guards.
+      if (!save) e.preventDefault();
       const selected = acVisible ? items[acIndex] : null;
       // Existing completions are literal service names. The new-tag hint is
       // pending input and must use the same parser as paste, even after rAF.

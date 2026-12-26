@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="333"><title>Popup Save Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="334"><title>Popup Save Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 4px 8px; margin: 4px 0; }
@@ -7515,6 +7515,65 @@ async function withPopupSubmitFixture(options, check) {
         short.style.cssText = "";
         long.classList.remove("kb-clipped");
         short.classList.remove("kb-clipped");
+      }
+    });
+
+    await testAsync("save from the focused tags field commits the current choice and sends one intent", async () => {
+      for (const [service, pending, confirm, modifier, expected] of [
+        ["pinboard", "", null, "ctrlKey", "reading"],
+        ["pinboard", "newtag", "Enter", "ctrlKey", "reading newtag"],
+        ["pinboard", "des", "ArrowDown", "metaKey", "reading designers"],
+        ["karakeep", '"two words"', null, "ctrlKey", "reading two-words"],
+        ["linkding", "newtag", null, "ctrlKey", "reading newtag"],
+      ]) {
+        const { frame, api, window: win } = await loadPopupSubmitFixture();
+        try {
+          const doc = win.document, intents = [];
+          win.submitMock.onSendMessage(message => {
+            if (message.type !== "save_intent") return;
+            intents.push(message.intent);
+            return new Promise(() => {});
+          });
+          frame.hidden = false;
+          doc.getElementById("main-section").classList.remove("hidden");
+          const loaded = confirm === "Enter" ? { description: "Title", tags: "reading" } : null;
+          win.setupTagsInput();
+          api.configure({ url: URL, title: "Title", notes: "", tags: ["reading"], service, loaded });
+          win.applyTagData({ design: 12, designers: 5 });
+          const input = doc.getElementById("tags-input");
+          input.readOnly = false;
+          input.focus();
+          assert(doc.activeElement === input, "tags field did not get focus");
+          const press = (key, flags = {}) => {
+            const event = new win.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...flags });
+            if (flags.consumed) event.preventDefault();
+            doc.activeElement.dispatchEvent(event);
+            return event.defaultPrevented;
+          };
+          input.value = pending;
+          input.dispatchEvent(new win.Event("input", { bubbles: true }));
+          if (service === "linkding") {
+            input.dispatchEvent(new win.CompositionEvent("compositionstart"));
+            press("Enter", { [modifier]: true });
+            input.dispatchEvent(new win.CompositionEvent("compositionend"));
+            const button = doc.getElementById("submit-btn");
+            button.disabled = true;
+            press("Enter", { [modifier]: true });
+            button.disabled = false;
+            assert(input.value === pending && !intents.length, "composition or disabled save lost the draft");
+          }
+          if (confirm === "ArrowDown") await new Promise(resolve => win.requestAnimationFrame(resolve));
+          if (confirm) press(confirm);
+          const draft = input.value;
+          for (const flags of [{ isComposing: true }, { keyCode: 229 }, { consumed: true }, { repeat: true }]) {
+            press("Enter", { [modifier]: true, ...flags });
+            assert(input.value === draft && !intents.length, "a protected key consumed the draft or saved");
+          }
+          assert(press("Enter", { [modifier]: true }), "save must consume the key");
+          await waitForSubmitState(() => intents.length, service + " did not submit from tags");
+          assert(intents.length === 1 && intents[0].mode === (loaded ? "update" : "create"), "wrong save count or mode");
+          assert(input.value === "" && intents[0].tags === expected, service + " submitted " + intents[0].tags);
+        } finally { parkFixtureFrame(frame); }
       }
     });
 

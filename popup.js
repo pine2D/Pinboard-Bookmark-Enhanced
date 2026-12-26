@@ -3406,6 +3406,8 @@ function setupSubmit(token) {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
       const mainSection = $id("main-section");
       if (!mainSection.classList.contains("hidden")) {
+        e.preventDefault();
+        if (e.repeat) return;
         $id("submit-btn").click();
       }
     } else if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && e.key === "Enter") {
