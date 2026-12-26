@@ -2653,8 +2653,10 @@ check(mdTranslateJs.includes("pbpTrSingleKeyAllowed(") && mdAskJs.includes("pbpT
   const keydownBindAt = astPos(explainInitNode, (n) =>
     n.type === "CallExpression" && memberPropAst(n.callee) === "addEventListener" &&
     staticStrAst(n.arguments[0]) === "keydown" && n.arguments[1]?.name === "_pbpExplainOnShortcut");
-  check(mdTranslateJs.includes("_pbpTrTrigger(st)") &&
-    /if \(st\.running\) return;[\s\S]{0,160}if \(st\.status === "done"\) \{[\s\S]{0,500}if \(!st\.staleVerdict\) return;/.test(mdTranslateJs) &&
+  const trHotkey = jsDeclCode(mdTranslateJs, "_pbpTrHotkey", "md-translate.js _pbpTrHotkey");
+  const trTrigger = jsDeclCode(mdTranslateJs, "_pbpTrTrigger", "md-translate.js _pbpTrTrigger");
+  check(trHotkey.includes("_pbpTrTrigger(st)") &&
+    /if \(st\.running\) return;[\s\S]*?if \(st\.replay\) return;[\s\S]*?if \(st\.status === "done"\) \{[\s\S]*?if \(!st\.staleVerdict\) return;/.test(trTrigger) &&
     explainShortcut.includes('_pbpExplainTrigger === "off"') &&
     explainShortcut.includes('pbpExplainInvoke(key === "d" ? "dict" : "explain")') &&
     triggerOffAt >= 0 && triggerOffAt < keydownBindAt,

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1358"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1359"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -14251,6 +14251,54 @@ window._t4AsyncDone = (async function () {
       }
     } finally {
       _pbpTrState = saved; window.pbpTrCacheGet = get; window._pbpTrYieldReplay = pause; view.remove();
+    }
+  });
+  await atest("Continue during a rotated replay requests only missing blocks in article order", async () => {
+    const saved = _pbpTrState, before = document.body.className, hook = window.pbpViewMarkdown;
+    const originals = Object.fromEntries(["pbpTrCacheGet", "pbpTrCacheSet", "pbpTrViewGet", "pbpTrViewSet",
+      "_pbpTrPrepareFill", "_pbpTrYieldReplay", "getAICache", "callAIStream"].map(k => [k, window[k]]));
+    const sec = document.createElement("div"); sec.id = "tr-section"; document.body.prepend(sec);
+    const view = _t4View("<p>English paragraph</p>".repeat(140));
+    const st = _pbpTrState = _t4TrState("https://example.test/partial-replay");
+    st.work = Array.from({ length: 140 }, (_, i) => _t4Work(i + 1, "English paragraph " + (i + 1), 0));
+    st.viewTopBlock = 102;
+    st.glossary = {};
+    const blocks = Object.fromEntries(st.work.filter(w => w.n !== 4 && w.n !== 128).map(w => [w.hash, "已存译文 " + w.n]));
+    const requests = [];
+    let run, first;
+    window._pbpTrPrepareFill = (...args) => {
+      first ??= args[1].n;
+      return originals._pbpTrPrepareFill(...args);
+    };
+    window.pbpTrCacheGet = async () => ({ blocks });
+    window.pbpTrCacheSet = window.pbpTrViewSet = async () => {};
+    window.pbpTrViewGet = window.getAICache = async () => null;
+    window._pbpTrYieldReplay = async () => {
+      // A run started just before the button was guarded can still be
+      // waiting on workReady. It must never see the provisional empty trMd.
+      if (!run && st.replay) run = _pbpTrStart(st);
+    };
+    window.callAIStream = async (settings, prompt, opts, onDelta) => {
+      const { segments } = JSON.parse(prompt);
+      requests.push(segments.map(s => s.id));
+      const answer = JSON.stringify({ translations: segments.map(({ id }) => ({ id, text: "新增译文 " + id })) });
+      onDelta(answer, answer);
+      return answer;
+    };
+    try {
+      st.workReady = _pbpTrProbeCache(st);
+      await st.workReady;
+      assert(run, "the request started between replay slices");
+      await run;
+      assertEq(first, 102, "replay started near the viewport");
+      assertEq(JSON.stringify(requests), "[[4,128]]", "only the two gaps were sent, once");
+      assert(st.status === "done" && st.trMd[102] === "已存译文 102" && st.trMd[4] === "新增译文 4", "mixed result");
+      assert(document.getElementById("tr-view-toggle"), "view controls mounted");
+      _pbpTrOnArticleWillReplace({ revision: 1 });
+      assert(!document.querySelector("#tr-view-toggle, #tr-view-line"), "no previous track controls during rebuild");
+    } finally {
+      Object.assign(window, originals);
+      _pbpTrState = saved; document.body.className = before; window.pbpViewMarkdown = hook; sec.remove(); view.remove();
     }
   });
   await atest("late view preference cannot undo a manual switch", async () => {

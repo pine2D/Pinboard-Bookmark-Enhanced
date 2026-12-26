@@ -4934,6 +4934,10 @@ function _pbpTrOnArticleWillReplace(detail) {
   // DOM, glossary + run-derived cache artifacts, skip/stale verdicts, tr-side
   // highlights, and back to the Original view.
   _pbpTrResetTranslations(st);
+  // This track has no translations yet. Restore its controls on the
+  // first cache hit or run, just as on a fresh open (including the V key).
+  document.getElementById("tr-view-toggle")?.remove();
+  document.getElementById("tr-view-line")?.remove();
   // Explicit, and NOT covered by the reset above: _pbpTrSetMode only rewrites
   // the export hook when the mode actually CHANGES, so a reader already in
   // Original keeps a live pbpViewMarkdown closure over the old st.trMd --
