@@ -124,6 +124,9 @@ async function checkExtensionDownloads(article, offline) {
     context.setDefaultTimeout(12000);
     await context.route(/^https?:/, route => { errors.push(route.request().url()); return route.abort(); });
     const sw = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+    // Serialize with onInstalled so its missing-key defaults cannot
+    // overwrite the offline provider between seeding and navigation.
+    await sw.evaluate(() => primeSettings());
     const { translation, target, ...data } = article;
     await sw.evaluate(({ data, target }) => chrome.storage.local.set({
       optSyncEnabled: false, previewAiEnabled: true, optLang: 'zh_CN',
