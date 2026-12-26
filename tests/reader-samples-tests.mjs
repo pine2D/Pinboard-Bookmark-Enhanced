@@ -72,6 +72,8 @@ async function gaugeDownloads(page, mode = 'original') {
       const caption = doc.querySelector('figcaption')?.textContent || '';
       const ids = [...doc.querySelectorAll('[id]')].map(el => el.id);
       const links = [...doc.querySelectorAll('a[href^="#"]')];
+      const translated = a => !!a.closest('[data-pbp-translation]');
+      const notes = links.filter(a => /^#(?:pbp-)?fn/.test(a.getAttribute('href')));
       return {
         invalid: count('parsererror, script'), rows: count('table tbody tr'), captions: count('figure figcaption'),
         plots: count('figure:not(.pb-mermaid) img'), chinese: caption.includes('图 1'), english: caption.includes('Figure 1.'),
@@ -79,6 +81,7 @@ async function gaugeDownloads(page, mode = 'original') {
           .filter(row => row.cells[1].textContent.trim() === '' && row.cells[2].textContent === 'NORTH-0421-0800').length,
         lists: count('ol ul'), quotes: count('blockquote'), headings: count('h2, h3'),
         unique: new Set(ids).size === ids.length, links: links.length,
+        paired: notes.filter(a => translated(a) === translated(doc.getElementById(a.getAttribute('href').slice(1)))).length,
         resolved: links.every(a => doc.getElementById(decodeURIComponent(a.getAttribute('href').slice(1)))),
         diagrams: count('figure.pb-mermaid img[src^="data:image/"]'), math: count('math'),
         visual: count('.katex-html'), code: !!doc.querySelector('pre code.hljs .hljs-keyword'),
@@ -89,7 +92,7 @@ async function gaugeDownloads(page, mode = 'original') {
     assert.deepEqual(content, {
       invalid: 0, rows: 6 * copies, captions: 1, plots: 1, chinese: mode !== 'translated', english: mode !== 'original',
       directions: 2 * copies, blanks: copies, lists: copies, quotes: copies, headings: 6,
-      unique: true, links: 5 * copies, resolved: true,
+      unique: true, links: 5 * copies, paired: 4 * copies, resolved: true,
       diagrams: 1, math: copies + 1, visual: html ? copies + 1 : 0, code: true
     }, mode + ' ' + kind);
     styles[kind] = html ? css : entry('styles.css');
@@ -157,6 +160,11 @@ async function checkGaugeTranslation(page, offline) {
   assert.equal(await view.locator('.pb-tr').count(), 8);
   assert.equal(await view.locator('.pb-tr ol ul').count(), 1, 'skipped source blocks must not shift the list');
   assert.equal(await view.locator('.pb-tr blockquote').count(), 0);
+  const note = page.locator('#fn-pop:popover-open .fn-pop-body');
+  await view.locator('.pb-tr a[href="#fn:1"]').click();
+  assert.match(await note.innerText(), /虚构/);
+  assert.equal(await note.getAttribute('lang'), 'zh-Hans');
+  await page.keyboard.press('Escape');
   assert.ok(await view.evaluate(el => {
     const wraps = [...el.querySelectorAll('.pb-table-wrap')];
     return wraps.length === 2 && wraps.every(t => t.scrollWidth > t.clientWidth) &&
@@ -173,6 +181,15 @@ async function checkGaugeTranslation(page, offline) {
       && pairs.some(tr => tr.querySelector('code')?.textContent === 'null')
       && pairs.some(tr => tr.querySelector('blockquote')?.textContent.includes('trainee'));
   }));
+  for (const [selector, lang, text] of [['.pb-tr', 'en', /fictional/], ['[data-pb]', 'zh-Hans', /虚构/]]) {
+    const ref = view.locator(selector + ' a[href="#fn:1"]');
+    await ref.click();
+    assert.match(await note.innerText(), text);
+    assert.equal(await note.getAttribute('lang'), lang);
+    await page.keyboard.press('Escape');
+    await view.locator(selector + ' a[href="#fnref:1"]').click();
+    assert.ok(await ref.evaluate(a => a === document.activeElement));
+  }
   offline.bilingual = await gaugeDownloads(page, 'bilingual');
   await view.focus();
   await page.keyboard.press('v');
@@ -182,6 +199,7 @@ async function checkGaugeTranslation(page, offline) {
   assert.equal(await view.locator('table:visible').count(), 1);
   await view.locator('.pb-tr a[href="#fn:2"]').click();
   assert.match(await page.locator('#fn-pop:popover-open .fn-pop-body').innerText(), /Time is measured/);
+  assert.equal(await note.getAttribute('lang'), 'en');
   await page.keyboard.press('Escape');
   offline.translated = await gaugeDownloads(page, 'translated');
 }

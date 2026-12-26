@@ -425,38 +425,25 @@ function _pbpFnEscAttr(s) {
   return String(s).replace(/["\\]/g, "\\$&");
 }
 
-// Ref -> def (spec sec.3): exact href cross-query, never a prefix match
-// (N=1 would wrongly match N=10). Bilingual view can have TWO candidate
-// <li>s (the original footnotes list plus its .pb-tr translated
-// sibling, spec sec.0 R3) -- prefer the first VISIBLE one; if none are
-// visible, fall back to the first one found rather than silently doing
-// nothing.
-function _pbpFnFindDef(id) {
-  const sel = 'a[href="#fnref:' + _pbpFnEscAttr(id) + '"]';
-  let cands;
-  try { cands = document.querySelectorAll(sel); } catch (_) { /* swallow-ok: escaped footnote id selector guard */  return null; }
-  let first = null;
-  for (const a of cands) {
-    const li = a.closest("li");
-    if (!li) continue;
-    if (!first) first = li;
-    if (!_pbpFnIsHidden(li)) return li;
+// Match the exact fragment (1 must not match 10). Prefer a visible note
+// or citation on the clicked side. A partially translated article may
+// have only the source definition, even in translation-only mode.
+function _pbpFnFindTarget(id, from, definition) {
+  const href = (definition ? "#fnref:" : "#fn:") + _pbpFnEscAttr(id);
+  const translated = !!from?.closest(".pb-tr");
+  let candidates;
+  try { candidates = document.querySelectorAll('a[href="' + href + '"]'); } catch (_) { /* swallow-ok: malformed footnote id */ return null; }
+  let first = null, visible = null;
+  for (const link of candidates) {
+    if (_pbpFnPop?.contains(link)) continue;
+    const target = definition ? link.closest("li") : link;
+    if (!target) continue;
+    first ||= target;
+    if (_pbpFnIsHidden(target)) continue;
+    if (!!target.closest(".pb-tr") === translated) return target;
+    visible ||= target;
   }
-  return first;
-}
-
-// Backref -> body ref (spec sec.3): same exact-href / prefer-visible
-// pattern, symmetric with _pbpFnFindDef.
-function _pbpFnFindRef(id) {
-  const sel = 'a[href="#fn:' + _pbpFnEscAttr(id) + '"]';
-  let cands;
-  try { cands = document.querySelectorAll(sel); } catch (_) { /* swallow-ok: escaped footnote id selector guard */  return null; }
-  let first = null;
-  for (const a of cands) {
-    if (!first) first = a;
-    if (!_pbpFnIsHidden(a)) return a;
-  }
-  return first;
+  return visible || first;
 }
 
 let _pbpFnPop = null;
@@ -595,7 +582,7 @@ function _pbpFnOpenPop(li, anchorEl) {
   const pop = _pbpFnEnsurePop();
   _pbpFnApplyPopI18n(pop);
   const body = pop.querySelector(".fn-pop-body");
-  const view = document.getElementById("rendered-view");
+  const view = li.closest(".pb-tr") || document.getElementById("rendered-view");
   const viewLang = (view && view.getAttribute("lang")) || "";
   const viewDir = (view && view.getAttribute("dir")) || "";
   if (viewLang) body.lang = viewLang;
@@ -621,13 +608,13 @@ function _pbpFnOpenPop(li, anchorEl) {
 }
 
 function _pbpFnOnRefClick(a, id) {
-  const li = _pbpFnFindDef(id);
+  const li = _pbpFnFindTarget(id, a, true);
   if (!li) return; // no definition found -- silent no-op, same as today's dead link (spec sec.3)
   _pbpFnOpenPop(li, a);
 }
 
-function _pbpFnOnBackrefClick(id) {
-  const a = _pbpFnFindRef(id);
+function _pbpFnOnBackrefClick(id, from) {
+  const a = _pbpFnFindTarget(id, from, false);
   if (!a) return; // silent no-op, symmetric with the ref direction
   window.pbpReaderScroll?.cancel("reading");
   a.focus({ preventScroll: true });
@@ -655,7 +642,7 @@ function _pbpFnOnClick(e) {
     _pbpFnOnRefClick(_pbpFnAnchorEl, parsed.id);
     if (!a.isConnected && typeof pbpFocusSurfaceElement === "function") pbpFocusSurfaceElement(e.currentTarget);
   } else if (parsed.kind === "ref") _pbpFnOnRefClick(a, parsed.id);
-  else _pbpFnOnBackrefClick(parsed.id);
+  else _pbpFnOnBackrefClick(parsed.id, a);
 }
 
 // Idempotent: binds the delegated listener once per #rendered-view

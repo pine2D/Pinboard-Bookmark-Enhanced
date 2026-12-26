@@ -2885,32 +2885,28 @@ function _pbpConvertScratchDiv() {
 function pbpWireExportFootnoteIds(host, opts) {
   if (!host || !host.querySelectorAll) return;
   const xmlSafe = !!(opts && opts.xmlSafeColon);
-  const refs = [], backs = [];
-  const refSet = new Set(), backSet = new Set();
+  const notes = new Map();
   host.querySelectorAll('a[href^="#fn"]').forEach((a) => {
     const h = a.getAttribute("href") || "";
     const mR = /^#fn:(.+)$/.exec(h);
-    if (mR && mR[1]) { refs.push({ a, id: mR[1] }); refSet.add(mR[1]); return; }
     const mB = /^#fnref:(.+)$/.exec(h);
-    if (mB && mB[1]) {
-      const base = mB[1].replace(/-\d+$/, "");
-      backs.push({ a, id: base });
-      backSet.add(base);
-    }
+    const id = mR?.[1] || mB?.[1].replace(/-\d+$/, "");
+    if (!id) return;
+    if (!notes.has(id)) notes.set(id, { refs: [], backs: [] });
+    const note = notes.get(id);
+    (mR ? note.refs : note.backs).push(a);
   });
-  const paired = new Set();
-  refSet.forEach((id) => { if (backSet.has(id)) paired.add(id); });
-  if (!paired.size) return;
+  if (!notes.size) return;
 
   const occupied = new Set(Array.from(host.querySelectorAll("[id]"), (el) => el.id).filter(Boolean));
-  const idMap = new Map();
   const uniqueId = (base) => {
     let cand = base;
     while (occupied.has(cand)) cand += "-x";
     occupied.add(cand);
     return cand;
   };
-  paired.forEach((id) => {
+  function wire(id, refs, backs) {
+    if (!refs.length || !backs.length) return;
     const slug = id.replace(/[^A-Za-z0-9_-]/g, "-") || "n";
     const defId = (!xmlSafe && /^[A-Za-z0-9_.:-]+$/.test(id) && !occupied.has("fn:" + id))
       ? uniqueId("fn:" + id)
@@ -2918,29 +2914,24 @@ function pbpWireExportFootnoteIds(host, opts) {
     const refId = (!xmlSafe && /^[A-Za-z0-9_.:-]+$/.test(id) && !occupied.has("fnref:" + id))
       ? uniqueId("fnref:" + id)
       : uniqueId("pbp-fnref-" + slug);
-    idMap.set(id, { defId, refId, refAssigned: false, defAssigned: false });
-  });
-
-  refs.forEach(({ a, id }) => {
-    const entry = idMap.get(id);
-    if (!entry) return;
-    a.setAttribute("href", "#" + entry.defId);
-    if (!entry.refAssigned && !a.hasAttribute("id")) {
-      a.setAttribute("id", entry.refId);
-      entry.refAssigned = true;
+    for (const a of refs) a.setAttribute("href", "#" + defId);
+    for (const a of backs) a.setAttribute("href", "#" + refId);
+    refs.find(a => !a.hasAttribute("id"))?.setAttribute("id", refId);
+    const items = backs.map(a => a.closest("li") || a.parentElement);
+    items.find(el => el && el !== host && !el.hasAttribute("id"))?.setAttribute("id", defId);
+  }
+  // Two complete language pairs need independent return paths. Otherwise
+  // share the available note, including when only the citation is translated.
+  const translated = a => !!a.closest("[data-pbp-translation]");
+  for (const [id, { refs, backs }] of notes) {
+    const trRefs = refs.filter(translated), trBacks = backs.filter(translated);
+    if (trRefs.length && trBacks.length && trRefs.length < refs.length && trBacks.length < backs.length) {
+      wire(id, refs.filter(a => !translated(a)), backs.filter(a => !translated(a)));
+      wire(id + "-tr", trRefs, trBacks);
+    } else {
+      wire(id, refs, backs);
     }
-  });
-  backs.forEach(({ a, id }) => {
-    const entry = idMap.get(id);
-    if (!entry) return;
-    a.setAttribute("href", "#" + entry.refId);
-    const li = a.closest("li") || a.parentElement;
-    // A bilingual note may have two list items with the same backlink.
-    if (!entry.defAssigned && li && li !== host && !li.hasAttribute("id")) {
-      li.setAttribute("id", entry.defId);
-      entry.defAssigned = true;
-    }
-  });
+  }
 }
 
 // composeStyledHtml: canonical markdown -> a complete self-contained HTML doc.
