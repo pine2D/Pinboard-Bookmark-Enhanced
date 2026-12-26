@@ -592,6 +592,7 @@ async function checkNestedContent(page) {
   }));
   const first = diagrams.first();
   assert.ok(await first.evaluate(img => img.height > 0 && img.height < 48));
+  const expected = await first.evaluate(img => [img.naturalWidth, img.naturalHeight]);
   await first.press('Enter');
   await page.locator('#pb-lightbox:popover-open').waitFor();
   await page.keyboard.press('+');
@@ -599,6 +600,15 @@ async function checkNestedContent(page) {
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Escape');
   assert.ok(await diagrams.nth(1).evaluate(img => img === document.activeElement));
+
+  // A reduced-motion rule must not affect the temporary SVG's measurements.
+  // Reload to force a cold Mermaid render rather than reuse the cached image.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await readSample(page, 390, { article: 'nested', panel: 'ask' });
+  await page.evaluate(() => _pbpAskSetOpen(false));
+  await diagrams.nth(1).waitFor();
+  assert.deepEqual(await first.evaluate(img => [img.naturalWidth, img.naturalHeight]), expected);
+  await page.emulateMedia({ reducedMotion: null });
 
   // Replay the shielded source with local translations. A retry replaces
   // the children of the same .pb-tr while the first render is still pending.

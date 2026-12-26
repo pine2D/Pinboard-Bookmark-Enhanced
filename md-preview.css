@@ -2470,6 +2470,9 @@ html.motion-ready #pb-img-explain-btn:popover-open {
   /* The implicit "all" otherwise delays column and text reflow until after
      position restore. Translations and lists have their own em-based styles. */
   main, .doc-body, #rendered-view, #rendered-view * { transition-duration: 0s !important; }
+  /* Mermaid measures a temporary SVG outside the article. A transition
+     during getBBox() bakes the wrong node sizes into the exported diagram. */
+  body > div[id^="dpbp-mermaid-"] * { transition-duration: 0s !important; }
   /* Zen restores focus as the rail reappears. Its sticky row must inherit
      visibility immediately too, before the button is checked for focus. */
   #rail, #rail-bottom-row { transition-duration: 0s !important; }
