@@ -11266,24 +11266,31 @@ suiteIf("Ask jump clears the bottom sheet (item 6)", "pbpAskJumpTop", () => {
       assert(top + h <= 600 || top === 12, "block of " + h + " ends above the sheet");
     }
   });
-  const withPanel = (panelTop, targetRect, run) => {
+  const withPanel = (panelTop, targetRect, run, { side = false } = {}) => {
     const panel = document.createElement("div"); panel.id = "ask-panel"; document.body.appendChild(panel);
-    panel.getBoundingClientRect = () => ({ top: panelTop, height: window.innerHeight - panelTop, width: 900, bottom: window.innerHeight, left: 0, right: 900 });
+    // Hold the sheet partway through its slide. Its painted edge is lower
+    // than the one the reader must clear when the transition finishes.
+    Object.assign(panel.style, { position: "fixed", top: panelTop + "px", bottom: "0",
+      width: "320px", transform: side ? "none" : "translateY(50%)" });
     const target = document.createElement("p"); document.body.appendChild(target);
     target.getBoundingClientRect = () => ({ top: targetRect.top, height: targetRect.height, bottom: targetRect.top + targetRect.height });
     const calls = []; const realBy = window.scrollBy; const realInto = target.scrollIntoView;
+    const realMM = window.matchMedia;
+    window.matchMedia = q => q === "(max-width: 1280px)" ? { matches: !side, media: q } : realMM.call(window, q);
     window.scrollBy = (o) => { calls.push(o); };
     let intoCalls = 0; target.scrollIntoView = () => { intoCalls++; };
     try { run(target, calls, () => intoCalls); }
-    finally { window.scrollBy = realBy; target.scrollIntoView = realInto; panel.remove(); target.remove(); }
+    finally { window.matchMedia = realMM; window.scrollBy = realBy; target.scrollIntoView = realInto; panel.remove(); target.remove(); }
   };
   test("bottom sheet: the scroll puts the block's bottom edge above the sheet top", () => {
     const sheetTop = Math.floor(window.innerHeight * 0.55);
     for (const rect of [{ top: window.innerHeight + 400, height: 60 }, { top: -300, height: 120 }, { top: sheetTop + 20, height: 40 }]) {
       withPanel(sheetTop, rect, (target, calls) => {
+        assert(document.getElementById("ask-panel").getBoundingClientRect().top > sheetTop, "the sheet is still sliding in");
         pbpScrollArticleTarget(target);
         assert(calls.length >= 1, "scrollBy was used");
         const newTop = rect.top - calls[0].top;
+        assertEq(newTop, (sheetTop - rect.height) / 2, "centre above the final sheet edge");
         assert(newTop + rect.height <= sheetTop, "bottom " + (newTop + rect.height) + " must be <= sheet top " + sheetTop);
         assert(newTop >= 0, "top edge on screen");
       });
@@ -11357,20 +11364,14 @@ suiteIf("Ask jump clears the bottom sheet (item 6)", "pbpAskJumpTop", () => {
       pbpScrollArticleTarget(target);
       assertEq(calls.length, 0, "no scrollBy");
       assertEq(into(), 1, "scrollIntoView once");
-    });
+    }, { side: true });
   });
   test("Platinum desktop floating side column (panel at top 12 on wide viewport) keeps plain centred scroll", () => {
-    const realMM = window.matchMedia;
-    window.matchMedia = (q) => ({ matches: q === "(max-width: 1280px)" ? false : false, media: q, addEventListener() {}, removeEventListener() {} });
-    try {
-      withPanel(12, { top: 900, height: 60 }, (target, calls, into) => {
-        pbpScrollArticleTarget(target);
-        assertEq(calls.length, 0, "floating top:12 side column must not use bottom-sheet scrollBy");
-        assertEq(into(), 1, "floating top:12 side column must use centered scrollIntoView");
-      });
-    } finally {
-      window.matchMedia = realMM;
-    }
+    withPanel(12, { top: 900, height: 60 }, (target, calls, into) => {
+      pbpScrollArticleTarget(target);
+      assertEq(calls.length, 0, "floating top:12 side column must not use bottom-sheet scrollBy");
+      assertEq(into(), 1, "floating top:12 side column must use centered scrollIntoView");
+    }, { side: true });
   });
 });
 

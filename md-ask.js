@@ -3062,11 +3062,11 @@ function pbpAskJumpTop(targetHeight, sheetTop, margin) {
 // inset at 12px, nothing below the article).
 function _pbpAskSheetTop() {
   const panel = document.getElementById("ask-panel");
-  if (!panel || panel.hidden) return null;
-  const r = panel.getBoundingClientRect();
-  if (!(r.height > 0) || !(r.top > 0) || r.top >= window.innerHeight) return null;
-  if (r.top < window.innerHeight * 0.25 && _pbpAskLayoutShifts()) return null;
-  return r.top;
+  if (!panel || panel.hidden || _pbpAskLayoutShifts()) return null;
+  // The fixed sheet slides in with a transform. A jump can finish before
+  // that slide, so use its layout edge, independent of the animation frame.
+  const top = panel.offsetTop;
+  return panel.offsetHeight > 0 && top > 0 && top < window.innerHeight ? top : null;
 }
 
 // Native paging uses the full window even when the sheet covers most of it.

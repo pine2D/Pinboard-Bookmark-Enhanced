@@ -141,8 +141,11 @@ async function checkArticleJumps(open, fixture) {
    const result = await reader.evaluate(async ({selector, atStart}) => {
      const target = document.querySelector(selector);
      for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame);
-     const {top, bottom} = target.getBoundingClientRect();
      const panel = document.querySelector('#ask-panel');
+     // Jump while the sheet is opening, then check against its actual resting
+     // edge. Ten frames can be shorter than the slide on fast displays.
+     await Promise.all(panel.getAnimations().filter(a => a.transitionProperty === 'transform').map(a => a.finished));
+     const {top, bottom} = target.getBoundingClientRect();
      const free = innerWidth <= 1280 ? panel.getBoundingClientRect().top : innerHeight;
      const offset = atStart ? top : (top + bottom - free) / 2;
      return {top, bottom, free, offset, focused: document.activeElement === target,
