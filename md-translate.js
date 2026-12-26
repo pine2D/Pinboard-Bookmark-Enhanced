@@ -1686,21 +1686,33 @@ async function _pbpTrProbeCache(st) {
       const n = window.pbpReaderScroll?.pendingBlock?.() || st.viewTopBlock;
       const start = n ? Math.max(0, work.findIndex(w => w.n >= n)) : 0;
       const replay = {};
+      let preference, saved;
       let deadline = performance.now() + 8, count = 0;
       try {
         for (let i = 0; i < work.length; i++) {
           const w = work[(start + i) % work.length];
           const ttext = cached.blocks[w.hash];
           if (typeof ttext === "string" && pbpTrPlaceholdersConserved(w.shielded.text, ttext)) {
-            if (!ready.length) st.replay = replay;
+            if (!ready.length) {
+              st.replay = replay;
+              _pbpTrAskClose();
+              preference = pbpTrViewGet(url, account).catch(() => {
+                // swallow-ok: a missing view preference must not discard the cached translations
+                return null;
+              });
+            }
             ready.push(_pbpTrPrepareFill(st, w, ttext));
           }
-          if (i + 1 < work.length && (++count >= PBP_TR_WORK_CHUNK || performance.now() >= deadline)) {
+          if (ready.length && i + 1 < work.length && (++count >= PBP_TR_WORK_CHUNK || performance.now() >= deadline)) {
             await _pbpTrYieldReplay();
             if (!current()) return;
             count = 0;
             deadline = performance.now() + 8;
           }
+        }
+        if (preference) {
+          saved = await preference;
+          if (!current()) return;
         }
       } finally {
         if (st.replay === replay) st.replay = null;
@@ -1708,6 +1720,11 @@ async function _pbpTrProbeCache(st) {
       // Publishing after the last yield keeps search, export and the reader
       // on one complete layer and avoids a full article layout per slice.
       const hits = ready.length;
+      const mode = replay.mode || (viewSeq === st.viewSeq && saved?.lang === lang && saved.mode);
+      const show = mode === "translated" || mode === "bilingual";
+      // Read the old position before touching the live tree. An intervening
+      // layout read or IDB wait would paint all the new siblings twice.
+      const anchor = show && !videoPage ? _pbpTrCaptureViewAnchor() : undefined;
       for (const block of ready) _pbpTrCommitFill(st, block);
       st.cacheMeta = cached.meta;   // may be undefined (legacy entry); consumed by _pbpTrEnsureGlossary (ag)
       if (hits === 0) {
@@ -1756,12 +1773,9 @@ async function _pbpTrProbeCache(st) {
       if (hits > 0) {
         _pbpTrSetStatus(st, st.work.every((w) => w.n in st.trMd) ? "done" : "partial");
         _pbpTrShowViewToggle(st);
-        if (replay.mode) return _pbpTrSetMode(st, replay.mode, true);
-        const v = await pbpTrViewGet(url, account);
-        if (!current() || st.viewSeq !== viewSeq) return;
-        if (v && v.lang === st.target.code && (v.mode === "bilingual" || v.mode === "translated")) {
-          _pbpTrSetMode(st, v.mode, false);
-          window.pbpReaderScroll?.translationRestored?.();
+        if (show || replay.mode) _pbpTrSetMode(st, mode, false, anchor);
+        if (show) {
+          if (!replay.mode) window.pbpReaderScroll?.translationRestored?.();
           if (st.railHandle) st.railHandle.expand(true); // restored to bilingual/translated -> auto-expand (temp)
         }
       }
@@ -2072,7 +2086,7 @@ function _pbpTrAskClose() {
 }
 
 function _pbpTrHotkey(st) {
-  if (_pbpTrHasAnyRetryWork(st)) {
+  if (st.replay || _pbpTrHasAnyRetryWork(st)) {
     _pbpTrAskClose();
     if (st.railHandle) st.railHandle.expand(true);
     return;
@@ -2152,6 +2166,7 @@ function _pbpTrTrigger(st) {
   if (st.running) return;
   if (_pbpTrHasAnyRetryWork(st)) return;
   if (st.railHandle) st.railHandle.expand(true);
+  if (st.replay) return; // do not quote or queue a paid run on an unpublished layer
   if (st.status === "done") {
     // ZH-1b: a completed-but-stale (or mixed) translation re-arms the button
     // as an explicit, priced retranslate; a current one stays inert.
@@ -4763,12 +4778,16 @@ function _pbpTrApplyMode(st, mode, anchor, focusHandoff) {
   _pbpTrSettleViewAnchor(anchor, mode, st);
 }
 
-function _pbpTrSetMode(st, mode, persist) {
+function _pbpTrSetMode(st, mode, persist, beforeReplay) {
   if (!st || !["original", "bilingual", "translated"].includes(mode)) return;
   // Search, copy and rich exports need a complete rendered layer. Keep
   // showing the original until the last slice, then honor the latest choice.
-  if (persist && st.replay) { st.replay.mode = mode; return; }
-  if (mode === st.mode) return;
+  if (!st.replay && mode === st.mode) return;
+  if (persist) pbpTrViewSet(st.url, { mode, lang: st.target.code }, st.account).catch(() => { /* swallow-ok: optional IndexedDB AI/reader cache operation degrades without blocking feature */ });
+  if (st.replay) {
+    st.replay.mode = persist ? mode : null;
+    if (persist || mode === st.mode) return;
+  }
   // A view-mode change is about the ARTICLE: surface it if a video
   // workspace has the timeline in front (audit U6; no-op elsewhere) --
   // unless the timeline already carries the projected translation
@@ -4779,7 +4798,7 @@ function _pbpTrSetMode(st, mode, persist) {
   if (!timelineProjects) {
     try { document.dispatchEvent(new CustomEvent("pbp:ensure-article-visible")); } catch (_) { /* swallow-ok: cross-module CustomEvent listener isolation */ }
   }
-  const anchor = _pbpTrCaptureViewAnchor();
+  const anchor = beforeReplay === undefined ? _pbpTrCaptureViewAnchor() : beforeReplay;
   const focusHandoff = _pbpTrCaptureFocusHandoff(mode);
   // State changes synchronously even when the native transition schedules the
   // DOM mutation, so repeated v presses always advance from the latest mode.
@@ -4829,7 +4848,6 @@ function _pbpTrSetMode(st, mode, persist) {
   } else {
     apply();
   }
-  if (persist) pbpTrViewSet(st.url, { mode, lang: st.target.code }, st.account).catch(() => { /* swallow-ok: optional IndexedDB AI/reader cache operation degrades without blocking feature */ });
 }
 
 // TOC text swap (spec 4.4: translated-only view follows translated heading

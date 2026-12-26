@@ -1144,6 +1144,10 @@ async function checkResume(page) {
   }
 }
 
+function savedMode(page) {
+  return page.evaluate(async () => (await pbpTrViewGet(_pbpTrState.url, _pbpTrState.account))?.mode);
+}
+
 // Pause a real cache hit between slices. The reader can still search and
 // export a complete original, and a newer view choice must beat the saved one.
 async function checkReplayInteraction(page) {
@@ -1175,6 +1179,12 @@ async function checkReplayInteraction(page) {
     const original = readFileSync(await downloadReaderFile(next, 'html'), 'utf8');
     assert.ok(original.includes('The last ferry') && !original.includes('末班渡船'));
     await next.locator('#rendered-view').evaluate(el => el.focus({ preventScroll: true }));
+    await next.keyboard.press('t');
+    assert.deepEqual(await next.evaluate(() => [!!document.getElementById('tr-ask'), _pbpTrState.running]),
+      [false, false], 'do not quote a paid translation while recovering existing blocks');
+    await next.locator('#btn-translate').click();
+    assert.equal(await next.evaluate(() => _pbpTrState.running), false);
+    await next.locator('#rendered-view').evaluate(el => el.focus({ preventScroll: true }));
     await next.keyboard.press('v');
     await next.keyboard.press('v');
     await next.keyboard.press('/');
@@ -1196,6 +1206,18 @@ async function checkReplayInteraction(page) {
     await next.keyboard.press('Escape');
     const translated = readFileSync(await downloadReaderFile(next, 'html'), 'utf8');
     assert.ok(translated.includes('末班渡船') && !translated.includes('The last ferry'));
+    assert.equal(await savedMode(next), 'translated');
+    // The cycle ends where the provisional view started. The saved choice
+    // still needs updating, even though no live class change is necessary.
+    await next.reload();
+    await next.waitForFunction(() => !!window.resumeReplay);
+    await next.locator('#rendered-view').evaluate(el => el.focus({ preventScroll: true }));
+    for (let i = 0; i < 3; i++) await next.keyboard.press('v');
+    assert.equal(await savedMode(next), 'original', 'the choice must survive even if replay is interrupted');
+    await next.evaluate(() => window.resumeReplay());
+    await next.locator('html[data-sample="long"]').waitFor();
+    assert.equal(await next.evaluate(() => _pbpTrState.mode), 'original');
+    assert.equal(await savedMode(next), 'original');
   } finally { await next.close(); }
 }
 
@@ -1256,6 +1278,9 @@ async function checkPartialResume(page, total) {
   await verify(half, 'bilingual');
   await page.keyboard.press('v');
   await page.locator('body.tr-only').waitFor();
+  // The class changes before the IndexedDB transaction commits. Navigating
+  // during that transaction can abort it and reopen the previous choice.
+  assert.equal(await savedMode(page), 'translated');
   await read('half');
   await verify(half, 'translated');
   await read('later');
