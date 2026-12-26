@@ -109,7 +109,7 @@
 <input id="opt-pinboard-token" value="alice:TOP_SECRET" />
 <input id="dict-anki-port" value="8765" />
 <input id="dict-eudic-token" value="EUDIC-SECRET" />
-<div id="connection-health"></div>
+<div id="connection-health" class="connection-health"></div>
 <input id="opt-sync-enabled" type="checkbox" checked />
 <input id="opt-sync-api-keys" type="checkbox" />
 <input id="offline-queue-enabled" type="checkbox" checked />
@@ -873,9 +873,15 @@ function assert(value, message) { if (!value) throw new Error(message || "assert
   await test("connection buttons keep full status text and dates within narrow columns", async () => {
     const prior = localData._connectionHealthV1;
     const contains = chrome.permissions.contains;
+    const grid = document.getElementById("connection-health");
+    const provider = document.getElementById("opt-ai-provider").selectedOptions[0];
+    const name = provider.textContent, translate = t;
     chrome.permissions.contains = async () => true;
     const checkedAt = 1700000000000;
     try {
+      provider.textContent = "LongProviderName".repeat(4);
+      // A locale can put the placeholder before the end of the label.
+      t = (key, ...args) => key === "connectionLastFailure" ? "Test " + args[0] + " failed" : translate(key, ...args);
       for (const [ok, code, key] of [
         [true, "ok", "connectionLastSuccess"], [false, "failed", "connectionLastFailure"],
         [true, "override_bad", "connectionOverrideFailed"],
@@ -885,13 +891,15 @@ function assert(value, message) { if (!value) throw new Error(message || "assert
         const row = document.querySelector('[data-health-id="ai:openai"]');
         const state = row.querySelector(".connection-health-state");
         const date = _pbpConnectionHealthDate(checkedAt);
+        assert(row.querySelector(".connection-health-name").textContent === provider.textContent);
         assert(state.textContent === t(key, date), "missing status or date: " + state.textContent);
-        for (const width of [136, 224]) {
-          row.style.width = width + "px";
+        for (const width of [420, 690]) {
+          grid.style.width = width + "px";
           const bounds = row.getBoundingClientRect();
           const range = document.createRange();
           range.selectNodeContents(row);
           const rects = [...range.getClientRects()];
+          assert(bounds.width > 0 && bounds.width <= width && row.scrollWidth <= row.clientWidth + 1);
           assert(rects.length && rects.every(r => r.left >= bounds.left - 1 && r.right <= bounds.right + 1
             && r.top >= bounds.top - 1 && r.bottom <= bounds.bottom + 1), key + " escaped " + width + "px");
         }
@@ -902,6 +910,9 @@ function assert(value, message) { if (!value) throw new Error(message || "assert
         assert(range.getClientRects().length === 1, "a date that fits split across lines");
       }
     } finally {
+      grid.style.removeProperty("width");
+      provider.textContent = name;
+      t = translate;
       chrome.permissions.contains = contains;
       localData._connectionHealthV1 = prior;
       await renderConnectionOverview();
