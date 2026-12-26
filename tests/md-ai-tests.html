@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1359"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1363"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -13414,7 +13414,7 @@ suiteIf("T4 translate: article replacement", "_pbpTrOnArticleWillReplace", () =>
     window.requestAnimationFrame = (cb) => { frames.push(cb); return frames.length; };
     try {
       _t4FireQuiet("pbp:article-will-replace", 1);
-      _t4FireQuiet("pbp:article-replaced", 1);
+      _pbpTrBuildWork(st, pbpAiBlocks());
       assertEq(frames.length, 1, "control: the build queued its first chunk");
       frames.shift()(0);
       assert(st.work.length > 0 && st.work.length <= PBP_TR_WORK_CHUNK, "control: the first frame made bounded progress");
@@ -14201,6 +14201,90 @@ window._t4AsyncDone = (async function () {
     host.appendChild(div); SKIP++; return;
   }
 
+  await atest("long replacement probes without preparing a miss, but restores a cached track", async () => {
+    const saved = _pbpTrState, before = document.body.className, get = window.pbpTrCacheGet, getView = window.pbpTrViewGet;
+    const st = _pbpTrState = _t4TrState();
+    const sec = document.createElement("div"); sec.id = "tr-section"; document.body.prepend(sec);
+    const view = _t4View("<p>alpha</p>" + "<p>See <code>x</code></p>".repeat(PBP_TR_WORK_CHUNK));
+    let reads = 0;
+    const hash = pbpTrBlockHash("alpha", pbpAiShield("alpha"));
+    window.pbpTrCacheGet = async () => ++reads === 1 ? null : { blocks: { [hash]: "甲" } };
+    window.pbpTrViewGet = async () => "original";
+    try {
+      for (const revision of [1, 2]) {
+        _pbpTrOnArticleWillReplace({ revision });
+        _pbpTrOnArticleReplaced({ revision });
+        await st.workReady;
+        assertEq(reads, revision, "one lookup per track");
+        assertEq(st.work.length, revision === 1 ? 0 : PBP_TR_WORK_CHUNK + 1);
+        assert(!st.running && !st.ctrl, "a track change cannot launch a run");
+      }
+      assertEq(st.status, "partial");
+      assertEq(st.trMd[1], "甲");
+      assert(st.work.every(w => w.rev === 2) && view.querySelector(".pb-tr"), "only the new track was prepared");
+    } finally {
+      _pbpTrState = saved; window.pbpTrCacheGet = get; window.pbpTrViewGet = getView;
+      view.remove(); sec.remove(); document.body.className = before;
+    }
+  });
+  await atest("a cold wall of URLs, code and numbers still removes the empty translation section", async () => {
+    const get = window.pbpTrCacheGet, st = _t4TrState();
+    const view = _t4View("<p>https://example.test/a</p><p><code>word</code></p><p>123</p>".repeat(50));
+    const sec = document.createElement("div"); sec.id = "tr-section"; document.body.prepend(sec);
+    window.pbpTrCacheGet = async () => null;
+    try {
+      st.workReady = _pbpTrOpenArticle(st, pbpAiBlocks());
+      await _pbpTrStart(st);
+      assert(!sec.isConnected && !st.deferredWork && !st.work.length, "no requestable content");
+      assert(!st.running && st.status === "idle", "an early click did not complete an empty translation");
+    } finally {
+      window.pbpTrCacheGet = get; view.remove(); sec.remove();
+    }
+  });
+  await atest("replacing the article or changing language mid-build cannot spend a cold click", async () => {
+    const saved = _pbpTrState, before = document.body.className;
+    const originals = Object.fromEntries(["pbpTrCacheGet", "_pbpTrYieldReplay", "callAIStream"].map(k => [k, window[k]]));
+    const view = _t4View("<p>English paragraph</p>".repeat(PBP_TR_WORK_CHUNK + 1));
+    window.pbpTrCacheGet = async () => null;
+    let calls = 0;
+    window.callAIStream = async () => { calls++; throw new Error("unexpected request"); };
+    try {
+      for (const change of ["article", "lang"]) {
+        const st = _pbpTrState = _t4TrState();
+        let interrupted = false;
+        window._pbpTrYieldReplay = async () => {
+          if (!st.work.length || interrupted) return;
+          interrupted = true;
+          if (change === "article") _pbpTrOnArticleWillReplace({ revision: 1 });
+          else _pbpTrOnTargetLangSetting(st, { translateTargetLang: "de" });
+        };
+        st.workReady = _pbpTrOpenArticle(st, pbpAiBlocks());
+        await _pbpTrStart(st);
+        assert(interrupted && !st.running && !st.ctrl, change + " interrupted a real build");
+        assertEq(calls, 0);
+        if (change === "article") assert(!st.deferredWork && !st.work.length);
+        else assertEq(st.target.code, "de");
+      }
+    } finally {
+      _pbpTrState = saved; Object.assign(window, originals);
+      view.remove(); document.body.className = before;
+    }
+  });
+  await atest("a new owner during lazy cache preparation cannot inherit a cached answer", async () => {
+    const saved = _pbpTrState, get = window.pbpTrCacheGet, convert = window.pbpAiMdOf;
+    const st = _pbpTrState = _t4TrState();
+    const view = _t4View("<p>alpha</p>".repeat(PBP_TR_WORK_CHUNK + 1));
+    const hash = pbpTrBlockHash("alpha", pbpAiShield("alpha"));
+    window.pbpTrCacheGet = async () => ({ blocks: { [hash]: "旧译文" } });
+    window.pbpAiMdOf = n => { st.account = "new-owner"; return convert(n); };
+    try {
+      await _pbpTrOpenArticle(st, pbpAiBlocks());
+      assertEq(st.work.length, PBP_TR_WORK_CHUNK + 1);
+      assert(!st.trMd[1] && !st.cacheMeta && !view.querySelector(".pb-tr"), "no foreign text");
+    } finally {
+      _pbpTrState = saved; window.pbpTrCacheGet = get; window.pbpAiMdOf = convert; view.remove();
+    }
+  });
   await atest("cache restored after a language or article switch cannot enter the current layer", async () => {
     const saved = _pbpTrState, get = window.pbpTrCacheGet, getView = window.pbpTrViewGet;
     const view = _t4View("<p>alpha</p>");

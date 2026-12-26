@@ -82,6 +82,9 @@
       const st = _pbpTrState;
       if (!st) throw new Error("翻译视图未就绪。");
       await st.workReady;
+      // A preset supplies translations even on a real cache miss. Ask for
+      // their source mapping explicitly, without starting a translation run.
+      await _pbpTrEnsureWork(st);
       later = await preset(st, blocks);
     }
     await document.fonts.ready;

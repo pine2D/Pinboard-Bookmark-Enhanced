@@ -153,9 +153,56 @@ async function checkExtensionDownloads(article, offline) {
       const actual = await gaugeDownloads(page, mode);
       for (const kind of ['html', 'epub']) assert.ok(actual[kind] === offline[mode][kind], mode + ' ' + kind + ' styles differ');
     }
+    await checkColdTranslation(page, sw);
   } finally {
     try { await context?.close(); } finally { cleanup(); }
   }
+}
+
+// No preset or fixture boot hook. Stop after a real chunk, then retry via
+// the shortcut. Intercept the provider only after the normal preflight.
+async function checkColdTranslation(page, sw) {
+  const size = 220;
+  await sw.evaluate(markdown => chrome.storage.local.set({
+    translateTargetLang: 'zh-CN', trHotkeyConfirm: false,
+    md_preview_data_cold: { title: 'Crossing', url: 'https://reading.invalid/cold',
+      lang: 'en', source: 'local', markdown, ts: Date.now() }
+  }), jumpArticle(size));
+  await page.goto(new URL('md-preview.html?k=cold', sw.url()).href);
+  await page.waitForFunction(() => !!_pbpTrState?.workReady);
+  const first = await page.evaluate(async () => {
+    const st = _pbpTrState;
+    await st.workReady;
+    st.railHandle.expand(true);
+    const test = window.coldRun = { calls: 0 };
+    const pause = window._pbpTrYieldReplay;
+    window._pbpTrYieldReplay = () => {
+      if (!st.work.length) return pause();
+      window._pbpTrYieldReplay = pause;
+      return new Promise(resolve => { test.resume = resolve; });
+    };
+    window.getAICache = async () => '';
+    window.callAIStream = async () => {
+      test.calls++;
+      test.ready = st.work.length;
+      st.ctrl.abort();
+      throw new DOMException('Offline stop', 'AbortError');
+    };
+    return [st.work.length, st.mode, Number(document.getElementById('tr-estimate').dataset.tokens)];
+  });
+  assert.deepEqual(first, [0, 'original', 18339]);
+  await page.locator('#btn-translate').click();
+  await page.waitForFunction(() => !!coldRun.resume);
+  assert.ok(await page.evaluate(() => _pbpTrState.work.length > 0 && _pbpTrState.work.length <= PBP_TR_WORK_CHUNK));
+  await page.locator('#btn-tr-stop').click();
+  await page.evaluate(() => coldRun.resume());
+  await page.waitForFunction(() => !_pbpTrState.running);
+  assert.deepEqual(await page.evaluate(() => [coldRun.calls, _pbpTrState.work.length, _pbpTrState.mode,
+    _pbpTrState.status, document.activeElement.id]), [0, 0, 'original', 'idle', 'btn-translate']);
+  await page.keyboard.press('t');
+  await page.waitForFunction(() => coldRun.calls && !_pbpTrState.running);
+  assert.deepEqual(await page.evaluate(() => [coldRun.ready, _pbpTrState.work.every((w, i) => w.n === i + 1),
+    pbpAiHash(_pbpTrState.work.map(w => w.hash).join('|'))]), [size, true, '83112425']);
 }
 
 async function checkGaugeTranslation(page, offline) {

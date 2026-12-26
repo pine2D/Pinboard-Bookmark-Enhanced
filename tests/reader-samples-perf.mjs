@@ -16,11 +16,14 @@ const dir = startQa('reader-samples-perf', { sizes, viewport });
 const index = makeReaderSamples(dir);
 const cleanup = guardProfile(dirname(index));
 
-// Time only the two real asynchronous phases. A warm open seeded again by
-// the fixture would look fast but would have no hits at the end of the probe.
+// probeMs includes preparation on a hit. A warm open seeded again by the
+// fixture would look fast but would have no hits at the end of the probe.
 function instrument() {
   document.addEventListener('pbp:rendered', () => {
-    const metrics = window.sampleMetrics = { prepared: 0, largest: 0, frames: 0 };
+    const metrics = window.sampleMetrics = { prepared: 0, largest: 0, frames: 0, conversions: 0, reads: 0 };
+    const markdown = window.pbpAiMdOf, cache = window.pbpTrCacheGet;
+    window.pbpAiMdOf = n => { metrics.conversions++; return markdown(n); };
+    window.pbpTrCacheGet = (...args) => { metrics.reads++; return cache(...args); };
     const ready = new MutationObserver(() => {
       metrics.readyMs = performance.now(); // Includes preset on first open, excludes runner polling.
       ready.disconnect();
@@ -55,9 +58,10 @@ function instrument() {
       const fn = window[name];
       window[name] = async (...args) => {
         const start = performance.now();
-        await fn(...args);
-        metrics[key] = performance.now() - start;
+        const result = await fn(...args);
+        metrics[args[2]?.probeOnly ? 'eligibilityMs' : key] = performance.now() - start;
         if (key === 'probeMs') metrics.hits = Object.keys(args[0].trMd).length;
+        return result;
       };
     }
   }, { once: true, capture: true });
@@ -66,6 +70,20 @@ function instrument() {
 async function measure(page, size) {
   const n = Math.floor(.72 * size) + 1;
   const url = new URL('md-preview.html', pathToFileURL(index));
+  // AI enabled, but no translation preset. Opening just the original must
+  // stop at the first translatable block (the opening heading).
+  url.search = new URLSearchParams({ article: 'long', size, progress: 'none', panel: 'ask' });
+  await page.goto(url.href);
+  await page.waitForFunction(() => document.documentElement.dataset.sample && !!_pbpTrState?.workReady);
+  const cold = await page.evaluate(async () => {
+    await _pbpTrState.workReady;
+    const settledMs = performance.now();
+    for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+    return { ...window.sampleMetrics, settledMs, work: _pbpTrState.work.length,
+      tokens: Number(document.getElementById('tr-estimate').dataset.tokens) };
+  });
+  assert.ok(cold.reads === 1 && cold.hits === 0 && cold.conversions === 1 && cold.work === 0 &&
+    cold.eligibilityMs >= 0 && cold.prepareMs === undefined && cold.tokens > 0, JSON.stringify(cold));
   url.search = new URLSearchParams({ article: 'long', size, opening: 'resume' });
   async function open(hits) {
     await page.goto(url.href);
@@ -73,7 +91,8 @@ async function measure(page, size) {
     const metrics = await page.evaluate(() => ({
       ...window.sampleMetrics, count: document.querySelectorAll('#rendered-view .pb-tr').length
     }));
-    assert.ok(metrics.readyMs > 0 && metrics.prepareMs > 0 && metrics.probeMs >= 0 && metrics.count === size && metrics.hits === hits,
+    assert.ok(metrics.readyMs > 0 && metrics.prepareMs > 0 && metrics.probeMs >= 0 && metrics.count === size && metrics.hits === hits
+      && metrics.reads === 1 && metrics.conversions === size + (hits ? 0 : 1),
       JSON.stringify(metrics));
     if (hits) {
       assert.equal(metrics.firstBlock, n, 'the saved block should lead cache replay: ' + JSON.stringify(metrics));
@@ -131,9 +150,9 @@ async function measure(page, size) {
   offsets.push(...await sample(point));
   const peakPx = Math.max(...offsets.flatMap(s => s.tops.map(Math.abs)));
   const settledPx = Math.max(...offsets.map(s => Math.abs(s.tops.at(-1))));
-  const record = { size, n, first, reopen, point, trReopen, offsets, peakPx, settledPx };
+  const record = { size, n, cold, first, reopen, point, trReopen, offsets, peakPx, settledPx };
   writeFileSync(join(dir, size + '.json'), JSON.stringify(record, null, 2) + '\n');
-  console.log(JSON.stringify({ size, first, reopen, trReopen, switchMs: offsets.slice(1, 4).map(s => s.twoFramesMs), peakPx, settledPx }));
+  console.log(JSON.stringify({ size, cold, first, reopen, trReopen, switchMs: offsets.slice(1, 4).map(s => s.twoFramesMs), peakPx, settledPx }));
   assert.ok(peakPx < 16 && settledPx < 4, 'reading point moved: ' + [peakPx, settledPx]);
 }
 

@@ -1472,7 +1472,8 @@ async function pbpTrInit(detail) {
     // custom base URL (md-ai-core.js pbpAiCacheModelKey).
     modelKey: pbpAiCacheModelKey(s),
     work: [],                      // non-pre blocks: {n, md, hash, shielded:{text,slots}, rev}
-    workReady: null,               // Promise: resolves once the rAF-chunked st.work build finishes
+    workReady: null,               // free cache lookup and any automatic replay
+    deferredWork: null,            // candidates still awaiting Markdown conversion
     // Article revision fence (in-place transcript replacement, md-preview.js
     // _applyArticleCommit). Bumped by _pbpTrOnArticleWillReplace; every work
     // item is stamped with the revision it was built for, and every write path
@@ -1491,8 +1492,7 @@ async function pbpTrInit(detail) {
   };
   // Cheap pre-gate + cost estimate WITHOUT Turndown: any non-pre block carrying text is
   // a translation candidate; sum its textContent length as the rough char count for the
-  // estimate. The precise st.work (pbpAiMdOf = Turndown per block) is built off the
-  // first-paint critical path below (audit #2), so nothing here blocks the first frame.
+  // estimate. On a long cache miss this may be all we ever need.
   const cand = pbpAiBlocks().filter((b) => b.tag !== "pre" && (b.el.textContent || "").trim());
   if (!cand.length) return;
   _pbpTrState = st;
@@ -1601,38 +1601,69 @@ async function pbpTrInit(detail) {
     _pbpTrSetMode(st, pbpTrNextMode(st.replay?.mode || st.mode), true);
   });
 
-  // Build st.work OFF the first-paint critical path, then probe the cache. pbpAiMdOf()
-  // runs Turndown per block; synchronously here it was a single long task right after the
-  // first frame on forum pages (hundreds of comment blocks) — audit #2. Chunk the build
-  // across rAF so the article paints first. The load-time cache probe HARD-depends on
-  // every block's hash (pbpAiHash(pbpAiMdOf(n))), so it can't move to first-Translate-
-  // click without losing no-network cache restore (finding #5); hence idle chunking here.
-  const initialRev = st.rev;
-  st.workReady = _pbpTrBuildWork(st, cand).then(() => {
-    if (st.rev !== initialRev) return;
-    if (!st.work.length) { const sec = document.getElementById("tr-section"); if (sec) sec.remove(); return; }
-    return _pbpTrProbeCache(st);
-  }).then(() => {
-    if (st.rev === initialRev) _pbpTrApplySkips(st);
-  }).catch(() => { /* swallow-ok: callee manages its own UI error state and owner fences; suppress duplicate unhandled rejection */ });
+  st.workReady = _pbpTrOpenArticle(st, cand);
 }
 
 // Cheap paragraphs can share a frame. Yield between expensive conversions
 // and cap the count even when the clock is coarse or Markdown is cached.
 const PBP_TR_WORK_BUDGET_MS = 4;
 const PBP_TR_WORK_CHUNK = 128;
-function _pbpTrBuildWork(st, cand) {
+
+// The article key needs no block hashes. Only an actual cache entry or
+// an explicit translation warrants converting a long article to Markdown.
+async function _pbpTrOpenArticle(st, cand) {
+  const rev = st.rev;
+  st.deferredWork = cand;
+  if (cand.length <= PBP_TR_WORK_CHUNK) {
+    await _pbpTrEnsureWork(st);
+    if (st.rev !== rev || !st.work.length) return;
+  }
+  await _pbpTrProbeCache(st);
+  if (st.rev !== rev) return;
+  if (!st.deferredWork) {
+    _pbpTrApplySkips(st);
+    return;
+  }
+  // Raw text can be nothing but URLs, code or formulae. Use the real
+  // shield until the first eligible block, without publishing a partial
+  // queue. pbpAiMdOf memoizes that prefix for a later translation.
+  const found = await _pbpTrBuildWork(st, cand, { probeOnly: true });
+  if (st.rev === rev && !found) {
+    st.deferredWork = null;
+    document.getElementById("tr-section")?.remove();
+  }
+}
+
+// The cache probe owns the first build. Start waits for workReady before
+// taking over a miss, so the two paths never build the same queue together.
+async function _pbpTrEnsureWork(st, signal) {
+  const cand = st.deferredWork;
+  if (!cand) return;
+  await _pbpTrBuildWork(st, cand, { signal });
+  if (st.deferredWork !== cand) return;
+  if (signal?.aborted) {
+    st.work = []; // retry from the start, reusing the per-block Markdown cache
+    return;
+  }
+  st.deferredWork = null;
+  if (!st.work.length) document.getElementById("tr-section")?.remove();
+}
+
+function _pbpTrBuildWork(st, cand, { signal, probeOnly } = {}) {
   // The build spans frames, so the article can be replaced halfway through it
   // (spec risk table, md-translate.js workReady sharding). `cand` holds element
   // references from the revision this build started on; a later chunk must
   // neither read them against the new index nor push them into the freshly
   // emptied st.work, or the queue would translate a mixed old/new article.
   const rev = st.rev;
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const raf = (typeof requestAnimationFrame === "function") ? requestAnimationFrame : (fn) => setTimeout(fn, 0);
+    // An explicit request should not have to wait one full frame per
+    // chunk. Use ordinary tasks so input and painting still get turns.
+    const schedule = signal || probeOnly ? fn => _pbpTrYieldReplay().then(fn).catch(reject) : raf;
     let i = 0;
     const step = () => {
-      if (st.rev !== rev || i >= cand.length) { resolve(); return; }
+      if (st.rev !== rev || signal?.aborted || i >= cand.length) { resolve(false); return; }
       const deadline = performance.now() + PBP_TR_WORK_BUDGET_MS;
       const end = Math.min(i + PBP_TR_WORK_CHUNK, cand.length);
       // Always advance at least once. Skipped blocks also spend the budget.
@@ -1642,11 +1673,12 @@ function _pbpTrBuildWork(st, cand) {
         if (!md.trim()) continue;
         const shielded = pbpAiShield(md);
         if (!_pbpTrHasText(shielded.text)) continue;   // image/badge/logo wall: nothing to translate
+        if (probeOnly) { resolve(true); return; }
         st.work.push({ n: b.n, md, hash: pbpTrBlockHash(md, shielded), shielded, rev });
       } while (i < end && performance.now() < deadline);
-      if (i < cand.length) raf(step); else resolve();
+      if (i < cand.length) schedule(step); else resolve(false);
     };
-    raf(step);
+    schedule(step);
   });
 }
 
@@ -1678,6 +1710,10 @@ async function _pbpTrProbeCache(st) {
     const cached = await pbpTrCacheGet(url, lang, modelKey, account);
     if (!current()) return;
     if (cached) {
+      if (st.deferredWork) {
+        await _pbpTrEnsureWork(st);
+        if (!current() || !work.length) return;
+      }
       const ready = [];
       const videoPage = document.body.classList.contains("video-mode");
       const workHashes = videoPage && new Set(work.map(w => w.hash));
@@ -1769,7 +1805,7 @@ async function _pbpTrProbeCache(st) {
       // language is done without a request and is deliberately never cached,
       // so counting cache hits alone made every article carrying one reopen as
       // "partial" forever: Continue quoted a price for blocks that would never be
-      // sent. The chain calls _pbpTrApplySkips again right after the probe --
+      // sent. _pbpTrOpenArticle calls _pbpTrApplySkips again after the probe --
       // it is cumulative and idempotent.
       _pbpTrApplySkips(st);
       if (hits > 0) {
@@ -2941,7 +2977,7 @@ async function _pbpTrStart(st) {
     if (!recovered) { st.running = false; await _pbpTrSettlePendingLang(st); return; }
     st.permissionError = null;
   }
-  if (st.workReady) await st.workReady;    // ensure the deferred st.work build finished
+  if (st.workReady) await st.workReady;    // never race the free cache probe
   // The article was replaced while this run was parked on one of the awaits
   // above (permission recovery / work build). Everything below spends tokens,
   // and the replaced handler has already rebuilt st.work from the NEW blocks --
@@ -2949,6 +2985,29 @@ async function _pbpTrStart(st) {
   // asked for, on an article they did not click Translate on. Product rule:
   // a replacement NEVER auto-spends.
   if (st.rev !== runRev) return;
+  if (!st.deferredWork && !st.work.length) {
+    // A click while the eligibility probe was still checking a code wall
+    // must not reveal translation controls for an empty queue.
+    st.running = false;
+    await _pbpTrSettlePendingLang(st);
+    return;
+  }
+  if (st.deferredWork) {
+    // A cold start can span many tasks. Expose the regular Stop control
+    // before any paid work, and respect an intervening settings change.
+    const ctrl = st.ctrl = new AbortController();
+    _pbpTrSetStatus(st, "translating");
+    await _pbpTrEnsureWork(st, ctrl.signal);
+    if (st.rev !== runRev) return;
+    st.ctrl = null;
+    if (ctrl.signal.aborted || !st.work.length || st.pendingLangChange || st._aiDisabled || st._targetChanged || st._settingsAbortCode) {
+      st.running = false;
+      _pbpTrSetStatus(st, "idle");
+      _pbpTrSyncLiveNotice(st);
+      await _pbpTrSettlePendingLang(st);
+      return;
+    }
+  }
   _pbpTrApplySkips(st);                    // T3: re-detect every run -- target may have changed since init/last run
   const pending = st.work.filter((w) => !(w.n in st.trMd));
   if (!pending.length) {
@@ -4434,6 +4493,7 @@ function _pbpTrSetStatus(st, status) {
     btn.title = t("trTranslate") + " (t)";   // undo a possible Retranslate tooltip (review #18)
     btn.disabled = false;
     btn.hidden = false;
+    if (document.activeElement === stop) btn.focus();
     stop.hidden = true;
     prog.hidden = true;
     est.hidden = false;
@@ -4929,6 +4989,7 @@ function _pbpTrOnArticleWillReplace(detail) {
   // index. A _pbpTrStart parked on the old promise resolves immediately.
   st.work = [];
   st.workReady = null;
+  st.deferredWork = null;
   st.viewTopBlock = 0;                     // block numbers belong to the old article
   // Same teardown the target-language switch performs: filled markdown, .pb-tr
   // DOM, glossary + run-derived cache artifacts, skip/stale verdicts, tr-side
@@ -4974,7 +5035,6 @@ function _pbpTrOnArticleReplaced(detail) {
   if (!view) return;
   st.articleLang = _pbpTrViewLang(view);   // md-preview re-detects lang/dir per render
   _pbpTrSyncViewLabels(st);
-  const rev = st.rev;
   // The block index was already rebuilt by md-preview.js before this event.
   const cand = pbpAiBlocks().filter((b) => b.tag !== "pre" && (b.el.textContent || "").trim());
   st.approxChars = cand.reduce((a, b) => {
@@ -4991,22 +5051,8 @@ function _pbpTrOnArticleReplaced(detail) {
   // (no-op when it is still mounted), and re-price it for the new article.
   _pbpTrBuildSection(st);
   _pbpTrRenderEstimate(st);
-  // Rebuild work from the NEW index, then PROBE THE CACHE ONLY. A replacement
-  // never starts a paid run: the reader chose a subtitle track, not a
-  // translation. A free cache hit still restores instantly, exactly as on a
-  // fresh page open.
-  st.workReady = _pbpTrBuildWork(st, cand).then(() => {
-    if (st.rev !== rev) return;            // a third article arrived mid-build
-    if (!st.work.length) {
-      const sec = document.getElementById("tr-section");
-      if (sec) sec.remove();
-      return;
-    }
-    return _pbpTrProbeCache(st);
-  }).then(() => {
-    if (st.rev !== rev) return;
-    _pbpTrApplySkips(st);
-  }).catch(() => { /* swallow-ok: callee manages its own UI error state and owner fences; suppress duplicate unhandled rejection */ });
+  // A replacement can restore cached blocks but must never start a paid run.
+  st.workReady = _pbpTrOpenArticle(st, cand);
 }
 
 // A personal library switch changes the owner used by the tr_, gloss_
