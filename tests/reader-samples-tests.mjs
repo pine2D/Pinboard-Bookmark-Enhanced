@@ -901,6 +901,48 @@ async function checkReadingCounters(page) {
   await page.waitForFunction(before => document.getElementById('reading-stats').textContent !== before, result.before);
 }
 
+// Visible blocks can acquire their real height after rAF. Sample at layout
+// delivery too, before a correction on the following frame can hide a jump.
+async function checkFirstSwitchPaint(page) {
+  for (const motion of ['reduce', 'no-preference']) {
+    await page.emulateMedia({ reducedMotion: motion });
+    await readSample(page, 1440, { article: 'long', size: 220, view: 'bilingual' }, 900);
+    await page.locator('#rendered-view [data-pb] a[href="#crossing"]').click();
+    await page.waitForFunction(() => !pbpArticleJumpActive());
+    await page.locator('#rendered-view').evaluate(el => el.focus({ preventScroll: true }));
+    for (const mode of ['translated', 'original', 'bilingual']) {
+      await page.evaluate(mode => {
+        const heading = document.getElementById('crossing');
+        const target = mode === 'translated' ? heading.nextElementSibling : heading;
+        const observer = new MutationObserver(() => {
+          const classes = document.body.classList;
+          const current = classes.contains('tr-only') ? 'translated' : classes.contains('tr-bilingual') ? 'bilingual' : 'original';
+          if (current !== mode) return;
+          observer.disconnect();
+          const tops = [];
+          const sizes = new ResizeObserver(() => tops.push(target.getBoundingClientRect().top));
+          sizes.observe(document.getElementById('rendered-view'));
+          window.switchSample = async () => {
+            await _pbpTrState.viewTransition?.finished;
+            for (let i = 0; i < 12; i++) await new Promise(requestAnimationFrame);
+            sizes.disconnect();
+            return { tops, last: target.getBoundingClientRect().top, height: target.offsetHeight };
+          };
+        });
+        window.switchSample = null;
+        observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+      }, mode);
+      if (motion === 'reduce') await page.keyboard.press('v');
+      else await page.locator('#tr-view-toggle [data-tr-mode="' + mode + '"]').click();
+      await page.waitForFunction(() => !!window.switchSample);
+      const { tops, last, height } = await page.evaluate(() => window.switchSample());
+      assert.ok(height && tops.length && tops.every(y => Math.abs(y) < 16) && Math.abs(last) < 4,
+        motion + ' ' + mode + ' layout positions ' + JSON.stringify({ tops, last, height }));
+    }
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+}
+
 async function checkBilingualSwitch(page) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await readSample(page, 1440, { article: 'long', size: 220, view: 'translated', progress: 'full' });
@@ -1385,6 +1427,7 @@ try {
   await checkViewportResize(page);
   await checkReadingCounters(page);
   await checkBilingualSwitch(page);
+  await checkFirstSwitchPaint(page);
   await checkTranslatedReopen(page);
   await checkLateTranslation(page);
   await browser.close();

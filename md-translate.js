@@ -4597,12 +4597,16 @@ let _pbpCancelReadingFollow = null;
 // reading point for several frames. Follow only movement in the document:
 // native anchoring may already have compensated, or the reader may have
 // moved the scrollbar. A null measurement retires a stale destination.
-function pbpReaderFollowReadingPoint(last, measure, finish) {
+function pbpReaderFollowReadingPoint(last, measure, finish, layoutRoot) {
   _pbpCancelReadingFollow?.();
   const input = new AbortController();
+  // Switching modes can resolve content-visibility placeholders *after*
+  // rAF. Correct that layout before paint, within the same input fences.
+  const resize = layoutRoot && typeof ResizeObserver === "function" ? new ResizeObserver(align) : null;
   const cancel = () => {
     if (input.signal.aborted) return;
     input.abort();
+    resize?.disconnect();
     _pbpCancelReadingFollow = null;
     finish?.();
   };
@@ -4611,23 +4615,25 @@ function pbpReaderFollowReadingPoint(last, measure, finish) {
     window.addEventListener(type, cancel, { capture: true, passive: true, signal: input.signal });
   }
   let frames = 0, stable = 0;
-  function settle() {
+  function align() {
     const delta = input.signal.aborted ? null : measure();
-    if (delta != null) {
-      const position = window.scrollY + delta;
-      const moved = Math.abs(position - last) > 1;
-      if (moved && Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: "instant" });
-      last = position;
-      // A correction reveals more auto-sized blocks. Chromium can leave
-      // one quiet frame between successive rounds of layout.
-      stable = moved ? 0 : stable + 1;
-      if (++frames < 16 && stable < 2) {
-        requestAnimationFrame(settle);
-        return;
-      }
-    }
-    cancel();
+    if (delta == null) return cancel();
+    const position = window.scrollY + delta;
+    const moved = Math.abs(position - last) > 1;
+    if (moved && Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: "instant" });
+    last = position;
+    if (moved) stable = 0;
+    return moved;
   }
+  function settle() {
+    // Only rAF consumes the frame budget. Chromium can leave one quiet
+    // frame between successive rounds of layout.
+    if (align() === false) stable++;
+    if (input.signal.aborted) return;
+    if (++frames < 16 && stable < 2) requestAnimationFrame(settle);
+    else cancel();
+  }
+  resize?.observe(layoutRoot);
   requestAnimationFrame(settle);
 }
 
@@ -4681,7 +4687,7 @@ function _pbpTrSettleViewAnchor(anchor, mode, st) {
     if (st.viewSeq !== viewSeq || st.rev !== rev || !target.isConnected || !target.getClientRects().length
         || (typeof pbpArticleJumpActive === "function" && pbpArticleJumpActive())) return null;
     return point();
-  });
+  }, null, document.getElementById("rendered-view"));
 }
 
 function _pbpTrApplyMode(st, mode, anchor, focusHandoff) {
