@@ -1725,7 +1725,9 @@ async function _pbpTrProbeCache(st) {
       // Read the old position before touching the live tree. An intervening
       // layout read or IDB wait would paint all the new siblings twice.
       const anchor = show && !videoPage ? _pbpTrCaptureViewAnchor() : undefined;
-      for (const block of ready) _pbpTrCommitFill(st, block);
+      const filled = new Set();
+      for (const block of ready) _pbpTrCommitFill(st, block, filled);
+      if (filled.size) _pbpTrReanchor(filled);
       st.cacheMeta = cached.meta;   // may be undefined (legacy entry); consumed by _pbpTrEnsureGlossary (ag)
       if (hits === 0) {
         // Every stored block missed the current article (content revised, or
@@ -3585,9 +3587,9 @@ function _pbpTrArticleItems(st, mode) {
 }
 
 // Both KaTeX and hljs can replace text nodes after the initial paint,
-// detaching translated highlight ranges. Rebuild only this block's ranges.
-function _pbpTrReanchor(n) {
-  try { window.pbpHlReanchorTr?.(n); } catch (_) { /* swallow-ok: optional highlight UI during article/view transitions */ }
+// detaching translated highlight ranges. Rebuild only the changed blocks.
+function _pbpTrReanchor(blocks) {
+  try { window.pbpHlReanchorTr?.(blocks); } catch (_) { /* swallow-ok: optional highlight UI during article/view transitions */ }
 }
 
 // Lists and blockquotes can contain fenced code even though standalone
@@ -3669,7 +3671,7 @@ function _pbpTrPrepareFill(st, w, shieldedTranslation, div) {
   return { w, restored, orig, div, images: html.includes("<img"), code: html.includes("<pre"), math: /\$/.test(div.textContent) };
 }
 
-function _pbpTrCommitFill(st, { w, restored, orig, div, images, code, math }) {
+function _pbpTrCommitFill(st, { w, restored, orig, div, images, code, math }, filled) {
   if (!_pbpTrItemCurrent(st, w)) return;
   st.trMd[w.n] = restored;
   if (st.partialNs) st.partialNs.delete(w.n);
@@ -3701,7 +3703,8 @@ function _pbpTrCommitFill(st, { w, restored, orig, div, images, code, math }) {
       _pbpTrReanchor(w.n);
     });
   }
-  _pbpTrReanchor(w.n);
+  if (filled) filled.add(w.n);
+  else _pbpTrReanchor(w.n);
 }
 
 // Error pill text, split into the two lines the reader should see: `reason` is

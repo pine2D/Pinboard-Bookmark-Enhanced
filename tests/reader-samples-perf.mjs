@@ -43,12 +43,12 @@ function instrument() {
       return prepare(st, w, ...rest);
     };
     window._pbpTrYieldReplay = () => { batch = 0; return pause(); };
-    window._pbpTrCommitFill = (st, block) => {
+    window._pbpTrCommitFill = (...args) => {
       if (metrics.prepared && !written) {
         cancelAnimationFrame(frame);
         publish = performance.now();
       }
-      commit(st, block);
+      commit(...args);
       if (metrics.prepared && ++written === metrics.prepared) metrics.publishMs = performance.now() - publish;
     };
     for (const [name, key] of [['_pbpTrBuildWork', 'prepareMs'], ['_pbpTrProbeCache', 'probeMs']]) {
@@ -77,8 +77,10 @@ async function measure(page, size) {
       JSON.stringify(metrics));
     if (hits) {
       assert.equal(metrics.firstBlock, n, 'the saved block should lead cache replay: ' + JSON.stringify(metrics));
+      // A boosted queue can yield dozens of times while starving rendering.
+      // Require repeated opportunities on a book, not a specific frame rate.
       assert.ok(metrics.prepared === hits && metrics.largest <= 128 && metrics.publishMs >= 0
-        && (size < 1000 || metrics.frames > 0), JSON.stringify(metrics));
+        && metrics.frames >= Math.floor(hits / 1000), JSON.stringify(metrics));
     }
     return metrics;
   }

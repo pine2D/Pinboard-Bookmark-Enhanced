@@ -1171,10 +1171,18 @@ async function checkReplayInteraction(page) {
     await next.waitForFunction(() => !!window.resumeReplay && !!_pbpHlState);
     assert.deepEqual(await next.evaluate(() => {
       const st = _pbpTrState;
-      _pbpHlState.items = [{ id: 'last', side: 'tr', n: 179, lang: st.target.code, color: 1, quote: '第 179 站' }];
+      _pbpHlState.items = [19, 79, 179].map(n => ({
+        id: 'tr-' + n, side: 'tr', n, lang: st.target.code, color: 1, quote: '第 ' + n + ' 站', note: 'Stop ' + n
+      }));
       pbpHlRestore();
+      const reanchor = window.pbpHlReanchorTr, render = window._pbpHlNotebookRender;
+      window.replayDraws = 0;
+      window.pbpHlReanchorTr = blocks => {
+        window._pbpHlNotebookRender = () => { window.replayDraws++; render(); };
+        try { reanchor(blocks); } finally { window._pbpHlNotebookRender = render; }
+      };
       return [!!st.replay, st.mode, st.status, Object.keys(st.trMd).length,
-        document.querySelectorAll('#rendered-view .pb-tr').length, !!pbpHlRangeOf('last')];
+        document.querySelectorAll('#rendered-view .pb-tr').length, _pbpHlState.items.some(it => !!pbpHlRangeOf(it.id))];
     }), [true, 'original', 'idle', 0, 0, false]);
     const original = readFileSync(await downloadReaderFile(next, 'html'), 'utf8');
     assert.ok(original.includes('The last ferry') && !original.includes('末班渡船'));
@@ -1200,9 +1208,11 @@ async function checkReplayInteraction(page) {
     assert.deepEqual(await next.evaluate(() => [
       _pbpTrState.status, document.querySelectorAll('#rendered-view .pb-tr').length,
       document.querySelector('#toc-list a[data-slug="crossing"]').textContent.trim(),
-      pbpHlRangeOf('last')?.toString(), _echoBlockKeys().filter(k => k.startsWith('t')).length,
+      [19, 79, 179].map(n => pbpHlRangeOf('tr-' + n)?.toString()), window.replayDraws,
+      document.querySelectorAll('#rendered-view [data-pb-hl-mirror]').length,
+      _echoBlockKeys().filter(k => k.startsWith('t')).length,
       window.pbpViewMarkdown().includes('末班渡船')
-    ]), ['done', 220, '渡口', '第 179 站', 220, true]);
+    ]), ['done', 220, '渡口', ['第 19 站', '第 79 站', '第 179 站'], 1, 3, 220, true]);
     await next.keyboard.press('Escape');
     const translated = readFileSync(await downloadReaderFile(next, 'html'), 'utf8');
     assert.ok(translated.includes('末班渡船') && !translated.includes('The last ferry'));

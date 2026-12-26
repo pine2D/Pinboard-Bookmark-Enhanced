@@ -1324,19 +1324,29 @@ function _pbpHlReanchorTrBlock(n, trEl) {
   }
 }
 
-// Hook 1 (called at the end of _pbpTrFill, via typeof guard): the .pb-tr for
-// block n was just (re)built in the current target language. Re-anchor its
-// tr highlights, refresh its mirror bar (Task 2 seam) + the Notebook.
-function pbpHlReanchorTr(n) {
-  if (!_pbpHlState) return;
+function _pbpHlRefreshTrBlock(n) {
   try {
     const pair = _pbpHlBlockPair(n);
     _pbpHlReanchorTrBlock(n, pair.trEl);
     pbpHlSyncMirror(n, pair);
-    // Only rows attached to this block can change their dimmed state.
-    // Originals may have relocated; translated highlights use their saved n.
-    const affected = _pbpHlState.items.some(item =>
-      Number(item.side === "tr" ? item.n : _pbpHlEffN(item)) === n);
+  } catch (_) { /* swallow-ok: a detached block cannot prevent other highlights from restoring */ }
+}
+
+// Streaming and late math/code finishes pass one block. Cache replay
+// publishes a set together, so only visit marked pairs and redraw once.
+function pbpHlReanchorTr(blocks) {
+  if (!_pbpHlState) return;
+  try {
+    const batch = blocks instanceof Set;
+    if (batch) {
+      const marked = new Set(_pbpHlState.items.map(item => Number(item.n)));
+      for (const n of marked) if (blocks.has(n)) _pbpHlRefreshTrBlock(n);
+    } else _pbpHlRefreshTrBlock(blocks);
+    // Row visibility follows relocated originals, mirrors use stored numbers.
+    const affected = _pbpHlState.items.some(item => {
+      const n = Number(item.side === "tr" ? item.n : _pbpHlEffN(item));
+      return batch ? blocks.has(n) : blocks === n;
+    });
     if (affected) _pbpHlNotebookRender();
   } catch (_) { /* swallow-ok: optional cross-module UI sync or DOM restore guard during article/view transitions */ }
 }
