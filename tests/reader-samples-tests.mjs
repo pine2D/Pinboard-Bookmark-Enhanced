@@ -165,11 +165,7 @@ async function checkGaugeTranslation(page, offline) {
   assert.match(await note.innerText(), /虚构/);
   assert.equal(await note.getAttribute('lang'), 'zh-Hans');
   await page.keyboard.press('Escape');
-  assert.ok(await view.evaluate(el => {
-    const wraps = [...el.querySelectorAll('.pb-table-wrap')];
-    return wraps.length === 2 && wraps.every(t => t.scrollWidth > t.clientWidth) &&
-      el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth;
-  }));
+  await checkPairedTable(view, true);
   await readSample(page, 1440, { article: 'gauge', view: 'bilingual' });
   await view.locator('.pb-tr .katex').waitFor({ state: 'attached' });
   assert.equal(await view.locator('.pb-tr[lang="en"]').count(), 16);
@@ -240,6 +236,31 @@ async function checkForum(page) {
   }
 }
 
+async function checkPairedTable(view, platinum) {
+  const ok = await view.evaluate(async (el, platinum) => {
+    const orig = el.querySelector('table[data-pb]');
+    const tr = el.querySelector('.pb-tr .pb-table-wrap');
+    orig.scrollIntoView({ block: 'start', behavior: 'instant' });
+    const left = t => t.getBoundingClientRect().left;
+    const move = async t => {
+      t.scrollLeft = t.scrollWidth;
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      const tail = t.querySelector('tbody td:last-child');
+      return t.scrollLeft > 0 && tail.getBoundingClientRect().right <= t.getBoundingClientRect().right + 1
+        && (getComputedStyle(t).maskImage === 'none') === platinum;
+    };
+    const start = left(tr);
+    if (!await move(orig) || tr.scrollLeft || left(tr) !== start) return false;
+    const source = orig.scrollLeft;
+    if (!await move(tr) || orig.scrollLeft !== source) return false;
+    orig.scrollLeft = tr.scrollLeft = 0;
+    return getComputedStyle(orig.parentElement).maskImage === 'none'
+      && el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth;
+  }, platinum);
+  assert.ok(ok, 'each language needs an independent scroll area and edge treatment');
+}
+
 async function checkTableScroll(page) {
   await readSample(page, 390, { article: 'gauge' });
   const wrap = page.locator('#rendered-view .pb-table-wrap');
@@ -293,6 +314,27 @@ async function checkTableScroll(page) {
   await searchCell('06:00');
   await searchCell('NORTH-0421-0600');
   assert.ok(await wrap.evaluate(el => el.scrollLeft < 0));
+
+  await readSample(page, 390, { article: 'gauge', view: 'bilingual' });
+  const view = page.locator('#rendered-view');
+  await checkPairedTable(view, false);
+  await searchCell('Light rain');
+  assert.ok(await view.evaluate(el => el.querySelector('.pb-tr .pb-table-wrap').scrollLeft > 0 &&
+    el.querySelector('table[data-pb]').scrollLeft === 0));
+  await searchCell('水面平静');
+  assert.ok(await view.evaluate(el => el.querySelector('table[data-pb]').scrollLeft > 0));
+  await view.focus();
+  await page.keyboard.press('v');
+  await page.locator('body.tr-only').waitFor();
+  const source = view.locator('table[data-pb]');
+  assert.ok(await source.evaluate(el => !el.offsetHeight && parseFloat(getComputedStyle(el.parentElement).marginTop) === 0));
+  await view.locator('.pb-tr table tr').last().locator('td').last().click();
+  await source.waitFor();
+  // A two-column source must still fill the available width.
+  assert.ok(await source.evaluate(table => {
+    for (const row of table.rows) while (row.cells.length > 2) row.deleteCell(-1);
+    return table.clientWidth > 0 && Math.abs(table.rows[0].getBoundingClientRect().width - table.clientWidth) < 2;
+  }));
 }
 
 async function checkPrintedCode(page) {

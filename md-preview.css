@@ -1324,6 +1324,35 @@ body.tr-bilingual #rendered-view .pb-tr em.pb-caption { font-size: 0.93em; }
 }
 /* The timeline follows inline direction, but the gradient is physical. */
 #rendered-view .pb-table-wrap:dir(rtl) { animation-direction: reverse; }
+@media screen {
+  /* The indexed table and its translation are siblings inside the same
+     wrapper. Scroll only the source table so its mask and horizontal offset
+     cannot move the translation or a retry card. Keep native tables in print. */
+  #rendered-view .pb-table-wrap:has(> .pb-tr, > .pb-tr-err) {
+    overflow: visible;
+    animation: none;
+  }
+  #rendered-view .pb-table-wrap > table:has(+ .pb-tr, + .pb-tr-err) {
+    display: block;
+    overflow-x: auto;
+    container-type: inline-size;
+  }
+  /* The anonymous inner table otherwise shrinks to its cells' preferred
+     width. The empty caption gives it the same minimum width as its port. */
+  #rendered-view .pb-table-wrap > table:has(+ .pb-tr, + .pb-tr-err)::before {
+    content: "";
+    display: table-caption;
+    inline-size: 100cqi;
+  }
+  html:not([data-reader-theme="platinum"]) #rendered-view .pb-table-wrap > table:has(+ .pb-tr, + .pb-tr-err) {
+    animation: pbp-table-edge-fade linear both;
+    animation-timeline: scroll(self inline);
+  }
+  html:not([data-reader-theme="platinum"]) #rendered-view .pb-table-wrap > table:dir(rtl) {
+    animation-direction: reverse;
+  }
+  body.tr-only #rendered-view .pb-table-wrap:has(> table[data-pb-tr-done]:not(.pb-show-orig)) { margin: 0; }
+}
 @media print {
   #rendered-view .pb-table-wrap { animation: none; }
 }
