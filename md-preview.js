@@ -1766,7 +1766,7 @@ function pbpReaderInitScroll(url, renderedView, readingBlocks) {
       // The shorter original may run out of scroll range before translation
       // even starts. A cache-driven view restore can finish much later than
       // the observer above. Only that restore gets to reclaim the saved point.
-      if (!trOnly && !bilingual) afterReplay = () => { mo.disconnect(); land(); };
+      if (!trOnly && !bilingual) afterReplay = { n: rec.n, resume() { mo.disconnect(); land(); } };
     } finally {
       if (ticket === revision) pending = null;
     }
@@ -1785,11 +1785,11 @@ function pbpReaderInitScroll(url, renderedView, readingBlocks) {
     return remember;
   }
   function translationRestored() {
-    const resume = afterReplay;
+    const position = afterReplay;
     afterReplay = null;
-    resume?.();
+    position?.resume();
   }
-  return { restore, leave, cancel, translationRestored };
+  return { restore, leave, cancel, translationRestored, pendingBlock: () => afterReplay?.n };
 }
 
 const _pbpReaderBoot = (async function () {

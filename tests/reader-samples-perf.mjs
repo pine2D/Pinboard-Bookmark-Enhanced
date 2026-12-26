@@ -1,5 +1,5 @@
 // Opt in with node tests/reader-samples-perf.mjs [220|1000|5000].
-// Compare runs on the same machine. Only content and placement gate.
+// Compare times on the same machine. Gate content, placement and yielding.
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -20,12 +20,37 @@ const cleanup = guardProfile(dirname(index));
 // the fixture would look fast but would have no hits at the end of the probe.
 function instrument() {
   document.addEventListener('pbp:rendered', () => {
-    const metrics = window.sampleMetrics = {};
+    const metrics = window.sampleMetrics = { prepared: 0, largest: 0, frames: 0 };
     const ready = new MutationObserver(() => {
       metrics.readyMs = performance.now(); // Includes preset on first open, excludes runner polling.
       ready.disconnect();
     });
     ready.observe(document.documentElement, { attributes: true, attributeFilter: ['data-sample'] });
+    // Count actual rendering opportunities while building the detached
+    // layer. Neither multiple microtasks nor an IDB wait after publish counts.
+    const prepare = window._pbpTrPrepareFill, pause = window._pbpTrYieldReplay, commit = window._pbpTrCommitFill;
+    let frame, batch = 0, publish, written = 0;
+    const tick = () => { metrics.frames++; frame = requestAnimationFrame(tick); };
+    window._pbpTrPrepareFill = (st, w, ...rest) => {
+      if (st.replay) {
+        if (!metrics.prepared) {
+          metrics.firstBlock = w.n;
+          frame = requestAnimationFrame(tick);
+        }
+        metrics.prepared++;
+        metrics.largest = Math.max(metrics.largest, ++batch);
+      }
+      return prepare(st, w, ...rest);
+    };
+    window._pbpTrYieldReplay = () => { batch = 0; return pause(); };
+    window._pbpTrCommitFill = (st, block) => {
+      if (metrics.prepared && !written) {
+        cancelAnimationFrame(frame);
+        publish = performance.now();
+      }
+      commit(st, block);
+      if (metrics.prepared && ++written === metrics.prepared) metrics.publishMs = performance.now() - publish;
+    };
     for (const [name, key] of [['_pbpTrBuildWork', 'prepareMs'], ['_pbpTrProbeCache', 'probeMs']]) {
       const fn = window[name];
       window[name] = async (...args) => {
@@ -39,6 +64,7 @@ function instrument() {
 }
 
 async function measure(page, size) {
+  const n = Math.floor(.72 * size) + 1;
   const url = new URL('md-preview.html', pathToFileURL(index));
   url.search = new URLSearchParams({ article: 'long', size, opening: 'resume' });
   async function open(hits) {
@@ -49,12 +75,16 @@ async function measure(page, size) {
     }));
     assert.ok(metrics.readyMs > 0 && metrics.prepareMs > 0 && metrics.probeMs >= 0 && metrics.count === size && metrics.hits === hits,
       JSON.stringify(metrics));
+    if (hits) {
+      assert.equal(metrics.firstBlock, n, 'the saved block should lead cache replay: ' + JSON.stringify(metrics));
+      assert.ok(metrics.prepared === hits && metrics.largest <= 128 && metrics.publishMs >= 0
+        && (size < 1000 || metrics.frames > 0), JSON.stringify(metrics));
+    }
     return metrics;
   }
   const first = await open(0);
   await page.locator('#rendered-view [data-pb] a[href="#crossing"]').click();
   await page.waitForFunction(() => !pbpArticleJumpActive());
-  const n = Math.floor(.72 * size) + 1;
   // Wait for a real save before leaving the document.
   async function savedPoint(side, frac) {
     const deadline = Date.now() + 10000;

@@ -1596,9 +1596,9 @@ async function pbpTrInit(detail) {
       _pbpTrHotkey(st);
       return;
     }
-    if (!document.getElementById("tr-view-toggle")) return;
+    if (!st.replay && !document.getElementById("tr-view-toggle")) return;
     e.preventDefault();
-    _pbpTrSetMode(st, pbpTrNextMode(st.mode), true);
+    _pbpTrSetMode(st, pbpTrNextMode(st.replay?.mode || st.mode), true);
   });
 
   // Build st.work OFF the first-paint critical path, then probe the cache. pbpAiMdOf()
@@ -1659,6 +1659,12 @@ function _pbpTrItemCurrent(st, w) {
   return !!(st && w && w.rev === st.rev);
 }
 
+// A normal task also lets Chromium paint. A chain of boosted scheduler.yield
+// continuations can run through an entire long article before the next frame.
+function _pbpTrYieldReplay() {
+  return globalThis.scheduler?.postTask?.(() => {}) ?? new Promise(resolve => setTimeout(resolve, 0));
+}
+
 // Replay cached blocks and their remembered view. On a partial hit the
 // untranslated sources stay visible and the button still offers Continue.
 async function _pbpTrProbeCache(st) {
@@ -1672,17 +1678,38 @@ async function _pbpTrProbeCache(st) {
     const cached = await pbpTrCacheGet(url, lang, modelKey, account);
     if (!current()) return;
     if (cached) {
-      st.cacheMeta = cached.meta;   // may be undefined (legacy entry); consumed by _pbpTrEnsureGlossary (ag)
-      let hits = 0;
+      const ready = [];
       const videoPage = document.body.classList.contains("video-mode");
-      const workHashes = new Set(st.work.map((w) => w.hash));
-      for (const w of st.work) {
-        const ttext = cached.blocks[w.hash];
-        if (typeof ttext === "string" && pbpTrPlaceholdersConserved(w.shielded.text, ttext)) {
-          _pbpTrFill(st, w, ttext);
-          hits++;
+      const workHashes = videoPage && new Set(work.map(w => w.hash));
+      // The saved block can be beyond the original's temporary scroll range.
+      // Rotate the walk, never the queue used for Continue or export.
+      const n = window.pbpReaderScroll?.pendingBlock?.() || st.viewTopBlock;
+      const start = n ? Math.max(0, work.findIndex(w => w.n >= n)) : 0;
+      const replay = {};
+      let deadline = performance.now() + 8, count = 0;
+      try {
+        for (let i = 0; i < work.length; i++) {
+          const w = work[(start + i) % work.length];
+          const ttext = cached.blocks[w.hash];
+          if (typeof ttext === "string" && pbpTrPlaceholdersConserved(w.shielded.text, ttext)) {
+            if (!ready.length) st.replay = replay;
+            ready.push(_pbpTrPrepareFill(st, w, ttext));
+          }
+          if (i + 1 < work.length && (++count >= PBP_TR_WORK_CHUNK || performance.now() >= deadline)) {
+            await _pbpTrYieldReplay();
+            if (!current()) return;
+            count = 0;
+            deadline = performance.now() + 8;
+          }
         }
+      } finally {
+        if (st.replay === replay) st.replay = null;
       }
+      // Publishing after the last yield keeps search, export and the reader
+      // on one complete layer and avoids a full article layout per slice.
+      const hits = ready.length;
+      for (const block of ready) _pbpTrCommitFill(st, block);
+      st.cacheMeta = cached.meta;   // may be undefined (legacy entry); consumed by _pbpTrEnsureGlossary (ag)
       if (hits === 0) {
         // Every stored block missed the current article (content revised, or
         // the extraction engine changed every block's markdown). Nothing from
@@ -1729,6 +1756,7 @@ async function _pbpTrProbeCache(st) {
       if (hits > 0) {
         _pbpTrSetStatus(st, st.work.every((w) => w.n in st.trMd) ? "done" : "partial");
         _pbpTrShowViewToggle(st);
+        if (replay.mode) return _pbpTrSetMode(st, replay.mode, true);
         const v = await pbpTrViewGet(url, account);
         if (!current() || st.viewSeq !== viewSeq) return;
         if (v && v.lang === st.target.code && (v.mode === "bilingual" || v.mode === "translated")) {
@@ -2369,6 +2397,7 @@ function _pbpTrStaleRetranslateClick(st) {
 // tr layer, and the view mode. Shared by the target-language switch and the
 // ZH-1b retranslate path.
 function _pbpTrResetTranslations(st, opts) {
+  st.replay = null;
   st.usage = null;
   st.glossary = null;
   st.glossaryAuto = null;
@@ -3574,21 +3603,22 @@ function _pbpTrFill(st, w, shieldedTranslation) {
   // block of the NEW article, so filling would paste the old transcript's
   // translation under unrelated text (spec risk table, md-translate.js:2020).
   if (!_pbpTrItemCurrent(st, w)) return;
-  const restored = pbpAiRestore(shieldedTranslation, w.shielded.slots);
-  st.trMd[w.n] = restored;
-  if (st.partialNs) st.partialNs.delete(w.n);
-  const orig = pbpAiBlockEl(w.n);
-  if (!orig) return;
   _pbpTrBeforeFill(st, w.n);
-  const sib = orig.nextElementSibling;
-  if (sib && sib.classList && sib.classList.contains("pb-tr-err")) sib.remove();
-  let div = (orig.nextElementSibling && orig.nextElementSibling.classList
-    && orig.nextElementSibling.classList.contains("pb-tr")) ? orig.nextElementSibling : null;
+  const sib = pbpAiBlockEl(w.n)?.nextElementSibling;
+  const existing = sib?.classList.contains("pb-tr") ? sib : null;
+  _pbpTrCommitFill(st, _pbpTrPrepareFill(st, w, shieldedTranslation, existing));
+}
+
+// Streaming updates retain the live node. Cache replay builds detached nodes
+// and can discard them all on a change of article, owner, model or language.
+function _pbpTrPrepareFill(st, w, shieldedTranslation, div) {
+  const restored = pbpAiRestore(shieldedTranslation, w.shielded.slots);
+  const orig = pbpAiBlockEl(w.n);
+  if (!orig) return { w, restored };
   if (!div) {
     div = document.createElement("div");
     div.className = "pb-tr";
     div.dataset.pbTr = String(w.n);
-    orig.insertAdjacentElement("afterend", div);
   }
   // An untranslated term at the start of a paragraph can point in the
   // opposite direction. Use the known target, leaving free text to auto.
@@ -3610,7 +3640,6 @@ function _pbpTrFill(st, w, shieldedTranslation) {
   if (html.includes("<img") || orig.classList.contains("pb-figure-note")) pbpMarkFigureCaptions(div, orig);
   if (html.includes("<ol")) pbpReaderFitListMarkers(div);
   if (html.includes("<table")) pbpReaderFitTableCells(div);
-  _pbpTrMarkSharedImages(orig, div);
   // A loose source list (items wrapped in <p>) usually comes back from the
   // model without its blank lines, so marked renders it tight and the
   // translation's items sat closer than the original's (58px vs 44px pitch).
@@ -3622,8 +3651,23 @@ function _pbpTrFill(st, w, shieldedTranslation) {
   // the stale pbpAiGetSettings memo (md-ai-core.js:460).
   div.dataset.pbTrLang = st.target.code;
   div.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
+  return { w, restored, orig, div, images: html.includes("<img"), code: html.includes("<pre"), math: /\$/.test(div.textContent) };
+}
+
+function _pbpTrCommitFill(st, { w, restored, orig, div, images, code, math }) {
+  if (!_pbpTrItemCurrent(st, w)) return;
+  st.trMd[w.n] = restored;
+  if (st.partialNs) st.partialNs.delete(w.n);
+  if (!orig) return;
+  if (orig.nextElementSibling?.classList.contains("pb-tr-err")) orig.nextElementSibling.remove();
+  const next = orig.nextElementSibling;
+  if (next !== div) {
+    if (next?.classList.contains("pb-tr")) next.replaceWith(div);
+    else orig.insertAdjacentElement("afterend", div);
+  }
+  if (images) _pbpTrMarkSharedImages(orig, div);
   orig.dataset.pbTrDone = "1";
-  if (html.includes("<pre")) _pbpTrEnhanceCode(st, w, div);
+  if (code) _pbpTrEnhanceCode(st, w, div);
   // In translated-only mode headings arrive progressively after the mode/TOC
   // switch. Refresh now so a newly filled heading never leaves stale original
   // text in the rail until the reader toggles modes again.
@@ -3631,7 +3675,7 @@ function _pbpTrFill(st, w, shieldedTranslation) {
   // KaTeX: only when the article actually rendered math (md-preview gated
   // loading on info.math; a .katex node proves it). ensureKatex is a
   // top-level function in md-preview.js, visible here.
-  if (/\$/.test(div.textContent)
+  if (math
       && (typeof renderMathInElement === "function" || document.querySelector("#rendered-view .katex"))) {
     ensureKatex().then(() => {
       if (!div.isConnected || !_pbpTrItemCurrent(st, w)) return;
@@ -4717,7 +4761,11 @@ function _pbpTrApplyMode(st, mode, anchor, focusHandoff) {
 }
 
 function _pbpTrSetMode(st, mode, persist) {
-  if (!st || !["original", "bilingual", "translated"].includes(mode) || mode === st.mode) return;
+  if (!st || !["original", "bilingual", "translated"].includes(mode)) return;
+  // Search, copy and rich exports need a complete rendered layer. Keep
+  // showing the original until the last slice, then honor the latest choice.
+  if (persist && st.replay) { st.replay.mode = mode; return; }
+  if (mode === st.mode) return;
   // A view-mode change is about the ARTICLE: surface it if a video
   // workspace has the timeline in front (audit U6; no-op elsewhere) --
   // unless the timeline already carries the projected translation

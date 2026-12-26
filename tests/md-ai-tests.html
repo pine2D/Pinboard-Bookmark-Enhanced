@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1356"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1357"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -14181,6 +14181,35 @@ window._t4AsyncDone = (async function () {
       }
     } finally {
       _pbpTrState = saved; window.pbpTrCacheGet = get; window.pbpTrViewGet = getView; view.remove();
+    }
+  });
+  await atest("a superseded cache slice publishes neither translation text nor markup", async () => {
+    const saved = _pbpTrState, get = window.pbpTrCacheGet, pause = window._pbpTrYieldReplay;
+    const view = _t4View("<p>alpha</p>".repeat(160));
+    const work = Array.from({ length: 160 }, (_, i) => _t4Work(i + 1, "alpha", 0));
+    const blocks = Object.fromEntries(work.map(w => [w.hash, "旧译文 " + w.n]));
+    window.pbpTrCacheGet = async () => ({ blocks, meta: { pg: 1 } });
+    try {
+      for (const change of ["lang", "article", "model", "owner", "reset"]) {
+        const st = _pbpTrState = _t4TrState();
+        st.work = work;
+        let slices = 0, building;
+        window._pbpTrYieldReplay = async () => {
+          slices++;
+          building = !!st.replay;
+          if (change === "lang") st.target = { code: "de", name: "German" };
+          if (change === "article") { st.rev++; st.work = []; }
+          if (change === "model") st.modelKey = "other";
+          if (change === "owner") _pbpTrOnAccountChanged("other");
+          if (change === "reset") _pbpTrResetTranslations(st);
+        };
+        await _pbpTrProbeCache(st);
+        assert(slices === 1 && building && !st.replay, "stop on the first stale slice: " + change);
+        assert(!Object.keys(st.trMd).length && !st.cacheMeta && st.status === "idle"
+          && !view.querySelector(".pb-tr, [data-pb-tr-done]"), "no stale replay after " + change);
+      }
+    } finally {
+      _pbpTrState = saved; window.pbpTrCacheGet = get; window._pbpTrYieldReplay = pause; view.remove();
     }
   });
   await atest("late view preference cannot undo a manual switch", async () => {

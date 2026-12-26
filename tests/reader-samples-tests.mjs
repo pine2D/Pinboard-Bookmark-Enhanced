@@ -1115,6 +1115,61 @@ async function checkResume(page) {
   }
 }
 
+// Pause a real cache hit between slices. The reader can still search and
+// export a complete original, and a newer view choice must beat the saved one.
+async function checkReplayInteraction(page) {
+  await readSample(page, 1440, { article: 'long', size: 220, opening: 'resume' });
+  await page.evaluate(() => pbpTrViewSet(_pbpTrState.url, { lang: _pbpTrState.target.code, mode: 'bilingual' }, _pbpTrState.account));
+  const next = await page.context().newPage();
+  try {
+    watchReaderErrors(next);
+    await next.emulateMedia({ reducedMotion: 'reduce' });
+    await next.setViewportSize({ width: 1440, height: 900 });
+    await next.addInitScript(() => {
+      document.addEventListener('pbp:rendered', () => {
+        const pause = window._pbpTrYieldReplay;
+        window._pbpTrYieldReplay = () => {
+          window._pbpTrYieldReplay = pause;
+          return new Promise(resolve => { window.resumeReplay = resolve; });
+        };
+      }, { capture: true, once: true });
+    });
+    await next.goto(page.url());
+    await next.waitForFunction(() => !!window.resumeReplay && !!_pbpHlState);
+    assert.deepEqual(await next.evaluate(() => {
+      const st = _pbpTrState;
+      _pbpHlState.items = [{ id: 'last', side: 'tr', n: 179, lang: st.target.code, color: 1, quote: '第 179 站' }];
+      pbpHlRestore();
+      return [!!st.replay, st.mode, st.status, Object.keys(st.trMd).length,
+        document.querySelectorAll('#rendered-view .pb-tr').length, !!pbpHlRangeOf('last')];
+    }), [true, 'original', 'idle', 0, 0, false]);
+    const original = readFileSync(await downloadReaderFile(next, 'html'), 'utf8');
+    assert.ok(original.includes('The last ferry') && !original.includes('末班渡船'));
+    await next.locator('#rendered-view').evaluate(el => el.focus({ preventScroll: true }));
+    await next.keyboard.press('v');
+    await next.keyboard.press('v');
+    await next.keyboard.press('/');
+    await next.locator('#search-input').fill('第 179 站');
+    const count = n => next.waitForFunction(n => {
+      const counter = document.getElementById('search-count');
+      return _pbpSearchState.query === '第 179 站' && !counter.hasAttribute('aria-busy') && counter.textContent === n + ' / ' + n;
+    }, n);
+    await count(0);
+    await next.evaluate(() => window.resumeReplay());
+    await next.locator('html[data-sample="long"] body.tr-only').waitFor();
+    await count(1);
+    assert.deepEqual(await next.evaluate(() => [
+      _pbpTrState.status, document.querySelectorAll('#rendered-view .pb-tr').length,
+      document.querySelector('#toc-list a[data-slug="crossing"]').textContent.trim(),
+      pbpHlRangeOf('last')?.toString(), _echoBlockKeys().filter(k => k.startsWith('t')).length,
+      window.pbpViewMarkdown().includes('末班渡船')
+    ]), ['done', 220, '渡口', '第 179 站', 220, true]);
+    await next.keyboard.press('Escape');
+    const translated = readFileSync(await downloadReaderFile(next, 'html'), 'utf8');
+    assert.ok(translated.includes('末班渡船') && !translated.includes('The last ferry'));
+  } finally { await next.close(); }
+}
+
 // On first layout a wide, original-only book ends above the saved line.
 // Let the browser hit that limit before completing real cache playback.
 async function checkLateResume(page) {
@@ -1408,6 +1463,7 @@ try {
   try {
     await checkLateResume(page);
     await checkResume(page);
+    await checkReplayInteraction(page);
     await checkPartialResume(page, count);
   } finally { await page.emulateMedia({ reducedMotion: null }); }
   await checkGaugeTranslation(page, offline);
