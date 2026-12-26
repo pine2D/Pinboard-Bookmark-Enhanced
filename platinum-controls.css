@@ -450,8 +450,10 @@ html:is([data-theme="platinum-light"], [data-theme="platinum-dark"], [data-reade
   background-color: var(--pt-pressed-bg);
 }
 
-/* Compact 12px 4-ridge scrollbars inside Popup & narrow Reader/Popover panes */
-html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) body:has(> main:not(.container, .lib-main)) ::-webkit-scrollbar,
+/* Compact 12px scrollbars inside Popup & narrow Reader/Popover panes.
+   Use the popup marker directly. A body:has() probe here invalidates the
+   whole reader on unrelated sidebar changes, even outside Platinum. */
+html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) body[data-popup] ::-webkit-scrollbar,
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) :is(.listbox-pop, .autocomplete-dropdown, .options-search-results) ::-webkit-scrollbar,
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) #jina-md-history-pop ::-webkit-scrollbar,
 html[data-reader-theme="platinum"] :is(.rail, .toc-list, .hl-list) ::-webkit-scrollbar,
@@ -464,7 +466,7 @@ html[data-reader-theme="platinum"] #kbd-help-pop ::-webkit-scrollbar {
   height: 12px;
 }
 
-html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) body:has(> main:not(.container, .lib-main)) ::-webkit-scrollbar-thumb,
+html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) body[data-popup] ::-webkit-scrollbar-thumb,
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) :is(.listbox-pop, .autocomplete-dropdown, .options-search-results) ::-webkit-scrollbar-thumb,
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) #jina-md-history-pop ::-webkit-scrollbar-thumb,
 html[data-reader-theme="platinum"] :is(.rail, .toc-list, .hl-list) ::-webkit-scrollbar-thumb,
@@ -476,7 +478,7 @@ html[data-reader-theme="platinum"] #kbd-help-pop ::-webkit-scrollbar-thumb {
   background: var(--pt-scroll-grip-sm-v), var(--pt-scroll-thumb);
 }
 
-html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) body:has(> main:not(.container, .lib-main)) ::-webkit-scrollbar-thumb:horizontal,
+html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) body[data-popup] ::-webkit-scrollbar-thumb:horizontal,
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) :is(.listbox-pop, .autocomplete-dropdown, .options-search-results) ::-webkit-scrollbar-thumb:horizontal,
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) #jina-md-history-pop ::-webkit-scrollbar-thumb:horizontal,
 html[data-reader-theme="platinum"] :is(.rail, .toc-list, .hl-list) ::-webkit-scrollbar-thumb:horizontal,
@@ -488,7 +490,7 @@ html[data-reader-theme="platinum"] #kbd-help-pop ::-webkit-scrollbar-thumb:horiz
   background: var(--pt-scroll-grip-sm-h), var(--pt-scroll-thumb);
 }
 
-html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) body:has(> main:not(.container, .lib-main)) ::-webkit-scrollbar-thumb:hover,
+html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) body[data-popup] ::-webkit-scrollbar-thumb:hover,
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) :is(.listbox-pop, .autocomplete-dropdown, .options-search-results) ::-webkit-scrollbar-thumb:hover,
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) #jina-md-history-pop ::-webkit-scrollbar-thumb:hover,
 html[data-reader-theme="platinum"] :is(.rail, .toc-list, .hl-list) ::-webkit-scrollbar-thumb:hover,
@@ -500,7 +502,7 @@ html[data-reader-theme="platinum"] #kbd-help-pop ::-webkit-scrollbar-thumb:hover
   background: var(--pt-scroll-grip-sm-v), var(--pt-face-hover);
 }
 
-html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) body:has(> main:not(.container, .lib-main)) ::-webkit-scrollbar-thumb:active,
+html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) body[data-popup] ::-webkit-scrollbar-thumb:active,
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) :is(.listbox-pop, .autocomplete-dropdown, .options-search-results) ::-webkit-scrollbar-thumb:active,
 html:is([data-theme="platinum-light"], [data-theme="platinum-dark"]) #jina-md-history-pop ::-webkit-scrollbar-thumb:active,
 html[data-reader-theme="platinum"] :is(.rail, .toc-list, .hl-list) ::-webkit-scrollbar-thumb:active,
