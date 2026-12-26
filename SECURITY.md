@@ -15,7 +15,7 @@ Do not report security vulnerabilities in public GitHub issues or pull requests.
 
 Use [GitHub Private Vulnerability Reporting](https://github.com/pine2D/Pinboard-Bookmark-Enhanced/security/advisories/new) to submit a private advisory directly to the maintainer. Include:
 
-1. Affected extension version (`manifest.json` or **Settings > Backup & Diagnostics > Support Diagnostics**).
+1. Affected extension version (`manifest.json` or **Settings > Data > Support Diagnostics**).
 2. Browser name and version.
 3. Minimal reproduction steps or proof-of-concept HTML/payload (redact any personal tokens, API keys, or private URLs).
 4. Which security boundary is affected (for example, account isolation, host-permission enforcement, Content Security Policy, DOM sanitization in reader/highlights, credential storage routing, or backup secret stripping).

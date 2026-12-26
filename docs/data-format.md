@@ -5,7 +5,7 @@ title: Data Formats
 
 # Data Formats and Storage Reference
 
-**Last updated:** 2026-12-11
+**Last updated:** 2026-12-26
 
 Bookmark Enhanced stores your data locally in Chrome storage and IndexedDB, exports portable JSON backups (`_schemaVersion: 3`), and optionally syncs personal-library records as JSON batches in Google Drive's private `appDataFolder`. This page documents those on-disk and sync formats so you can inspect, audit, back up, or migrate your own data without reading source code.
 
@@ -74,7 +74,7 @@ Companion local keys (`pbp_hl_last_color`, `pbp_notes_sync_*`, `pbpNotesSyncDevi
 
 ## 4. Manual JSON backup format (`_schemaVersion: 3`)
 
-Exported from **Settings > Backup & Diagnostics**, a manual backup is a UTF-8 JSON object:
+In **Settings > Data > Backup & Restore**, click **Export backup** to save a UTF-8 JSON file.
 
 ```json
 {
