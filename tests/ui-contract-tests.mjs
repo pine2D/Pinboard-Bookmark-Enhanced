@@ -6003,6 +6003,15 @@ for (const boot of [runPopupEarly, runOptionsEarly]) {
 {
   const ptSheets = ["platinum-controls.css", "platinum-responsive.css"].map(file => [file, read(file)]);
   const ptControlsCss = ptSheets.map(([, css]) => css).join("\n");
+  // Inferring the popup from a descendant makes unrelated reader mutations
+  // invalidate scrollbar styles throughout very long articles.
+  const isPopup = html => parseHtmlDoc(html).nodes.some(el => el.tag === "body" && Object.hasOwn(el.attrs, "data-popup"));
+  const scrollbars = parseStyleRules(ptControlsCss).flatMap(r => r.selectors).filter(s => s.includes("::-webkit-scrollbar"));
+  check(isPopup(popupHtml) && ![mdHtml, libraryHtml, optionsHtml].some(isPopup)
+    && !scrollbars.some(s => /body:has\(/.test(s))
+    && ["", "-thumb", "-thumb:horizontal", "-thumb:hover", "-thumb:active"].every(suffix =>
+      scrollbars.some(s => s.endsWith("body[data-popup] ::-webkit-scrollbar" + suffix))),
+    "Platinum compact scrollbars must be scoped directly to the popup");
   check(/\.listbox-btn[\s\S]{0,120}:hover:enabled:not\(\[aria-expanded="true"\]/.test(ptControlsCss) &&
     /\[aria-expanded="true"\],\s*\[aria-expanded="true"\]:hover/.test(ptControlsCss),
     "platinum-controls.css: .listbox-btn hover must exclude [aria-expanded=\"true\"] and lock expanded+hover to paired dark sunken fill + white text");

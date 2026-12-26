@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1357"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1358"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -6023,7 +6023,7 @@ suiteIf("pbpHlItemPaints", "pbpHlItemPaints", () => {
 suiteIf("_pbpHlSelectionSegments tr-side", "_pbpHlSelectionSegments", () => {
   function fixture(html) {
     const d = document.createElement("div");
-    d.id = "rendered-view"; // the tr fallback queries "#rendered-view .pb-tr[data-pb-tr]"
+    d.id = "rendered-view";
     d.innerHTML = html;
     document.body.appendChild(d);
     return d;
@@ -6070,16 +6070,18 @@ suiteIf("_pbpHlSelectionSegments tr-side", "_pbpHlSelectionSegments", () => {
 
 // ============ G8a-02: tr-only hides the originals; cross-paragraph selection of translations ============
 suiteIf("_pbpHlSelectionSegments tr-only", "_pbpHlSelectionSegments", () => {
-  function build(n, showOrigIdx) {
+  function build(n, showOrigIdx, tableAt) {
     const d = document.createElement("div");
     d.id = "rendered-view";
     let h = "";
-    for (let i = 1; i <= n; i++) h += "<p data-pbtmp>orig " + i + "</p>";
+    for (let i = 1; i <= n; i++) h += i === tableAt
+      ? '<div class="pb-table-wrap"><table><tr><td>orig ' + i + '</td></tr></table></div>'
+      : "<p data-pbtmp>orig " + i + "</p>";
     d.innerHTML = h;
     document.body.appendChild(d);
     pbpAiIndexBlocks(d);
     const trs = [];
-    d.querySelectorAll("p").forEach((p, i) => {
+    d.querySelectorAll("p, table").forEach((p, i) => {
       p.setAttribute("data-pb-tr-done", "1");
       if (showOrigIdx === i) p.classList.add("pb-show-orig");
       const tr = document.createElement("div");
@@ -6115,15 +6117,53 @@ suiteIf("_pbpHlSelectionSegments tr-only", "_pbpHlSelectionSegments", () => {
       }
     } finally { document.body.classList.remove("tr-only"); d.remove(); }
   });
-  test("selection with article-level endpoints still clips every intersected original", () => {
-    const { d } = build(5, -1);
+  test("selection boundaries on wrappers, gaps and clamped edges stay local", () => {
+    const { d } = build(80, -1, 67);
     try {
       const range = document.createRange();
-      range.setStart(d, 2);
-      range.setEnd(d, 6);
-      const segments = _pbpHlSelectionSegments(range);
-      assertEq(segments.map(s => s.range.toString()).join(","), "orig 2,orig 3");
+      function check(expected) {
+        const touched = [];
+        range.intersectsNode = el => {
+          touched.push(Number(el.dataset.pb || el.dataset.pbTr));
+          return Range.prototype.intersectsNode.call(range, el);
+        };
+        const segments = _pbpHlSelectionSegments(range);
+        assertEq(segments.map(s => s.range.toString()).join(","), expected);
+        assert(touched.length <= 4, "unexpected full scan for " + expected + ": " + touched.length);
+      }
+      range.setStart(d, 2); range.setEnd(d, 6);
+      check("orig 2,orig 3");
+      range.setStart(d, 0); range.setEnd(pbpAiBlockEl(1).firstChild, 3);
+      check("ori");
+      range.setStart(pbpAiBlockEl(80).firstChild, 5); range.setEnd(d, d.childNodes.length);
+      check("80");
+      const wrap = d.querySelector(".pb-table-wrap");
+      range.selectNodeContents(wrap);
+      check("orig 67");
+      const details = document.createElement("details");
+      details.className = "pb-tr-err";
+      details.innerHTML = "<summary>error</summary><div>details</div>";
+      wrap.after(details);
+      range.selectNodeContents(details.lastChild);
+      check("");
+      range.setEnd(pbpAiBlockEl(68).firstChild, 3);
+      check("ori");
     } finally { d.remove(); }
+  });
+  test("bilingual translation selections require a matching live sibling", () => {
+    const { d, trs } = build(80, -1);
+    document.body.classList.add("tr-bilingual");
+    try {
+      const range = document.createRange();
+      range.selectNodeContents(trs[66].firstChild);
+      let touched = 0;
+      range.intersectsNode = el => { touched++; return Range.prototype.intersectsNode.call(range, el); };
+      const segments = _pbpHlSelectionSegments(range);
+      assertEq(segments.length, 1);
+      assert(segments[0].side === "tr" && segments[0].n === 67 && touched <= 2, "one translated block");
+      trs[66].dataset.pbTr = "68";
+      assertEq(_pbpHlSelectionSegments(range).length, 0, "never anchor to another block");
+    } finally { document.body.classList.remove("tr-bilingual"); d.remove(); }
   });
   test("tr-only: dragging across 3 translations yields tr segments n=1..3, never the hidden originals", () => {
     const { d, trs } = build(3, -1);

@@ -1536,15 +1536,32 @@ function _pbpHlEndpointBlock(node, blocks) {
   return (translated ? orig?.nextElementSibling : orig) === el ? n : 0;
 }
 
-// Checking every sibling with Range.intersectsNode is expensive on long
-// articles. Fall back to the full scan for wrapper or detached endpoints.
+// Element offsets (including a selection clamped to the article), table
+// wrappers and gaps have no block number. Find the first pair ending at or
+// after the selection starts, or the first source starting past its end.
+function _pbpHlSelectionEdge(range, blocks, end) {
+  const n = _pbpHlEndpointBlock(end ? range.endContainer : range.startContainer, blocks);
+  if (n) return end ? n : n - 1;
+  const root = range.startContainer.getRootNode();
+  let lo = 0, hi = blocks.length;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const b = blocks[mid];
+    const el = end ? b.el : _pbpHlBlockPair(b.n).trEl || b.el;
+    if (el.getRootNode() !== root) return end ? blocks.length : 0;
+    const side = range.comparePoint(el, end ? 0 : el.childNodes.length);
+    if (end ? side <= 0 : side < 0) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 function _pbpHlSelectionSegments(range) {
   const segments = [];
   const blocks = pbpAiBlocks();
-  const start = _pbpHlEndpointBlock(range.startContainer, blocks);
-  const end = _pbpHlEndpointBlock(range.endContainer, blocks);
-  const bounded = start > 0 && end >= start;
-  const candidates = bounded ? blocks.slice(start - 1, end) : blocks;
+  const start = _pbpHlSelectionEdge(range, blocks, false);
+  const end = _pbpHlSelectionEdge(range, blocks, true);
+  const candidates = blocks.slice(start, end);
   for (const b of candidates) {
     if (!range.intersectsNode(b.el)) continue;
     if (_pbpHlOrigHiddenInTrOnly(b.el)) continue; // invisible: let the .pb-tr fallback take it
@@ -1558,15 +1575,13 @@ function _pbpHlSelectionSegments(range) {
   // produced nothing; a mixed selection spanning both sides stays
   // original-only (spec 1.2 / 9: no cross-side double highlight).
   if (!segments.length) {
-    const translations = bounded
-      ? candidates.map(b => b.el.nextElementSibling).filter(el => el?.matches(".pb-tr[data-pb-tr]"))
-      : document.querySelectorAll("#rendered-view .pb-tr[data-pb-tr]");
-    translations.forEach((tr) => {
-      if (!range.intersectsNode(tr)) return;
+    for (const b of candidates) {
+      const tr = _pbpHlBlockPair(b.n).trEl;
+      if (!tr || !range.intersectsNode(tr)) continue;
       const seg = _pbpHlClipRangeToBlock(range, tr);
-      if (!seg || seg.collapsed) return;
-      segments.push({ n: Number(tr.dataset.pbTr), el: tr, range: seg, side: "tr" });
-    });
+      if (!seg || seg.collapsed) continue;
+      segments.push({ n: b.n, el: tr, range: seg, side: "tr" });
+    }
   }
   return segments;
 }
