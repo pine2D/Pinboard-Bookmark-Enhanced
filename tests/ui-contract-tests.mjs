@@ -2638,7 +2638,7 @@ check(sharedJs.includes('const state = ok ? "ok" : "bad"') &&
 
 check(!mdTranslateJs.includes("lastViewMode") &&
   /function pbpTrNextMode\(mode\)/.test(mdTranslateJs) &&
-  /_pbpTrSetMode\(st, pbpTrNextMode\(st\.mode\), true\)/.test(mdTranslateJs),
+  mdTranslateJs.includes("_pbpTrSetMode(st, pbpTrNextMode(st.replay?.mode || st.mode), true)"),
   "md-translate.js: v does not implement the strict three-state cycle");
 check(mdTranslateJs.includes("pbpTrSingleKeyAllowed(") && mdAskJs.includes("pbpTrSingleKeyAllowed(") &&
   mdHighlightJs.includes("pbpTrSingleKeyAllowed("),
