@@ -739,6 +739,7 @@ function makeOpenAiSseResponse(opts = {}) {
       window.pbpPrefersReducedMotion = () => false;
       try {
         const trOnlyBtn = document.querySelector('#tr-view-toggle button[data-tr-mode="translated"]');
+        window.scrollTo({ top: 0, behavior: "instant" });
         trOnlyBtn.click();
         await tick(10);
         assert(vtCalled >= 1 && document.body.classList.contains("tr-only"), "translated view transition applied");

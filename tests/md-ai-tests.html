@@ -5512,6 +5512,7 @@ suite("translation view shortcuts and anchors", () => {
     };
     try {
       const st = { mode: "original", target: { code: "fr" }, trMd: { 1: "Translation" }, url: "test:vt-race", account: "" };
+      window.scrollTo({ top: 0, behavior: "instant" }); // only the page top takes snapshots
       _pbpTrSetMode(st, "bilingual", true);
       const first = st.viewTransition;
       _pbpTrSetMode(st, "translated", true);
@@ -14283,9 +14284,12 @@ window._t4AsyncDone = (async function () {
     document.startViewTransition = fn => { apply = fn; return { finished: Promise.resolve() }; };
     view.firstChild.getBoundingClientRect = () => ({ top: -10, bottom: 90, height: 100 });
     try {
+      window.scrollTo({ top: 0, behavior: "instant" });
       _pbpTrSetMode(st, "translated", false);
       _pbpTrSetMode(st, "original", true);
       assert(typeof apply === "function" && document.body.classList.contains("tr-only"), "pending original transition");
+      window.dispatchEvent(new WheelEvent("wheel", { deltaY: 10 }));
+      window.scrollTo({ top: 10, behavior: "instant" });
       _pbpTrOnArticleWillReplace({ revision: 1 });
       const cleared = !document.body.classList.contains("tr-only");
       view.innerHTML = "<p>new paragraph</p>"; pbpAiIndexBlocks(view);

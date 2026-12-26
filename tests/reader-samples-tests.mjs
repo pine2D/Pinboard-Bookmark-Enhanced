@@ -907,6 +907,22 @@ async function checkFirstSwitchPaint(page) {
   for (const motion of ['reduce', 'no-preference']) {
     await page.emulateMedia({ reducedMotion: motion });
     await readSample(page, 1440, { article: 'long', size: 220, view: 'bilingual' }, 900);
+    await page.evaluate(() => {
+      // A correct live DOM can still be hidden behind a displaced screenshot.
+      // Count captures, even if the transition finishes before the next poll.
+      window.captures = 0;
+      const start = document.startViewTransition.bind(document);
+      document.startViewTransition = callback => {
+        window.captures++;
+        const transition = start(callback);
+        window.fadeReady = transition.ready.then(() => {
+          const fades = document.getAnimations().filter(a => a.animationName?.startsWith('pbp-tr-fade-'));
+          for (const fade of fades) fade.pause();
+          return fades.length;
+        });
+        return transition;
+      };
+    });
     await page.locator('#rendered-view [data-pb] a[href="#crossing"]').click();
     await page.waitForFunction(() => !pbpArticleJumpActive());
     await page.locator('#rendered-view').evaluate(el => el.focus({ preventScroll: true }));
@@ -923,7 +939,7 @@ async function checkFirstSwitchPaint(page) {
           const sizes = new ResizeObserver(() => tops.push(target.getBoundingClientRect().top));
           sizes.observe(document.getElementById('rendered-view'));
           window.switchSample = async () => {
-            await _pbpTrState.viewTransition?.finished;
+            if (window.captures) throw new Error('captured a scrolled article in ' + mode);
             for (let i = 0; i < 12; i++) await new Promise(requestAnimationFrame);
             sizes.disconnect();
             return { tops, last: target.getBoundingClientRect().top, height: target.offsetHeight };
@@ -938,6 +954,19 @@ async function checkFirstSwitchPaint(page) {
       const { tops, last, height } = await page.evaluate(() => window.switchSample());
       assert.ok(height && tops.length && tops.every(y => Math.abs(y) < 16) && Math.abs(last) < 4,
         motion + ' ' + mode + ' layout positions ' + JSON.stringify({ tops, last, height }));
+    }
+    // At the top the usual brief fade remains available. Hold that real
+    // animation so it cannot expire on its own before the wheel reaches it.
+    await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+    await page.waitForFunction(() => scrollY === 0);
+    await page.locator('#rendered-view').evaluate(el => el.focus({ preventScroll: true }));
+    await page.keyboard.press('v');
+    if (motion === 'reduce') assert.equal(await page.evaluate(() => window.captures), 0);
+    else {
+      assert.ok(await page.evaluate(() => window.fadeReady), 'missing page-top fade');
+      await page.mouse.move(720, 420);
+      await page.mouse.wheel(0, 320);
+      await page.waitForFunction(() => scrollY > 0 && !_pbpTrState.viewTransition);
     }
   }
   await page.emulateMedia({ reducedMotion: 'reduce' });

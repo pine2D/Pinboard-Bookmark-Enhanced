@@ -4637,6 +4637,7 @@ function pbpReaderViewportPoint(view) {
 // Only the latest reading point can own the window. In particular, a saved
 // translation may become visible just after the view followed its source.
 let _pbpCancelReadingFollow = null;
+const PBP_READING_INTERRUPTS = ["wheel", "pointerdown", "touchstart", "keydown", "pagehide", "popstate"];
 // A resize, view switch or batch of translations can change heights above the
 // reading point for several frames. Follow only movement in the document:
 // native anchoring may already have compensated, or the reader may have
@@ -4655,7 +4656,7 @@ function pbpReaderFollowReadingPoint(last, measure, finish, layoutRoot) {
     finish?.();
   };
   _pbpCancelReadingFollow = cancel;
-  for (const type of ["wheel", "pointerdown", "touchstart", "keydown", "pagehide", "popstate"]) {
+  for (const type of PBP_READING_INTERRUPTS) {
     window.addEventListener(type, cancel, { capture: true, passive: true, signal: input.signal });
   }
   let frames = 0, stable = 0;
@@ -4685,28 +4686,30 @@ function pbpReaderFollowReadingPoint(last, measure, finish, layoutRoot) {
 // paragraph they are reading. Take one snapshot BEFORE the first mutation.
 function _pbpTrBeforeFill(st, n) {
   if (st.mode !== "translated" && st.mode !== "bilingual") return;
-  if (st.fillAnchor) {
-    st.fillAnchor.first = Math.min(st.fillAnchor.first, n);
-    return;
-  }
-  const batch = st.fillAnchor = { first: n };
+  if (st.fillAnchor?.following) return;
   const view = document.getElementById("rendered-view");
   const inactive = () => !view || view.hidden || document.body.classList.contains("raw-active")
     || (typeof pbpArticleJumpActive === "function" && pbpArticleJumpActive());
-  const hit = !inactive() && window.scrollY > 0 && pbpReaderViewportPoint(view);
-  if (!hit) {
-    requestAnimationFrame(() => { st.fillAnchor = null; });
-    return;
+  if (!st.fillAnchor) {
+    const hit = !inactive() && window.scrollY > 0 && pbpReaderViewportPoint(view);
+    const batch = st.fillAnchor = { hit };
+    if (!hit || n > hit.n) requestAnimationFrame(() => {
+      if (st.fillAnchor === batch && !batch.following) st.fillAnchor = null;
+    });
   }
+  // Fills below the viewport must not displace a pending view correction.
+  const { hit } = st.fillAnchor;
+  if (!hit || n > hit.n) return;
+  st.fillAnchor.following = true;
   const { rev, viewSeq, mode, trMd } = st;
   const orig = pbpAiBlockEl(hit.n);
   pbpReaderFollowReadingPoint(window.scrollY, () => {
-    if (batch.first > hit.n || st.rev !== rev || st.viewSeq !== viewSeq
+    if (st.rev !== rev || st.viewSeq !== viewSeq
         || st.trMd !== trMd || st.mode !== mode || !orig?.isConnected || inactive()) return null;
     const target = hit.side === "orig" && orig.classList.contains("pb-show-orig")
       ? orig : pbpTrViewAnchorTarget(orig, mode, hit.side);
     return hit.offset(target);
-  }, () => { st.fillAnchor = null; });
+  }, () => { st.fillAnchor = null; }, view);
 }
 
 function _pbpTrSettleViewAnchor(anchor, mode, st) {
@@ -4783,20 +4786,37 @@ function _pbpTrSetMode(st, mode, persist) {
   st.mode = mode;
   const viewSeq = (st.viewSeq || 0) + 1;
   st.viewSeq = viewSeq;
+  let interrupted = false;
   const apply = () => {
     // startViewTransition may still invoke a skipped transition's update
     // callback. Only the latest rapid v press may mutate the live document.
-    if (st.viewSeq === viewSeq) _pbpTrApplyMode(st, mode, anchor, focusHandoff);
+    if (st.viewSeq !== viewSeq) return;
+    _pbpTrApplyMode(st, mode, interrupted ? _pbpTrCaptureViewAnchor() : anchor, focusHandoff);
   };
   const reduceMotion = pbpPrefersReducedMotion();
-  if (persist && !reduceMotion && typeof document.startViewTransition === "function") {
+  // Away from the top, switching sides changes the document offset of
+  // the article. A captured old layer can show unrelated text or blank
+  // paper even when the live DOM is already on the correct line.
+  if (persist && window.scrollY === 0 && !reduceMotion && typeof document.startViewTransition === "function") {
     const root = document.documentElement;
     root.classList.add("pbp-tr-view-transition");
     let transition;
     try {
       transition = document.startViewTransition(apply);
       st.viewTransition = transition;
+      // The snapshot must not cover a real scroll, even while capture is
+      // still pending. A skipped transition can still run its apply callback.
+      const input = new AbortController();
+      const interrupt = () => {
+        input.abort();
+        interrupted = true;
+        transition.skipTransition?.();
+      };
+      for (const type of PBP_READING_INTERRUPTS) {
+        window.addEventListener(type, interrupt, { capture: true, passive: true, signal: input.signal });
+      }
       transition.finished.catch(() => { /* swallow-ok: View Transition abortion or unsupported engine falls back to direct DOM apply */ }).finally(() => {
+        input.abort();
         if (st.viewTransition === transition) {
           st.viewTransition = null;
           root.classList.remove("pbp-tr-view-transition");

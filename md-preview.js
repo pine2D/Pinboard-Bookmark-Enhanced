@@ -1545,7 +1545,7 @@ function pbpReaderTrackResize(view) {
     pbpReaderFollowReadingPoint(position, measure, () => {
       following = false;
       remember();
-    });
+    }, view);
   });
 }
 
@@ -1706,7 +1706,7 @@ function pbpReaderInitScroll(url, renderedView, readingBlocks) {
             return rect.top + frac * rect.height;
           };
           pbpReaderFollowReadingPoint(window.scrollY + point(), () =>
-            current() && el.isConnected && destination() === el && el.getClientRects().length ? point() : null);
+            current() && el.isConnected && destination() === el && el.getClientRects().length ? point() : null, null, renderedView);
           return;
         }
         const initialDocTop = el.getBoundingClientRect().top + restoredAtY;
