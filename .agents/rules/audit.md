@@ -38,7 +38,7 @@ globs: "scripts/audit*.mjs, tests/audit*-tests.mjs, tests/popup-autosize-tests.m
 
 自动回归用 `node scripts/audit.mjs --scenario=test.reader-samples`，对应 `tests/reader-samples-tests.mjs`。复现新问题时，优先给现有测试补最小反例。涉及文件格式或分页时，另查实际下载的文件或打印的 PDF。
 
-按需运行 `node tests/reader-samples-perf.mjs`，单独测 1000 和 5000 段。末尾可加 `220`、`1000` 或 `5000` 只测一种长度。仓外报告分别记录首次打开（含预置译文）、原文侧和译文侧重开的就绪时间、翻译准备、缓存回放及切换视图到第二帧的用时。重开须命中全部译文。每次重开或切换后连续采样 12 帧，落点偏移峰值须小于 16 像素，末帧须小于 4 像素。耗时仅作同机对照。
+按需运行 `node tests/reader-samples-perf.mjs`，单独测 1000 和 5000 段。末尾可加 `220`、`1000` 或 `5000` 只测一种长度。先看仓外报告里的 `cold`（启用 AI、只读原文）。样本第一段就能翻译，须只查一次缓存、只转换一段，保留费用估算且不准备整篇队列。`first` 包含写入预置译文的开销，不能用它衡量无缓存原文。`reopen` 和 `trReopen` 分别从原文侧和译文侧重开，须命中全部译文。命中时 `probeMs` 已包含 `prepareMs`，不要相加。每次重开或切换后连续采样 12 帧，落点偏移峰值须小于 16 像素，末帧须小于 4 像素。耗时仅作同机对照。
 
 ## 单机执行与留证
 
