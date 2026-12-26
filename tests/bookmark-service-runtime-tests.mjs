@@ -531,10 +531,15 @@ try{
       await popup.locator('#share-check').uncheck();
     }
     await popup.locator('#title-input').fill(service+' title');await popup.locator('#description-input').fill('My note');
-    await popup.locator('#tags-input').fill('reading');await popup.locator('#tags-input').press('Enter');
-    await watchSaved(popup);await popup.locator('#submit-btn').click();
+    const tagField=popup.locator('#tags-input');
+    await tagField.fill('reading');
+    if(service==='linkding')await tagField.press('Enter'); // Confirmed chip vs still typing on Karakeep.
+    await watchSaved(popup);
+    await tagField.press(service==='linkding'?'Control+Enter':'Meta+Enter');
     await until(()=>sawSaved(popup),'popup save success').catch(async error=>{console.error({requests:requests.map(r=>({path:r.path,method:r.method})),status:await popup.locator('body').innerText()});throw error;});
     assert.equal(records[service].size,1,service+' popup did not save');
+    const saved=records[service].values().next().value;
+    assert.deepEqual(service==='linkding'?saved.tag_names:saved.tags.map(tag=>tag.name),['reading']);
     await settled(popup,'found');
     const detailUrl=origin+(service==='linkding'?'/linkding/bookmarks?details=1':'/karakeep/dashboard/preview/b1');
     await checkWebTab(()=>popup.locator('#existing-info .action-link').click({timeout:5000}),detailUrl);

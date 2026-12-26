@@ -7544,15 +7544,33 @@ async function withPopupSubmitFixture(options, check) {
           input.readOnly = false;
           input.focus();
           assert(doc.activeElement === input, "tags field did not get focus");
-          const press = (key, flags = {}) => {
+          const press = (key, flags = {}, target = doc.activeElement) => {
             const event = new win.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...flags });
             if (flags.consumed) event.preventDefault();
-            doc.activeElement.dispatchEvent(event);
+            target.dispatchEvent(event);
             return event.defaultPrevented;
           };
           input.value = pending;
           input.dispatchEvent(new win.Event("input", { bubbles: true }));
+          if (service === "karakeep") {
+            const native = win.pbpNativeBookmarks;
+            const busy = native.busy;
+            native.busy = () => true;
+            try {
+              press("Enter", { [modifier]: true });
+              assert(input.value === pending && !intents.length, "busy bookmark consumed the draft");
+            } finally { native.busy = busy; }
+          }
           if (service === "linkding") {
+            input.readOnly = true;
+            press("Enter", { [modifier]: true });
+            input.readOnly = false;
+            assert(input.value === pending && !intents.length, "read-only field consumed the draft");
+            assert(win.showConfirmPopover(doc.getElementById("submit-btn"), { msg: "Confirm?" }));
+            press("Enter", { [modifier]: true }, input);
+            assert(input.value === pending && !intents.length, "confirmation consumed the draft");
+            doc.querySelector(".confirm-no").click();
+            input.focus();
             input.dispatchEvent(new win.CompositionEvent("compositionstart"));
             press("Enter", { [modifier]: true });
             input.dispatchEvent(new win.CompositionEvent("compositionend"));
@@ -7824,6 +7842,14 @@ async function withPopupSubmitFixture(options, check) {
       assert(inNotes === false && calls.length === 0, "Shift+Enter in the notes must keep its line break and spend nothing: " + calls.join(","));
       const tagsBox = doc.getElementById("tags-input");
       tagsBox.value = "uncommitted-draft";
+      tagsBox.readOnly = true;
+      press(tagsBox);
+      assert(!calls.length, "read-only field ran AI");
+      tagsBox.readOnly = false;
+      tagsBox.dispatchEvent(new win.CompositionEvent("compositionstart"));
+      press(tagsBox);
+      assert(!calls.length, "composition ran AI before the input method confirmed");
+      tagsBox.dispatchEvent(new win.CompositionEvent("compositionend"));
       const inTags = press(tagsBox);
       assert(inTags === true && calls.join(",") === "summary,tags", "elsewhere Shift+Enter runs the AI fill: " + calls.join(","));
       assert(slot.get("currentTags").length === 0 && tagsBox.value === "uncommitted-draft",

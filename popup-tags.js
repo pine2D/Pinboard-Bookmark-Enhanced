@@ -493,10 +493,15 @@ function setupTagsInput() {
     if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     const save = e.key === "Enter" && (e.ctrlKey || e.metaKey);
     if (composing || input.readOnly || _activeConfirmPopover) {
-      if (save) e.stopPropagation();
+      // The document cannot see the field's local composition flag. Keep
+      // both Save and Shift+Enter (AI) out of an unfinished edit.
+      if (e.key === "Enter") e.stopPropagation();
       return;
     }
-    if (save && (e.repeat || $id("submit-btn")?.disabled)) return;
+    if (save && (e.repeat || $id("submit-btn")?.disabled || globalThis.pbpNativeBookmarks?.busy())) {
+      e.preventDefault();
+      return;
+    }
     let items = dropdown.querySelectorAll(".ac-item");
     let acVisible = !dropdown.classList.contains("hidden") && items.length > 0;
     if (e.key === "ArrowDown" && acVisible) { e.preventDefault(); acIndex = acIndex >= items.length - 1 ? 0 : acIndex + 1; updateAc(items, input); }
