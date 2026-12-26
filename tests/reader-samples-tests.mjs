@@ -24,6 +24,11 @@ for (const n of [200, 220, 1000, 5000]) {
 const index = makeReaderSamples();
 const errors = [];
 
+function watchReaderErrors(page) {
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
+}
+
 // Use the standalone reader for scroll tests. A focused iframe and its
 // outer dialog otherwise introduce a second scroller and a second Escape.
 async function readSample(page, width, params, height = 860) {
@@ -95,7 +100,7 @@ async function checkExtensionDownloads(article, offline) {
       md_preview_data_gauge: { ...article, ts: Date.now() }
     }), article);
     const page = await context.newPage();
-    page.on('pageerror', error => errors.push(error.message));
+    watchReaderErrors(page);
     await page.goto(new URL('md-preview.html?k=gauge', sw.url()).href);
     const actual = await gaugeDownloads(page);
     for (const kind of ['html', 'epub']) assert.ok(actual[kind] === offline[kind], kind + ' styles differ');
@@ -257,7 +262,6 @@ async function checkSelectionCard(page) {
   await readSample(page, 320, { article: 'river', panel: 'ask' }, 540);
   const measureGap = above => page.evaluate(async above => {
     _pbpAskSetOpen(false);
-    window.fetch = async () => { throw new Error('Offline sample'); };
     const frames = async () => { for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame); };
     await frames();
     const range = document.createRange();
@@ -843,8 +847,7 @@ try {
   browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ offline: true, viewport: { width: 1440, height: 920 } });
   page.setDefaultTimeout(12000);
-  page.on('pageerror', error => errors.push(error.message));
-  page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
+  watchReaderErrors(page);
   page.on('request', r => { if (/^https?:/.test(r.url())) errors.push(r.url()); });
   await readSample(page, 1440, { article: 'gauge' });
   const article = await page.evaluate(() => {
