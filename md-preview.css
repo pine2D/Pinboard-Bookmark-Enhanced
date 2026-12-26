@@ -1348,11 +1348,12 @@ body.tr-bilingual #rendered-view .pb-tr em.pb-caption { font-size: 0.93em; }
     animation: pbp-table-edge-fade linear both;
     animation-timeline: scroll(self inline);
   }
-  html:not([data-reader-theme="platinum"]) #rendered-view .pb-table-wrap > table:dir(rtl) {
+  html:not([data-reader-theme="platinum"]) #rendered-view .pb-table-wrap > table:has(+ .pb-tr, + .pb-tr-err):dir(rtl) {
     animation-direction: reverse;
   }
-  body.tr-only #rendered-view .pb-table-wrap:has(> table[data-pb-tr-done]:not(.pb-show-orig)) { margin: 0; }
 }
+/* The visible translation supplies the table spacing on screen and on paper. */
+body.tr-only #rendered-view .pb-table-wrap:has(> table[data-pb-tr-done]:not(.pb-show-orig)) { margin: 0; }
 @media print {
   #rendered-view .pb-table-wrap { animation: none; }
 }

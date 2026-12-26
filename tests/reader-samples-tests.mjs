@@ -77,7 +77,11 @@ async function gaugeDownloads(page, mode = 'original') {
       return {
         invalid: count('parsererror, script'), rows: count('table tbody tr'), captions: count('figure figcaption'),
         plots: count('figure:not(.pb-mermaid) img'), chinese: caption.includes('图 1'), english: caption.includes('Figure 1.'),
-        directions: count('bdi[lang="ar"][dir="rtl"]'), blanks: [...doc.querySelectorAll('tbody tr:nth-child(3)')]
+        // The source isolates the Arabic word. The translation input only
+        // carries plain text in the cell and in the note.
+        directions: count('bdi[lang="ar"][dir="rtl"]'),
+        arabic: [...doc.querySelectorAll('td, li')].filter(el => el.textContent.includes('محجوب')).length,
+        blanks: [...doc.querySelectorAll('tbody tr:nth-child(3)')]
           .filter(row => row.cells[1].textContent.trim() === '' && row.cells[2].textContent === 'NORTH-0421-0800').length,
         lists: count('ol ul'), quotes: count('blockquote'), headings: count('h2, h3'),
         unique: new Set(ids).size === ids.length, links: links.length,
@@ -91,7 +95,7 @@ async function gaugeDownloads(page, mode = 'original') {
     const copies = mode === 'bilingual' ? 2 : 1;
     assert.deepEqual(content, {
       invalid: 0, rows: 6 * copies, captions: 1, plots: 1, chinese: mode !== 'translated', english: mode !== 'original',
-      directions: 2 * copies, blanks: copies, lists: copies, quotes: copies, headings: 6,
+      directions: mode === 'translated' ? 0 : 2, arabic: 2 * copies, blanks: copies, lists: copies, quotes: copies, headings: 6,
       unique: true, links: 5 * copies, paired: 4 * copies, resolved: true,
       diagrams: 1, math: copies + 1, visual: html ? copies + 1 : 0, code: true
     }, mode + ' ' + kind);
@@ -320,21 +324,24 @@ async function checkTableScroll(page) {
 
   // Compare the painted masks at both ends of the same table. A translated
   // block can change the inherited direction without changing the page UI.
-  const [start, end, rtlStart, rtlEnd] = await wrap.evaluate(async el => {
-    const mask = async side => {
-      el.scrollLeft = side * el.scrollWidth;
-      await new Promise(requestAnimationFrame);
-      await new Promise(requestAnimationFrame);
-      return getComputedStyle(el).maskImage;
-    };
-    const ltr = [await mask(0), await mask(1)];
-    el.parentElement.dir = 'rtl';
-    const rtl = [await mask(0), await mask(-1)];
-    if (el.scrollLeft >= 0) throw new Error('RTL table never scrolled left');
-    return [...ltr, ...rtl];
-  });
-  assert.ok(start !== 'none' && end !== 'none' && start !== end);
-  assert.deepEqual([rtlStart, rtlEnd], [end, start]);
+  async function checkMasks(port) {
+    const [start, end, rtlStart, rtlEnd] = await port.evaluate(async el => {
+      const mask = async side => {
+        el.scrollLeft = side * el.scrollWidth;
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+        return getComputedStyle(el).maskImage;
+      };
+      const ltr = [await mask(0), await mask(1)];
+      el.parentElement.dir = 'rtl';
+      const rtl = [await mask(0), await mask(-1)];
+      if (el.scrollLeft >= 0) throw new Error('RTL table never scrolled left');
+      return [...ltr, ...rtl];
+    });
+    assert.ok(start !== 'none' && end !== 'none' && start !== end);
+    assert.deepEqual([rtlStart, rtlEnd], [end, start]);
+  }
+  await checkMasks(wrap);
   await searchCell('06:00');
   await searchCell('NORTH-0421-0600');
   assert.ok(await wrap.evaluate(el => el.scrollLeft < 0));
@@ -351,9 +358,13 @@ async function checkTableScroll(page) {
   await page.keyboard.press('v');
   await page.locator('body.tr-only').waitFor();
   const source = view.locator('table[data-pb]');
-  assert.ok(await source.evaluate(el => !el.offsetHeight && parseFloat(getComputedStyle(el.parentElement).marginTop) === 0));
+  for (const media of ['print', 'screen']) {
+    await page.emulateMedia({ media });
+    assert.ok(await source.evaluate(el => !el.offsetHeight && getComputedStyle(el.parentElement).margin === '0px'), media);
+  }
   await view.locator('.pb-tr table tr').last().locator('td').last().click();
   await source.waitFor();
+  await checkMasks(source);
   // A two-column source must still fill the available width.
   assert.ok(await source.evaluate(table => {
     for (const row of table.rows) while (row.cells.length > 2) row.deleteCell(-1);
@@ -565,6 +576,9 @@ async function checkFigureCaptions(page) {
   assert.ok(state.count === 2 && state.cached && state.visible && state.gap > 0 && state.gap < 14 &&
     state.trGap > 0 && state.trGap < 14, JSON.stringify(state));
   await readSample(page, 390, { article: 'nestedPlot', view: 'translated' });
+  const images = page.locator('#rendered-view img:visible');
+  assert.equal(await images.count(), 2);
+  assert.ok(await images.evaluateAll(els => els.every(img => img.naturalWidth > 0)));
   const styles = await page.locator('#rendered-view .pb-tr .pb-picture em.pb-caption').evaluateAll(
     els => els.map(el => getComputedStyle(el).fontStyle));
   assert.deepEqual(styles, ['normal', 'normal']);

@@ -12,7 +12,7 @@ When the trainee typed the six [handwritten entries](#手写记录) into a sprea
 |---|---:|---|---|---|---|---|---|
 | 06:00 | 1.24 | NORTH-0421-0600 | North | Full | Visual | Confirmed | Calm water |
 | 07:00 | 1.30 | NORTH-0421-0700 | North | Full | Visual | Confirmed | A small boat passed |
-| 08:00 |  | NORTH-0421-0800 | North | Top edge | No reading | Left blank | Cargo boat in the way (<bdi lang="ar" dir="rtl">محجوب</bdi>) |
+| 08:00 |  | NORTH-0421-0800 | North | Top edge | No reading | Left blank | Cargo boat in the way (محجوب) |
 | 09:00 | 1.44 | NORTH-0421-0900 | North | Full | Visual | Confirmed | Berth clear |
 | 10:00 | 1.48 | NORTH-0421-1000 | North | Full | Visual | Confirmed | East wind |
 | 11:00 | 1.42 | NORTH-0421-1100 | North | Full | Visual | Confirmed | Light rain |
@@ -39,5 +39,5 @@ Here, `null` means there was no reading. Converting it with `Number(null)` would
 
 ## Notes
 
-- [1] These observations are fictional. Each of the five solid dots corresponds to a reading in the table. On the bilingual handover sheet, <bdi lang="ar" dir="rtl">محجوب</bdi> means the view was blocked. [Back to the graph](#fnref:1)
+- [1] These observations are fictional. Each of the five solid dots corresponds to a reading in the table. On the bilingual handover sheet, محجوب means the view was blocked. [Back to the graph](#fnref:1)
 - [2] Time is measured in hours here. To use minutes, convert the denominator as well. [Back to the calculation](#fnref:2)
