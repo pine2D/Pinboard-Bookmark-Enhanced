@@ -321,6 +321,21 @@ function pbpAiMdOf(n) {
   if (key in _pbpAiMdCache) return _pbpAiMdCache[key];
   const el = pbpAiBlockEl(n);
   if (!el) return "";
+  // For a single text child the paragraph rule only adds blank lines
+  // trimmed below. Turndown clones DOM input and applies its normal
+  // whitespace and Markdown escaping rules, without reparsing outerHTML.
+  // Keep the parser for markup, adjacent text nodes and HTML-normalized
+  // characters. Headings and other block rules need the outer element.
+  if (el.tagName === "P" && el.childNodes.length === 1 && el.firstChild.nodeType === Node.TEXT_NODE &&
+      !/[\r\0]/.test(el.firstChild.data) && typeof _pbpGetTurndown === "function") {
+    try {
+      const td = _pbpGetTurndown();
+      if (td) {
+        _pbpAiMdCache[key] = td.turndown(el).trim();
+        return _pbpAiMdCache[key];
+      }
+    } catch (_) { /* swallow-ok: fall back to the canonical HTML path below */ }
+  }
   const clone = el.cloneNode(true);
   if (typeof pbpRestoreReaderImages === "function") pbpRestoreReaderImages(clone);
   _pbpAiKatexPrepass(clone);
@@ -449,6 +464,10 @@ function pbpAiEstimateTokensText(text) {
 //     then remaining bare/autolink URLs
 function pbpAiShield(md) {
   const slots = [];
+  let text = String(md == null ? "" : md);
+  // Each slot below requires at least one of these delimiters. Plain
+  // prose can skip both the replacements and the link regex construction.
+  if (!/[⟦<`$\[]|https?:\/\//.test(text)) return { text, slots };
   const counters = { C: 0, L: 0, I: 0, M: 0, T: 0 };
   function take(kind, orig) {
     counters[kind] += 1;
@@ -456,7 +475,6 @@ function pbpAiShield(md) {
     slots.push({ ph, orig });
     return ph;
   }
-  let text = String(md == null ? "" : md);
   // Absorb any placeholder-shaped literal text already in the source FIRST (an
   // article that talks about this exact shield format, e.g. a self-referential
   // ⟦C1⟧). Left alone it would collide with a placeholder minted below and

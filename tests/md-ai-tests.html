@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1363"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1364"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -672,6 +672,26 @@ suite("pbpAiIndexBlocks family", () => {
     assert(md.indexOf("](https://x.test/)") !== -1, "link survives: " + md);
     root.querySelector("p").textContent = "changed";
     assert(pbpAiMdOf(1) === md, "cached");
+  });
+  test("plain paragraph preparation retains the HTML conversion bytes used by existing caches", () => {
+    const texts = [
+      "   first  line\n\tsecond line  ", "# heading & <angle> > quote", "1. list", "* emph * _x_ ~tilde~ \\",
+      "中文「标点」\u00a0日本語 한글", "العربية\u200f  Пример", "é e\u0301 ...", "[label](url) + $x$",
+      "URL https://example.test/path", "⟦L3⟧ ⟦T1⟧", "a\rb", "left\0right"
+    ];
+    const root = makeRoot("");
+    for (const text of texts) {
+      const p = document.createElement("p"); p.textContent = text; root.appendChild(p);
+    }
+    const split = document.createElement("p"); split.append("mid", "#word"); root.appendChild(split);
+    root.insertAdjacentHTML("beforeend", "<h2>Heading</h2><p>see <strong>bold</strong></p>");
+    pbpAiIndexBlocks(root);
+    const source = root.innerHTML;
+    assertEq(pbpAiBlocks().length, texts.length + 3);
+    for (const { n, el } of pbpAiBlocks()) {
+      assertEq(pbpAiMdOf(n), htmlToMarkdown(el.outerHTML).trim(), "canonical Markdown at " + n);
+    }
+    assertEq(root.innerHTML, source, "conversion leaves the live article intact");
   });
   test("pbpAiMdOf KaTeX pre-pass: inline .katex becomes $tex$", () => {
     const root = makeRoot('<p>mass <span class="katex"><span class="katex-mathml"><math><semantics><mrow></mrow><annotation encoding="application/x-tex">E=mc^2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">Emc2glyphs</span></span> end</p>');

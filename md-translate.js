@@ -963,19 +963,24 @@ function _pbpTrScriptCount(s, rx) { return (s.match(rx) || []).length; }
 // through to "never skip").
 function pbpTrBlockIsTargetLang(text, targetCode) {
   const bare = String(text == null ? "" : text).replace(/⟦[CLIMT]\d+⟧/g, "");
-  const letters = _pbpTrScriptCount(bare, /\p{L}/gu);
-  if (letters < PBP_TR_SCRIPT_MIN_LETTERS) return false;
+  // Most source paragraphs contain no letters in the target script.
+  // Only allocate the full Unicode letter matches for a possible hit.
+  function enough(hits) {
+    if (!hits) return false;
+    const letters = _pbpTrScriptCount(bare, /\p{L}/gu);
+    return letters >= PBP_TR_SCRIPT_MIN_LETTERS && hits / letters >= PBP_TR_SCRIPT_THRESHOLD;
+  }
   const base = String(targetCode || "").toLowerCase().split(/[-_]/)[0];
   const han = () => _pbpTrScriptCount(bare, PBP_TR_SCRIPT_RX.han);
   const kana = () => _pbpTrScriptCount(bare, PBP_TR_SCRIPT_RX.kana);
   const hangul = () => _pbpTrScriptCount(bare, PBP_TR_SCRIPT_RX.hangul);
-  if (base === "zh") return (han() / letters) >= PBP_TR_SCRIPT_THRESHOLD && kana() === 0 && hangul() === 0;
-  if (base === "ja") { const k = kana(); return k > 0 && ((han() + k) / letters) >= PBP_TR_SCRIPT_THRESHOLD; }
-  if (base === "ko") return (hangul() / letters) >= PBP_TR_SCRIPT_THRESHOLD;
-  if (base === "ru" || base === "uk" || base === "bg") return (_pbpTrScriptCount(bare, PBP_TR_SCRIPT_RX.cyrillic) / letters) >= PBP_TR_SCRIPT_THRESHOLD;
-  if (base === "el") return (_pbpTrScriptCount(bare, PBP_TR_SCRIPT_RX.greek) / letters) >= PBP_TR_SCRIPT_THRESHOLD;
-  if (base === "ar" || base === "fa" || base === "ur") return (_pbpTrScriptCount(bare, PBP_TR_SCRIPT_RX.arabic) / letters) >= PBP_TR_SCRIPT_THRESHOLD;
-  if (base === "he") return (_pbpTrScriptCount(bare, PBP_TR_SCRIPT_RX.hebrew) / letters) >= PBP_TR_SCRIPT_THRESHOLD;
+  if (base === "zh") return enough(han()) && kana() === 0 && hangul() === 0;
+  if (base === "ja") { const k = kana(); return k > 0 && enough(han() + k); }
+  if (base === "ko") return enough(hangul());
+  if (base === "ru" || base === "uk" || base === "bg") return enough(_pbpTrScriptCount(bare, PBP_TR_SCRIPT_RX.cyrillic));
+  if (base === "el") return enough(_pbpTrScriptCount(bare, PBP_TR_SCRIPT_RX.greek));
+  if (base === "ar" || base === "fa" || base === "ur") return enough(_pbpTrScriptCount(bare, PBP_TR_SCRIPT_RX.arabic));
+  if (base === "he") return enough(_pbpTrScriptCount(bare, PBP_TR_SCRIPT_RX.hebrew));
   return false; // Latin targets + unrecognized/custom codes: never skip (see file-header rationale)
 }
 
