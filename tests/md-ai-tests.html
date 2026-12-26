@@ -2580,19 +2580,22 @@ suiteIf("pbpTrResolveTargetLang / entry visibility", "pbpTrResolveTargetLang", (
     document.body.appendChild(view);
     pbpAiIndexBlocks(view);
     try {
-      const fill = (code) => {
-        _pbpTrFill({ mode: "bilingual", target: { code }, trMd: {} }, { n: 1, shielded: { slots: [] } }, "x");
+      const fill = (code, text = "x") => {
+        _pbpTrFill({ mode: "bilingual", target: { code }, trMd: {} }, { n: 1, shielded: { slots: [] } }, text);
         return p.nextElementSibling;
       };
       let tr = fill("zh-CN");
       assertEq(tr && tr.className, "pb-tr", "block created");
       assertEq(tr.lang, "zh-Hans", "zh-CN target -> lang zh-Hans (matches :lang(zh-Hans))");
       assert(tr.matches(":lang(zh-Hans)"), "the Simplified stack selector matches the block");
-      assertEq(tr.dir, "auto", "LTR target -> dir auto");
+      assertEq(tr.dir, "ltr", "Chinese text uses the target direction");
+      tr = fill("en", "محجوب means the view was blocked.");
+      assertEq(getComputedStyle(tr).direction, "ltr", "an Arabic term does not reverse the English explanation");
       tr = fill("ar");
       assertEq(tr.lang, "ar", "ar target");
       assertEq(tr.dir, "rtl", "ar target -> rtl");
       tr = fill("Latin");
+      assertEq(tr.dir, "auto", "unknown target resets direction");
       assert(!tr.hasAttribute("lang"), "free-text target drops the previous lang and inherits");
     } finally {
       view.remove();
@@ -2608,7 +2611,7 @@ suiteIf("pbpTrResolveTargetLang / entry visibility", "pbpTrResolveTargetLang", (
   });
 });
 
-// D9-1: PBP_TR_RTL_LANGS drives the dir="rtl" vs dir="auto" branch in
+// D9-1: PBP_TR_RTL_LANGS drives the explicit RTL branch in
 // _pbpTrFill (md-translate.js). Gated on pbpTrResolveTargetLang purely as an
 // "md-translate.js loaded" signal, same as the suite above.
 suiteIf("PBP_TR_RTL_LANGS / dir branch", "pbpTrResolveTargetLang", () => {
@@ -2618,7 +2621,7 @@ suiteIf("PBP_TR_RTL_LANGS / dir branch", "pbpTrResolveTargetLang", () => {
     assert(PBP_TR_RTL_LANGS.has("fa"), "fa -> rtl");
     assert(PBP_TR_RTL_LANGS.has("ur"), "ur -> rtl");
   });
-  test("known LTR target codes are NOT in the set (dir=auto path)", () => {
+  test("known LTR target codes are outside the RTL set", () => {
     assert(!PBP_TR_RTL_LANGS.has("en"), "en -> not rtl");
     assert(!PBP_TR_RTL_LANGS.has("ja"), "ja -> not rtl");
     assert(!PBP_TR_RTL_LANGS.has("zh-Hans"), "zh-Hans -> not rtl");

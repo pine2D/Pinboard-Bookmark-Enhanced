@@ -930,7 +930,7 @@ const PBP_TR_LANG_NAMES = {
 
 // RTL scripts among the known target-language codes above (D9-1). Custom
 // free-text targets (e.g. "Classical Chinese") can't be statically judged
-// RTL/LTR, so _pbpTrFill falls back to dir="auto" for anything not in here.
+// RTL/LTR, so _pbpTrFill keeps auto for unrecognized targets.
 const PBP_TR_RTL_LANGS = new Set(["ar", "he", "fa", "ur", "ps", "ckb", "ku", "sd", "ug", "yi"]);
 
 // ---- Target-language skip detection (spec T3, 2026-07-03): a shielded block
@@ -3590,11 +3590,12 @@ function _pbpTrFill(st, w, shieldedTranslation) {
     div.dataset.pbTr = String(w.n);
     orig.insertAdjacentElement("afterend", div);
   }
-  // D9-1: known RTL target -> explicit rtl (auto's first-char sniff misreads
-  // segments that lead with an untranslated Latin brand/code term); custom
-  // free-text targets can't be judged statically -> degrade to dir="auto".
+  // An untranslated term at the start of a paragraph can point in the
+  // opposite direction. Use the known target, leaving free text to auto.
   const trLang = pbpTrTargetLangAttr(st.target.code);
-  div.dir = PBP_TR_RTL_LANGS.has(trLang.split("-")[0].toLowerCase()) ? "rtl" : "auto";
+  const primary = trLang.split("-")[0].toLowerCase();
+  div.dir = PBP_TR_RTL_LANGS.has(primary) ? "rtl"
+    : Object.hasOwn(PBP_TR_LANG_NAMES, trLang) || Object.hasOwn(PBP_TR_LANG_NAMES, primary) ? "ltr" : "auto";
   // :lang() font-stack routing: the .pb-tr otherwise inherits the ORIGINAL
   // article's lang (often empty on English pages), so a Simplified
   // translation fell back to the TC-first default Han stack on machines
