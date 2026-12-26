@@ -199,8 +199,8 @@ fi
   // git actually stores commits (subject, blank line, body).
   const changelogPath = resolve(root, "scripts/changelog.py");
   const releaseSource = readFileSync(resolve(root, "scripts/release.sh"), "utf8");
-  check(releaseSource.includes('python3 "${REPO_ROOT}/scripts/changelog.py"'),
-    "release.sh must generate its changelog through scripts/changelog.py, or this fixture tests a file nothing runs");
+  check(releaseSource.includes('python3 "${REPO_ROOT}/scripts/changelog.py" "${PREV_TAG}" "${HEAD_SHA}" "${TAG}"'),
+    "release.sh must pass the release range and target tag to scripts/changelog.py");
   check(releaseSource.includes("### Upgrading"),
     "release.sh release notes template must include the fixed ### Upgrading guidance section");
   const clRepo = resolve(temp, "changelog-repo");
@@ -266,6 +266,29 @@ fi
   // Unmatched subjects vanish from the notes, so they have to be announced.
   check(clNotes.includes("wip on the thing"),
     `a commit no group claimed must be reported on stderr:\n${clNotes}`);
+
+  // Release notes belong to the tagged tree, even if the working copy has
+  // since been edited or a future version already has a draft.
+  const draft = ".github/release-notes/v9.9.9.md";
+  const summary = "You can now group rarely used tags.";
+  mkdirSync(resolve(clRepo, ".github/release-notes"), { recursive: true });
+  writeFileSync(resolve(clRepo, draft), summary + "\n");
+  git("add", "--", draft);
+  check(git("commit", "--quiet", "-m", "chore: prepare release notes").status === 0, "commit notes fixture");
+  writeFileSync(resolve(clRepo, draft), "UNCOMMITTED");
+  const renderNotes = (revision, tag) => {
+    const result = spawnSync("python3", [changelogPath, "", revision, tag], { cwd: clRepo, encoding: "utf8" });
+    check(result.status === 0, `release notes failed for ${revision} ${tag}: ${result.stderr}`);
+    return result.stdout;
+  };
+  const curated = renderNotes("HEAD", "v9.9.9");
+  check(curated.includes(summary) && !curated.includes("UNCOMMITTED") && !curated.includes("group the low-count list"),
+    "a matching release summary must replace routine commit subjects using only the specified commit");
+  check(curated.includes("### Breaking Changes") && curated.includes("reuse the parsed document") &&
+    curated.includes("### Security") && curated.includes("stop putting the token in the URL"),
+    "curated notes must retain automatic breaking and security notices");
+  check(renderNotes("HEAD", "v9.9.10") === notes && renderNotes("HEAD~1", "v9.9.9") === notes,
+    "other versions and commits without notes must keep the original changelog");
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }

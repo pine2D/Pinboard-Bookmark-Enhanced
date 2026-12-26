@@ -616,7 +616,7 @@ else
   echo "  Changelog: last 20 commits (no previous tag found)"
 fi
 
-CHANGELOG=$(python3 "${REPO_ROOT}/scripts/changelog.py" "${PREV_TAG}" "${HEAD_SHA}")
+CHANGELOG=$(python3 "${REPO_ROOT}/scripts/changelog.py" "${PREV_TAG}" "${HEAD_SHA}" "${TAG}")
 
 echo ""
 
@@ -625,6 +625,7 @@ echo ""
 NOTES="## What's Changed
 
 ${CHANGELOG}
+
 ---
 
 ### Installation
@@ -634,9 +635,10 @@ ${CHANGELOG}
 4. Click **Load unpacked**, select the unzipped folder
 
 ### Upgrading
-- **Chrome Web Store**: Updates apply automatically; on first startup after an update, the extension records a local restore point (\`pbp-restore-points\`) before running storage migrations.
-- **Unpacked ZIP**: Extract \`${ZIP_NAME}\` over the **same folder path** you previously loaded and click **Reload** on \`chrome://extensions/\`. Do not remove the extension or load a new directory path, which assigns a new extension ID and isolates existing IndexedDB and local storage data.
-- **Docs**: [Troubleshooting](https://pine2d.github.io/Pinboard-Bookmark-Enhanced/troubleshooting.html) · [Data Formats](https://pine2d.github.io/Pinboard-Bookmark-Enhanced/data-format.html)"
+- **Chrome Web Store** updates apply automatically. The extension creates a local restore point the first time it starts after an update.
+- **Unpacked ZIP**. Extract \`${ZIP_NAME}\` over the **same folder** you previously loaded and click **Reload** on \`chrome://extensions/\`. Keep the existing installation to preserve your local data.
+
+[Troubleshooting](https://pine2d.github.io/Pinboard-Bookmark-Enhanced/troubleshooting.html) · [Data Formats](https://pine2d.github.io/Pinboard-Bookmark-Enhanced/data-format.html)"
 
 verify_publish_snapshot() {
   local current_head remote_refs remote_sha

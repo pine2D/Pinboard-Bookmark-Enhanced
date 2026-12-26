@@ -15,6 +15,7 @@ git push origin main
 bash scripts/release.sh         # 打 ZIP + GH release + changelog；--build-only 仅构建+冒烟不发布，其余任何运行都会直接发布
 ```
 
+- **发布说明**可按版本写在 `.github/release-notes/<目标标签>.md`，文件名包含标签的 `v` 前缀。正文直接从本版变化写起，附上完整比较链接。发版脚本只读目标提交内对应版本的文件，另列破坏性变更和安全修复，并保留安装与升级说明。没有对应正文时沿用自动分组。用 `python3 scripts/changelog.py v3.8 HEAD v3.9` 可在本地预览变更部分，按实际版本替换前后标签。
 - **发版前文档核查（release.sh 硬门）**：自上个 tag 有 feat commit 而 README×9 / AGENTS.md / .agents/guide.md / docs/privacy.md / docs/index.md / theme-surface 文档全未改动时直接中止；确认无需更新用 `--docs-ok` 显式跳过。新增任何数据出口（新 API 调用、新导出目标、新 AI 触发面）必须同步 privacy.md 的 Network Requests / Permissions / Third-Party 三处。privacy.md 与 index.md 走 GitHub Pages，push 即生效，不依赖扩展发版。
 - **两条线（2026-11-10 用户裁决）**：GitHub release 随时发。商店两到四周提交一版，候选版先自己用满三天再提交。往商店提交前跑 `node scripts/registers-lint.mjs --store-check <版本>`：它报出候选版用了几天（不满三天退出码是 1）和距上次提交多久。提交和审核结果记在 `.agents/registers/store-ledger.md`。
 - **验收欠账门（release.sh）**：发版时列出 `.agents/registers/acceptance-debt.md` 的全部待验条目，有过期的就中止；确认要带着欠账发版，加 `--accept-debt`。过期超过 14 天时 CI 会红，发版脚本先查 CI，所以这时加开关也没用，只能清账或改到期日。`--build-only` 跳过这道门。

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Release notes generator — Step 3 of scripts/release.sh, which calls this as
-#   python3 scripts/changelog.py "<prev tag or empty>" "<snapshot sha>"
+#   python3 scripts/changelog.py "<prev tag or empty>" "<snapshot sha>" "<target tag>"
 # and captures stdout as the "What's Changed" body (stderr carries the note
 # about commits no group claimed).
 #
@@ -14,6 +14,7 @@ import sys, subprocess, re
 
 prev_tag = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] else ""
 snapshot = sys.argv[2]
+target_tag = sys.argv[3] if len(sys.argv) > 3 else ""
 
 # Subject and body are needed: a BREAKING CHANGE footer lives in the body.
 # %x1f separates subject from body, %x1e terminates each commit record — the
@@ -99,6 +100,18 @@ if skipped:
         print(f"  - {msg}", file=sys.stderr)
 
 output = []
+# Read the same committed tree as the release ZIP. Without a summary for
+# this exact version, keep the full generated changelog.
+if re.fullmatch(r"v[0-9]+(?:\.[0-9]+){1,3}", target_tag):
+    path = f".github/release-notes/{target_tag}.md"
+    if subprocess.check_output(["git", "ls-tree", "--name-only", snapshot, "--", path]):
+        summary = subprocess.check_output(
+            ["git", "show", f"{snapshot}:{path}"], encoding="utf-8"
+        ).strip()
+        if summary:
+            output.extend([summary, ""])
+            order = ["breaking", "security"]
+
 for key in order:
     items = groups[key]["items"]
     if not items:
