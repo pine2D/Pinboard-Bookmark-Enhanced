@@ -12890,8 +12890,7 @@ suiteIf("tr_ independent cache pool (ZH-6)", "_pbpAiTrRange", () => {
     ];
     try {
       await _pbpTrProbeCache(st);
-      // "done" is also the ONLY branch that restores the remembered
-      // bilingual/translated view (pbpTrViewGet) and hides the Continue price.
+      // A completed article should not quote a price to continue.
       assertEq(st.status, "done", "nothing left to request -> done, not partial");
       assertEq(st.trMd[2], zhSkipBlock, "the skipped block counts as translated by its own original");
     } finally {
@@ -12901,8 +12900,9 @@ suiteIf("tr_ independent cache pool (ZH-6)", "_pbpAiTrRange", () => {
     }
   });
 
-  await atest("#40 counterpart: a genuinely untranslated block still reports partial", async () => {
+  await atest("#40 counterpart: a partial hit remembers the view without claiming completion", async () => {
     const url = "https://pbp-test/probe-partial-" + Date.now();
+    await pbpTrViewSet(url, { mode: "translated", lang: "zh-Hans" }, "acct");
     const key = _pbpTrCacheKey(url, "zh-Hans", "p:m", "acct");
     await pbpTrCacheSet(url, "zh-Hans", "p:m", { hEN: "英文块的译文" }, "acct",
       { pg: PBP_TR_PROMPT_GEN, gf: "", sm: 0 });
@@ -12918,8 +12918,10 @@ suiteIf("tr_ independent cache pool (ZH-6)", "_pbpAiTrRange", () => {
     try {
       await _pbpTrProbeCache(st);
       assertEq(st.status, "partial", "a real hole still offers Continue");
+      assertEq(st.mode, "translated", "partially cached article keeps the chosen view");
       assert(!(2 in st.trMd), "and the untranslated block stays pending");
     } finally {
+      _pbpTrSetMode(st, "original", false);
       dom.remove();
       await pbpAiCacheDelete(key);
       await pbpAiCacheDelete(_pbpTrViewKey(url, "acct"));

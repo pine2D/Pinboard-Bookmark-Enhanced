@@ -19,11 +19,11 @@
   const markdown = id === "long" ? jumpArticle(count) : article.markdown;
   const resumable = id === "book" || id === "long";
   const resume = resumable && q.get("opening") === "resume";
-  const progress = resume ? "full" : q.get("progress") || (resumable || q.has("view") ? "full" : "none");
+  const progress = q.get("progress") || (resumable || q.has("view") ? "full" : "none");
   const translate = (article.translation || id === "long") && progress !== "none";
   const panel = q.get("panel");
   const theme = q.get("theme") || "";
-  const key = resume ? sampleId + (id === "long" ? "/" + count : "") : crypto.randomUUID();
+  const key = resume ? sampleId + "/" + progress + (id === "long" ? "/" + count : "") : crypto.randomUUID();
   const url = "https://reading.invalid/" + id + "/" + key;
   const local = {
     optSyncEnabled: false, optLang: "auto", previewAiEnabled: translate || panel === "ask" || panel === "dict",
@@ -50,7 +50,8 @@
   history.scrollRestoration = "manual";
   const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
 
-  function fill(st, lines, start, end, seed) {
+  async function fill(st, lines, start, end) {
+    const seed = resume ? {} : null;
     // Each paragraph in the translation corresponds to a work item. Images,
     // display math and top-level fences keep their original block numbers.
     for (let i = start; i < end; i++) {
@@ -62,6 +63,7 @@
     }
     _pbpTrSetStatus(st, end === st.work.length ? "done" : "partial");
     _pbpTrShowViewToggle(st);
+    if (seed) await pbpTrCacheSet(st.url, st.target.code, st.modelKey, seed, st.account);
     document.documentElement.dataset.filled = String(end);
   }
 
@@ -80,13 +82,7 @@
       const st = _pbpTrState;
       if (!st) throw new Error("翻译视图未就绪。");
       await st.workReady;
-      // A complete hit already restored the reader's own view and translations.
-      // Applying the preset again here would hide a failed restore after V.
-      if (resume && st.status === "done") {
-        document.documentElement.dataset.filled = String(st.work.length);
-      } else {
-        later = await preset(st, blocks);
-      }
+      later = await preset(st, blocks);
     }
     await document.fonts.ready;
     await frame();
@@ -100,7 +96,7 @@
     document.documentElement.dataset.sample = id;
     if (later) {
       await new Promise(resolve => setTimeout(resolve, 3000));
-      later();
+      await later();
     }
   }
 
@@ -110,11 +106,16 @@
       throw new Error("请核对译文与阅读器的段落数。" + [lines.length, blocks.length, st.work.length].join(" / "));
     }
     const end = progress === "half" || progress === "later" ? Math.floor(lines.length / 2) : lines.length;
-    const seed = resume ? {} : null;
-    fill(st, lines, 0, end, seed);
+    // Never overwrite a restored view or fill a partial hit on open.
+    // A delayed preset can resume its second half after an interruption.
+    if (resume && (st.status === "done" || st.status === "partial")) {
+      document.documentElement.dataset.filled = String(st.work.filter(w => w.n in st.trMd).length);
+      if (progress === "later" && st.status === "partial") return () => fill(st, lines, end, lines.length);
+      return;
+    }
+    await fill(st, lines, 0, end);
     _pbpTrSetMode(st, resume ? "bilingual" : q.get("view") || "original", false);
     if (resume) {
-      await pbpTrCacheSet(st.url, st.target.code, st.modelKey, seed, st.account);
       await pbpTrViewSet(st.url, { mode: st.mode, lang: st.target.code }, st.account);
     }
     if (progress === "later") return () => fill(st, lines, end, lines.length);

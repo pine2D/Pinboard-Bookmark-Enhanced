@@ -959,6 +959,39 @@ async function checkLateResume(page) {
   } finally { await next.close(); }
 }
 
+async function checkPartialResume(page, total) {
+  const half = Math.floor(total / 2);
+  const params = { article: 'book', opening: 'resume' };
+  const read = progress => readSample(page, 390, { ...params, progress });
+  async function verify(filled, mode) {
+    const state = await page.evaluate(async () => {
+      const st = _pbpTrState;
+      const cache = await pbpTrCacheGet(st.url, st.target.code, st.modelKey, st.account);
+      return [st.mode, st.status, document.querySelectorAll('#rendered-view .pb-tr').length,
+        st.work.filter(w => cache?.blocks[w.hash]).length, pbpAiBlockEl(st.work.at(-1).n).offsetHeight > 0];
+    });
+    assert.deepEqual(state, [mode, filled === total ? 'done' : 'partial', filled, filled, mode !== 'translated' || filled === half]);
+  }
+  await read('half');
+  await verify(half, 'bilingual');
+  await page.keyboard.press('v');
+  await page.locator('body.tr-only').waitFor();
+  await read('half');
+  await verify(half, 'translated');
+  await read('later');
+  await verify(half, 'bilingual');
+  await read('later');
+  await verify(half, 'bilingual');
+  await page.locator('html[data-filled="' + total + '"]').waitFor();
+  await verify(total, 'bilingual');
+  await read('later');
+  await verify(total, 'bilingual');
+  await read('none');
+  assert.equal(await page.locator('.pb-tr').count(), 0);
+  await read('half');
+  await verify(half, 'translated');
+}
+
 async function checkReadingKeys(page) {
   const read = (width, params) => readSample(page, width, params);
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -1140,7 +1173,8 @@ try {
   const book = await inside('#preview-url').getAttribute('href');
   const link = new URL(await page.locator('.launch a').getAttribute('href'), pathToFileURL(index));
   assert.equal(link.searchParams.get('opening'), 'resume');
-  for (const key of ['view', 'position', 'progress', 'size']) assert.ok(!link.searchParams.has(key), key);
+  for (const key of ['view', 'position', 'size']) assert.ok(!link.searchParams.has(key), key);
+  assert.equal(link.searchParams.get('progress'), 'full');
   // Return to the picker as soon as scrolling stops, before the 600 ms
   // fallback. The iframe may already be hidden when pagehide is delivered.
   await view.evaluate(async () => {
@@ -1167,6 +1201,7 @@ try {
   try {
     await checkLateResume(page);
     await checkResume(page);
+    await checkPartialResume(page, count);
   } finally { await page.emulateMedia({ reducedMotion: null }); }
   await checkGaugeTranslation(page, offline);
   await checkTableScroll(page);

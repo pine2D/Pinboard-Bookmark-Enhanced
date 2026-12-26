@@ -1659,8 +1659,8 @@ function _pbpTrItemCurrent(st, w) {
   return !!(st && w && w.rev === st.rev);
 }
 
-// Cache probe (partial-hit aware): full hit -> zero requests + restore the remembered
-// view; partial hit -> fill what we have, button says Continue. Runs after st.work built.
+// Replay cached blocks and their remembered view. On a partial hit the
+// untranslated sources stay visible and the button still offers Continue.
 async function _pbpTrProbeCache(st) {
   try {
     // A language/owner change need not advance the article revision. A
@@ -1722,13 +1722,12 @@ async function _pbpTrProbeCache(st) {
       // an existing st.trMd entry). A block already written in the target
       // language is done without a request and is deliberately never cached,
       // so counting cache hits alone made every article carrying one reopen as
-      // "partial" forever: the remembered bilingual/translated view was never
-      // restored and Continue quoted a price for blocks that would never be
+      // "partial" forever: Continue quoted a price for blocks that would never be
       // sent. The chain calls _pbpTrApplySkips again right after the probe --
       // it is cumulative and idempotent.
       _pbpTrApplySkips(st);
-      if (hits > 0 && st.work.every((w) => w.n in st.trMd)) {
-        _pbpTrSetStatus(st, "done");
+      if (hits > 0) {
+        _pbpTrSetStatus(st, st.work.every((w) => w.n in st.trMd) ? "done" : "partial");
         _pbpTrShowViewToggle(st);
         const v = await pbpTrViewGet(url, account);
         if (!current() || st.viewSeq !== viewSeq) return;
@@ -1737,9 +1736,6 @@ async function _pbpTrProbeCache(st) {
           window.pbpReaderScroll?.translationRestored?.();
           if (st.railHandle) st.railHandle.expand(true); // restored to bilingual/translated -> auto-expand (temp)
         }
-      } else if (hits > 0) {
-        _pbpTrSetStatus(st, "partial");
-        _pbpTrShowViewToggle(st);
       }
     }
   } catch (_) { /* swallow-ok: optional cross-module UI sync or DOM restore guard during article/view transitions */ }
