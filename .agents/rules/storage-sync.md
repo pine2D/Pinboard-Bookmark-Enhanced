@@ -15,6 +15,8 @@ globs: "scripts/settings-schema.mjs, scripts/sync-settings-schema.mjs, scripts/h
 
 - **设置项契约单表（`scripts/settings-schema.mjs`）**：非 AI provider 设置项的默认值、预热排除、凭据标记、备份枚举及设置页加载/收集/重置绑定统一定义在 `scripts/settings-schema.mjs`（内置 AI provider 字段仍在 `scripts/ai-providers-source.mjs`）。增删改设置项后运行 `node scripts/sync-settings-schema.mjs --write` 同步 `shared.js`、`options-backup.js`、`options.js` 的 `@generated:settings-schema` 区块与 `options.html` 静态默认属性，再用 `--check` 校验零漂移、面板重置/复选框 DOM 全覆盖及无手写漏网项（由 pre-commit、`tests/ui-contract-tests.mjs` 与 `scripts/verify.sh` 静态门把关）。
 
+- **阅读器默认标签**（`mdDefaultTags`）是普通设置，默认空，随设置同步和 JSON 备份走，排除在启动预热之外。`background.js` 的 `pbpReaderInitialTags` 只在阅读器用「保存书签」或「稍后阅读」新建书签时，把默认标签与草稿标签按当前服务的写法合并去重。已有书签沿用服务端的标签，编辑器明确提交的值优先，包括清空标签。回归见 `tests/reader-bookmark-tests.html`。
+
 - 凭据（API key / token / password / 导出目标）不能硬编码（由 `scripts/hard-rules-lint.mjs` 扫描运行期默认字面量与入库文件凭据特征，经 pre-commit 与 `scripts/verify.sh` 静态门把关）。默认存 `chrome.storage.local`；仅当本机 `optSyncEnabled=true` 且账号级 `syncApiKeys=true` 时用 sync；旧云端已有非空 secret 时迁移保留 `syncApiKeys=true`，避免升级丢凭据。
 - sync 配额：单 item ≤8KB、总约 100KB、写入限流；写后检查 `lastError`，Promise 写入须消费拒绝分支且事件回调内须有 `try/catch`（由 `scripts/hard-rules-lint.mjs` 静态门把关）。缓存、大对象、瞬态状态一律 local。
 - 生词及其 Drive 协议状态在 IndexedDB（vocab-store.js 是生词唯一写入口）；高亮与笔记及其 Drive 协议状态走 notes-sync.js 的统一写边界；逐设备连接标记与共享连接层状态（`driveConnState:<ownerHash>`）在 local。

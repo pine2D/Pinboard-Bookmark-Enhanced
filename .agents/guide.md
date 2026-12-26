@@ -6,6 +6,8 @@
 
 Chrome Extension (Manifest V3)，将当前页面保存到可选主服务 Pinboard、Karakeep 或 linkding（后两者无需 Pinboard 账号），支持多 LLM 提供商的 AI 标签/摘要/全文翻译/Ask-the-page 问答与 opt-in 要点提炼（skim）。md-preview 阅读器支持直接保存/编辑/删除所选服务的书签，完整 Ask 问答可连同引用单独导出或附在正文后；带划词高亮/笔记/搜索/专注模式、YouTube / B 站视频页的播放器+多语种字幕面板、在线词典与可选离线词典（CC-CEDICT 汉英、用户自备 ECDICT 英汉与多语言 Yomitan v3 包）；高亮、笔记、生词与已保存的问答集中在独立的「资料库」页（library.html，索引 + 详情平铺双栏）；生词、高亮、笔记、AI 词条归档与 Ask 历史由所有书签服务共用一个个人资料库，可按语言筛选、从查词结果选义保存并关联原形；支持完整 TSV 与可选多语言 Anki 笔记类型，保留原六字段导出，也可发送到欧路词典；连接 Google Drive 即同步生词、高亮、笔记及完整 AI 词条、补充用法和 Ask 问答记录。导出可 Send-to Obsidian/Notion/NotebookLM/Gist/Webhook，另有 Wayback 自动归档、标签治理和 15 套 pinboard.in 站点主题。功能全貌见 README.md。
 
+阅读器可为新书签添加默认标签。书签已写入但详情刷新失败时，提示中仍要明确说明已保存，避免重复提交。标签合并与已有书签的处理见 `.agents/rules/storage-sync.md`。
+
 显示名称为 **Bookmark Enhanced**（简体中文：书签增强）；仓库地址、扩展 ID、公钥/OAuth client、`pbp-*` 存储标识、默认 Anki 牌组与 Karakeep 稍后读列表识别标记保持兼容，不随品牌名更改。
 
 ## 技术栈
@@ -62,6 +64,7 @@ docs/superpowers/ release/       # gitignored 本地产物（.qa-scan/ 仅 packa
 - 设计技能 [make-interfaces-feel-better](https://github.com/jakubkrehel/make-interfaces-feel-better) 与 [Impeccable](https://github.com/pbakaus/impeccable) 自 2026-10-02 起为用户级安装（`~/.agents/skills`，Claude Code 与 Codex 共用，由本机更新脚本跟随上游维护），不再随项目安装或锁定版本。
 - 采用 Impeccable 的 Operate 模式审视 popup/options/library，Read 模式审视阅读器；先检查实际界面的任务路径、层级和边界状态，再按 polish 工作流修正，最后用 make-interfaces-feel-better 检查排版、状态、图标、动效与性能。已有主题与 `COMPONENTS.md` 是设计依据。
 - 开发审计先用 `node scripts/audit.mjs --changed --plan` 检查影响推荐，再按 `--surface` / `--scenario` / `--kind` 与所需语言、窗口、主题等维度执行；popup、options、library、reader、site、background 均可选择。复用 `qa-drive` 隔离夹具，只检查受影响流程；纯逻辑修改选择逻辑/契约检查，不机械截图无关页面。推荐是有理由的保守估计，跨界面流程与共同前置由场景注册表保留；规则及例子见 `.agents/rules/audit.md`。改完执行对应编辑期 lint、必需主题只读门与所选渲染门；检测器结合截图判断，不因通用建议改动已裁决的设计。
+- 阅读器试读用 `node scripts/reader-samples.mjs`，打开输出的 `index.html`。正文排版、双语和导出改动可用 `node scripts/audit.mjs --scenario=test.reader-samples` 回归。样本选择见 `.agents/rules/audit.md`，阅读位置、译文缓存和导出约束见 `.agents/rules/md-preview.md`。
 - 本项目的快 CJK 字体栈、Lucide stroke 2、控件阶梯、主题 token 与冷启动要求优先于技能的通用字体、40/44px 命中区、按压缩放或装饰动效建议。高频操作保留即时反馈；不引入运行时依赖、远程字体或首屏入场动画。
 
 ## 对外文案

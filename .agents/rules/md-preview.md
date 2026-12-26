@@ -13,11 +13,21 @@ block 切分 → `pbpAiShield` 占位符 `⟦C/L/I/M/T\d+⟧` 屏蔽代码/链�
 2. glossary = 用户表 ∪ 自动抽取（**用户优先**）按批命中裁剪注入；
 3. 抽取/缓存任何失败必须 **degrade 不阻断**翻译。
 
+`_pbpTrBuildWork` 按帧分批准备，跳过的块也计入时间预算。回放缓存前核对文章版本，按原文块号更新译文与高亮。公式或代码渲染替换了文本节点时，只重建该块的高亮范围。改分段、图注或占位符时，用已有译文检查 `pbpTrBlockHash` 是否仍能命中，避免排版调整使缓存失效。
+
 `md-translate.js` 顶段保持纯（无 DOM/chrome/fetch，供 `tests/md-ai-tests.html` file:// 加载）。
 
 ## 三态视图与单键契约
 
 `v` 严格按原文 → 双语 → 仅译文 → 原文循环，不保存「上次非原文模式」；`t` 与翻译按钮共用启动路径，`d` 与 `e` 共用选区捕获，`h` 与 `1-5` 共用高亮路径。切换前记录逻辑块 `n`、阅读侧 `side` 与块内比例 `frac`，切换后以 `behavior:"instant"` 恢复对应位置；View Transition 只处理短暂透明度变化，不能驱动滚动。reduced-motion 或无 `startViewTransition` 时直接恢复，位置正确性不得依赖动画。
+
+字号、窗宽变化或上方译文迟到时，按当前阅读点补偿布局变化。`pbpReaderFollowReadingPoint` 只保留最近一次跟随，用户开始滚动或按键时就停止。重开双语文章要分别在原文侧和译文侧验证，尤其要检查译文回放完成后是否又跳回原文。
+
+## 图注、导出与打印
+
+- `pbpMarkFigureCaptions` 在原文和译文中标记图注，保留阅读器的正文块和普通强调。导出时再组合 `figure` / `figcaption`。检查嵌套列表、引用与论坛评论，双语图注共用一张图。
+- 复制 HTML、下载 HTML 或 EPUB 时，`captureExportJob` 在首次异步等待前记录当前视图。双语和仅译文通过 `_pbpTrReadingView` 在惰性文档中复制、整理正文，保留原译配对、标题锚点、行内语言方向和 Ruby 注音。图片仍按导出选项处理，正文仍经 DOMPurify 清洗。原文和 Markdown 下载、发送沿用各自的 Markdown 路径。
+- 阅读器和独立 HTML 的打印规则分别在 `md-preview.css` 和 `md-convert.js`。长公式先在可断处换行，仍超宽时通过 `scroll-state` 显示可折行的 TeX。Chrome 131、132 不支持这一步。验收时检查 A4 PDF 中的公式末项、窄表格内的短公式、代码末行和跨页表头。
 
 ## explain-pop 会话与焦点
 
