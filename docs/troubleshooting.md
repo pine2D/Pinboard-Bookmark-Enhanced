@@ -28,7 +28,7 @@ The message **Bookmark saved. Couldn’t refresh its details.** means your bookm
 
 - If Chrome needs **site access**, click **Test connection** for your provider in **Settings > AI Providers** and grant access to its site. Chrome asks for access separately on each device.
 - **HTTP 401 or 403**: Re-check the API key for the currently selected provider, confirm account quota/billing on the provider dashboard, and verify region selection where applicable (such as Qwen Beijing vs. Singapore/International, or Volcengine Ark).
-- **HTTP 404 or model errors**: Provider model IDs retire periodically. Check the model ID field in **Settings > AI Service** or test with the provider's current default model.
+- If you see **HTTP 404** or a model error, open **Settings > AI Providers**. Check the **Model** field against your provider's current model list and update it if needed.
 - **Local Ollama returns HTTP 403**: Ollama rejects browser extension `chrome-extension://` origins by default. Start Ollama with `OLLAMA_ORIGINS="chrome-extension://*"` in its environment, keep the endpoint on `http://localhost:11434` or `http://127.0.0.1:11434`, and re-test.
 - **Custom OpenAI-compatible or Anthropic-compatible endpoints**: Enter the base URL (https, or loopback http) and pick the matching protocol format. Do not embed `user:pass@` credentials in the URL.
 
