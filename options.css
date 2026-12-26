@@ -1698,9 +1698,11 @@ input[type="checkbox"], input[type="radio"] {
    (COMPONENTS.md §9.1 law 8, weak-text-on-fill batch T2). .ok/.bad/.warn
    below are untouched (save/danger/warn are not yet gated against btn-bg in
    contrast-audit's COMPONENT_PAIR_SPEC -- reported, not silently gated here). */
-/* nowrap + the row's flex-wrap: a long "last test failed · date" drops whole
-   onto its own line under the name instead of breaking mid-date. */
-.connection-health-state { color: var(--opt-btn-fg-muted); font-size: var(--opt-text-helper); line-height: var(--opt-lh-helper); text-align: right; white-space: nowrap; margin-left: auto; }
+.connection-health-state { color: var(--opt-btn-fg-muted); font-size: var(--opt-text-helper); line-height: var(--opt-lh-helper); text-align: right; margin-left: auto; }
+.connection-health-name,
+.connection-health-state { min-inline-size: 0; white-space: normal; overflow-wrap: anywhere; }
+/* Move the date and time together unless even an entire row is too narrow. */
+.connection-health-state > span { display: inline-block; max-inline-size: 100%; }
 .connection-health-state.ok { color: var(--opt-save); }
 .connection-health-state.bad { color: var(--opt-danger); }
 .connection-health-state.warn { color: var(--opt-warn); }

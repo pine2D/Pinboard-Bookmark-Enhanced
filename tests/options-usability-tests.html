@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="113"><title>Options Usability Tests</title>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="114"><title>Options Usability Tests</title>
 <link rel="stylesheet" href="../options.css">
 <style>body{font-family:monospace;padding:16px}.case{padding:5px}.pass{color:#176}.fail{color:#b00}</style>
 </head><body>
@@ -868,6 +868,44 @@ function assert(value, message) { if (!value) throw new Error(message || "assert
     const drive = [...document.querySelectorAll(".connection-health-row")]
       .find((row) => row.textContent.includes("Google Drive"));
     assert(drive && drive.textContent.includes("connectionPermissionMissing"), "stale Drive marker still reads connected");
+  });
+
+  await test("connection buttons keep full status text and dates within narrow columns", async () => {
+    const prior = localData._connectionHealthV1;
+    const contains = chrome.permissions.contains;
+    chrome.permissions.contains = async () => true;
+    const checkedAt = 1700000000000;
+    try {
+      for (const [ok, code, key] of [
+        [true, "ok", "connectionLastSuccess"], [false, "failed", "connectionLastFailure"],
+        [true, "override_bad", "connectionOverrideFailed"],
+      ]) {
+        localData._connectionHealthV1 = { "ai:openai": { ok, code, checkedAt } };
+        await renderConnectionOverview();
+        const row = document.querySelector('[data-health-id="ai:openai"]');
+        const state = row.querySelector(".connection-health-state");
+        const date = _pbpConnectionHealthDate(checkedAt);
+        assert(state.textContent === t(key, date), "missing status or date: " + state.textContent);
+        for (const width of [136, 224]) {
+          row.style.width = width + "px";
+          const bounds = row.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(row);
+          const rects = [...range.getClientRects()];
+          assert(rects.length && rects.every(r => r.left >= bounds.left - 1 && r.right <= bounds.right + 1
+            && r.top >= bounds.top - 1 && r.bottom <= bounds.bottom + 1), key + " escaped " + width + "px");
+        }
+        const stamp = state.querySelector("span");
+        assert(stamp?.textContent === date, "date lost its grouping");
+        const range = document.createRange();
+        range.selectNodeContents(stamp);
+        assert(range.getClientRects().length === 1, "a date that fits split across lines");
+      }
+    } finally {
+      chrome.permissions.contains = contains;
+      localData._connectionHealthV1 = prior;
+      await renderConnectionOverview();
+    }
   });
 
   // K96: the provider Test now also sends the Reader's model override, and a

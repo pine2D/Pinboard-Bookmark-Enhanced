@@ -402,7 +402,7 @@ async function renderConnectionOverview() {
   let okRows = 0;
   for (const item of items) {
     const record = health[item.id];
-    let stateKey = "connectionNeverTested", stateClass = "pending";
+    let stateKey = "connectionNeverTested", stateClass = "pending", stamp = "";
     if (item.id === "drive") {
       if (!item.connected) stateKey = "connectionNotConnected";
       else if (item.permission === false) {
@@ -452,6 +452,7 @@ async function renderConnectionOverview() {
       stateKey = overrideOnly ? "connectionOverrideFailed"
         : (record.ok ? "connectionLastSuccess" : "connectionLastFailure");
       stateClass = overrideOnly ? "warn" : (record.ok ? "ok" : "bad");
+      stamp = _pbpConnectionHealthDate(record.checkedAt);
     }
     const button = document.createElement("button");
     button.type = "button";
@@ -463,9 +464,15 @@ async function renderConnectionOverview() {
     name.textContent = item.name;
     const state = document.createElement("span");
     state.className = `connection-health-state ${stateClass}`;
-    state.textContent = record && ["connectionLastSuccess", "connectionLastFailure", "connectionOverrideFailed"]
-      .includes(stateKey)
-      ? t(stateKey, _pbpConnectionHealthDate(record.checkedAt)) : t(stateKey);
+    const label = stamp ? t(stateKey, stamp) : t(stateKey);
+    const start = stamp ? label.indexOf(stamp) : -1;
+    if (start < 0) state.textContent = label;
+    else {
+      // Group only the timestamp. Word order and punctuation belong to the locale.
+      const date = document.createElement("span");
+      date.textContent = stamp;
+      state.append(label.slice(0, start), date, label.slice(start + stamp.length));
+    }
     button.append(name, state);
     host.appendChild(button);
     if (stateClass === "bad" || stateClass === "warn") issues++;
