@@ -6072,9 +6072,16 @@ function pbpFocusArticleTarget(target) {
 // through this first, or it reads/targets a collapsed 0/0/0/0 box.
 function trOnlyScrollTarget(headEl) {
   if (!document.body.classList.contains("tr-only")) return headEl;
-  if (!headEl.dataset || !headEl.dataset.pbTrDone || headEl.classList.contains("pb-show-orig")) return headEl;
-  const sib = headEl.nextElementSibling;
-  return (sib && sib.classList && sib.classList.contains("pb-tr")) ? sib : headEl;
+  const source = headEl.closest("[data-pb-tr-done]");
+  if (!source || source.classList.contains("pb-show-orig")) return headEl;
+  const tr = source.nextElementSibling;
+  if (!tr?.classList.contains("pb-tr")) return headEl;
+  if (source === headEl) return tr;
+  // A reply, quote or list can contain several headings. Match their
+  // order as in _pbpTrPreparePairs, or land on the visible block itself.
+  const heading = "h1,h2,h3,h4,h5,h6";
+  const index = Array.from(source.querySelectorAll(heading)).indexOf(headEl);
+  return tr.querySelectorAll(heading)[index] || tr;
 }
 
 // Legacy positions carry no side. Preserve the translated-only redirect and

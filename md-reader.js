@@ -1074,7 +1074,8 @@ function _pbpSearchRun(query, opts) {
           const start = _pbpSearchElFromRangeStart(range);
           let block = start;
           while (block && block.parentElement !== view) block = block.parentElement;
-          if (!visible.has(block) || start.closest(_PBP_SEARCH_UI_SEL) || _pbpSearchInClosedDetails(start, block)) continue;
+          if (!visible.has(block) || _pbpFnIsHidden(start) || start.closest(_PBP_SEARCH_UI_SEL)
+              || _pbpSearchInClosedDetails(start, block)) continue;
           if (_pbpSearchRangeOverlapsAny(range, st.ranges)) continue; // dedup: this same highlight's quote text already produced a DOM-scan hit (spec sec.2 coincidental cross-hit overlap)
           st.matches.push({ noteId: id, range: range });
           st.ranges.push(range);

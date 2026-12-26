@@ -22,4 +22,4 @@
 
 ## Update
 
-**Ada · 18:17**  A quarter past, exactly. I’m on the boat. Thanks for going round to the back of that sign, Lin.
+**Ada · 18:17**  A quarter past, exactly. I’m on the boat. Thanks for checking the back of the sign, Lin. And thanks for the [directions to the lower steps](#at-the-island-landing), Jo.

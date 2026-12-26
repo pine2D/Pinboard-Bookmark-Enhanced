@@ -212,26 +212,50 @@ async function checkForum(page) {
     assert.equal(await view.locator('blockquote blockquote blockquote').count(), 1);
     const thread = await view.locator('blockquote').first().innerText();
     assert.match(thread, /17:18[\s\S]*17:21[\s\S]*17:24[\s\S]*(?:printed on the back|印在背面)/);
+    if (translated) {
+      await view.getByRole('link', { name: '怎么走到下面那排台阶' }).click();
+      const landing = view.locator('.pb-tr h3:focus');
+      assert.equal(await landing.innerText(), '岛上码头');
+      assert.ok(await landing.evaluate(el => el.offsetHeight && location.hash === '#at-the-island-landing'));
+    }
+    // Both saved ranges still exist in a visible thread, even when one
+    // language is hidden. Search only the notes the reader can jump to.
+    await page.waitForFunction(() => !!_pbpHlState);
+    assert.deepEqual(await view.evaluate(el => {
+      const src = el.querySelector('.pb-comment-body[data-pb]');
+      _pbpHlState.items = ['orig', 'tr'].map(side => ({
+        id: side, side, n: Number(src.dataset.pb), lang: src.nextElementSibling.dataset.pbTrLang,
+        color: 1, quote: '17:18', note: 'ferry-note-' + side
+      }));
+      pbpHlRestore();
+      return pbpHlCurrentItems().map(item => pbpHlRangeOf(item.id)?.toString());
+    }), ['17:18', '17:18']);
     await page.keyboard.press('/');
-    for (const [word, found] of [['17:24', mode === 'bilingual' ? 2 : 1], ['Tuesday', translated ? 0 : 1],
-      ['我周二坐过', mode === 'original' ? 0 : 1]]) {
+    for (const [word, found, quote = word] of [['17:24', mode === 'bilingual' ? 2 : 1], ['Tuesday', translated ? 0 : 1],
+      ['我周二坐过', mode === 'original' ? 0 : 1], ['ferry-note-orig', translated ? 0 : 1, '17:18'],
+      ['ferry-note-tr', mode === 'original' ? 0 : 1, '17:18']]) {
       await page.locator('#search-input').fill(word);
       await page.waitForFunction(n => {
         const counter = document.getElementById('search-count');
         return !counter.hasAttribute('aria-busy') && counter.textContent === (n ? '1' : '0') + ' / ' + n;
       }, found);
-      if (found) assert.equal(await page.evaluate(() =>
-        CSS.highlights.get('pbp-search-current').values().next().value.toString()), word);
+      if (found) assert.equal(await page.evaluate(() => {
+        const range = CSS.highlights.get('pbp-search-current').values().next().value;
+        return range.getBoundingClientRect().width > 0 && range.toString();
+      }), quote);
     }
     await page.keyboard.press('Escape');
     if (mode === 'original') continue;
+    // Export the article alone. Saved notes add their own chapter.
+    await page.evaluate(() => { _pbpHlState.items = []; pbpHlRestore(); });
     const file = await downloadReaderFile(page, 'epub');
     const entry = name => execFileSync('unzip', ['-p', file, 'OEBPS/' + name + '.xhtml'], { encoding: 'utf8' });
     const nav = entry('nav');
     assert.equal(nav.match(/<a /g)?.length, titles.length);
     for (const heading of titles) assert.ok(nav.includes('>' + heading + '</a>'), heading);
     const chapter = entry('content');
-    assert.match(chapter, /<h3[^>]*\bid="[^"]+"[^>]*>(?:At the island landing|岛上码头)<\/h3>/);
+    assert.match(chapter, /<h3[^>]*\bid="at-the-island-landing"[^>]*>(?:At the island landing|岛上码头)<\/h3>/);
+    assert.ok(chapter.includes('href="#at-the-island-landing"'));
     assert.match(chapter, /17:24[\s\S]+印在背面[\s\S]+17:33/);
   }
 }
