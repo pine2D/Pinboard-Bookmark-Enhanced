@@ -23,6 +23,8 @@ globs: "scripts/audit*.mjs, tests/audit*-tests.mjs, tests/popup-autosize-tests.m
 
 在仓库根目录运行 `node scripts/reader-samples.mjs`，打开输出的 `index.html`。每次生成都把当前阅读器复制到仓外独立目录，改完代码后重新生成。样本使用预置译文和模拟接口，Ask 与词典只展示面板布局。
 
+`book` 和 `long` 默认全新打开。选「继续阅读」后，首次从双语开头读起。向下翻过一屏，停一秒再重新打开，核对段落、原译侧和视图。回到开头或读到最后一屏会清除位置。不同样本目录、文章和段落数的进度彼此独立。
+
 | 样本 | 重点检查 |
 |---|---|
 | 桥下还有一班船（`ferry`） | 中文对话、行首行尾标点，调字号和切换专注模式后的阅读位置 |
@@ -32,6 +34,8 @@ globs: "scripts/audit*.mjs, tests/audit*-tests.mjs, tests/popup-autosize-tests.m
 | Crossing the River（`long`） | 200 至 5000 段，首次远跳、译文延迟补齐和手动滚动中断 |
 
 自动回归用 `node scripts/audit.mjs --scenario=test.reader-samples`，对应 `tests/reader-samples-tests.mjs`。复现新问题时，优先给现有测试补最小反例。涉及文件格式或分页时，另查实际下载的文件或打印的 PDF。
+
+按需运行 `node tests/reader-samples-perf.mjs`，单独测 1000 和 5000 段。末尾可加 `220`、`1000` 或 `5000` 只测一种长度。仓外报告按长度记录首次打开和重开至就绪的时间、翻译准备和缓存回放、约七成处切换视图到第二帧的用时及连续 12 帧的标题偏移。核对全部命中与定位，耗时仅作同机对照。
 
 ## 单机执行与留证
 
