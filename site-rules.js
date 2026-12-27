@@ -2132,7 +2132,13 @@ function pbpPreDefuddleNormalize(root, baseHref) {
   if (!root || !root.querySelectorAll) return;
   try {
     // Site-rule fragments skip Defuddle. Only touch the full document clone.
-    if (root.nodeType === 9) _pbpPrepareArticleImages(root);
+    if (root.nodeType === 9) {
+      _pbpPrepareArticleImages(root);
+      // Defuddle keeps horizontal align, but drops valign even in layout tables.
+      for (const cell of root.querySelectorAll('td[valign="top" i], th[valign="top" i]')) {
+        cell.setAttribute("data-callout-title", "pbp-valign-top");
+      }
+    }
     // 1) GitHub dedicated Mermaid enrichment containers (<section data-type="mermaid">).
     // Scoped strictly to visible GitHub enrichment containers (never hidden draft
     // sections, generic prose wrappers, nested containers, or real rendered <svg>).

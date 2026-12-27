@@ -165,7 +165,8 @@ const PBP_EPUB_CSS = `body{line-height:1.65;overflow-wrap:break-word}
 h1,h2,h3,h4,h5,h6{line-height:1.3;break-after:avoid}
 figure,tr{break-inside:avoid}
 .pb-table-wrap{max-width:100%;overflow-x:auto}
-table:not(.pb-table-wrap>table,.pbp-infobox){display:block;max-width:100%;overflow-x:auto}
+table:not(.pb-table-wrap>table,.pbp-infobox){display:block;width:max-content;max-width:100%;overflow-x:auto}
+td:has(>:is(h1,h2,h3,h4,h5,h6):first-child,>:is(strong,b):first-child+br){vertical-align:top}
 table{border-collapse:collapse;width:100%;margin:1.5em 0}
 @media screen{.pb-table-field{white-space:nowrap}.pb-table-text{min-inline-size:min(10em,40vw)}}
 th,td{border:1px solid #999;padding:.4em .6em;overflow-wrap:anywhere}
@@ -175,6 +176,9 @@ pre,pre code,pre code.hljs{white-space:pre-wrap;overflow-wrap:anywhere;overflow:
 .katex{direction:ltr;unicode-bidi:isolate;display:inline-grid;max-width:100%;overflow-x:auto;overflow-y:hidden}
 .katex-display{display:block;text-align:center;margin:1em 0}
 img{max-width:100%;height:auto}
+img.pb-inline-image{margin:0;border:0;vertical-align:middle}
+img.pb-inline-image[height]:not([width]){height:attr(height px,auto)}
+p.pb-image-run{text-align:center}
 figure{margin:1.5em 0;text-align:center}
 figure img{display:block;margin:0 auto}
 figcaption{margin-top:.5em;font-size:.875em;line-height:1.45}
@@ -195,7 +199,7 @@ blockquote{border-inline-start:3px solid #999;margin:1em 0;padding:0 1em}`;
 // the aggregation section there, same reasoning as composeStyledHtml).
 // `images`: the fetched Map from resolveEmbed(..., {keepUrls:true}) (absUrl ->
 // {mime, bytes}), or empty/undefined when the export image policy isn't "embed".
-function pbpBuildEpub({ md, meta, images, ask, math = false, hljsCss = "", viewHeadings }) {
+function pbpBuildEpub({ md, meta, images, ask, math = false, hljsCss = "", viewHeadings, imageSizes }) {
   // Inert document: a div in the live document would fetch every remote <img>
   // the moment innerHTML is set (same reason as composeStyledHtml).
   const host = typeof _pbpConvertScratchDiv === "function"
@@ -203,7 +207,7 @@ function pbpBuildEpub({ md, meta, images, ask, math = false, hljsCss = "", viewH
     : document.implementation.createHTMLDocument("").createElement("div");
   if (math && typeof pbpLatexNormalize === "function") md = pbpLatexNormalize(md);
   host.innerHTML = renderMarkdown(md, viewHeadings); // 单点 sanitize：唯一入口
-  if (typeof pbpPrepareExportLayout === "function") pbpPrepareExportLayout(host);
+  if (typeof pbpPrepareExportLayout === "function") pbpPrepareExportLayout(host, imageSizes);
   if (ask && typeof pbpAskExportHtml === "function") host.insertAdjacentHTML("beforeend", pbpAskExportHtml(ask, { occupied: host.innerHTML }));
   if (typeof pbpWireExportFootnoteIds === "function") pbpWireExportFootnoteIds(host, { xmlSafeColon: true });
   // Read labels before KaTeX adds its TeX annotation to each formula's textContent.

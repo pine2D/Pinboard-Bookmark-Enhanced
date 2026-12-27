@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1365"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1367"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -17503,6 +17503,44 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       _pbpTrMarkSharedImages(orig, tr);
       assertEq([...tr.querySelectorAll("img")].map(i => i.width).join(","), "160,20", "reordered unique sources");
       assert(!tr.querySelector("[hidden]"), "reordering cannot authorize deduplication");
+    });
+  });
+
+  await atest("Three linked badges share their separators and breaks only in bilingual view and export", async () => {
+    const src = makePngDataUrl(96, 20);
+    const links = ["A", "B", "C"].map(alt => '<a href="https://example.org/' + alt + '"><img src="' + src + '" alt="' + alt + '"></a>');
+    const md = htmlToMarkdown('<p align="right">' + links.join(" · ") + '<br>Picture · caption</p>', { baseUrl: "https://example.org/" });
+    await withMediaArticle(md, async ({ view, fill, change }) => {
+      await Promise.all([...view.querySelectorAll("img")].map(img => img.decode()));
+      fill(1);
+      const bi = change("bilingual");
+      const copy = view.querySelector(".pb-tr p");
+      assertEq(copy.getAttribute("align"), "right", "explicit alignment overrides inference");
+      assertEq(copy.querySelectorAll("a[hidden]").length, 3, "including the middle badge");
+      assertEq(copy.innerText.trim(), "配图 · caption", "no stranded separator or line break");
+      assertEq(bi.split("·").length - 1, 4, "Markdown preserves both real caption separators");
+      const rich = _pbpConvertScratchDiv();
+      rich.innerHTML = composeStyledHtml(window.pbpViewMarkdown({}), {}, {});
+      const note = rich.querySelector("[data-pbp-translation]");
+      assertEq(note.textContent.trim(), "配图 · caption");
+      assert(!note.querySelector("br,img,a"), "no empty links or breaks in HTML");
+      const tr = change("translated");
+      assertEq(tr.split("·").length - 1, 3, "full translated Markdown");
+      assert(!copy.querySelector("[hidden]") && copy.querySelector("br"), "all units restored");
+      assert(_pbpTrPeekToggle(copy.parentElement) && !copy.innerText.includes("· ·"), "peek shares the run again");
+    });
+  });
+
+  await atest("Aligned source tables reuse legacy translation Markdown and restore layout on each copy", async () => {
+    const table = '<table><tr><th>Picture</th><th align="right">Count</th></tr><tr><td>A</td><td>42</td></tr></table>';
+    const raw = '<table><tr><td valign="top"><strong>Picture</strong><br>One</td><td>Two</td></tr></table>';
+    const md = htmlToMarkdown(table + raw, { baseUrl: "https://example.org/" });
+    await withMediaArticle(md, async ({ view, fill, change }) => {
+      assertEq(pbpAiMdOf(1), "| Picture | Count |\n| --- | --- |\n| A | 42 |", "unchanged legacy GFM key");
+      assertEq(pbpAiMdOf(2), htmlToMarkdown(raw.replace(' valign="top"', "")), "unchanged headerless key");
+      fill(1); fill(2); change("translated");
+      assertEq(view.querySelectorAll('.pb-tr [align="right"]').length, 2, "right-aligned column");
+      assert(view.querySelector('.pb-tr td[valign="top"] strong'), "top-aligned label");
     });
   });
 

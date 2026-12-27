@@ -3563,8 +3563,7 @@ function _pbpTrCommitAssembled(st, w, done, failedParts, errLink = null, opts = 
 
 function _pbpTrSmallIcon(img) {
   const { width, height } = pbpReaderImageSize(img);
-  const extent = Math.max(width, height);
-  return extent > 0 && extent < 48;
+  return width > 0 && height > 0 && Math.max(width, height) < 48;
 }
 
 // A rendered diagram replaces its source fence and has no corresponding
@@ -3584,6 +3583,8 @@ function _pbpTrImageLoaded({ target }) {
   if (!unit || pbpReaderImageSource(copy) !== pbpReaderImageSource(target)) return;
   delete unit.dataset.pbTrDup;
   unit.hidden = false;
+  _pbpTrMarkImageGaps(tr);
+  pbpTrSyncSharedImages(tr);
 }
 
 // Share a picture only inside its own original/translation pair. Inline
@@ -3592,7 +3593,7 @@ function _pbpTrImageLoaded({ target }) {
 function _pbpTrImageUnit(img) {
   if (img.closest("table, pre, code, .pbp-gallery, .pb-mermaid, [hidden]")) return null;
   const unit = img.parentElement.tagName === "A" ? img.parentElement : img;
-  if (unit !== img && (unit.childNodes.length !== 1 || !unit.hasAttribute("href"))) return null;
+  if (unit !== img && (unit.children.length !== 1 || unit.textContent.trim() || !unit.hasAttribute("href"))) return null;
   if (!unit.parentElement.matches("p, li, figure") || _pbpTrSmallIcon(img)) return null;
   // If the picture IS the list item, stripping it leaves a bare marker.
   const item = unit.closest("li");
@@ -3602,13 +3603,43 @@ function _pbpTrImageUnit(img) {
   const atEdge = (step) => {
     for (let n = unit[step]; n; n = n[step]) {
       if (n.nodeName === "BR") break;
-      if (n.nodeType === 3 && !n.textContent.trim()) continue;
-      if (n.nodeName === "IMG" || (n.nodeName === "A" && n.childNodes.length === 1 && n.firstChild.nodeName === "IMG")) continue;
+      if (n.nodeType === 3 && /^[\s|·•/-]*$/.test(n.textContent)) continue;
+      if (n.nodeName === "IMG" || (n.nodeName === "A" && n.children.length === 1 && !n.textContent.trim() && n.firstElementChild.nodeName === "IMG")) continue;
       return false;
     }
     return true;
   };
   return atEdge("previousSibling") || atEdge("nextSibling") ? unit : null;
+}
+
+// Only separators between two shared pictures and the break belonging to a
+// shared row disappear. Never consume punctuation in a sentence or caption.
+// Rebuild after a late load uncovers an inline icon.
+function _pbpTrMarkImageGaps(tr) {
+  for (const gap of tr.querySelectorAll('[data-pb-tr-dup="gap"]')) {
+    if (gap.matches("span")) gap.replaceWith(...gap.childNodes);
+    else { delete gap.dataset.pbTrDup; gap.hidden = false; }
+  }
+  for (const unit of tr.querySelectorAll('[data-pb-tr-dup="1"]')) {
+    const next = unit.nextElementSibling;
+    if (!next || !(next.matches('[data-pb-tr-dup="1"]') || next.nodeName === "BR")) continue;
+    const text = unit.nextSibling;
+    if (text !== next) {
+      if (text.nodeType !== 3 || text.nextSibling !== next || !/^[\s|·•/-]*$/.test(text.data)) continue;
+      if (text.data.trim() && next.nodeName !== "BR") {
+        const span = tr.ownerDocument.createElement("span");
+        span.dataset.pbTrDup = "gap";
+        text.replaceWith(span);
+        span.append(text);
+      }
+    }
+    if (next.nodeName === "BR") {
+      // Preserve the line break after prose ending in an illustration.
+      let prev = unit.previousSibling;
+      while (prev && (prev.dataset?.pbTrDup || (prev.nodeType === 3 && !prev.textContent.trim()))) prev = prev.previousSibling;
+      if (!prev || prev.nodeName === "BR") next.dataset.pbTrDup = "gap";
+    }
+  }
 }
 
 function _pbpTrMarkSharedImages(orig, tr) {
@@ -3647,6 +3678,7 @@ function _pbpTrMarkSharedImages(orig, tr) {
       }
     }
   });
+  _pbpTrMarkImageGaps(tr);
   pbpTrSyncSharedImages(tr);
 }
 
@@ -3770,7 +3802,20 @@ function _pbpTrPrepareFill(st, w, shieldedTranslation, div) {
   div.innerHTML = html;
   if (html.includes("<img") || orig.classList.contains("pb-figure-note")) pbpMarkFigureCaptions(div, orig);
   if (html.includes("<ol")) pbpReaderFitListMarkers(div);
-  if (html.includes("<table")) pbpReaderFitTableCells(div);
+  if (html.includes("<table")) {
+    pbpReaderFitTableCells(div);
+    const cells = orig.querySelectorAll("th,td"), copies = div.querySelectorAll("th,td");
+    if (cells.length === copies.length) cells.forEach((cell, i) => {
+      if (cell.tagName !== copies[i].tagName) return;
+      const align = cell.getAttribute("align");
+      if (/^(left|center|right)$/i.test(align)) copies[i].setAttribute("align", align);
+      if (cell.getAttribute("valign") === "top") copies[i].setAttribute("valign", "top");
+    });
+  }
+  if (html.includes("<img") && orig.matches("p[align]") && div.firstElementChild?.matches("p:only-child")) {
+    const align = orig.getAttribute("align");
+    if (/^(left|center|right)$/i.test(align)) div.firstElementChild.setAttribute("align", align);
+  }
   // A loose source list (items wrapped in <p>) usually comes back from the
   // model without its blank lines, so marked renders it tight and the
   // translation's items sat closer than the original's (58px vs 44px pitch).

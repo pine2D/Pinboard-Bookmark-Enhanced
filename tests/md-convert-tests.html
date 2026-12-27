@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1139"><title>md-convert Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1143"><title>md-convert Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -6600,6 +6600,16 @@ window._pbpBatch3HardeningDone = (async () => {
     const lines = docOf(convert('<p>' + line + '</p><ul><li>' + line + '</li></ul>'));
     check("Project: an inline image before a hard break preserves paragraph and list links",
       lines.querySelector("p > img + br + a") && lines.querySelector("li img + br + a"), lines.body.innerHTML);
+    check("Project: no literal backslash before blank lines or a final break",
+      !docOf(convert('<p>' + line.replace("<br>", "<br><br>") + '</p><p>' + line + '<br></p>')).body.textContent.includes("\\"));
+    const aligned = convert('<p align="right" onclick="bad()"><a href="/get">\n  <img src="b.svg" alt="Get">\n</a> <a href="/team">Team</a></p>');
+    const stripped = docOf(applyImagePolicy(aligned, { policy: "strip" }));
+    check("Project: aligned rows drop source handlers and empty anchors, keep text links",
+      !aligned.includes("onclick") && stripped.querySelectorAll("a").length === 1 &&
+      stripped.querySelector('p[align="right"] a')?.textContent === "Team");
+    assertEq(applyImagePolicy("[![Build](build.svg) ](/build)", { policy: "strip" }), "", "Project: indented image-only links leave no empty target");
+    const cells = "| Before | After |\n| --- | --- |\n| ![x](x.svg) | ![y](y.svg) |";
+    assertEq(applyImagePolicy(cells, { policy: "strip" }), "| Before | After |\n| --- | --- |\n|  |  |", "Project: keep column separators when stripping adjacent pictures");
     const changed = convert('<p><a href="/get"><img src="get.svg" alt="v1] Get | now" width="160"></a></p>');
     check("Project: rewriting an image destination cannot break the surrounding link or label",
       docOf(applyImagePolicy(changed, { baseUrl })).querySelector('a[href$="/get"] img[src="https://project.invalid/get.svg"]')?.alt === "v1] Get | now");
@@ -6619,13 +6629,15 @@ window._pbpBatch3HardeningDone = (async () => {
     });
     check("Project: preserve labelled buttons despite incidental CSS, skip ambiguous em units",
       linked(styled.rendered, "Download", "download") && !has(styled.rendered, "Lee"));
-    check("Project: top alignment is already lost in extraction",
-      source.querySelectorAll('td[valign="top"]').length === 2 && !extracted.querySelector("td[valign]"));
-    check("Project: badge paragraph alignment is lost in conversion",
-      extracted.querySelectorAll('p[align="center"]').length === 2 && !rendered.querySelector("p[align]"));
-    check("Project: numeric alignment is lost in conversion",
+    check("Project: top alignment survives extraction and conversion without affecting ordinary cells",
+      source.querySelectorAll('td[valign="top"]').length === 2 &&
+      extracted.querySelectorAll('td[data-callout-title="pbp-valign-top"]').length === 2 &&
+      rendered.querySelectorAll('td[valign="top"] > strong').length === 2 && !rendered.querySelector("td[align][valign]"));
+    check("Project: badge and download rows retain explicit centering",
+      [extracted, rendered].every(doc => doc.querySelectorAll('p[align="center"] a img').length === 5));
+    check("Project: keep numeric column alignment on each row",
       extracted.querySelector("th:last-child")?.getAttribute("align") === "right" &&
-      rendered.querySelector("th:last-child:not([align])") && rendered.querySelector("td strong"));
+      rendered.querySelectorAll('tr > :last-child[align="right"]').length === 3 && !rendered.querySelector('tr > :first-child[align]'));
   }
 
   // 9. R2-B1: End-to-end Defuddle 0.19.4 parse preserves promoted hi-res URLs and strips residual data:/DATA: srcset & <source>

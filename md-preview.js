@@ -1816,35 +1816,6 @@ function pbpReaderInitScroll(url, renderedView, readingBlocks) {
   return { restoreInitial, restore, leave, cancel, translationRestored, pendingBlock: () => afterReplay?.n };
 }
 
-// Use intrinsic size without layout reads. A photo squeezed into a narrow
-// column is still a photo. Both load events and translation replay use this.
-function pbpReaderStyleImage(img) {
-  const { width, height } = pbpReaderImageSize(img);
-  const small = height > 0 && height < 48 && width > 0
-    && !img.closest("table, figure, .pb-picture");
-  img.classList.toggle("pb-inline-image", small);
-  if (!small) return;
-
-  // Infer alignment only for standalone rows, not lists or quotes. Check
-  // the structure once, from the first image. CSS waits for every image.
-  const p = img.closest("p");
-  if (!p?.matches("#rendered-view > p, #rendered-view > .pb-tr > p") ||
-      p.hasAttribute("align") || p.querySelector("img") !== img) return;
-  const images = p.querySelectorAll("img");
-  if (images.length < 2) return;
-  // A short credit may include links or emphasis after the final row.
-  const last = images[images.length - 1];
-  const after = (last.closest("a") || last).nextElementSibling;
-  for (const node of p.childNodes) {
-    if (node === after && node.nodeName === "BR" && p.textContent.trim().length <= 120) break;
-    if (node.nodeName === "BR" || node.nodeName === "IMG") continue;
-    if (node.nodeName === "A" && node.childNodes.length === 1 && node.firstChild.nodeName === "IMG") continue;
-    if (node.nodeType === 3 && /^[\s|·•/-]*$/.test(node.textContent)) continue;
-    return;
-  }
-  p.classList.add("pb-image-run");
-}
-
 const _pbpReaderBoot = (async function () {
   initI18n();
   applyI18n();
@@ -3657,6 +3628,8 @@ const _pbpReaderBoot = (async function () {
   function captureExportJob({ rich = false } = {}) {
     const opts = structuredClone(buildExportOpts());
     const askOnly = exportScope === "ask";
+    const meta = structuredClone(buildMeta());
+    if (rich && !askOnly) opts.imageSizes = pbpCaptureImageSizes(renderedView, meta.url);
     if (askOnly) { opts.highlights = []; opts.includeToc = false; opts.imagePolicy = "keep"; }
     // Start at the click, before any image permission prompt or other await.
     // Capture rejection as data immediately: a permission dialog may outlive
@@ -3682,7 +3655,7 @@ const _pbpReaderBoot = (async function () {
     return {
       libraryOwner, bookmarkAccount, revision: _articleRevision, askRevision: exportAskRevision,
       askOnly, includeAsk: askOnly || pbpExpTglOn(expIncludeAsk),
-      md: askOnly ? "" : getViewMarkdown(rich ? opts : null), meta: structuredClone(buildMeta()), opts, highlightsReady,
+      md: askOnly ? "" : getViewMarkdown(rich ? opts : null), meta, opts, highlightsReady,
       lang, dir
     };
   }
@@ -4010,6 +3983,10 @@ const _pbpReaderBoot = (async function () {
       retried.forEach((v, u) => fetched.set(u, v));
     }
     hits.forEach((v, u) => fetched.set(u, v)); // after the retry merge -- hits never look like failures
+    if (opts?.imageSizes && !keepUrls) fetched.forEach((value, url) => {
+      const size = opts.imageSizes.get(url);
+      if (value.dataUri && size) opts.imageSizes.set(value.dataUri, size);
+    });
     const map = {};
     scan.blobs.forEach(u => { map[u] = null; });
     if (!keepUrls) fetched.forEach((v, u) => { map[u] = v.dataUri; });
@@ -5312,7 +5289,7 @@ const _pbpReaderBoot = (async function () {
       // must run while the user gesture is still active, so it runs before the
       // (also-awaited, but not gesture-sensitive) hljs/katex CSS loads below.
       const { meta, opts } = job;
-      const emb = await resolveEmbed(job.md, meta, { imagePolicy: opts.imagePolicy });
+      const emb = await resolveEmbed(job.md, meta, { imagePolicy: opts.imagePolicy, imageSizes: opts.imageSizes });
       await prepareExportAsk(job);
       note = emb.note;
       if (renderedView.querySelector("pre > code")) await ensureHljs(); // so composeStyledHtml highlights the export
@@ -5393,7 +5370,7 @@ const _pbpReaderBoot = (async function () {
       if (info.math) await ensureKatex();
       if (typeof pbpMermaidWarmExport === "function") await pbpMermaidWarmExport(renderedView);
       const epub = pbpBuildEpub({ md, meta, images: emb.fetched, ask: opts.ask, math: !!info.math, hljsCss,
-        viewHeadings: opts.viewHeadings });
+        viewHeadings: opts.viewHeadings, imageSizes: opts.imageSizes });
       await requireExportOwner(job);
       downloadFile(safeTitle + (job.askOnly ? "-qa" : "") + ".epub", epub, "application/epub+zip");
     } catch (e) {

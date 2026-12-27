@@ -235,7 +235,7 @@ function _pbpIsInfoboxTable(node) {
   );
 }
 
-function _pbpSanitizeComplexTableHtml(node) {
+function _pbpSanitizeComplexTableHtml(node, source = false) {
   const isInfobox = _pbpIsInfoboxTable(node);
   const clone = node.cloneNode(true);
   // A raw-HTML passthrough never runs the turndown "mathml" rule (this whole
@@ -259,7 +259,9 @@ function _pbpSanitizeComplexTableHtml(node) {
   // drops, so the site-rules extraction path (which does no attribute
   // pass of its own) converges with the Defuddle path instead of leaking
   // source-page classes into the rendered DOM.
+  const top = source ? clone.querySelectorAll(':is(td,th):is([valign="top" i],[data-callout-title="pbp-valign-top"])') : [];
   _pbpStripDisallowedAttrs(clone, PBP_COMPLEX_TABLE_ATTRS);
+  for (const cell of top) cell.setAttribute("valign", "top");
   if (isInfobox) clone.setAttribute("class", "pbp-infobox");
   return _pbpRawBlockOneLine(clone.outerHTML);
 }
@@ -402,6 +404,29 @@ function _pbpGetTurndown(source = false) {
   if (cached) return cached;
   if (typeof TurndownService === "undefined") return null;
   const td = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced", bulletListMarker: "-" });
+  // Markdown has no paragraph alignment syntax. Keep only the simple inline
+  // vocabulary of explicitly aligned image rows, never page styles or classes.
+  if (source) td.addRule("alignedImageRow", {
+    filter: node => node.nodeName === "P" && /^(left|right|center)$/i.test(node.getAttribute("align") || "") &&
+      !!node.querySelector(":scope > img, :scope > a > img") && !node.closest("table,figure") &&
+      Array.from(node.querySelectorAll("img[width],img[height]")).every(img => !!_pbpInlineImageSize(img)) &&
+      !node.querySelector(":not(a,img,br,em,strong,b,i,sub,small,span)"),
+    replacement: (_, node) => {
+      const row = /** @type {HTMLElement} */ (node.cloneNode(true));
+      for (const img of row.querySelectorAll("img")) {
+        const size = _pbpInlineImageSize(img);
+        img.removeAttribute("width");
+        img.removeAttribute("height");
+        if (size) {
+          if (size.width) img.setAttribute("width", String(size.width));
+          if (size.height) img.setAttribute("height", String(size.height));
+        }
+      }
+      _pbpStripDisallowedAttrs(row, new Set(["href", "src", "alt", "title", "width", "height"]));
+      row.setAttribute("align", (node.getAttribute("align") || "").toLowerCase());
+      return "\n\n" + _pbpRawBlockOneLine(row.outerHTML) + "\n\n";
+    }
+  });
   if (source) td.addRule("sizedInlineImage", {
     filter: node => node.nodeName === "IMG" && !!_pbpInlineImageSize(node),
     replacement: (_, node) => {
@@ -420,8 +445,13 @@ function _pbpGetTurndown(source = false) {
   // A raw tag alone on a line starts a CommonMark HTML block. A backslash
   // hard break keeps both the image and the following links in the paragraph.
   if (source) td.addRule("imageBreak", {
-    filter: node => node.nodeName === "BR" && node.previousElementSibling?.nodeName === "IMG" &&
-      !!_pbpInlineImageSize(node.previousElementSibling),
+    filter: node => {
+      if (node.nodeName !== "BR" || node.previousElementSibling?.nodeName !== "IMG" ||
+          !_pbpInlineImageSize(node.previousElementSibling)) return false;
+      let next = node.nextSibling;
+      while (next?.nodeType === 3 && !next.textContent?.trim()) next = next.nextSibling;
+      return !!next && next.nodeName !== "BR";
+    },
     replacement: () => "\\\n"
   });
   // MathML (LaTeXML/arxiv-html, KaTeX): a <math> carries BOTH presentation MathML
@@ -511,7 +541,7 @@ function _pbpGetTurndown(source = false) {
       // table matches DESCENDANTS only, so the outer table itself never
       // self-triggers.
       if (_pbpIsInfoboxTable(node) || (node.querySelector && node.querySelector("th[rowspan],td[rowspan],th[colspan],td[colspan],table,pre"))) {
-        return "\n\n" + _pbpSanitizeComplexTableHtml(node) + "\n\n";
+        return "\n\n" + _pbpSanitizeComplexTableHtml(node, source) + "\n\n";
       }
       // :scope-limited to this table's own direct rows. A nested <table> now
       // always takes the complex-table passthrough above (querySelector("table")
@@ -542,12 +572,18 @@ function _pbpGetTurndown(source = false) {
       // syntax without inventing a header (which the reader would uppercase).
       // Emit sanitized HTML instead -- same passthrough complex tables use --
       // so the table still renders, with td-only cells and no synthetic th.
-      if (!hasHeader) return "\n\n" + _pbpSanitizeComplexTableHtml(node) + "\n\n";
+      if (!hasHeader) return "\n\n" + _pbpSanitizeComplexTableHtml(node, source) + "\n\n";
       const out = [];
       rows.forEach((row, i) => {
-        const cells = Array.from(row.querySelectorAll(":scope > th, :scope > td")).map(cellMd);
-        out.push("| " + cells.join(" | ") + " |");
-        if (i === 0 && hasHeader) out.push("| " + cells.map(() => "---").join(" | ") + " |");
+        const cells = Array.from(row.querySelectorAll(":scope > th, :scope > td"));
+        out.push("| " + cells.map(cellMd).join(" | ") + " |");
+        if (i === 0) {
+          const separators = cells.map(cell => {
+            const align = source && cell.getAttribute("align")?.toLowerCase();
+            return align === "right" ? "---:" : align === "center" ? ":---:" : align === "left" ? ":---" : "---";
+          });
+          out.push("| " + separators.join(" | ") + " |");
+        }
       });
       const capEl = node.querySelector(":scope > caption");
       let capMd = "";
@@ -1400,25 +1436,32 @@ function pbpMarkFigureCaptions(root, source = null) {
 
 // Only the detached export can merge paragraphs. The live reader needs
 // their original boundaries for saved positions, notes and translation.
-function pbpPrepareExportLayout(root) {
+/** @param {Element} root @param {ReturnType<typeof pbpCaptureImageSizes> | null} [imageSizes] */
+function pbpPrepareExportLayout(root, imageSizes = null) {
   pbpReaderFitTableCells(root);
   pbpMarkFigureCaptions(root);
   for (const p of root.querySelectorAll(".pb-picture")) {
     const note = p.querySelector(":scope > em.pb-caption") || p.nextElementSibling?.querySelector(":scope > em.pb-caption");
     if (!note || !p.firstElementChild?.matches("img, a:has(> img)")) continue;
     const figure = root.ownerDocument.createElement("figure");
-    if (p.lang) figure.lang = p.lang;
-    if (p.dir) figure.dir = p.dir;
+    if (p instanceof HTMLElement && p.lang) figure.lang = p.lang;
+    if (p instanceof HTMLElement && p.dir) figure.dir = p.dir;
     if (p.hasAttribute("data-pbp-source")) figure.dataset.pbpSource = "";
     const caption = root.ownerDocument.createElement("figcaption");
     const line = note.parentElement;
-    if (line.lang) caption.lang = line.lang;
-    if (line.dir) caption.dir = line.dir;
+    if (line?.lang) caption.lang = line.lang;
+    if (line?.dir) caption.dir = line.dir;
     caption.append(...note.childNodes);
     figure.append(p.firstElementChild, caption);
     if (line && line !== p) line.remove();
     if (p.matches("li")) p.replaceChildren(figure);
     else p.replaceWith(figure);
+  }
+  // Sanitization removes transient reader classes. The inert export document
+  // never decodes images, so use the dimensions captured at the export click.
+  // Classify a row's first image last so it can check all its siblings.
+  for (const img of Array.from(root.querySelectorAll("img")).reverse()) {
+    pbpReaderStyleImage(img, root, imageSizes?.get(img.getAttribute("src")));
   }
 }
 
@@ -1457,14 +1500,57 @@ function pbpReaderFitTableCells(root) {
 
 // Reader CSS keeps height:auto. A width-only 2x button uses the decoded ratio,
 // not the height of its original bitmap or the size of the current viewport.
-function pbpReaderImageSize(img) {
+function pbpReaderImageSize(img, natural = img) {
   const pixels = k => /^\d+$/.test(img.getAttribute(k)) ? Number(img.getAttribute(k)) : 0;
   const width = pixels("width"), height = pixels("height");
-  const w = img.naturalWidth, h = img.naturalHeight;
+  const w = natural.naturalWidth, h = natural.naturalHeight;
   return {
     width: width || (height && w && h ? w * height / h : w),
     height: width && w && h ? h * width / w : height || h
   };
+}
+
+// Do not infer layout from a viewport-constrained photo or the dimensions of
+// another occurrence of the same resource. Each occurrence keeps its own width.
+function pbpCaptureImageSizes(root, baseUrl) {
+  const sizes = new Map();
+  for (const img of root.querySelectorAll("img")) {
+    const src = pbpReaderImageSource(img);
+    const { naturalWidth, naturalHeight } = img;
+    if (!src || !naturalWidth || !naturalHeight || img.hasAttribute("srcset") || img.hasAttribute("data-pbp-img-srcset")) continue;
+    sizes.set(pbpExportImageUrl(src, baseUrl), { naturalWidth, naturalHeight });
+  }
+  return sizes;
+}
+
+// The live reader, translation replay and both rich exports share this pass.
+/** @param {HTMLImageElement} img @param {Element | null} [root] @param {{naturalWidth:number, naturalHeight:number}} [natural] */
+function pbpReaderStyleImage(img, root = null, natural = img) {
+  const { width, height } = pbpReaderImageSize(img, natural);
+  const small = height > 0 && height < 48 && (width > 0 || img.hasAttribute("height"))
+    && !img.closest("table, figure, .pb-picture");
+  img.classList.toggle("pb-inline-image", small);
+  if (!small) return;
+
+  // Infer alignment only for standalone rows, not lists or quotes. Check
+  // the structure once, from the first image. CSS waits for every image.
+  const p = img.closest("p");
+  const standalone = root ? p && (p.parentElement === root || p.parentElement?.matches("[data-pbp-reading], [data-pbp-translation]"))
+    : p?.matches("#rendered-view > p, #rendered-view > .pb-tr > p");
+  if (!p || !standalone || p.hasAttribute("align") || p.querySelector("img") !== img) return;
+  const images = p.querySelectorAll("img");
+  if (images.length < 2) return;
+  // A short credit may include links or emphasis after the final row.
+  const last = images[images.length - 1];
+  const after = (last.closest("a") || last).nextElementSibling;
+  for (const node of p.childNodes) {
+    if (node === after && node.nodeName === "BR" && p.textContent.trim().length <= 120) break;
+    if (node.nodeName === "BR" || node.nodeName === "IMG") continue;
+    if (node instanceof HTMLElement && node.matches("a:has(> img:only-child)") && !node.textContent?.trim()) continue;
+    if (node.nodeType === 3 && /^[\s|·•/-]*$/.test(node.textContent || "")) continue;
+    return;
+  }
+  if (!root || !p.querySelector("img:not(.pb-inline-image)")) p.classList.add("pb-image-run");
 }
 
 // Repair changes the display resource only. These internal attributes are
@@ -1887,15 +1973,17 @@ function pbpMapExportImages(md, transform, { dropImageLinks = false, plainAlt = 
     const start = map.at(0), end = map.at(map.length - 1) + 1;
     if (replacement === source.slice(start, end)) return;
     if (inTable) replacement = replacement.replace(/(\\*)\|/g, (whole, slashes) => slashes.length % 2 ? whole : "\\" + whole);
-    patches.push({ start, end, replacement });
+    patches.push({ start, end, replacement, removed: dropImageLinks && !inTable && replacement === "" });
   };
   const rawHtml = (token, map, inTable, imageLink) => {
     // Locate tags without reserializing their enclosing HTML block: closing a
     // partial <div> here would change the Markdown blocks that follow it. DOM
     // parsing of each image is inert and handles quoting/entities for us.
     const tag = /<!--[\s\S]*?(?:-->|$)|<(\/?)([a-z][a-z0-9:-]*)\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
-    let m;
+    let m, previous;
     while ((m = tag.exec(token.raw))) {
+      const before = previous;
+      previous = m;
       if (!m[2]) continue;
       const name = m[2].toLowerCase();
       if (/^(?:script|style|textarea)$/.test(htmlStack.at(-1) || "")) {
@@ -1934,7 +2022,15 @@ function pbpMapExportImages(md, transform, { dropImageLinks = false, plainAlt = 
           return token.block ? _pbpRawBlockOneLine(copy.outerHTML) : _pbpImageHtml(copy.outerHTML);
         }
       });
-      patch(imageLink && replacement === "" && raw === token.raw ? imageLink : own, replacement, inTable);
+      let range = imageLink && replacement === "" && raw === token.raw ? imageLink : own;
+      // Raw reading views and aligned paragraphs contain HTML links rather
+      // than Markdown links. Drop only an otherwise empty enclosing anchor.
+      if (dropImageLinks && replacement === "" && !before?.[1] && before?.[2]?.toLowerCase() === "a" &&
+          !token.raw.slice(before.index + before[0].length, m.index).trim()) {
+        const closing = /^\s*<\/a\s*>/i.exec(token.raw.slice(tag.lastIndex));
+        if (closing) range = map.slice(before.index, tag.lastIndex + closing[0].length);
+      }
+      patch(range, replacement, inTable);
     }
   };
   const containerMap = (raw, text, map) => {
@@ -2000,8 +2096,9 @@ function pbpMapExportImages(md, transform, { dropImageLinks = false, plainAlt = 
             : next === src ? source.slice(own.at(0), own.at(own.length - 1) + 1) : _pbpImageMarkdown(token, next)
         });
         patch(imageLink && replacement === "" ? imageLink : own, replacement, inTable);
-      } else if ((dropImageLinks || plainAlt) && token.type === "link" && token.tokens?.length === 1 &&
-          (token.tokens[0].type === "image" || token.tokens[0].type === "html")) {
+      } else if ((dropImageLinks || plainAlt) && token.type === "link" &&
+          token.tokens?.filter(t => t.raw.trim()).length === 1 &&
+          token.tokens.some(t => t.type === "image" || t.type === "html")) {
         // Removing a paired picture must not leave an empty link. Links
         // with any other content keep their label and their destination.
         walk(token.tokens, token.raw, own, inTable, own);
@@ -2040,10 +2137,15 @@ function pbpMapExportImages(md, transform, { dropImageLinks = false, plainAlt = 
     }
   };
   walk(notes?.tokens || marked.lexer(normalized), normalized, positions);
-  let out = "", at = 0;
+  let out = "", at = 0, previousRemoved = false;
   for (const p of patches.sort((a, b) => a.start - b.start)) {
     if (p.start < at) continue;
-    out += source.slice(at, p.start) + p.replacement; at = p.end;
+    const gap = source.slice(at, p.start);
+    // Only fold separators bounded by two removed picture units.
+    if (!previousRemoved || !p.removed || !/^[ \t|·•/-]*$/.test(gap)) out += gap;
+    out += p.replacement;
+    previousRemoved = p.removed;
+    at = p.end;
   }
   return out + source.slice(at);
 }
@@ -2345,6 +2447,9 @@ html,body{margin:0;background:var(--x-bg)}
 .export-doc :is(blockquote blockquote,blockquote blockquote>div:first-child)>p:first-child{position:relative}
 .export-doc :is(blockquote blockquote,blockquote blockquote>div:first-child)>p:first-child::before{content:"";position:absolute;inset-inline-start:-16px;top:50%;width:14px;height:1px;background:rgba(128,128,128,.4);transform:translateY(-50%)}
 .export-doc img{max-width:100%;height:auto;border-radius:8px;margin:1.5em 0;border:1px solid var(--x-bd)}
+.export-doc img.pb-inline-image{margin:0;border:0;border-radius:0;vertical-align:middle}
+.export-doc img.pb-inline-image[height]:not([width]){height:attr(height px,auto)}
+.export-doc p.pb-image-run{text-align:center}
 .export-doc figure{margin:1.5em 0;text-align:center}
 .export-doc figure img{display:block;margin:0 auto}
 .export-doc figcaption{margin-top:.5em;line-height:1.45;font-size:.875em;color:var(--x-mut)}
@@ -2358,7 +2463,8 @@ html,body{margin:0;background:var(--x-bg)}
 .export-doc .katex:not(.katex-display,.katex-display > .katex){display:inline-grid;max-inline-size:100%;white-space:nowrap;overflow-x:auto;overflow-y:hidden;padding:.4em .2em;margin:-.4em -.2em}
 }
 .export-doc .katex.katex-display{display:block;text-align:center;margin:1em 0}
-.export-doc table:not(.pb-table-wrap>table,.pbp-infobox){display:block;overflow-x:auto}
+.export-doc table:not(.pb-table-wrap>table,.pbp-infobox){display:block;width:max-content;max-width:100%;overflow-x:auto}
+.export-doc td:has(>:is(h1,h2,h3,h4,h5,h6):first-child,>:is(strong,b):first-child+br){vertical-align:top}
 .export-doc table{border-collapse:collapse;width:100%;margin:1.5em 0;font-size:.9375em;border:1px solid var(--x-bd);border-radius:8px;overflow:hidden}
 .export-doc th,.export-doc td{padding:10px 16px;border-bottom:1px solid var(--x-bdl);overflow-wrap:anywhere}.export-doc :is(th,td):not([align]){text-align:start}
 .export-doc table :is(td,th) img{margin:.25em 0;vertical-align:middle}
@@ -3062,7 +3168,7 @@ function composeStyledHtml(canonicalMd, meta, opts) {
   if (typeof document !== "undefined" && /#fn:|<(?:table|img)\b/.test(article)) {
     const tmp = _pbpConvertScratchDiv();
     tmp.innerHTML = article;
-    pbpPrepareExportLayout(tmp);
+    pbpPrepareExportLayout(tmp, opts.imageSizes);
     pbpWireExportFootnoteIds(tmp, { xmlSafeColon: false });
     article = tmp.innerHTML;
   }

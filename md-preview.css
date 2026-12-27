@@ -1175,10 +1175,9 @@ body.tr-bilingual #rendered-view .pb-tr em.pb-caption { font-size: 0.93em; }
   text-align: center;
   &:not(:lang(zh), :lang(ja), :lang(ko)) { text-wrap: balance; }
   /* Hidden lazy copies may lack dimensions. Pair the credit with the
-     visible original and drop only the breaks after hidden duplicates. */
+     visible original. The translation owns its shared row breaks. */
   & + .pb-tr > p:only-child:has(> [data-pb-tr-dup][hidden]) {
     text-align: center;
-    & > [data-pb-tr-dup][hidden] + br { display: none; }
   }
 }
 
@@ -1308,7 +1307,7 @@ body.tr-bilingual #rendered-view .pb-tr em.pb-caption { font-size: 0.93em; }
   border-bottom: 1px solid var(--border-light);
 }
 /* Keep side-by-side headings aligned when their descriptions wrap unevenly. */
-#rendered-view td:has(> :is(h1, h2, h3, h4, h5, h6):first-child) {
+#rendered-view td:has(> :is(h1, h2, h3, h4, h5, h6):first-child, > :is(strong,b):first-child + br) {
   vertical-align: top;
   text-wrap: pretty;
 }
@@ -1395,7 +1394,7 @@ body.tr-only #rendered-view .pb-table-wrap:has(> table[data-pb-tr-done]:not(.pb-
    block, in a blockquote/list, wherever -- while a table that IS wrapped
    (.pb-table-wrap > table) is excluded so it keeps using the wrap's own
    scroll container instead of double-containing. */
-#rendered-view table:not(.pb-table-wrap > table, .pbp-infobox) { display: block; overflow-x: auto; }
+#rendered-view table:not(.pb-table-wrap > table, .pbp-infobox) { display: block; width: max-content; max-width: 100%; overflow-x: auto; }
 
 /* Mermaid figures (md-mermaid.js): the rendered data-URI diagram that
    replaces its hidden source fence. Background stays transparent — the SVG

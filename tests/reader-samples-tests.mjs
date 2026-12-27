@@ -688,7 +688,7 @@ async function checkInlineImages(page) {
     const p = pbpAiBlockEl(w.n).nextElementSibling.querySelector('p');
     p.scrollIntoView({ block: 'center', behavior: 'instant' });
     const s = getComputedStyle(p);
-    return [st.mode, p.textContent.trim(), s.textAlign, p.querySelectorAll('[hidden]').length,
+    return [st.mode, p.textContent.trim(), s.textAlign, p.querySelectorAll(':is(a, img)[hidden]').length,
       Math.round(p.getBoundingClientRect().height / parseFloat(s.lineHeight))];
   });
   assert.deepEqual(paired, ['bilingual', '两项下载', 'center', 2, 1]);
