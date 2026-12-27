@@ -2533,9 +2533,8 @@ const _pbpReaderBoot = (async function () {
   // markdown and a title only, never account/tags/description. Writes the
   // transcript as the canonical markdown and then REPLACES THE ARTICLE IN
   // PLACE -- rail, exports, Ask, and translation carry on against the new
-  // text. Callers: the pending/restore branch below (extraction failed on a
-  // video page but captions exist) and md-video.js's track-switch,
-  // AI-punctuation and first-run promotion passes.
+  // text. md-video.js calls this for track switches, AI punctuation and
+  // first-run promotion.
   // videoTranscript marks the payload as ALREADY being a transcript, so an F5
   // keeps this exact markdown instead of re-deriving one from the session
   // (which would silently drop the AI punctuation).
@@ -2674,9 +2673,8 @@ const _pbpReaderBoot = (async function () {
     // controls is wired AFTER this branch's return, so they are lit but dead.
     // The class hides exactly those two; the title, URL, engine badge, engine
     // status and the retry button are what the reader can actually act on here,
-    // and the video panel (mounted onto this same shell below) stays visible
-    // because it IS wired. Added once, never removed: every path out of this
-    // branch reloads the page.
+    // including the video panel if storage fails and we have to mount it
+    // here. Every path out of this branch reloads the page.
     document.body.classList.add("md-shell");
     const titleEl0 = document.getElementById("preview-title");
     if (titleEl0) { titleEl0.textContent = title || t("mdPreviewUntitled"); titleEl0.title = title || ""; }
@@ -2691,9 +2689,6 @@ const _pbpReaderBoot = (async function () {
     // the barrier has passed.
     if (typeof pbpVideoDetect === "function" && pbpVideoDetect(sourceTabUrl || url)) {
       document.body.classList.add("video-mode");
-      // Warm the lazy video module in parallel with extraction — by the time
-      // the mount points below await it, the fetch is usually done.
-      ensureVideoModule().catch(() => { /* swallow-ok: speculative video module preload; actual mount awaits and logs on failure */ });
     }
     pbpReaderSchemeVideoSettled();
 
@@ -2883,9 +2878,7 @@ const _pbpReaderBoot = (async function () {
       }
       // inFlight stays HELD past this point (audit B4): the old release here
       // let a .src-seg retry or engine switch run concurrently with the
-      // video branch's caption session and payload writes below, racing two
-      // writers for MP_KEY. Non-video pages release right after detection;
-      // video pages hold it until this attempt's terminal decision.
+      // video branch's fallback write below, racing two writers for MP_KEY.
       if (pr && pr.ok) { location.reload(); return; }
       if (sourceEl) {
         sourceEl.removeAttribute("aria-busy");
@@ -2962,80 +2955,12 @@ const _pbpReaderBoot = (async function () {
           pbpExtractFailPrimary(pr && pr.error, attemptedEngine, !!alt, canReopen && engine === "local")
         );
       }
-      // Video pages reach HERE, not the canonical-markdown guard further down:
-      // a bilibili/YouTube watch page has no article to extract, so the
-      // extraction reports "empty" and this branch renders the error and
-      // returns. Mount the panel over that error shell too -- for a video page
-      // the video IS the content, so "extraction failed" is not the whole
-      // story. (Fixing only the later guard is why bilibili still showed a
-      // bare error after the previous round.)
-      // md-video.js stopped being a defer script when it went lazy
-      // (ensureVideoModule above); the chain waited for here is the rest of
-      // md-preview.html's defer list, which continues past this file through
-      // md-ai-core / md-translate / md-dict / md-ask / md-highlight /
-      // md-vocab-echo / md-reader / md-skim. This async flow can resume ahead
-      // of them (storage/sendMessage round-trips vary), and the typeof guards
-      // then silently skipped the mount -- the intermittent "no panel" of six
-      // device rounds. The pbpVideo* globals probed below come from the lazy
-      // module instead and stay typeof-guarded; ensureVideoModule() is awaited
-      // before the mount itself.
-      await pbpDeferredScriptsReady;
-      // Extraction dead-ended, but on a video page the transcript IS the
-      // article: try the capture session and, when it yields captions,
-      // rebuild the page THROUGH the canonical payload + reload so the normal
-      // path (rail, TOC, exports, Ask, translation) runs on the transcript.
-      // Reloads exactly ONCE and only with segments: the payload written is a
-      // full one, so the reloaded page never re-enters this branch.
-      const vDetectedErr = typeof pbpVideoDetect === "function" ? pbpVideoDetect(sourceTabUrl || url) : null;
-      if (vDetectedErr) {
+      // A watch page may have no extractable article. Rebuild it once as
+      // the normal fallback article and let its panel fetch and promote
+      // captions in place. Capturing here as well would repeat the whole
+      // request chain after the reload whenever the first attempt came up empty.
+      if (typeof pbpVideoDetect === "function" && pbpVideoDetect(sourceTabUrl || url)) {
         document.body.classList.add("video-mode");
-        // The warm-up started at the top of this branch need not be done yet,
-        // and every probe below (the capture session, the transcript and
-        // state builders) is an md-video.js global: wait for it first, or a
-        // late module silently skips the caption attempt.
-        try { await ensureVideoModule(); }
-        catch (e) { console.warn("[pbp-video] module load failed on error shell:", (e && e.name) || "", (e && e.message) || e); }
-        // inFlight is still held from the dispatch above (audit B4).
-        let committed = false;
-        let vSession = null;
-        if (pr?.error !== "slot_changed" && typeof window.pbpPrepareVideoSession === "function") {
-          try { vSession = await window.pbpPrepareVideoSession({ pageUrl: sourceTabUrl || url, tabId: srcTabId }); }
-          catch (e) { console.warn("[pbp-video] session failed on error shell:", (e && e.message) || e); }
-        }
-        if (vSession && vSession.granted && vSession.segments && vSession.segments.length
-            && typeof pbpVideoTranscriptMarkdown === "function" && typeof pbpVideoTranscriptMeta === "function") {
-          // audit B1: this commit used to pass no videoState at all, so the
-          // committed page could never hydrate -- every later F5 re-fetched
-          // captions over the network and re-derived the default track.
-          // Same state constructor as the panel's promotion commit.
-          const commitMeta = pbpVideoTranscriptMeta(vSession, title, sourceTabUrl || url);
-          const vState = typeof pbpVideoStateBuild === "function" ? pbpVideoStateBuild({
-            detected: vDetectedErr, track: vSession.track || null, tracks: vSession.tracks || [],
-            segments: vSession.segments, aiParas: null, wasUnpunct: vSession.wasUnpunct === true,
-            aiPunct: false, meta: commitMeta
-          }) : undefined;
-          committed = await window.pbpVideoCommitTranscript(
-            pbpVideoTranscriptMarkdown(vSession.segments, commitMeta),
-            title || "",
-            { aiPunct: false, reason: "video-promotion", videoState: vState }
-          );
-        }
-        if (committed) {
-          // PHASE-1 BOUNDARY. The committer no longer reloads -- replacing the
-          // article in place is the whole point of this campaign -- but this
-          // shell returns long before the article runtime is built, so the
-          // transcript it just persisted has no pipeline to be swapped into.
-          // The reload therefore belongs to the caller, and here it is.
-          location.reload();
-          return; // reload under way; do not also mount the panel
-        }
-        // No captions in hand (audit B5b): rebuild THIS page as the
-        // synthesized-article page instead of parking on the half shell. The
-        // reloaded page's empty-content guard synthesizes the title+link
-        // article and enters the FULL progressive runtime -- rail, exports,
-        // engine-switch badges and the in-place promotion pipeline all exist
-        // there, none of which this shell has. The caption auto-boot then
-        // re-runs the chain with the runtime present.
         try {
           // Follow another writer only when it has supplied an article.
           // Reloading a rejected pending/restore record re-enters this shell.
@@ -3048,6 +2973,7 @@ const _pbpReaderBoot = (async function () {
             await chrome.storage.local.set({ [MP_KEY]: {
               markdown: "", title: title || "", url, baseUrl, sourceTabUrl, tabId: srcTabId,
               source: pbpNormalizeExtractEngine(attemptedEngine),
+              author, published, site, image, lang: info.lang || "",
               sourceIncognito, ...handedBookmarkUrl, bookmarkDraft, account: bookmarkAccount, tags, description: bookmarkNotes,
               videoReaderTabId: _initialVideoTabId, ts: _nextVideoSlotTs(cur1), nonce: _pageNonce
             } });
@@ -3068,13 +2994,13 @@ const _pbpReaderBoot = (async function () {
         // which needs a pbpVideoDoc to key off and a reload applier.
         if (!window.pbpVideoDoc) window.pbpVideoDoc = { kind: "video-fallback", descriptionMarkdown: "" };
         _applyArticleCommit = () => { location.reload(); };
-        inFlight = false;
-      } else {
-        inFlight = false;
+        // Scripts after md-preview.js may still be loading on a fast failure.
+        await pbpDeferredScriptsReady;
+        try { await ensureVideoModule(); } catch (_) { /* swallow-ok: load failure is reported once by the pbpVideoInit availability check below */ }
+        if (typeof pbpVideoInit === "function") pbpVideoInit({ pageUrl: sourceTabUrl || url, title: title, tabId: srcTabId, account: libraryOwner });
+        else console.warn("[pbp-video] mount unavailable: md-video.js failed to load");
       }
-      try { await ensureVideoModule(); } catch (_) { /* swallow-ok: load failure is reported once by the pbpVideoInit availability check below */ }
-      if (typeof pbpVideoInit === "function") pbpVideoInit({ pageUrl: sourceTabUrl || url, title: title, tabId: srcTabId, account: libraryOwner });
-      else console.warn("[pbp-video] mount unavailable: md-video.js failed to load");
+      inFlight = false;
       applyAvailability(attemptedEngine);
     }
     if (sourceEl) {
@@ -3274,9 +3200,8 @@ const _pbpReaderBoot = (async function () {
     const vDetected = typeof pbpVideoDetect === "function" ? pbpVideoDetect(sourceTabUrl || url) : null;
     if (vDetected) {
       document.body.classList.add("video-mode");
-      // md-video.js's own globals come from the lazy load, and nothing on
-      // this path has started it yet: the shell branch above is the only
-      // early warm-up. Wait for it HERE, before the hydration gate
+      // md-video.js's own globals come from the lazy load.
+      // Wait for it HERE, before the hydration gate
       // (pbpVideoStateValidate) and the placeholder title escaper below
       // probe for them -- without this they were never loaded in time, so
       // every F5 of a committed transcript declined hydration and refetched.

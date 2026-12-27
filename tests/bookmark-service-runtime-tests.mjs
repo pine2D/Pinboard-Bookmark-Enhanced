@@ -2115,6 +2115,31 @@ try{
       assert.equal(await video.evaluate(()=>window.pbpVideoCommitTranscript('First cue.','Video',{reason:'video-promotion'})),true);
       assert.equal((await slot('rewrite-video')).videoTranscript,true);
     }finally{await video.close();await worker.evaluate(()=>chrome.storage.local.remove('md_preview_data_rewrite-video'));}
+    // The failed extraction and its fallback article are one opening. With
+    // a standing caption grant, only an explicit retry should fetch again.
+    const bili='https://www.bilibili.com/video/BV1xx411c7mD';
+    await put('rewrite-retry',{pending:true,engine:'local',tabId:987654,url:bili,sourceTabUrl:bili,title:'Video',account,ts});
+    const retryPage=await ctx.newPage();
+    try{
+      await retryPage.addInitScript(()=>{
+        if(location.search!=='?k=rewrite-retry')return;
+        const contains=chrome.permissions.contains.bind(chrome.permissions);
+        chrome.permissions.contains=(opts,...rest)=>opts.origins?.includes('https://api.bilibili.com/*')?Promise.resolve(true):contains(opts,...rest);
+        const fetchLocal=window.fetch.bind(window);
+        window.fetch=async(input,...rest)=>{
+          if(!String(input).startsWith('https://api.bilibili.com/x/web-interface/view?'))return fetchLocal(input,...rest);
+          sessionStorage.captionAttempts=String(Number(sessionStorage.captionAttempts||0)+1);
+          return new Response(null,{status:503});
+        };
+      });
+      await retryPage.goto(pageUrl+'md-preview.html?k=rewrite-retry',{waitUntil:'commit'});
+      const retry=retryPage.locator('.pbv-retry');
+      await retry.waitFor({state:'visible'});
+      assert.equal(await retryPage.evaluate(()=>window.pbpVideoDoc?.kind),'video-fallback');
+      assert.equal(await retryPage.evaluate(()=>sessionStorage.captionAttempts),'1','both shell and article fetched captions');
+      await retry.click();
+      await retryPage.waitForFunction(()=>sessionStorage.captionAttempts==='2'&&window.pbpVideoSession?.error==='view');
+    }finally{await retryPage.close();await worker.evaluate(()=>chrome.storage.local.remove('md_preview_data_rewrite-retry'));}
     console.log('reader slot rewrites (article and transcript restore records, transcript commit, video error shell rebuild) keep the bookmark address and the page address');
   });
   await block('reader transcript reload after a clock rollback',['linkding'],async()=>{
