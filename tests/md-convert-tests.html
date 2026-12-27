@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1134"><title>md-convert Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1139"><title>md-convert Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -6588,7 +6588,37 @@ window._pbpBatch3HardeningDone = (async () => {
       !/onerror|style=/.test(button) && new DOMParser().parseFromString(renderMarkdown(button), "text/html")
         .querySelector('a[href="https://project.invalid/get"] > img')?.alt === "Get [zip]", button);
     assertEq(applyImagePolicy(button, { policy: "strip" }), "", "Project: no empty link after removing a sized image");
-    check("Project: sized button description reaches plain text", markdownToPlainText(button).includes("Get"));
+    assertEq(markdownToPlainText(button), "Get [zip]", "Project: literal button label, no URL or Markdown escapes");
+    const baseUrl = "https://project.invalid/";
+    const convert = html => htmlToMarkdown(html, { baseUrl });
+    const docOf = md => new DOMParser().parseFromString(renderMarkdown(md), "text/html");
+    const hero = '<img alt="Trail" src="map.png" width="1200" height="800">';
+    const photos = convert('<p><a href="/full">' + hero + '</a></p><p>' + hero + '<br><em>Figure 1</em></p>');
+    check("Project: linked and captioned photos still use Markdown",
+      !photos.includes("<img") && photos.includes("[![Trail]") && docOf(photos).querySelector("p > img + br + em"), photos);
+    const line = '<img alt="MIT" src="badge.svg" width="90" height="20"><br>By <a href="/team">the crew</a>.';
+    const lines = docOf(convert('<p>' + line + '</p><ul><li>' + line + '</li></ul>'));
+    check("Project: an inline image before a hard break preserves paragraph and list links",
+      lines.querySelector("p > img + br + a") && lines.querySelector("li img + br + a"), lines.body.innerHTML);
+    const changed = convert('<p><a href="/get"><img src="get.svg" alt="v1] Get | now" width="160"></a></p>');
+    check("Project: rewriting an image destination cannot break the surrounding link or label",
+      docOf(applyImagePolicy(changed, { baseUrl })).querySelector('a[href$="/get"] img[src="https://project.invalid/get.svg"]')?.alt === "v1] Get | now");
+    const oneAxis = extractProjectSample(doc => {
+      doc.querySelector('img[alt="Download"]').removeAttribute("width");
+      const lee = doc.querySelector('img[alt="Lee"]');
+      lee.removeAttribute("height");
+      lee.srcset = baseUrl + "lee?w=20 1x, " + baseUrl + "lee?w=40 2x";
+      doc.querySelector("article").insertAdjacentHTML("beforeend", '<ul><li>By ' + lee.outerHTML + ' Lee</li></ul>');
+    }).rendered;
+    check("Project: preserve one-axis links and inline avatars in tight lists despite 1x srcset",
+      linked(oneAxis, "Download", "download") && oneAxis.querySelector('img[alt="Download"][height="28"]:not([width])') &&
+      oneAxis.querySelectorAll('img[alt="Lee"][width="20"]').length === 2 && oneAxis.querySelector('li img[alt="Lee"]'));
+    const styled = extractProjectSample(doc => {
+      doc.querySelector('img[alt="Download"]').style.cssText = "max-height:28px;border-width:1px";
+      doc.querySelector('img[alt="Lee"]').style.width = "1em";
+    });
+    check("Project: preserve labelled buttons despite incidental CSS, skip ambiguous em units",
+      linked(styled.rendered, "Download", "download") && !has(styled.rendered, "Lee"));
     check("Project: top alignment is already lost in extraction",
       source.querySelectorAll('td[valign="top"]').length === 2 && !extracted.querySelector("td[valign]"));
     check("Project: badge paragraph alignment is lost in conversion",

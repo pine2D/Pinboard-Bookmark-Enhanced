@@ -2467,8 +2467,8 @@ function pbpLightboxEligibleImage(img) {
     return Math.min(rw, rh) >= PBP_LB_MIN_SHORT && Math.max(rw, rh) >= PBP_LB_MIN_LONG;
   }
   if (img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
-    return Math.min(img.naturalWidth, img.naturalHeight) >= PBP_LB_MIN_SHORT
-      && Math.max(img.naturalWidth, img.naturalHeight) >= PBP_LB_MIN_LONG;
+    const { width, height } = pbpReaderImageSize(img);
+    return Math.min(width, height) >= PBP_LB_MIN_SHORT && Math.max(width, height) >= PBP_LB_MIN_LONG;
   }
   const aw = parseInt(img.getAttribute("width") || "0", 10);
   const ah = parseInt(img.getAttribute("height") || "0", 10);

@@ -1170,6 +1170,7 @@ body.tr-bilingual #rendered-view .pb-tr em.pb-caption { font-size: 0.93em; }
   border-radius: 0;
   vertical-align: middle;
 }
+#rendered-view img.pb-inline-image[height]:not([width]) { height: attr(height px, auto); }
 #rendered-view p.pb-image-run:not(:has(img:not(.pb-inline-image))) {
   text-align: center;
   &:not(:lang(zh), :lang(ja), :lang(ko)) { text-wrap: balance; }

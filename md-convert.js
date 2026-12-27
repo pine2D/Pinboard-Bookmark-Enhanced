@@ -384,9 +384,17 @@ function _pbpInlineImageSize(img) {
   const pixel = value => /^\d{1,4}$/.test(value) && +value > 0 && +value <= 8192 ? +value : 0;
   const width = pixel(hint ? hint[1] : img.getAttribute("width"));
   const height = pixel(hint ? hint[2] : img.getAttribute("height"));
-  if (!width || !img.getAttribute("src") || img.closest("figure,table,pre,code")) return null;
-  if (!img.closest("a[href]") && !img.closest("p,li")?.textContent.trim()) return null;
+  if ((!width && !height) || !img.getAttribute("src") || img.closest("figure,table,pre,code")) return null;
+  const link = img.closest("a[href]");
+  if (!link && !img.closest("p,li")?.textContent.trim()) return null;
+  // Preserve ordinary Markdown for linked screenshots and captioned photos.
+  // A width alone is ambiguous; allow button widths only on links.
+  if (height ? height >= 48 : width > (link ? 240 : 47)) return null;
   return { width, height };
+}
+
+function _pbpImageHtml(html) {
+  return _pbpRawBlockOneLine(html).replace(/[[\]|]/g, c => "&#" + c.charCodeAt(0) + ";");
 }
 
 function _pbpGetTurndown(source = false) {
@@ -403,11 +411,18 @@ function _pbpGetTurndown(source = false) {
       const image = /** @type {HTMLImageElement} */ (node.cloneNode(false));
       _pbpStripDisallowedAttrs(image, new Set(["alt", "title", "src"]));
       if (!image.hasAttribute("src")) return td.escape(node.getAttribute("alt") || "");
-      image.setAttribute("width", String(width));
+      if (width) image.setAttribute("width", String(width));
       if (height) image.setAttribute("height", String(height));
       // Keep brackets in alt/title from closing the surrounding Markdown link.
-      return _pbpRawBlockOneLine(image.outerHTML).replace(/[[\]|]/g, c => "&#" + c.charCodeAt(0) + ";");
+      return _pbpImageHtml(image.outerHTML);
     }
+  });
+  // A raw tag alone on a line starts a CommonMark HTML block. A backslash
+  // hard break keeps both the image and the following links in the paragraph.
+  if (source) td.addRule("imageBreak", {
+    filter: node => node.nodeName === "BR" && node.previousElementSibling?.nodeName === "IMG" &&
+      !!_pbpInlineImageSize(node.previousElementSibling),
+    replacement: () => "\\\n"
   });
   // MathML (LaTeXML/arxiv-html, KaTeX): a <math> carries BOTH presentation MathML
   // and the TeX source (alttext attr, or <annotation encoding="application/x-tex">).
@@ -899,7 +914,7 @@ function htmlToMarkdown(html, opts) {
 // ---- Convert Markdown to plain text (for AI prompts) ----
 function markdownToPlainText(markdown) {
   if (typeof marked !== "undefined" && /<img\b/i.test(markdown)) {
-    markdown = pbpMapExportImages(markdown, image => /^<img\b/i.test(image.raw) ? image.alt() : image.raw);
+    markdown = pbpMapExportImages(markdown, image => image.raw, { plainAlt: true });
   }
   if (typeof pbpMarkdownToPlainText === "function") return pbpMarkdownToPlainText(markdown);
   if (!markdown) return "";
@@ -1447,7 +1462,7 @@ function pbpReaderImageSize(img) {
   const width = pixels("width"), height = pixels("height");
   const w = img.naturalWidth, h = img.naturalHeight;
   return {
-    width: width || w,
+    width: width || (height && w && h ? w * height / h : w),
     height: width && w && h ? h * width / w : height || h
   };
 }
@@ -1837,7 +1852,7 @@ function _pbpImageMarkdown(token, src) {
   return "![" + alt + "](" + dest + title + ")";
 }
 
-function pbpMapExportImages(md, transform, { dropImageLinks = false } = {}) {
+function pbpMapExportImages(md, transform, { dropImageLinks = false, plainAlt = false } = {}) {
   const source = String(md || "");
   if (!/!\[|<img\b/i.test(source)) return source;
   if (typeof marked === "undefined") throw new Error("markdown-lexer-unavailable");
@@ -1900,6 +1915,10 @@ function pbpMapExportImages(md, transform, { dropImageLinks = false } = {}) {
       const own = map.slice(m.index, m.index + m[0].length);
       const raw = source.slice(own.at(0), own.at(own.length - 1) + 1);
       const src = img.getAttribute("src") || "", alt = img.getAttribute("alt") || "";
+      if (plainAlt) {
+        patch(imageLink && raw === token.raw ? imageLink : own, alt, false);
+        continue;
+      }
       const altText = () => token.block ? _pbpRawBlockOneLine(_xmlEscape(alt)) : _pbpImageAltMarkdown(alt);
       const replacement = transform({
         raw, src,
@@ -1911,7 +1930,8 @@ function pbpMapExportImages(md, transform, { dropImageLinks = false } = {}) {
           // Responsive candidates must never override an exported canonical
           // src. Without src, preserve srcset as the image's only source.
           if (next && copy.hasAttribute("srcset") && (embed || baseUrl)) copy.removeAttribute("srcset");
-          return copy.outerHTML === img.outerHTML ? raw : _pbpRawBlockOneLine(copy.outerHTML);
+          if (copy.outerHTML === img.outerHTML) return raw;
+          return token.block ? _pbpRawBlockOneLine(copy.outerHTML) : _pbpImageHtml(copy.outerHTML);
         }
       });
       patch(imageLink && replacement === "" && raw === token.raw ? imageLink : own, replacement, inTable);
@@ -1980,7 +2000,7 @@ function pbpMapExportImages(md, transform, { dropImageLinks = false } = {}) {
             : next === src ? source.slice(own.at(0), own.at(own.length - 1) + 1) : _pbpImageMarkdown(token, next)
         });
         patch(imageLink && replacement === "" ? imageLink : own, replacement, inTable);
-      } else if (dropImageLinks && token.type === "link" && token.tokens?.length === 1 &&
+      } else if ((dropImageLinks || plainAlt) && token.type === "link" && token.tokens?.length === 1 &&
           (token.tokens[0].type === "image" || token.tokens[0].type === "html")) {
         // Removing a paired picture must not leave an empty link. Links
         // with any other content keep their label and their destination.

@@ -3615,16 +3615,22 @@ function _pbpTrMarkSharedImages(orig, tr) {
   const copies = tr.querySelectorAll(PBP_TR_PICTURE);
   if (!copies.length) return;
   const sources = orig.querySelectorAll(PBP_TR_PICTURE);
+  const unique = new Map();
+  if (copies.length === sources.length && copies.length > 1) for (const source of sources) {
+    const key = pbpReaderImageSource(source);
+    unique.set(key, unique.has(key) ? null : source);
+  }
   copies.forEach((img, i) => {
     const src = img.getAttribute("src");
     const source = sources[i];
     const match = copies.length === sources.length && src && src === pbpReaderImageSource(source)
       && !img.hasAttribute("srcset") && !source.hasAttribute("srcset") && !source.hasAttribute("data-pbp-img-srcset");
-    // Plain image slots intentionally carry no layout. Reapply dimensions
-    // only to the matching occurrence, even if its URL is used twice.
-    if (match) {
+    // A translation can reorder image slots. A unique source can still
+    // supply dimensions, but only an in-order match can be hidden.
+    const sized = match ? source : src && unique.get(src);
+    if (sized && !img.hasAttribute("srcset") && !sized.matches("[srcset],[data-pbp-img-srcset]")) {
       for (const name of ["width", "height"]) {
-        const size = source.getAttribute(name);
+        const size = sized.getAttribute(name);
         if (/^\d{1,4}$/.test(size)) img.setAttribute(name, size);
       }
     }

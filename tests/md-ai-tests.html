@@ -17486,6 +17486,9 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       pbpReaderStyleImage(avatar);
       assert(img.classList.contains("pb-inline-image") && avatar.classList.contains("pb-inline-image"), "classify by intended size");
       assert(!pbpLightboxEligibleImage(avatar) && !_pbpExplainEligibleImage(avatar), "small avatar must not expose zoom or vision");
+      avatar.hidden = true;
+      assert(!pbpLightboxEligibleImage(avatar) && !_pbpExplainEligibleImage(avatar), "zero layout box must not expose zoom or vision");
+      avatar.hidden = false;
       assert(!_pbpTrHasText(pbpAiShield(pbpAiMdOf(1)).text), "the linked button is not a translation request");
       const prior = "Picture ![Lee](" + icon + ") here.";
       assertEq(pbpAiMdOf(2), prior, "standard I slot");
@@ -17494,6 +17497,12 @@ suite("Reader Vision pure helpers (P1-C)", () => {
       change("translated");
       const copy = view.querySelector(".pb-tr img");
       assert(copy.width === 20 && !copy.hidden && !copy.closest("[hidden]"), "copy stays an inline icon");
+      const orig = document.createElement("p"), tr = document.createElement("div");
+      orig.append("From ", avatar.cloneNode(), " to ", img.cloneNode());
+      tr.innerHTML = '<p>To <img src="' + button + '"> from <img src="' + icon + '"></p>';
+      _pbpTrMarkSharedImages(orig, tr);
+      assertEq([...tr.querySelectorAll("img")].map(i => i.width).join(","), "160,20", "reordered unique sources");
+      assert(!tr.querySelector("[hidden]"), "reordering cannot authorize deduplication");
     });
   });
 

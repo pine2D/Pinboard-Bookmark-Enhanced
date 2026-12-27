@@ -2085,7 +2085,7 @@ function _pbpPickMediaWiki2xSrc(srcset) {
 // filters, but don't let a navigation thumbnail take the article photo with it.
 function _pbpPrepareArticleImages(root) {
   const keep = new Set(), small = [];
-  const pixels = n => Number.isInteger(n) && n >= 12 && n <= 8192;
+  const pixels = n => n === Infinity || (n >= 12 && n <= 8192);
   const positive = value => {
     const n = Number.parseInt(value, 10);
     return n > 0 ? n : Infinity;
@@ -2099,20 +2099,24 @@ function _pbpPrepareArticleImages(root) {
     const w = dimension("width"), h = dimension("height");
     if (Math.min(w, h) >= 33) { keep.add(key); continue; }
     const link = img.closest("a[href]");
-    const text = img.closest("p");
+    const text = img.closest("p,li");
     const labelled = (img.getAttribute("alt") || "").trim();
     // Rescue only unambiguous pixel sizes in prose or a labelled image link.
     // A percent, em, hidden sprite or tiny tracking beacon is not such a hint.
     if (labelled && pixels(w) && pixels(h) && (link || text?.textContent.trim()) &&
         style?.display !== "none" && style?.visibility !== "hidden" && style?.opacity !== "0" &&
         !img.closest("nav,header,footer,aside,button,figure,table,pre,code,[hidden],[aria-hidden=true],[role=presentation]") &&
-        ["width", "height"].every(name => /^\s*\d+(?:px)?\s*$/.test(style?.[name] || img.getAttribute(name) || ""))) {
+        ["width", "height"].every(name => [style?.[name], img.getAttribute(name)].every(value =>
+          !value || (/^\s*\d+(?:px)?\s*$/.test(value) && Number.parseInt(value, 10) >= 12)))) {
       // This allowlisted attribute survives the extractor, like pbp-infobox.
       // Only bounded integers cross the bridge, never arbitrary CSS or URLs.
-      img.setAttribute("data-callout-title", "pbp-size:" + w + "x" + h);
-      for (const name of ["width", "height"]) {
-        img.removeAttribute(name);
-        style?.removeProperty(name);
+      img.setAttribute("data-callout-title", "pbp-size:" + (w === Infinity ? 0 : w) + "x" + (h === Infinity ? 0 : h));
+      // After the lazy/srcset pass a canonical source is available. Defuddle
+      // would otherwise infer a small width from the 1x URL or border-width.
+      for (const name of ["width", "height", "style"]) img.removeAttribute(name);
+      if (img.getAttribute("src")) {
+        img.removeAttribute("srcset");
+        img.removeAttribute("data-srcset");
       }
       keep.add(key);
     } else {

@@ -4843,8 +4843,8 @@ function _pbpExplainEligibleImage(img) {
   if (img.isConnected) {
     if (Math.min(rw, rh) < PBP_VISION_MIN_IMG_SHORT || Math.max(rw, rh) < PBP_VISION_MIN_IMG_LONG) return false;
   } else if (img.complete) {
-    if (Math.min(img.naturalWidth, img.naturalHeight) < PBP_VISION_MIN_IMG_SHORT
-        || Math.max(img.naturalWidth, img.naturalHeight) < PBP_VISION_MIN_IMG_LONG) return false;
+    const { width, height } = pbpReaderImageSize(img);
+    if (Math.min(width, height) < PBP_VISION_MIN_IMG_SHORT || Math.max(width, height) < PBP_VISION_MIN_IMG_LONG) return false;
   } else {
     return false;
   }
