@@ -1172,7 +1172,13 @@ body.tr-bilingual #rendered-view .pb-tr em.pb-caption { font-size: 0.93em; }
 }
 #rendered-view p.pb-image-run:not(:has(img:not(.pb-inline-image))) {
   text-align: center;
-  text-wrap: balance;
+  &:not(:lang(zh), :lang(ja), :lang(ko)) { text-wrap: balance; }
+  /* Hidden lazy copies may lack dimensions. Pair the credit with the
+     visible original and drop only the breaks after hidden duplicates. */
+  & + .pb-tr > p:only-child:has(> [data-pb-tr-dup][hidden]) {
+    text-align: center;
+    & > [data-pb-tr-dup][hidden] + br { display: none; }
+  }
 }
 
 /* Lists */

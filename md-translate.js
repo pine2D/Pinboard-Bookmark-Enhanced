@@ -3613,6 +3613,11 @@ function _pbpTrImageUnit(img) {
 function _pbpTrMarkSharedImages(orig, tr) {
   const copies = tr.querySelectorAll(PBP_TR_PICTURE);
   if (!copies.length) return;
+  // A cached image can finish loading while its translation is detached,
+  // before the reader's capture listener can see it.
+  for (const img of copies) {
+    if (img.complete && img.naturalWidth) pbpReaderStyleImage(img);
+  }
   const sources = orig.querySelectorAll(PBP_TR_PICTURE);
   if (copies.length !== sources.length) return;
   copies.forEach((img, i) => {

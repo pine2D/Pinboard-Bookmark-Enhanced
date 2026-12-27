@@ -1816,6 +1816,34 @@ function pbpReaderInitScroll(url, renderedView, readingBlocks) {
   return { restoreInitial, restore, leave, cancel, translationRestored, pendingBlock: () => afterReplay?.n };
 }
 
+// Use intrinsic size without layout reads. A photo squeezed into a narrow
+// column is still a photo. Both load events and translation replay use this.
+function pbpReaderStyleImage(img) {
+  const small = img.naturalHeight > 0 && img.naturalHeight < 48 && img.naturalWidth > 0
+    && !img.closest("table, figure, .pb-picture");
+  img.classList.toggle("pb-inline-image", small);
+  if (!small) return;
+
+  // Infer alignment only for standalone rows, not lists or quotes. Check
+  // the structure once, from the first image. CSS waits for every image.
+  const p = img.closest("p");
+  if (!p?.matches("#rendered-view > p, #rendered-view > .pb-tr > p") ||
+      p.hasAttribute("align") || p.querySelector("img") !== img) return;
+  const images = p.querySelectorAll("img");
+  if (images.length < 2) return;
+  // A short credit may include links or emphasis after the final row.
+  const last = images[images.length - 1];
+  const after = (last.closest("a") || last).nextElementSibling;
+  for (const node of p.childNodes) {
+    if (node === after && node.nodeName === "BR" && p.textContent.trim().length <= 120) break;
+    if (node.nodeName === "BR" || node.nodeName === "IMG") continue;
+    if (node.nodeName === "A" && node.childNodes.length === 1 && node.firstChild.nodeName === "IMG") continue;
+    if (node.nodeType === 3 && /^[\s|·•/-]*$/.test(node.textContent)) continue;
+    return;
+  }
+  p.classList.add("pb-image-run");
+}
+
 const _pbpReaderBoot = (async function () {
   initI18n();
   applyI18n();
@@ -4136,25 +4164,9 @@ const _pbpReaderBoot = (async function () {
   // renderMarkdown() is now the lone sanitize point (XSS closed here).
   const renderedView = document.getElementById("rendered-view");
 
-  // Markdown images usually carry no dimensions. Use decoded sizes, never
-  // layout reads: a photo squeezed into a narrow column is still a photo.
-  // Capture also covers lazy images, repaired URLs and translated blocks.
-  renderedView.addEventListener("load", ({ target: img }) => {
-    if (img.tagName !== "IMG") return;
-    const small = img.naturalHeight > 0 && img.naturalHeight < 48 && img.naturalWidth > 0
-      && !img.closest("table, figure, .pb-picture");
-    img.classList.toggle("pb-inline-image", small);
-    if (!small) return;
-
-    // Paragraph alignment is lost in Markdown. Infer a group only once,
-    // from its first image. Allow a short credit after a final hard break,
-    // never ordinary text between badges. CSS waits for every small image.
-    const p = img.closest("p");
-    if (!p || p.hasAttribute("align") || p.querySelector("img") !== img ||
-        p.querySelectorAll("img").length < 2 || p.querySelector(":not(img, a, br)")) return;
-    const text = p.textContent.trim();
-    if (text && (text.length > 120 || p.lastElementChild?.tagName !== "BR" || p.lastChild.textContent.trim() !== text)) return;
-    p.classList.add("pb-image-run");
+  // Capture lazy loads and in-place repairs across article replacements.
+  renderedView.addEventListener("load", ({ target }) => {
+    if (target.tagName === "IMG") pbpReaderStyleImage(target);
   }, true);
 
   // ---- Hotlink-guard image fix (hotlink round; Codex-adjudicated design).

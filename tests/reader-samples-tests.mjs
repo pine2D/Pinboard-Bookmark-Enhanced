@@ -634,20 +634,25 @@ async function checkInlineImages(page) {
       '<p align="center">' + badge + ' ' + img(160, 20) + '</p>',
       '<p align="center">' + badge + '<br>' + badge + '<br><sub>Two downloads</sub></p>',
       '<p>Before ' + img(20, 20) + ' or ' + badge + ' after.</p>',
-      '<p>' + badge + ' ' + img(260, 140) + '</p>'
+      '<p>' + badge + ' ' + img(260, 140) + '</p>',
+      '<p>' + badge + ' · ' + badge + '<br><em>Built</em> by <a href="https://example.org/">us</a>.</p>',
+      '<blockquote><p>' + badge + ' ' + badge + '</p></blockquote>',
+      '<ul><li><p>Tools</p><p>' + badge + ' ' + badge + '</p></li></ul>'
     ].join(''));
   });
   appendFileSync(new URL('articles.js', pathToFileURL(index)), 'articles.badges = ' +
     JSON.stringify({ markdown, title: 'Downloads', lang: 'en' }) + ';\n');
   for (const theme of ['', 'platinum-dark']) {
-    await readSample(page, 390, { article: 'badges', theme });
+    await readSample(page, 390, { article: 'badges', theme, panel: 'ask' });
+    await page.evaluate(() => _pbpAskSetOpen(false));
     const state = await page.locator('#rendered-view').evaluate(async view => {
       const rect = el => el.getBoundingClientRect();
       const [one, two] = view.querySelectorAll('td h3');
-      const [group, caption, prose, mixed] = view.querySelectorAll(':scope > p');
+      const [group, caption, prose, mixed, credit] = view.querySelectorAll(':scope > p');
       const [first, last] = group.querySelectorAll('img');
       const photo = mixed.querySelector(':scope > img');
       await Promise.all([...view.querySelectorAll('img')].map(img => img.decode()));
+      await new Promise(requestAnimationFrame);
       const compact = img => {
         const s = getComputedStyle(img);
         return !parseFloat(s.marginTop) && !parseFloat(s.marginBottom) && !parseFloat(s.borderWidth) && !parseFloat(s.borderRadius);
@@ -655,7 +660,8 @@ async function checkInlineImages(page) {
       return {
         offset: Math.abs(rect(one).top - rect(two).top),
         gap: rect(last).top - rect(first).bottom,
-        centered: [group, caption, prose, mixed].map(p => getComputedStyle(p).textAlign === 'center'),
+        centered: [group, caption, prose, mixed, credit, view.querySelector('blockquote p'),
+          view.querySelector('li p:has(img)')].map(p => getComputedStyle(p).textAlign === 'center'),
         inline: [...view.querySelectorAll('img')].filter(i => i !== photo).every(compact),
         photo: parseFloat(getComputedStyle(photo).marginTop) > 0 && pbpLightboxEligibleImage(photo),
         link: first.closest('a').href, cached: pbpAiMdOf(+group.dataset.pb)
@@ -663,11 +669,36 @@ async function checkInlineImages(page) {
     });
     assert.ok(state.offset < 1, 'headings must align even when cell text wraps');
     assert.ok(state.gap >= 0 && state.gap < 20, 'badges must wrap without illustration margins: ' + state.gap);
-    assert.deepEqual(state.centered, [true, true, false, false]);
+    assert.deepEqual(state.centered, [true, true, false, false, true, false, false]);
     assert.ok(state.inline && state.photo);
     assert.equal(state.link, 'https://example.org/download');
     assert.equal(state.cached, markdown.split('\n\n')[1]);
   }
+
+  // Replay into bilingual mode first. A lazy copy may still be hidden or
+  // may already have loaded off the live tree by the time it is attached.
+  const paired = await page.evaluate(async () => {
+    const st = _pbpTrState;
+    await st.workReady;
+    const w = st.work.find(w => w.md.includes('Two downloads'));
+    const text = w.shielded.text.replace('Two downloads', '两项下载');
+    await pbpTrCacheSet(st.url, st.target.code, st.modelKey, { [w.hash]: text }, st.account);
+    await pbpTrViewSet(st.url, { lang: st.target.code, mode: 'bilingual' }, st.account);
+    await _pbpTrProbeCache(st);
+    const p = pbpAiBlockEl(w.n).nextElementSibling.querySelector('p');
+    p.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const s = getComputedStyle(p);
+    return [st.mode, p.textContent.trim(), s.textAlign, p.querySelectorAll('[hidden]').length,
+      Math.round(p.getBoundingClientRect().height / parseFloat(s.lineHeight))];
+  });
+  assert.deepEqual(paired, ['bilingual', '两项下载', 'center', 2, 1]);
+  await page.evaluate(() => _pbpTrSetMode(_pbpTrState, 'translated', false));
+  const images = page.locator('#rendered-view .pb-tr img:visible');
+  await images.first().waitFor();
+  await page.waitForFunction(() => [...document.querySelectorAll('#rendered-view .pb-tr img')].every(i => i.naturalWidth));
+  assert.deepEqual(await images.evaluateAll(imgs => imgs.map(img => getComputedStyle(img).marginTop)), ['0px', '0px']);
+  assert.ok(await page.locator('#rendered-view .pb-tr br').evaluateAll(brs =>
+    brs.length === 2 && brs.every(br => br.getClientRects().length)));
 }
 
 async function checkFigureCaptions(page) {
