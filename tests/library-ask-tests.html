@@ -396,7 +396,8 @@ async function settle(pred, label = "condition") {
 
       copyBtn.click();
       await settle(() => copiedText.includes("# Alpha Deep Dive"), "clipboard copy");
-      assert($id("ask-library-status").textContent.includes("askCopied"), "copy sets askCopied status");
+      // Copy rechecks the library owner after writing to the clipboard.
+      await settle(() => $id("ask-library-status").textContent.includes("askCopied"), "askCopied status");
 
       failClipboard = true;
       copyBtn.click();
