@@ -32,6 +32,7 @@ const BLOCKS=[
   'linkding cleaned page address',
   'reader export metadata follows its bookmark',
   'reader slot rewrites keep the bookmark address',
+  'reader transcript reload after a clock rollback',
   'reader handoff slot: linkding connection account',
   'reader handoff slot: Karakeep connection account',
   'linkding Description server semantics',
@@ -2072,8 +2073,12 @@ try{
       assert.equal(committed?.videoTranscript,true,'the commit wrote no transcript record');
       kept(committed,trackedUrl,cleanUrl,'transcript commit');
       await reader.reload();
-      await until(async()=>{const row=await slot('rewrite');return row?.videoTranscript===true&&row.ts>committed.ts;},'the transcript restore record');
-      kept(await slot('rewrite'),trackedUrl,cleanUrl,'transcript restore record');
+      await reader.evaluate(()=>_pbpReaderBoot);
+      const restored=await slot('rewrite');
+      assert.equal(restored?.videoTranscript,true);
+      assert.notEqual(restored.nonce,committed.nonce);
+      assert.equal(restored.nonce,await reader.evaluate(()=>window._pbpReaderSlotInfo().pageNonce));
+      kept(restored,trackedUrl,cleanUrl,'transcript restore record');
     }finally{await reader.close();await worker.evaluate(()=>chrome.storage.local.remove('md_preview_data_rewrite'));}
     // A video page whose extraction dead-ends and whose captions are not
     // granted: the error shell rebuilds the page as the synthesized article
@@ -2091,6 +2096,85 @@ try{
       kept(await slot('rewrite-video'),videoTracked,videoClean,'video error shell rebuild');
     }finally{await video.close();await worker.evaluate(()=>chrome.storage.local.remove('md_preview_data_rewrite-video'));}
     console.log('reader slot rewrites (article and transcript restore records, transcript commit, video error shell rebuild) keep the bookmark address and the page address');
+  });
+  await block('reader transcript reload after a clock rollback',['linkding'],async()=>{
+    const account=(await worker.evaluate(()=>getCurrentBookmarkAuth())).account;
+    const key='md_preview_data_caption-clock',target=pageUrl+'md-preview.html?k=caption-clock';
+    const bookmarkUrl='https://www.youtube.com/watch?v=dQw4w9WgXcQ',url=bookmarkUrl+'&utm_source=feed';
+    const slot=()=>worker.evaluate(async k=>(await chrome.storage.local.get(k))[k],key);
+    const reader=await ctx.newPage();
+    try{
+      await worker.evaluate(([k,row])=>chrome.storage.local.set({[k]:row}),[key,{
+        title:'Video',markdown:'Original description.',url,sourceTabUrl:url,tabId:987654,bookmarkUrl,
+        account,tags:['fixture'],description:'Notes',sourceIncognito:false,source:'local',ts:Date.now()
+      }]);
+      await reader.goto(target);
+      await reader.evaluate(()=>_pbpReaderBoot);
+      // Exercise real caption persistence and hydration with an offline track and
+      // a precomputed paragraph. No site grant, player, or AI call is needed.
+      const commit=(page,switchTrack=false)=>page.evaluate(({url,switchTrack})=>{
+        const tracks=[{lang:'en',label:'English',asr:false},{lang:'fr',label:'Français',asr:false}];
+        const track=tracks[switchTrack?1:0],meta={title:'Video',url,trackLabel:track.label};
+        const segments=[{from:0,to:2,content:switchTrack?'Bonjour.':'First cue'}],aiParas=switchTrack?null:['First cue.'];
+        const videoState=pbpVideoStateBuild({detected:pbpVideoDetect(url),track,tracks,segments,aiParas,aiPunct:!switchTrack,meta});
+        return window.pbpVideoCommitTranscript(pbpVideoTranscriptMarkdown(segments,meta,aiParas),'Video',
+          {reason:switchTrack?'video-track-switch':'video-ai-punctuation',aiPunct:!switchTrack,videoState});
+      },{url,switchTrack});
+      assert.equal(await commit(reader),true);
+      const saved=await slot();
+      assert.equal(saved.videoDescriptionMd,'Original description.');
+      // Fix just this fixture's wall clock across F5 and Duplicate Tab. The
+      // failure must not depend on reload taking less than the clock step.
+      const bootTime=saved.ts-959;
+      await ctx.addInitScript(({target,bootTime})=>{
+        if(location.href===target)Date.now=()=>bootTime;
+      },{target,bootTime});
+      const boot=async page=>{
+        await page.waitForURL(target);
+        await page.evaluate(()=>_pbpReaderBoot);
+        const info=await page.evaluate(()=>window._pbpReaderSlotInfo());
+        assert.equal(info.pageLoadTs,bootTime);
+        return info;
+      };
+      // F5 once from a commit and once from a restore. Both must leave the
+      // next page able to save, even while its clock is still behind.
+      let current=saved;
+      for(let i=0;i<2;i++){
+        await reader.reload();
+        const info=await boot(reader);
+        assert.equal(info.initialSlotNonce,current.nonce);
+        assert.notEqual(info.pageNonce,current.nonce);
+        assert.equal(await reader.evaluate(()=>window.pbpVideoSession?.hydrated&&window.pbpVideoSession.track?.key),'yt:en');
+        assert.match(await reader.locator('#rendered-view').innerText(),/First cue\./);
+        const restored=await slot();
+        assert.equal(restored.nonce,info.pageNonce,'the reloaded tab did not take over its transcript');
+        assert(restored.ts>current.ts,'the transcript revision must advance under the slot lock');
+        for(const field of ['videoTranscript','videoAiPunct','videoState','videoDescriptionMd','markdown','url','tabId','bookmarkUrl','account','tags','description'])
+          assert.deepEqual(restored[field],saved[field],'reload changed '+field);
+        current=restored;
+      }
+      const tabId=await reader.evaluate(async()=>(await chrome.tabs.getCurrent()).id);
+      const [duplicate]=await Promise.all([ctx.waitForEvent('page'),worker.evaluate(id=>chrome.tabs.duplicate(id),tabId)]);
+      try{
+        const copy=await boot(duplicate);
+        assert.equal(copy.initialSlotNonce,current.nonce);
+        assert.notEqual(copy.pageNonce,current.nonce);
+        assert.deepEqual(await slot(),current,'duplicate took over a newer transcript during boot');
+        assert.equal(await commit(duplicate,true),false,'duplicate could overwrite a newer transcript');
+        assert.deepEqual(await slot(),current);
+        assert.equal(await commit(reader,true),true,'the reloaded page cannot save a track change');
+        const changed=await slot();
+        assert.match(changed.markdown,/Bonjour\./);
+        assert.equal(changed.nonce,current.nonce);
+        assert(changed.ts>current.ts);
+      }finally{await duplicate.close();}
+      await reader.reload();
+      const switched=await boot(reader);
+      assert.equal((await slot()).nonce,switched.pageNonce);
+      assert.equal(await reader.evaluate(()=>window.pbpVideoSession?.hydrated&&window.pbpVideoSession.track?.key),'yt:fr');
+      assert.match(await reader.locator('#rendered-view').innerText(),/Bonjour\./);
+    }finally{await reader.close();await worker.evaluate(k=>chrome.storage.local.remove(k),key);}
+    console.log('reader F5 retains the caption session and can save a track after a clock rollback, while a duplicate cannot take over a newer record');
   });
   // The handoff slot's account is the bookmark connection. A reader opening
   // on a slot of the current connection keeps its tags, description and

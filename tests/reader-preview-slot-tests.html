@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="8"><title>Reader preview slot tests</title></head><body>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="9"><title>Reader preview slot tests</title></head><body>
 <h1>Reader preview slot tests</h1><div id="results"></div>
 <script src="../shared.js"></script>
 <script src="fixtures/chrome-mock.js"></script>
@@ -106,6 +106,39 @@ async function test(name, fn) {
     } finally { tab.iframe.remove(); }
   });
 
+  await test("a future transcript needs proof of the same reader and the same revision under lock", async () => {
+    const key = "md_preview_data_fixture", now = Date.now();
+    const slot = { url: "https://fixture.test/watch", source: "local", videoTranscript: true,
+      markdown: "Previous cue.", nonce: "previous", ts: now + 959 };
+    for (const mode of ["legacy", "unavailable", "new revision"]) {
+      const initial = mode === "legacy" ? slot : { ...slot, videoReaderTabId: 42 };
+      const latest = mode === "new revision" ? { ...initial, ts: now + 960, markdown: "Later cue." } : initial;
+      const tab = await pbpSwRealm.bootReader({
+        mock: { storage: { local: { [key]: initial } } },
+        beforeScripts(win, mock) {
+          win.Date.now = () => now;
+          mock.chrome.tabs.getCurrent = async () => {
+            if (mode === "unavailable") throw new Error("no tab");
+            return { id: 42 };
+          };
+          const local = mock.chrome.storage.local, get = local.get;
+          local.get = async keys => {
+            const data = await get(keys);
+            // A second commit by the previous document keeps its nonce.
+            if (latest !== initial && Array.isArray(keys) && keys.includes(key)) await local.set({ [key]: latest });
+            return data;
+          };
+        },
+      });
+      try {
+        assert(tab.win._pbpReaderSlotInfo().initialSlotNonce === initial.nonce, mode + ": wrong initial record");
+        const saved = () => tab.mock.storageData("local")[key];
+        assert(saved().nonce === latest.nonce && saved().ts === latest.ts, mode + ": boot took over the slot");
+        assert(await tab.win.pbpVideoCommitTranscript("Stale cue.", "Video") === false, mode + ": stale commit accepted");
+        assert(saved().markdown === latest.markdown, mode + ": replaced newer captions");
+      } finally { tab.iframe.remove(); }
+    }
+  });
   await test("same-slot pbpVideoCommitTranscript refuses overwrite on ownership read failure and concurrent writer race", async () => {
     const slotKey = "md_preview_data_fixture";
     const sharedMock = pbpChromeMock.create({

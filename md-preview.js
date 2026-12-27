@@ -2135,6 +2135,22 @@ const _pbpReaderBoot = (async function () {
   }
   const info = data[MP_KEY];
   const _initialSlotNonce = (info && typeof info.nonce === "string") ? info.nonce : "";
+  // F5 keeps the reader tab id, Duplicate Tab copies even history.state and
+  // sessionStorage but gets a different id. The slot's tabId is the SOURCE
+  // tab, shared by both readers. Only transcript writers need this lookup.
+  async function _videoReaderTabId() {
+    try {
+      const tab = await chrome.tabs?.getCurrent?.();
+      if (Number.isInteger(tab?.id) && tab.id >= 0) return tab.id;
+    } catch (e) {
+      console.warn("[pbp-video] reader tab unavailable:", e?.name, e?.message);
+    }
+    return null;
+  }
+  const _initialVideoTabId = info?.videoTranscript === true ? await _videoReaderTabId() : null;
+  function _nextTranscriptTs(cur) {
+    return Math.max(Date.now(), (Number.isFinite(cur?.ts) ? cur.ts : 0) + 1);
+  }
   let _slotLockChain = Promise.resolve();
   function _pbpWithPreviewSlotLock(work) {
     if (typeof pbpWithPreviewSlotLock === "function") return pbpWithPreviewSlotLock(MP_KEY, work);
@@ -2147,8 +2163,14 @@ const _pbpReaderBoot = (async function () {
   }
   function _isStrangerSlotRecord(cur) {
     if (!cur || typeof cur.nonce !== "string" || cur.nonce === _pageNonce) return false;
-    if ((cur.ts || 0) > _pageLoadTs) return true;
-    return cur.nonce !== _initialSlotNonce;
+    if (cur.nonce !== _initialSlotNonce) return true;
+    if (info?.videoTranscript === true && cur.ts !== info.ts) return true;
+    // A clock rollback can put our own pre-reload transcript in the future.
+    // Only accept that exact revision under the lock. Another tab may have
+    // committed between page start and even our FIRST read of the slot.
+    if (_initialSlotNonce && _initialVideoTabId !== null && info.videoReaderTabId === _initialVideoTabId
+        && cur.videoReaderTabId === _initialVideoTabId && cur.videoTranscript === true) return false;
+    return (cur.ts || 0) > _pageLoadTs;
   }
   window._pbpReaderSlotInfo = () => ({
     slotKey: MP_KEY,
@@ -2569,6 +2591,7 @@ const _pbpReaderBoot = (async function () {
       // page loaded, that page owns the slot now -- overwriting it would
       // clobber its article and fork what an F5 restores. This page keeps
       // its in-memory article; only the persistence is refused.
+      const videoReaderTabId = _initialVideoTabId ?? await _videoReaderTabId();
       const slotSaved = await _pbpWithPreviewSlotLock(async () => {
         let cur;
         try {
@@ -2585,7 +2608,7 @@ const _pbpReaderBoot = (async function () {
           await chrome.storage.local.set({
             [MP_KEY]: {
               markdown: md, title: title || fallbackTitle || "",
-              videoTranscript: true,
+              videoTranscript: true, videoReaderTabId,
               videoAiPunct: aiPunct,
               videoState: o.videoState,
               videoDescriptionMd: descMd,
@@ -2597,7 +2620,7 @@ const _pbpReaderBoot = (async function () {
               // export fields and its lang on the next F5.
               author, published, site, image, lang: info.lang || "",
               sourceIncognito, ...handedBookmarkUrl, bookmarkDraft, account: bookmarkAccount, tags, description: bookmarkNotes,
-              ts: Math.max(Date.now(), (Number.isFinite(cur?.ts) ? Number(cur.ts) : 0) + 1),
+              ts: _nextTranscriptTs(cur),
               nonce: _pageNonce
             }
           });
@@ -3428,15 +3451,15 @@ const _pbpReaderBoot = (async function () {
   } : {};
   const _restoreRecord = info.videoTranscript === true
     ? {
-        videoTranscript: true, markdown: canonicalMarkdown,
+        videoTranscript: true, videoReaderTabId: _initialVideoTabId, markdown: canonicalMarkdown,
         videoAiPunct: info.videoAiPunct === true,
         videoState: info.videoState,
         videoDescriptionMd: (window.pbpVideoDoc && window.pbpVideoDoc.descriptionMarkdown) || "",
         title: title || "", url, baseUrl, sourceTabUrl, tabId: srcTabId,
         source: pbpNormalizeExtractEngine(source),
         author, published, site, image, lang: info.lang || "",
-        sourceIncognito, ...handedBookmarkUrl, bookmarkDraft, account: bookmarkAccount, tags, description: bookmarkNotes, ts: Date.now(),
-        nonce: _pageNonce
+        sourceIncognito, ...handedBookmarkUrl, bookmarkDraft, account: bookmarkAccount, tags, description: bookmarkNotes,
+        ts: _nextTranscriptTs(info), nonce: _pageNonce
       }
     : (_isOcrSource && !_ocrCacheSaved)
       ? {
