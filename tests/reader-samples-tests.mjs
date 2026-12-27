@@ -644,19 +644,18 @@ async function openDownload(page, exported, kind) {
 async function checkMetricTable(table, narrow = true) {
   const result = await table.evaluate(el => {
     const titles = [...el.querySelectorAll('td h3')];
-    const lines = titles.map(title => {
-      const r = document.createRange();
-      r.selectNodeContents(title);
-      return r.getClientRects().length;
-    });
+    const top = titles.map(t => t.getBoundingClientRect().top);
+    const aligned = Math.max(...top) - Math.min(...top) < 1 && titles.every(t => !parseFloat(getComputedStyle(t).marginTop));
+    // One line may contain several text runs (a decimal and a Chinese unit).
+    const lines = titles.map(t => Math.round(t.getBoundingClientRect().height / parseFloat(getComputedStyle(t).lineHeight)));
     const start = el.scrollLeft;
     el.scrollTo({ left: el.scrollWidth, behavior: 'instant' });
     const scrolls = el.scrollLeft > start && getComputedStyle(el).overflowX === 'auto';
-    const reachable = titles.at(-1).getBoundingClientRect().right <= el.getBoundingClientRect().right;
+    const reachable = titles.at(-1)?.getBoundingClientRect().right <= el.getBoundingClientRect().right;
     el.scrollTo({ left: start, behavior: 'instant' });
-    return { lines, scrolls, reachable, fits: document.documentElement.scrollWidth <= innerWidth };
+    return { lines, aligned, scrolls, reachable, fits: document.documentElement.scrollWidth <= innerWidth };
   });
-  assert.deepEqual(result, { lines: [1, 1, 1, 1], scrolls: narrow, reachable: true, fits: true });
+  assert.deepEqual(result, { lines: [1, 1, 1, 1], aligned: true, scrolls: narrow, reachable: true, fits: true });
 }
 
 async function checkInlineImages(page) {
@@ -667,9 +666,9 @@ async function checkInlineImages(page) {
       btoa('<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '"/>') + '">';
     const badge = '<a href="https://example.org/download">' + img(240, 28) + '</a>';
     return htmlToMarkdown([
-      '<table><tr><td align="center" width="25%"><h3>12 km</h3>Trail length<br>on foot</td>' +
+      '<table><tr><td align="center" width="25%"><h3>12 km</h3>Trail length on foot</td>' +
         '<td align="center" width="25%"><h3>45 min</h3>From the pier<br>to the ridge<br>and back</td>' +
-        '<td align="center" width="25%"><h3>0.02 s</h3>Time to open<br>a local map</td>' +
+        '<td align="center" width="25%"><h3>0.02 s</h3>Time to open a local map</td>' +
         '<td align="center" width="25%"><h3>30 km</h3>By bicycle<br>via the port</td></tr></table>',
       '<p align="center">' + badge + ' ' + img(160, 20) + '</p>',
       '<p align="center">' + badge + '<br>' + badge + '<br><sub>Two downloads</sub></p>',
@@ -687,7 +686,6 @@ async function checkInlineImages(page) {
     await page.evaluate(() => _pbpAskSetOpen(false));
     const state = await page.locator('#rendered-view').evaluate(async view => {
       const rect = el => el.getBoundingClientRect();
-      const [one, two] = view.querySelectorAll('td h3');
       const [group, caption, prose, mixed, credit] = view.querySelectorAll(':scope > p');
       const [first, last] = group.querySelectorAll('img');
       const photo = mixed.querySelector(':scope > img');
@@ -698,7 +696,6 @@ async function checkInlineImages(page) {
         return !parseFloat(s.marginTop) && !parseFloat(s.marginBottom) && !parseFloat(s.borderWidth) && !parseFloat(s.borderRadius);
       };
       return {
-        offset: Math.abs(rect(one).top - rect(two).top),
         gap: rect(last).top - rect(first).bottom,
         centered: [group, caption, prose, mixed, credit, view.querySelector('blockquote p'),
           view.querySelector('li p:has(img)')].map(p => getComputedStyle(p).textAlign === 'center'),
@@ -707,17 +704,16 @@ async function checkInlineImages(page) {
         link: first.closest('a').href, cached: pbpAiMdOf(+group.dataset.pb)
       };
     });
-    assert.ok(state.offset < 1, 'headings must align even when cell text wraps');
     await checkMetricTable(page.locator('#rendered-view table'));
     assert.ok(state.gap >= 0 && state.gap < 20, 'badges must wrap without illustration margins: ' + state.gap);
     assert.deepEqual(state.centered, [true, true, false, false, true, false, false]);
     assert.ok(state.inline && state.photo);
     assert.equal(state.link, 'https://example.org/download');
     assert.equal(state.cached, markdown.split('\n\n')[1]);
+    await page.setViewportSize({ width: 1440, height: 860 });
+    await checkMetricTable(page.locator('#rendered-view table'), false);
   }
 
-  await page.setViewportSize({ width: 1440, height: 860 });
-  await checkMetricTable(page.locator('#rendered-view table'), false);
   await page.setViewportSize({ width: 390, height: 860 });
 
   // Replay into bilingual mode first. A lazy copy may still be hidden or
@@ -746,6 +742,8 @@ async function checkInlineImages(page) {
     brs.length === 2 && brs.every(br => br.getClientRects().length)));
   const credit = await page.evaluate(async () => {
     const st = _pbpTrState;
+    const table = st.work.find(item => pbpAiBlockEl(item.n).matches('table'));
+    _pbpTrFill(st, table, table.shielded.text.replace('0.02 s', '0.02 秒').replace('Trail length on foot', '步道全长'));
     const w = st.work.find(item => item.md.includes('Built'));
     _pbpTrFill(st, w, w.shielded.text.replace('Built', '制作'));
     const p = pbpAiBlockEl(w.n).nextElementSibling.querySelector('p');
@@ -762,10 +760,16 @@ async function checkInlineImages(page) {
     await exported.setViewportSize({ width: 390, height: 860 });
     for (const mode of ['translated', 'bilingual']) {
       await page.evaluate(mode => _pbpTrSetMode(_pbpTrState, mode, false), mode);
+      const checkTables = async tables => {
+        assert.equal(await tables.count(), mode === 'bilingual' ? 2 : 1);
+        assert.match(await tables.last().textContent(), /0\.02 秒/);
+        for (const table of await tables.all()) await checkMetricTable(table);
+      };
+      await checkTables(page.locator('#rendered-view table:visible'));
       for (const kind of ['html', 'epub']) {
         await openDownload(page, exported, kind);
         const notes = exported.locator('p').filter({ hasText: /两项下载|制作/ });
-        await checkMetricTable(exported.locator('table'));
+        await checkTables(exported.locator('table'));
         assert.deepEqual(await notes.evaluateAll(ps => ps.map(p => getComputedStyle(p).textAlign)),
           ['center', 'center'], mode + ' ' + kind + ' credits');
       }

@@ -1158,6 +1158,8 @@ function _pbpTrPreparePairs(clone, mode) {
       continue;
     }
     for (const title of tr.querySelectorAll(heading)) {
+      // Cell headings describe a column, not a second outline entry.
+      if (title.closest("table")) continue;
       const subtitle = doc.createElement("p");
       subtitle.dataset.pbpSubtitle = "";
       subtitle.append(...title.childNodes);

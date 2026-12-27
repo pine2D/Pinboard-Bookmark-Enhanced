@@ -1484,11 +1484,11 @@ function pbpReaderFitListMarkers(root) {
 
 // Give short fields their natural width without measuring offscreen tables.
 // A uniform column minimum would also make a five-digit row scroll. Leave
-// structured cells (nested tables, figures, explicit line breaks) alone.
+// structured cells alone. A heading starts a new line even without a <br>.
 function pbpReaderFitTableCells(root) {
   for (const cell of root.querySelectorAll("th, td")) {
     if (cell.closest(".pbp-infobox")) continue;
-    if (cell.childElementCount && cell.querySelector("br, img, pre, table, p, ul, ol, blockquote")) continue;
+    if (cell.childElementCount && cell.querySelector("br, img, pre, table, p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6")) continue;
     const text = cell.textContent.trim();
     if (!text) continue;
     // Short labels in any script, plus bounded ASCII tokens such as
@@ -2469,12 +2469,13 @@ html,body{margin:0;background:var(--x-bg)}
 @media screen{
 .export-doc .pb-table-field{white-space:nowrap}
 .export-doc .pb-table-text{min-inline-size:min(10em,40vw)}
-.export-doc td:not(.pbp-infobox td,.pb-table-field,.pb-table-text):has(>:is(h1,h2,h3,h4,h5,h6):first-child,>:is(strong,b):first-child+br){min-inline-size:min(8em,36vw)}
+.export-doc td:not(.pbp-infobox td):has(>:is(h1,h2,h3,h4,h5,h6):first-child,>:is(strong,b):first-child+br){min-inline-size:min(8em,36vw)}
 .export-doc .katex:not(.katex-display,.katex-display > .katex){display:inline-grid;max-inline-size:100%;white-space:nowrap;overflow-x:auto;overflow-y:hidden;padding:.4em .2em;margin:-.4em -.2em}
 }
 .export-doc .katex.katex-display{display:block;text-align:center;margin:1em 0}
 .export-doc table:not(.pb-table-wrap>table,.pbp-infobox){display:block;width:max-content;max-width:100%;overflow-x:auto}
 .export-doc td:has(>:is(h1,h2,h3,h4,h5,h6):first-child,>:is(strong,b):first-child+br){vertical-align:top}
+.export-doc td>:is(h1,h2,h3,h4,h5,h6):first-child{margin-top:0}
 .export-doc table{border-collapse:collapse;width:100%;margin:1.5em 0;font-size:.9375em;border:1px solid var(--x-bd);border-radius:8px;overflow:hidden}
 .export-doc th,.export-doc td{padding:10px 16px;border-bottom:1px solid var(--x-bdl);overflow-wrap:anywhere}.export-doc :is(th,td):not([align]){text-align:start}
 .export-doc table :is(td,th) img{margin:.25em 0;vertical-align:middle}

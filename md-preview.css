@@ -1332,7 +1332,7 @@ body.tr-bilingual #rendered-view .pb-tr em.pb-caption { font-size: 0.93em; }
   #rendered-view .pb-table-text { min-inline-size: min(10em, 40vw); }
   /* A four-column metric row can fit the desktop yet split a decimal
      across lines on mobile. Let the table itself scroll at that point. */
-  #rendered-view td:not(.pbp-infobox td, .pb-table-field, .pb-table-text):has(
+  #rendered-view td:not(.pbp-infobox td):has(
     > :is(h1, h2, h3, h4, h5, h6):first-child, > :is(strong,b):first-child + br) {
     min-inline-size: min(8em, 36vw);
   }

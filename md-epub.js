@@ -167,9 +167,10 @@ figure,tr{break-inside:avoid}
 .pb-table-wrap{max-width:100%;overflow-x:auto}
 table:not(.pb-table-wrap>table,.pbp-infobox){display:block;width:max-content;max-width:100%;overflow-x:auto}
 td:has(>:is(h1,h2,h3,h4,h5,h6):first-child,>:is(strong,b):first-child+br){vertical-align:top}
+td>:is(h1,h2,h3,h4,h5,h6):first-child{margin-top:0}
 table{border-collapse:collapse;width:100%;margin:1.5em 0}
 @media screen{.pb-table-field{white-space:nowrap}.pb-table-text{min-inline-size:min(10em,40vw)}}
-@media screen{td:not(.pbp-infobox td,.pb-table-field,.pb-table-text):has(>:is(h1,h2,h3,h4,h5,h6):first-child,>:is(strong,b):first-child+br){min-inline-size:min(8em,36vw)}}
+@media screen{td:not(.pbp-infobox td):has(>:is(h1,h2,h3,h4,h5,h6):first-child,>:is(strong,b):first-child+br){min-inline-size:min(8em,36vw)}}
 th,td{border:1px solid #999;padding:.4em .6em;overflow-wrap:anywhere}
 th:not([align]),td:not([align]){text-align:start}
 thead th,tr>th{font-weight:bold;background:#eee}
@@ -227,7 +228,7 @@ function pbpBuildEpub({ md, meta, images, ask, math = false, hljsCss = "", viewH
       idOwners.set(el.id, el);
     }
   }
-  // Keep fragment targets in quoted replies without promoting them to chapters.
+  // Keep targets in quoted replies and table cells without promoting them to chapters.
   const headings = [...host.querySelectorAll(headingSelector)].flatMap((h, i) => {
     if (!h.id || idOwners.get(h.id) !== h) {
       let id = "pbp-h-" + i;
@@ -235,7 +236,7 @@ function pbpBuildEpub({ md, meta, images, ask, math = false, hljsCss = "", viewH
       h.id = id;
       idOwners.set(id, h);
     }
-    return h.closest("blockquote") ? [] : [{ id: h.id, text: h.textContent.trim() || h.id, level: Number(h.localName.slice(1)) }];
+    return h.closest("blockquote, table") ? [] : [{ id: h.id, text: h.textContent.trim() || h.id, level: Number(h.localName.slice(1)) }];
   });
   let extraIdSeq = 0;
   for (const el of host.querySelectorAll("[id]")) {
