@@ -1819,7 +1819,8 @@ function pbpReaderInitScroll(url, renderedView, readingBlocks) {
 // Use intrinsic size without layout reads. A photo squeezed into a narrow
 // column is still a photo. Both load events and translation replay use this.
 function pbpReaderStyleImage(img) {
-  const small = img.naturalHeight > 0 && img.naturalHeight < 48 && img.naturalWidth > 0
+  const { width, height } = pbpReaderImageSize(img);
+  const small = height > 0 && height < 48 && width > 0
     && !img.closest("table, figure, .pb-picture");
   img.classList.toggle("pb-inline-image", small);
   if (!small) return;

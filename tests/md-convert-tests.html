@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1128"><title>md-convert Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1134"><title>md-convert Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -6558,12 +6558,37 @@ window._pbpBatch3HardeningDone = (async () => {
       has(larger.extracted, "Lee") && has(larger.rendered, "Lee"));
     check("Project: independent large image and 33 px link keep their destinations",
       has(separate.rendered, "Trail map") && linked(threshold[1].rendered, "Download", "download"));
-    // Characterize the baseline losses until each stage is fixed.
-    assertEq(["Download", "Lee", "Trail map"].filter(alt => !has(extracted, alt)).join(","),
-      "Download,Lee,Trail map", "Project: known extraction losses with an explicit height or a shared source");
-    check("Project: isolate the 32 px loss from the separate width-only conversion loss",
-      !has(threshold[0].extracted, "Download") && linked(rendered, "Guide", "guide") &&
-      extracted.querySelector('img[alt="Guide"]')?.width === 160 && !rendered.querySelector('img[alt="Guide"][width]'));
+    check("Project: keep inline and full-size content despite a tiny navigation copy",
+      [extracted, rendered].every(doc => has(doc, "Lee") && has(doc, "Trail map") &&
+        linked(doc, "Download", "download") && linked(doc, "Guide", "guide")));
+    check("Project: either side of the 33 px threshold keeps size and destination",
+      threshold.every(({ rendered }, i) => linked(rendered, "Download", "download") &&
+        rendered.querySelector('img[alt="Download"]').height === 32 + i));
+    check("Project: preserve inline dimensions without exposing extractor metadata",
+      rendered.querySelector('img[alt="Lee"][width="20"][height="20"]') &&
+      rendered.querySelector('img[alt="Guide"][width="160"]:not([height])') &&
+      rendered.querySelector('img[alt="Download"][width="160"][height="28"]') &&
+      !rendered.querySelector("[data-callout-title]"));
+    const duplicate = extractProjectSample(doc => {
+      const thumb = doc.querySelector("nav img");
+      thumb.alt = "";
+      doc.querySelector("article p").append(thumb);
+    });
+    check("Project: skip unlabelled thumbnail without removing the actual picture",
+      duplicate.rendered.querySelectorAll('img[src$="/map.svg"]').length === 1 && has(duplicate.rendered, "Trail map"));
+    const decorative = extractProjectSample(doc => {
+      doc.querySelector('img[alt="Download"]').height = 1;
+      doc.querySelector('img[alt="Lee"]').setAttribute("aria-hidden", "true");
+    });
+    check("Project: a link or an alt alone cannot promote a beacon or a decorative icon",
+      !has(decorative.rendered, "Download") && !has(decorative.rendered, "Lee"));
+    const button = htmlToMarkdown('<p><a href="/get"><img src="https://project.invalid/button" width="160" alt="Get [zip]" onerror="bad()" style="color:red"></a></p>',
+      { baseUrl: "https://project.invalid/" });
+    check("Project: sized image keeps one link and a literal label without source styles or handlers",
+      !/onerror|style=/.test(button) && new DOMParser().parseFromString(renderMarkdown(button), "text/html")
+        .querySelector('a[href="https://project.invalid/get"] > img')?.alt === "Get [zip]", button);
+    assertEq(applyImagePolicy(button, { policy: "strip" }), "", "Project: no empty link after removing a sized image");
+    check("Project: sized button description reaches plain text", markdownToPlainText(button).includes("Get"));
     check("Project: top alignment is already lost in extraction",
       source.querySelectorAll('td[valign="top"]').length === 2 && !extracted.querySelector("td[valign]"));
     check("Project: badge paragraph alignment is lost in conversion",

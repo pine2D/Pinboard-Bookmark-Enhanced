@@ -3562,7 +3562,9 @@ function _pbpTrCommitAssembled(st, w, done, failedParts, errLink = null, opts = 
 }
 
 function _pbpTrSmallIcon(img) {
-  return img.naturalWidth > 0 && img.naturalHeight > 0 && Math.max(img.naturalWidth, img.naturalHeight) < 48;
+  const { width, height } = pbpReaderImageSize(img);
+  const extent = Math.max(width, height);
+  return extent > 0 && extent < 48;
 }
 
 // A rendered diagram replaces its source fence and has no corresponding
@@ -3589,7 +3591,6 @@ function _pbpTrImageLoaded({ target }) {
 // meaning on each side. Keep them, and leave ambiguous matches alone.
 function _pbpTrImageUnit(img) {
   if (img.closest("table, pre, code, .pbp-gallery, .pb-mermaid, [hidden]")) return null;
-  if (["width", "height"].some((k) => Number(img.getAttribute(k)) > 0 && Number(img.getAttribute(k)) < 48)) return null;
   const unit = img.parentElement.tagName === "A" ? img.parentElement : img;
   if (unit !== img && (unit.childNodes.length !== 1 || !unit.hasAttribute("href"))) return null;
   if (!unit.parentElement.matches("p, li, figure") || _pbpTrSmallIcon(img)) return null;
@@ -3613,18 +3614,23 @@ function _pbpTrImageUnit(img) {
 function _pbpTrMarkSharedImages(orig, tr) {
   const copies = tr.querySelectorAll(PBP_TR_PICTURE);
   if (!copies.length) return;
-  // A cached image can finish loading while its translation is detached,
-  // before the reader's capture listener can see it.
-  for (const img of copies) {
-    if (img.complete && img.naturalWidth) pbpReaderStyleImage(img);
-  }
   const sources = orig.querySelectorAll(PBP_TR_PICTURE);
-  if (copies.length !== sources.length) return;
   copies.forEach((img, i) => {
     const src = img.getAttribute("src");
     const source = sources[i];
-    if (!src || src !== pbpReaderImageSource(source) || img.hasAttribute("srcset")
-        || source.hasAttribute("srcset") || source.hasAttribute("data-pbp-img-srcset")) return;
+    const match = copies.length === sources.length && src && src === pbpReaderImageSource(source)
+      && !img.hasAttribute("srcset") && !source.hasAttribute("srcset") && !source.hasAttribute("data-pbp-img-srcset");
+    // Plain image slots intentionally carry no layout. Reapply dimensions
+    // only to the matching occurrence, even if its URL is used twice.
+    if (match) {
+      for (const name of ["width", "height"]) {
+        const size = source.getAttribute(name);
+        if (/^\d{1,4}$/.test(size)) img.setAttribute(name, size);
+      }
+    }
+    // A cached image can finish loading before its translation is attached.
+    if (img.complete && img.naturalWidth) pbpReaderStyleImage(img);
+    if (!match) return;
     const unit = _pbpTrImageUnit(img), original = _pbpTrImageUnit(source);
     if (!unit || !original || unit.getAttribute("href") !== original.getAttribute("href")) return;
     unit.dataset.pbTrDup = "1";

@@ -100,13 +100,14 @@ function _splitMergedComments(html) {
 // opts.baseUrl absolutizes relative a[href] before conversion (see
 // _pbpAbsolutizeLinks); relative img src stays untouched here — that is
 // applyImagePolicy's job at export time.
-// Module-level singleton (perf): building a TurndownService + its custom rules on
+// Cache per conversion mode: building a TurndownService + its custom rules on
 // every call was a real multiplier when pbpAiMdOf() converts a page block by block
 // (a forum thread is hundreds of blocks). turndown() holds no per-call mutable state,
 // and the table/callout rules already call td.turndown() reentrantly on the same
-// instance, so one shared instance is safe. Built lazily so popup's deferred
+// instance, so reuse is safe. Built lazily so popup's deferred
 // turndown.js injection still works (TurndownService undefined at module load).
 let _pbpTurndown = null;
+let _pbpSourceTurndown = null;
 const PBP_COMPLEX_TABLE_ATTRS = new Set([
   "colspan", "rowspan", "align", "headers", "scope", "role",  // table structure
   "href", "target", "rel",                                     // links in cells
@@ -376,10 +377,38 @@ function _pbpGalleryMarkup(wrap) {
   return _pbpRawBlockOneLine('<div class="pbp-gallery">' + wrap.innerHTML + "</div>");
 }
 
-function _pbpGetTurndown() {
-  if (_pbpTurndown) return _pbpTurndown;
+// Limit raw markup to explicitly sized inline images. Preserve normal Markdown
+// for standalone photos, figures and the reader's DOM-to-translation conversion.
+function _pbpInlineImageSize(img) {
+  const hint = /^pbp-size:(\d{1,4})x(\d{1,4})$/.exec(img.getAttribute("data-callout-title") || "");
+  const pixel = value => /^\d{1,4}$/.test(value) && +value > 0 && +value <= 8192 ? +value : 0;
+  const width = pixel(hint ? hint[1] : img.getAttribute("width"));
+  const height = pixel(hint ? hint[2] : img.getAttribute("height"));
+  if (!width || !img.getAttribute("src") || img.closest("figure,table,pre,code")) return null;
+  if (!img.closest("a[href]") && !img.closest("p,li")?.textContent.trim()) return null;
+  return { width, height };
+}
+
+function _pbpGetTurndown(source = false) {
+  const cached = source ? _pbpSourceTurndown : _pbpTurndown;
+  if (cached) return cached;
   if (typeof TurndownService === "undefined") return null;
   const td = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced", bulletListMarker: "-" });
+  if (source) td.addRule("sizedInlineImage", {
+    filter: node => node.nodeName === "IMG" && !!_pbpInlineImageSize(node),
+    replacement: (_, node) => {
+      const size = _pbpInlineImageSize(node);
+      if (!size) return td.escape(node.getAttribute("alt") || "");
+      const { width, height } = size;
+      const image = /** @type {HTMLImageElement} */ (node.cloneNode(false));
+      _pbpStripDisallowedAttrs(image, new Set(["alt", "title", "src"]));
+      if (!image.hasAttribute("src")) return td.escape(node.getAttribute("alt") || "");
+      image.setAttribute("width", String(width));
+      if (height) image.setAttribute("height", String(height));
+      // Keep brackets in alt/title from closing the surrounding Markdown link.
+      return _pbpRawBlockOneLine(image.outerHTML).replace(/[[\]|]/g, c => "&#" + c.charCodeAt(0) + ";");
+    }
+  });
   // MathML (LaTeXML/arxiv-html, KaTeX): a <math> carries BOTH presentation MathML
   // and the TeX source (alttext attr, or <annotation encoding="application/x-tex">).
   // Default conversion concatenates textContent = presentation + annotation ->
@@ -639,7 +668,8 @@ function _pbpGetTurndown() {
       return prefix + content.trim() + "\n";
     }
   });
-  _pbpTurndown = td;
+  if (source) _pbpSourceTurndown = td;
+  else _pbpTurndown = td;
   return td;
 }
 
@@ -835,7 +865,9 @@ function _pbpInlineSvgToImg(root) {
 }
 
 function htmlToMarkdown(html, opts) {
-  const td = _pbpGetTurndown();
+  // Only the source-page pass has a base URL. pbpAiMdOf must keep emitting
+  // ordinary image tokens and the same cache keys for pre-existing blocks.
+  const td = _pbpGetTurndown(!!opts?.baseUrl);
   if (!td) return html;
   html = _splitMergedComments(String(html == null ? "" : html));
   const baseUrl = (opts && opts.baseUrl) || "";
@@ -865,8 +897,10 @@ function htmlToMarkdown(html, opts) {
 }
 
 // ---- Convert Markdown to plain text (for AI prompts) ----
-// Moved verbatim from jina.js (behavior unchanged).
 function markdownToPlainText(markdown) {
+  if (typeof marked !== "undefined" && /<img\b/i.test(markdown)) {
+    markdown = pbpMapExportImages(markdown, image => /^<img\b/i.test(image.raw) ? image.alt() : image.raw);
+  }
   if (typeof pbpMarkdownToPlainText === "function") return pbpMarkdownToPlainText(markdown);
   if (!markdown) return "";
   return markdown
@@ -1406,6 +1440,18 @@ function pbpReaderFitTableCells(root) {
   }
 }
 
+// Reader CSS keeps height:auto. A width-only 2x button uses the decoded ratio,
+// not the height of its original bitmap or the size of the current viewport.
+function pbpReaderImageSize(img) {
+  const pixels = k => /^\d+$/.test(img.getAttribute(k)) ? Number(img.getAttribute(k)) : 0;
+  const width = pixels("width"), height = pixels("height");
+  const w = img.naturalWidth, h = img.naturalHeight;
+  return {
+    width: width || w,
+    height: width && w && h ? h * width / w : height || h
+  };
+}
+
 // Repair changes the display resource only. These internal attributes are
 // forbidden in rendered input; they travel with cloneNode and selection ranges.
 function pbpReaderImageSource(img) {
@@ -1828,7 +1874,7 @@ function pbpMapExportImages(md, transform, { dropImageLinks = false } = {}) {
     if (inTable) replacement = replacement.replace(/(\\*)\|/g, (whole, slashes) => slashes.length % 2 ? whole : "\\" + whole);
     patches.push({ start, end, replacement });
   };
-  const rawHtml = (token, map, inTable) => {
+  const rawHtml = (token, map, inTable, imageLink) => {
     // Locate tags without reserializing their enclosing HTML block: closing a
     // partial <div> here would change the Markdown blocks that follow it. DOM
     // parsing of each image is inert and handles quoting/entities for us.
@@ -1855,7 +1901,7 @@ function pbpMapExportImages(md, transform, { dropImageLinks = false } = {}) {
       const raw = source.slice(own.at(0), own.at(own.length - 1) + 1);
       const src = img.getAttribute("src") || "", alt = img.getAttribute("alt") || "";
       const altText = () => token.block ? _pbpRawBlockOneLine(_xmlEscape(alt)) : _pbpImageAltMarkdown(alt);
-      patch(own, transform({
+      const replacement = transform({
         raw, src,
         alt: altText,
         replace: (next, embed, baseUrl) => {
@@ -1867,7 +1913,8 @@ function pbpMapExportImages(md, transform, { dropImageLinks = false } = {}) {
           if (next && copy.hasAttribute("srcset") && (embed || baseUrl)) copy.removeAttribute("srcset");
           return copy.outerHTML === img.outerHTML ? raw : _pbpRawBlockOneLine(copy.outerHTML);
         }
-      }), inTable);
+      });
+      patch(imageLink && replacement === "" && raw === token.raw ? imageLink : own, replacement, inTable);
     }
   };
   const containerMap = (raw, text, map) => {
@@ -1922,7 +1969,7 @@ function pbpMapExportImages(md, transform, { dropImageLinks = false } = {}) {
       if (start < 0) continue; // unknown normalization: leave source intact
       cursor = start + token.raw.length;
       const own = map.slice(start, cursor);
-      if (token.type === "html") rawHtml(token, own, inTable);
+      if (token.type === "html") rawHtml(token, own, inTable, imageLink);
       else if (token.type === "image" && !htmlStack.length) {
         const text = marked.Parser.parseInline(_pbpFlattenMarks(token.tokens || []), { renderer: new marked.TextRenderer() });
         const src = _pbpImageDecode(token.href);
@@ -1933,7 +1980,8 @@ function pbpMapExportImages(md, transform, { dropImageLinks = false } = {}) {
             : next === src ? source.slice(own.at(0), own.at(own.length - 1) + 1) : _pbpImageMarkdown(token, next)
         });
         patch(imageLink && replacement === "" ? imageLink : own, replacement, inTable);
-      } else if (dropImageLinks && token.type === "link" && token.tokens?.length === 1 && token.tokens[0].type === "image") {
+      } else if (dropImageLinks && token.type === "link" && token.tokens?.length === 1 &&
+          (token.tokens[0].type === "image" || token.tokens[0].type === "html")) {
         // Removing a paired picture must not leave an empty link. Links
         // with any other content keep their label and their destination.
         walk(token.tokens, token.raw, own, inTable, own);
@@ -1992,7 +2040,7 @@ function applyImagePolicy(md, opts) {
     if (policy === "strip") return "";
     if (policy === "alt") return image.alt();
     return image.replace(pbpExportImageUrl(image.src, baseUrl), false, baseUrl);
-  });
+  }, { dropImageLinks: policy !== "keep" });
 }
 
 // Fenced-code line tracker shared by buildToc and the LaTeX normalizer's

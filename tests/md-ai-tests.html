@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1364"><title>md-preview AI Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1365"><title>md-preview AI Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1200px; }
 h2 { margin-top: 24px; font-size: 16px; }
@@ -17472,6 +17472,29 @@ suite("Reader Vision pure helpers (P1-C)", () => {
         }
       }, forum);
     }
+  });
+
+  await atest("Retina links and inline icons keep layout without changing image slots or paid translation keys", async () => {
+    const button = makePngDataUrl(320, 56), icon = makePngDataUrl(160, 160);
+    const link = '<a href="https://example.org/get"><img alt="Get" src="' + button + '" width="160"></a>';
+    const source = '<p>' + link + '</p><p>Picture <img alt="Lee" src="' + icon + '" width="20" height="20"> here.</p>';
+    const md = htmlToMarkdown(source, { baseUrl: "https://example.org/" });
+    await withMediaArticle(md, async ({ view, fill, change }) => {
+      const img = view.querySelector("a img"), avatar = view.querySelector('img[alt="Lee"]');
+      await Promise.all([img.decode(), avatar.decode()]);
+      pbpReaderStyleImage(img);
+      pbpReaderStyleImage(avatar);
+      assert(img.classList.contains("pb-inline-image") && avatar.classList.contains("pb-inline-image"), "classify by intended size");
+      assert(!pbpLightboxEligibleImage(avatar) && !_pbpExplainEligibleImage(avatar), "small avatar must not expose zoom or vision");
+      assert(!_pbpTrHasText(pbpAiShield(pbpAiMdOf(1)).text), "the linked button is not a translation request");
+      const prior = "Picture ![Lee](" + icon + ") here.";
+      assertEq(pbpAiMdOf(2), prior, "standard I slot");
+      assertEq(pbpTrBlockHash(pbpAiMdOf(2)), pbpTrBlockHash(prior), "pre-existing key");
+      fill(2);
+      change("translated");
+      const copy = view.querySelector(".pb-tr img");
+      assert(copy.width === 20 && !copy.hidden && !copy.closest("[hidden]"), "copy stays an inline icon");
+    });
   });
 
   await atest("Image-only list items and small icons retain their meaning on each side", async () => {

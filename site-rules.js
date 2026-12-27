@@ -2080,9 +2080,55 @@ function _pbpPickMediaWiki2xSrc(srcset) {
   return win ? win.url : "";
 }
 
+// Defuddle 0.19.4 collects small images across the whole clone and removes
+// every occurrence of each matching source. Keep its normal icon/placeholder
+// filters, but don't let a navigation thumbnail take the article photo with it.
+function _pbpPrepareArticleImages(root) {
+  const keep = new Set(), small = [];
+  const pixels = n => Number.isInteger(n) && n >= 12 && n <= 8192;
+  const positive = value => {
+    const n = Number.parseInt(value, 10);
+    return n > 0 ? n : Infinity;
+  };
+  for (const img of root.querySelectorAll("img")) {
+    const key = img.getAttribute("data-src") || img.getAttribute("src") ||
+      img.getAttribute("srcset") || img.getAttribute("data-srcset");
+    if (!key) continue;
+    const style = img.hasAttribute("style") ? img.style : null;
+    const dimension = name => Math.min(positive(img.getAttribute(name)), positive(style?.[name]));
+    const w = dimension("width"), h = dimension("height");
+    if (Math.min(w, h) >= 33) { keep.add(key); continue; }
+    const link = img.closest("a[href]");
+    const text = img.closest("p");
+    const labelled = (img.getAttribute("alt") || "").trim();
+    // Rescue only unambiguous pixel sizes in prose or a labelled image link.
+    // A percent, em, hidden sprite or tiny tracking beacon is not such a hint.
+    if (labelled && pixels(w) && pixels(h) && (link || text?.textContent.trim()) &&
+        style?.display !== "none" && style?.visibility !== "hidden" && style?.opacity !== "0" &&
+        !img.closest("nav,header,footer,aside,button,figure,table,pre,code,[hidden],[aria-hidden=true],[role=presentation]") &&
+        ["width", "height"].every(name => /^\s*\d+(?:px)?\s*$/.test(style?.[name] || img.getAttribute(name) || ""))) {
+      // This allowlisted attribute survives the extractor, like pbp-infobox.
+      // Only bounded integers cross the bridge, never arbitrary CSS or URLs.
+      img.setAttribute("data-callout-title", "pbp-size:" + w + "x" + h);
+      for (const name of ["width", "height"]) {
+        img.removeAttribute(name);
+        style?.removeProperty(name);
+      }
+      keep.add(key);
+    } else {
+      small.push([key, img]);
+    }
+  }
+  for (const [key, img] of small) {
+    if (keep.has(key) && !img.matches(".latex,.tex,[data-latex],[data-math]")) img.remove();
+  }
+}
+
 function pbpPreDefuddleNormalize(root, baseHref) {
   if (!root || !root.querySelectorAll) return;
   try {
+    // Site-rule fragments skip Defuddle. Only touch the full document clone.
+    if (root.nodeType === 9) _pbpPrepareArticleImages(root);
     // 1) GitHub dedicated Mermaid enrichment containers (<section data-type="mermaid">).
     // Scoped strictly to visible GitHub enrichment containers (never hidden draft
     // sections, generic prose wrappers, nested containers, or real rendered <svg>).
