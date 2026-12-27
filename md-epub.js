@@ -175,9 +175,9 @@ thead th,tr>th{font-weight:bold;background:#eee}
 pre,pre code,pre code.hljs{white-space:pre-wrap;overflow-wrap:anywhere;overflow:visible;direction:ltr;text-align:left}
 .katex{direction:ltr;unicode-bidi:isolate;display:inline-grid;max-width:100%;overflow-x:auto;overflow-y:hidden}
 .katex-display{display:block;text-align:center;margin:1em 0}
-img{max-width:100%;height:auto}
+img{max-width:100%}
+img:not(.pb-inline-image),img[width],img:not([height]){height:auto}
 img.pb-inline-image{margin:0;border:0;vertical-align:middle}
-img.pb-inline-image[height]:not([width]){height:attr(height px,auto)}
 p.pb-image-run{text-align:center}
 figure{margin:1.5em 0;text-align:center}
 figure img{display:block;margin:0 auto}

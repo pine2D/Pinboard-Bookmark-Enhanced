@@ -1095,7 +1095,10 @@ function _pbpTrCloneView(mode, rich = false) {
   if (mode !== "bilingual") {
     if (!rich) clone.querySelectorAll("[data-pb-tr-done]").forEach((e) => e.remove());
     // A temporary peek does not change the chosen export mode.
-    clone.querySelectorAll(".pb-tr [data-pb-tr-dup]").forEach((unit) => { unit.hidden = false; });
+    clone.querySelectorAll(".pb-tr [data-pb-tr-dup]").forEach((unit) => {
+      if (unit.matches('span[data-pb-tr-dup="gap"]')) unit.replaceWith(...unit.childNodes);
+      else unit.hidden = false;
+    });
   } else {
     clone.querySelectorAll(".pb-tr [data-pb-tr-dup]").forEach((unit) => unit.remove());
     // In bilingual forum view, translated .pb-tr blocks carry shielded verbatim

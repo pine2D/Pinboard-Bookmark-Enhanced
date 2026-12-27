@@ -621,6 +621,24 @@ async function checkLinkedNotes(page) {
   await page.waitForFunction(() => document.activeElement === document.querySelector('#rendered-view > p sup a'));
 }
 
+// Inspect the files produced by the actual buttons. Render the EPUB chapter
+// with its bundled CSS in Chromium after validating the XHTML.
+async function openDownload(page, exported, kind) {
+  const path = await downloadReaderFile(page, kind);
+  const entry = name => execFileSync('unzip', ['-p', path, 'OEBPS/' + name], { encoding: 'utf8' });
+  const source = kind === 'html' ? readFileSync(path, 'utf8') : entry('content.xhtml');
+  const css = kind === 'epub' ? entry('styles.css') : '';
+  await exported.evaluate(({ source, css }) => {
+    const doc = new DOMParser().parseFromString(source, css ? 'application/xhtml+xml' : 'text/html');
+    if (doc.querySelector('parsererror,script')) throw new Error('Invalid exported article');
+    const style = document.createElement('style');
+    style.textContent = css || doc.querySelector('style').textContent;
+    document.head.replaceChildren(style);
+    document.body.replaceWith(doc.body);
+    document.documentElement.lang = doc.documentElement.lang;
+  }, { source, css });
+}
+
 async function checkInlineImages(page) {
   // Exercise the same HTML -> Markdown round trip that drops paragraph
   // alignment but keeps a headerless table's headings and cell alignment.
@@ -699,6 +717,31 @@ async function checkInlineImages(page) {
   assert.deepEqual(await images.evaluateAll(imgs => imgs.map(img => getComputedStyle(img).marginTop)), ['0px', '0px']);
   assert.ok(await page.locator('#rendered-view .pb-tr br').evaluateAll(brs =>
     brs.length === 2 && brs.every(br => br.getClientRects().length)));
+  const credit = await page.evaluate(async () => {
+    const st = _pbpTrState;
+    const w = st.work.find(item => item.md.includes('Built'));
+    _pbpTrFill(st, w, w.shielded.text.replace('Built', '制作'));
+    const p = pbpAiBlockEl(w.n).nextElementSibling.querySelector('p');
+    const images = [...p.querySelectorAll('img')];
+    await Promise.all(images.map(img => img.decode()));
+    // Re-run the actual load listener after pairing, even on a warm cache.
+    p.classList.remove('pb-image-run');
+    images[0].dispatchEvent(new Event('load'));
+    return getComputedStyle(p).textAlign;
+  });
+  assert.equal(credit, 'center');
+  const exported = await page.context().newPage();
+  try {
+    for (const mode of ['translated', 'bilingual']) {
+      await page.evaluate(mode => _pbpTrSetMode(_pbpTrState, mode, false), mode);
+      for (const kind of ['html', 'epub']) {
+        await openDownload(page, exported, kind);
+        const notes = exported.locator('p').filter({ hasText: /两项下载|制作/ });
+        assert.deepEqual(await notes.evaluateAll(ps => ps.map(p => getComputedStyle(p).textAlign)),
+          ['center', 'center'], mode + ' ' + kind + ' credits');
+      }
+    }
+  } finally { await exported.close(); }
 }
 
 async function checkFigureCaptions(page) {

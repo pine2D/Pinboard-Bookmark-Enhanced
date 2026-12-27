@@ -3984,7 +3984,7 @@ const _pbpReaderBoot = (async function () {
     }
     hits.forEach((v, u) => fetched.set(u, v)); // after the retry merge -- hits never look like failures
     if (opts?.imageSizes && !keepUrls) fetched.forEach((value, url) => {
-      const size = opts.imageSizes.get(url);
+      const size = opts.imageSizes.get(pbpImageSizeKey(url));
       if (value.dataUri && size) opts.imageSizes.set(value.dataUri, size);
     });
     const map = {};

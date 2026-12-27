@@ -1461,7 +1461,7 @@ function pbpPrepareExportLayout(root, imageSizes = null) {
   // never decodes images, so use the dimensions captured at the export click.
   // Classify a row's first image last so it can check all its siblings.
   for (const img of Array.from(root.querySelectorAll("img")).reverse()) {
-    pbpReaderStyleImage(img, root, imageSizes?.get(img.getAttribute("src")));
+    pbpReaderStyleImage(img, root, imageSizes?.get(pbpImageSizeKey(img.getAttribute("src"))));
   }
 }
 
@@ -1510,6 +1510,11 @@ function pbpReaderImageSize(img, natural = img) {
   };
 }
 
+// Marked encodes spaces and non-ASCII paths. Embed scans the original text.
+function pbpImageSizeKey(src) {
+  return /^https?:/i.test(src) && typeof pbpEmbedCanonicalUrl === "function" ? pbpEmbedCanonicalUrl(src) : src;
+}
+
 // Do not infer layout from a viewport-constrained photo or the dimensions of
 // another occurrence of the same resource. Each occurrence keeps its own width.
 function pbpCaptureImageSizes(root, baseUrl) {
@@ -1518,7 +1523,7 @@ function pbpCaptureImageSizes(root, baseUrl) {
     const src = pbpReaderImageSource(img);
     const { naturalWidth, naturalHeight } = img;
     if (!src || !naturalWidth || !naturalHeight || img.hasAttribute("srcset") || img.hasAttribute("data-pbp-img-srcset")) continue;
-    sizes.set(pbpExportImageUrl(src, baseUrl), { naturalWidth, naturalHeight });
+    sizes.set(pbpImageSizeKey(pbpExportImageUrl(src, baseUrl)), { naturalWidth, naturalHeight });
   }
   return sizes;
 }
@@ -1535,7 +1540,9 @@ function pbpReaderStyleImage(img, root = null, natural = img) {
   // Infer alignment only for standalone rows, not lists or quotes. Check
   // the structure once, from the first image. CSS waits for every image.
   const p = img.closest("p");
-  const standalone = root ? p && (p.parentElement === root || p.parentElement?.matches("[data-pbp-reading], [data-pbp-translation]"))
+  // In a translation-only export the top-level wrapper keeps its direction
+  // but loses the runtime .pb-tr class. Nested quotations and lists stay out.
+  const standalone = root ? p && (p.parentElement === root || p.parentElement?.matches("[data-pbp-reading], [data-pbp-reading] > div[dir]"))
     : p?.matches("#rendered-view > p, #rendered-view > .pb-tr > p");
   if (!p || !standalone || p.hasAttribute("align") || p.querySelector("img") !== img) return;
   const images = p.querySelectorAll("img");
@@ -1547,7 +1554,8 @@ function pbpReaderStyleImage(img, root = null, natural = img) {
     if (node === after && node.nodeName === "BR" && p.textContent.trim().length <= 120) break;
     if (node.nodeName === "BR" || node.nodeName === "IMG") continue;
     if (node instanceof HTMLElement && node.matches("a:has(> img:only-child)") && !node.textContent?.trim()) continue;
-    if (node.nodeType === 3 && /^[\s|·•/-]*$/.test(node.textContent || "")) continue;
+    if ((node.nodeType === 3 || (node instanceof HTMLElement && node.matches('span[data-pb-tr-dup="gap"]'))) &&
+        /^[\s|·•/-]*$/.test(node.textContent || "")) continue;
     return;
   }
   if (!root || !p.querySelector("img:not(.pb-inline-image)")) p.classList.add("pb-image-run");
@@ -2416,6 +2424,7 @@ const PBP_EXPORT_PAIR_CSS = `
 :root [data-pbp-source] :is(li,p,ol,ul,blockquote,table):last-child:not([data-pbp-source] :not(:last-child) *){margin-bottom:0}
 :root [data-pbp-translation]{display:block;margin:.35em 0 1em;line-height:1.65;font-size:.95em;break-before:avoid}
 :root [data-pbp-translation]>:first-child{margin-top:0}
+:root p.pb-image-run+[data-pbp-translation]>p:only-child:not([align]){text-align:center}
 :root [data-pbp-translation] :is(li,p,table):first-child:not([data-pbp-translation] :not(:first-child) *){margin-top:0}
 :root [data-pbp-translation]>:last-child{margin-bottom:0}
 :root [data-pbp-subtitle]{font-weight:600;font-size:1.1em;break-after:avoid}
@@ -2446,9 +2455,9 @@ html,body{margin:0;background:var(--x-bg)}
 .export-doc blockquote blockquote{position:relative;background:transparent;border-inline-start:1px solid rgba(128,128,128,.4);padding-block:4px;padding-inline:16px 0;margin:.4em 0;border-radius:0}
 .export-doc :is(blockquote blockquote,blockquote blockquote>div:first-child)>p:first-child{position:relative}
 .export-doc :is(blockquote blockquote,blockquote blockquote>div:first-child)>p:first-child::before{content:"";position:absolute;inset-inline-start:-16px;top:50%;width:14px;height:1px;background:rgba(128,128,128,.4);transform:translateY(-50%)}
-.export-doc img{max-width:100%;height:auto;border-radius:8px;margin:1.5em 0;border:1px solid var(--x-bd)}
+.export-doc img{max-width:100%;border-radius:8px;margin:1.5em 0;border:1px solid var(--x-bd)}
+.export-doc img:not(.pb-inline-image),.export-doc img[width],.export-doc img:not([height]){height:auto}
 .export-doc img.pb-inline-image{margin:0;border:0;border-radius:0;vertical-align:middle}
-.export-doc img.pb-inline-image[height]:not([width]){height:attr(height px,auto)}
 .export-doc p.pb-image-run{text-align:center}
 .export-doc figure{margin:1.5em 0;text-align:center}
 .export-doc figure img{display:block;margin:0 auto}
