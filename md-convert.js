@@ -2469,6 +2469,7 @@ html,body{margin:0;background:var(--x-bg)}
 @media screen{
 .export-doc .pb-table-field{white-space:nowrap}
 .export-doc .pb-table-text{min-inline-size:min(10em,40vw)}
+.export-doc td:not(.pbp-infobox td,.pb-table-field,.pb-table-text):has(>:is(h1,h2,h3,h4,h5,h6):first-child,>:is(strong,b):first-child+br){min-inline-size:min(8em,36vw)}
 .export-doc .katex:not(.katex-display,.katex-display > .katex){display:inline-grid;max-inline-size:100%;white-space:nowrap;overflow-x:auto;overflow-y:hidden;padding:.4em .2em;margin:-.4em -.2em}
 }
 .export-doc .katex.katex-display{display:block;text-align:center;margin:1em 0}

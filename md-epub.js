@@ -169,6 +169,7 @@ table:not(.pb-table-wrap>table,.pbp-infobox){display:block;width:max-content;max
 td:has(>:is(h1,h2,h3,h4,h5,h6):first-child,>:is(strong,b):first-child+br){vertical-align:top}
 table{border-collapse:collapse;width:100%;margin:1.5em 0}
 @media screen{.pb-table-field{white-space:nowrap}.pb-table-text{min-inline-size:min(10em,40vw)}}
+@media screen{td:not(.pbp-infobox td,.pb-table-field,.pb-table-text):has(>:is(h1,h2,h3,h4,h5,h6):first-child,>:is(strong,b):first-child+br){min-inline-size:min(8em,36vw)}}
 th,td{border:1px solid #999;padding:.4em .6em;overflow-wrap:anywhere}
 th:not([align]),td:not([align]){text-align:start}
 thead th,tr>th{font-weight:bold;background:#eee}

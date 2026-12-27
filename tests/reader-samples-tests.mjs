@@ -641,6 +641,24 @@ async function openDownload(page, exported, kind) {
   }, { source, css });
 }
 
+async function checkMetricTable(table, narrow = true) {
+  const result = await table.evaluate(el => {
+    const titles = [...el.querySelectorAll('td h3')];
+    const lines = titles.map(title => {
+      const r = document.createRange();
+      r.selectNodeContents(title);
+      return r.getClientRects().length;
+    });
+    const start = el.scrollLeft;
+    el.scrollTo({ left: el.scrollWidth, behavior: 'instant' });
+    const scrolls = el.scrollLeft > start && getComputedStyle(el).overflowX === 'auto';
+    const reachable = titles.at(-1).getBoundingClientRect().right <= el.getBoundingClientRect().right;
+    el.scrollTo({ left: start, behavior: 'instant' });
+    return { lines, scrolls, reachable, fits: document.documentElement.scrollWidth <= innerWidth };
+  });
+  assert.deepEqual(result, { lines: [1, 1, 1, 1], scrolls: narrow, reachable: true, fits: true });
+}
+
 async function checkInlineImages(page) {
   // Exercise the same HTML -> Markdown round trip that drops paragraph
   // alignment but keeps a headerless table's headings and cell alignment.
@@ -649,8 +667,10 @@ async function checkInlineImages(page) {
       btoa('<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '"/>') + '">';
     const badge = '<a href="https://example.org/download">' + img(240, 28) + '</a>';
     return htmlToMarkdown([
-      '<table><tr><td align="center"><h3>One</h3>Short</td>' +
-        '<td align="center"><h3>Two</h3>Long<br>second<br>third</td></tr></table>',
+      '<table><tr><td align="center" width="25%"><h3>12 km</h3>Trail length<br>on foot</td>' +
+        '<td align="center" width="25%"><h3>45 min</h3>From the pier<br>to the ridge<br>and back</td>' +
+        '<td align="center" width="25%"><h3>0.02 s</h3>Time to open<br>a local map</td>' +
+        '<td align="center" width="25%"><h3>30 km</h3>By bicycle<br>via the port</td></tr></table>',
       '<p align="center">' + badge + ' ' + img(160, 20) + '</p>',
       '<p align="center">' + badge + '<br>' + badge + '<br><sub>Two downloads</sub></p>',
       '<p>Before ' + img(20, 20) + ' or ' + badge + ' after.</p>',
@@ -688,12 +708,17 @@ async function checkInlineImages(page) {
       };
     });
     assert.ok(state.offset < 1, 'headings must align even when cell text wraps');
+    await checkMetricTable(page.locator('#rendered-view table'));
     assert.ok(state.gap >= 0 && state.gap < 20, 'badges must wrap without illustration margins: ' + state.gap);
     assert.deepEqual(state.centered, [true, true, false, false, true, false, false]);
     assert.ok(state.inline && state.photo);
     assert.equal(state.link, 'https://example.org/download');
     assert.equal(state.cached, markdown.split('\n\n')[1]);
   }
+
+  await page.setViewportSize({ width: 1440, height: 860 });
+  await checkMetricTable(page.locator('#rendered-view table'), false);
+  await page.setViewportSize({ width: 390, height: 860 });
 
   // Replay into bilingual mode first. A lazy copy may still be hidden or
   // may already have loaded off the live tree by the time it is attached.
@@ -734,11 +759,13 @@ async function checkInlineImages(page) {
   assert.equal(credit, 'center');
   const exported = await page.context().newPage();
   try {
+    await exported.setViewportSize({ width: 390, height: 860 });
     for (const mode of ['translated', 'bilingual']) {
       await page.evaluate(mode => _pbpTrSetMode(_pbpTrState, mode, false), mode);
       for (const kind of ['html', 'epub']) {
         await openDownload(page, exported, kind);
         const notes = exported.locator('p').filter({ hasText: /两项下载|制作/ });
+        await checkMetricTable(exported.locator('table'));
         assert.deepEqual(await notes.evaluateAll(ps => ps.map(p => getComputedStyle(p).textAlign)),
           ['center', 'center'], mode + ' ' + kind + ' credits');
       }
