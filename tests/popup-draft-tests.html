@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="99"><title>Popup Draft Tests</title></head><body>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="105"><title>Popup Draft Tests</title></head><body>
 <h1>Popup Draft Tests</h1><div id="results"></div>
 <script src="../shared.js"></script>
 <script src="fixtures/chrome-mock.js"></script>
@@ -753,6 +753,94 @@ await test('a restored AI paragraph is adopted from the cache, otherwise kept as
    for(const urlSource of ['typed','recent'])assert((await run(msg('write',{pageUrl,draft:{...draft,urlSource}}))).ok,urlSource+' rejected');
    assert(!(await run(msg('write',{pageUrl,draft:{...draft,urlSource:'other'}}))).ok,'an unknown source was accepted');
    await run(msg('clear',{pageUrl}));});
+ // Move only the worker's wall clock. Use the production handler for every
+ // read, merge, eviction and write, with a fresh session for each scenario.
+ async function withDraftClock(check){
+   const initial=1800000000000, original=sw.win.Date.now, saved=structuredClone(rows);
+   const at=delta=>{sw.win.Date.now=()=>initial+delta;};
+   const page=i=>'https://example.com/clock/'+i;
+   const write=async(i,extra={})=>{
+     const pageUrl=page(i);
+     const reply=await run(msg('write',{pageUrl,draft:{...draft,url:pageUrl,changed:['notes','tagInput']},...extra}));
+     assert(reply.ok,'write '+i+': '+reply.error);
+   };
+   const load=async(i,extra={})=>{
+     const reply=await run(msg('read',{pageUrl:page(i),...extra}));
+     assert(reply.ok,'read '+i+': '+reply.error);
+     return reply.draft;
+   };
+   try{
+     for(const k of Object.keys(rows))delete rows[k];
+     at(0);
+     await check({at,write,load,page});
+   }finally{
+     sw.win.Date.now=original;
+     for(const k of Object.keys(rows))delete rows[k];
+     Object.assign(rows,saved);
+   }
+ }
+ await test('a short rollback preserves a draft across reads and another page write',()=>withDraftClock(async({at,write,load,page})=>{
+   await write(1);
+   const stamp=rowFor(page(1)).updatedAt;
+   at(-959);
+   assert((await load(1))?.tagInput===draft.tagInput,'fresh draft hidden');
+   assert(await load(1,{incognito:true})===null,'normal draft visible to private tab');
+   await write(2);
+   assert((await load(1))?.notes===draft.notes,'unrelated write removed draft');
+   await write(1);
+   assert(rowFor(page(1)).updatedAt===stamp,'unchanged form moved the expiry');
+   at(1000);
+   assert((await load(1))?.notes===draft.notes && !!await load(2),'a valid draft was pruned');
+   at(86400000-959);assert(await load(2)===null,'an edit during rollback gained extra lifetime');
+ }));
+ await test('a partial edit during rollback preserves pending text and the change list',()=>withDraftClock(async({at,write,load,page})=>{
+   await write(1);
+   at(-1700);
+   await write(1,{draft:{...draft,url:page(1),title:'New',notes:'',tagInput:'',changed:['title']},fields:['title']});
+   const r=await load(1);
+   assert(r?.title==='New'&&r.notes===draft.notes&&r.tagInput===draft.tagInput,'unrelated edits lost');
+   assert(['notes','tagInput','title'].every(k=>r.changed.includes(k)),'change list narrowed');
+ }));
+ await test('draft expiry and corrupt or far-future dates remain bounded',()=>withDraftClock(async({at,write,load,page})=>{
+   await write(1);
+   at(86400000-1);assert(!!await load(1),'expired early');
+   at(86400000);assert(await load(1)===null,'24-hour boundary');
+   at(0);
+   const a=rowFor(page(1)), stamp=a.updatedAt;
+   at(-5000);assert(!!await load(1),'rollback boundary');
+   at(0);
+   for(const bad of [String(stamp),NaN,Infinity,stamp+5001,stamp+60000]){
+     a.updatedAt=bad;
+     assert(await load(1)===null,'invalid timestamp restored: '+bad);
+   }
+   await write(2);
+   assert(!rowFor(page(1)),'far-future entry not removed');
+ }));
+ await test('at capacity consecutive edits after rollback evict the oldest drafts',()=>withDraftClock(async({at,write,load})=>{
+   for(let i=0;i<20;i++){at(i*10);await write(i);}
+   at(190-959);await write(0); // Unchanged form must stay oldest.
+   at(190-959);await write(20);
+   at(200-959);await write(21);
+   assert(Object.keys(rows).length===20,'retained count');
+   for(let i=0;i<22;i++)assert(!!await load(i)===(i>=2),'unexpected eviction at '+i);
+ }));
+ await test('legacy drafts keep their relative age and invalid rows take no slot',()=>withDraftClock(async({at,write,load,page})=>{
+   for(let i=0;i<20;i++){at(i);await write(i);delete rowFor(page(i)).editSeq;}
+   rowFor(page(19)).updatedAt+=60000;
+   at(-959);await write(20);
+   assert(!!await load(0)&&!rowFor(page(19))&&Object.keys(rows).length===20,'invalid row consumed a slot');
+   await write(21);
+   assert(!rowFor(page(0))&&!!await load(1)&&!!await load(20),'legacy order lost');
+ }));
+ await test('a partial edit cannot merge a mismatched owner, address or private draft',()=>withDraftClock(async({at,write,load,page})=>{
+   for(const field of [{owner:'bob'},{pageUrl:page(2)},{incognito:true}]){
+     at(0);await write(1);Object.assign(rowFor(page(1)),field);
+     at(-959);assert(await load(1)===null,'mismatched read');
+     await write(1,{draft:{...draft,url:page(1),title:'New',notes:'',tagInput:'',changed:['title']},fields:['title']});
+     const r=await load(1);
+     assert(r?.title==='New'&&!r.notes&&!r.tagInput,'mismatched fields restored');
+   }
+ }));
  // Only a user's change renews the 24-hour lifetime: the page and the lookup
  // refilling unchanged fields of a reopened form must not keep a draft alive.
  await test('reopening and refilling unchanged fields leaves the draft expiry alone',async()=>{const pageUrl='https://example.com/g15-expiry';

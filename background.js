@@ -5044,6 +5044,8 @@ async function pbpRunPopupAiCall(message) {
 async function pbpRunPopupDraft(message) {
   const prefix = "pbp-popup-draft:";
   const ttl = 24 * 60 * 60 * 1000;
+  // VM clock corrections can put a just-saved draft a second or two ahead.
+  const maxSkewMs = 5000;
   const safeUrl = (s) => {
     try { const u = new URL(s); return typeof s === "string" && s.length <= 16384 && /^https?:$/.test(u.protocol) && !u.username && !u.password; }
     catch (_) { /* swallow-ok: non-URL pageUrl is rejected */ return false; }
@@ -5105,10 +5107,11 @@ async function pbpRunPopupDraft(message) {
       if (!await current()) return { ok: false, error: "account_changed" };
       const now = Date.now();
       const row = rows[key];
-      const valid = (r) => r && typeof r.updatedAt === "number" && r.updatedAt <= now && now - r.updatedAt < ttl;
+      const valid = (r) => Number.isSafeInteger(r?.updatedAt) && r.updatedAt <= now + maxSkewMs && now - r.updatedAt < ttl;
+      const matches = valid(row) && row.owner === message.account && row.pageUrl === message.pageUrl
+        && row.incognito === (message.incognito === true);
       if (message.action === "read") {
-        const draft = valid(row) && row.owner === message.account && row.pageUrl === message.pageUrl
-          && row.incognito === (message.incognito === true) ? clean(row.draft) : null;
+        const draft = matches ? clean(row.draft) : null;
         return { ok: true, account: message.account, draft };
       }
       if (message.action === "clearOwner") {
@@ -5132,7 +5135,7 @@ async function pbpRunPopupDraft(message) {
         if (message.fields !== undefined) {
           if (!Array.isArray(message.fields) || !message.fields.length
               || !message.fields.every((k) => Object.hasOwn(draft, k))) return { ok: false, error: "invalid" };
-          const previous = valid(row) && row.owner === message.account ? clean(row.draft) : null;
+          const previous = matches ? clean(row.draft) : null;
           // Both opens' changes count; a legacy row counts as all changed.
           // The address's provenance travels with the address: a typed edit
           // merged onto a recent draft must not keep "recent".
@@ -5143,13 +5146,20 @@ async function pbpRunPopupDraft(message) {
         }
         // Only a change of the user's renews the 24-hour lifetime; the page or
         // the lookup refilling the other fields of a reopened form does not.
-        const kept = draft.changed && valid(row) && row.owner === message.account && row.pageUrl === message.pageUrl
-          && row.incognito === (message.incognito === true) && edits(clean(row.draft)) === edits(draft);
+        const kept = draft.changed && matches && edits(clean(row.draft)) === edits(draft);
+        // Evict by edit order under the draft lock. Using updatedAt for both
+        // purposes would evict a new edit on the next write after a rollback.
+        // Rows from older workers precede numbered edits in timestamp order.
+        const seq = (r) => Number.isSafeInteger(r.editSeq) && r.editSeq > 0 ? r.editSeq : 0;
+        const live = [], expired = [];
+        for (const k of Object.keys(rows)) {
+          if (k.startsWith(prefix) && k !== key) (valid(rows[k]) ? live : expired).push(k);
+        }
+        live.sort((a, b) => seq(rows[b]) - seq(rows[a]) || rows[b].updatedAt - rows[a].updatedAt);
+        const editSeq = kept ? seq(row) : (live.length ? seq(rows[live[0]]) : 0) + 1;
         await chrome.storage.session.set({ [key]: { owner: message.account, pageUrl: message.pageUrl,
-          incognito: message.incognito === true, updatedAt: kept ? row.updatedAt : now, draft } });
-        const others = Object.keys(rows).filter((k) => k.startsWith(prefix) && k !== key)
-          .sort((a, b) => (rows[b]?.updatedAt || 0) - (rows[a]?.updatedAt || 0));
-        const expired = others.filter((k, i) => !valid(rows[k]) || i >= 19);
+          incognito: message.incognito === true, updatedAt: kept ? row.updatedAt : now, editSeq, draft } });
+        expired.push(...live.slice(19));
         if (expired.length) await chrome.storage.session.remove(expired);
       }
       return { ok: true, account: message.account };
