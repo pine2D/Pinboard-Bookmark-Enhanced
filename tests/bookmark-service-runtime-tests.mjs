@@ -2092,8 +2092,28 @@ try{
       // Only the shell's rebuild turns this pending slot into a full one; the
       // reloaded page may at once replace that with its restore record, which
       // copies what the rebuild handed it.
-      await until(async()=>{const row=await slot('rewrite-video');return row&&row.pending!==true;},'the video error shell rebuild record');
-      kept(await slot('rewrite-video'),videoTracked,videoClean,'video error shell rebuild');
+      await until(async()=>(await slot('rewrite-video'))?.restore===true,'the rebuilt video article');
+      const before=await slot('rewrite-video');
+      kept(before,videoTracked,videoClean,'video error shell rebuild');
+      // Reload a video without captions or a source tab. The normal flow is
+      // one failed extraction and one synthesized article. Bound any loop by
+      // catching the clock up on the third load, then assert we never needed it.
+      await video.addInitScript(stamp=>{
+        if(location.search!=='?k=rewrite-video')return;
+        const n=Number(sessionStorage.getItem('videoLoads'))+1;
+        sessionStorage.setItem('videoLoads',String(n));
+        Date.now=()=>stamp+(n<=2?-959:n);
+      },before.ts);
+      await video.reload({waitUntil:'commit'});
+      await until(async()=>{const row=await slot('rewrite-video');return row?.restore===true&&row.nonce!==before.nonce;},'the same-tab video fallback after rollback');
+      await video.evaluate(()=>_pbpReaderBoot);
+      assert.equal(await video.evaluate(()=>sessionStorage.getItem('videoLoads')),'2','reloaded a video shell without making progress');
+      assert.equal(await video.evaluate(()=>window.pbpVideoDoc?.kind),'video-fallback');
+      const recovered=await slot('rewrite-video');
+      kept(recovered,videoTracked,videoClean,'reloaded video fallback');
+      assert.equal(recovered.nonce,await video.evaluate(()=>window._pbpReaderSlotInfo().pageNonce));
+      assert.equal(await video.evaluate(()=>window.pbpVideoCommitTranscript('First cue.','Video',{reason:'video-promotion'})),true);
+      assert.equal((await slot('rewrite-video')).videoTranscript,true);
     }finally{await video.close();await worker.evaluate(()=>chrome.storage.local.remove('md_preview_data_rewrite-video'));}
     console.log('reader slot rewrites (article and transcript restore records, transcript commit, video error shell rebuild) keep the bookmark address and the page address');
   });

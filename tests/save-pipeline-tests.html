@@ -864,6 +864,29 @@ await suite("unified save pipeline", async () => {
     equal(slot.markdown, "# Same Tab Punctuated Transcript");
     equal(slot.videoAiPunct, true);
 
+    // A fresh video reader can resume only the exact restore record of its
+    // tab. Do not confuse the source tab or a message field with the sender.
+    let videoExtracts = 0;
+    sw.win.extractForPreview = async () => {
+      videoExtracts++;
+      return { source: "local", markdown: "# Reloaded video", title: "Video", url: page };
+    };
+    slot = { restore: true, sourceTabUrl: page, url: page, tabId: 7, videoReaderTabId: 42,
+      account: "alice", tags: [], description: "", nonce: "before-f5", ts: 4000 };
+    const resume = (id, initialSlotTs, pageLoadTs = 3041) => new Promise(resolve => sw.win.handleRuntimeMessage({
+      type: "reextractMarkdown", url: page, tabId: 7, engine: "local", k: "race-slot",
+      slotNonce: "after-f5", initialSlotNonce: "before-f5", pageLoadTs, initialSlotTs, videoReaderTabId: 42,
+    }, { ...extSender(sw, "md-preview.html?k=race-slot"), tab: { id } }, resolve));
+    equal((await resume(7, 4000)).error, "slot_changed", "a different sender inherited the video reader id");
+    equal((await resume(42, 3999)).error, "slot_changed", "a different revision passed the rollback guard");
+    equal((await resume(42, 3999, 4500)).error, "slot_changed", "a later wall clock hid a superseded revision");
+    equal(videoExtracts, 0, "a rejected video restore dispatched an extraction");
+    equal((await resume(42, 4000)).ok, true);
+    equal(videoExtracts, 1);
+    equal(slot.videoReaderTabId, 42);
+    equal(slot.tabId, 7);
+    equal(slot.nonce, "after-f5");
+
     // Also verify Web Lock exclusion during post-extract get+set when slot is unchanged.
     slot = { pending: true, url: page, tabId: 7, account: "alice", tags: [], description: "", ts: 3000 };
     let keyGets = 0;

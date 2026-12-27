@@ -5934,17 +5934,27 @@ function handleRuntimeMessage(message, sender, sendResponse) {
     const callerNonce = typeof message.slotNonce === "string" ? message.slotNonce : "";
     const callerInitNonce = typeof message.initialSlotNonce === "string" ? message.initialSlotNonce : "";
     const callerLoadTs = Number.isFinite(message.pageLoadTs) ? Number(message.pageLoadTs) : 0;
-    const isStrangerForCaller = (rec) => {
-      if (!callerNonce || !rec || typeof rec.nonce !== "string" || rec.nonce === callerNonce) return false;
-      if ((rec.ts || 0) > callerLoadTs) return true;
-      return rec.nonce !== callerInitNonce;
-    };
     (async () => {
       const stored = (await chrome.storage.local.get(key))[key];
       if (!stored || stored.url !== url || stored.tabId !== tabId) {
         sendResponse({ ok: false, error: "bad_request" });
         return;
       }
+      // A video can reload before captions arrive. Only the browser-supplied
+      // reader tab (not the source tabId) can resume its exact restore record
+      // across a clock rollback. Carry that identity through a fresh extract.
+      const readerId = sender?.tab?.id;
+      const videoReaderTabId = Number.isInteger(readerId) && readerId >= 0 && pbpVideoDetect(stored.sourceTabUrl || stored.url)
+        ? readerId : null;
+      const isStrangerForCaller = (rec) => {
+        if (!callerNonce || typeof rec.nonce !== "string" || rec.nonce === callerNonce) return false;
+        if (rec.nonce !== callerInitNonce) return true;
+        if (videoReaderTabId !== null && Number.isFinite(message.initialSlotTs)) {
+          if (rec.ts !== message.initialSlotTs) return true;
+          if (callerInitNonce && rec.restore === true && rec.videoReaderTabId === videoReaderTabId) return false;
+        }
+        return (rec.ts || 0) > callerLoadTs;
+      };
       if (isStrangerForCaller(stored)) {
         sendResponse({ ok: false, error: "slot_changed" });
         return;
@@ -6047,6 +6057,7 @@ function handleRuntimeMessage(message, sender, sendResponse) {
             // A Jina pass rewrites url; the bookmark address stays the handoff's.
             ...(typeof owner.bookmarkUrl === "string" ? { bookmarkUrl: owner.bookmarkUrl } : {}),
             ...(nextNonce ? { nonce: nextNonce } : {}),
+            ...(videoReaderTabId !== null ? { videoReaderTabId } : {}),
             ts: Math.max(Date.now(), latestTs + 1) // sweep grace (see pbpSweepPreviewOrphans)
           }
         });

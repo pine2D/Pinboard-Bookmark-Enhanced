@@ -2137,7 +2137,7 @@ const _pbpReaderBoot = (async function () {
   const _initialSlotNonce = (info && typeof info.nonce === "string") ? info.nonce : "";
   // F5 keeps the reader tab id, Duplicate Tab copies even history.state and
   // sessionStorage but gets a different id. The slot's tabId is the SOURCE
-  // tab, shared by both readers. Only transcript writers need this lookup.
+  // tab, shared by both readers. Only video pages need this lookup.
   async function _videoReaderTabId() {
     try {
       const tab = await chrome.tabs?.getCurrent?.();
@@ -2147,8 +2147,10 @@ const _pbpReaderBoot = (async function () {
     }
     return null;
   }
-  const _initialVideoTabId = info?.videoTranscript === true ? await _videoReaderTabId() : null;
-  function _nextTranscriptTs(cur) {
+  const _videoSlot = info?.videoTranscript === true ||
+    !!(info && typeof pbpVideoDetect === "function" && pbpVideoDetect(info.sourceTabUrl || info.url));
+  const _initialVideoTabId = _videoSlot ? await _videoReaderTabId() : null;
+  function _nextVideoSlotTs(cur) {
     return Math.max(Date.now(), (Number.isFinite(cur?.ts) ? cur.ts : 0) + 1);
   }
   let _slotLockChain = Promise.resolve();
@@ -2164,12 +2166,12 @@ const _pbpReaderBoot = (async function () {
   function _isStrangerSlotRecord(cur) {
     if (!cur || typeof cur.nonce !== "string" || cur.nonce === _pageNonce) return false;
     if (cur.nonce !== _initialSlotNonce) return true;
-    if (info?.videoTranscript === true && cur.ts !== info.ts) return true;
-    // A clock rollback can put our own pre-reload transcript in the future.
+    if (_videoSlot && cur.ts !== info.ts) return true;
+    // A clock rollback can put our own pre-reload video record in the future.
     // Only accept that exact revision under the lock. Another tab may have
     // committed between page start and even our FIRST read of the slot.
     if (_initialSlotNonce && _initialVideoTabId !== null && info.videoReaderTabId === _initialVideoTabId
-        && cur.videoReaderTabId === _initialVideoTabId && cur.videoTranscript === true) return false;
+        && cur.videoReaderTabId === _initialVideoTabId) return false;
     return (cur.ts || 0) > _pageLoadTs;
   }
   window._pbpReaderSlotInfo = () => ({
@@ -2620,7 +2622,7 @@ const _pbpReaderBoot = (async function () {
               // export fields and its lang on the next F5.
               author, published, site, image, lang: info.lang || "",
               sourceIncognito, ...handedBookmarkUrl, bookmarkDraft, account: bookmarkAccount, tags, description: bookmarkNotes,
-              ts: _nextTranscriptTs(cur),
+              ts: _nextVideoSlotTs(cur),
               nonce: _pageNonce
             }
           });
@@ -2868,6 +2870,7 @@ const _pbpReaderBoot = (async function () {
             type: "reextractMarkdown", tabId: srcTabId, url, engine, sourceTabUrl,
             account: bookmarkAccount, tags, description: bookmarkNotes, k,
             slotNonce: _pageNonce, initialSlotNonce: _initialSlotNonce, pageLoadTs: _pageLoadTs,
+            initialSlotTs: info.ts,
             frame: !!(opts && opts.frame), // embedded-frame pass, only from grantFrameAndRetry
             frameOrigin: (opts && typeof opts.frameOrigin === "string") ? opts.frameOrigin : ""
           });
@@ -2990,7 +2993,7 @@ const _pbpReaderBoot = (async function () {
         // inFlight is still held from the dispatch above (audit B4).
         let committed = false;
         let vSession = null;
-        if (typeof window.pbpPrepareVideoSession === "function") {
+        if (pr?.error !== "slot_changed" && typeof window.pbpPrepareVideoSession === "function") {
           try { vSession = await window.pbpPrepareVideoSession({ pageUrl: sourceTabUrl || url, tabId: srcTabId }); }
           catch (e) { console.warn("[pbp-video] session failed on error shell:", (e && e.message) || e); }
         }
@@ -3029,19 +3032,28 @@ const _pbpReaderBoot = (async function () {
         // there, none of which this shell has. The caption auto-boot then
         // re-runs the chain with the runtime present.
         try {
-          // Stranger check (closing review H1): another page's newer record
-          // owns the slot -- reload into IT instead of overwriting it.
-          await _pbpWithPreviewSlotLock(async () => {
+          // Follow another writer only when it has supplied an article.
+          // Reloading a rejected pending/restore record re-enters this shell.
+          const ready = await _pbpWithPreviewSlotLock(async () => {
             const cur1 = (await chrome.storage.local.get(MP_KEY))[MP_KEY];
-            if (!_isStrangerSlotRecord(cur1)) {
-              await chrome.storage.local.set({ [MP_KEY]: {
-                markdown: "", title: title || "", url, baseUrl, sourceTabUrl, tabId: srcTabId,
-                source: pbpNormalizeExtractEngine(attemptedEngine),
-                sourceIncognito, ...handedBookmarkUrl, bookmarkDraft, account: bookmarkAccount, tags, description: bookmarkNotes, ts: Date.now(), nonce: _pageNonce
-              } });
+            if (!cur1) return false;
+            if (pr?.error === "slot_changed" || _isStrangerSlotRecord(cur1)) {
+              return !cur1.pending && !cur1.restore;
             }
+            await chrome.storage.local.set({ [MP_KEY]: {
+              markdown: "", title: title || "", url, baseUrl, sourceTabUrl, tabId: srcTabId,
+              source: pbpNormalizeExtractEngine(attemptedEngine),
+              sourceIncognito, ...handedBookmarkUrl, bookmarkDraft, account: bookmarkAccount, tags, description: bookmarkNotes,
+              videoReaderTabId: _initialVideoTabId, ts: _nextVideoSlotTs(cur1), nonce: _pageNonce
+            } });
+            return true;
           });
-          location.reload();
+          if (ready) location.reload();
+          else {
+            // A manual retry must read the new slot, not resubmit the stale nonce.
+            inFlight = false;
+            renderErrorState(friendlyEngineErr({ error: "slot_changed" }, attemptedEngine), () => location.reload(), false, null, url);
+          }
           return;
         } catch (e) {
           console.warn("[pbp-video] shell payload rewrite failed:", (e && e.name) || "", (e && e.message) || e);
@@ -3459,7 +3471,7 @@ const _pbpReaderBoot = (async function () {
         source: pbpNormalizeExtractEngine(source),
         author, published, site, image, lang: info.lang || "",
         sourceIncognito, ...handedBookmarkUrl, bookmarkDraft, account: bookmarkAccount, tags, description: bookmarkNotes,
-        ts: _nextTranscriptTs(info), nonce: _pageNonce
+        ts: _nextVideoSlotTs(info), nonce: _pageNonce
       }
     : (_isOcrSource && !_ocrCacheSaved)
       ? {
@@ -3478,12 +3490,13 @@ const _pbpReaderBoot = (async function () {
           // while re-extracting, and a failed attempt otherwise read "Untitled".
           restore: true, title: title || "", url, tabId: srcTabId, sourceTabUrl,
           engine: pbpNormalizeExtractEngine(source),
+          ...(_videoSlot ? { videoReaderTabId: _initialVideoTabId } : {}),
           ...(_isOcrSource ? {
             ..._ocrMetaFields,
             ...(typeof pbpIsLocalDocUrl === "function" && pbpIsLocalDocUrl(url) ? { localOcrReopen: true } : { ocrCachedReopen: true })
           } : {}),
-          sourceIncognito, ...handedBookmarkUrl, bookmarkDraft, account: bookmarkAccount, tags, description: bookmarkNotes, ts: Date.now(),
-          nonce: _pageNonce
+          sourceIncognito, ...handedBookmarkUrl, bookmarkDraft, account: bookmarkAccount, tags, description: bookmarkNotes,
+          ts: _videoSlot ? _nextVideoSlotTs(info) : Date.now(), nonce: _pageNonce
         };
   try {
     // Same-slot stranger check as the committer (closing review H1): a

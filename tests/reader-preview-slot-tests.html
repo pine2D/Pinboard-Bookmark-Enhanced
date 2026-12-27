@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="9"><title>Reader preview slot tests</title></head><body>
+<html><head><meta charset="utf-8"><meta name="pbp-expected-count" content="10"><title>Reader preview slot tests</title></head><body>
 <h1>Reader preview slot tests</h1><div id="results"></div>
 <script src="../shared.js"></script>
 <script src="fixtures/chrome-mock.js"></script>
@@ -106,6 +106,37 @@ async function test(name, fn) {
     } finally { tab.iframe.remove(); }
   });
 
+  await test("a superseded video shell reloads only into an available article", async () => {
+    const key = "md_preview_data_fixture", url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+    const shell = { restore: true, url, tabId: 7, sourceTabUrl: url, engine: "local", nonce: "other", ts: Date.now() + 60000 };
+    for (const ready of [false, true]) {
+      let reloads = 0, extracts = 0;
+      const tab = await pbpSwRealm.bootReader({
+        mock: { storage: { local: { [key]: shell } } },
+        onReload() { reloads++; },
+        beforeScripts(win, mock) {
+          mock.onSendMessage(async m => {
+            if (m.type !== "reextractMarkdown") return null;
+            extracts++;
+            if (ready) await mock.chrome.storage.local.set({ [key]: {
+              ...shell, restore: false, videoTranscript: true, markdown: "New cue.", nonce: "newer",
+            } });
+            return { ok: false, error: "slot_changed" };
+          });
+        },
+      });
+      try {
+        assert(extracts === 1 && reloads === Number(ready), "unexpected retry or reload with ready=" + ready);
+        assert(tab.mock.storageData("local")[key].nonce === (ready ? "newer" : "other"), "rewrote a contested slot");
+        if (!ready) {
+          tab.doc.querySelector(".es-error button.es-primary").click();
+          await tick();
+          assert(reloads === 1 && extracts === 1, "retry reused the rejected snapshot");
+        }
+        assert(!tab.mock.callsOf("permissions.request").length, "automatic recovery asked for permission");
+      } finally { tab.iframe.remove(); }
+    }
+  });
   await test("a future transcript needs proof of the same reader and the same revision under lock", async () => {
     const key = "md_preview_data_fixture", now = Date.now();
     const slot = { url: "https://fixture.test/watch", source: "local", videoTranscript: true,
