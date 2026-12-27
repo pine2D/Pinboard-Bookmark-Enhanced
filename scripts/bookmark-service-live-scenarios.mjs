@@ -192,7 +192,7 @@ export const MODULES = [
       t.expectEq(saved.status, 'saved', 'snapshot_create');
       const row = await t.ownRow(url);
       await t.phase('snapshot_wait');
-      const started = Date.now();
+      const started = t.now();
       let status = 'missing', polls = 0;
       const pollMs = t.target === 'temp' ? SNAPSHOT_TEMP_POLL_MS : SNAPSHOT_POLL_MS;
       for (;;) {
@@ -205,7 +205,7 @@ export const MODULES = [
         if (status !== 'pending' || t.remainingMs() < pollMs + SNAPSHOT_MARGIN_MS) break;
         if (t.target === 'temp' && polls >= SNAPSHOT_TEMP_POLLS) break;
       }
-      t.note('snapshot', { status, polls, waitedMs: Date.now() - started });
+      t.note('snapshot', { status, polls, waitedMs: t.now() - started });
       if (status === 'pending' && t.target === 'temp' && polls >= SNAPSHOT_TEMP_POLLS) {
         // Is it the temporary container? Its task queue, asset states, the
         // jobs process and Chromium, read-only.
@@ -2846,7 +2846,7 @@ export const TAG_GOV_MODULES = [
       const createSince = t.now();
       await t.savePopup(form.popup);
       await form.close();
-      const savedAt = Date.now();
+      const savedAt = t.now();
       t.expectEq(sortedJoin(pinboardAdds(t, createSince)[0]?.tags.split(' ') || []), sortedJoin([corrupt, plain]), 'entity_sent_tags');
       const created = await t.ownRow(url);
       // The read-back decodes once, as the extension does: Pinboard's answer
@@ -2863,20 +2863,20 @@ export const TAG_GOV_MODULES = [
         // skipped when the module's own time is nearly out.
         if (polls > 0) {
           if (t.remainingMs() < 50000 * (t.pinboardIntervalMs / 3000)) break;
-          const wait = pollMs - (Date.now() - lastPoll);
+          const wait = pollMs - (t.now() - lastPoll);
           if (wait > 0) await t.sleep(wait);
         }
-        lastPoll = Date.now();
+        lastPoll = t.now();
         const counts = await t.api('tags/get');
         polls++;
-        if (counts && Object.hasOwn(counts, corrupt)) listedAfterMs = Date.now() - savedAt;
+        if (counts && Object.hasOwn(counts, corrupt)) listedAfterMs = t.now() - savedAt;
       }
       const scale = 3000 / t.pinboardIntervalMs;
       t.note('tagsGetListsCorrupted', listedAfterMs !== null);
       t.note('tagsGetPolls', polls);
       if (listedAfterMs !== null) t.note('tagsGetListedAfterSec', Math.round(listedAfterMs * scale / 100) / 10);
       else {
-        t.note('tagsGetUnlistedForSec', Math.round((Date.now() - savedAt) * scale / 100) / 10);
+        t.note('tagsGetUnlistedForSec', Math.round((t.now() - savedAt) * scale / 100) / 10);
         const unchanged = await t.ownRow(url);
         t.expectEq(sortedJoin(namesOf(unchanged)), sortedJoin([corrupt, plain]), 'entity_unlisted_tags_unchanged');
         t.check('pinboard: a bookmark tagged with a literal-entity tag (typed into the popup) is stored literally; tags/get did not list that tag within the polls, so the options Scan has nothing to repair (finding, no repair attempted)');

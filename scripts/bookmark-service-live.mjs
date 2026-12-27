@@ -171,6 +171,9 @@ export class HarnessFailure extends Error {
 const fail = (code, fatal = false) => { throw new HarnessFailure(code, { fatal }); };
 const check = (condition, code, fatal = false) => { if (!condition) fail(code, fatal); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Elapsed time and local deadlines share one clock. Keep report durations
+// in whole milliseconds, independent of adjustments to the calendar clock.
+const monotonicMs = () => Math.floor(performance.now());
 
 // ---------------------------------------------------------------------------
 // Pure helpers (exported for the synthetic preflight tests)
@@ -1421,7 +1424,7 @@ export const pinboardLedgerId = (pool, url) => { const i = (pool || []).indexOf(
 // here, and one queued past the extension's deadline fails in the extension
 // for a reason of the harness's making. onSlow hears of each request that
 // waited longer than warnMs.
-export function createPinboardGate({ intervalMs = PINBOARD_MIN_INTERVAL_MS, maxBackoffMs = PINBOARD_MAX_BACKOFF_MS, now = () => Date.now(), wait = sleep, onWait = () => {}, warnMs = PINBOARD_QUEUE_WARN_MS, onSlow = () => {} } = {}) {
+export function createPinboardGate({ intervalMs = PINBOARD_MIN_INTERVAL_MS, maxBackoffMs = PINBOARD_MAX_BACKOFF_MS, now = () => performance.now(), wait = sleep, onWait = () => {}, warnMs = PINBOARD_QUEUE_WARN_MS, onSlow = () => {} } = {}) {
   let tail = Promise.resolve(), lastEnd = -Infinity, interval = intervalMs, depth = 0;
   const stats = { requests: 0, waitedMs: 0, rateLimited: 0, maxIntervalMs: intervalMs, maxQueueDepth: 0, maxQueueMs: 0, slowQueued: 0 };
   return {
@@ -1436,9 +1439,10 @@ export function createPinboardGate({ intervalMs = PINBOARD_MIN_INTERVAL_MS, maxB
         // cached clock and can fire a few ms before now() says the interval is
         // over (the preflight's gap check failed 1 run in 6 that way).
         for (let delay = lastEnd + interval - now(); delay > 0; delay = lastEnd + interval - now()) {
-          stats.waitedMs += delay; onWait(delay); await wait(delay);
+          const ms = Math.ceil(delay); // avoid a second sleep just for the fractional ms
+          stats.waitedMs += ms; onWait(ms); await wait(ms);
         }
-        const queuedMs = now() - enqueued;
+        const queuedMs = Math.round(now() - enqueued);
         stats.maxQueueMs = Math.max(stats.maxQueueMs, queuedMs);
         if (queuedMs > warnMs) { stats.slowQueued++; onSlow({ queuedMs, depth }); }
         stats.requests++;
@@ -2334,14 +2338,14 @@ export class LiveRun {
   // Wall time of the setup steps and the cleanup (modules carry their own
   // started/finished), so a slow stage shows up without a profiler.
   async timed(name, fn) {
-    const started = new Date();
-    const stage = { name, started: started.toISOString(), ms: 0, ok: false, requests: 0, waitMs: 0, throttleMs: 0 };
+    const started = monotonicMs();
+    const stage = { name, started: new Date().toISOString(), ms: 0, ok: false, requests: 0, waitMs: 0, throttleMs: 0 };
     const requestsBefore = this.requestTotal();
     const outer = this.openStage;
     this.openStage = stage;
     try { const value = await fn(); stage.ok = true; return value; } finally {
       this.openStage = outer;
-      stage.ms = Date.now() - started.getTime();
+      stage.ms = monotonicMs() - started;
       stage.requests = this.requestTotal() - requestsBefore;
       this.report.stages.push(stage);
       this.persist();
@@ -2367,7 +2371,7 @@ export class LiveRun {
   // The wall-clock union of wait spans (a span still open ends now), charged
   // once; returns { unionMs, sumMs }.
   chargeWaits(spans) {
-    const now = Date.now();
+    const now = monotonicMs();
     const list = spans.map(s => [s.start, s.end || now]).sort((a, b) => a[0] - b[0]);
     let unionMs = 0, sumMs = 0, from = 0, to = 0;
     for (const [a, b] of list) {
@@ -2385,7 +2389,7 @@ export class LiveRun {
     const open = this.openPhase;
     if (!open) return;
     this.openPhase = null;
-    open.ms = Date.now() - open.startedAt;
+    open.ms = monotonicMs() - open.startedAt;
     open.requests = this.requestTotal() - open.requestsBefore;
     delete open.startedAt;
     delete open.requestsBefore;
@@ -2394,7 +2398,7 @@ export class LiveRun {
   openModulePhase(name) {
     this.closePhase();
     if (!this.currentModule) return;
-    this.openPhase = { module: this.currentModule.id, name, ms: 0, requests: 0, waitMs: 0, throttleMs: 0, startedAt: Date.now(), requestsBefore: this.requestTotal() };
+    this.openPhase = { module: this.currentModule.id, name, ms: 0, requests: 0, waitMs: 0, throttleMs: 0, startedAt: monotonicMs(), requestsBefore: this.requestTotal() };
   }
   // Totals by kind and the five slowest spans (setup and cleanup stages,
   // module phases), for the summary.
@@ -2820,7 +2824,7 @@ export class LiveRun {
       // harness's own tree) does not cover it.
       check(this.extRoot === ROOT || (product.head && product.clean), 'ext_root_dirty');
       this.report.plan = { instances: this.plan.budget, fakeAi: this.plan.fakeAi, limits: this.plan.limits };
-      this.runDeadline = Date.now() + BUDGETS[this.target].run.runMinutes * 60000;
+      this.runDeadline = monotonicMs() + BUDGETS[this.target].run.runMinutes * 60000;
       this.runTimer = setTimeout(() => { this.setFatal('run_time_budget'); this.closeBrowserNow(); }, BUDGETS[this.target].run.runMinutes * 60000);
       this.runTimer.unref();
       for (const instance of this.plan.instances) {
@@ -2966,8 +2970,8 @@ export class LiveRun {
     this.report.temp = { names: [], network: '', images: {}, fixture: `http://${TEMP_FIXTURE_HOST}:${TEMP_FIXTURE_PORT}`, commands: [], timing: {} };
     // Sub-steps of temp_start, in ms (E25): where container start-up goes.
     const sub = async (name, fn) => {
-      const started = Date.now();
-      try { return await fn(); } finally { this.report.temp.timing[name] = Date.now() - started; }
+      const started = monotonicMs();
+      try { return await fn(); } finally { this.report.temp.timing[name] = monotonicMs() - started; }
     };
     const leftovers = await sub('leftovers', () => docker.leftovers());
     if (leftovers.length) { this.report.temp.leftovers = leftovers; this.persist(); fail('temp_leftovers_present'); }
@@ -3127,12 +3131,12 @@ export class LiveRun {
   // `spans`: a section whose waits run side by side collects them there and
   // charges their wall-clock union itself (chargeWaits), not their sum.
   async waitFor(read, timeoutMs, label, code, spans = null) {
-    const started = Date.now(), end = started + timeoutMs;
+    const started = monotonicMs(), end = started + timeoutMs;
     const span = { start: started, end: 0 };
     if (spans) spans.push(span);
     try {
-      while (Date.now() < end) { this.throwIfFatal(); if (await read()) return; await sleep(1000); }
-    } finally { span.end = Date.now(); if (!spans) this.noteWait('wait', span.end - started); }
+      while (monotonicMs() < end) { this.throwIfFatal(); if (await read()) return; await sleep(1000); }
+    } finally { span.end = monotonicMs(); if (!spans) this.noteWait('wait', span.end - started); }
     void label;
     fail(code);
   }
@@ -3385,7 +3389,7 @@ export class LiveRun {
     }
     if (decision.instance !== 'ai' && this.currentModule?.requests) {
       const root = this.instances[decision.instance]?.root || '';
-      this.currentModule.requests.push({ instance: decision.instance, method, path: root && url.startsWith(root) ? url.slice(root.length) : url, body: parseRequestBody(request.postData()), at: Date.now() });
+      this.currentModule.requests.push({ instance: decision.instance, method, path: root && url.startsWith(root) ? url.slice(root.length) : url, body: parseRequestBody(request.postData()), at: monotonicMs() });
     }
     if (this.offline && decision.instance === this.offline) return route.abort('internetdisconnected');
     if (decision.instance !== 'ai' && this.faults?.length) {
@@ -3689,10 +3693,10 @@ export class LiveRun {
   }
 
   async until(read, label, timeout = 20000) {
-    const started = Date.now(), end = started + timeout;
+    const started = monotonicMs(), end = started + timeout;
     try {
-      while (Date.now() < end) { this.throwIfFatal(); if (await read()) return; await sleep(150); }
-    } finally { this.noteWait('wait', Date.now() - started); }
+      while (monotonicMs() < end) { this.throwIfFatal(); if (await read()) return; await sleep(150); }
+    } finally { this.noteWait('wait', monotonicMs() - started); }
     fail('timeout_' + label);
   }
 
@@ -3794,9 +3798,9 @@ export class LiveRun {
       },
       note: (key, value) => { mod.record.notes[key] = value; },
       noted: key => mod.record.notes[key] ?? '',
-      sleep: async ms => { const started = Date.now(); try { await sleep(ms); } finally { run.noteWait('wait', Date.now() - started); } },
+      sleep: async ms => { const started = monotonicMs(); try { await sleep(ms); } finally { run.noteWait('wait', monotonicMs() - started); } },
       // Time left before this module's own seconds budget runs out.
-      remainingMs: () => Math.max(0, (mod.deadline || 0) - Date.now()),
+      remainingMs: () => Math.max(0, (mod.deadline || 0) - monotonicMs()),
       // The gate's base spacing between Pinboard requests (3 s; shortened
       // only for the in-process mock), for a module that waits in multiples
       // of it, so the same module runs at both scales.
@@ -3950,7 +3954,7 @@ export class LiveRun {
       // after the API root with its query, parsed body); in memory only.
       requests: ({ method, path, since = 0 } = {}) => run.currentModule.requests.filter(r => r.instance === instance && r.at >= since
         && (!method || r.method === method) && (!path || (path instanceof RegExp ? path.test(r.path) : r.path === path))),
-      now: () => Date.now(),
+      now: monotonicMs,
       // linkding's Notes renderer (null: not configured; the module notes it).
       renderNotes: async notes => {
         alive();
@@ -4023,6 +4027,7 @@ export class LiveRun {
     const budget = resolveBudget(mod);
     // Each tag-list read costs one request per page past what the budget covers.
     budget.browser += budget.tagReads * (this.tagExtraPages?.[mod.instance] || 0);
+    const started = monotonicMs();
     const record = { id: mod.id, instance: mod.instance, fixRefs: [...(mod.fixRefs || [])], status: 'running', started: new Date().toISOString(), ms: 0, checks: [], notes: {}, failure: null, counts: {}, timing: { waitMs: 0, throttleMs: 0 } };
     this.report.modules.push(record);
     // From here a failure belongs to this module, not to the previous
@@ -4074,7 +4079,7 @@ export class LiveRun {
       }
       if (mod.settings && Object.keys(mod.settings).length) await t.settings(mod.settings);
       const seconds = budget.seconds || BUDGETS[this.target].run.moduleSeconds;
-      current.deadline = Date.now() + seconds * 1000;
+      current.deadline = monotonicMs() + seconds * 1000;
       const work = (async () => { await mod.steps(t); if (mod.verify) await mod.verify(t); })();
       // After a timeout the steps fail on revoked calls or closed pages;
       // those late rejections are expected, not uncaught errors. The module is
@@ -4147,7 +4152,7 @@ export class LiveRun {
       record.surfaces = [...current.driven].sort();
       this.closePhase();
       record.finished = new Date().toISOString();
-      record.ms = Date.parse(record.finished) - Date.parse(record.started);
+      record.ms = monotonicMs() - started;
       if (!this.fatal) {
         try {
           await this.closePagesSince(pagesBefore);

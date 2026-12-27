@@ -562,6 +562,7 @@ try {
             return { count: 1, results: s === 'missing' ? [] : [{ id: 3, asset_type: 'snapshot', status: s }] };
           },
           sleep: async ms => { sleeps.push(ms); now += ms; },
+          now: () => now,
           remainingMs: () => Math.max(0, budget.seconds * 1000 - now),
           expect: (c, code) => { if (!c) failWith(code); },
           expectEq: (a, b, code) => { if (a !== b) failWith(code); },
@@ -574,6 +575,7 @@ try {
       assert.equal(done.code, '');
       assert.equal(done.polls, 3);
       assert.equal(done.notes.snapshot.status, 'complete');
+      assert.equal(done.notes.snapshot.waitedMs, 3 * SNAPSHOT_POLL_MS);
       for (const [statuses, code, polls] of [[['pending'], 'snapshot_incomplete', 21], [['missing'], 'snapshot_not_queued', 1], [['pending', 'failure'], 'snapshot_failed', 2], [done.sleeps.map(() => 'pending').concat('complete'), '', 4]]) {
         const r = await drive(statuses);
         assert.equal(r.code, code, statuses.join());
@@ -3185,17 +3187,17 @@ try {
     {
       await page.setContent('<!doctype html><style>@keyframes s{to{transform:rotate(1turn)}}@keyframes f{to{opacity:.5}}</style>'
         + '<div style="animation:s 1s linear infinite">spin</div><div style="animation:f 120ms linear 1">fade</div>');
-      let t0 = Date.now();
+      let t0 = performance.now();
       let res = await page.evaluate(live.settleAnimations, 2000);
       assert.equal(res.timedOut, false, 'a finite animation settles inside the cap');
       assert.equal(res.infinite, 1, 'the infinite spinner is not awaited');
       assert.equal(res.waited, 1, 'the finite fade is awaited');
-      assert.ok(Date.now() - t0 < 1500, 'an infinite animation does not hold the wait');
+      assert.ok(performance.now() - t0 < 1500, 'an infinite animation does not hold the wait');
       await page.setContent('<!doctype html><style>@keyframes f{to{opacity:.5}}</style><div style="animation:f 30s linear 1">slow</div>');
-      t0 = Date.now();
+      t0 = performance.now();
       res = await page.evaluate(live.settleAnimations, 300);
       assert.equal(res.timedOut, true, 'a finite animation longer than the cap is reported, not awaited');
-      assert.ok(Date.now() - t0 < 2000, 'the cap bounds the wait');
+      assert.ok(performance.now() - t0 < 2000, 'the cap bounds the wait');
       await page.setContent('<!doctype html><p>still</p>');
       res = await page.evaluate(live.settleAnimations, 300);
       assert.deepEqual(res, { waited: 0, infinite: 0, timedOut: false }, 'no animation, no wait');
@@ -4121,24 +4123,54 @@ try {
       rmSync(r.runDir, { recursive: true, force: true });
     }
 
-    // Request spacing and entity lag measure elapsed time even across a
-    // wall-clock correction. Only the API date is a calendar timestamp.
+    // Drive the default gate clock and the mock together, without real sleeps.
+    // Moving only the calendar clock must not change gaps, lag or the budget.
     if (only('pinboard units')) {
-      const clock = Date.now;
-      const mock = createPinboardMock({ token, entityTagLagMs: 60000 });
-      const request = (path, extra) => mock.transport(live.PINBOARD_ROOT + path + '?' + new URLSearchParams({ auth_token: token, ...extra }));
+      const clock = Date.now, perf = globalThis.performance;
+      let elapsed = 0, skew = 0;
+      const mock = createPinboardMock({ token, entityTagLagMs: 80, now: () => new Date('2026-11-04T12:00:00Z') });
+      const gate = live.createPinboardGate({ intervalMs: 40, wait: async ms => { elapsed += ms; } });
+      const url = (path, extra) => live.PINBOARD_ROOT + path + '?' + new URLSearchParams({ auth_token: token, ...extra });
+      const request = (path, extra) => gate.run(() => mock.transport(url(path, extra)));
       mock.seed({ url: 'https://seed.example/', tags: 'old&amp;' });
       try {
-        Date.now = () => 1800000000000;
+        Date.now = () => 1800000000000 + elapsed + skew;
+        globalThis.performance = { now: () => elapsed };
         await request('posts/add', { url: 'https://new.example/', tags: 'new&amp;' });
-        Date.now = () => 1800000000000 - 959;
-        await request('tags/get');
-        assert(mock.calls[1].at >= mock.calls[0].at, 'request interval went backwards');
-        Date.now = () => 1800000000000 + 120000;
-        const tags = JSON.parse((await request('tags/get')).body);
-        assert.equal(tags['old&amp;'], 1, 'seeded tag hidden');
-        assert.equal(tags['new&amp;'], undefined, 'tag appeared ahead of its lag');
-      } finally { Date.now = clock; }
+        skew -= 959;
+        const early = JSON.parse((await request('tags/get')).body);
+        skew += 20000;
+        const ready = JSON.parse((await request('tags/get')).body);
+        assert.deepEqual(mock.calls.map(c => c.at), [0, 40, 80]);
+        assert.equal(gate.stats.waitedMs, 80);
+        assert.equal(early['old&amp;'], 1, 'seeded tag hidden');
+        assert.equal(early['new&amp;'], undefined, 'tag appeared ahead of its lag');
+        assert.equal(ready['new&amp;'], 1, 'tag still hidden after its lag');
+        assert.equal(mock.posts.get('https://new.example/').time, '2026-11-04T12:00:00Z');
+
+        // One actual routed read after the marker, despite a clock rollback.
+        const r = unitRun(mock);
+        r.persist = () => {};
+        r.routeProbe = {};
+        r.poolSet = new Set();
+        r.guardCfg = r.buildGuardCfg();
+        r.currentModule = { requests: [] };
+        const t = r.harness({ instance: 'pinboard', deadline: elapsed + 5000 });
+        const since = t.now();
+        const read = { url: () => url('tags/get'), method: () => 'GET', postData: () => null };
+        let status;
+        await r.timed('read', () => r.until(async () => {
+          elapsed += 20.5;
+          skew -= 959;
+          await r.onRoute({ request: () => read, fulfill: async res => { status = res.status; } });
+          return true;
+        }, 'routed_read'));
+        assert.equal(status, 200);
+        assert.deepEqual(t.requests({ since }).map(req => req.at - since), [20]);
+        assert.equal(t.remainingMs(), 4980);
+        assert.equal(r.report.timing.totals.waitMs, 20);
+        assert.equal(r.report.stages[0].ms, 20);
+      } finally { Date.now = clock; globalThis.performance = perf; }
     }
 
     // The extension's posts/add through the route: the ledger on disk names
@@ -4461,6 +4493,7 @@ try {
         assert.equal(mod.status, 'passed', done.output);
         assert.equal(mod.notes.tagsGetListsCorrupted, true);
         assert(mod.notes.tagsGetPolls >= 1 && mod.notes.tagsGetPolls <= 3);
+        assert(mod.notes.tagsGetListedAfterSec > 0);
         assert.equal(mod.notes.storedTagsRead, 'literal-entity');
         assert.equal(mod.notes.scanRows, 2, 'the scan lists ours and the user\'s own row');
         assert.equal(mod.notes.repairRowOutcome, 'success');
