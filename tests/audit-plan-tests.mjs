@@ -143,6 +143,10 @@ test('per-page html suite edits (including pbp-expected-count meta updates) reco
   const p = createAuditPlan(catalog, parseAuditArgs(['--changed']), impact);
   assert.deepEqual(p.jobs.map(job => [job.runner, job.file]), [['html', 'tests/wayback-tests.html']]);
 });
+test('the project page exercises both extraction and the offline reader', () => {
+  const impact = inferAuditImpact(catalog, [{ path: 'tests/fixtures/reader-samples/project.js' }]);
+  assert.deepEqual([...impact.ids].sort(), ['test.md-convert', 'test.reader-samples']);
+});
 test('any change to .qa-scan/run-test.mjs keeps the conservative recommendation', () => {
   const conservative = inferAuditImpact(catalog, [{ path: '.qa-scan/run-test.mjs' }]);
   assert.ok(conservative.ids.length > 50 && conservative.ids.includes('test.wayback'), 'baseline lost its breadth');

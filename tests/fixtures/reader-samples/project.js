@@ -16,7 +16,7 @@ function extractProjectSample(edit) {
       <a href="source"><img src="${baseUrl}source.svg" alt="Source"></a><br>Maintained by the ferry crew.</p>
     <p align="center"><a href="download"><img src="${baseUrl}get.svg" width="160" height="28" alt="Download"></a>
       <a href="guide"><img src="${baseUrl}guide.svg" width="160" alt="Guide"></a></p>
-    <p>Last update by <img src="${baseUrl}author.svg" width="20" height="20" alt="Lee"> Lee.
+    <p>Last update by <img src="${baseUrl}lee.svg" width="20" height="20" alt="Lee"> Lee.
       The eastern path now passes behind the new shelter.<img width="1" height="1" src="${baseUrl}pixel.gif"></p>
     <table><thead><tr><th>Route</th><th align="right">Steps</th></tr></thead>
       <tbody><tr><td>Pier</td><td align="right">42</td></tr>
@@ -29,7 +29,7 @@ function extractProjectSample(edit) {
   pbpNormalizeLazyImages(clone, baseUrl);
   pbpUpgradeSrcsetImages(clone, baseUrl);
   pbpPreDefuddleNormalize(clone, baseUrl);
-  const content = new Defuddle(clone).parse().content;
+  const content = new Defuddle(clone, { url: baseUrl }).parse().content;
   const markdown = htmlToMarkdown(content, { baseUrl });
   const parse = html => new DOMParser().parseFromString(html, "text/html");
   return { source, extracted: parse(content), markdown, rendered: parse(renderMarkdown(markdown)) };
