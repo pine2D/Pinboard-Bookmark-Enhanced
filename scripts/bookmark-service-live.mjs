@@ -2372,7 +2372,7 @@ export class LiveRun {
   // once; returns { unionMs, sumMs }.
   chargeWaits(spans) {
     const now = monotonicMs();
-    const list = spans.map(s => [s.start, s.end || now]).sort((a, b) => a[0] - b[0]);
+    const list = spans.map(s => [s.start, s.end ?? now]).sort((a, b) => a[0] - b[0]);
     let unionMs = 0, sumMs = 0, from = 0, to = 0;
     for (const [a, b] of list) {
       sumMs += b - a;
@@ -3132,7 +3132,7 @@ export class LiveRun {
   // charges their wall-clock union itself (chargeWaits), not their sum.
   async waitFor(read, timeoutMs, label, code, spans = null) {
     const started = monotonicMs(), end = started + timeoutMs;
-    const span = { start: started, end: 0 };
+    const span = { start: started, end: null };
     if (spans) spans.push(span);
     try {
       while (monotonicMs() < end) { this.throwIfFatal(); if (await read()) return; await sleep(1000); }

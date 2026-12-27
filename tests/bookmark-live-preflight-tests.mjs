@@ -4136,10 +4136,15 @@ try {
       try {
         Date.now = () => 1800000000000 + elapsed + skew;
         globalThis.performance = { now: () => elapsed };
+        const r = unitRun(mock);
+        const waits = [];
+        await r.waitFor(() => true, 100, 'ready', 'not_ready', waits);
+
         await request('posts/add', { url: 'https://new.example/', tags: 'new&amp;' });
-        skew -= 959;
+        // Calendar time alone would expose the tag early, then hide it again.
+        skew = 20000;
         const early = JSON.parse((await request('tags/get')).body);
-        skew += 20000;
+        skew = -959;
         const ready = JSON.parse((await request('tags/get')).body);
         assert.deepEqual(mock.calls.map(c => c.at), [0, 40, 80]);
         assert.equal(gate.stats.waitedMs, 80);
@@ -4147,9 +4152,9 @@ try {
         assert.equal(early['new&amp;'], undefined, 'tag appeared ahead of its lag');
         assert.equal(ready['new&amp;'], 1, 'tag still hidden after its lag');
         assert.equal(mock.posts.get('https://new.example/').time, '2026-11-04T12:00:00Z');
+        assert.deepEqual(r.chargeWaits(waits), { unionMs: 0, sumMs: 0 }, 'wait completed at time zero');
 
         // One actual routed read after the marker, despite a clock rollback.
-        const r = unitRun(mock);
         r.persist = () => {};
         r.routeProbe = {};
         r.poolSet = new Set();
