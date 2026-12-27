@@ -326,9 +326,9 @@ try{
   const watchSaved=popup=>popup.evaluate(()=>{const b=document.getElementById('submit-btn');window.__pbpSavedSeen=false;window.__pbpSavedObs?.disconnect();window.__pbpSavedObs=new MutationObserver(()=>{if(b.classList.contains('saved-success'))window.__pbpSavedSeen=true;});window.__pbpSavedObs.observe(b,{attributes:true,attributeFilter:['class']});});
   const sawSaved=popup=>popup.evaluate(()=>window.__pbpSavedSeen===true||document.getElementById('submit-btn').classList.contains('saved-success'));
   async function until(read, label) {
-    const deadline=Date.now()+15000;
-    while(Date.now()<deadline){if(await read())return;await new Promise(r=>setTimeout(r,100));}
-    throw new Error('Timed out: '+label+'; page errors: '+errors.join('; '));
+    const deadline=performance.now()+15000;
+    while(performance.now()<deadline){if(await read())return;await new Promise(r=>setTimeout(r,100));}
+    throw new Error('Timed out: '+(typeof label==='function'?label():label)+'; page errors: '+errors.join('; '));
   }
   ctx=await launch();let worker=await getWorker(ctx);const extId=new URL(worker.url()).hostname;
   await worker.evaluate(async()=>{await primeSettings();await chrome.storage.local.set({optSyncEnabled:false,optAiAutoTags:false,previewAiEnabled:false,optAutoCloseAfterSave:false,optLang:'en',optCheckBookmarkStatus:false});});
@@ -2556,11 +2556,16 @@ try{
     const first=(await mark()).bookmarkConnectMark;
     assert.deepEqual(Object.keys(first||{}).sort(),['at','service'],'the connect marker has other content');
     assert.equal(first.service,'karakeep');
+    assert.ok(Number.isSafeInteger(first.at)&&first.at>0,'invalid connect marker time');
     assert(!JSON.stringify(first).includes('fixture-key')&&!JSON.stringify(first).includes(origin),'the connect marker carries a token or address');
     assert.equal((await worker.evaluate(()=>chrome.storage.sync.get('bookmarkConnectMark'))).bookmarkConnectMark,undefined,'the connect marker reached sync');
     await new Promise(resolve=>setTimeout(resolve,5));
     await options.locator('#connect-karakeep').click();
-    await until(async()=>(await mark()).bookmarkConnectMark?.at>first.at,'a repeated Connect with the same values did not refresh the marker');
+    // Readers react to a changed marker, even if the clock stepped back.
+    await until(async()=>{
+      const next=(await mark()).bookmarkConnectMark;
+      return next?.service===first.service&&Number.isSafeInteger(next.at)&&next.at>0&&next.at!==first.at;
+    },'a repeated Connect with the same values did not refresh the marker');
     // Hold the successful local response after the write. A second context
     // can already switch back while the first page is still awaiting its pick.
     await options.evaluate(()=>{
@@ -3136,14 +3141,6 @@ try{
   });
   await block('linkding browsing checks',['linkding'],async()=>{
     const checksSince=since=>requests.slice(since).filter(r=>r.service==='linkding'&&r.path.startsWith('bookmarks/check')).map(r=>new URLSearchParams(r.query).get('url'));
-    // A settle point for a tab event: the worker writes its current-tab
-    // mirror after the status check ran, or was skipped, for that address.
-    const visit=async address=>{
-      const before=Date.now();
-      await article.bringToFront();await article.goto(address);
-      await until(()=>worker.evaluate(({address,before})=>chrome.storage.session.get('_currentTab').then(row=>row._currentTab?.url===address&&row._currentTab.ts>=before),{address,before}),'the worker handled the tab event for '+address);
-    };
-    const articleIcon=()=>worker.evaluate(async address=>{const [tab]=await chrome.tabs.query({url:address});return _lastIconState.get(tab?.id)??null;},article.url());
     const setSettings=values=>worker.evaluate(async values=>{await chrome.storage.local.set(values);await new Promise(r=>setTimeout(r,0));invalidateSettingsCache();},values);
     // 1. The settings page: the switch sits with linkding's connection only,
     // starts off, and is stored as switched; there the general status row
@@ -3167,6 +3164,30 @@ try{
     await options.locator('#opt-linkding-preload').uncheck();
     await until(async()=>await stored()===false,'switching off was stored');
     await options.close();
+    await article.bringToFront();
+    const articleTab=await worker.evaluate(async address=>{
+      const [tab]=await chrome.tabs.query({active:true,lastFocusedWindow:true});
+      return tab?.url===address?tab.id:null;
+    },article.url());
+    assert.ok(Number.isInteger(articleTab),'the article is not the focused tab');
+    const articleIcon=()=>worker.evaluate(id=>_lastIconState.get(id)??null,articleTab);
+    // The worker writes this mirror after checking (or skipping) the page.
+    // Require a transition to the exact tab and URL. Comparing a worker
+    // timestamp to a Node wall clock loses valid events on clock corrections.
+    const visit=async(address,inPage=false)=>{
+      const read=()=>worker.evaluate(async address=>{
+        const row=(await chrome.storage.session.get('_currentTab'))._currentTab;
+        return {tabId:row?.tabId??null,sameUrl:row?.url===address};
+      },address);
+      const matches=row=>row.tabId===articleTab&&row.sameUrl;
+      assert.notEqual(article.url(),address,'expected a change of article URL');
+      assert.ok(!matches(await read()),'target already mirrored before navigation');
+      if(inPage)await article.evaluate(url=>history.pushState(null,'',url),address);
+      else await article.goto(address);
+      let last;
+      await until(async()=>matches(last=await read()),
+        ()=>`worker mirror for ${new URL(address).search} on tab ${articleTab}, last ${JSON.stringify(last)}`);
+    };
     const now=serverNow();
     records.linkding.set('51',{id:51,url:origin+'/article?saved',title:'Saved',description:'',notes:'',web_archive_snapshot_url:null,is_archived:false,unread:false,shared:false,tag_names:[],date_added:now,date_modified:now});
     // 2. Off, even with the general status icon on: tab events ask nothing
@@ -3185,12 +3206,10 @@ try{
     // (Chromium keeps the icon, and reports the change as status "loading"
     // with the new url, like a new document) asks nothing and must not keep
     // that "saved".
-    const articleTab=await worker.evaluate(address=>chrome.tabs.query({url:address}).then(([tab])=>tab.id),article.url());
     await worker.evaluate(({id,url})=>setIcon(id,'saved',url),{id:articleTab,url:article.url()});
     since=requests.length;
-    const routed=origin+'/article?routed',routedAt=Date.now();
-    await article.evaluate(address=>history.pushState(null,'',address),routed);
-    await until(()=>worker.evaluate(({routed,routedAt})=>chrome.storage.session.get('_currentTab').then(row=>row._currentTab?.url===routed&&row._currentTab.ts>=routedAt),{routed,routedAt}),'the worker handled the route change');
+    const routed=origin+'/article?routed';
+    await visit(routed,true);
     assert.equal(await articleIcon(),'default','the saved page\'s icon stayed up on another page');
     assert.deepEqual(checksSince(since),[],'linkding was asked on a route change with the switch off');
     // The same after the worker that set "saved" was stopped: the browser
@@ -3198,9 +3217,7 @@ try{
     await worker.evaluate(({id,url})=>setIcon(id,'saved',url),{id:articleTab,url:routed});
     await worker.evaluate(()=>{_iconPageUrl.clear();_lastIconState.clear();_lastCheckedUrl.clear();});
     since=requests.length;
-    const rerouted=origin+'/article?rerouted',reroutedAt=Date.now();
-    await article.evaluate(address=>history.pushState(null,'',address),rerouted);
-    await until(()=>worker.evaluate(({rerouted,reroutedAt})=>chrome.storage.session.get('_currentTab').then(row=>row._currentTab?.url===rerouted&&row._currentTab.ts>=reroutedAt),{rerouted,reroutedAt}),'the restarted worker handled the route change');
+    await visit(origin+'/article?rerouted',true);
     assert.equal(await articleIcon(),'default','after a worker restart the saved page\'s icon stayed up on another page');
     assert.deepEqual(checksSince(since),[],'linkding was asked on a route change after a worker restart');
     // 3. On, with the general status icon off: each page is asked once, the
