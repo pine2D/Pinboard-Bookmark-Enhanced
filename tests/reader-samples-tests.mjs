@@ -621,6 +621,55 @@ async function checkLinkedNotes(page) {
   await page.waitForFunction(() => document.activeElement === document.querySelector('#rendered-view > p sup a'));
 }
 
+async function checkInlineImages(page) {
+  // Exercise the same HTML -> Markdown round trip that drops paragraph
+  // alignment but keeps a headerless table's headings and cell alignment.
+  const markdown = await page.evaluate(() => {
+    const img = (w, h) => '<img alt="test" src="data:image/svg+xml;base64,' +
+      btoa('<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '"/>') + '">';
+    const badge = '<a href="https://example.org/download">' + img(240, 28) + '</a>';
+    return htmlToMarkdown([
+      '<table><tr><td align="center"><h3>One</h3>Short</td>' +
+        '<td align="center"><h3>Two</h3>Long<br>second<br>third</td></tr></table>',
+      '<p align="center">' + badge + ' ' + img(160, 20) + '</p>',
+      '<p align="center">' + badge + '<br>' + badge + '<br><sub>Two downloads</sub></p>',
+      '<p>Before ' + img(20, 20) + ' or ' + badge + ' after.</p>',
+      '<p>' + badge + ' ' + img(260, 140) + '</p>'
+    ].join(''));
+  });
+  appendFileSync(new URL('articles.js', pathToFileURL(index)), 'articles.badges = ' +
+    JSON.stringify({ markdown, title: 'Downloads', lang: 'en' }) + ';\n');
+  for (const theme of ['', 'platinum-dark']) {
+    await readSample(page, 390, { article: 'badges', theme });
+    const state = await page.locator('#rendered-view').evaluate(async view => {
+      const rect = el => el.getBoundingClientRect();
+      const [one, two] = view.querySelectorAll('td h3');
+      const [group, caption, prose, mixed] = view.querySelectorAll(':scope > p');
+      const [first, last] = group.querySelectorAll('img');
+      const photo = mixed.querySelector(':scope > img');
+      await Promise.all([...view.querySelectorAll('img')].map(img => img.decode()));
+      const compact = img => {
+        const s = getComputedStyle(img);
+        return !parseFloat(s.marginTop) && !parseFloat(s.marginBottom) && !parseFloat(s.borderWidth) && !parseFloat(s.borderRadius);
+      };
+      return {
+        offset: Math.abs(rect(one).top - rect(two).top),
+        gap: rect(last).top - rect(first).bottom,
+        centered: [group, caption, prose, mixed].map(p => getComputedStyle(p).textAlign === 'center'),
+        inline: [...view.querySelectorAll('img')].filter(i => i !== photo).every(compact),
+        photo: parseFloat(getComputedStyle(photo).marginTop) > 0 && pbpLightboxEligibleImage(photo),
+        link: first.closest('a').href, cached: pbpAiMdOf(+group.dataset.pb)
+      };
+    });
+    assert.ok(state.offset < 1, 'headings must align even when cell text wraps');
+    assert.ok(state.gap >= 0 && state.gap < 20, 'badges must wrap without illustration margins: ' + state.gap);
+    assert.deepEqual(state.centered, [true, true, false, false]);
+    assert.ok(state.inline && state.photo);
+    assert.equal(state.link, 'https://example.org/download');
+    assert.equal(state.cached, markdown.split('\n\n')[1]);
+  }
+}
+
 async function checkFigureCaptions(page) {
   await readSample(page, 390, { article: 'gauge' });
   const metric = await page.locator('#rendered-view img').first().evaluate(async img => {
@@ -1718,6 +1767,7 @@ try {
   await checkReadingMarks(page);
   await checkSelectionCard(page);
   await checkLinkedNotes(page);
+  await checkInlineImages(page);
   await checkFigureCaptions(page);
   await checkNarrowLists(page);
   await checkBilingualPairs(page);

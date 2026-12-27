@@ -1164,6 +1164,16 @@ body.tr-bilingual #rendered-view .pb-tr em.pb-caption { font-size: 0.93em; }
   margin: 1.5em 0;
   border: 1px solid var(--border);
 }
+#rendered-view img.pb-inline-image {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  vertical-align: middle;
+}
+#rendered-view p.pb-image-run:not(:has(img:not(.pb-inline-image))) {
+  text-align: center;
+  text-wrap: balance;
+}
 
 /* Lists */
 #rendered-view ul, #rendered-view ol {
@@ -1290,6 +1300,12 @@ body.tr-bilingual #rendered-view .pb-tr em.pb-caption { font-size: 0.93em; }
   padding: 0.63em 1em; /* ~= 10px 16px at the 17px floor; see the th note */
   border-bottom: 1px solid var(--border-light);
 }
+/* Keep side-by-side headings aligned when their descriptions wrap unevenly. */
+#rendered-view td:has(> :is(h1, h2, h3, h4, h5, h6):first-child) {
+  vertical-align: top;
+  text-wrap: pretty;
+}
+#rendered-view td > :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
 #rendered-view :is(th, td):not([align]),
 #ask-thread :is(th, td):not([align]) {
   text-align: start;

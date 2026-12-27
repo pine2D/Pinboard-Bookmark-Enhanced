@@ -4136,6 +4136,27 @@ const _pbpReaderBoot = (async function () {
   // renderMarkdown() is now the lone sanitize point (XSS closed here).
   const renderedView = document.getElementById("rendered-view");
 
+  // Markdown images usually carry no dimensions. Use decoded sizes, never
+  // layout reads: a photo squeezed into a narrow column is still a photo.
+  // Capture also covers lazy images, repaired URLs and translated blocks.
+  renderedView.addEventListener("load", ({ target: img }) => {
+    if (img.tagName !== "IMG") return;
+    const small = img.naturalHeight > 0 && img.naturalHeight < 48 && img.naturalWidth > 0
+      && !img.closest("table, figure, .pb-picture");
+    img.classList.toggle("pb-inline-image", small);
+    if (!small) return;
+
+    // Paragraph alignment is lost in Markdown. Infer a group only once,
+    // from its first image. Allow a short credit after a final hard break,
+    // never ordinary text between badges. CSS waits for every small image.
+    const p = img.closest("p");
+    if (!p || p.hasAttribute("align") || p.querySelector("img") !== img ||
+        p.querySelectorAll("img").length < 2 || p.querySelector(":not(img, a, br)")) return;
+    const text = p.textContent.trim();
+    if (text && (text.length > 120 || p.lastElementChild?.tagName !== "BR" || p.lastChild.textContent.trim() !== text)) return;
+    p.classList.add("pb-image-run");
+  }, true);
+
   // ---- Hotlink-guard image fix (hotlink round; Codex-adjudicated design).
   // Some CDNs reject EMPTY-Referer image requests (verified live on
   // cdnfile.sspai.com; the opposite variant -- foreign referers blocked,
