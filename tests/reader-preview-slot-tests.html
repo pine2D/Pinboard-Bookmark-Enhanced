@@ -110,8 +110,8 @@ async function test(name, fn) {
     const key = "md_preview_data_fixture", now = Date.now();
     const slot = { url: "https://fixture.test/watch", source: "local", videoTranscript: true,
       markdown: "Previous cue.", nonce: "previous", ts: now + 959 };
-    for (const mode of ["legacy", "unavailable", "new revision"]) {
-      const initial = mode === "legacy" ? slot : { ...slot, videoReaderTabId: 42 };
+    for (const mode of ["same reader", "other tab", "legacy", "unavailable", "new revision"]) {
+      const initial = mode === "legacy" ? slot : { ...slot, videoReaderTabId: mode === "other tab" ? 41 : 42 };
       const latest = mode === "new revision" ? { ...initial, ts: now + 960, markdown: "Later cue." } : initial;
       const tab = await pbpSwRealm.bootReader({
         mock: { storage: { local: { [key]: initial } } },
@@ -131,8 +131,15 @@ async function test(name, fn) {
         },
       });
       try {
-        assert(tab.win._pbpReaderSlotInfo().initialSlotNonce === initial.nonce, mode + ": wrong initial record");
+        const reader = tab.win._pbpReaderSlotInfo();
+        assert(reader.initialSlotNonce === initial.nonce && reader.pageLoadTs < initial.ts, mode + ": wrong initial record or clock");
         const saved = () => tab.mock.storageData("local")[key];
+        if (mode === "same reader") {
+          assert(saved().nonce === reader.pageNonce && saved().ts === initial.ts + 1, "reload did not take over");
+          assert(await tab.win.pbpVideoCommitTranscript("Current cue.", "Video") === true, "same reader cannot save");
+          assert(saved().markdown === "Current cue." && saved().ts === initial.ts + 2, "missing follow-up revision");
+          continue;
+        }
         assert(saved().nonce === latest.nonce && saved().ts === latest.ts, mode + ": boot took over the slot");
         assert(await tab.win.pbpVideoCommitTranscript("Stale cue.", "Video") === false, mode + ": stale commit accepted");
         assert(saved().markdown === latest.markdown, mode + ": replaced newer captions");
