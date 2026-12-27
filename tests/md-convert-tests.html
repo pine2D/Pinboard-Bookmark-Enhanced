@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1119"><title>md-convert Tests</title>
+<html><head><meta charset="UTF-8"><meta name="pbp-expected-count" content="1125"><title>md-convert Tests</title>
 <style>
 body { font-family: monospace; padding: 16px; max-width: 1000px; }
 .case { padding: 6px; border-bottom: 1px solid #eee; white-space: pre-wrap; }
@@ -23,6 +23,7 @@ h2 { margin-top: 24px; }
 <script src="../md-embed.js"></script>
 <script src="../md-epub.js"></script>
 <script src="../site-rules.js?v=1"></script>
+<script src="fixtures/reader-samples/project.js"></script>
 <script src="../md-highlight.js"></script>
 <script src="fixtures/chrome-mock.js"></script>
 <script src="fixtures/sw-realm.js"></script>
@@ -6531,6 +6532,35 @@ window._pbpBatch3HardeningDone = (async () => {
         && allIds.every((id) => typeof id === "string" && id.length > 0)
         && new Set(allIds).size === allIds.length,
       JSON.stringify({ opfHasZh: opfText.includes("<dc:language>zh-CN</dc:language>"), allIds }));
+  }
+
+  // Check each boundary separately. The original document must never be edited.
+  {
+    const { source, extracted, rendered } = extractProjectSample();
+    const has = (doc, alt) => !!doc.querySelector('img[alt="' + alt + '"]');
+    const linked = (doc, alt, path) => doc.querySelector('img[alt="' + alt + '"]')?.closest("a")?.getAttribute("href") ===
+      "https://project.invalid/atlas/" + path;
+    check("Project: unmodified source and no tracking image or navigation in article",
+      source.querySelectorAll("img").length === 9 && [extracted, rendered].every(doc =>
+        !doc.querySelector('img[src$="pixel.gif"], img[alt="Home"]') && doc.body.textContent.includes("footbridge")));
+    check("Project: preserve the order and destinations of the three linked badges",
+      ["Build", "License", "Source"].every((alt, i) => linked(rendered, alt, alt.toLowerCase()) &&
+        rendered.querySelectorAll("a img")[i]?.alt === alt));
+    const threshold = [32, 33].map(height => extractProjectSample(doc => {
+      doc.querySelector('img[alt="Download"]').height = height;
+    }));
+    const separate = extractProjectSample(doc => { doc.querySelector("nav img").src += "?nav"; });
+    check("Project: independent large image and 33 px link survive the complete conversion",
+      has(separate.rendered, "Trail map") && linked(threshold[1].rendered, "Download", "download"));
+    // Characterize the baseline losses until each stage is fixed.
+    assertEq(["Download", "Lee", "Trail map"].filter(alt => !has(extracted, alt)).join(","),
+      "Download,Lee,Trail map", "Project: known extraction losses with an explicit height or a shared source");
+    check("Project: isolate the 32 px loss from the separate width-only conversion loss",
+      !has(threshold[0].extracted, "Download") && linked(rendered, "Guide", "guide") &&
+      extracted.querySelector('img[alt="Guide"]')?.width === 160 && !rendered.querySelector('img[alt="Guide"][width]'));
+    check("Project: localize table alignment loss",
+      extracted.querySelector("th:last-child")?.getAttribute("align") === "right" &&
+      rendered.querySelector("th:last-child:not([align])") && rendered.querySelector("td strong"));
   }
 
   // 9. R2-B1: End-to-end Defuddle 0.19.4 parse preserves promoted hi-res URLs and strips residual data:/DATA: srcset & <source>
