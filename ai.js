@@ -1370,6 +1370,8 @@ function _aiShouldRetryNoThink(cfg, thinkRejected, error) {
 
 const _PBP_THINK_REJECT_KEY = "pbpThinkReject";
 const _AI_CAPABILITY_TTL = 7 * 86400000;
+// A small backward clock correction must not erase freshly learned repairs.
+const _AI_CAPABILITY_SKEW_MS = 5000;
 const _AI_VALID_TOKEN_FIELDS = new Set(["max_tokens", "max_completion_tokens"]);
 function _aiDialectSig(cfg) {
   const ladder = _aiThinkingLadder(cfg);
@@ -1412,18 +1414,25 @@ function _aiCapabilityKey(provider, model, cfg) {
   const hasImages = cfg?.capabilityScope === "vision" ? 1 : 0;
   return JSON.stringify([3, protocol, String(provider || ""), endpoint, model || "", dialectSig, intent, hasImages]);
 }
-function _aiCapabilityFresh(record) {
-  return record && Number.isSafeInteger(record.expiresAt) && record.expiresAt > Date.now() &&
-    record.expiresAt <= Date.now() + _AI_CAPABILITY_TTL;
+function _aiCapabilityFresh(record, now = Date.now()) {
+  return record && Number.isSafeInteger(record.expiresAt) && record.expiresAt > now &&
+    record.expiresAt <= now + _AI_CAPABILITY_TTL + _AI_CAPABILITY_SKEW_MS;
 }
 function _aiCapabilityRows(rows, memoKey) {
-  // Keep the row being merged even when it would be the first evicted.
+  // Read the clock once per locked update. Keep expiry independent of
+  // eviction order so two learns during a rollback cannot evict each other.
+  const now = Date.now();
+  const seq = (r) => Number.isSafeInteger(r.learnSeq) && r.learnSeq > 0 ? r.learnSeq : 0;
+  const live = Object.entries(rows || {})
+    .filter(([k, value]) => k !== memoKey && !k.startsWith("[2,") && _aiCapabilityFresh(value, now))
+    .sort(([, a], [, b]) => seq(b) - seq(a) || b.expiresAt - a.expiresAt);
+  // Merge the current row even when it would be the first evicted.
   const current = rows?.[memoKey];
-  const rest = Object.fromEntries(Object.entries(rows || {})
-    .filter(([k, value]) => k !== memoKey && !k.startsWith("[2,") && _aiCapabilityFresh(value))
-    .sort((a, b) => b[1].expiresAt - a[1].expiresAt).slice(0, 127));
-  if (_aiCapabilityFresh(current)) rest[memoKey] = current;
-  return rest;
+  return {
+    rest: Object.fromEntries(live.slice(0, 127)),
+    prev: _aiCapabilityFresh(current, now) ? current : null,
+    stamp: { expiresAt: now + _AI_CAPABILITY_TTL, learnSeq: live.length ? seq(live[0][1]) + 1 : 1 }
+  };
 }
 // Serialize read-modify-write updates to the local capability memo maps across
 // tabs/workers so concurrent calls do not clobber each other's learned entries.
@@ -1456,13 +1465,12 @@ async function _aiThinkStepLearn(memoKey, step, maxStep) {
     if (typeof chrome === "undefined" || !chrome.storage || !chrome.storage.local) return;
     await _aiWithMemoLock(async () => {
       const o = await chrome.storage.local.get(_PBP_THINK_REJECT_KEY);
-      const m = _aiCapabilityRows(o?.[_PBP_THINK_REJECT_KEY], memoKey);
-      const prev = m[memoKey];
+      const { rest, prev, stamp } = _aiCapabilityRows(o?.[_PBP_THINK_REJECT_KEY], memoKey);
       const prevValid = prev && Number.isInteger(prev.step) && prev.step >= 0
         && (!Number.isInteger(maxStep) || prev.step <= maxStep);
       const nextStep = (prevValid && prev.step > step) ? prev.step : step;
-      m[memoKey] = { step: nextStep, rejected: nextStep > 0, expiresAt: Date.now() + _AI_CAPABILITY_TTL };
-      await chrome.storage.local.set({ [_PBP_THINK_REJECT_KEY]: m });
+      rest[memoKey] = { step: nextStep, rejected: nextStep > 0, ...stamp };
+      await chrome.storage.local.set({ [_PBP_THINK_REJECT_KEY]: rest });
     });
   } catch (e) { console.warn("[pbp-ai] think-reject memo write failed:", e?.name); }
 }
@@ -1568,9 +1576,9 @@ async function _aiParamFixLearn(memoKey, repair) {
     if (typeof chrome === "undefined" || !chrome.storage || !chrome.storage.local) return;
     await _aiWithMemoLock(async () => {
       const o = await chrome.storage.local.get(_PBP_PARAM_FIX_KEY);
-      const m = _aiCapabilityRows(o?.[_PBP_PARAM_FIX_KEY], memoKey);
-      m[memoKey] = { ...(m[memoKey] || {}), ...repair, expiresAt: Date.now() + _AI_CAPABILITY_TTL };
-      await chrome.storage.local.set({ [_PBP_PARAM_FIX_KEY]: m });
+      const { rest, prev, stamp } = _aiCapabilityRows(o?.[_PBP_PARAM_FIX_KEY], memoKey);
+      rest[memoKey] = { ...prev, ...repair, ...stamp };
+      await chrome.storage.local.set({ [_PBP_PARAM_FIX_KEY]: rest });
     });
   } catch (e) { console.warn("[pbp-ai] param-fix memo write failed:", e?.name); }
 }

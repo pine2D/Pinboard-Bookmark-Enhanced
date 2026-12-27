@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="202"><title>AI completion and required-thinking tests</title>
+<!doctype html><meta charset="utf-8"><meta name="pbp-expected-count" content="206"><title>AI completion and required-thinking tests</title>
 <div id="results"></div><div id="summary"></div>
 <script src="../i18n.js"></script><script src="../shared.js"></script><script src="../ai.js"></script>
 <script>
@@ -1224,6 +1224,66 @@ await test('budget counts the actual answer or thought, never a possible split o
     stopped(await budgetRun(oaThink('abcd')+oaText('<thin')+OA_STOP,COMPAT.settings,opts),'literal incomplete tag');
   }
 });
+async function withMemoClock(check){
+  const realNow=Date.now,base=1800000000000,ttl=7*86400000;
+  const at=delta=>{Date.now=()=>base+delta;};
+  const other=i=>_aiCapabilityKey('minimax',model+i,_aiCompatCfg(settings,'minimax',{}));
+  const learn=async k=>{
+    await _aiThinkStepLearn(k,1,2);
+    await _aiParamFixLearn(k,{omitTemperature:true});
+  };
+  try{at(0);reset([]);await check({at,base,ttl,other,learn});}
+  finally{Date.now=realNow;}
+}
+await test('stream reuses both repairs after a rollback and a different model write',()=>withMemoClock(async({at,other,learn})=>{
+  reset([reply(TOKEN_REFUSED,400),reply(OFF_REFUSED,400),reply(OK)]);
+  await run();
+  assert(calls.length===3&&calls[2].reasoning_effort==='low'&&calls[2].max_completion_tokens===2048);
+  at(-959);
+  await learn(other(1));
+  calls=[];responses=[STREAM_DONE.compatible];
+  await stream();
+  assert(calls.length===1&&calls[0].reasoning_effort==='low'&&calls[0].max_completion_tokens===2048,'forgot negotiated fields');
+  assert('temperature'in calls[0],'inherited a different model repair');
+}));
+await test('a second repair during rollback keeps the higher step and unrelated fixes',()=>withMemoClock(async({at,base,ttl})=>{
+  await _aiThinkStepLearn(key,2,2);
+  await _aiParamFixLearn(key,{tokenField:'max_completion_tokens'});
+  at(-1700);
+  await _aiThinkStepLearn(key,1,2);
+  await _aiParamFixLearn(key,{omitTemperature:true});
+  const params=await _aiParamFixGet(key);
+  assert(await _aiThinkStepGet(key,2)===2&&params?.omitTemperature&&params.tokenField==='max_completion_tokens','partial repair overwrote evidence');
+  for(const map of [stored.pbpThinkReject,stored.pbpAiParamFix])assert(map[key].expiresAt===base-1700+ttl,'extended the seven-day lifetime');
+}));
+await test('memo bounds reject expired, corrupt and far-future dates on both read and prune',()=>withMemoClock(async({at,base,ttl,other,learn})=>{
+  await learn(key);
+  const check=async expected=>{
+    assert(await _aiThinkStepGet(key,2)===(expected?1:0),'thinking step at '+Date.now());
+    assert(!!(await _aiParamFixGet(key))?.omitTemperature===expected,'parameter fix at '+Date.now());
+  };
+  at(-5000);await check(true);
+  at(-5001);await check(false);
+  at(ttl-1);await check(true);
+  at(ttl);await check(false);
+  at(0);
+  for(const invalid of [NaN,Infinity,String(base+ttl),base+ttl+60000]){
+    for(const map of [stored.pbpThinkReject,stored.pbpAiParamFix])map[key].expiresAt=invalid;
+    await check(false);
+  }
+  await learn(other(1));
+  for(const map of [stored.pbpThinkReject,stored.pbpAiParamFix])assert(!map[key]&&map[other(1)],'bad record retained');
+}));
+await test('two new models at capacity after rollback displace the oldest repairs',()=>withMemoClock(async({at,base,ttl,other,learn})=>{
+  const rows=fields=>Object.fromEntries(Array.from({length:128},(_,i)=>[other(i),{...fields,expiresAt:base+ttl-127+i}]));
+  reset([],{pbpThinkReject:rows({step:1,rejected:true}),pbpAiParamFix:rows({omitTemperature:true})});
+  at(-959);await learn(other(128));await learn(other(129));
+  for(const map of [stored.pbpThinkReject,stored.pbpAiParamFix]){
+    assert(Object.keys(map).length===128,'capacity');
+    for(let i=0;i<130;i++)assert(!!map[other(i)]===(i>=2),'unexpected eviction at '+i);
+    assert(map[other(127)].expiresAt===base+ttl,'unrelated expiry moved');
+  }
+}));
 await test('updating the oldest of 128 fresh v3 capabilities merges both memo records without eviction',async()=>{
   const rows=Object.fromEntries(Array.from({length:127},(_,i)=>['other-'+i,fresh()]));
   const oldest={...fresh(2),expiresAt:Date.now()+60000};
