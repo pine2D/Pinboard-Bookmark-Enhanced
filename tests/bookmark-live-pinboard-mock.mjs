@@ -45,11 +45,12 @@ export function createPinboardMock({ token, user = String(token || '').split(':'
   const html = (status, title) => ({ status, contentType: 'text/html; charset=UTF-8', body: status === 401 ? 'API requires authentication' : `<html><head><title>${title}</title></head><body><h1>${title}</h1></body></html>` });
   const json = body => ({ status: 200, contentType: 'text/json; charset=utf-8', body: JSON.stringify(body) });
   const stamp = () => now().toISOString().replace(/\.\d{3}Z$/, 'Z');
-  const tagCounts = () => {
+  const tagCounts = at => {
     const counts = { ...libraryTags };
     for (const post of posts.values()) {
       for (const tag of post.tags.split(' ').filter(Boolean)) {
-        if (ENTITY_TAG.test(tag) && Date.now() - (post.savedAt || 0) < entityTagLagMs) continue;
+        if (ENTITY_TAG.test(tag) && (entityTagLagMs === Infinity ||
+            (post.savedAt !== undefined && at - post.savedAt < entityTagLagMs))) continue;
         counts[tag] = (counts[tag] || 0) + 1;
       }
     }
@@ -65,7 +66,8 @@ export function createPinboardMock({ token, user = String(token || '').split(':'
     const url = new URL(raw);
     const path = url.pathname.startsWith('/v1/') ? url.pathname.slice(4).replace(/\/+$/, '') : '';
     const q = url.searchParams;
-    calls.push({ path, at: Date.now(), url: q.get('url') || '' });
+    const at = performance.now(); // elapsed time for request gaps and tag propagation
+    calls.push({ path, at, url: q.get('url') || '' });
     if (url.origin + '/v1/' !== PINBOARD_MOCK_ROOT || !path) return html(404, '404 Not Found');
     if (state.rateLimitNext > 0) { state.rateLimitNext--; return html(429, '429 Too Many Requests'); }
     if (q.get('auth_token') !== token) return html(401, '401 Unauthorized');
@@ -91,7 +93,7 @@ export function createPinboardMock({ token, user = String(token || '').split(':'
           href: target, description: q.get('description') || '', extended: q.get('extended') || '',
           meta: randomBytes(16).toString('hex'), hash: createHash('md5').update(target).digest('hex'),
           time: q.get('dt') || before?.time || stamp(), shared: yesNo(q.get('shared'), 'yes'), toread: yesNo(q.get('toread'), 'no'),
-          tags: String(q.get('tags') || '').split(/\s+/).filter(Boolean).join(' '), savedAt: Date.now(),
+          tags: String(q.get('tags') || '').split(/\s+/).filter(Boolean).join(' '), savedAt: at,
         });
         return json({ result_code: 'done' });
       }
@@ -101,7 +103,7 @@ export function createPinboardMock({ token, user = String(token || '').split(':'
         posts.delete(target);
         return json({ result_code: 'done' });
       }
-      case 'tags/get': return json(tagCounts());
+      case 'tags/get': return json(tagCounts(at));
       case 'user/api_token': return json({ result: hex.toUpperCase() });
       default: return html(404, '404 Not Found');
     }
@@ -114,7 +116,7 @@ export function createPinboardMock({ token, user = String(token || '').split(':'
     rateLimit(n) { state.rateLimitNext = n; },
     // A post of the user's own (old enough for every lag), tags stored as given.
     seed({ url, description = 'seeded', extended = '', tags = '', shared = 'no', toread = 'no' }) {
-      posts.set(url, { href: url, description, extended, meta: randomBytes(16).toString('hex'), hash: createHash('md5').update(url).digest('hex'), time: '2020-01-01T00:00:00Z', shared, toread, tags, savedAt: 0 });
+      posts.set(url, { href: url, description, extended, meta: randomBytes(16).toString('hex'), hash: createHash('md5').update(url).digest('hex'), time: '2020-01-01T00:00:00Z', shared, toread, tags });
     },
   };
 }

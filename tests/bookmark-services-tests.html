@@ -1137,14 +1137,15 @@ test("a SingleFile that does not answer holds neither this save for long nor the
   const warns=[],warn=console.warn;console.warn=(...args)=>warns.push(args.map(String).join(" "));
   try{
     const h=await singleFileHarness("linkding",[[200,{bookmark:null}],[201,ld],[200,{bookmark:null}],[201,{...ld,id:2,url:pageUrl+"/second"}]],{sendMessageHang:true});
-    const account=(await h.auth()).account,started=Date.now();
+    const account=(await h.auth()).account,started=performance.now();
     let firstDone=false;
     const first=h.submitSaveIntent(saveIntent,{expectedAccount:account,singleFileTab:TAB7}).then(r=>{firstDone=true;return r;});
     const second=await h.submitSaveIntent({...saveIntent,url:pageUrl+"/second"},{expectedAccount:account});
     equal([second.status,firstDone],["saved",false]);
     const result=await first;
     equal([result.status,result.mutation,result.singleFile,h.state.messages],["saved","created","sent",[SINGLEFILE]]);
-    ok(Date.now()-started<5000||(()=>{throw new Error("the save waited "+(Date.now()-started)+"ms on SingleFile");})());
+    const elapsed=performance.now()-started;
+    if(elapsed>=5000)throw new Error("the save waited "+elapsed+"ms on SingleFile");
     ok(warns.some(line=>line.startsWith("[singlefile]"))||(()=>{throw new Error("no trace of the late answer");})());
   }finally{console.warn=warn;}
 });
@@ -2225,15 +2226,20 @@ test("a failure a retry cannot change is replayed once, marked, and not sent aga
   const queueId=h.state.queue[0].queueId;
   ok(!("failure" in h.state.queue[0]));
   h.state.calls=[];
-  const before=Date.now();
-  await h.processOfflineQueue();
+  // Check the persisted wall time exactly, without bracketing the replay
+  // with two samples that could straddle a clock correction.
+  const realNow=Date.now,failedAt=realNow()+1000;
+  try{
+    Date.now=()=>failedAt;
+    await h.processOfflineQueue();
+  }finally{Date.now=realNow;}
   equal(h.state.calls.map(c=>c.method),["GET","POST"]);
   const [record]=h.state.queue;
   equal(record.queueId,queueId);
   ok(Object.keys(record).every(key=>QUEUE_RECORD_KEYS.includes(key)),"queue record keys: "+Object.keys(record).join());
   equal(Object.keys(record.failure).sort(),["at","code","status"]);
   equal([record.failure.code,record.failure.status],["remote",400]);
-  ok(record.failure.at>=before && record.failure.at<=Date.now());
+  equal(record.failure.at,failedAt);
   ok(!JSON.stringify(record).includes("fixture-secret") && !JSON.stringify(record).includes("Ensure this field"));
   h.state.calls=[]; h.state.sends=0;
   await h.processOfflineQueue();

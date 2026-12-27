@@ -4121,6 +4121,26 @@ try {
       rmSync(r.runDir, { recursive: true, force: true });
     }
 
+    // Request spacing and entity lag measure elapsed time even across a
+    // wall-clock correction. Only the API date is a calendar timestamp.
+    if (only('pinboard units')) {
+      const clock = Date.now;
+      const mock = createPinboardMock({ token, entityTagLagMs: 60000 });
+      const request = (path, extra) => mock.transport(live.PINBOARD_ROOT + path + '?' + new URLSearchParams({ auth_token: token, ...extra }));
+      mock.seed({ url: 'https://seed.example/', tags: 'old&amp;' });
+      try {
+        Date.now = () => 1800000000000;
+        await request('posts/add', { url: 'https://new.example/', tags: 'new&amp;' });
+        Date.now = () => 1800000000000 - 959;
+        await request('tags/get');
+        assert(mock.calls[1].at >= mock.calls[0].at, 'request interval went backwards');
+        Date.now = () => 1800000000000 + 120000;
+        const tags = JSON.parse((await request('tags/get')).body);
+        assert.equal(tags['old&amp;'], 1, 'seeded tag hidden');
+        assert.equal(tags['new&amp;'], undefined, 'tag appeared ahead of its lag');
+      } finally { Date.now = clock; }
+    }
+
     // The extension's posts/add through the route: the ledger on disk names
     // the bookmark before Pinboard sees the request; an answer that made
     // nothing (a 4xx such as 429) takes the entry back, one that may have
