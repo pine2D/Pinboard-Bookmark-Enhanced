@@ -2135,6 +2135,12 @@ const _pbpReaderBoot = (async function () {
   }
   const info = data[MP_KEY];
   const _initialSlotNonce = (info && typeof info.nonce === "string") ? info.nonce : "";
+  // Even a page refused ownership at boot can still switch engines or
+  // refresh a broken image. Every extraction must carry the same snapshot.
+  const _reextractSlot = {
+    slotNonce: _pageNonce, initialSlotNonce: _initialSlotNonce,
+    initialSlotTs: info?.ts, pageLoadTs: _pageLoadTs
+  };
   // F5 keeps the reader tab id, Duplicate Tab copies even history.state and
   // sessionStorage but gets a different id. The slot's tabId is the SOURCE
   // tab, shared by both readers. Only video pages need this lookup.
@@ -2869,8 +2875,7 @@ const _pbpReaderBoot = (async function () {
           pr = await chrome.runtime.sendMessage({
             type: "reextractMarkdown", tabId: srcTabId, url, engine, sourceTabUrl,
             account: bookmarkAccount, tags, description: bookmarkNotes, k,
-            slotNonce: _pageNonce, initialSlotNonce: _initialSlotNonce, pageLoadTs: _pageLoadTs,
-            initialSlotTs: info.ts,
+            ..._reextractSlot,
             frame: !!(opts && opts.frame), // embedded-frame pass, only from grantFrameAndRetry
             frameOrigin: (opts && typeof opts.frameOrigin === "string") ? opts.frameOrigin : ""
           });
@@ -4115,7 +4120,7 @@ const _pbpReaderBoot = (async function () {
             type: "reextractMarkdown",
             tabId: srcTabId, url: srcUrlForSwitch, engine: e, sourceTabUrl,
             account: bookmarkAccount, tags, description: bookmarkNotes, k,
-            slotNonce: _pageNonce, initialSlotNonce: _initialSlotNonce, pageLoadTs: _pageLoadTs
+            ..._reextractSlot
           });
         } catch (_diagErr) { console.warn("[md-preview] engine switch message failed:", typeof pbpSafeErrorName === "function" ? pbpSafeErrorName(_diagErr) : "Error");  r = { ok: false, error: "network" }; }
         if (r && r.ok) { location.reload(); return; }
@@ -4672,7 +4677,7 @@ const _pbpReaderBoot = (async function () {
         pr = await chrome.runtime.sendMessage({
           type: "reextractMarkdown", tabId: srcTabId, url, engine: "local", sourceTabUrl,
           account: bookmarkAccount, tags, description: bookmarkNotes, k, reloadSource: true,
-          slotNonce: _pageNonce, initialSlotNonce: _initialSlotNonce, pageLoadTs: _pageLoadTs
+          ..._reextractSlot
         });
       } catch (_diagErr) { console.warn("[md-preview] image refresh message failed:", typeof pbpSafeErrorName === "function" ? pbpSafeErrorName(_diagErr) : "Error");  pr = { ok: false, error: "network" }; }
       if (pr && pr.ok) { location.reload(); return; }

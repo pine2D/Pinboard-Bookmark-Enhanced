@@ -174,6 +174,15 @@ async function test(name, fn) {
         assert(saved().nonce === latest.nonce && saved().ts === latest.ts, mode + ": boot took over the slot");
         assert(await tab.win.pbpVideoCommitTranscript("Stale cue.", "Video") === false, mode + ": stale commit accepted");
         assert(saved().markdown === latest.markdown, mode + ": replaced newer captions");
+        if (mode === "new revision") {
+          // A rejected restore still renders. Switching engines from that
+          // page must identify the version it read, not the newer one.
+          tab.mock.onSendMessage(() => ({ ok: false, error: "slot_changed" }));
+          tab.doc.querySelector('#source-badge [data-engine="jina"]').click();
+          await tick();
+          const msg = tab.mock.callsOf("runtime.sendMessage").find(c => c.args[0].type === "reextractMarkdown")?.args[0];
+          assert(msg?.initialSlotTs === initial.ts && msg.initialSlotNonce === initial.nonce, "engine switch lost the initial revision");
+        }
       } finally { tab.iframe.remove(); }
     }
   });

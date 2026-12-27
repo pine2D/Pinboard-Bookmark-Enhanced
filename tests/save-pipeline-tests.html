@@ -880,9 +880,16 @@ await suite("unified save pipeline", async () => {
     equal((await resume(7, 4000)).error, "slot_changed", "a different sender inherited the video reader id");
     equal((await resume(42, 3999)).error, "slot_changed", "a different revision passed the rollback guard");
     equal((await resume(42, 3999, 4500)).error, "slot_changed", "a later wall clock hid a superseded revision");
+    equal((await resume(undefined, 3999, 4500)).error, "slot_changed", "missing sender bypassed revision check");
+    equal((await resume(7, undefined, 4500)).error, "slot_changed", "missing revision allowed a stale page to overwrite the slot");
     equal(videoExtracts, 0, "a rejected video restore dispatched an extraction");
-    equal((await resume(42, 4000)).ok, true);
+    const realNow = sw.win.Date.now;
+    try {
+      sw.win.Date.now = () => 3041;
+      equal((await resume(42, 4000)).ok, true);
+    } finally { sw.win.Date.now = realNow; }
     equal(videoExtracts, 1);
+    equal(slot.ts, 4001, "re-extraction moved the restored video revision backwards");
     equal(slot.videoReaderTabId, 42);
     equal(slot.tabId, 7);
     equal(slot.nonce, "after-f5");

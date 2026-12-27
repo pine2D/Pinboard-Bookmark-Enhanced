@@ -5944,15 +5944,16 @@ function handleRuntimeMessage(message, sender, sendResponse) {
       // reader tab (not the source tabId) can resume its exact restore record
       // across a clock rollback. Carry that identity through a fresh extract.
       const readerId = sender?.tab?.id;
-      const videoReaderTabId = Number.isInteger(readerId) && readerId >= 0 && pbpVideoDetect(stored.sourceTabUrl || stored.url)
-        ? readerId : null;
+      const isVideoSlot = stored.videoTranscript === true || !!pbpVideoDetect(stored.sourceTabUrl || stored.url);
+      const videoReaderTabId = isVideoSlot && Number.isInteger(readerId) && readerId >= 0 ? readerId : null;
       const isStrangerForCaller = (rec) => {
         if (!callerNonce || typeof rec.nonce !== "string" || rec.nonce === callerNonce) return false;
         if (rec.nonce !== callerInitNonce) return true;
-        if (videoReaderTabId !== null && Number.isFinite(message.initialSlotTs)) {
-          if (rec.ts !== message.initialSlotTs) return true;
-          if (callerInitNonce && rec.restore === true && rec.videoReaderTabId === videoReaderTabId) return false;
-        }
+        // A second caption commit can retain the nonce. Reject a stale
+        // revision even if the clock caught up or the sender has no tab.
+        if (isVideoSlot && rec.ts !== message.initialSlotTs) return true;
+        if (videoReaderTabId !== null && callerInitNonce && rec.restore === true
+            && Number.isFinite(message.initialSlotTs) && rec.videoReaderTabId === videoReaderTabId) return false;
         return (rec.ts || 0) > callerLoadTs;
       };
       if (isStrangerForCaller(stored)) {
