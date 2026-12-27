@@ -25,14 +25,15 @@
   const theme = q.get("theme") || "";
   const key = resume ? sampleId + "/" + progress + (id === "long" ? "/" + count : "") : crypto.randomUUID();
   const url = "https://reading.invalid/" + id + "/" + key;
+  const { baseUrl, contentHtml } = id === "project" ? offlineProjectSource() : { baseUrl: url, contentHtml: "" };
   const local = {
     optSyncEnabled: false, optLang: "auto", previewAiEnabled: translate || panel === "ask" || panel === "dict",
     aiProvider: "ollama", ollamaModel: "offline-sample", translateTargetLang: article.target || "zh-CN",
     optTheme: theme.endsWith("dark") ? "dark" : "light", themePresetKey: theme.startsWith("platinum") ? "platinum" : "",
     mdFontFamily: q.get("font") === "serif" ? "serif" : "sans",
     pbp_font_tier: q.get("font") === "large" ? 2 : 0,
-    md_preview_data: { markdown, title: article.title, lang: article.lang, math: !!article.math,
-      source: "local", url, baseUrl: url, ts: Date.now(), tags: [], contentHtml: id === "project" ? offlineProjectHtml() : "", tokens: 0 }
+    md_preview_data: { markdown: markdown ?? "", title: article.title, lang: article.lang, math: !!article.math,
+      source: "local", url, baseUrl, ts: Date.now(), tags: [], contentHtml, tokens: 0 }
   };
   const mock = pbpChromeMock.install({ storage: { local }, messages: sampleMessages, uiLanguage: "zh-CN" });
   mock.onSendMessage(() => ({ ok: false, error: "offline" }));

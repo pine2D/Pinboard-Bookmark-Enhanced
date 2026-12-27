@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { appendFileSync, mkdtempSync, readFileSync } from 'node:fs';
 import { guardProfile, startQa } from '../scripts/qa-session.mjs';
+import { isolatedFontconfigEnv } from '../scripts/ci-fonts-env.mjs';
 import { makeReaderSamples } from '../scripts/reader-samples.mjs';
 import { nestedCode, nestedFlow } from './fixtures/reader-samples/short.mjs';
 import { cr, parseRgba } from '../docs/theme-surface/tools/contrast-audit.mjs';
@@ -15,6 +16,7 @@ import jumpArticle from './fixtures/reader-samples/long.js';
 
 const { chromium } = createRequire(new URL('../.qa-scan/package.json', import.meta.url))('playwright');
 startQa('reader-samples');
+const env = isolatedFontconfigEnv('reader-samples')?.env;
 for (const n of [200, 220, 1000, 5000]) {
   for (const translated of [true, false]) {
     const blocks = jumpArticle(n, translated).split('\n\n');
@@ -117,7 +119,7 @@ async function checkExtensionDownloads(article, offline) {
   let context;
   try {
     context = await chromium.launchPersistentContext(profile, {
-      executablePath: chromium.executablePath(), headless: true, viewport: { width: 1440, height: 920 },
+      executablePath: chromium.executablePath(), headless: true, env, viewport: { width: 1440, height: 920 },
       args: ['--disable-extensions-except=' + root, '--load-extension=' + root,
         '--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND']
     });
@@ -1741,7 +1743,7 @@ async function checkReadingKeys(page) {
 
 let browser;
 try {
-  browser = await chromium.launch({ headless: true });
+  browser = await chromium.launch({ headless: true, env });
   const context = await browser.newContext({ offline: true, viewport: { width: 1440, height: 920 } });
   context.on('request', r => { if (/^https?:/.test(r.url())) errors.push(r.url()); });
   const page = await context.newPage();

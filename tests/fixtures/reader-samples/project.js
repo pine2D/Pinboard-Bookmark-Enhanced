@@ -42,8 +42,8 @@ function extractProjectSample(edit) {
 
 // Only the offline reader replaces resources. Use the actual extracted HTML
 // handoff so the preview itself performs the source-to-Markdown conversion.
-function offlineProjectHtml() {
-  const { content } = extractProjectHtml();
+function offlineProjectSource() {
+  const { content, baseUrl } = extractProjectHtml();
   const doc = new DOMParser().parseFromString(content, "text/html");
   const svg = (w, h, body) => "data:image/svg+xml;base64," + btoa(
     '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '">' + body + '</svg>');
@@ -70,5 +70,5 @@ function offlineProjectHtml() {
     if (!Object.hasOwn(pictures, name)) throw new Error("缺少本地样图 " + name);
     img.src = pictures[name];
   }
-  return doc.body.innerHTML;
+  return { baseUrl, contentHtml: doc.body.innerHTML };
 }

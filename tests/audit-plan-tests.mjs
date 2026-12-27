@@ -146,8 +146,11 @@ test('per-page html suite edits (including pbp-expected-count meta updates) reco
 test('the project page exercises both extraction and the offline reader', () => {
   const impact = inferAuditImpact(catalog, [{ path: 'tests/fixtures/reader-samples/project.js' }]);
   assert.deepEqual([...impact.ids].sort(), ['test.md-convert', 'test.reader-samples']);
-  const extractor = inferAuditImpact(catalog, [{ path: 'vendor/defuddle.js' }]);
-  for (const id of impact.ids) assert.ok(extractor.ids.includes(id), id);
+  for (const path of ['site-rules.js', 'vendor/defuddle.js']) {
+    const extractor = inferAuditImpact(catalog, [{ path }]);
+    for (const id of [...impact.ids, 'test.md-convert-property']) assert.ok(extractor.ids.includes(id), path + ' → ' + id);
+    if (path === 'vendor/defuddle.js') assert.ok(extractor.ids.includes('test.ai-tags'));
+  }
   assert.equal(plan('--scenario=test.reader-samples').jobs.length, 1);
   assert.deepEqual(plan('--scenario=test.reader-samples', '--font=native,ci').jobs.map(job => job.font), ['native', 'ci']);
 });
