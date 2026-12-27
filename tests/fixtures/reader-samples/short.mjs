@@ -32,6 +32,19 @@ export function shortSamples(graph) {
       check: '切换为仅译文，复制列表里的代码，再用键盘打开流程图。按 Esc 后焦点应回到图上。',
       markdown: nestedCode + '\n\n' + nestedFlow,
       translation: [nestedCode.replace('Run the example.', '运行示例。'), nestedFlow.replace('Check the diagram.', '检查流程图。')]
+    },
+    project: {
+      title: 'Atlas 开源项目首页', lang: 'en',
+      check: '调窄窗口，查看徽章和下载按钮换行后的间距。切换双语，检查署名、头像和右对齐的步数列。',
+      // Images without prose do not consume translation work items.
+      translation: [
+        'Atlas 把渡口附近的步道地图保存在本机。离开码头前先下载一份，末班船开走后也能查到各站的步行时间。',
+        '<table><tbody><tr><td><strong>12 公里</strong><br>步道全长</td><td><strong>45 分钟</strong><br>从码头<br>走到山脊</td></tr></tbody></table>',
+        '[![Build](build.svg)](build) · [![License](license.svg)](license) · [![Source](source.svg)](source)  \n由渡船船员维护。',
+        '上次更新由 ![Lee](lee.svg) Lee 完成。东侧步道现已改从新凉亭后方经过。',
+        '| 路线 | 步数 |\n| --- | --- |\n| 码头 | 42 |\n| 山脊 | 1250 |',
+        '从老码头沿蓝线走。人行桥狭窄，请等下山的人通过后再过桥。'
+      ]
     }
   };
 }

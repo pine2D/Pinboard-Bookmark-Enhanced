@@ -146,6 +146,10 @@ test('per-page html suite edits (including pbp-expected-count meta updates) reco
 test('the project page exercises both extraction and the offline reader', () => {
   const impact = inferAuditImpact(catalog, [{ path: 'tests/fixtures/reader-samples/project.js' }]);
   assert.deepEqual([...impact.ids].sort(), ['test.md-convert', 'test.reader-samples']);
+  const extractor = inferAuditImpact(catalog, [{ path: 'vendor/defuddle.js' }]);
+  for (const id of impact.ids) assert.ok(extractor.ids.includes(id), id);
+  assert.equal(plan('--scenario=test.reader-samples').jobs.length, 1);
+  assert.deepEqual(plan('--scenario=test.reader-samples', '--font=native,ci').jobs.map(job => job.font), ['native', 'ci']);
 });
 test('any change to .qa-scan/run-test.mjs keeps the conservative recommendation', () => {
   const conservative = inferAuditImpact(catalog, [{ path: '.qa-scan/run-test.mjs' }]);

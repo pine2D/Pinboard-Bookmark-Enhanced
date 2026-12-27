@@ -32,7 +32,7 @@
     mdFontFamily: q.get("font") === "serif" ? "serif" : "sans",
     pbp_font_tier: q.get("font") === "large" ? 2 : 0,
     md_preview_data: { markdown, title: article.title, lang: article.lang, math: !!article.math,
-      source: "local", url, baseUrl: url, ts: Date.now(), tags: [], contentHtml: "", tokens: 0 }
+      source: "local", url, baseUrl: url, ts: Date.now(), tags: [], contentHtml: id === "project" ? offlineProjectHtml() : "", tokens: 0 }
   };
   const mock = pbpChromeMock.install({ storage: { local }, messages: sampleMessages, uiLanguage: "zh-CN" });
   mock.onSendMessage(() => ({ ok: false, error: "offline" }));

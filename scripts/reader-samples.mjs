@@ -48,9 +48,9 @@ export function makeReaderSamples(parent = process.env.PBP_QA_REPORT_DIR || join
     if (!isInside(join(root, path), root) || path.startsWith('/')) throw new Error('无效的本地依赖路径');
     copy(path);
   }
-  for (const path of ['vendor/highlight.min.js', 'vendor/mermaid.min.js', 'dict-pack.js']) copy(path);
+  for (const path of ['vendor/highlight.min.js', 'vendor/mermaid.min.js', 'dict-pack.js', 'vendor/defuddle.js', 'site-rules.js']) copy(path);
   cpSync(join(root, 'vendor/katex'), join(out, 'vendor/katex'), { recursive: true });
-  for (const name of ['index.html', 'long.js', 'boot.js']) copyFileSync(join(fixtures, name), join(out, name));
+  for (const name of ['index.html', 'long.js', 'project.js', 'boot.js']) copyFileSync(join(fixtures, name), join(out, name));
   copyFileSync(join(root, 'tests/fixtures/chrome-mock.js'), join(out, 'chrome-mock.js'));
   // Chromium shares file: IndexedDB across snapshots. Keep each kit's
   // synthetic article URLs distinct without putting a local path in them.
@@ -66,6 +66,7 @@ export function makeReaderSamples(parent = process.env.PBP_QA_REPORT_DIR || join
   const setup = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src file:; style-src file: 'unsafe-inline'; font-src file: data:; img-src data: blob:; form-action 'none'; base-uri 'none'">
   <script src="chrome-mock.js"></script><script src="messages.js"></script>
   <script src="articles.js"></script><script src="styles.js"></script>
+  <script src="site-rules.js"></script><script src="vendor/defuddle.js"></script><script src="project.js"></script>
   <script src="long.js"></script><script src="boot.js"></script>`;
   write('md-preview.html', html.replace(/<head>/i, '<head>\n  ' + setup));
   return join(out, 'index.html');

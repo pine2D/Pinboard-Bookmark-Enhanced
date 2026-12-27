@@ -744,6 +744,67 @@ async function checkInlineImages(page) {
   } finally { await exported.close(); }
 }
 
+// Run the same measurements on the live reader and the two downloaded
+// documents. A count or a CSS string alone cannot catch empty rows.
+async function projectLayout(root) {
+  const live = root.id === 'rendered-view';
+  const align = el => getComputedStyle(el).textAlign.replace(/^-webkit-/, '');
+  const rect = el => el.getBoundingClientRect();
+  const all = selector => [...root.querySelectorAll(selector)].filter(el => el.getClientRects().length);
+  const images = all('img');
+  await Promise.all(images.map(img => { img.loading = 'eager'; return img.decode(); }));
+  await new Promise(requestAnimationFrame);
+  const small = images.filter(i => i.alt !== 'Trail map');
+  const map = images.find(i => i.alt === 'Trail map');
+  const credits = all('p').filter(p => p.innerText.includes('由渡船船员维护。'));
+  const tables = all('table').filter(t => t.querySelector('td strong'));
+  return {
+    labels: images.map(i => i.alt).sort(),
+    linked: images.filter(i => i.closest('a')).map(i => i.closest('a').getAttribute('href')),
+    compact: small.every(i => {
+      const s = getComputedStyle(i);
+      return !parseFloat(s.marginTop) && !parseFloat(s.marginBottom) && !parseFloat(s.borderWidth);
+    }),
+    sized: small.every(i => i.alt === 'Lee' ? rect(i).width === 20 && rect(i).height === 20
+      : /^(Download|Guide)$/.test(i.alt) ? rect(i).width === 160 && rect(i).height === 28 : rect(i).height === 20),
+    centered: images.filter(i => i.closest('a')).every(i => align(i.closest('p')) === 'center'),
+    photo: !!map && rect(map).height > 90 && !map.classList.contains('pb-inline-image'),
+    interaction: !live || (pbpLightboxEligibleImage(map) && _pbpExplainEligibleImage(map) &&
+      small.every(i => !pbpLightboxEligibleImage(i) && !_pbpExplainEligibleImage(i))),
+    credits: credits.map(p => [p.innerText.replace(/\s+/g, ''), align(p)]),
+    metrics: tables.map(t => {
+      const [a, b] = t.querySelectorAll('td strong');
+      return Math.abs(rect(a).top - rect(b).top) < 1 && rect(t).right - rect(t.querySelector('td:last-child')).right < 3;
+    }),
+    numbers: all('th:last-child,td:last-child').filter(c => /^(Steps|步数|42|1250)$/.test(c.textContent.trim()))
+      .map(align),
+    fits: root.ownerDocument.documentElement.scrollWidth <= innerWidth
+  };
+}
+
+async function checkProject(page) {
+  const exported = await page.context().newPage();
+  try {
+    await exported.setViewportSize({ width: 390, height: 860 });
+    for (const view of ['original', 'bilingual', 'translated']) {
+      await readSample(page, 390, { article: 'project', view, font: 'serif' });
+      const copies = view === 'bilingual' ? 2 : 1;
+      const expected = {
+        labels: ['Build', 'License', 'Source', 'Download', 'Guide', 'Trail map', ...Array(copies).fill('Lee')].sort(),
+        linked: ['build', 'license', 'source', 'download', 'guide'].map(name => 'https://project.invalid/atlas/' + name),
+        compact: true, sized: true, centered: true, photo: true, interaction: true,
+        credits: view === 'original' ? [] : [[view === 'bilingual' ? '由渡船船员维护。' : '··由渡船船员维护。', 'center']],
+        metrics: Array(copies).fill(true), numbers: Array(copies * 3).fill('right'), fits: true
+      };
+      assert.deepEqual(await page.locator('#rendered-view').evaluate(projectLayout), expected, view + ' reader');
+      for (const kind of ['html', 'epub']) {
+        await openDownload(page, exported, kind);
+        assert.deepEqual(await exported.locator('body').evaluate(projectLayout), expected, view + ' ' + kind);
+      }
+    }
+  } finally { await exported.close(); }
+}
+
 async function checkFigureCaptions(page) {
   await readSample(page, 390, { article: 'gauge' });
   const metric = await page.locator('#rendered-view img').first().evaluate(async img => {
@@ -1724,7 +1785,14 @@ try {
   const examples = page.locator('#examples');
   assert.equal(await page.locator('nav button').count(), 6);
   assert.deepEqual(await examples.locator('option:enabled').evaluateAll(opts => opts.map(o => o.value)),
-    ['links', 'list', 'nestedPlot', 'nestedCode']);
+    ['links', 'list', 'nestedPlot', 'nestedCode', 'project']);
+  await examples.selectOption('project');
+  await select('view', 'bilingual');
+  await page.click('button.primary');
+  await ready('project');
+  await view.locator('.pb-tr p').filter({ hasText: '由渡船船员维护。' }).waitFor();
+  await page.click('.tools button:first-child');
+  await page.waitForFunction(() => !document.querySelector('iframe').hasAttribute('src'));
   await examples.selectOption('nestedCode');
   await select('view', 'translated');
   await page.click('button.primary');
@@ -1842,6 +1910,7 @@ try {
   await checkSelectionCard(page);
   await checkLinkedNotes(page);
   await checkInlineImages(page);
+  await checkProject(page);
   await checkFigureCaptions(page);
   await checkNarrowLists(page);
   await checkBilingualPairs(page);
